@@ -37,7 +37,7 @@ import {
   affineBoxCenter,
   affineBoxTransform,
   boundsFromPoints,
-  getRotatedCornersWorld,
+  decomposeAffine,
   invertAffine,
   isFiniteAffine,
   isFiniteAffineBox,
@@ -50,7 +50,10 @@ import {
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { isSingleElementSelection, resolveScopes, type Scope } from '@repo/engine/selection';
 import type { PresenceProvider } from '../../core/PresenceProvider';
-import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
+import {
+  getEffectiveWorldCorners,
+  getEffectiveWorldTransform,
+} from '../../core/effectiveTransform';
 import type { ChromeWorldBox } from './selectionGeometry';
 
 /** One scope together with the world box drawn around it. */
@@ -87,16 +90,67 @@ export function selectionScopeBoxes(
   const scopes = resolveScopes([...selectedIds], graph);
   if (scopes.length === 0) return [];
 
-  // The frame is read from the LIVE transform, not from the scope snapshot: a
-  // rotation gesture turns the lone element it is dragging, and a box measured
-  // against the committed angle would stay behind for the whole drag.
+  type WorldCorners = readonly [Point, Point, Point, Point];
+  const cornerCache = new Map<string, WorldCorners | null>();
+  const readCorners = (nodeId: string): WorldCorners | null => {
+    const cached = cornerCache.get(nodeId);
+    if (cached !== undefined || cornerCache.has(nodeId)) return cached ?? null;
+    const corners = getEffectiveWorldCorners(
+      graph,
+      worldTransformCache,
+      presence,
+      nodeId,
+    );
+    cornerCache.set(nodeId, corners);
+    return corners;
+  };
+
+  // A lone element's live corners own the frame as well as its extent. Reading
+  // the frame from the legacy projected WorldTransform would discard the axis
+  // stretch that nested skew composition can introduce. Decomposing the two
+  // corner edges preserves their exact world orientation; the lengths are then
+  // recovered as the bounds in that frame below.
   let rotationDeg = 0;
   let skewDeg = 0;
   if (isSingleElementSelection(scopes)) {
     const onlyId = scopes[0]!.members[0]!.id;
-    const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, onlyId);
-    rotationDeg = world.rotation;
-    skewDeg = world.skew;
+    const corners = readCorners(onlyId);
+    if (!corners || !corners.every(isFinitePoint)) return [];
+    const [nw, ne, , sw] = corners;
+    let a = ne.x - nw.x;
+    let b = ne.y - nw.y;
+    let c = sw.x - nw.x;
+    let d = sw.y - nw.y;
+    const xDegenerate = a === 0 && b === 0;
+    const yDegenerate = c === 0 && d === 0;
+    if (xDegenerate && yDegenerate) {
+      // A point has no observable axes. Retain the compatibility projection so
+      // the existing finite/overflow publication policy stays unchanged.
+      const world = getEffectiveWorldTransform(
+        graph,
+        worldTransformCache,
+        presence,
+        onlyId,
+      );
+      rotationDeg = world.rotation;
+      skewDeg = world.skew;
+    } else {
+      if (xDegenerate) {
+        // A zero-width box still has a meaningful Y direction. Add its
+        // perpendicular solely to let the canonical decomposition read it.
+        a = d;
+        b = -c;
+      } else if (yDegenerate) {
+        // Symmetric zero-height case.
+        c = -b;
+        d = a;
+      }
+      const orientation = { a, b, c, d, tx: 0, ty: 0 };
+      if (!isFiniteAffine(orientation)) return [];
+      const decomposed = decomposeAffine(orientation);
+      rotationDeg = decomposed.rotation;
+      skewDeg = decomposed.skew;
+    }
   }
 
   const frame = {
@@ -126,28 +180,8 @@ export function selectionScopeBoxes(
     for (const member of scope.members) {
       const node = graph.getNode(member.id);
       if (!node) continue;
-      const size = getEffectiveLocalSize(graph, presence, member.id) ?? node.components.transform;
-      const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, member.id);
-      if (!isFiniteAffineBox({
-        x: world.x,
-        y: world.y,
-        width: size.width,
-        height: size.height,
-        rotation: world.rotation,
-        skew: world.skew,
-      })) {
-        validScope = false;
-        break;
-      }
-      const corners = getRotatedCornersWorld(
-        world.x,
-        world.y,
-        size.width,
-        size.height,
-        world.rotation,
-        world.skew,
-      );
-      if (!corners.every(isFinitePoint)) {
+      const corners = readCorners(member.id);
+      if (!corners || !corners.every(isFinitePoint)) {
         validScope = false;
         break;
       }

@@ -29,12 +29,30 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { DEFAULT_LAYOUT_CONFIG, type LayoutChildConfig } from '@repo/engine/layout';
-import { WorldTransformCache, type HandlePosition, type Point } from '@repo/engine/geometry';
+import {
+  WorldTransformCache,
+  concatAffine,
+  getNodeWorldCorners,
+  getParentWorldOffset,
+  getRotatedCornersWorld,
+  getWorldTransform,
+  mapAffinePoint,
+  nodeWorldAffine,
+  transformAffine,
+  wrapSignedDegrees,
+  type HandlePosition,
+  type Point,
+} from '@repo/engine/geometry';
 import type { ConstraintsComponent } from '@repo/engine/nodes';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { getEffectiveWorldTransform } from '../../src/core/effectiveTransform';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import { selectionBoxPlacement } from '../../src/interactions/selectionBoxPlacement';
+import { createPresenceModifierBridge } from '../../src/render-core/preview/PresenceModifierBridge';
+import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
 
 // ── Scaffolding ─────────────────────────────────────────────────────────────
 
@@ -227,6 +245,133 @@ function expectPointClose(
 }
 
 const transformOf = (graph: Graph, id: string) => graph.getNode(id)!.components.transform;
+
+function expectCornersClose(
+  received: readonly Point[],
+  expected: readonly Point[],
+  digits = 7,
+): void {
+  expect(received).toHaveLength(4);
+  expect(expected).toHaveLength(4);
+  for (let index = 0; index < 4; index++) {
+    expect(received[index]!.x).toBeCloseTo(expected[index]!.x, digits);
+    expect(received[index]!.y).toBeCloseTo(expected[index]!.y, digits);
+  }
+}
+
+function cornersForLocalTransform(
+  graph: Graph,
+  parentId: string | null,
+  transform: ReturnType<typeof transformOf>,
+): readonly Point[] {
+  const world = concatAffine(
+    parentId ? nodeWorldAffine(graph, parentId) : transformAffine({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      rotation: 0,
+    }),
+    transformAffine(transform),
+  );
+  return [
+    { x: 0, y: 0 },
+    { x: transform.width, y: 0 },
+    { x: transform.width, y: transform.height },
+    { x: 0, y: transform.height },
+  ].map((corner) => mapAffinePoint(world, corner));
+}
+
+function presenceBodyCorners(
+  graph: Graph,
+  id: string,
+  presence: GesturePresence,
+  committedLocal: ReturnType<typeof transformOf>,
+  committedWorld: ReturnType<WorldTransformCache['get']>,
+): readonly Point[] {
+  let box:
+    | {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        rotation: number;
+        skew: number;
+        flipHorizontal: boolean;
+      }
+    | undefined;
+  const sink = {
+    setModifier: () => {},
+    setModifierBox: (
+      _internedId: number,
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+      rotation: number,
+      skew: number,
+      flipHorizontal: boolean,
+    ) => {
+      box = { x, y, width, height, rotation, skew, flipHorizontal };
+    },
+    setModifierCorner: () => {},
+    cleanModifiers: () => {},
+  };
+  const parentOffset = getParentWorldOffset(graph, graph.getNode(id)!.parentId);
+  const committedWorldResolver = () => committedWorld;
+  const bridge = createPresenceModifierBridge(
+    sink,
+    (candidate: string) => (candidate === id ? 1 : undefined),
+    (candidate: string) => candidate === id
+      ? {
+          ...committedLocal,
+          skew: committedLocal.skew ?? 0,
+          flipHorizontal: committedLocal.flipHorizontal ?? false,
+        }
+      : undefined,
+    () => parentOffset,
+    committedWorldResolver,
+  );
+  bridge.apply(presence);
+  if (!box) throw new Error(`no body box dispatched for ${id}`);
+  return cornersForLocalTransform(graph, graph.getNode(id)!.parentId, {
+    ...box,
+    width: box.width,
+    height: box.height,
+  });
+}
+
+function selectionCorners(
+  graph: Graph,
+  ctx: SharedEngineContext,
+  id: string,
+): { readonly corners: readonly Point[]; readonly fixedAnchor: Point } {
+  const entry = selectionScopeBoxes({
+    selectedIds: new Set([id]),
+    graph,
+    presence: ctx.presence,
+    worldTransformCache: ctx.worldTransformCache,
+  })[0];
+  if (!entry) throw new Error(`no selection box published for ${id}`);
+  const placement = selectionBoxPlacement(entry);
+  if (!placement) throw new Error(`no selection placement published for ${id}`);
+  const corners = getRotatedCornersWorld(
+    entry.box.x,
+    entry.box.y,
+    entry.box.width,
+    entry.box.height,
+    entry.box.rotation,
+    entry.box.skew,
+  );
+  const fixedAnchor = mapAffinePoint(
+    entry.scope.parentWorld,
+    mapAffinePoint(placement.box.boxToParent, {
+      x: 0,
+      y: placement.box.height / 2,
+    }),
+  );
+  return { corners, fixedAnchor };
+}
 
 describe('TransformInteraction resize — parent-owned fill axes', () => {
   it.each([
@@ -519,6 +664,161 @@ describe('TransformInteraction resize — an element inside a turned frame', () 
     expect(preview.width).toBe(200);
     // The child's LOCAL angle is 0 and its WORLD angle is the frame's 40.
     expect(preview.rotation).toBeCloseTo(FRAME_ROTATION, 9);
+  });
+});
+
+describe('TransformInteraction resize — full-affine live geometry', () => {
+  it('keeps body, selection corners, and the published fixed anchor on the parent-world × local oracle', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'outer', { x: 85, y: -40, width: 900, height: 700 });
+    graph.updateComponent('outer', 'transform', { rotation: 17, skew: 31 });
+    addFrame(graph, 'parent', { x: 130, y: 95, width: 460, height: 360 }, 'outer');
+    graph.updateComponent('parent', 'transform', { rotation: -23, skew: -19 });
+    addRect(
+      graph,
+      {
+        id: 'child',
+        x: 48,
+        y: 62,
+        width: 96,
+        height: 54,
+        rotation: 28,
+        skew: 11,
+      },
+      'parent',
+    );
+
+    const selectedIds = new Set(['child']);
+    const { ctx, presence } = makeCtx(graph, selectedIds);
+    const committedLocal = { ...transformOf(graph, 'child') };
+    const committedWorld = ctx.worldTransformCache.get(graph, 'child');
+    const startAnchor = selectionCorners(graph, ctx, 'child').fixedAnchor;
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    const interaction = new TransformInteraction(ctx);
+    expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+    const target = { x: grab.x + 83, y: grab.y - 27 };
+    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+
+    const livePresence = presence.getLocalPresence() as GesturePresence;
+    const override = livePresence.overrides.get('child')!.transform!;
+    const offset = getParentWorldOffset(graph, 'parent');
+    const recoveredLocal = {
+      ...committedLocal,
+      x: override.x - offset.x,
+      y: override.y - offset.y,
+      width: override.width,
+      height: override.height,
+      rotation:
+        committedLocal.rotation +
+        wrapSignedDegrees(override.rotation - committedWorld.rotation),
+      skew: override.skew ?? committedLocal.skew,
+      flipHorizontal:
+        override.flipHorizontal ?? committedLocal.flipHorizontal,
+    };
+    expect(recoveredLocal.width).not.toBe(committedLocal.width);
+    expect(recoveredLocal.width / committedLocal.width).not.toBeCloseTo(
+      recoveredLocal.height / committedLocal.height,
+      4,
+    );
+    const oracle = cornersForLocalTransform(graph, 'parent', recoveredLocal);
+
+    const liveSelection = selectionCorners(graph, ctx, 'child');
+    expectCornersClose(liveSelection.corners, oracle);
+    expectCornersClose(
+      presenceBodyCorners(
+        graph,
+        'child',
+        livePresence,
+        committedLocal,
+        committedWorld,
+      ),
+      oracle,
+    );
+    expectPointClose(liveSelection.fixedAnchor, startAnchor);
+
+    interaction.destroy();
+  });
+
+  it('encodes a nested width-only constraint patch from committed local x/y and previews the committed corners', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'outer', { x: -70, y: 55, width: 900, height: 700 });
+    graph.updateComponent('outer', 'transform', { rotation: 21 });
+    addFrame(graph, 'frame', { x: 140, y: 90, width: 240, height: 180 }, 'outer');
+    addRect(
+      graph,
+      {
+        id: 'stretch',
+        x: 25,
+        y: 38,
+        width: 110,
+        height: 44,
+        rotation: 9,
+        skew: -7,
+        constraints: { horizontal: 'stretch', vertical: 'min' },
+      },
+      'frame',
+    );
+
+    const selectedIds = new Set(['frame']);
+    const { ctx, presence } = makeCtx(graph, selectedIds);
+    const committedLocal = { ...transformOf(graph, 'stretch') };
+    const committedWorld = ctx.worldTransformCache.get(graph, 'stretch');
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    const interaction = new TransformInteraction(ctx);
+    expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+    const drag = turn({ x: 91, y: 0 }, 21);
+    const target = { x: grab.x + drag.x, y: grab.y + drag.y };
+    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+
+    const livePresence = presence.getLocalPresence() as GesturePresence;
+    const override = livePresence.overrides.get('stretch')!.transform!;
+    const offset = getParentWorldOffset(graph, 'frame');
+    expect(override.width).not.toBe(committedLocal.width);
+    expect(override.height).toBe(committedLocal.height);
+    expect(override.x).toBeCloseTo(committedLocal.x + offset.x, 9);
+    expect(override.y).toBeCloseTo(committedLocal.y + offset.y, 9);
+
+    const liveSelection = selectionCorners(graph, ctx, 'stretch').corners;
+    const liveBody = presenceBodyCorners(
+      graph,
+      'stretch',
+      livePresence,
+      committedLocal,
+      committedWorld,
+    );
+    const liveOracle = cornersForLocalTransform(graph, 'frame', {
+      ...committedLocal,
+      width: override.width,
+      height: override.height,
+    });
+    expectCornersClose(liveSelection, liveOracle);
+    expectCornersClose(liveBody, liveOracle);
+    const liveCompatibilityWorld = getEffectiveWorldTransform(
+      graph,
+      ctx.worldTransformCache,
+      ctx.presence,
+      'stretch',
+    );
+    expect(liveCompatibilityWorld.x).not.toBeCloseTo(override.x, 7);
+    expect(liveCompatibilityWorld.y).not.toBeCloseTo(override.y, 7);
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+    const committedCorners = getNodeWorldCorners(graph, 'stretch');
+    if (!committedCorners) throw new Error('constraint child has no committed corners');
+
+    expect(transformOf(graph, 'stretch').x).toBe(committedLocal.x);
+    expect(transformOf(graph, 'stretch').y).toBe(committedLocal.y);
+    expect(transformOf(graph, 'stretch').width).toBe(override.width);
+    expect(transformOf(graph, 'stretch').height).toBe(override.height);
+    expectCornersClose(liveSelection, committedCorners);
+    expectCornersClose(liveBody, committedCorners);
+    const releasedWorld = getWorldTransform(graph, 'stretch');
+    expect(liveCompatibilityWorld.x).toBeCloseTo(releasedWorld.x, 7);
+    expect(liveCompatibilityWorld.y).toBeCloseTo(releasedWorld.y, 7);
+    expect(liveCompatibilityWorld.rotation).toBeCloseTo(
+      releasedWorld.rotation,
+      7,
+    );
+    expect(liveCompatibilityWorld.skew).toBeCloseTo(releasedWorld.skew, 7);
   });
 });
 

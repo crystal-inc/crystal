@@ -24,6 +24,7 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import {
   WorldTransformCache,
+  getNodeWorldCorners,
   getRotatedCornersWorld,
   mapAffinePoint,
   transformAffine,
@@ -610,6 +611,36 @@ describe('selectionScopeBoxes', () => {
     }
   });
 
+  it('delegates an unmodified nested-skew member to its committed world corners', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'outer', { x: 85, y: -40, width: 900, height: 700 });
+    graph.updateComponent('outer', 'transform', { rotation: 17, skew: 31 });
+    addFrame(graph, 'parent', { x: 130, y: 95, width: 460, height: 360 }, 'outer');
+    graph.updateComponent('parent', 'transform', { rotation: -23, skew: -19 });
+    addRect(
+      graph,
+      'child',
+      { x: 48, y: 62, width: 96, height: 54, rotation: 28, skew: 11 },
+      'parent',
+    );
+
+    const entry = boxes(graph, ['child'])[0]!;
+    const published = getRotatedCornersWorld(
+      entry.box.x,
+      entry.box.y,
+      entry.box.width,
+      entry.box.height,
+      entry.box.rotation,
+      entry.box.skew,
+    );
+    const committed = getNodeWorldCorners(graph, 'child');
+    if (!committed) throw new Error('child has no committed world corners');
+    for (let index = 0; index < 4; index++) {
+      expect(published[index]!.x).toBeCloseTo(committed[index]!.x, 7);
+      expect(published[index]!.y).toBeCloseTo(committed[index]!.y, 7);
+    }
+  });
+
   /**
    * The box follows the LIVE transform, not the committed one: a rotation
    * gesture writes its preview to presence, and a box measured against the
@@ -640,6 +671,40 @@ describe('selectionScopeBoxes', () => {
       worldTransformCache: new WorldTransformCache(),
     });
     expect(only!.box.rotation).toBeCloseTo(40, 9);
+  });
+
+  it('measures one node from one presence frame when the gesture clears between reads', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', { x: 10, y: 20, width: 100, height: 50, rotation: 0 });
+    let reads = 0;
+    const presence = {
+      getLocalPresence: () => {
+        reads += 1;
+        return reads === 1
+          ? {
+              gestureId: 'last-live-frame',
+              kind: 'resize' as const,
+              nodeIds: ['a'],
+              overrides: new Map([
+                ['a', { transform: { x: 10, y: 20, width: 140, height: 50, rotation: 0 } }],
+              ]),
+            }
+          : null;
+      },
+      getRemotePresences: () => new Map(),
+      setLocalPresence: () => {},
+      subscribe: () => () => {},
+    } as unknown as PresenceProvider;
+
+    const [only] = selectionScopeBoxes({
+      selectedIds: new Set(['a']),
+      graph,
+      presence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+
+    expect(reads).toBe(1);
+    expect(only!.box.width).toBeCloseTo(140, 9);
   });
 
   it('maps world points through the turned and sheared box frame before hit-testing', () => {
