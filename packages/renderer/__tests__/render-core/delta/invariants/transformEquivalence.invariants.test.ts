@@ -35,11 +35,11 @@ import { createNode, type BaseNode } from '@repo/engine/nodes';
 import type { Stroke, Effect } from '@repo/paint';
 import { BLACK } from '@repo/paint';
 import {
-  getRotatedCornersWorld,
   boundsFromPoints,
   getParentWorldOffset,
   getWorldTransform,
   getNodeWorldBounds,
+  getNodeWorldCorners,
   getNodeRotatedVisualBounds,
   getNodeStrokeOutset,
   mapAffinePoint,
@@ -48,8 +48,8 @@ import {
 } from '@repo/engine/geometry';
 import type { Bounds } from '@repo/engine/geometry';
 import {
-  getEffectiveWorldTransform,
-  getEffectiveLocalSize,
+  createEffectiveTransformFrame,
+  getEffectiveWorldCorners,
 } from '../../../../src/core/effectiveTransform';
 import type { PresenceProvider, NodeComponentOverride } from '../../../../src/core/PresenceProvider';
 
@@ -110,7 +110,7 @@ interface CaseInputs {
 }
 
 interface CaseExpected {
-  /** Pair 1: getRotatedCornersWorld + boundsFromPoints (leaf, no pad). */
+  /** Pair 1: full-affine committed world corners + boundsFromPoints. */
   cornersBounds: Bounds;
   /** Pair 2: getNodeRotatedVisualBounds with stroke/effect pad forced to 0. */
   rotatedVisualNoPad: Bounds;
@@ -215,11 +215,10 @@ const effectSpec = (): fc.Arbitrary<EffectSpec> =>
 
 const caseInputs = (): fc.Arbitrary<CaseInputs> =>
   fc.record({
-    // Random chains keep shear on the leaf: rotations/mirrors to its left are
-    // length-preserving, so the existing WorldTransform projection remains an
-    // exact representation. REQUIRED_CASES carries the explicit ancestor-skew
-    // chain with neutral descendant bases.
-    ancestors: fc.array(transformSpec(fc.constant(0)), {
+    // Ancestor and leaf shear are both generated: composing two non-cardinal
+    // bases can introduce axis magnitudes that a rotation/skew-only projection
+    // cannot represent.
+    ancestors: fc.array(transformSpec(), {
       minLength: 0,
       maxLength: 4,
     }),
@@ -325,6 +324,48 @@ const REQUIRED_CASES: readonly CaseInputs[] = [
       h: 58,
       rotation: 0,
       skew: 0,
+      flipHorizontal: true,
+    },
+  },
+  {
+    ancestors: [
+      {
+        x: 74,
+        y: -63,
+        w: 286,
+        h: 194,
+        rotation: 23,
+        skew: 19,
+        flipHorizontal: false,
+      },
+      {
+        x: -31,
+        y: 58,
+        w: 146,
+        h: 109,
+        rotation: -17,
+        skew: -14,
+        flipHorizontal: true,
+      },
+    ],
+    leaf: {
+      x: 26,
+      y: 17,
+      w: 88,
+      h: 71,
+      rotation: 11,
+      skew: 22,
+      flipHorizontal: false,
+    },
+    strokes: [],
+    effects: [],
+    modifier: {
+      x: -18,
+      y: 29,
+      w: 103,
+      h: 64,
+      rotation: -9,
+      skew: 16,
       flipHorizontal: true,
     },
   },
@@ -441,17 +482,8 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
     y: 0,
   });
 
-  // Pair 1 — corners + bounds of the leaf at its world transform.
-  const cornersBounds = boundsFromPoints(
-    getRotatedCornersWorld(
-      world.x,
-      world.y,
-      inputs.leaf.w,
-      inputs.leaf.h,
-      world.rotation,
-      world.skew,
-    ),
-  );
+  // Pair 1 — committed local corners mapped through the complete world affine.
+  const cornersBounds = boundsFromPoints(getNodeWorldCorners(graph, leafId)!);
 
   // Pair 2 — rotated visual bounds with NO stroke/effect padding. We build a
   // pad-free clone (the function sums getNodeStrokeOutset + getEffectPadding);
@@ -507,17 +539,9 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
     flipHorizontal: modifierLocal.flipHorizontal ?? false,
   };
   const presence = makePresenceWithBox(leafId, hybridModifier);
-  const eff = getEffectiveWorldTransform(graph, cache, presence, leafId);
-  const effSize = getEffectiveLocalSize(graph, presence, leafId)!;
+  const frame = createEffectiveTransformFrame(presence.getLocalPresence());
   const modifierAabb = boundsFromPoints(
-    getRotatedCornersWorld(
-      eff.x,
-      eff.y,
-      effSize.width,
-      effSize.height,
-      eff.rotation,
-      eff.skew,
-    ),
+    getEffectiveWorldCorners(graph, cache, presence, leafId, frame)!,
   );
 
   // Pair 6 — scalar painted reach: the max over PER-SIDE write extents,
@@ -635,7 +659,11 @@ describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
     let leafMirror = false;
     let modifierMirror = false;
     let combinedChain = false;
-    for (const { inputs } of corpus.cases) {
+    let requiredMaxSkewLevels = 0;
+    let requiredAncestorAndLeafSkew = false;
+    let generatedMaxSkewLevels = 0;
+    let generatedAncestorAndLeafSkew = false;
+    for (const [index, { inputs }] of corpus.cases.entries()) {
       for (const anc of inputs.ancestors) {
         ancestorRotation ||= anc.rotation !== 0;
         ancestorSkew ||= anc.skew !== 0;
@@ -647,6 +675,18 @@ describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
       combinedChain ||= inputs.ancestors.some(
         (anc) => anc.rotation !== 0 && anc.skew !== 0,
       );
+      const skewLevels =
+        inputs.ancestors.filter((anc) => anc.skew !== 0).length +
+        Number(inputs.leaf.skew !== 0);
+      const ancestorAndLeafSkew =
+        inputs.ancestors.some((anc) => anc.skew !== 0) && inputs.leaf.skew !== 0;
+      if (index < REQUIRED_CASES.length) {
+        requiredMaxSkewLevels = Math.max(requiredMaxSkewLevels, skewLevels);
+        requiredAncestorAndLeafSkew ||= ancestorAndLeafSkew;
+      } else {
+        generatedMaxSkewLevels = Math.max(generatedMaxSkewLevels, skewLevels);
+        generatedAncestorAndLeafSkew ||= ancestorAndLeafSkew;
+      }
     }
     expect({
       ancestorRotation,
@@ -656,6 +696,8 @@ describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
       leafMirror,
       modifierMirror,
       combinedChain,
+      requiredAncestorAndLeafSkew,
+      generatedAncestorAndLeafSkew,
     }).toEqual({
       ancestorRotation: true,
       ancestorSkew: true,
@@ -664,7 +706,11 @@ describe('transform-math TS↔Rust equivalence corpus (§14.7)', () => {
       leafMirror: true,
       modifierMirror: true,
       combinedChain: true,
+      requiredAncestorAndLeafSkew: true,
+      generatedAncestorAndLeafSkew: true,
     });
+    expect(requiredMaxSkewLevels).toBeGreaterThanOrEqual(2);
+    expect(generatedMaxSkewLevels).toBeGreaterThanOrEqual(2);
   });
 
   it('TS is self-consistent: pair-1 corners-bounds == pair-2 visual-bounds (pad 0)', () => {
