@@ -26,7 +26,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache, type HandlePosition, type Point } from '@repo/engine/geometry';
+import {
+  getNodeWorldCorners,
+  WorldTransformCache,
+  type HandlePosition,
+  type Point,
+} from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
@@ -156,7 +161,177 @@ function expectPointWithin(
   expect(Math.abs(received.y - expected.y)).toBeLessThanOrEqual(tolerance);
 }
 
+/**
+ * TRN-SCALE-002's measured fixture. The published group frame is tight in its
+ * own axes, while the turned, lopsided children have a different world-AABB
+ * centre. That makes a published-frame pivot distinguishable from an AABB one.
+ */
+const ROTATED_GROUP = {
+  x: 1400,
+  y: 2500,
+  width: 380,
+  height: 300,
+  rotation: 37,
+};
+const ROTATED_CHILDREN = [
+  { id: 'small', x: 0, y: 0, width: 90, height: 50 },
+  { id: 'large', x: 310, y: 170, width: 70, height: 130 },
+] as const;
+const ROTATED_FACTOR = 1.4;
+
+function rotatedGroupScene(): Graph {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode({
+    ...createNode('group', { transform: ROTATED_GROUP }),
+    id: 'rotated-group',
+  });
+  for (const child of ROTATED_CHILDREN) {
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: {
+            x: child.x,
+            y: child.y,
+            width: child.width,
+            height: child.height,
+            rotation: 0,
+          },
+        }),
+        id: child.id,
+      },
+      'rotated-group',
+    );
+  }
+  return graph;
+}
+
+/** Independent oracle: plain scalar trig, never production selection geometry. */
+function fixturePoint(local: Point): Point {
+  const radians = (ROTATED_GROUP.rotation * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const centre = {
+    x: ROTATED_GROUP.x + ROTATED_GROUP.width / 2,
+    y: ROTATED_GROUP.y + ROTATED_GROUP.height / 2,
+  };
+  const dx = local.x - ROTATED_GROUP.width / 2;
+  const dy = local.y - ROTATED_GROUP.height / 2;
+  return {
+    x: centre.x + dx * cos - dy * sin,
+    y: centre.y + dx * sin + dy * cos,
+  };
+}
+
+function scaleAbout(point: Point, fixed: Point): Point {
+  return {
+    x: fixed.x + ROTATED_FACTOR * (point.x - fixed.x),
+    y: fixed.y + ROTATED_FACTOR * (point.y - fixed.y),
+  };
+}
+
+function fixtureChildCorners(): Point[][] {
+  return ROTATED_CHILDREN.map((child) => [
+    fixturePoint({ x: child.x, y: child.y }),
+    fixturePoint({ x: child.x + child.width, y: child.y }),
+    fixturePoint({ x: child.x + child.width, y: child.y + child.height }),
+    fixturePoint({ x: child.x, y: child.y + child.height }),
+  ]);
+}
+
+function pointSetCentre(points: readonly Point[]): Point {
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  return {
+    x: (Math.min(...xs) + Math.max(...xs)) / 2,
+    y: (Math.min(...ys) + Math.max(...ys)) / 2,
+  };
+}
+
 describe('TransformInteraction scale — the whole subtree rides on one factor', () => {
+  it('commits a turned lopsided group about the published opposite corner', async () => {
+    const graph = rotatedGroupScene();
+    const selectedIds = new Set(['rotated-group']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    const fixed = handlePoint(graph, ctx, selectedIds, 'nw');
+    const grab = handlePoint(graph, ctx, selectedIds, 'se');
+    expectPointWithin(fixed, fixturePoint({ x: 0, y: 0 }), 1e-9);
+    expectPointWithin(
+      grab,
+      fixturePoint({ x: ROTATED_GROUP.width, y: ROTATED_GROUP.height }),
+      1e-9,
+    );
+
+    const originalCorners = fixtureChildCorners();
+    const publishedCentre = {
+      x: ROTATED_GROUP.x + ROTATED_GROUP.width / 2,
+      y: ROTATED_GROUP.y + ROTATED_GROUP.height / 2,
+    };
+    const childAabbCentre = pointSetCentre(originalCorners.flat());
+    expect(
+      Math.hypot(
+        publishedCentre.x - childAabbCentre.x,
+        publishedCentre.y - childAabbCentre.y,
+      ),
+    ).toBeGreaterThan(5);
+
+    const localDrag = {
+      x: ROTATED_GROUP.width * (ROTATED_FACTOR - 1),
+      y: ROTATED_GROUP.height * (ROTATED_FACTOR - 1),
+    };
+    const radians = (ROTATED_GROUP.rotation * Math.PI) / 180;
+    const delta = {
+      x: localDrag.x * Math.cos(radians) - localDrag.y * Math.sin(radians),
+      y: localDrag.x * Math.sin(radians) + localDrag.y * Math.cos(radians),
+    };
+    const target = { x: grab.x + delta.x, y: grab.y + delta.y };
+    const interaction = new TransformInteraction(ctx);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+    expect(commits).toEqual(['Scale']);
+
+    const after = buildSelectionHitGeometry({
+      selectedIds,
+      graph,
+      presence: ctx.presence,
+      worldTransformCache: new WorldTransformCache(),
+      viewport: VIEWPORT,
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const fixedAfter = after.handles.find((handle) => handle.position === 'nw');
+    if (!fixedAfter)
+      throw new Error('selection advertises no nw handle after scale');
+    expectPointWithin({ x: fixedAfter.screenX, y: fixedAfter.screenY }, fixed);
+
+    const groupResult = transformOf(graph, 'rotated-group');
+    expectPointWithin(
+      {
+        x: groupResult.x + groupResult.width / 2,
+        y: groupResult.y + groupResult.height / 2,
+      },
+      scaleAbout(publishedCentre, fixed),
+    );
+
+    ROTATED_CHILDREN.forEach((child, childIndex) => {
+      const actual = getNodeWorldCorners(graph, child.id);
+      if (!actual)
+        throw new Error(`${child.id} has no committed world corners`);
+      const expected = originalCorners[childIndex]!.map((corner) =>
+        scaleAbout(corner, fixed),
+      );
+      actual.forEach((corner, cornerIndex) => {
+        expectPointWithin(corner, expected[cornerIndex]!);
+      });
+    });
+  });
+
   /**
    * Hand-derived, and every number lands on a whole pixel so no assertion is
    * absorbing a rounding policy.

@@ -22,10 +22,15 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import { WorldTransformCache, type Point } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import {
+  createEffectiveTransformFrame,
+  getEffectiveWorldCorners,
+} from '../../src/core/effectiveTransform';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 
 interface TransformOverride {
   x: number;
@@ -100,7 +105,123 @@ function setup(containerType: 'group' | 'frame') {
     getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
   } as unknown as SharedEngineContext;
 
-  return { ctx, getPresence: () => lastPresence };
+  return { graph, selectedIds, ctx, getPresence: () => lastPresence };
+}
+
+/**
+ * TRN-SCALE-002's measured fixture. The children touch opposite corners in the
+ * group's local frame but leave a lopsided world AABB once the group turns.
+ */
+const ROTATED_GROUP = {
+  x: 1400,
+  y: 2500,
+  width: 380,
+  height: 300,
+  rotation: 37,
+};
+const ROTATED_CHILDREN = [
+  { id: 'k', x: 0, y: 0, width: 90, height: 50 },
+  { id: 'large', x: 310, y: 170, width: 70, height: 130 },
+] as const;
+const ROTATED_FACTOR = 1.4;
+
+function setupRotatedGroup() {
+  const fixture = setup('group');
+  fixture.graph.updateComponent('c', 'transform', ROTATED_GROUP);
+  const [small, large] = ROTATED_CHILDREN;
+  fixture.graph.updateComponent('k', 'transform', {
+    x: small.x,
+    y: small.y,
+    width: small.width,
+    height: small.height,
+    rotation: 0,
+  });
+  fixture.graph.addNode({
+    ...createNode('rect', {
+      transform: {
+        x: large.x,
+        y: large.y,
+        width: large.width,
+        height: large.height,
+        rotation: 0,
+      },
+    }),
+    id: large.id,
+  }, 'c');
+  return fixture;
+}
+
+/** Independent oracle: plain scalar trig, never production selection geometry. */
+function fixturePoint(local: Point): Point {
+  const radians = (ROTATED_GROUP.rotation * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const centre = {
+    x: ROTATED_GROUP.x + ROTATED_GROUP.width / 2,
+    y: ROTATED_GROUP.y + ROTATED_GROUP.height / 2,
+  };
+  const dx = local.x - ROTATED_GROUP.width / 2;
+  const dy = local.y - ROTATED_GROUP.height / 2;
+  return {
+    x: centre.x + dx * cos - dy * sin,
+    y: centre.y + dx * sin + dy * cos,
+  };
+}
+
+function scaleAbout(point: Point, fixed: Point): Point {
+  return {
+    x: fixed.x + ROTATED_FACTOR * (point.x - fixed.x),
+    y: fixed.y + ROTATED_FACTOR * (point.y - fixed.y),
+  };
+}
+
+function fixtureChildCorners(): Point[][] {
+  return ROTATED_CHILDREN.map((child) => [
+    fixturePoint({ x: child.x, y: child.y }),
+    fixturePoint({ x: child.x + child.width, y: child.y }),
+    fixturePoint({ x: child.x + child.width, y: child.y + child.height }),
+    fixturePoint({ x: child.x, y: child.y + child.height }),
+  ]);
+}
+
+function pointSetCentre(points: readonly Point[]): Point {
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  return {
+    x: (Math.min(...xs) + Math.max(...xs)) / 2,
+    y: (Math.min(...ys) + Math.max(...ys)) / 2,
+  };
+}
+
+function expectPointWithin(
+  received: Point,
+  expected: Point,
+  tolerance = 0.75,
+): void {
+  expect(Math.abs(received.x - expected.x)).toBeLessThanOrEqual(tolerance);
+  expect(Math.abs(received.y - expected.y)).toBeLessThanOrEqual(tolerance);
+}
+
+function visibleHandle(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  selectedIds: Set<string>,
+  ctx: SharedEngineContext,
+  position: 'nw' | 'se',
+): Point {
+  const geometry = buildSelectionHitGeometry({
+    selectedIds,
+    graph,
+    presence: ctx.presence,
+    worldTransformCache: ctx.worldTransformCache,
+    viewport: { x: 0, y: 0, scale: 1 },
+    editingNodeId: null,
+    hoveredId: null,
+  });
+  const handle = geometry.handles.find(
+    (candidate) => candidate.position === position,
+  );
+  if (!handle) throw new Error(`selection advertises no ${position} handle`);
+  return { x: handle.screenX, y: handle.screenY };
 }
 
 const RECT = { left: 0, top: 0 } as DOMRect;
@@ -146,6 +267,81 @@ const MIN_WIDTH = CONTAINER.width * Math.min(...AXIS_FACTORS) - WRITE_ROUNDING;
 const MAX_WIDTH = CONTAINER.width * Math.max(...AXIS_FACTORS) + WRITE_ROUNDING;
 
 describe('TransformInteraction — group scales its contents on a plain box-drag', () => {
+  it('scales a turned lopsided group from the published frame corner', () => {
+    const { graph, selectedIds, ctx, getPresence } = setupRotatedGroup();
+    const fixed = visibleHandle(graph, selectedIds, ctx, 'nw');
+    const grab = visibleHandle(graph, selectedIds, ctx, 'se');
+    expectPointWithin(fixed, fixturePoint({ x: 0, y: 0 }), 1e-9);
+    expectPointWithin(
+      grab,
+      fixturePoint({ x: ROTATED_GROUP.width, y: ROTATED_GROUP.height }),
+      1e-9,
+    );
+
+    const originalCorners = fixtureChildCorners();
+    const publishedCentre = {
+      x: ROTATED_GROUP.x + ROTATED_GROUP.width / 2,
+      y: ROTATED_GROUP.y + ROTATED_GROUP.height / 2,
+    };
+    const childAabbCentre = pointSetCentre(originalCorners.flat());
+    expect(
+      Math.hypot(
+        publishedCentre.x - childAabbCentre.x,
+        publishedCentre.y - childAabbCentre.y,
+      ),
+    ).toBeGreaterThan(5);
+
+    const localDrag = {
+      x: ROTATED_GROUP.width * (ROTATED_FACTOR - 1),
+      y: ROTATED_GROUP.height * (ROTATED_FACTOR - 1),
+    };
+    const radians = (ROTATED_GROUP.rotation * Math.PI) / 180;
+    const delta = {
+      x: localDrag.x * Math.cos(radians) - localDrag.y * Math.sin(radians),
+      y: localDrag.x * Math.sin(radians) + localDrag.y * Math.cos(radians),
+    };
+    const target = { x: grab.x + delta.x, y: grab.y + delta.y };
+    const interaction = new TransformInteraction(ctx);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+
+    const presence = getPresence()!;
+    expect(presence.kind).toBe('scale');
+    expectPointWithin(visibleHandle(graph, selectedIds, ctx, 'nw'), fixed);
+
+    const groupResult = presence.overrides.get('c')!.transform!;
+    expectPointWithin(
+      {
+        x: groupResult.x + groupResult.width / 2,
+        y: groupResult.y + groupResult.height / 2,
+      },
+      scaleAbout(publishedCentre, fixed),
+    );
+
+    ROTATED_CHILDREN.forEach((child, childIndex) => {
+      const actual = getEffectiveWorldCorners(
+        graph,
+        new WorldTransformCache(),
+        ctx.presence,
+        child.id,
+        createEffectiveTransformFrame(ctx.presence.getLocalPresence()),
+      );
+      if (!actual) throw new Error(`${child.id} has no live world corners`);
+      const expected = originalCorners[childIndex]!.map((corner) =>
+        scaleAbout(corner, fixed),
+      );
+      actual.forEach((corner, cornerIndex) => {
+        expectPointWithin(corner, expected[cornerIndex]!);
+      });
+    });
+  });
+
   it('forces scale mode and grows the group box and its child by ONE factor', () => {
     const { ctx, getPresence } = setup('group');
     const t = new TransformInteraction(ctx);
