@@ -11,15 +11,12 @@
  * Data-driven: the force reads `getParentingConfig(node).constrainsChildren` —
  * no `node.type ===` branch.
  *
- * WHAT THIS PINS AND WHAT IT DELIBERATELY DOES NOT. The rule is that one factor
- * drives both axes and the subtree rides on it — the whole group grows by the
- * same amount, in step. Which factor a DIAGONAL drag picks is a different
- * question and is NOT measured: the scale gesture used to blend both axes
- * (`(w + h + dx + dy) / (w + h)`, giving exactly 2 for this fixture's drag) and
- * now takes the axis the user pushed hardest in ratio terms, which is what the
- * resize gesture has always done. The audit says nothing about either, so this
- * file asserts the relationship rather than a number that would only be
- * restating whichever rule is in force.
+ * WHAT THIS PINS AND WHAT THE DEDICATED REGRESSION PINS. One factor drives both
+ * axes and the subtree rides on it — the whole group grows by the same amount,
+ * in step. TRN-SCALE-001 directly measured that a diagonal drag takes the axis
+ * pushed hardest in ratio terms; the exact asymmetric result is locked through
+ * the real Cmd-drag in `TransformInteraction.scopeScale.test.ts`. This file
+ * retains the complementary group/subtree relationship oracle.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -132,12 +129,10 @@ const DRAG = { x: 90, y: 90 };
 /**
  * The two factors the drag implies, one per axis.
  *
- * Both candidate coupling rules land inside this bracket and no third rule does:
- * the blend the deleted scale gesture used, `(w + h + dx + dy) / (w + h)`, is a
- * weighted mean of the two and therefore between them, and `resizeScope`'s
- * uniform coupling picks one of them outright. Asserting the BRACKET rather than
- * a value leaves the unmeasured question open (see the header) while still
- * failing a delta bug — a factor of 3 from a doubled drag is outside it.
+ * The authorized strongest-ratio rule lands on the bracket's upper end. This
+ * relationship test keeps both bounds because its purpose is to catch a delta
+ * arriving doubled or halved; the exact coupling decision has its own measured
+ * asymmetric engine and real-gesture regressions.
  */
 const AXIS_FACTORS = [
   (CONTAINER.width + DRAG.x) / CONTAINER.width, // 1.9

@@ -128,6 +128,35 @@ describe('resizeScope couples a corner to whichever axis the user pushed harder'
     expect(patches.get('a')!.height).toBeCloseTo(200, 6);
     expect(patches.get('b')!.x).toBeCloseTo(600, 6);
   });
+
+  it('uses the largest proportional axis change for the measured asymmetric drag', () => {
+    const measured: Scope = {
+      parentId: null,
+      members: [{
+        id: 'subject',
+        transform: { x: 1500, y: 2250, width: 300, height: 80, rotation: 0 },
+      }],
+      carried: [],
+      parentWorld: IDENTITY_AFFINE,
+      bounds: { x: 1500, y: 2250, width: 300, height: 80 },
+      orientation: 0,
+    };
+    const patches = applyScopeTransform(measured, resizeScope({
+      handle: 'se',
+      delta: { x: 60, y: 40 },
+      anchor: 'opposite',
+      coupling: 'uniform',
+      box: selectionBox(measured, AXIS_ALIGNED),
+    }));
+    const patch = patches.get('subject')!;
+
+    // The X-axis implies 1.2 while Y implies 1.5. The directly measured result
+    // uses 1.5 for both axes; the legacy weighted blend would instead produce
+    // 378.947368 × 101.052632 and cannot satisfy these literal outputs.
+    expect(patch).toMatchObject({ x: 1500, y: 2250, width: 450, height: 120 });
+    expect(patch.x! + patch.width! / 2).toBeCloseTo(1725, 9);
+    expect(patch.y! + patch.height! / 2).toBeCloseTo(2310, 9);
+  });
 });
 
 /**
