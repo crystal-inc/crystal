@@ -19,6 +19,7 @@ import { WorldTransformCache } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { KeyboardEmitter } from '../../src/core/KeyboardEmitter';
 
 interface TransformOverride {
   x: number;
@@ -191,6 +192,45 @@ describe('TransformInteraction rotate modifiers', () => {
 });
 
 describe('TransformInteraction live mid-gesture modifier recompute (snap without moving)', () => {
+  it('consumes physical DOM key edges in either order and restores the default preview', async () => {
+    const { ctx, getPresence } = setup();
+    const keyboard = new KeyboardEmitter();
+    keyboard.start();
+    Object.assign(ctx, { keyboard });
+    const t = new TransformInteraction(ctx);
+    const dispatch = (
+      type: 'keydown' | 'keyup',
+      key: 'Shift' | 'Alt',
+      shiftKey: boolean,
+      altKey: boolean,
+    ) => window.dispatchEvent(new KeyboardEvent(type, {
+      key,
+      shiftKey,
+      altKey,
+      bubbles: true,
+    }));
+
+    try {
+      t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
+      t.onPointerMove(ptr('pointermove', 300, 130), { x: 300, y: 130 }, RECT);
+      const read = () => getPresence()!.overrides.get('a')!.transform!;
+      expect(read()).toMatchObject({ x: 100, y: 50, width: 200, height: 80 });
+
+      dispatch('keydown', 'Alt', false, true);
+      expect(read()).toMatchObject({ x: 0, y: 50, width: 300, height: 80 });
+      dispatch('keydown', 'Shift', true, true);
+      expect(read()).toMatchObject({ x: 0, y: -30, width: 300, height: 240 });
+      dispatch('keyup', 'Alt', true, false);
+      expect(read()).toMatchObject({ x: 100, y: 50, width: 200, height: 160 });
+      dispatch('keyup', 'Shift', false, false);
+      expect(read()).toMatchObject({ x: 100, y: 50, width: 200, height: 80 });
+
+      await t.onPointerUp(ptr('pointercancel', 300, 130));
+    } finally {
+      keyboard.destroy();
+    }
+  });
+
   it('Shift keydown mid-resize recomputes to proportional WITHOUT a pointer move', () => {
     const { ctx, getPresence, fireKeydown } = setup();
     const t = new TransformInteraction(ctx);
