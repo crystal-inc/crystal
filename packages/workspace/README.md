@@ -48,6 +48,10 @@ src/
 │                                   atomic execution through `WorkspaceActionRunner` as ONE
 │                                   labeled undo step; frozen resources are re-hashed before use
 │       ├── createCandidateInstance.ts / nodeForestToCandidateOperations.ts — producers
+│       ├── postInsertEditContract.ts / postInsertEditPrivacyProjection.ts — strict bounded,
+│                                   content-free edit-batch wire contract and privacy projection
+│       ├── postInsertEditCapture.ts — consented local tracked transaction attribution,
+│                                   deterministic batching, retry, and lifecycle cleanup
 │       └── index.ts
 │
 ├── snapshots/                — canonical native scene data ⇄ a workspace
@@ -101,6 +105,7 @@ Barrel exports from `./src/index.ts`:
 | `parseCandidatePlacementAuthorization`, `parseCandidatePlacementBinding`, `parseCandidatePlacementGuard`, `parseCandidateOperationsArtifact`, `parseDesignProgramSourceMap`, `CandidatePlacementContractError` | strict placement trust-boundary parsers and their public `invalid-placement-contract` classification |
 | `createCandidatePlacementAuthorization`, `deriveCandidatePlacementOperations`, `bindCandidatePlacement` | host-authored placement authorization, read-only deterministic derivation, and isolated cumulative replay proof |
 | `hashCandidateOperations`, `hashCandidatePlacementOperations` | canonical hashes for the complete strictly parsed operation sequence and the placement-only suffix, respectively; the complete hasher captures one descriptor-safe snapshot under the 8 MiB / 10,000-entry limits before parsing |
+| `createPostInsertEditCaptureSession`, `parsePostInsertEditBatch`, `POST_INSERT_EDIT_BATCH_CONTRACT_HASH` | consented, receipt-bound observation of local tracked edits beneath committed candidate roots; emits deterministic bounded category/count summaries and privacy-projection hashes only |
 
 `candidate-place` is the only authority mode that can execute the
 `placeCandidateRoot` operation. Placement is not a parallel mutation path: it
@@ -122,6 +127,25 @@ suffix only), from the artifact's source/snapshot references, and from the
 placement-binding hash.
 
 `SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
+
+### Post-insert edit observation
+
+Post-insert capture is an observational workspace boundary, not a mutation or
+selection authority. A session starts only after independently re-hashing the
+current page snapshot against an exact `CandidateCommitReceiptV1`, confirming
+every unique created root, and receiving explicit telemetry consent. It listens
+at the Yjs transaction boundary and includes only local tracked direct, undo,
+and redo changes attributable to those roots. Remote, ephemeral, bootstrap,
+selection/viewport, and outside-subtree writes are excluded.
+
+Serialized batches contain closed category/source/node counts, elapsed counts,
+and hashes of a projection limited to node identity/type/parent relation,
+component-key presence, finite geometry, and text-length buckets. Raw text,
+names, paint/material/resource/variable/plugin values, snapshots, node payloads,
+prompts, presentation order, and pick labels are never serialized or hashed.
+Delivery runs after the editor transaction and cannot roll back or block it;
+failed bounded batches remain retryable, while close, abort, destroy, root
+deletion, and exact limits detach observation idempotently.
 
 ## Testing subpath
 
