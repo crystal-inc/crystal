@@ -513,7 +513,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     });
   });
 
-  it('keeps the visible west handle fixed under a turned parent while carrying descendants', async () => {
+  it('projects a horizontal screen drag into the turned box before scaling descendants', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('frame', {
@@ -524,18 +524,24 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     graph.updateComponent('turned', 'transform', { rotation: 37 });
     graph.addNode({
       ...createNode('group', {
-        transform: { x: 100, y: 80, width: 260, height: 150, rotation: 0 },
+        transform: { x: 100, y: 80, width: 380, height: 300, rotation: 0 },
       }),
       id: 'g',
     }, 'turned');
-    graph.addNode({
-      ...createNode('rect', {
-        transform: { x: 30, y: 25, width: 50, height: 45, rotation: 0 },
-      }),
-      id: 'r',
-    }, 'g');
+    const children = [
+      { id: 'small', x: 0, y: 0, width: 90, height: 50 },
+      { id: 'large', x: 310, y: 170, width: 70, height: 130 },
+    ] as const;
+    for (const child of children) {
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { ...child, rotation: 0 },
+        }),
+        id: child.id,
+      }, 'g');
+    }
     const selectedIds = new Set(['g']);
-    const { ctx } = makeCtx(graph, selectedIds);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
     const before = buildSelectionHitGeometry({
       selectedIds,
       graph,
@@ -547,12 +553,67 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     });
     const east = before.handles.find((handle) => handle.position === 'e')!;
     const heldBefore = before.handles.find((handle) => handle.position === 'w')!;
+
+    // Independent oracle: scalar trig only. The parent turns about its centre;
+    // neither selection placement nor any engine affine helper participates.
+    const radians = (37 * Math.PI) / 180;
+    const cos = Math.cos(radians);
+    const sin = Math.sin(radians);
+    const parentPoint = (point: Point): Point => {
+      const dx = point.x - 1000;
+      const dy = point.y - 1000;
+      return {
+        x: 1500 + dx * cos - dy * sin,
+        y: 1300 + dx * sin + dy * cos,
+      };
+    };
+    const fixed = parentPoint({ x: 100, y: 230 });
+    const grab = parentPoint({ x: 480, y: 230 });
+    expectPointWithin(
+      { x: heldBefore.screenX, y: heldBefore.screenY },
+      fixed,
+      1e-9,
+    );
+    expectPointWithin({ x: east.screenX, y: east.screenY }, grab, 1e-9);
+
+    const originalCorners = children.map((child) => [
+      parentPoint({ x: 100 + child.x, y: 80 + child.y }),
+      parentPoint({ x: 100 + child.x + child.width, y: 80 + child.y }),
+      parentPoint({
+        x: 100 + child.x + child.width,
+        y: 80 + child.y + child.height,
+      }),
+      parentPoint({ x: 100 + child.x, y: 80 + child.y + child.height }),
+    ]);
+    const screenDrag = { x: 80, y: 0 };
+    const boxLocalFactor = 1 + (screenDrag.x * cos + screenDrag.y * sin) / 380;
+    const worldAxisFactor = 1 + screenDrag.x / 380;
+    const scaleAboutFixed = (point: Point, factor: number): Point => ({
+      x: fixed.x + factor * (point.x - fixed.x),
+      y: fixed.y + factor * (point.y - fixed.y),
+    });
+    const expectedCorners = originalCorners.map((corners) =>
+      corners.map((corner) => scaleAboutFixed(corner, boxLocalFactor)),
+    );
+    const worldAxisCorners = originalCorners.map((corners) =>
+      corners.map((corner) => scaleAboutFixed(corner, worldAxisFactor)),
+    );
+    const candidateSeparation = Math.max(
+      ...expectedCorners.flatMap((corners, childIndex) =>
+        corners.map((corner, cornerIndex) => {
+          const world = worldAxisCorners[childIndex]![cornerIndex]!;
+          return Math.hypot(corner.x - world.x, corner.y - world.y);
+        }),
+      ),
+    );
+    expect(candidateSeparation).toBeGreaterThan(5);
+
     const interaction = new TransformInteraction(ctx);
-    const grab = { x: east.screenX, y: east.screenY };
     expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
-    const target = { x: grab.x + 73, y: grab.y - 11 };
+    const target = { x: grab.x + screenDrag.x, y: grab.y + screenDrag.y };
     interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+    expect(commits).toEqual(['Scale']);
 
     const after = buildSelectionHitGeometry({
       selectedIds,
@@ -566,8 +627,14 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     const heldAfter = after.handles.find((handle) => handle.position === 'w')!;
     expectPointWithin(
       { x: heldAfter.screenX, y: heldAfter.screenY },
-      { x: heldBefore.screenX, y: heldBefore.screenY },
+      fixed,
     );
-    expect(transformOf(graph, 'r').width).toBeGreaterThan(50);
+    children.forEach((child, childIndex) => {
+      const actual = getNodeWorldCorners(graph, child.id);
+      if (!actual) throw new Error(`${child.id} has no committed world corners`);
+      actual.forEach((corner, cornerIndex) => {
+        expectPointWithin(corner, expectedCorners[childIndex]![cornerIndex]!);
+      });
+    });
   });
 });

@@ -764,6 +764,94 @@ describe('TransformInteraction resize — an element inside a turned frame', () 
     // The child's LOCAL angle is 0 and its WORLD angle is the frame's 40.
     expect(preview.rotation).toBeCloseTo(FRAME_ROTATION, 9);
   });
+
+  it('projects a horizontal screen drag into the turned box axes', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'turned', { x: 500, y: 300, width: 2000, height: 2000 });
+    graph.updateComponent('turned', 'transform', { rotation: 37 });
+    addRect(
+      graph,
+      { id: 'child', x: 100, y: 80, width: 260, height: 150 },
+      'turned',
+    );
+
+    const selectedIds = new Set(['child']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    const fixedBefore = handlePoint(graph, ctx, selectedIds, 'w');
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+
+    // Independent oracle: the parent's rotation about its own centre is written
+    // out as scalar trig, with no production geometry or placement helper.
+    const radians = (37 * Math.PI) / 180;
+    const cos = Math.cos(radians);
+    const sin = Math.sin(radians);
+    const parentPoint = (point: Point): Point => {
+      const dx = point.x - 1000;
+      const dy = point.y - 1000;
+      return {
+        x: 1500 + dx * cos - dy * sin,
+        y: 1300 + dx * sin + dy * cos,
+      };
+    };
+    const fixedLocal = { x: 100, y: 155 };
+    const fixed = parentPoint(fixedLocal);
+    expectPointClose(fixedBefore, fixed, 1e-9);
+    expectPointClose(grab, parentPoint({ x: 360, y: 155 }), 1e-9);
+
+    const screenDrag = { x: 80, y: 0 };
+    const boxLocalFactor = 1 + (screenDrag.x * cos + screenDrag.y * sin) / 260;
+    const worldAxisFactor = 1 + screenDrag.x / 260;
+    const originalLocalCorners = [
+      { x: 100, y: 80 },
+      { x: 360, y: 80 },
+      { x: 360, y: 230 },
+      { x: 100, y: 230 },
+    ];
+    const stretch = (point: Point, factor: number): Point =>
+      parentPoint({
+        x: fixedLocal.x + factor * (point.x - fixedLocal.x),
+        y: point.y,
+      });
+    const expectedCorners = originalLocalCorners.map((corner) =>
+      stretch(corner, boxLocalFactor),
+    );
+    const worldAxisCorners = originalLocalCorners.map((corner) =>
+      stretch(corner, worldAxisFactor),
+    );
+    expect(
+      Math.max(
+        ...expectedCorners.map((corner, index) =>
+          Math.hypot(
+            corner.x - worldAxisCorners[index]!.x,
+            corner.y - worldAxisCorners[index]!.y,
+          ),
+        ),
+      ),
+    ).toBeGreaterThan(5);
+
+    await resize(graph, ctx, selectedIds, 'e', screenDrag);
+    expect(commits).toEqual(['Resize']);
+
+    const actualCorners = getNodeWorldCorners(graph, 'child');
+    if (!actualCorners) throw new Error('child has no committed world corners');
+    actualCorners.forEach((corner, index) => {
+      expectPointClose(corner, expectedCorners[index]!);
+    });
+    const fixedAfter = buildSelectionHitGeometry({
+      selectedIds,
+      graph,
+      presence: ctx.presence,
+      worldTransformCache: new WorldTransformCache(),
+      viewport: VIEWPORT,
+      editingNodeId: null,
+      hoveredId: null,
+    }).handles.find((handle) => handle.position === 'w');
+    if (!fixedAfter) throw new Error('selection advertises no west handle after resize');
+    expectPointClose(
+      { x: fixedAfter.screenX, y: fixedAfter.screenY },
+      fixed,
+    );
+  });
 });
 
 describe('TransformInteraction resize — full-affine live geometry', () => {
