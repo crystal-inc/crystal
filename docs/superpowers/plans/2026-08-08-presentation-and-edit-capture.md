@@ -652,6 +652,7 @@ inherited nested untracked duplicate. Never add the inherited nested path.
 - Modify: `apps/server/__tests__/features/frontier-run/domain/terminal.test.ts`
 - Modify: `apps/server/__tests__/features/frontier-run/f0-exit-journey.integration.test.ts`
 - Modify: `apps/server/__tests__/features/frontier-run/frontier-run.module.test.ts`
+- Modify: `apps/server/__tests__/features/frontier-attended/attendedCommitJourney.integration.test.ts`
 
 **Interfaces:**
 
@@ -796,7 +797,8 @@ sub_git .private/glaze-server add \
   apps/server/__tests__/features/frontier-run/domain/reduce.test.ts \
   apps/server/__tests__/features/frontier-run/domain/terminal.test.ts \
   apps/server/__tests__/features/frontier-run/f0-exit-journey.integration.test.ts \
-  apps/server/__tests__/features/frontier-run/frontier-run.module.test.ts
+  apps/server/__tests__/features/frontier-run/frontier-run.module.test.ts \
+  apps/server/__tests__/features/frontier-attended/attendedCommitJourney.integration.test.ts
 sub_git .private/glaze-server diff --cached --check
 sub_git .private/glaze-server commit -m "feat(frontier): publish diversity-only portfolios"
 ```
