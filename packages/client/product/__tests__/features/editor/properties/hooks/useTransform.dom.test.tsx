@@ -3,11 +3,14 @@ import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import {
   canonicalLinearSegment,
+  getNodeWorldCorners,
   getNodePointBoundsInParent,
   getNodePositionBoundsInWorld,
   mapAffinePoint,
   nodeWorldAffine,
+  transformAffine,
 } from '@repo/engine/geometry';
+import { publishedSelectionFlipPatches } from '@repo/renderer';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene, type SceneGraphLike } from '@repo/engine/scene';
@@ -597,19 +600,14 @@ describe('useTransform', () => {
     expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(20);
   });
 
-  it('toggleFlipHorizontal applies per-node uniformly', async () => {
+  it('toggleFlipHorizontal keeps a single selection on the per-node path', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
       ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
       id: 'a',
     });
-    page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 100, y: 100, width: 10, height: 10 , rotation: 0 } }),
-      id: 'b',
-    });
-
-    const { result } = renderHook(() => useTransform(['a', 'b']), { wrapper });
+    const { result } = renderHook(() => useTransform(['a']), { wrapper });
     await act(async () => {
       result.current.toggleFlipHorizontal();
       await Promise.resolve();
@@ -617,10 +615,9 @@ describe('useTransform', () => {
     });
 
     expect(page.sceneGraph.getNode('a')?.components.transform.flipHorizontal).toBe(true);
-    expect(page.sceneGraph.getNode('b')?.components.transform.flipHorizontal).toBe(true);
   });
 
-  it('panel flip preserves each rotated node world centre and reverses its own handedness', async () => {
+  it('multi panel flip reflects rotated nodes around the shared wrapper and reverses handedness', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     const transforms = {
@@ -654,6 +651,37 @@ describe('useTransform', () => {
     const geometryBefore = new Map(
       ids.map((id) => [id, worldCenterAndHandedness(page.sceneGraph, id)]),
     );
+    const allCorners = ids.flatMap((id) => [
+      ...(getNodeWorldCorners(page.sceneGraph, id) ?? []),
+    ]);
+    const wrapperPivotX =
+      (Math.min(...allCorners.map(({ x }) => x)) +
+        Math.max(...allCorners.map(({ x }) => x))) /
+      2;
+    const exactPatches = publishedSelectionFlipPatches({
+      selectedIds: new Set(ids),
+      graph: page.sceneGraph,
+      presence: null,
+      axis: 'horizontal',
+    });
+    if (!exactPatches) throw new Error('Expected complete renderer flip patches');
+    const exactCentres = new Map(ids.map((id) => {
+      const node = page.sceneGraph.getNode(id)!;
+      const transform = {
+        ...node.components.transform,
+        ...exactPatches.get(id),
+      };
+      return [id, mapAffinePoint(transformAffine(transform), {
+        x: transform.width / 2,
+        y: transform.height / 2,
+      })] as const;
+    }));
+    for (const id of ids) {
+      const before = geometryBefore.get(id)!;
+      const exact = exactCentres.get(id)!;
+      expect(exact.x).toBeCloseTo(2 * wrapperPivotX - before.center.x, 10);
+      expect(exact.y).toBeCloseTo(before.center.y, 10);
+    }
     const transformsBefore = new Map(
       ids.map((id) => [id, page.sceneGraph.getNode(id)!.components.transform]),
     );
@@ -677,8 +705,13 @@ describe('useTransform', () => {
     for (const id of ids) {
       const before = geometryBefore.get(id)!;
       const after = worldCenterAndHandedness(page.sceneGraph, id);
-      expect(after.center.x).toBeCloseTo(before.center.x, 10);
-      expect(after.center.y).toBeCloseTo(before.center.y, 10);
+      // The renderer facade is exact above. SceneGraph then applies the rect
+      // transform write policy (integer x/y), so persistence may move either
+      // centre by less than one pixel from that exact answer.
+      const exact = exactCentres.get(id)!;
+      expect(Math.abs(after.center.x - exact.x)).toBeLessThan(1);
+      expect(Math.abs(after.center.y - exact.y)).toBeLessThan(1);
+      expect(Math.abs(after.center.x - before.center.x)).toBeGreaterThan(100);
       expect(after.handedness).toBe(-before.handedness);
     }
 
@@ -700,8 +733,9 @@ describe('useTransform', () => {
       );
       const before = geometryBefore.get(id)!;
       const redone = worldCenterAndHandedness(page.sceneGraph, id);
-      expect(redone.center.x).toBeCloseTo(before.center.x, 10);
-      expect(redone.center.y).toBeCloseTo(before.center.y, 10);
+      const exact = exactCentres.get(id)!;
+      expect(Math.abs(redone.center.x - exact.x)).toBeLessThan(1);
+      expect(Math.abs(redone.center.y - exact.y)).toBeLessThan(1);
       expect(redone.handedness).toBe(-before.handedness);
     }
   });

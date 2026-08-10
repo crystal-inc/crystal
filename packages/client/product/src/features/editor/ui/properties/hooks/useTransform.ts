@@ -11,6 +11,7 @@ import { useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
+import { flipSelection } from '@/features/editor/core/operations/flipSelection';
 
 /**
  * The transform fields a panel field writes ONE NUMBER onto.
@@ -79,8 +80,9 @@ type PerElementField = 'x' | 'y' | 'width' | 'height' | 'rotation';
  *   length and rotation untouched. `getNodePanelPosition` is the single reader
  *   both the display and the write go through, which is what keeps them in the
  *   same unit.
- * - Flip (`toggleFlipHorizontal` / `toggleFlipVertical`) applies per node
- *   uniformly — there's no "flip the selection as a group" mode yet.
+ * - Flip (`toggleFlipHorizontal` / `toggleFlipVertical`) preserves the existing
+ *   per-element behavior for one node. From two nodes upward it reflects each
+ *   renderer-published selection scope around that scope's visible box.
  */
 export function useTransform(ids: readonly string[]) {
   const { write } = useLiveEditSession();
@@ -166,10 +168,11 @@ export function useTransform(ids: readonly string[]) {
   const setRotation = (v: number) =>
     setOnEach(EDIT_LABEL.rotation, 'rotation', () => v);
 
-  // Flip applies per-node uniformly — toggleFlipHorizontal on a multi-selection
-  // flips each node in place using its own transform rather than mirroring
-  // across the bbox center. Group-flip semantics are not in scope here.
-  const writeFlip = (label: string, axis: FlipAxis) =>
+  const writeFlip = (label: string, axis: FlipAxis) => {
+    if (ids.length >= 2) {
+      void flipSelection(ids, axis);
+      return;
+    }
     emit(label, (g) =>
       ids.map((id) =>
         transformTarget(g, id, ({ components: { transform: t } }) =>
@@ -180,6 +183,7 @@ export function useTransform(ids: readonly string[]) {
         ),
       ),
     );
+  };
 
   return {
     x: read((n) => getNodePanelPosition(n).x),
