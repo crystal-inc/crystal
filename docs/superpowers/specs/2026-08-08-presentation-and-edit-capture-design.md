@@ -98,7 +98,7 @@ The presentation builder receives a bounded set of candidate records. Each recor
 - the exact canonical render reference used by that candidate;
 - the sealed direction id and one short presentation thesis;
 - the strict diversity fingerprint used for pairwise distances;
-- the prepublication Tier A/Tier B gate report produced by the completed layout pipeline;
+- the durable qualification binding produced after the completed layout pipeline;
 - the candidate's copy-risk outcome and policy binding.
 
 The existing candidate commit view carries an older, incomplete fingerprint shape while the
@@ -111,9 +111,11 @@ reconstructs the existing full `DiversityFingerprintV1` used by `diversityDistan
 components, unbound embedding bytes, or disagreement with the candidate/render refuse the candidate;
 they never fall back to the reduced legacy fields.
 
-The builder independently checks the relational bindings it relies on: candidate id, direction id,
-canonical render, context/run scope, generation manifest, gate phase, and copy-risk decision. A
-transported boolean is never admission authority.
+The durable publisher independently resolves the candidate bytes and checks every relational binding
+it relies on: candidate id, direction id, canonical render, context/run scope, generation manifest,
+and copy-risk decision. It then invokes the shared product qualification and copy-risk authorities to
+re-run the gates from durable evidence. A transported boolean or caller-supplied report is never
+admission authority; any available prepublication report is audit evidence only.
 
 The direction thesis is stated intent, not a claim about the artifact. It is one trimmed line of
 1–280 Unicode code units. The upstream direction contract adopts the same bound so presentation does
@@ -123,8 +125,8 @@ not truncate, summarize, or invent copy after generation.
 
 A candidate is eligible to be presented only when all of the following are true:
 
-- the prepublication report is strict, bound to this pipeline result, and has no Tier A failure;
-- `failedApplicableBlockingCheckIds` is empty after the exact Tier B report is parsed;
+- the shared product authority re-runs the exact Tier A/Tier B composition from durable evidence and
+  returns no Tier A failure and no failed applicable blocking Tier B check;
 - copy risk is `safe` or `not-applicable`; `blocked` and `abstained` both refuse presentation;
 - the candidate/direction/render/context bindings are exact;
 - the thesis satisfies the presentation contract.
@@ -193,6 +195,8 @@ interface PortfolioPresentationEntryV1 {
   readonly thesis: string;
   readonly canonicalRenderRef: OwnerScopedArtifactRefV1<'canonical-render'>;
   readonly diversityFingerprintHash: string;
+  readonly productEligibilityHash: string;
+  readonly copyRiskDecisionHash: string;
   readonly nearestEarlierDistance: number | null;
 }
 ```
