@@ -77,6 +77,19 @@ impl Kind {
     }
 }
 
+/// Validated parametric inputs for a polygon or star silhouette.
+///
+/// `inner_ratio == None` selects a regular polygon. `Some(ratio)` interleaves
+/// one inner anchor between each pair of outer anchors. The delta reader will
+/// attach this scene-owned model to `Shape` during the protocol cutover; the
+/// radial geometry kernel already consumes this one type so no render-local
+/// duplicate can drift from the mirror model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RadialShapeData {
+    pub point_count: u16,
+    pub inner_ratio: Option<f32>,
+}
+
 /// One instance component-property VALUE (B.1a — CP component-properties). The
 /// wire carries the value's kind byte so the reader round-trips all three
 /// property flavors even though only `Bool` is READ by the paint walk today:
