@@ -56,7 +56,6 @@ function makeProvider(
       theme: 'light',
       dotColor: 0,
       background: 0,
-      primaryColor: 0x0066ff,
       selectionColor: 0x0066ff,
       backgroundPattern: 'dots',
       canvasColor: '#fff',

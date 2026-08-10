@@ -1,14 +1,4 @@
-import { ALT_KEY_SYMBOL, MOD_KEY_SYMBOL } from '@/shared/utils/keyboard'
-
-const KEY_SYMBOLS: Record<string, string> = {
-  ctrl: MOD_KEY_SYMBOL,
-  shift: '⇧',
-  alt: ALT_KEY_SYMBOL,
-}
-
-function formatKey(key: string): string {
-  return KEY_SYMBOLS[key.toLowerCase()] ?? key.toUpperCase()
-}
+import { formatShortcutKeys } from '@/shared/utils/keyboard'
 
 interface ShortcutBadgeProps {
   keys: string[]
@@ -23,7 +13,7 @@ export function ToolbarShortcutBadge({ keys, active }: ShortcutBadgeProps) {
     >
       {keys.map((key) => (
         <kbd key={key} className="font-sans">
-          {formatKey(key)}
+          {formatShortcutKeys([key])}
         </kbd>
       ))}
     </span>

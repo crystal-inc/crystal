@@ -3,6 +3,10 @@ import { requireGraph } from '@/features/editor/core/stores/scene'
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc'
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions'
 
+function assertNeverReplaceInput(input: never): never {
+  throw new Error(`Unhandled collection input: ${String(input)}`)
+}
+
 function _replaceCollectionItems(input: ReplaceCollectionItemsInput): OperationResult {
   try {
     const graph = requireGraph()
@@ -12,9 +16,19 @@ function _replaceCollectionItems(input: ReplaceCollectionItemsInput): OperationR
         error: { code: 'replace-collection-items-failed', message: `Node ${input.nodeId} not found` },
       }
     }
-    if (input.collection === 'fills') graph.replaceCollectionItems(input.nodeId, 'fills', input.items)
-    else if (input.collection === 'strokes') graph.replaceCollectionItems(input.nodeId, 'strokes', input.items)
-    else graph.replaceCollectionItems(input.nodeId, 'effects', input.items)
+    switch (input.collection) {
+      case 'fills':
+        graph.replaceCollectionItems(input.nodeId, input.collection, input.items)
+        break
+      case 'strokes':
+        graph.replaceCollectionItems(input.nodeId, input.collection, input.items)
+        break
+      case 'effects':
+        graph.replaceCollectionItems(input.nodeId, input.collection, input.items)
+        break
+      default:
+        return assertNeverReplaceInput(input)
+    }
     return { ok: true }
   } catch (error) {
     return {

@@ -6,6 +6,8 @@ import {
   type FlatChromeState,
 } from '../../../src/render-core/chrome/encodeChrome';
 import {
+  CHROME_COMPONENT_SET_OUTLINE_OFFSETS,
+  CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE,
   CHROME_CORNER_HANDLE_OFFSETS,
   CHROME_CORNER_HANDLE_RECORD_SIZE,
   CHROME_CURSOR_OFFSETS,
@@ -37,6 +39,7 @@ import {
   CHROME_SNAP_LINE_OFFSETS,
   CHROME_SNAP_LINE_RECORD_SIZE,
 } from '../../../src/render-core/generated/deltaLayoutV2';
+import { COMPONENT_SELECTION_COLOR } from '../../../src/config';
 
 /** A chrome state exercising every record kind + the trailing blob. */
 function fullState(): FlatChromeState {
@@ -44,7 +47,7 @@ function fullState(): FlatChromeState {
     selection: [
       {
         bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0.5 },
-        isComponent: true,
+        usesComponentAccent: true,
         isPrimary: true,
         showHandles: true,
         isDropTarget: false,
@@ -56,7 +59,14 @@ function fullState(): FlatChromeState {
       { axis: 1, value: 42 },
     ],
     marquee: { x: 5, y: 6, w: 7, h: 8 },
-    hover: { x: 1, y: 2, w: 3, h: 4, rotation: 0.25 },
+    hover: {
+      x: 1,
+      y: 2,
+      w: 3,
+      h: 4,
+      rotation: 0.25,
+      usesComponentAccent: true,
+    },
     labels: [
       {
         x: 1,
@@ -108,8 +118,9 @@ function fullState(): FlatChromeState {
       { x: 400, y: 410, w: 20, h: 200, color: 0xff000033 },
       { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
     ],
+    componentSetOutlines: [{ x: 11, y: 12, w: 130, h: 90 }],
     selectionColor: 0x0d99ffff,
-    primaryColor: 0x7b61ffff,
+    componentSelectionColor: COMPONENT_SELECTION_COLOR,
     theme: 'dark',
   };
 }
@@ -140,14 +151,18 @@ describe('encodeChrome', () => {
     expect(view.getUint16(CHROME_HEADER_OFFSETS.remoteSelectionCount, true)).toBe(2);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.penGuideCount, true)).toBe(2);
     expect(view.getUint16(CHROME_HEADER_OFFSETS.layoutGridCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.componentSetOutlineCount, true)).toBe(1);
 
     const flags = view.getUint16(CHROME_HEADER_OFFSETS.flags, true);
     expect(flags & CHROME_HEADER_FLAGS.HAS_MARQUEE).toBeTruthy();
     expect(flags & CHROME_HEADER_FLAGS.HAS_HOVER).toBeTruthy();
+    expect(flags & CHROME_HEADER_FLAGS.HOVER_USES_COMPONENT_ACCENT).toBeTruthy();
 
     expect(view.getUint8(CHROME_HEADER_OFFSETS.theme)).toBe(1); // dark
     expect(view.getUint32(CHROME_HEADER_OFFSETS.selectionColor, true)).toBe(0x0d99ffff);
-    expect(view.getUint32(CHROME_HEADER_OFFSETS.primaryColor, true)).toBe(0x7b61ffff);
+    expect(view.getUint32(CHROME_HEADER_OFFSETS.componentSelectionColor, true)).toBe(
+      COMPONENT_SELECTION_COLOR,
+    );
   });
 
   it('records appear in wire order and the trailing blob holds label texts then cursor names', () => {
@@ -163,7 +178,7 @@ describe('encodeChrome', () => {
     expect(view.getFloat32(off + CHROME_SELECTION_OFFSETS.x, true)).toBe(sel.bbox.x);
     expect(view.getFloat32(off + CHROME_SELECTION_OFFSETS.rotation, true)).toBe(sel.bbox.rotation);
     const selFlags = view.getUint8(off + CHROME_SELECTION_OFFSETS.flags);
-    expect(selFlags & CHROME_SELECTION_FLAGS.IS_COMPONENT).toBeTruthy();
+    expect(selFlags & CHROME_SELECTION_FLAGS.USES_COMPONENT_ACCENT).toBeTruthy();
     expect(selFlags & CHROME_SELECTION_FLAGS.IS_PRIMARY).toBeTruthy();
     expect(selFlags & CHROME_SELECTION_FLAGS.SHOW_HANDLES).toBeTruthy();
     expect(selFlags & CHROME_SELECTION_FLAGS.IS_DROP_TARGET).toBeFalsy();
@@ -281,6 +296,14 @@ describe('encodeChrome', () => {
       off += CHROME_LAYOUT_GRID_RECORD_SIZE;
     }
 
+    for (const outline of state.componentSetOutlines) {
+      expect(view.getFloat32(off + CHROME_COMPONENT_SET_OUTLINE_OFFSETS.x, true)).toBe(outline.x);
+      expect(view.getFloat32(off + CHROME_COMPONENT_SET_OUTLINE_OFFSETS.y, true)).toBe(outline.y);
+      expect(view.getFloat32(off + CHROME_COMPONENT_SET_OUTLINE_OFFSETS.w, true)).toBe(outline.w);
+      expect(view.getFloat32(off + CHROME_COMPONENT_SET_OUTLINE_OFFSETS.h, true)).toBe(outline.h);
+      off += CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE;
+    }
+
     // Trailing blob: label texts then cursor names, in record order.
     const decode = new TextDecoder();
     for (let i = 0; i < state.labels.length; i++) {
@@ -314,8 +337,9 @@ describe('encodeChrome', () => {
       remoteSelections: [],
       penGuides: [],
       layoutGrids: [],
+      componentSetOutlines: [],
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
       theme: 'light',
     };
     const bytes = serializeChrome(state);

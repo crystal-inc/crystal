@@ -895,7 +895,7 @@ function buildChromeState(): FlatChromeState {
     selection: [
       {
         bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0.5 },
-        isComponent: true,
+        usesComponentAccent: true,
         isPrimary: true,
         showHandles: true,
         isDropTarget: false,
@@ -910,7 +910,14 @@ function buildChromeState(): FlatChromeState {
     // A populated hover box (rotation in RADIANS) — exercises the hover record
     // POPULATED across the wire, closing the one offset-drift blind spot where
     // only its ABSENCE was previously tested.
-    hover: { x: 11, y: 22, w: 33, h: 44, rotation: Math.PI / 6 },
+    hover: {
+      x: 11,
+      y: 22,
+      w: 33,
+      h: 44,
+      rotation: Math.PI / 6,
+      usesComponentAccent: false,
+    },
     labels: [
       {
         x: 1,
@@ -956,8 +963,9 @@ function buildChromeState(): FlatChromeState {
       { x: 400, y: 410, w: 20, h: 200, color: 0xff000033 },
       { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
     ],
+    componentSetOutlines: [{ x: 11, y: 12, w: 130, h: 90 }],
     selectionColor: 0x0d99ffff,
-    primaryColor: 0x7b61ffff,
+    componentSelectionColor: 0x7b61ffff,
     theme: 'dark',
   };
 }

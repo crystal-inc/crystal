@@ -15,6 +15,7 @@ import {
   type ConstraintChildInput,
   type LayoutChildInput,
 } from '@repo/engine/layout';
+import { hasMultipleVariants } from '@repo/engine/scene';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import { layoutTextDoc } from '../../shapes/text/layout';
 import { logicalToPhysical } from '../../shapes/text/logicalToPhysical';
@@ -324,6 +325,13 @@ const autoFitStage: GeometryStage = {
   name: 'auto-fit',
   project({ read, affectedIds }) {
     const plan = new Map<string, NodeComponentOverride>();
+    const getChildren = (parentId: string) =>
+      read
+        .getChildIds(parentId)
+        .flatMap((childId) => {
+          const child = read.getNode(childId);
+          return child ? [child] : [];
+        });
     for (const id of orderedGeometryIds(read, affectedIds, 'bottom-up')) {
       const node = read.getNode(id);
       if (
@@ -348,7 +356,11 @@ const autoFitStage: GeometryStage = {
         maxY = Math.max(maxY, transform.y + transform.height);
       }
       if (!Number.isFinite(minX)) continue;
-      const padding = getAutoFitPadding(node);
+      const padding =
+        hasComponent(node, 'componentSet') &&
+        !hasMultipleVariants(id, getChildren)
+          ? 0
+          : getAutoFitPadding(node);
       const offsetX = minX - padding;
       const offsetY = minY - padding;
       const transform = node.components.transform;

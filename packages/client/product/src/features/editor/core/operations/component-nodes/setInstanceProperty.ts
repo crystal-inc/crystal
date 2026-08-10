@@ -6,6 +6,7 @@ import { deriveVariantAxes, getVariantsOf, resolveVariantId } from '@repo/engine
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { applyVariantSwitch } from './applyVariantSwitch';
 
 function graphChildren(graph: SceneGraphLike, parentId: string): BaseNode[] {
   return graph.getChildIds(parentId)
@@ -53,7 +54,10 @@ async function _setInstanceProperty(input: SetInstancePropertyInput): Promise<Op
           variants,
           defaultVariantId || instance.components.instance.activeVariantId,
         );
-        scene.updateComponent(input.instanceId, 'instance', { activeVariantId: resolved });
+        // Picking an axis value IS switching variants, so it goes through the
+        // same write as the manual picker — and it lands in this same
+        // transaction, so the swap and the resize are one undo entry.
+        applyVariantSwitch(scene, graph, instance, resolved);
       }
     }
 

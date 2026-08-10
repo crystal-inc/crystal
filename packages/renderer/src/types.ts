@@ -115,8 +115,6 @@ export interface CanvasStateProvider {
     dotColor: number;
     /** Canvas background fill, 0xRRGGBB. */
     background: number;
-    /** Primary accent, 0xRRGGBBAA straight — the chrome-wire format (carries alpha). */
-    primaryColor: number;
     /** Selection accent, 0xRRGGBBAA straight — the chrome-wire format (carries alpha). */
     selectionColor: number;
     backgroundPattern: 'dots' | 'plain';
