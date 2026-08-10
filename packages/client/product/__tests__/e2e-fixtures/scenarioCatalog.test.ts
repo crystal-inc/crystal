@@ -2,7 +2,7 @@ import {
   createStandaloneSceneGraph,
   createStandaloneVariableStore,
 } from "@repo/engine/testing";
-import { textFragmentToPmJson } from "@repo/engine/nodes";
+import { createNode, textFragmentToPmJson } from "@repo/engine/nodes";
 import {
   getIntersectionArea,
   getNodeRotatedVisualBounds,
@@ -13,9 +13,55 @@ import {
   E2E_SCENARIO_ENTRIES,
   E2E_WORKSPACE,
   INITIAL_E2E_SCENARIO,
+  SELECTION_TRANSFORM_E2E_CASES,
   TEXT_PROPERTIES_PROBE_REGION,
   type E2EScenarioId,
 } from "@/features/e2e-fixtures/scenarioCatalog";
+import { sceneFingerprint } from "@/features/e2e-fixtures/scenarioWorkspace";
+
+type TestGraph = ReturnType<typeof createStandaloneSceneGraph>;
+
+function requireSelectionTransformsScenario() {
+  const scenario = E2E_SCENARIO_ENTRIES.find(
+    (entry) => entry.id === "selection-transforms",
+  );
+  expect(scenario, "selection-transforms scenario is registered").toBeDefined();
+  return scenario!;
+}
+
+function publicSceneSnapshot(graph: TestGraph) {
+  const nodes = [...graph.getAllNodes().values()];
+  const namesById = new Map(nodes.map((node) => [node.id, node.name]));
+  return nodes
+    .map((node) => ({
+      name: node.name,
+      type: node.type,
+      parentName:
+        node.parentId === null ? null : (namesById.get(node.parentId) ?? null),
+      transform: node.components.transform,
+      bounds: getNodeRotatedVisualBounds(graph, node.id),
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+function recreateInReverseCreationOrder(source: TestGraph): TestGraph {
+  const nodes = [...source.getAllNodes().values()];
+  const nodesById = new Map(nodes.map((node) => [node.id, node]));
+  const depth = (nodeId: string): number => {
+    const parentId = nodesById.get(nodeId)?.parentId;
+    return parentId === null || parentId === undefined
+      ? 0
+      : depth(parentId) + 1;
+  };
+  const reversed = createStandaloneSceneGraph();
+  for (const node of nodes.toSorted((left, right) => {
+    const depthDifference = depth(left.id) - depth(right.id);
+    return depthDifference || right.name.localeCompare(left.name);
+  })) {
+    reversed.addNode({ ...node, parentId: null }, node.parentId);
+  }
+  return reversed;
+}
 
 describe("scenarioCatalog", () => {
   it('owns one canonical workspace and the approved E2E scenarios', () => {
@@ -28,11 +74,13 @@ describe("scenarioCatalog", () => {
       "empty",
       'text-properties',
       'component-instance-property-overrides',
+      'selection-transforms',
     ]);
     expect(E2E_SCENARIO_ENTRIES).toEqual([
       INITIAL_E2E_SCENARIO,
       E2E_SCENARIOS['text-properties'],
       E2E_SCENARIOS['component-instance-property-overrides'],
+      expect.objectContaining({ id: 'selection-transforms' }),
     ]);
     expect(INITIAL_E2E_SCENARIO).toMatchObject({
       id: "empty",
@@ -54,6 +102,16 @@ describe("scenarioCatalog", () => {
       activePageKey: "main",
       pages: [{ key: "main", name: "Page 1" }],
       viewport: { x: 0, y: 0, scale: 1 },
+    });
+    expect(
+      E2E_SCENARIO_ENTRIES.find(
+        (entry) => entry.id === "selection-transforms",
+      ),
+    ).toMatchObject({
+      id: 'selection-transforms',
+      activePageKey: "main",
+      pages: [{ key: "main", name: "Page 1" }],
+      viewport: { x: 20, y: 20, scale: 0.6 },
     });
   });
 
@@ -169,6 +227,145 @@ describe("scenarioCatalog", () => {
         expect(instance?.components.effects).toBeUndefined();
       }
     }
+  });
+
+  it('builds the transform catalog from unique public names with order-independent final geometry', () => {
+    const scenario = requireSelectionTransformsScenario();
+    const forward = createStandaloneSceneGraph();
+    scenario.build({
+      pages: new Map([["main", forward]]),
+      variables: createStandaloneVariableStore(),
+    });
+    const reversed = recreateInReverseCreationOrder(forward);
+
+    expect(sceneFingerprint(reversed)).toBe(sceneFingerprint(forward));
+    expect(publicSceneSnapshot(reversed)).toEqual(publicSceneSnapshot(forward));
+
+    const snapshot = publicSceneSnapshot(forward);
+    expect(snapshot.map((node) => node.name)).toEqual([
+      'Asymmetric Sibling Tall',
+      'Asymmetric Sibling Wide',
+      'Carry Ancestor',
+      'Carry Grandchild',
+      'Carry Selected Descendant',
+      'Rotated Asymmetric Large',
+      'Rotated Asymmetric Pair',
+      'Rotated Asymmetric Small',
+      'Two Parent Frame A',
+      'Two Parent Frame B',
+      'Two Parent Member A',
+      'Two Parent Member B',
+    ]);
+    expect(new Set(snapshot.map((node) => node.name)).size).toBe(
+      snapshot.length,
+    );
+    expect(snapshot).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'Asymmetric Sibling Wide',
+          parentName: null,
+          transform: expect.objectContaining({
+            width: 300,
+            height: 80,
+            rotation: 0,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Two Parent Member A',
+          parentName: 'Two Parent Frame A',
+          transform: expect.objectContaining({
+            width: 120,
+            height: 70,
+            rotation: 11,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Two Parent Member B',
+          parentName: 'Two Parent Frame B',
+          transform: expect.objectContaining({
+            width: 90,
+            height: 140,
+            rotation: -19,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Rotated Asymmetric Pair',
+          parentName: null,
+          transform: expect.objectContaining({
+            width: 380,
+            height: 300,
+            rotation: 37,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Carry Selected Descendant',
+          parentName: 'Carry Ancestor',
+          transform: expect.objectContaining({
+            width: 150,
+            height: 110,
+            rotation: -17,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Carry Grandchild',
+          parentName: 'Carry Selected Descendant',
+          transform: expect.objectContaining({
+            width: 45,
+            height: 30,
+            rotation: 7,
+          }),
+        }),
+      ]),
+    );
+  });
+
+  it('reserves only resolved transform rows and keeps derived reservations distinct from protected provenance', () => {
+    expect(SELECTION_TRANSFORM_E2E_CASES).toEqual([
+      {
+        id: 'TRN-SCALE-001',
+        title: 'diagonal modifier scale uses the strongest axis',
+        classification: 'measured',
+      },
+      {
+        id: 'TRN-SCALE-002',
+        title: 'rotated group scale keeps the opposite published-frame handle fixed',
+        classification: 'measured',
+      },
+      {
+        id: 'TRN-CARRY-001',
+        title: 'a selected descendant is transformed exactly once by its own scope',
+        classification: 'derived',
+      },
+      {
+        id: 'TRN-SCALE-003',
+        title: 'a rotated-frame drag uses the published local axes',
+        classification: 'derived',
+      },
+    ]);
+    expect(SELECTION_TRANSFORM_E2E_CASES.map((entry) => entry.id)).not.toEqual(
+      expect.arrayContaining<string>([
+        'TRN-RESIZE-001',
+        'TRN-FLIP-001',
+        'TRN-FLIP-002',
+        'TRN-FLIP-003',
+        'TRN-GUARD-001A',
+        'TRN-GUARD-001B',
+      ]),
+    );
+  });
+
+  it('rejects duplicate public node names before they become ambiguous E2E selectors', () => {
+    const graph = createStandaloneSceneGraph();
+    for (const x of [0, 100]) {
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x, y: 0, width: 50, height: 40, rotation: 0 },
+        }),
+        name: 'Ambiguous fixture',
+      });
+    }
+
+    expect(() => sceneFingerprint(graph)).toThrow(/unique public node name/i);
   });
 
   it('builds every approved text-property source as ordinary deterministic product data', () => {
