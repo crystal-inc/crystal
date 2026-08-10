@@ -819,6 +819,7 @@ listed above. Any newly discovered migration path is added to this file list bef
 - Modify: `packages/workspace/src/undo/Undo.ts`
 - Modify: `packages/workspace/README.md`
 - Test: `packages/workspace/__tests__/Undo.test.ts`
+- Modify: `packages/workspace/__tests__/operations/candidate/candidateCommitArchitecture.test.ts`
 - Create: `packages/workspace/__tests__/operations/candidate/postInsertEditContract.test.ts`
 - Create: `packages/workspace/__tests__/operations/candidate/postInsertEditPrivacyProjection.test.ts`
 - Create: `packages/workspace/__tests__/operations/candidate/postInsertEditCapture.test.ts`
@@ -979,6 +980,7 @@ git add \
   packages/workspace/src/undo/Undo.ts \
   packages/workspace/README.md \
   packages/workspace/__tests__/Undo.test.ts \
+  packages/workspace/__tests__/operations/candidate/candidateCommitArchitecture.test.ts \
   packages/workspace/__tests__/operations/candidate/postInsertEditContract.test.ts \
   packages/workspace/__tests__/operations/candidate/postInsertEditPrivacyProjection.test.ts \
   packages/workspace/__tests__/operations/candidate/postInsertEditCapture.test.ts \
