@@ -3,12 +3,13 @@ import type {
   ClickOptions,
   DragDestination,
   GestureOptions,
+  HeldPointerGesture,
   Point,
   PointerInput,
   Rect,
   RelativePoint,
   WheelOptions,
-} from "../core/input/input.ts";
+} from '../core/input/input.ts';
 
 export interface PointerTargetActions {
   movePointerTo(at?: RelativePoint): Promise<void>;
@@ -16,8 +17,12 @@ export interface PointerTargetActions {
   doubleClick(options?: ClickOptions): Promise<void>;
   rightClick(options?: ClickOptions): Promise<void>;
   longPress(options?: ClickOptions): Promise<void>;
-  drag(options: Omit<BoundsDragOptions, "bounds">): Promise<void>;
+  drag(options: Omit<BoundsDragOptions, 'bounds'>): Promise<void>;
   dragBy(delta: Point, options?: GestureOptions): Promise<void>;
+  beginDragBy(
+    delta: Point,
+    options?: GestureOptions,
+  ): Promise<HeldPointerGesture>;
   dragThrough(
     points: readonly RelativePoint[],
     options?: GestureOptions,
@@ -30,7 +35,7 @@ export interface PointerTargetActions {
 }
 
 function deepFreeze<T>(value: T): T {
-  if (value !== null && typeof value === "object") {
+  if (value !== null && typeof value === 'object') {
     for (const child of Object.values(value)) deepFreeze(child);
     Object.freeze(value);
   }
@@ -66,7 +71,7 @@ export function createPointerTarget(
       const optionsSnapshot = snapshotArgument(options);
       await input.longPress(await resolveBounds(), optionsSnapshot);
     },
-    async drag(options: Omit<BoundsDragOptions, "bounds">): Promise<void> {
+    async drag(options: Omit<BoundsDragOptions, 'bounds'>): Promise<void> {
       const optionsSnapshot = snapshotArgument(options);
       const bounds = await resolveBounds();
       await input.dragBounds({ ...optionsSnapshot, bounds });
@@ -75,6 +80,18 @@ export function createPointerTarget(
       const deltaSnapshot = snapshotArgument(delta);
       const optionsSnapshot = snapshotArgument(options);
       await input.dragBoundsBy(
+        await resolveBounds(),
+        deltaSnapshot,
+        optionsSnapshot,
+      );
+    },
+    async beginDragBy(
+      delta: Point,
+      options?: GestureOptions,
+    ): Promise<HeldPointerGesture> {
+      const deltaSnapshot = snapshotArgument(delta);
+      const optionsSnapshot = snapshotArgument(options);
+      return input.beginDragBoundsBy(
         await resolveBounds(),
         deltaSnapshot,
         optionsSnapshot,

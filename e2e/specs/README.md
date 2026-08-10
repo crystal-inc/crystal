@@ -200,17 +200,20 @@ pixels, because a node can be entirely correct in the model and absent on screen
 
 ---
 
-## editor / transforms — stable scenario reservations
+## editor / transforms — stable selection and radial contracts
 
 `selection-transforms` prepares deterministic ordinary product data and unique
-public node names for later transform E2E work. This task reserves names only;
-it does not add a broad browser program or executable transform spec.
+public node names for selection-transform and rounded-radial browser coverage.
+The rounded polygon is `220×70`, 5 points, radius `12`, smoothing `0.5`; the
+rounded star is `160×90`, 6 points, inner ratio `0.45`, radius `10`, smoothing
+`0.4`. These representative non-boundary literals follow the committed radial
+corpus conventions and are fixture data, not product behavior decisions.
 
 Reservations follow the resolved-row gate, so they may include derived rows.
 That is separate from protected-manifest provenance and from the later
 measured-or-owner-decided gate for executable E2E coverage.
 
-Later specs may use only public node names, published handle accessibility
+Executable specs use only public node names, published handle accessibility
 names, panel fields, and final document transforms/bounds. Internal node or
 scope IDs and helper matrices are not observable contracts.
 
@@ -218,5 +221,13 @@ scope IDs and helper matrices are not observable contracts.
 |---|---|
 | `TRN-SCALE-001 — diagonal modifier scale uses the strongest axis` | measured contract reserved against asymmetric siblings |
 | `TRN-SCALE-002 — rotated group scale keeps the opposite published-frame handle fixed` | measured contract reserved against rotated asymmetric nodes |
+| `TRN-RESIZE-001 — Shift/Alt resize lifecycle` | owner-decided opposite/centre anchoring and free/uniform coupling variants |
+| `TRN-FLIP-002B — panel flip by selection scope` | owner-decided `TransformInputs` H/V controls for single and multi-selection |
 | `TRN-CARRY-001 — a selected descendant is transformed exactly once by its own scope` | derived contract reserved against a selected ancestor/descendant/grandchild hierarchy |
 | `TRN-SCALE-003 — a rotated-frame drag uses the published local axes` | derived contract reserved against a non-axis-aligned fixture |
+
+`TRN-CARRY-001` and `TRN-SCALE-003` remain catalog-only derived reservations;
+they are intentionally not executable assertions. The radial spec captures one
+fixed screen rectangle before, during held pointerdown, and after release. Its
+known-colour contour mask requires pre→live change above 5% and live→post
+mismatch at or below 0.5% after one-device-pixel dilation.

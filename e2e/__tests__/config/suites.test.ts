@@ -63,10 +63,15 @@ const NATIVE_GATES = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
   "specs/editor/creation/native-pointer.gate.e2e.ts",
 ] as const;
+const TRANSFORM_SPECS = [
+  'specs/editor/transforms/radial-preview.e2e.ts',
+  'specs/editor/transforms/selection-transforms.e2e.ts',
+] as const;
 const ALL_PRODUCT_SPECS = [
   ...ORDINARY_SPECS,
   ...COMPONENT_OVERRIDE_SPECS,
   ...NATIVE_GATES,
+  ...TRANSFORM_SPECS,
 ].toSorted();
 
 function flattenEntries(entries: readonly (string | string[])[]): string[] {
@@ -112,6 +117,7 @@ test("ordinary creation is shared while native gates are explicit-only", () => {
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
     ...NATIVE_GATES,
     'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
+    ...TRANSFORM_SPECS,
   ]);
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);

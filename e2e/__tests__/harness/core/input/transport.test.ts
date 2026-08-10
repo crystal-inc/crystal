@@ -30,6 +30,7 @@ import {
   type InputProgram,
 } from "../../../../harness/core/input/program.ts";
 import {
+  beginDragGesture,
   clickGesture,
   doubleClickGesture,
   dragAndCancelGesture,
@@ -40,7 +41,10 @@ import {
   rightClickGesture,
   wheelGesture,
 } from "../../../../harness/core/input/gesture.ts";
-import { encodeW3cInputProgram } from "../../../../harness/core/input/encoding/w3c.ts";
+import {
+  encodeW3cHeldInputProgram,
+  encodeW3cInputProgram,
+} from "../../../../harness/core/input/encoding/w3c.ts";
 import { encodeNativePointerProgram } from "../../../../harness/core/input/encoding/nativePointer.ts";
 import { DOUBLE_CLICK_PAUSE_MS } from "../../../../harness/core/input/motionProfile.ts";
 import {
@@ -806,6 +810,76 @@ test("web encodes the whole program once then releases its context", async () =>
     ],
     ["release", { context: "web-context" }],
   ]);
+});
+
+test("web begins one held program and releases the depressed sources exactly once", async () => {
+  const program = beginDragGesture(
+    viewportPoint(10, 20),
+    viewportPoint(80, 90),
+    { whileHolding: ["Control"] },
+  );
+  const fixture = webFixture();
+  const beginHeld = fixture.transport.beginHeld;
+  assert.ok(beginHeld);
+
+  const held = await beginHeld(program);
+  assert.deepEqual(fixture.calls, [
+    ["tree", { maxDepth: 0 }],
+    [
+      "perform",
+      { context: "web-context", actions: encodeW3cHeldInputProgram(program) },
+    ],
+  ]);
+
+  const release = held.release;
+  await Promise.all([release(), release()]);
+  assert.deepEqual(fixture.calls.at(-1), [
+    "release",
+    { context: "web-context" },
+  ]);
+  assert.equal(
+    fixture.calls.filter((call) => (call as unknown[])[0] === "release").length,
+    1,
+  );
+});
+
+test("a held web release failure is identity-safe and never retries inputReleaseActions", async () => {
+  const releaseFailure = new Error("held release failed");
+  const fixture = webFixture({ releaseError: releaseFailure });
+  const beginHeld = fixture.transport.beginHeld;
+  assert.ok(beginHeld);
+  const held = await beginHeld(
+    beginDragGesture(viewportPoint(10, 20), viewportPoint(80, 90)),
+  );
+
+  const release = held.release;
+  await assert.rejects(release(), (error) => error === releaseFailure);
+  await assert.rejects(release(), (error) => error === releaseFailure);
+  assert.equal(
+    fixture.calls.filter((call) => (call as unknown[])[0] === "release").length,
+    1,
+  );
+});
+
+test("a failed held web perform releases any partially depressed input in finally", async () => {
+  const performFailure = new Error("held perform failed");
+  const fixture = webFixture({ performError: performFailure });
+  const beginHeld = fixture.transport.beginHeld;
+  assert.ok(beginHeld);
+
+  await assert.rejects(
+    beginHeld(beginDragGesture(viewportPoint(10, 20), viewportPoint(80, 90))),
+    (error) => error === performFailure,
+  );
+  assert.deepEqual(
+    fixture.calls.map((call) => (call as unknown[])[0]),
+    ["tree", "perform", "release"],
+  );
+});
+
+test("non-web transports do not expose a held-program dispatch boundary", () => {
+  assert.equal(macosFixture().transport.beginHeld, undefined);
+  assert.equal(mac2Fixture().transport.beginHeld, undefined);
 });
 
 test("macOS encodes the whole program once then releases actions", async () => {
