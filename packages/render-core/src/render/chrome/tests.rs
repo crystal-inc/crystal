@@ -1,8 +1,8 @@
 use super::*;
 use super::consts::{
-    COMPONENT_SET_OUTLINE_CORNER_RADIUS_PX, COMPONENT_SET_OUTLINE_DASH_PX,
-    COMPONENT_SET_OUTLINE_GAP_PX, COMPONENT_SET_OUTLINE_STROKE_PX, HANDLE_PX, MEASURE_MAGENTA,
-    SNAP_RED,
+    COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, COMPONENT_SET_OUTLINE_DASH_WORLD,
+    COMPONENT_SET_OUTLINE_GAP_WORLD, COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX,
+    MEASURE_MAGENTA, SNAP_RED,
 };
 use crate::scene::chrome_state::ChromeBox;
 
@@ -97,10 +97,10 @@ fn chrome_constants_match_canonical_targets() {
     // Drop target: a 2× solid stroke, never dashed.
     assert_eq!(DROP_TARGET_STROKE_MUL, 2.0, "drop-target stroke = 2 CSS px");
 
-    assert_eq!(COMPONENT_SET_OUTLINE_CORNER_RADIUS_PX, 8.0);
-    assert_eq!(COMPONENT_SET_OUTLINE_DASH_PX, 8.0);
-    assert_eq!(COMPONENT_SET_OUTLINE_GAP_PX, 4.0);
-    assert_eq!(COMPONENT_SET_OUTLINE_STROKE_PX, 1.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, 8.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_DASH_WORLD, 8.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_GAP_WORLD, 4.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_STROKE_WORLD, 1.0);
 }
 
 /// The drop-target outline is a SOLID thick stroke (no dash). GPU-free: paint
@@ -344,6 +344,160 @@ fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
     assert!(
         overlap[0] > overlap[2],
         "ordinary red selection must paint above the purple persistent wrapper: {overlap:?}",
+    );
+}
+
+#[test]
+fn component_set_outline_style_scales_with_canvas_zoom() {
+    use skia_safe::surfaces;
+
+    #[derive(Debug)]
+    struct Metrics {
+        dash: usize,
+        gap: usize,
+        stroke_coverage: usize,
+        corner_distance_squared: usize,
+    }
+
+    let measure = |scale: f32| -> Metrics {
+        let mut surface = surfaces::raster_n32_premul((384, 256)).expect("raster surface");
+        surface.canvas().clear(Color::WHITE);
+
+        let chrome = ChromeState {
+            component_set_outlines: vec![ChromeBox {
+                x: 32.0,
+                y: 32.0,
+                w: 128.0,
+                h: 64.0,
+                rotation: 0.0,
+                skew: 0.0,
+            }],
+            component_selection_color: 0x9747FFFF,
+            ..ChromeState::default()
+        };
+
+        paint_chrome(
+            surface.canvas(),
+            &chrome,
+            &vp(scale, 1.0),
+            &FontStore::default(),
+            false,
+        );
+
+        let image = surface.image_snapshot();
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let read = |x: i32, y: i32| -> [u8; 4] {
+            let mut pixel = [0u8; 4];
+            assert!(image.read_pixels(
+                &info,
+                &mut pixel,
+                4,
+                (x, y),
+                skia_safe::image::CachingHint::Allow,
+            ));
+            pixel
+        };
+        let is_accent = |x: i32, y: i32| {
+            let pixel = read(x, y);
+            pixel[2] > pixel[0]
+        };
+
+        let top = (32.0 * scale) as i32;
+        let scan_start = (64.0 * scale) as i32;
+        let scan_end = (128.0 * scale) as i32;
+        let mut longest_dash = 0;
+        let mut longest_gap = 0;
+        let mut current = 0;
+        let mut current_is_dash = is_accent(scan_start, top);
+        let mut run_start = scan_start;
+        let mut dash_sample_x = None;
+
+        for x in scan_start..=scan_end {
+            let accent = is_accent(x, top);
+            if accent == current_is_dash {
+                current += 1;
+            } else {
+                if current_is_dash {
+                    if current > longest_dash {
+                        longest_dash = current;
+                        dash_sample_x = Some(run_start + current as i32 / 2);
+                    }
+                } else {
+                    longest_gap = longest_gap.max(current);
+                }
+                current = 1;
+                current_is_dash = accent;
+                run_start = x;
+            }
+        }
+        if current_is_dash {
+            if current > longest_dash {
+                longest_dash = current;
+                dash_sample_x = Some(run_start + current as i32 / 2);
+            }
+        } else {
+            longest_gap = longest_gap.max(current);
+        }
+
+        let dash_sample_x = dash_sample_x.expect("top edge must contain a dash");
+        let stroke_coverage = ((top - 8)..=(top + 8))
+            .map(|y| {
+                let pixel = read(dash_sample_x, y);
+                pixel[2].saturating_sub(pixel[0]) as usize
+            })
+            .sum();
+
+        let corner = (32.0 * scale) as i32;
+        let corner_limit = (24.0 * scale) as i32;
+        let mut corner_distance_squared = None;
+        for x in corner..=corner + corner_limit {
+            for y in corner..=corner + corner_limit {
+                if is_accent(x, y) {
+                    let dx = (x - corner) as usize;
+                    let dy = (y - corner) as usize;
+                    let distance_squared = dx * dx + dy * dy;
+                    corner_distance_squared = Some(
+                        corner_distance_squared.map_or(distance_squared, |current: usize| {
+                            current.min(distance_squared)
+                        }),
+                    );
+                }
+            }
+        }
+        let corner_distance_squared =
+            corner_distance_squared.expect("rounded corner must contain outline pixels");
+
+        Metrics {
+            dash: longest_dash,
+            gap: longest_gap,
+            stroke_coverage,
+            corner_distance_squared,
+        }
+    };
+
+    let at_1x = measure(1.0);
+    let at_2x = measure(2.0);
+
+    assert!(
+        at_2x.dash >= at_1x.dash * 2 - 2,
+        "dash must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
+    );
+    assert!(
+        at_2x.gap >= at_1x.gap * 2 - 2,
+        "gap must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
+    );
+    assert!(
+        at_2x.stroke_coverage >= at_1x.stroke_coverage * 2 - 4,
+        "stroke must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
+    );
+    assert!(
+        at_2x.corner_distance_squared >= at_1x.corner_distance_squared * 3,
+        "corner radius must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
     );
 }
 
