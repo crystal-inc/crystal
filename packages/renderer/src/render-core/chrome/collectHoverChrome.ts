@@ -52,6 +52,6 @@ export function collectHoverChrome(inputs: CollectHoverChromeInputs): FlatChrome
     w: size.width,
     h: size.height,
     rotation: degToRad(world.rotation),
-    usesComponentAccent: nodeUsesComponentAccent(node),
+    usesComponentAccent: nodeUsesComponentAccent(graph, node),
   };
 }

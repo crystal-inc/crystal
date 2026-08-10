@@ -230,17 +230,26 @@ function lframe(
 }
 
 function lgraph(nodes: Record<string, BaseNode>): SceneGraphLike {
+  const getParent = (id: string): BaseNode | null => {
+    const parentId = nodes[id]?.parentId;
+    return parentId ? (nodes[parentId] ?? null) : null;
+  };
   return {
     getNode: (id: string) => nodes[id],
-    getParent: (id: string) => {
-      const n = nodes[id];
-      return n?.parentId ? (nodes[n.parentId] ?? null) : null;
-    },
+    getParent,
     getChildIds: () => [],
     getRootIds: () => Object.keys(nodes),
     getAllNodes: () => new Map(Object.entries(nodes)),
     getVersion: () => 1,
-    getAncestors: () => [],
+    getAncestors: (id: string) => {
+      const ancestors: BaseNode[] = [];
+      let parent = getParent(id);
+      while (parent) {
+        ancestors.push(parent);
+        parent = getParent(parent.id);
+      }
+      return ancestors;
+    },
   } as unknown as SceneGraphLike;
 }
 
@@ -319,6 +328,33 @@ describe('layoutContainerLabels', () => {
     });
     const out = layoutContainerLabels(layoutInputs({ graph, selectedIds: new Set(['c']) }));
     expect(out[0]!.color).toBe(COMPONENT_SELECTION_COLOR >>> 8);
+  });
+
+  it('resolves the component selection accent for an eligible container nested under a component', () => {
+    const component = lframe(
+      'component',
+      'Component',
+      { width: 800, height: 600 },
+      { component: { isComponent: true } as never },
+    );
+    const section = {
+      ...lframe('section', 'Section', { x: 300, y: 300, width: 300, height: 200 }),
+      type: 'section' as BaseNode['type'],
+      parentId: component.id,
+    };
+    const child = {
+      ...lframe('child', 'Child', { x: 10, y: 20 }),
+      parentId: section.id,
+    };
+    const graph = lgraph({ component, section, child });
+
+    const out = layoutContainerLabels(
+      layoutInputs({ graph, selectedIds: new Set([child.id]) }),
+    );
+
+    expect(out.find((label) => label.nodeId === child.id)?.color).toBe(
+      COMPONENT_SELECTION_COLOR >>> 8,
+    );
   });
 
   it('truncates a name wider than the box to fit with an ellipsis', () => {
