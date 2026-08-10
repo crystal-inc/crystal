@@ -2,6 +2,7 @@ import type { LayoutRun } from './types';
 import { applyTextCase, computeGlyphAdvances, getMeasureContext, measureRunWidth } from './measure';
 import { buildCanvasFontString } from './fontString';
 import { graphemeBoundaries } from './graphemeBoundaries';
+import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
 
 // Note: `widthOf` and `charBreak` measure already-transformed text (post-textCase).
 // Callers route through `buildRunSourceMap` → `tokenize(transformedText)` so the
@@ -98,12 +99,19 @@ interface RunSourceMap {
  * whole-string transformed text and a parallel grapheme map in those cases
  * (see `buildRunSourceMap`).
  */
-function buildRunSourceMap(sourceText: string, textCase: string): RunSourceMap {
+function buildRunSourceMap(
+  sourceText: string,
+  textCase: string,
+  environment?: GeometryProjectionEnvironment,
+): RunSourceMap {
   if (sourceText.length === 0) {
     return { transformedText: '', transformedToSource: [0] };
   }
   const wholeTransformed = applyTextCase(sourceText, textCase);
-  const sourceGraphemeStarts = graphemeBoundaries(sourceText);
+  const sourceGraphemeStarts = graphemeBoundaries(
+    sourceText,
+    environment?.segmentGraphemes,
+  );
   // Per-grapheme assembly. Cheap and gives us an exact code-unit map for
   // character-wise transforms.
   const pieces: string[] = [];
@@ -132,7 +140,10 @@ function buildRunSourceMap(sourceText: string, textCase: string): RunSourceMap {
   // (true for 'title' and similar boundary-based transforms which don't change
   // grapheme count). Map each transformed grapheme back to the matching source
   // grapheme's start offset.
-  const wholeGraphemeStarts = graphemeBoundaries(wholeTransformed);
+  const wholeGraphemeStarts = graphemeBoundaries(
+    wholeTransformed,
+    environment?.segmentGraphemes,
+  );
   const fallbackMap: number[] = new Array(wholeTransformed.length + 1);
   let g = 0;
   for (let i = 0; i < wholeTransformed.length; i++) {
@@ -161,12 +172,13 @@ function buildRunSourceMap(sourceText: string, textCase: string): RunSourceMap {
 export function wrapRunsIntoLines(
   runs: UnwrappedRun[],
   availableWidth: number,
+  environment?: GeometryProjectionEnvironment,
 ): WrappedLine[] {
   if (runs.length === 0) {
     return [{ runs: [] }];
   }
 
-  const ctx = getMeasureContext();
+  const ctx = environment?.createMeasureContext() ?? getMeasureContext();
   const lines: WrappedLine[] = [];
   let lineGlyphs: PendingGlyph[] = [];
   let lineWidth = 0;
@@ -187,19 +199,30 @@ export function wrapRunsIntoLines(
       while (end > 0 && /^\s+$/.test(glyphs[end - 1]!.text)) end--;
       if (end < glyphs.length) glyphs = glyphs.slice(0, end);
     }
-    lines.push({ runs: buildRunsFromGlyphs(glyphs, runs, sourceMaps) });
+    lines.push({
+      runs: buildRunsFromGlyphs(glyphs, runs, sourceMaps, environment),
+    });
     lineGlyphs = [];
     lineWidth = 0;
   };
 
   const widthOf = (text: string, run: UnwrappedRun): number => {
     setFont(ctx, run);
-    return measureRunWidth(ctx, text, run.letterSpacing);
+    return measureRunWidth(
+      ctx,
+      text,
+      run.letterSpacing,
+      environment?.segmentGraphemes,
+    );
   };
 
   for (let runIdx = 0; runIdx < runs.length; runIdx++) {
     const run = runs[runIdx]!;
-    const runSourceMap = buildRunSourceMap(run.text, run.textCase);
+    const runSourceMap = buildRunSourceMap(
+      run.text,
+      run.textCase,
+      environment,
+    );
     sourceMaps[runIdx] = runSourceMap;
     const transformedText = runSourceMap.transformedText;
     const tokens = tokenize(transformedText);
@@ -217,7 +240,13 @@ export function wrapRunsIntoLines(
       const joiningLS = prevGlyph && prevGlyph.fromRun === runIdx ? run.letterSpacing : 0;
 
       if (lineWidth + joiningLS + tokenWidth <= availableWidth) {
-        appendToken(lineGlyphs, token.text, runIdx, token.startIndex);
+        appendToken(
+          lineGlyphs,
+          token.text,
+          runIdx,
+          token.startIndex,
+          environment,
+        );
         lineWidth += joiningLS + tokenWidth;
         continue;
       }
@@ -228,9 +257,21 @@ export function wrapRunsIntoLines(
       }
 
       if (lineGlyphs.length === 0) {
-        const { fitted, remainder } = charBreak(ctx, token.text, run, availableWidth);
+        const { fitted, remainder } = charBreak(
+          ctx,
+          token.text,
+          run,
+          availableWidth,
+          environment,
+        );
         if (fitted.length > 0) {
-          appendToken(lineGlyphs, fitted, runIdx, token.startIndex);
+          appendToken(
+            lineGlyphs,
+            fitted,
+            runIdx,
+            token.startIndex,
+            environment,
+          );
           lineWidth += widthOf(fitted, run);
           flushLine();
         }
@@ -240,14 +281,26 @@ export function wrapRunsIntoLines(
         // code-unit space as `token.startIndex` and the offsets compose.
         let restOffset = token.startIndex + fitted.length;
         while (rest.length > 0) {
-          const next = charBreak(ctx, rest, run, availableWidth);
+          const next = charBreak(ctx, rest, run, availableWidth, environment);
           if (next.fitted.length === 0) {
-            appendToken(lineGlyphs, rest[0]!, runIdx, restOffset);
+            appendToken(
+              lineGlyphs,
+              rest[0]!,
+              runIdx,
+              restOffset,
+              environment,
+            );
             lineWidth += widthOf(rest[0]!, run);
             rest = rest.slice(1);
             restOffset += 1;
           } else {
-            appendToken(lineGlyphs, next.fitted, runIdx, restOffset);
+            appendToken(
+              lineGlyphs,
+              next.fitted,
+              runIdx,
+              restOffset,
+              environment,
+            );
             lineWidth += widthOf(next.fitted, run);
             rest = next.remainder;
             restOffset += next.fitted.length;
@@ -259,20 +312,38 @@ export function wrapRunsIntoLines(
 
       flushLine();
       if (tokenWidth <= availableWidth) {
-        appendToken(lineGlyphs, token.text, runIdx, token.startIndex);
+        appendToken(
+          lineGlyphs,
+          token.text,
+          runIdx,
+          token.startIndex,
+          environment,
+        );
         lineWidth += tokenWidth;
       } else {
         let rest = token.text;
         let restOffset = token.startIndex;
         while (rest.length > 0) {
-          const next = charBreak(ctx, rest, run, availableWidth);
+          const next = charBreak(ctx, rest, run, availableWidth, environment);
           if (next.fitted.length === 0) {
-            appendToken(lineGlyphs, rest[0]!, runIdx, restOffset);
+            appendToken(
+              lineGlyphs,
+              rest[0]!,
+              runIdx,
+              restOffset,
+              environment,
+            );
             lineWidth += widthOf(rest[0]!, run);
             rest = rest.slice(1);
             restOffset += 1;
           } else {
-            appendToken(lineGlyphs, next.fitted, runIdx, restOffset);
+            appendToken(
+              lineGlyphs,
+              next.fitted,
+              runIdx,
+              restOffset,
+              environment,
+            );
             lineWidth += widthOf(next.fitted, run);
             rest = next.remainder;
             restOffset += next.fitted.length;
@@ -295,13 +366,20 @@ function appendToken(
   text: string,
   fromRun: number,
   startCharIndex: number,
+  environment?: GeometryProjectionEnvironment,
 ): void {
-  let i = 0;
-  for (const ch of text) {
-    buffer.push({ text: ch, fromRun, charIndex: startCharIndex + i });
-    // PM offsets are JS code-unit based — match `text.length` semantics by
-    // advancing by the code-unit length of each character.
-    i += ch.length;
+  const boundaries = graphemeBoundaries(
+    text,
+    environment?.segmentGraphemes,
+  );
+  for (let index = 0; index < boundaries.length; index += 1) {
+    const start = boundaries[index]!;
+    const end = boundaries[index + 1] ?? text.length;
+    buffer.push({
+      text: text.slice(start, end),
+      fromRun,
+      charIndex: startCharIndex + start,
+    });
   }
 }
 
@@ -309,9 +387,10 @@ function buildRunsFromGlyphs(
   glyphs: PendingGlyph[],
   sourceRuns: UnwrappedRun[],
   sourceMaps: RunSourceMap[],
+  environment?: GeometryProjectionEnvironment,
 ): LayoutRun[] {
   if (glyphs.length === 0) return [];
-  const ctx = getMeasureContext();
+  const ctx = environment?.createMeasureContext() ?? getMeasureContext();
   const out: LayoutRun[] = [];
   let i = 0;
   while (i < glyphs.length) {
@@ -332,7 +411,12 @@ function buildRunsFromGlyphs(
     // Per-grapheme cumulative advances (shared with truncate.ts's rebuildRun
     // via the single source in measure.ts — the two must agree glyph-for-glyph).
     const { graphemeStarts, glyphAdvances, inlineSize: measuredWidth } =
-      computeGlyphAdvances(ctx, text, source.letterSpacing);
+      computeGlyphAdvances(
+        ctx,
+        text,
+        source.letterSpacing,
+        environment?.segmentGraphemes,
+      );
     // Derive the source slice corresponding to this transformed slice. The
     // transformed→source map gives us source code-unit offsets for the
     // transformed slice endpoints. For each grapheme of the LayoutRun's
@@ -420,6 +504,7 @@ function charBreak(
   text: string,
   run: UnwrappedRun,
   availableWidth: number,
+  environment?: GeometryProjectionEnvironment,
 ): { fitted: string; remainder: string } {
   if (text.length === 0) return { fitted: '', remainder: '' };
   setFont(ctx, run);
@@ -428,7 +513,7 @@ function charBreak(
   // would leave a lone surrogate that renders as a .notdef box. `grapheme
   // Boundaries` returns grapheme START offsets; the valid cut points are those
   // starts past 0, plus the string end.
-  const starts = graphemeBoundaries(text);
+  const starts = graphemeBoundaries(text, environment?.segmentGraphemes);
   const cuts: number[] = [];
   for (let i = 1; i < starts.length; i++) cuts.push(starts[i]!);
   cuts.push(text.length);
@@ -439,7 +524,12 @@ function charBreak(
   let best = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >>> 1;
-    const w = measureRunWidth(ctx, text.slice(0, cuts[mid]!), run.letterSpacing);
+    const w = measureRunWidth(
+      ctx,
+      text.slice(0, cuts[mid]!),
+      run.letterSpacing,
+      environment?.segmentGraphemes,
+    );
     if (w <= availableWidth) {
       best = mid;
       lo = mid + 1;
