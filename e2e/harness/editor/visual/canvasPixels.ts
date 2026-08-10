@@ -15,7 +15,49 @@ export interface ContourMaskColours {
 
 export interface ContourMaskDistance {
   readonly changedPixels: number;
+  readonly comparedPixels: number;
   readonly totalPixels: number;
+  readonly beforeForegroundPixels: number;
+  readonly afterForegroundPixels: number;
+  readonly beforeUnknownPixels: number;
+  readonly afterUnknownPixels: number;
+}
+
+export interface ContourSettlementObserver {
+  /** Returns true only after every required post-release capture agrees. */
+  observe(mismatch: number): boolean;
+}
+
+export function createContourSettlementObserver(
+  options: Readonly<{
+    maxMismatch: number;
+    requiredMatchingCaptures: number;
+  }>,
+): ContourSettlementObserver {
+  if (!Number.isFinite(options.maxMismatch) || options.maxMismatch < 0) {
+    throw new Error('Contour settlement mismatch must be finite and non-negative');
+  }
+  if (
+    !Number.isSafeInteger(options.requiredMatchingCaptures) ||
+    options.requiredMatchingCaptures < 2
+  ) {
+    throw new Error('Contour settlement requires at least two captures');
+  }
+  let matchingCaptures = 0;
+  return Object.freeze({
+    observe(mismatch: number): boolean {
+      if (!Number.isFinite(mismatch) || mismatch < 0) {
+        throw new Error('Observed contour mismatch must be finite and non-negative');
+      }
+      if (mismatch > options.maxMismatch) {
+        throw new Error(
+          `Detected a post-release contour jump: mismatch ${mismatch} exceeds ${options.maxMismatch}`,
+        );
+      }
+      matchingCaptures += 1;
+      return matchingCaptures >= options.requiredMatchingCaptures;
+    },
+  });
 }
 
 /** Where to sample, as a 0..1 fraction of the captured image. */
@@ -84,29 +126,61 @@ export function channelDistance(left: CanvasPixel, right: CanvasPixel): number {
   );
 }
 
+const MASK_BACKGROUND = 0;
+const MASK_FOREGROUND = 1;
+const MASK_UNKNOWN = 2;
+
+interface KnownColourMask {
+  readonly pixels: Uint8Array;
+  readonly foregroundPixels: number;
+  readonly unknownPixels: number;
+}
+
 function maskForKnownColours(
   data: Uint8Array,
   colours: ContourMaskColours,
-): Uint8Array {
-  const mask = new Uint8Array(data.length / 4);
-  for (let pixel = 0; pixel < mask.length; pixel += 1) {
-    const offset = pixel * 4;
-    const red = data[offset] ?? 0;
-    const green = data[offset + 1] ?? 0;
-    const blue = data[offset + 2] ?? 0;
-    const fillDistance = Math.max(
-      Math.abs(red - colours.fill.r),
-      Math.abs(green - colours.fill.g),
-      Math.abs(blue - colours.fill.b),
-    );
-    const backgroundDistance = Math.max(
-      Math.abs(red - colours.background.r),
-      Math.abs(green - colours.background.g),
-      Math.abs(blue - colours.background.b),
-    );
-    mask[pixel] = fillDistance < backgroundDistance ? 1 : 0;
+): KnownColourMask {
+  const knownColourSeparation = channelDistance(
+    colours.fill,
+    colours.background,
+  );
+  if (knownColourSeparation === 0) {
+    throw new Error('Contour fill and background colours must differ');
   }
-  return mask;
+  // This is the largest integer radius whose two Chebyshev colour balls do
+  // not overlap. It admits the fixture's antialias ramp without assigning an
+  // unrelated third colour to whichever known colour happens to be nearer.
+  const knownColourRadius = Math.floor((knownColourSeparation - 1) / 2);
+  const pixels = new Uint8Array(data.length / 4);
+  let foregroundPixels = 0;
+  let unknownPixels = 0;
+  for (let pixel = 0; pixel < pixels.length; pixel += 1) {
+    const offset = pixel * 4;
+    const colour = {
+      r: data[offset] ?? 0,
+      g: data[offset + 1] ?? 0,
+      b: data[offset + 2] ?? 0,
+      a: data[offset + 3] ?? 0,
+    };
+    const fillDistance = channelDistance(colour, colours.fill);
+    const backgroundDistance = channelDistance(colour, colours.background);
+    if (
+      fillDistance <= knownColourRadius &&
+      fillDistance < backgroundDistance
+    ) {
+      pixels[pixel] = MASK_FOREGROUND;
+      foregroundPixels += 1;
+    } else if (
+      backgroundDistance <= knownColourRadius &&
+      backgroundDistance < fillDistance
+    ) {
+      pixels[pixel] = MASK_BACKGROUND;
+    } else {
+      pixels[pixel] = MASK_UNKNOWN;
+      unknownPixels += 1;
+    }
+  }
+  return Object.freeze({ pixels, foregroundPixels, unknownPixels });
 }
 
 function hasForegroundWithinOnePixel(
@@ -122,7 +196,10 @@ function hasForegroundWithinOnePixel(
   const right = Math.min(width - 1, x + 1);
   for (let neighbourY = top; neighbourY <= bottom; neighbourY += 1) {
     for (let neighbourX = left; neighbourX <= right; neighbourX += 1) {
-      if (mask[neighbourY * width + neighbourX] === 1) return true;
+      if (
+        mask[neighbourY * width + neighbourX] === MASK_FOREGROUND
+      )
+        return true;
     }
   }
   return false;
@@ -150,19 +227,33 @@ export function contourMaskDistance(
   const beforeMask = maskForKnownColours(before.data, colours);
   const afterMask = maskForKnownColours(after.data, colours);
   const changed = new Set<number>();
+  let comparedPixels = 0;
   for (let y = 0; y < before.height; y += 1) {
     for (let x = 0; x < before.width; x += 1) {
       const index = y * before.width + x;
       if (
-        beforeMask[index] === 1 &&
-        !hasForegroundWithinOnePixel(afterMask, after.width, after.height, x, y)
+        beforeMask.pixels[index] === MASK_UNKNOWN ||
+        afterMask.pixels[index] === MASK_UNKNOWN
+      ) {
+        continue;
+      }
+      comparedPixels += 1;
+      if (
+        beforeMask.pixels[index] === MASK_FOREGROUND &&
+        !hasForegroundWithinOnePixel(
+          afterMask.pixels,
+          after.width,
+          after.height,
+          x,
+          y,
+        )
       ) {
         changed.add(index);
       }
       if (
-        afterMask[index] === 1 &&
+        afterMask.pixels[index] === MASK_FOREGROUND &&
         !hasForegroundWithinOnePixel(
-          beforeMask,
+          beforeMask.pixels,
           before.width,
           before.height,
           x,
@@ -175,7 +266,12 @@ export function contourMaskDistance(
   }
   return Object.freeze({
     changedPixels: changed.size,
+    comparedPixels,
     totalPixels: before.width * before.height,
+    beforeForegroundPixels: beforeMask.foregroundPixels,
+    afterForegroundPixels: afterMask.foregroundPixels,
+    beforeUnknownPixels: beforeMask.unknownPixels,
+    afterUnknownPixels: afterMask.unknownPixels,
   });
 }
 

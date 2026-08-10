@@ -1,5 +1,5 @@
 import {
-  createHeldInputProgram,
+  createHeldInputProgramPrefix,
   createInputProgram,
   inputTick,
   keyDown,
@@ -109,7 +109,7 @@ function compileHeldGesture(
   // Validate the held prefix as part of a complete canonical gesture, then
   // deliberately retain its depressed pointer/key state for the transport-
   // owned release. Ordinary input programs remain complete-by-contract.
-  return createHeldInputProgram(
+  return createHeldInputProgramPrefix(
     id,
     complete.ticks.slice(0, modifiers.length + body.length),
   );

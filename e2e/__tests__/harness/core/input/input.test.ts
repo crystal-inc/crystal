@@ -638,6 +638,38 @@ test("web held dispatch preserves its protocol failure after cleanup", async () 
   ]);
 });
 
+test("web held dual failure keeps the perform error primary and records cleanup evidence", async () => {
+  clearActionTrace();
+  const performFailure = new Error("held perform failed");
+  const cleanupFailure = new Error("held cleanup failed");
+  const recording = installWebBrowser({
+    performError: performFailure,
+    releaseError: cleanupFailure,
+  });
+  const input = createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+
+  await assert.rejects(
+    input.beginDragBoundsBy(BOUNDS, { x: 20, y: 10 }),
+    (error) => error === performFailure,
+  );
+  assert.equal(recording.performCalls.length, 1);
+  assert.deepEqual(recording.releaseCalls, [
+    { context: "top-level-context" },
+  ]);
+  const [entry] = readActionTrace();
+  assert.ok(entry && "sources" in entry);
+  assert.equal(entry.id, "held-drag");
+  assert.equal(entry.outcome, "failed");
+  assert.deepEqual(entry.error, {
+    name: "Error",
+    message: "held perform failed",
+  });
+  assert.deepEqual(entry.cleanupError, {
+    name: "Error",
+    message: "held cleanup failed",
+  });
+});
+
 test("unsupported profiles reject held drag before any pointer dispatch", async () => {
   const recording = installMacBrowser();
   const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);

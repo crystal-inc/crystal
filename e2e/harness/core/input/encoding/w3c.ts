@@ -1,5 +1,5 @@
 import {
-  createHeldInputProgram,
+  createHeldInputProgramPrefix,
   createInputProgram,
   type InputAction,
   type InputProgram,
@@ -284,6 +284,6 @@ export function encodeW3cHeldInputProgram(
   program: InputProgram,
 ): readonly W3cInputSource[] {
   return encodeValidatedW3cInputProgram(
-    createHeldInputProgram(program.id, program.ticks),
+    createHeldInputProgramPrefix(program.id, program.ticks),
   );
 }

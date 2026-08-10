@@ -1,5 +1,5 @@
 import {
-  createHeldInputProgram,
+  createHeldInputReleaseHandle,
   performAndReleaseInputActions,
   type InputReleaseFailureAttempt,
   type InputProgramTransport,
@@ -65,19 +65,28 @@ export function createWebInputTransport(
 ): InputProgramTransport {
   return Object.freeze({
     key: "web-bidi" as const,
-    async beginHeld(program: InputProgram) {
+    async beginHeld(
+      program: InputProgram,
+      attempt?: InputReleaseFailureAttempt,
+    ) {
       const context = await topLevelContext(driver);
-      let held = false;
       try {
         await driver.inputPerformActions({
           context,
           actions: bidiActionsPayload(encodeW3cHeldInputProgram(program)),
         });
-        held = true;
-      } finally {
-        if (!held) await driver.inputReleaseActions({ context });
+      } catch (performFailure: unknown) {
+        await performAndReleaseInputActions(
+          async () => {
+            throw performFailure;
+          },
+          async () => {
+            await driver.inputReleaseActions({ context });
+          },
+          attempt,
+        );
       }
-      return createHeldInputProgram(async () => {
+      return createHeldInputReleaseHandle(async () => {
         await driver.inputReleaseActions({ context });
       });
     },

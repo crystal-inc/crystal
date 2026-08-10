@@ -445,7 +445,7 @@ export function createInputProgram(
 }
 
 /** Canonical program prefix whose depressed sources are transport-owned. */
-export function createHeldInputProgram(
+export function createHeldInputProgramPrefix(
   id: string,
   ticks: readonly InputTick[],
 ): InputProgram {
