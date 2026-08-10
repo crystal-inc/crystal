@@ -15,13 +15,31 @@ import {
 import type { Scope, ScopeSelectionBox } from '@repo/engine/selection';
 import type { SelectionScopeBox } from '../rendering/helpers/selectionScopeBoxes';
 
+type SelectionBoxPlacement = {
+  readonly scope: Scope;
+  readonly box: ScopeSelectionBox;
+};
+
+/** Re-express the exact box published by selection chrome in its parent. */
+export function publishedSelectionBoxPlacement(
+  entry: SelectionScopeBox,
+): SelectionBoxPlacement | null {
+  if (
+    !isFiniteAffineBox(entry.box) ||
+    !isFiniteAffine(entry.scope.parentWorld)
+  ) {
+    return null;
+  }
+  return placeBox(entry.scope, entry.box);
+}
+
 /**
  * Re-express the exact world box that chrome published in its scope parent's
  * space. This is the sole world-to-parent conversion for a resize frame.
  */
 export function selectionBoxPlacement(
   entry: SelectionScopeBox,
-): { readonly scope: Scope; readonly box: ScopeSelectionBox } | null {
+): SelectionBoxPlacement | null {
   if (
     !isFiniteAffineBox(entry.box) ||
     !isFiniteAffine(entry.scope.parentWorld)
@@ -31,11 +49,15 @@ export function selectionBoxPlacement(
   const policyBox = resizePolicyBox(entry.box);
   if (!policyBox || !isFiniteAffineBox(policyBox)) return null;
 
+  return placeBox(entry.scope, policyBox);
+}
+
+function placeBox(scope: Scope, box: AffineBox): SelectionBoxPlacement | null {
   let boxToParent: Affine2D;
   try {
     boxToParent = concatAffine(
-      invertAffine(entry.scope.parentWorld),
-      affineBoxTransform(policyBox),
+      invertAffine(scope.parentWorld),
+      affineBoxTransform(box),
     );
   } catch {
     return null;
@@ -43,10 +65,10 @@ export function selectionBoxPlacement(
   if (!isFiniteAffine(boxToParent)) return null;
 
   return {
-    scope: entry.scope,
+    scope,
     box: {
-      width: policyBox.width,
-      height: policyBox.height,
+      width: box.width,
+      height: box.height,
       boxToParent,
     },
   };
