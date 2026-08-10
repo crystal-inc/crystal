@@ -4,6 +4,7 @@ import {
   type BaseNode,
   type NodeComponents,
 } from "@repo/engine/nodes";
+import { COLLECTION_KEYS, type CollectionKey } from "@repo/engine/scene";
 import type { BindingTarget } from "@repo/engine/variables";
 import type { WorkspacePage } from "../../doc/WorkspacePage";
 import { CandidateSemanticError } from "./candidateApplyTypes";
@@ -161,15 +162,13 @@ export function validateBindingTarget(
   nodeId: string,
   nodeType: BaseNode["type"],
   target: BindingTarget,
-  collectionItems:
-    | ReadonlyMap<string, "fills" | "strokes" | "effects">
-    | undefined,
+  collectionItems: ReadonlyMap<string, CollectionKey> | undefined,
   hasLayout: boolean,
   index: number,
 ): void {
   const requireCollectionItem = (
     itemId: string,
-    collection: "fills" | "strokes" | "effects",
+    collection: CollectionKey,
   ): void => {
     if (collectionItems?.get(itemId) !== collection) {
       throw new CandidateSemanticError(
@@ -310,8 +309,8 @@ export function locateCollectionItem(
   graph: WorkspacePage["sceneGraph"],
   nodeId: string,
   itemId: string,
-): { collection: "fills" | "strokes" | "effects"; index: number } | null {
-  for (const collection of ["fills", "strokes", "effects"] as const) {
+): { collection: CollectionKey; index: number } | null {
+  for (const collection of COLLECTION_KEYS) {
     const index = graph.findCollectionItemIndex(nodeId, collection, itemId);
     if (index >= 0) return { collection, index };
   }

@@ -23,7 +23,13 @@ import {
  * routes through the canonical `alignSelection`/`distributeSelection`
  * surface op (one undo entry per button).
  */
-export function AlignDistributeSection({ ids }: { ids: readonly string[] }) {
+export function AlignDistributeSection({
+  ids,
+  action,
+}: {
+  ids: readonly string[];
+  action?: ReactNode;
+}) {
   if (ids.length < 2) return null;
   const canDistribute = ids.length >= 3;
 
@@ -40,6 +46,7 @@ export function AlignDistributeSection({ ids }: { ids: readonly string[] }) {
       <AlignButton label='Align bottom'              onClick={() => void alignFromSelection('vertical',   'end')}              icon={<AlignEndHorizontal size={14} />} />
       <AlignButton label='Distribute horizontal' disabled={!canDistribute} onClick={() => void distributeFromSelection('horizontal')} icon={<AlignHorizontalDistributeCenter size={14} />} />
       <AlignButton label='Distribute vertical'   disabled={!canDistribute} onClick={() => void distributeFromSelection('vertical')}   icon={<AlignVerticalDistributeCenter size={14} />} />
+      {action && <div className='ml-auto'>{action}</div>}
     </div>
   );
 }

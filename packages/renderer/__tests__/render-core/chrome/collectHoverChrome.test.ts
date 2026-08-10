@@ -8,6 +8,7 @@ import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 function makeNode(
   id: string,
   over: Partial<BaseNode['components']['transform']> = {},
+  components: Partial<BaseNode['components']> = {},
 ): BaseNode {
   return {
     id,
@@ -17,19 +18,32 @@ function makeNode(
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0, ...over },
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      ...components,
     },
   } as unknown as BaseNode;
 }
 
 function makeGraph(nodes: Record<string, BaseNode>): SceneGraphLike {
+  const getParent = (id: string): BaseNode | null => {
+    const parentId = nodes[id]?.parentId;
+    return parentId ? (nodes[parentId] ?? null) : null;
+  };
   return {
     getNode: (id: string) => nodes[id],
-    getParent: () => null,
+    getParent,
     getChildIds: () => [],
     getRootIds: () => Object.keys(nodes),
     getAllNodes: () => new Map(Object.entries(nodes)),
     getVersion: () => 1,
-    getAncestors: () => [],
+    getAncestors: (id: string) => {
+      const ancestors: BaseNode[] = [];
+      let parent = getParent(id);
+      while (parent) {
+        ancestors.push(parent);
+        parent = getParent(parent.id);
+      }
+      return ancestors;
+    },
   } as unknown as SceneGraphLike;
 }
 
@@ -60,8 +74,43 @@ describe('collectHoverChrome', () => {
   it('returns the hovered node world box under the move tool', () => {
     const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 80, height: 40 }) });
     const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }));
-    expect(box).toEqual({ x: 10, y: 20, w: 80, h: 40, rotation: 0 });
+    expect(box).toEqual({
+      x: 10,
+      y: 20,
+      w: 80,
+      h: 40,
+      rotation: 0,
+      usesComponentAccent: false,
+    });
   });
+
+  it.each([
+    ['component', { component: { isComponent: true } }],
+    ['instance', { instance: { mainComponentId: 'component' } }],
+  ] as const)('marks a hovered %s for the component accent', (_family, components) => {
+    const graph = makeGraph({ a: makeNode('a', {}, components as never) });
+
+    expect(collectHoverChrome(inputs({ hoveredId: 'a', graph }))).toMatchObject({
+      usesComponentAccent: true,
+    });
+  });
+
+  it.each([
+    ['component', { component: { isComponent: true } }],
+    ['instance', { instance: { mainComponentId: 'component' } }],
+  ] as const)(
+    'marks a deeply nested child of a %s for the component accent',
+    (_family, components) => {
+      const root = makeNode('root', {}, components as never);
+      const middle = { ...makeNode('middle'), parentId: root.id };
+      const leaf = { ...makeNode('leaf'), parentId: middle.id };
+      const graph = makeGraph({ root, middle, leaf });
+
+      expect(collectHoverChrome(inputs({ hoveredId: leaf.id, graph }))).toMatchObject({
+        usesComponentAccent: true,
+      });
+    },
+  );
 
   it('converts the hovered node rotation from engine degrees to wire radians', () => {
     const graph = makeGraph({ a: makeNode('a', { x: 0, y: 0, width: 60, height: 30, rotation: 45 }) });

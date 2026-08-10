@@ -38,6 +38,7 @@ import {
   type PresenceModifierBridge,
 } from '@repo/renderer/render-core/preview/PresenceModifierBridge';
 import { buildChromeState } from '@repo/renderer/render-core/chrome/ChromeStateBuilder';
+import { COMPONENT_SELECTION_COLOR } from '@repo/renderer/config';
 import { serializeChrome } from '@repo/renderer/render-core/chrome/encodeChrome';
 import { buildBenchScene } from '../bench/buildBenchScene';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
@@ -196,7 +197,7 @@ export function IntegrationSpikeScreen() {
             snapLines: [{ axis: 'x', value: 0, sourceId: 'left' }],
             theme: 'dark',
             selectionColor: 0x0d99ffff,
-            primaryColor: 0x7b61ffff,
+            componentSelectionColor: COMPONENT_SELECTION_COLOR,
           }),
         ),
       );

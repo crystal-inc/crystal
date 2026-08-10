@@ -3,7 +3,69 @@ import {
   yXmlFragmentToProsemirrorJSON,
   prosemirrorJSONToYXmlFragment,
 } from 'y-prosemirror';
+import { Fragment, type Node as ProseMirrorNode } from 'prosemirror-model';
 import { textSchema } from './schema';
+
+function replaceFirstTextRun(
+  node: ProseMirrorNode,
+  text: string,
+): { node: ProseMirrorNode | null; replaced: boolean } {
+  if (node.isText) {
+    return {
+      node: text.length > 0 ? textSchema.text(text, node.marks) : null,
+      replaced: true,
+    };
+  }
+
+  if (node.isTextblock && node.childCount === 0) {
+    return {
+      node: node.copy(
+        text.length > 0 ? Fragment.from(textSchema.text(text)) : Fragment.empty,
+      ),
+      replaced: true,
+    };
+  }
+
+  for (let index = 0; index < node.childCount; index++) {
+    const replacement = replaceFirstTextRun(node.child(index), text);
+    if (!replacement.replaced) continue;
+    return {
+      node: node.copy(
+        replacement.node === null
+          ? Fragment.empty
+          : Fragment.from(replacement.node),
+      ),
+      replaced: true,
+    };
+  }
+  return { node, replaced: false };
+}
+
+/**
+ * Replace a text node's content the same way a component TEXT property is
+ * rendered: one run carrying the first base run's marks, inside the first
+ * paragraph/list path with its existing block attributes.
+ */
+export function materializeTextOverrideOnYFragment(
+  yFragment: Y.XmlFragment,
+  text: string,
+): boolean {
+  try {
+    const doc = textSchema.nodeFromJSON(
+      yXmlFragmentToProsemirrorJSON(yFragment),
+    );
+    const replacement = replaceFirstTextRun(doc, text);
+    if (!replacement.replaced || replacement.node === null) return false;
+    prosemirrorJSONToYXmlFragment(
+      textSchema,
+      replacement.node.toJSON(),
+      yFragment,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Replace a text node's entire content with a single paragraph of plain text.
@@ -18,7 +80,10 @@ import { textSchema } from './schema';
  * dropped. Mark / paragraph / list edits go through their own ops. Runs inside
  * whatever Yjs transaction the caller has open — no `transact()` of its own.
  */
-export function setPlainTextOnYFragment(yFragment: Y.XmlFragment, text: string): void {
+export function setPlainTextOnYFragment(
+  yFragment: Y.XmlFragment,
+  text: string,
+): void {
   const paragraph =
     text.length > 0
       ? textSchema.nodes.paragraph!.create(null, textSchema.text(text))

@@ -20,3 +20,8 @@ export {
 export { insertAtWorldPoint, type InsertAtWorldPointOptions } from './insertAtWorldPoint';
 export { alignNodes, type AlignDelta, type AlignAxis, type AlignAnchor } from './alignNodes';
 export { distributeNodes, type DistributeDelta } from './distributeNodes';
+export {
+  detachInstanceInPlace,
+  type DetachInstanceFailure,
+} from './detachInstance';
+export { removeNodesPreservingComponentInstances } from './removeNodes';

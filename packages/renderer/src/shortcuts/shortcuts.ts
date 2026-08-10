@@ -7,7 +7,7 @@ export interface KeyboardShortcut {
   modifiers?: ModifierKey[];
   /** Whether the keyboard handler auto-calls `e.preventDefault()` before invoking the action. Default `true`. */
   preventDefault?: boolean;
-  action: (context: SharedEngineContext, key: string) => void;
+  action: (context: SharedEngineContext, key: string) => void | Promise<void>;
 }
 
 // Copy / paste are deliberately absent — they're handled by ClipboardHandler

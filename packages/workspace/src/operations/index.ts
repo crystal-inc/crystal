@@ -22,7 +22,6 @@ export type {
   ReorderChildrenInput,
   UpdateComponentInput,
   UpdateNodeInput,
-  CollectionKind,
   InsertCollectionItemInput,
   UpdateCollectionItemInput,
   RemoveCollectionItemInput,

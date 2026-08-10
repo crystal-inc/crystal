@@ -168,7 +168,7 @@ describe('delta layout v2', () => {
     expect(SNAP_AXES).toEqual({ x: 0, y: 1 });
     // Fixed-record sizes — the trailing UTF-8 blob (label texts + cursor names)
     // is variable and hand-walked, indexed by each record's *ByteLen.
-    expect(CHROME_HEADER_SIZE).toBe(32);
+    expect(CHROME_HEADER_SIZE).toBe(34);
     expect(CHROME_SELECTION_RECORD_SIZE).toBe(24);
     expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(8);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);
@@ -182,7 +182,7 @@ describe('delta layout v2', () => {
     expect(CHROME_PEN_GUIDE_RECORD_SIZE).toBe(20);
     expect(CHROME_HEADER_OFFSETS.flags).toBe(8);
     expect(CHROME_HEADER_OFFSETS.selectionColor).toBe(12);
-    expect(CHROME_HEADER_OFFSETS.primaryColor).toBe(16);
+    expect(CHROME_HEADER_OFFSETS.componentSelectionColor).toBe(16);
     expect(CHROME_HEADER_OFFSETS.cornerHandleCount).toBe(20);
     expect(CHROME_HEADER_OFFSETS.pathVertexCount).toBe(22);
     expect(CHROME_HEADER_OFFSETS.measureLineCount).toBe(24);
@@ -218,9 +218,13 @@ describe('delta layout v2', () => {
     expect(CHROME_CURSOR_OFFSETS.color).toBe(8);
     expect(CHROME_CURSOR_OFFSETS.nameByteLen).toBe(12);
     // Flag-mask bits derived from each record's `bits` declaration.
-    expect(CHROME_HEADER_FLAGS).toEqual({ HAS_MARQUEE: 0x01, HAS_HOVER: 0x02 });
+    expect(CHROME_HEADER_FLAGS).toEqual({
+      HAS_MARQUEE: 0x01,
+      HAS_HOVER: 0x02,
+      HOVER_USES_COMPONENT_ACCENT: 0x04,
+    });
     expect(CHROME_SELECTION_FLAGS).toEqual({
-      IS_COMPONENT: 0x01,
+      USES_COMPONENT_ACCENT: 0x01,
       IS_PRIMARY: 0x02,
       SHOW_HANDLES: 0x04,
       IS_DROP_TARGET: 0x08,

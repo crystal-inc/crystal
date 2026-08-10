@@ -1,0 +1,28 @@
+import type { NodeId } from '@repo/engine/nodes';
+import { notify } from '@repo/ui-kit/feedback/notify';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import {
+  DETACH_FAILED_MESSAGE,
+  detachInstances,
+} from '@/features/editor/core/operations/component-nodes/detachInstance';
+
+/**
+ * Interactive ⌥⌘B behavior — detach whatever instances the selection holds.
+ * The keyboard entry point, so it reads the selection itself and tolerates a
+ * selection holding other things: a shortcut fires on whatever the user had
+ * selected, not on a set someone curated for it.
+ *
+ * The canonical op puts the whole selection in ONE labeled workspace action, so
+ * the gesture is a single undo entry and a step that fails takes the rest back
+ * with it. It reports that failure rather than rejecting — the shortcut
+ * dispatcher does not await this call, so a rejection would go unhandled.
+ */
+export async function detachInstanceFromSelection(): Promise<void> {
+  const { selectedIds } = useSelectionStore.getState();
+  if (selectedIds.size === 0) return;
+
+  const result = await detachInstances({ instanceIds: [...selectedIds] as NodeId[] });
+  // A keystroke has no other channel: nothing on screen moved, so a silent
+  // failure is indistinguishable from a shortcut that never fired.
+  if (!result.ok) notify(DETACH_FAILED_MESSAGE, { error: true });
+}

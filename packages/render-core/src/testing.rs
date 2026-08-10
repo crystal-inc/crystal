@@ -1165,7 +1165,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
                 h: 40.0,
                 rotation: 0.0,
             },
-            is_component: false,
+            uses_component_accent: false,
             is_primary: true,
             show_handles: true,
             is_drop_target: false,
@@ -1173,6 +1173,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         }],
         // Vertical snap line at world x = 30 → device x = 60, spanning the height.
         snap_lines: vec![SnapLine { axis: 0, value: 30.0 }],
+        component_set_outlines: vec![],
         // A marquee in the lower-right quadrant.
         marquee: Some(ChromeBox {
             x: 70.0,
@@ -1189,6 +1190,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             h: 24.0,
             rotation: 0.0,
         }),
+        hover_uses_component_accent: false,
         labels: vec![ChromeLabel {
             // Anchored above the selection box.
             bbox: ChromeBox {
@@ -1217,7 +1219,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         pen_guides: vec![],
         layout_grids: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
-        primary_color: 0x9747FFFF,   // component purple
+        component_selection_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
     };
 
@@ -1261,6 +1263,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ],
         marquee: None,
         hover: None,
+        hover_uses_component_accent: false,
         labels: vec![],
         cursors: vec![],
         corner_handles: vec![],
@@ -1268,9 +1271,10 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         measure_lines: vec![],
         remote_selections: vec![],
         pen_guides: vec![],
+        component_set_outlines: vec![],
         layout_grids: vec![],
         selection_color: 0x0D99FFFF,
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 1,
     };
 
@@ -1309,9 +1313,9 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
     let box_b = ChromeBox { x: 90.0, y: 80.0, w: 50.0, h: 30.0, rotation: 0.0 };
     let combined = ChromeBox { x: 10.0, y: 10.0, w: 130.0, h: 100.0, rotation: 0.0 };
 
-    let secondary = |bbox: ChromeBox, is_component: bool| ChromeSelection {
+    let secondary = |bbox: ChromeBox, uses_component_accent: bool| ChromeSelection {
         bbox,
-        is_component,
+        uses_component_accent,
         is_primary: false,
         show_handles: false,
         is_drop_target: false,
@@ -1323,7 +1327,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             // Drop-target frame (drawn first, behind): big dashed rect.
             ChromeSelection {
                 bbox: ChromeBox { x: 4.0, y: 4.0, w: 122.0, h: 60.0, rotation: 0.0 },
-                is_component: false,
+                uses_component_accent: false,
                 is_primary: false,
                 show_handles: false,
                 is_drop_target: true,
@@ -1335,7 +1339,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             // The primary combined bbox WITH all 8 handles.
             ChromeSelection {
                 bbox: combined.clone(),
-                is_component: false,
+                uses_component_accent: false,
                 is_primary: true,
                 show_handles: true,
                 is_drop_target: false,
@@ -1344,16 +1348,18 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             // A rotated COMPONENT node: purple box + purple handles.
             ChromeSelection {
                 bbox: ChromeBox { x: 60.0, y: 88.0, w: 44.0, h: 28.0, rotation: 0.52 },
-                is_component: true,
+                uses_component_accent: true,
                 is_primary: true,
                 show_handles: true,
                 is_drop_target: false,
                 handle_mask: 0xFF,
             },
         ],
+        component_set_outlines: vec![],
         snap_lines: vec![],
         marquee: None,
         hover: None,
+        hover_uses_component_accent: false,
         // The size badge below the combined bbox: "200 × 130" reads in CSS px in
         // production; here we pass the combined world size so the badge text is
         // "130 × 100" — anchored just below the bbox.
@@ -1379,7 +1385,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         pen_guides: vec![],
         layout_grids: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
-        primary_color: 0x9747FFFF,   // component purple
+        component_selection_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
     };
 
@@ -1420,6 +1426,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         snap_lines: vec![],
         marquee: None,
         hover: Some(ChromeBox { x: 16.0, y: 16.0, w: 64.0, h: 40.0, rotation: 0.0 }),
+        hover_uses_component_accent: false,
         labels: vec![],
         cursors: vec![],
         corner_handles: vec![],
@@ -1428,8 +1435,9 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         remote_selections: vec![],
         pen_guides: vec![],
         layout_grids: vec![],
+        component_set_outlines: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
-        primary_color: 0x9747FFFF,   // component purple
+        component_selection_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
     };
     paint_chrome(canvas, &upright, &viewport, &fonts, true);
@@ -1439,6 +1447,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         snap_lines: vec![],
         marquee: None,
         hover: Some(ChromeBox { x: 60.0, y: 70.0, w: 56.0, h: 34.0, rotation: 0.52 }),
+        hover_uses_component_accent: false,
         labels: vec![],
         cursors: vec![],
         corner_handles: vec![],
@@ -1447,8 +1456,9 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         remote_selections: vec![],
         pen_guides: vec![],
         layout_grids: vec![],
+        component_set_outlines: vec![],
         selection_color: 0x0D99FFFF,
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 1,
     };
     paint_chrome(canvas, &rotated, &viewport, &fonts, true);
@@ -1487,7 +1497,7 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             radii: [20.0, 20.0, 20.0, 20.0],
         }],
         selection_color: 0x0D99FFFF, // chrome blue
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 1,
         ..ChromeState::default()
     };
@@ -1501,7 +1511,7 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             radii: [0.0, 12.0, 24.0, 18.0],
         }],
         selection_color: 0x0D99FFFF,
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 1,
         ..ChromeState::default()
     };
@@ -1548,7 +1558,7 @@ pub fn draw_chrome_layout_grids(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             ChromeLayoutGrid { x: 24.0, y: 108.0, w: 72.0, h: 16.0, color: GRID_RED },
         ],
         selection_color: 0x0D99FFFF,
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 1,
         ..ChromeState::default()
     };
@@ -1619,7 +1629,7 @@ pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             },
         ],
         selection_color: 0x0D99FFFF, // chrome blue
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 1,
         ..ChromeState::default()
     };
@@ -1652,7 +1662,7 @@ pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             },
         ],
         selection_color: 0x0D99FFFF,
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 1,
         ..ChromeState::default()
     };
@@ -1725,7 +1735,7 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             label(56.0, 116.0, 90.0, 0.42, 0x555555FF, false, "Rotated"),
         ],
         selection_color: 0x0D99FFFF, // chrome blue
-        primary_color: 0x9747FFFF,   // component purple
+        component_selection_color: 0x9747FFFF,   // component purple
         theme: 0,                    // light
         ..ChromeState::default()
     };
@@ -1790,7 +1800,7 @@ pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             },
         ],
         selection_color: 0x0D99FFFF,
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 0,
         ..ChromeState::default()
     };
@@ -1843,7 +1853,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let chrome = ChromeState {
         selection: vec![crate::scene::chrome_state::ChromeSelection {
             bbox: dragged.clone(),
-            is_component: false,
+            uses_component_accent: false,
             is_primary: true,
             show_handles: false,
             is_drop_target: false,
@@ -1887,7 +1897,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             number(102.0, 70.0, "16"), // right gap midpoint
         ],
         selection_color: 0x0D99FFFF,
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 0,
         ..ChromeState::default()
     };
@@ -1935,7 +1945,7 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let chrome = ChromeState {
         selection: vec![crate::scene::chrome_state::ChromeSelection {
             bbox: dragged.clone(),
-            is_component: false,
+            uses_component_accent: false,
             is_primary: true,
             show_handles: false,
             is_drop_target: false,
@@ -1968,7 +1978,7 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             number(125.0, 70.0, "30"), // right gap midpoint
         ],
         selection_color: 0x0D99FFFF,
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 0,
         ..ChromeState::default()
     };
@@ -2016,7 +2026,7 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     let outline = |bbox: ChromeBox, primary: bool| crate::scene::chrome_state::ChromeSelection {
         bbox,
-        is_component: false,
+        uses_component_accent: false,
         is_primary: primary,
         show_handles: false,
         is_drop_target: false,
@@ -2052,7 +2062,7 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             number(40.0, 85.0, "50"), // V gap midpoint
         ],
         selection_color: 0x0D99FFFF,
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 0,
         ..ChromeState::default()
     };
@@ -2111,7 +2121,7 @@ pub fn draw_chrome_cursors(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             ChromeCursor { x: 92.0, y: 100.0, color: bob, name: "Bob".to_string() },
         ],
         selection_color: 0x0D99FFFF,
-        primary_color: 0x9747FFFF,
+        component_selection_color: 0x9747FFFF,
         theme: 0, // light
         ..ChromeState::default()
     };

@@ -64,7 +64,7 @@ function makeContext(plugins: Plugins = {}, opts: ContextOptions = {}): SharedEn
     }),
     getViewport: opts.getViewport ?? (() => ({ x: 0, y: 0, scale: 1 })),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
-    getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff, primaryColor: 0xff00ffff }),
+    getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
     getEditingPathId: () => null,
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;
@@ -141,6 +141,50 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
     // One rubber-band guide: last vertex (40,0) → cursor (80,30).
     const rubber = chrome.penGuides.find((g) => g.isRubberBand);
     expect(rubber).toMatchObject({ x1: 40, y1: 0, x2: 80, y2: 30 });
+  });
+});
+
+describe('ChromeProducer — persistent Component Set outlines', () => {
+  function addComponentSet(graph: SceneGraph, variantCount: number) {
+    const set = createTestNode('frame', {
+      transform: { x: 10, y: 20, width: 300, height: 180, rotation: 0 },
+      componentSet: { defaultVariantId: 'placeholder' },
+    });
+    graph.addNode(set);
+    for (let index = 0; index < variantCount; index++) {
+      const variant = createTestNode('frame', {
+        component: { isComponent: true },
+      });
+      graph.addNode(variant, set.id);
+      if (index === 0) {
+        graph.updateComponent(set.id, 'componentSet', {
+          defaultVariantId: variant.id,
+        });
+      }
+    }
+    return set;
+  }
+
+  it('emits a rectangular wrapper only when a Component Set has at least two variants', () => {
+    const oneVariantGraph = createStandaloneSceneGraph();
+    addComponentSet(oneVariantGraph, 1);
+    expect(
+      new ChromeProducer(makeContext({}, { graph: oneVariantGraph })).build()
+        .componentSetOutlines,
+    ).toEqual([]);
+
+    const twoVariantGraph = createStandaloneSceneGraph();
+    const set = addComponentSet(twoVariantGraph, 2);
+    expect(
+      new ChromeProducer(makeContext({}, { graph: twoVariantGraph })).build()
+        .componentSetOutlines,
+    ).toEqual([{ x: 10, y: 20, w: 300, h: 180 }]);
+
+    twoVariantGraph.removeNode(twoVariantGraph.getChildIds(set.id)[1]!);
+    expect(
+      new ChromeProducer(makeContext({}, { graph: twoVariantGraph })).build()
+        .componentSetOutlines,
+    ).toEqual([]);
   });
 });
 
@@ -398,6 +442,16 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['component'])]]),
     };
     expect(producer.build(comp).labels.map((l) => l.text)).toEqual(['C']);
+
+    // INSTANCE-marker touch can add or remove the light-purple label role.
+    graph.updateNode(id, { name: 'I' });
+    const instance: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['instance'])]]),
+    };
+    expect(producer.build(instance).labels.map((l) => l.text)).toEqual(['I']);
   });
 });
 
