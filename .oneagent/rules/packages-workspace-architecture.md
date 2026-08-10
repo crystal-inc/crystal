@@ -47,12 +47,12 @@ src/
 │   └── createImportedWorkspace.ts — createImportedWorkspace({ workspaceName }, populate): the shared "import → NEW workspace" orchestration. Owns the parts every bulk importer repeats — id generation, the pooled WorkspaceDoc.open, and the handle LIFECYCLE — and takes a `populate(doc)` callback for the feature-specific insert (web: one page; .fig: many pages, one outer atomic). Returns just `{ workspaceId }`. After populate it RELEASES the import's pool handle fire-and-forget (`void doc.destroy()`), so the editor's navigation re-open coalesces onto the warm instance (or reloads from IDB) instead of the import pinning the doc + its IDB provider for the session — NOT awaited, since awaiting would block on the teardown-defer and tear the doc down before the re-open could coalesce.
 │   └── candidate/            — the candidate-operation contract: a validated, replayable
 │                                batch a generator may apply to a page
-│       ├── candidateOperation.ts — the 16-member `CandidateOperation` union +
+│       ├── candidateOperation.ts — the 17-member `CandidateOperation` union +
 │                                   `parseCandidateOperations` (a trust boundary: exact keys,
 │                                   byte/depth budgets, deep freeze; component payloads are
 │                                   validated by the engine snapshot codec, not re-implemented)
-│       ├── applyCandidateOperations.ts — validate → dry run on an isolated ephemeral clone →
-│                                   re-validate → commit through `WorkspaceActionRunner` as ONE
+│       ├── applyCandidateOperations.ts — validate → isolated dry run → re-validate →
+│                                   atomic execution through `WorkspaceActionRunner` as ONE
 │                                   labeled undo step; frozen resources are re-hashed before use
 │       ├── createCandidateInstance.ts / nodeForestToCandidateOperations.ts — producers
 │       └── index.ts
@@ -105,6 +105,28 @@ Barrel exports from `./src/index.ts`:
 | `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
 | `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet` | native snapshot hydration + the portable ⇄ canonical variable-set mapping |
 | `parseCandidateOperations`, `applyCandidateOperations`, `createCandidateImmutableResourceContext`, `createCandidateInstance`, `nodeForestToCandidateOperations` | the candidate-operation contract |
+| `parseCandidatePlacementAuthorization`, `parseCandidatePlacementBinding`, `parseCandidatePlacementGuard`, `parseCandidateOperationsArtifact`, `parseDesignProgramSourceMap`, `CandidatePlacementContractError` | strict placement trust-boundary parsers and their public `invalid-placement-contract` classification |
+| `createCandidatePlacementAuthorization`, `deriveCandidatePlacementOperations`, `bindCandidatePlacement` | host-authored placement authorization, read-only deterministic derivation, and isolated cumulative replay proof |
+| `hashCandidateOperations`, `hashCandidatePlacementOperations` | canonical hashes for the complete strictly parsed operation sequence and the placement-only suffix, respectively; the complete hasher captures one descriptor-safe snapshot under the 8 MiB / 10,000-entry limits before parsing |
+
+`candidate-place` is the only authority mode that can execute the
+`placeCandidateRoot` operation. Placement is not a parallel mutation path: it
+stays inside the shared candidate executor's **validate → isolated dry run →
+re-validate → atomic execute** invariant. `candidate-create` and
+`candidate-patch` reject every placement operation, and placement cannot widen
+ordinary candidate operations to mutate an existing parent or sibling.
+`assertAndApplyCandidateRootPlacement` is deliberately internal: the public
+barrel exposes read-only target validation/derivation, while every public
+placement mutation route funnels through `applyCandidateOperations`.
+
+A successful `bindCandidatePlacement` handoff returns both the frozen cumulative
+artifact and `cumulativeOperationsHash`. That hash covers the complete creation
+and placement operation sequence and is equal across repeated independent binds.
+Its parser, deep-freeze, and hash all consume the same bounded canonical
+descriptor snapshot; no live proxy value is reread after validation.
+It is distinct from `placementBinding.placementOperationHash` (the placement
+suffix only), from the artifact's source/snapshot references, and from the
+placement-binding hash.
 
 `SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
 
