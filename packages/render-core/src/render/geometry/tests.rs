@@ -617,6 +617,31 @@ fn ripple_subpath(n: usize) -> SubPath {
 }
 
 #[test]
+fn registry_lod_capability_controls_path_builders() {
+    let data = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![ripple_subpath(150)],
+    };
+    for kind in [Kind::Path, Kind::Polygon, Kind::Star] {
+        let shape = Shape {
+            id: 1,
+            kind: kind.clone(),
+            w: 149.0,
+            h: 8.0,
+            path: Some(data.clone()),
+            ..Shape::default()
+        };
+        let eff = EffectiveLocal::from_shape(&shape);
+        let full = silhouette_lod(&shape, &eff, 0.0).expect("full path");
+        let simplified = silhouette_lod(&shape, &eff, 8.0).expect("simplified path");
+        assert!(
+            simplified.count_points() < full.count_points(),
+            "{kind:?} must consume the registry-enabled LOD threshold"
+        );
+    }
+}
+
+#[test]
 fn zero_threshold_path_is_byte_identical_to_the_full_path() {
     // The IDENTITY guarantee: at threshold 0 the LOD path equals the path
     // built ignoring the weights entirely (the normal-zoom / golden case).
@@ -781,6 +806,111 @@ fn measure_tessellation_reduction_on_a_high_vertex_path() {
 }
 
 // ── silhouette dispatch ──────────────────────────────────────────────
+
+#[test]
+fn geometry_registry_covers_the_frozen_kind_inventory() {
+    let expected = [
+        (
+            Kind::Rect,
+            GeometryOwnership::BoxDerived,
+            GeometryBuilder::RoundedBox,
+            false,
+        ),
+        (
+            Kind::Frame,
+            GeometryOwnership::BoxDerived,
+            GeometryBuilder::RoundedBox,
+            false,
+        ),
+        (
+            Kind::Section,
+            GeometryOwnership::BoxDerived,
+            GeometryBuilder::RoundedBox,
+            false,
+        ),
+        (
+            Kind::Image,
+            GeometryOwnership::BoxDerived,
+            GeometryBuilder::RoundedBox,
+            false,
+        ),
+        (
+            Kind::Ellipse,
+            GeometryOwnership::BoxDerived,
+            GeometryBuilder::Ellipse,
+            false,
+        ),
+        (
+            Kind::Polygon,
+            GeometryOwnership::BoxDerived,
+            GeometryBuilder::Path,
+            true,
+        ),
+        (
+            Kind::Star,
+            GeometryOwnership::BoxDerived,
+            GeometryBuilder::Path,
+            true,
+        ),
+        (
+            Kind::Line,
+            GeometryOwnership::BoxDerived,
+            GeometryBuilder::Polyline,
+            false,
+        ),
+        (
+            Kind::Arrow,
+            GeometryOwnership::BoxDerived,
+            GeometryBuilder::Polyline,
+            false,
+        ),
+        (
+            Kind::Path,
+            GeometryOwnership::Authored,
+            GeometryBuilder::Path,
+            true,
+        ),
+        (
+            Kind::Slice,
+            GeometryOwnership::Special,
+            GeometryBuilder::Slice,
+            false,
+        ),
+        (
+            Kind::Text,
+            GeometryOwnership::NonGeometric,
+            GeometryBuilder::None,
+            false,
+        ),
+        (
+            Kind::Group,
+            GeometryOwnership::NonGeometric,
+            GeometryBuilder::None,
+            false,
+        ),
+        (
+            Kind::Instance,
+            GeometryOwnership::Special,
+            GeometryBuilder::RoundedBox,
+            false,
+        ),
+    ];
+
+    assert_eq!(expected.len(), 14, "the frozen baseline has 14 Rust kinds");
+    for (kind, ownership, builder, supports_lod) in expected {
+        let definition = geometry_definition(&kind);
+        assert_eq!(definition.ownership, ownership, "{kind:?} ownership");
+        assert_eq!(definition.builder, builder, "{kind:?} builder");
+        assert_eq!(definition.supports_lod, supports_lod, "{kind:?} LOD");
+    }
+
+    let slice = geometry_definition(&Kind::Slice);
+    assert_eq!(slice.ownership, GeometryOwnership::Special);
+    assert_eq!(slice.builder, GeometryBuilder::Slice);
+    let instance = geometry_definition(&Kind::Instance);
+    assert_eq!(instance.ownership, GeometryOwnership::Special);
+    assert_eq!(instance.builder, GeometryBuilder::RoundedBox);
+}
 
 fn shape_of(kind: Kind, w: f32, h: f32) -> Shape {
     Shape {
