@@ -369,6 +369,51 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     expect(transformOf(graph, 'r')).toMatchObject({ x: 10, y: 10, width: 40, height: 20 });
   });
 
+  it('commits a selected child once and carries its grandchild once', async () => {
+    const graph = nestedScene();
+    // Descendant first makes the final geometry discriminate merge precedence:
+    // if the ancestor also carries this branch, its later patch wins.
+    const selectedIds = new Set(['f', 'g']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    expect(grab).toEqual({ x: 150, y: 85 });
+    const updateComponent = vi.spyOn(graph, 'updateComponent');
+
+    const interaction = new TransformInteraction(ctx);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
+    const target = { x: grab.x + 40, y: grab.y };
+    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+
+    expect(commits).toEqual(['Scale']);
+    const transformWriteIds = updateComponent.mock.calls
+      .filter(([, component]) => component === 'transform')
+      .map(([id]) => id)
+      .sort();
+    expect(transformWriteIds).toEqual(['f', 'g', 'r']);
+
+    expect(getNodeWorldCorners(graph, 'g')).toEqual([
+      { x: 100, y: 34 },
+      { x: 240, y: 34 },
+      { x: 240, y: 146 },
+      { x: 100, y: 146 },
+    ]);
+    expect(getNodeWorldCorners(graph, 'f')).toEqual([
+      { x: 110, y: 39 },
+      { x: 190, y: 39 },
+      { x: 190, y: 99 },
+      { x: 110, y: 99 },
+    ]);
+    expect(getNodeWorldCorners(graph, 'r')).toEqual([
+      { x: 120, y: 49 },
+      { x: 160, y: 49 },
+      { x: 160, y: 69 },
+      { x: 120, y: 69 },
+    ]);
+  });
+
   it('couples both axes without Shift — that is what makes it a scale', async () => {
     const graph = nestedScene();
     const selectedIds = new Set(['g']);

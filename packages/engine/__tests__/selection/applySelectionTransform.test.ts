@@ -12,7 +12,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { applySelectionTransform } from '../../src/selection/applySelectionTransform';
-import { IDENTITY_AFFINE, type Affine2D } from '../../src/geometry';
+import { applyScopeTransform } from '../../src/selection/applyScopeTransform';
+import { carrySubtrees } from '../../src/selection/carrySubtrees';
+import { resolveScopes } from '../../src/selection/resolveScopes';
+import { createNode } from '../../src/nodes/factory';
+import { createStandaloneSceneGraph } from '../../src/testing';
+import { getNodeWorldCorners, IDENTITY_AFFINE, type Affine2D } from '../../src/geometry';
 import type { Scope, ScopePlacement } from '../../src/selection/types';
 import type { TransformComponent } from '../../src/nodes/types';
 
@@ -105,6 +110,35 @@ function boxOf(patches: Map<string, Partial<TransformComponent>>, id: string) {
   return patch!;
 }
 
+function nestedSelectionGraph() {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode({
+    ...createNode('frame', {
+      transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
+    }),
+    id: 'ancestor',
+  });
+  graph.addNode(
+    {
+      ...createNode('frame', {
+        transform: { x: 10, y: 20, width: 40, height: 30, rotation: 0 },
+      }),
+      id: 'child',
+    },
+    'ancestor',
+  );
+  graph.addNode(
+    {
+      ...createNode('rect', {
+        transform: { x: 5, y: 7, width: 20, height: 10, rotation: 0 },
+      }),
+      id: 'grandchild',
+    },
+    'child',
+  );
+  return graph;
+}
+
 describe('applySelectionTransform', () => {
   it('writes every node of every placement, and nothing else', () => {
     const patches = applySelectionTransform(PLACEMENTS);
@@ -154,6 +188,60 @@ describe('applySelectionTransform', () => {
     expect(child.y).toBeCloseTo(18, 9);
     expect(child.width).toBeCloseTo(40, 9);
     expect(child.height).toBeCloseTo(20, 9);
+  });
+
+  it('emits one patch per nested owner and preserves its exact visible corners', () => {
+    const graph = nestedSelectionGraph();
+    const scopes = carrySubtrees(
+      // Child first makes an overlapping implementation observably depend on
+      // merge order: an ancestor patch would overwrite it if it arrived last.
+      resolveScopes(['child', 'ancestor'], graph),
+      graph,
+    );
+    const placements = scopes.map((scope) => ({
+      scope,
+      matrix: scope.parentId === null
+        ? { a: 2, b: 0, c: 0, d: 2, tx: -150, ty: -90 }
+        : { a: 3, b: 0, c: 0, d: 3, tx: -60, ty: -70 },
+    }));
+
+    const emittedIds = placements.flatMap(({ scope, matrix }) => [
+      ...applyScopeTransform(scope, matrix).keys(),
+    ]);
+    expect(emittedIds).toEqual(['child', 'grandchild', 'ancestor']);
+    expect(
+      Object.fromEntries(
+        ['ancestor', 'child', 'grandchild'].map((id) => [
+          id,
+          emittedIds.filter((candidate) => candidate === id).length,
+        ]),
+      ),
+    ).toEqual({ ancestor: 1, child: 1, grandchild: 1 });
+
+    const patches = applySelectionTransform(placements);
+    expect([...patches.keys()].sort()).toEqual(['ancestor', 'child', 'grandchild']);
+    for (const [id, patch] of patches) {
+      graph.updateComponent(id, 'transform', patch);
+    }
+
+    expect(getNodeWorldCorners(graph, 'ancestor')).toEqual([
+      { x: 50, y: 10 },
+      { x: 250, y: 10 },
+      { x: 250, y: 170 },
+      { x: 50, y: 170 },
+    ]);
+    expect(getNodeWorldCorners(graph, 'child')).toEqual([
+      { x: 20, y: 0 },
+      { x: 140, y: 0 },
+      { x: 140, y: 90 },
+      { x: 20, y: 90 },
+    ]);
+    expect(getNodeWorldCorners(graph, 'grandchild')).toEqual([
+      { x: 35, y: 21 },
+      { x: 95, y: 21 },
+      { x: 95, y: 51 },
+      { x: 35, y: 51 },
+    ]);
   });
 
   it('writes nothing for an empty selection', () => {
