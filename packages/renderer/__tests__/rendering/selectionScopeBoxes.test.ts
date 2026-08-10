@@ -24,9 +24,13 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import {
   WorldTransformCache,
+  concatAffine,
   getNodeWorldCorners,
   getRotatedCornersWorld,
+  invertAffine,
   mapAffinePoint,
+  scaleAffine,
+  translateAffine,
   transformAffine,
 } from '@repo/engine/geometry';
 import type { PresenceProvider } from '../../src/core/PresenceProvider';
@@ -34,7 +38,10 @@ import {
   hitTestSelectionScopeBoxes,
   selectionScopeBoxes,
 } from '../../src/rendering/helpers/selectionScopeBoxes';
-import { selectionBoxPlacement } from '../../src/interactions/selectionBoxPlacement';
+import {
+  publishedSelectionBoxPlacement,
+  selectionBoxPlacement,
+} from '../../src/interactions/selectionBoxPlacement';
 
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
 
@@ -480,6 +487,73 @@ describe('selectionScopeBoxes', () => {
       expect(actual[i]!.x).toBeCloseTo(expected[i]!.x, 8);
       expect(actual[i]!.y).toBeCloseTo(expected[i]!.y, 8);
     }
+  });
+
+  it('keeps exact published skew placement separate from the characterized resize frame', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'skewed', {
+      x: 40,
+      y: -12,
+      width: 120,
+      height: 70,
+      rotation: 37,
+      skew: 23,
+      flipHorizontal: true,
+    });
+
+    const entry = boxes(graph, ['skewed'])[0]!;
+    const exact = publishedSelectionBoxPlacement(entry)!;
+    const resize = selectionBoxPlacement(entry)!;
+
+    expect(exact.box.width).toBeCloseTo(120, 9);
+    expect(exact.box.height).toBeCloseTo(70, 9);
+    expect(exact.box.boxToParent).toEqual({
+      a: 0.7986355100472928,
+      b: 0.6018150231520483,
+      c: -0.24192189559966776,
+      d: 0.9702957262759965,
+      tx: 60.54913574315077,
+      ty: -47.06925180878278,
+    });
+
+    // Resize retains its pre-existing rotation-only compatibility frame.
+    expect(resize.box.width).toBeCloseTo(147.35117899424918, 9);
+    expect(resize.box.height).toBeCloseTo(64.43533974167084, 9);
+    expect(resize.box.boxToParent).toEqual({
+      a: 0.7986355100472928,
+      b: 0.6018150231520483,
+      c: -0.6018150231520483,
+      d: 0.7986355100472928,
+      tx: 60.54913574315077,
+      ty: -47.0692518087828,
+    });
+
+    const reflectHorizontal = (
+      placement: typeof exact,
+      point: { readonly x: number; readonly y: number },
+    ) => mapAffinePoint(
+      concatAffine(
+        placement.box.boxToParent,
+        concatAffine(
+          concatAffine(
+            translateAffine(placement.box.width / 2, placement.box.height / 2),
+            concatAffine(
+              scaleAffine(-1, 1),
+              translateAffine(-placement.box.width / 2, -placement.box.height / 2),
+            ),
+          ),
+          invertAffine(placement.box.boxToParent),
+        ),
+      ),
+      point,
+    );
+    const sample = mapAffinePoint(exact.box.boxToParent, { x: 13, y: 19 });
+    const exactReflected = reflectHorizontal(exact, sample);
+    const resizeReflected = reflectHorizontal(resize, sample);
+    expect(Math.hypot(
+      exactReflected.x - resizeReflected.x,
+      exactReflected.y - resizeReflected.y,
+    )).toBeCloseTo(12.503396111656695, 9);
   });
 
   it('rejects a finite parent/box pair whose box-to-parent matrix overflows', () => {
