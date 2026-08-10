@@ -35,6 +35,8 @@ export const DELTA_ERROR_CODE = {
   BODY_LEN_MISMATCH: -7,
   /** An UPSERT's `parent` would have closed a parent-link cycle. */
   PARENT_CYCLE: -8,
+  /** A RADIAL record or its kind/section combination was invalid. */
+  INVALID_GEOMETRY: -10,
 } as const;
 
 /**
@@ -55,6 +57,7 @@ const CODE_NAMES: Readonly<Record<number, string>> = {
   [DELTA_ERROR_CODE.BAD_REORDER]: 'BadReorder',
   [DELTA_ERROR_CODE.BODY_LEN_MISMATCH]: 'BodyLenMismatch',
   [DELTA_ERROR_CODE.PARENT_CYCLE]: 'ParentCycle',
+  [DELTA_ERROR_CODE.INVALID_GEOMETRY]: 'InvalidGeometry',
   [DELTA_APPLY_UNINITIALIZED]: 'Uninitialized',
 };
 

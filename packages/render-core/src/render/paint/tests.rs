@@ -13,7 +13,7 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{
     BlendMode, Effect, EffectKind, Fill, GradientStop, ImageFit, ImageRef, Paint as PaintData,
 };
-use crate::scene::shape::{Kind, PropValue, Shape};
+use crate::scene::shape::{Kind, PropValue, RadialShapeData, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::testing::{assert_image_close, golden_update_requested};
 use crate::tiles::grid::TILE_SIZE;
@@ -2765,24 +2765,14 @@ fn explicit_empty_instance_fill_override_removes_the_inherited_root_fill() {
         assert_eq!(ctx.resolve_swap(9), None, "an unbound swap def keeps the instance's own variant");
     }
 
-    // ── task 4.3: polygon fills its transported contour ──────────────────
+    // ── task 4.3: polygon fills its radial contour ──────────────────
 
-    /// A polygon whose transported radial contour is an up-pointing triangle
-    /// paints its fill through the SAME path silhouette a `path` node uses — a
-    /// pixel proof that `Kind::Polygon` routes through the path tessellation
-    /// (render-core never re-derives the polygon vertices).
+    /// A three-point polygon paints its generated up-pointing triangle contour,
+    /// proving that `Kind::Polygon` consumes the radial record rather than PATH.
     #[test]
-    fn polygon_fills_its_transported_contour() {
-        use crate::scene::paint_data::{FillRule, PathData, PathVertex, SubPath, VertexType};
-
-        let straight = |x: f32, y: f32| PathVertex {
-            x,
-            y,
-            handle_in: None,
-            handle_out: None,
-            vertex_type: VertexType::Straight,
-        };
-        // World (100,100), 100×100 box; LOCAL contour = up-pointing triangle.
+    fn polygon_fills_its_radial_contour() {
+        // World (100,100), 100×100 box; generated LOCAL contour is an
+        // up-pointing triangle.
         let poly = Shape {
             id: 1,
             parent: 0,
@@ -2792,16 +2782,9 @@ fn explicit_empty_instance_fill_override_removes_the_inherited_root_fill() {
             w: 100.0,
             h: 100.0,
             fills: solid_fills(0xF5A623FF), // amber
-            path: Some(PathData {
-                fill_rule: FillRule::NonZero,
-                sub_paths: vec![SubPath::new(
-                    true,
-                    vec![
-                        straight(50.0, 0.0),
-                        straight(100.0, 100.0),
-                        straight(0.0, 100.0),
-                    ],
-                )],
+            radial: Some(RadialShapeData {
+                point_count: 3,
+                inner_ratio: None,
             }),
             ..Shape::default()
         };

@@ -5,11 +5,32 @@
 
 use super::*;
 use crate::delta::generated_layout_v2::{
-    BLEND_NORMAL, DELTA_MAGIC_BYTES, KIND_ELLIPSE, KIND_FRAME, KIND_RECT, OP_UPSERT,
-    SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, DELTA_MAGIC_BYTES, FILL_RULE_NONZERO, KIND_ELLIPSE, KIND_FRAME, KIND_PATH,
+    KIND_POLYGON, KIND_RECT, KIND_STAR, OP_UPSERT, RADIAL_FLAG_HAS_INNER_RATIO,
+    RADIAL_OFFSET_FLAGS, RADIAL_OFFSET_INNER_RATIO, RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE,
+    SECTION_BIT_FILLS, SECTION_BIT_PATH, SECTION_BIT_RADIAL, UPSERT_CORE_SIZE,
 };
 use crate::scene::apply_delta_v2::{apply_delta_v2, DeltaError};
 use crate::scene::shapes_pool::ShapesPool;
+
+fn radial_section(point_count: u16, flags: u8, inner_ratio: f32) -> Vec<u8> {
+    let mut section = vec![0u8; RADIAL_RECORD_SIZE];
+    section[RADIAL_OFFSET_POINT_COUNT..RADIAL_OFFSET_POINT_COUNT + 2]
+        .copy_from_slice(&point_count.to_le_bytes());
+    section[RADIAL_OFFSET_FLAGS] = flags;
+    section[RADIAL_OFFSET_INNER_RATIO..RADIAL_OFFSET_INNER_RATIO + 4]
+        .copy_from_slice(&inner_ratio.to_le_bytes());
+    section
+}
+
+fn one_shape_buffer(kind: u8, section_mask: u16, sections: &[u8]) -> Vec<u8> {
+    let mut buf = Vec::new();
+    write_header(&mut buf, 1, true);
+    let mut spec = CoreSpec::new(1, 0, kind);
+    spec.section_mask = section_mask;
+    write_upsert(&mut buf, &spec, sections);
+    buf
+}
 
 #[test]
 fn reorder_reorders_children_of() {
@@ -51,10 +72,7 @@ fn reorder_with_mismatched_id_set_is_bad_reorder() {
     let mut buf = Vec::new();
     write_header(&mut buf, 1, false);
     write_reorder(&mut buf, 1, &[4, 2, 99]); // 99 is not a child of 1
-    assert_eq!(
-        apply_delta_v2(&mut pool, &buf),
-        Err(DeltaError::BadReorder)
-    );
+    assert_eq!(apply_delta_v2(&mut pool, &buf), Err(DeltaError::BadReorder));
     // The pool's order is untouched.
     assert_eq!(pool.children_of(1), &[2, 3, 4]);
 }
@@ -169,8 +187,14 @@ fn self_parent_upsert_is_rejected_as_parent_cycle() {
     write_header(&mut buf, 1, true);
     write_upsert(&mut buf, &CoreSpec::new(1, 1, KIND_FRAME), &[]); // parent == id
     let mut pool = ShapesPool::new();
-    assert_eq!(apply_delta_v2(&mut pool, &buf), Err(DeltaError::ParentCycle));
-    assert!(pool.is_empty(), "a rejected cycle must not land in the pool");
+    assert_eq!(
+        apply_delta_v2(&mut pool, &buf),
+        Err(DeltaError::ParentCycle)
+    );
+    assert!(
+        pool.is_empty(),
+        "a rejected cycle must not land in the pool"
+    );
 }
 
 #[test]
@@ -214,4 +238,122 @@ fn bulk_resets_pool_and_remove_cascades() {
     removed.sort_unstable();
     assert_eq!(removed, vec![1, 2, 3, 4]);
     assert!(pool.is_empty());
+}
+
+#[test]
+fn valid_polygon_and_star_decode_radial_without_path() {
+    let polygon = radial_section(5, 0, 0.0);
+    let mut polygon_pool = ShapesPool::new();
+    apply_delta_v2(
+        &mut polygon_pool,
+        &one_shape_buffer(KIND_POLYGON, SECTION_BIT_RADIAL, &polygon),
+    )
+    .unwrap();
+    let polygon_shape = polygon_pool.get(1).unwrap();
+    assert_eq!(polygon_shape.radial.unwrap().point_count, 5);
+    assert_eq!(polygon_shape.radial.unwrap().inner_ratio, None);
+    assert!(polygon_shape.path.is_none());
+
+    let star = radial_section(6, RADIAL_FLAG_HAS_INNER_RATIO, 0.382);
+    let mut star_pool = ShapesPool::new();
+    apply_delta_v2(
+        &mut star_pool,
+        &one_shape_buffer(KIND_STAR, SECTION_BIT_RADIAL, &star),
+    )
+    .unwrap();
+    let star_shape = star_pool.get(1).unwrap();
+    assert_eq!(star_shape.radial.unwrap().point_count, 6);
+    assert_eq!(star_shape.radial.unwrap().inner_ratio, Some(0.382));
+    assert!(star_shape.path.is_none());
+}
+
+#[test]
+fn radial_semantics_fail_closed_before_upsert() {
+    let empty_path = path_section(FILL_RULE_NONZERO, true, &[]);
+    let polygon = radial_section(5, 0, 0.0);
+    let star = radial_section(5, RADIAL_FLAG_HAS_INNER_RATIO, 0.5);
+    let cases = [
+        (KIND_POLYGON, 0, Vec::new()),
+        (
+            KIND_POLYGON,
+            SECTION_BIT_RADIAL,
+            radial_section(5, RADIAL_FLAG_HAS_INNER_RATIO, 0.5),
+        ),
+        (KIND_STAR, SECTION_BIT_RADIAL, radial_section(5, 0, 0.0)),
+        (
+            KIND_POLYGON,
+            SECTION_BIT_RADIAL,
+            radial_section(5, RADIAL_FLAG_HAS_INNER_RATIO << 1, 0.0),
+        ),
+        (KIND_POLYGON, SECTION_BIT_RADIAL, radial_section(2, 0, 0.0)),
+        (KIND_POLYGON, SECTION_BIT_RADIAL, radial_section(61, 0, 0.0)),
+        (
+            KIND_POLYGON,
+            SECTION_BIT_RADIAL,
+            radial_section(5, 0, f32::NAN),
+        ),
+        (
+            KIND_STAR,
+            SECTION_BIT_RADIAL,
+            radial_section(5, RADIAL_FLAG_HAS_INNER_RATIO, -0.01),
+        ),
+        (
+            KIND_STAR,
+            SECTION_BIT_RADIAL,
+            radial_section(5, RADIAL_FLAG_HAS_INNER_RATIO, 1.01),
+        ),
+        (KIND_RECT, SECTION_BIT_RADIAL, polygon.clone()),
+        (KIND_POLYGON, SECTION_BIT_PATH, empty_path.clone()),
+        (
+            KIND_POLYGON,
+            SECTION_BIT_PATH | SECTION_BIT_RADIAL,
+            [empty_path, polygon].concat(),
+        ),
+        (KIND_PATH, SECTION_BIT_RADIAL, star),
+    ];
+
+    for (kind, mask, sections) in cases {
+        let mut pool = ShapesPool::new();
+        assert_eq!(
+            apply_delta_v2(&mut pool, &one_shape_buffer(kind, mask, &sections)),
+            Err(DeltaError::InvalidGeometry)
+        );
+        assert!(pool.get(1).is_none(), "invalid kind {kind} landed in pool");
+    }
+}
+
+#[test]
+fn invalid_second_record_preserves_prior_apply_and_requires_bulk_recovery() {
+    let mut buf = Vec::new();
+    write_header(&mut buf, 2, false);
+    write_upsert(&mut buf, &CoreSpec::new(1, 0, KIND_RECT), &[]);
+    write_upsert(&mut buf, &CoreSpec::new(2, 0, KIND_STAR), &[]);
+
+    let mut pool = ShapesPool::new();
+    assert_eq!(
+        apply_delta_v2(&mut pool, &buf),
+        Err(DeltaError::InvalidGeometry)
+    );
+    assert!(
+        pool.get(1).is_some(),
+        "the valid prior record remains applied"
+    );
+    assert!(
+        pool.get(2).is_none(),
+        "the invalid record must not be upserted"
+    );
+}
+
+#[test]
+fn invalid_geometry_appends_status_without_renumbering_existing_errors() {
+    assert_eq!(DeltaError::Magic.code(), -1);
+    assert_eq!(DeltaError::Version(5).code(), -2);
+    assert_eq!(DeltaError::UnknownOp(9).code(), -3);
+    assert_eq!(DeltaError::UnknownKind(255).code(), -4);
+    assert_eq!(DeltaError::Truncated.code(), -5);
+    assert_eq!(DeltaError::BadReorder.code(), -6);
+    assert_eq!(DeltaError::BodyLenMismatch.code(), -7);
+    assert_eq!(DeltaError::ParentCycle.code(), -8);
+    assert_eq!(DeltaError::InvalidGeometry.code(), -10);
+    assert_eq!(DeltaError::InvalidGeometry.name(), "InvalidGeometry");
 }

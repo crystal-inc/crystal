@@ -8,7 +8,7 @@ use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::{
     ArrowheadKind, FillRule, PathData, PathVertex, PointsData, SubPath, VertexType,
 };
-use crate::scene::shape::{Kind, Shape};
+use crate::scene::shape::{Kind, RadialShapeData, Shape};
 use skia_safe::{surfaces, Color, Paint, PathFillType, Point, Rect};
 
 // ── helpers ──────────────────────────────────────────────────────────
@@ -255,8 +255,7 @@ fn squircle_matches_reference_crate_raster() {
                 .corner_radius(r)
                 .corner_smoothing(cs),
         );
-        let theirs =
-            skia_safe::utils::parse_path::from_svg(&svg).expect("crate svg parses");
+        let theirs = skia_safe::utils::parse_path::from_svg(&svg).expect("crate svg parses");
 
         let a = rasterize(&ours, size as i32, size as i32);
         let b = rasterize(&theirs, size as i32, size as i32);
@@ -392,51 +391,38 @@ fn closed_sub_path_closes_through_the_last_segment() {
     assert!(path.contains((50.0, 50.0)));
 }
 
-// ── (f') polygon / star reuse the path silhouette (task 4.3) ─────────
+// ── (f') polygon / star use live parametric radial geometry ──────────
 #[test]
-fn polygon_and_star_reuse_the_path_silhouette() {
-    // A closed triangle contour — the transported radial contour. Polygon
-    // and star carry it in the SAME path section a `path` node uses, so AT
-    // REST their silhouette must be byte-identical to a `path` node's over the
-    // same data: render-core never re-derives radial geometry. (Under a
-    // gesture box override the three part ways — the derived contours refit to
-    // the new box, an authored path does not. See the refit tests below.)
-    let contour = PathData {
-        fill_rule: FillRule::NonZero,
-        sub_paths: vec![SubPath::new(
-            true,
-            vec![
-                straight(50.0, 0.0),
-                straight(100.0, 100.0),
-                straight(0.0, 100.0),
-            ],
-        )],
-    };
-    let mk = |kind: Kind| Shape {
+fn polygon_and_star_derive_from_radial_and_never_fall_back_to_path() {
+    let baked_fallback = triangle_contour();
+    let mk = |kind: Kind, inner_ratio: Option<f32>| Shape {
         id: 1,
         kind,
         w: 100.0,
-        h: 100.0,
-        path: Some(contour.clone()),
+        h: 80.0,
+        radial: Some(RadialShapeData {
+            point_count: 5,
+            inner_ratio,
+        }),
         ..Shape::default()
     };
-    let path_shape = mk(Kind::Path);
-    let poly_shape = mk(Kind::Polygon);
-    let star_shape = mk(Kind::Star);
-    let sil_path =
-        silhouette(&path_shape, &EffectiveLocal::from_shape(&path_shape)).expect("path silhouette");
-    let sil_poly =
-        silhouette(&poly_shape, &EffectiveLocal::from_shape(&poly_shape)).expect("polygon silhouette");
+    let poly_shape = mk(Kind::Polygon, None);
+    let star_shape = mk(Kind::Star, Some(0.382));
+    let sil_poly = silhouette(&poly_shape, &EffectiveLocal::from_shape(&poly_shape))
+        .expect("polygon silhouette");
     let sil_star =
         silhouette(&star_shape, &EffectiveLocal::from_shape(&star_shape)).expect("star silhouette");
-    // Same verbs AND control points as the path kind — no re-derivation.
-    assert_eq!(path_verbs(&sil_poly), path_verbs(&sil_path));
-    assert_eq!(path_verbs(&sil_star), path_verbs(&sil_path));
-    assert_eq!(path_points(&sil_poly), path_points(&sil_path));
-    assert_eq!(path_points(&sil_star), path_points(&sil_path));
-    // And it is a real filled region (inside the triangle vs. a bare corner).
-    assert!(sil_poly.contains((50.0, 66.0)));
-    assert!(!sil_poly.contains((2.0, 2.0)));
+    assert!(sil_poly.count_points() > 0);
+    assert!(sil_star.count_points() > sil_poly.count_points());
+
+    let path_only = Shape {
+        kind: Kind::Polygon,
+        w: 100.0,
+        h: 80.0,
+        path: Some(baked_fallback),
+        ..Shape::default()
+    };
+    assert!(silhouette(&path_only, &EffectiveLocal::from_shape(&path_only)).is_none());
 }
 
 // ── box-derived contours follow the gesture-effective box ────────────
@@ -463,35 +449,43 @@ fn triangle_contour() -> PathData {
     }
 }
 
-/// A resize / scale gesture previews through a BOX OVERRIDE — the committed
-/// document is untouched until pointerup, so `shape.path` still holds the
-/// contour the engine derived at the COMMITTED size while `eff.w/h` already
-/// carry the size under the cursor. A polygon's contour is derived FROM that
-/// box, so it has to follow it: without this the triangle keeps its committed
-/// size for the whole drag and only jumps to the new one on release.
 #[test]
-fn a_polygons_contour_follows_a_resize_box_override() {
-    for kind in [Kind::Polygon, Kind::Star] {
+fn radial_uses_live_box_and_uniform_live_radius_with_committed_smoothing() {
+    for (kind, inner_ratio) in [(Kind::Polygon, None), (Kind::Star, Some(0.45))] {
+        let radial = RadialShapeData {
+            point_count: 7,
+            inner_ratio,
+        };
         let shape = Shape {
             id: 1,
             kind: kind.clone(),
             w: 100.0,
             h: 100.0,
-            path: Some(triangle_contour()),
+            corner_radius: [4.0; 4],
+            corner_smoothing: 0.65,
+            radial: Some(radial),
             ..Shape::default()
         };
-        let mut mods = Modifiers::new();
-        // The box a resize drag is currently showing: twice as wide, half as tall.
-        mods.set_box(1, 0.0, 0.0, 200.0, 50.0, 0.0, 0.0, false);
-        let eff = mods.effective_local(&shape);
+        let eff = EffectiveLocal {
+            x: 0.0,
+            y: 0.0,
+            w: -200.0,
+            h: 50.0,
+            rotation: 0.0,
+            skew: 0.0,
+            flip_horizontal: false,
+            corner_radius: [12.0; 4],
+        };
         let sil = silhouette(&shape, &eff).expect("silhouette");
-        assert_eq!(
-            silhouette_bounds(&sil),
-            (0.0, 0.0, 200.0, 50.0),
-            "{kind:?} contour must fill the gesture-effective box, not the committed one",
-        );
-        // The apex stays at the top-centre of the NEW box.
-        assert_has_point(&sil, 100.0, 0.0, 1e-3);
+        let expected = radial_path(&radial, -200.0, 50.0, 12.0, 0.65, 0.0).unwrap();
+        assert_eq!(path_verbs(&sil), path_verbs(&expected));
+        assert_eq!(path_points(&sil), path_points(&expected));
+
+        let non_uniform = EffectiveLocal {
+            corner_radius: [12.0, 12.0, 11.0, 12.0],
+            ..eff
+        };
+        assert!(silhouette(&shape, &non_uniform).is_none());
     }
 }
 
@@ -622,7 +616,7 @@ fn registry_lod_capability_controls_path_builders() {
         fill_rule: FillRule::NonZero,
         sub_paths: vec![ripple_subpath(150)],
     };
-    for kind in [Kind::Path, Kind::Polygon, Kind::Star] {
+    for kind in [Kind::Path] {
         let shape = Shape {
             id: 1,
             kind: kind.clone(),
@@ -638,6 +632,79 @@ fn registry_lod_capability_controls_path_builders() {
             simplified.count_points() < full.count_points(),
             "{kind:?} must consume the registry-enabled LOD threshold"
         );
+    }
+}
+
+#[test]
+fn radial_registry_route_consumes_the_lod_threshold() {
+    let shape = Shape {
+        id: 1,
+        kind: Kind::Star,
+        w: 320.0,
+        h: 240.0,
+        corner_radius: [8.0; 4],
+        corner_smoothing: 0.6,
+        radial: Some(RadialShapeData {
+            point_count: 60,
+            inner_ratio: Some(0.4),
+        }),
+        ..Shape::default()
+    };
+    let eff = EffectiveLocal::from_shape(&shape);
+    let full = silhouette_lod(&shape, &eff, 0.0).unwrap();
+    let simplified = silhouette_lod(&shape, &eff, 10_000.0).unwrap();
+    assert!(simplified.count_points() < full.count_points());
+}
+
+#[test]
+fn radial_cutover_matches_committed_path_lod_corpus_within_m11_tolerance() {
+    let reference = super::radial_benchmark::committed_max_star_reference();
+    for threshold in [0.0, super::radial_benchmark::LOW_ZOOM_THRESHOLD] {
+        let old = bezier_path(&reference.path, threshold);
+        let new = radial_path(
+            &reference.radial,
+            reference.width,
+            reference.height,
+            reference.corner_radius,
+            reference.corner_smoothing,
+            threshold,
+        )
+        .unwrap();
+        let old_anchors: Vec<Point> = old
+            .iter()
+            .filter_map(|record| record.points().last().copied())
+            .collect();
+        let new_anchors: Vec<Point> = new
+            .iter()
+            .filter_map(|record| record.points().last().copied())
+            .collect();
+        assert_eq!(
+            old_anchors.len(),
+            new_anchors.len(),
+            "threshold {threshold}"
+        );
+        for (index, (old_anchor, new_anchor)) in old_anchors.iter().zip(&new_anchors).enumerate() {
+            for (old_value, new_value) in
+                [(old_anchor.x, new_anchor.x), (old_anchor.y, new_anchor.y)]
+            {
+                let tolerance = 1e-4 + old_value.abs() * 1e-5;
+                assert!(
+                    (old_value - new_value).abs() <= tolerance,
+                    "threshold {threshold} anchor {index}: old={old_value} new={new_value} tolerance={tolerance}"
+                );
+            }
+        }
+        let old_bounds = old.compute_tight_bounds();
+        let new_bounds = new.compute_tight_bounds();
+        for (old_value, new_value) in [
+            (old_bounds.left, new_bounds.left),
+            (old_bounds.top, new_bounds.top),
+            (old_bounds.right, new_bounds.right),
+            (old_bounds.bottom, new_bounds.bottom),
+        ] {
+            let tolerance = 1e-4 + old_value.abs() * 1e-5;
+            assert!((old_value - new_value).abs() <= tolerance);
+        }
     }
 }
 
@@ -843,13 +910,13 @@ fn geometry_registry_covers_the_frozen_kind_inventory() {
         (
             Kind::Polygon,
             GeometryOwnership::BoxDerived,
-            GeometryBuilder::Path,
+            GeometryBuilder::Radial,
             true,
         ),
         (
             Kind::Star,
             GeometryOwnership::BoxDerived,
-            GeometryBuilder::Path,
+            GeometryBuilder::Radial,
             true,
         ),
         (
@@ -929,7 +996,9 @@ fn silhouette_dispatches_rect_family_to_rounded_rect() {
         s.corner_radius = [8.0; 4];
         let eff = EffectiveLocal::from_shape(&s);
         let path = silhouette(&s, &eff).expect("rect family has a silhouette");
-        let rrect = path.is_rrect().unwrap_or_else(|| panic!("{kind:?} → rrect"));
+        let rrect = path
+            .is_rrect()
+            .unwrap_or_else(|| panic!("{kind:?} → rrect"));
         assert_eq!(rrect.bounds(), &Rect::from_wh(120.0, 80.0));
     }
 }

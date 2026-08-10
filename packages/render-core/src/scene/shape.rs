@@ -40,17 +40,11 @@ pub enum Kind {
     /// children paint THROUGH — the container decisions are structure-driven
     /// (`children_of`), so no per-kind body work runs for it.
     Group,
-    /// A parametric regular polygon (task 4.3). Its contour is DERIVED by the
-    /// engine (`buildRadialContour`) and transported through the path section —
-    /// render-core never re-derives the vertices/radii/smoothing. It shares
-    /// `Path`'s tessellation (its `Shape::path` carries the closed contour) but
-    /// is NOT interchangeable with it: the contour is a function of the box, so
-    /// a gesture's box override refits it (`geometry::box_scale`) where an
-    /// authored path's vertices stay put. That difference is the kind's job.
+    /// A parametric regular polygon. Its validated parameters live in
+    /// `Shape::radial`; render-core derives the contour from the effective box.
     Polygon,
-    /// A parametric star (task 4.3). Same as `Polygon` — a derived contour in
-    /// the path section, refitted to the gesture box — but with interleaved
-    /// inner vertices.
+    /// A parametric star. Same as `Polygon`, with an inner-radius ratio that
+    /// interleaves one inner anchor between each outer anchor.
     Star,
 }
 
@@ -80,10 +74,9 @@ impl Kind {
 /// Validated parametric inputs for a polygon or star silhouette.
 ///
 /// `inner_ratio == None` selects a regular polygon. `Some(ratio)` interleaves
-/// one inner anchor between each pair of outer anchors. The delta reader will
-/// attach this scene-owned model to `Shape` during the protocol cutover; the
-/// radial geometry kernel already consumes this one type so no render-local
-/// duplicate can drift from the mirror model.
+/// one inner anchor between each pair of outer anchors. The delta reader
+/// attaches this scene-owned model to `Shape`, and the radial geometry kernel
+/// consumes the same type so no render-local duplicate can drift from it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RadialShapeData {
     pub point_count: u16,
@@ -153,6 +146,9 @@ pub struct Shape {
     /// Polyline data — line/arrow kinds only.
     pub points: Option<PointsData>,
     pub path: Option<PathData>,
+    /// Validated polygon/star parameters. Present only for those two kinds;
+    /// authored paths remain exclusively in `path`.
+    pub radial: Option<RadialShapeData>,
     pub image: Option<ImageRef>,
     /// Decoded text container — `text` kind only; `None` for every other kind.
     pub text: Option<TextData>,
@@ -188,8 +184,8 @@ mod tests {
     #[test]
     fn polygon_and_star_kind_bytes_map_to_their_variants() {
         // Task 4.3 — the wire carries polygon=13 / star=14; the reader must map
-        // them (never fail-fast as UnknownKind) so their transported contour is
-        // decoded and rendered like a path.
+        // them (never fail-fast as UnknownKind) so their radial parameters can
+        // be decoded and rendered by the radial builder.
         assert_eq!(Kind::from_byte(KIND_POLYGON), Some(Kind::Polygon));
         assert_eq!(Kind::from_byte(KIND_STAR), Some(Kind::Star));
         // Sanity: the existing path kind is unchanged.
@@ -225,6 +221,7 @@ impl Default for Shape {
             instance_appearance_overrides: 0,
             points: None,
             path: None,
+            radial: None,
             image: None,
             text: None,
             instance_variant: None,

@@ -791,20 +791,17 @@ function buildAdvancedSections(): Fixture {
 }
 
 /**
- * `v2-radial-shapes` (task 4.3) — a parametric polygon + star whose contours are
- * DERIVED by the engine (`buildRadialContour`) and transported through the
- * EXISTING path section, tagged with their own wire kinds (polygon 13 / star 14):
+ * `v2-radial-shapes` — a parametric polygon + star whose compact parameters are
+ * transported through RADIAL, tagged with their own wire kinds:
  *
- *   polygon — a sharp 5-gon with a solid red fill (path section = the closed
- *     5-vertex contour, nonzero fill rule);
+ *   polygon — a sharp 5-gon with a solid red fill (`pointCount=5`, no ratio);
  *   star — a 6-point star (innerRatio 0.45) with a ROUNDED corner radius +
- *     smoothing (so the transported contour carries bezier handles) + a solid
- *     blue fill + an inside stroke.
+ *     smoothing (`pointCount=6`, `innerRatio=0.45`) + a solid blue fill + an
+ *     inside stroke.
  *
  * The cross-language dump pins that the Rust reader decodes kind=polygon/star
- * (not "path"), decodes the transported contour byte-for-byte, and that the
- * engine's canonical contour is what crosses the wire — proving render-core
- * consumes the ONE kernel's output without re-deriving polygon/star geometry.
+ * (not "path"), decodes the exact parameters, and receives no PATH fallback.
+ * Render-core derives the contour from that validated model and the live box.
  */
 function buildRadialShapes(): Fixture {
   const g = createStandaloneSceneGraph();

@@ -1,9 +1,8 @@
 //! One exhaustive geometry definition for every Rust scene kind.
 //!
-//! This table copies the frozen baseline behavior. In particular polygon/star
-//! still consume transported PATH data and refit it, authored path stays
-//! unscaled, line/arrow retain exact refit, and instance keeps its inert generic
-//! rounded-box silhouette while its real body remains variant-backed.
+//! Polygon/star use their validated radial model, authored path stays unscaled,
+//! line/arrow retain exact refit, and instance keeps its inert generic rounded-
+//! box silhouette while its real body remains variant-backed.
 
 use crate::scene::shape::Kind;
 
@@ -27,9 +26,9 @@ const POLYLINE: GeometryDefinition = GeometryDefinition {
     supports_lod: false,
 };
 
-const BOX_DERIVED_PATH: GeometryDefinition = GeometryDefinition {
+const RADIAL: GeometryDefinition = GeometryDefinition {
     ownership: GeometryOwnership::BoxDerived,
-    builder: GeometryBuilder::Path,
+    builder: GeometryBuilder::Radial,
     supports_lod: true,
 };
 
@@ -68,6 +67,6 @@ pub(super) const fn definition_of(kind: &Kind) -> &'static GeometryDefinition {
         Kind::Slice => &SLICE,
         Kind::Instance => &INSTANCE,
         Kind::Text | Kind::Group => &NON_GEOMETRIC,
-        Kind::Polygon | Kind::Star => &BOX_DERIVED_PATH,
+        Kind::Polygon | Kind::Star => &RADIAL,
     }
 }
