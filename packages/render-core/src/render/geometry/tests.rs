@@ -490,6 +490,76 @@ fn radial_uses_live_box_and_uniform_live_radius_with_committed_smoothing() {
 }
 
 #[test]
+fn rounded_radial_preview_matches_committed_contour_after_live_box_and_corner_overrides() {
+    // Regression target: routing a rounded radial through `fit_to_box` scales a
+    // baked circular fillet non-uniformly. The live result must instead be the
+    // same contour a freshly committed radial derives from the final box.
+    for (kind, inner_ratio) in [(Kind::Polygon, None), (Kind::Star, Some(0.45))] {
+        for smoothing in [0.0, 0.5, 1.0] {
+            let radial = RadialShapeData {
+                point_count: 7,
+                inner_ratio,
+            };
+            let shape = Shape {
+                id: 1,
+                kind: kind.clone(),
+                w: 100.0,
+                h: 100.0,
+                corner_radius: [4.0; 4],
+                corner_smoothing: smoothing,
+                radial: Some(radial.clone()),
+                ..Shape::default()
+            };
+            let mut modifiers = Modifiers::new();
+            modifiers.set_box(1, 0.0, 0.0, 220.0, 70.0, 0.0, 0.0, false);
+            modifiers.set_corner(1, [12.0; 4]);
+            let live_effective = modifiers.effective_local(&shape);
+            let live = silhouette(&shape, &live_effective).expect("live radial silhouette");
+
+            let committed = Shape {
+                w: 220.0,
+                h: 70.0,
+                corner_radius: [12.0; 4],
+                ..shape.clone()
+            };
+            let committed_path = silhouette(&committed, &EffectiveLocal::from_shape(&committed))
+                .expect("committed radial silhouette");
+
+            assert_eq!(
+                path_verbs(&live),
+                path_verbs(&committed_path),
+                "{kind:?}, smoothing={smoothing}"
+            );
+            assert_eq!(
+                path_points(&live),
+                path_points(&committed_path),
+                "{kind:?}, smoothing={smoothing}"
+            );
+            assert_eq!(
+                silhouette_bounds(&live),
+                silhouette_bounds(&committed_path),
+                "{kind:?}, smoothing={smoothing}"
+            );
+
+            // This is the actual previous reconstruction: derive at the baked
+            // 100×100 contour then run the production box refit. It must differ
+            // from the final-box derivation above when the axes scale differently.
+            let scaled_baked = fit_to_box(
+                radial_path(&radial, 100.0, 100.0, 12.0, smoothing, 0.0)
+                    .expect("baked radial contour"),
+                &shape,
+                &live_effective,
+            );
+            assert_ne!(
+                path_points(&scaled_baked),
+                path_points(&committed_path),
+                "{kind:?}, smoothing={smoothing}: non-uniform refit must not match final-box derivation"
+            );
+        }
+    }
+}
+
+#[test]
 fn radial_boundary_rejects_invalid_geometry_and_sanitizes_live_box_inputs() {
     // A polygon/star has no baked PATH fallback: missing scene-owned radial
     // parameters or a per-corner live radius are both rejected before a path is
