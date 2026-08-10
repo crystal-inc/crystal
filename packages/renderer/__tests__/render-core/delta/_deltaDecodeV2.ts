@@ -774,9 +774,9 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
   const path = (sectionMask & SECTION_BITS.path) !== 0 ? parsePath(c) : null;
   const image = (sectionMask & SECTION_BITS.image) !== 0 ? parseImage(c) : null;
   const text = (sectionMask & SECTION_BITS.text) !== 0 ? parseText(c, view, TEXT_BLOB_DECODER) : null;
-  // B.1a — COMPONENT-PROPS section (bit 128), parsed LAST (fixed wire order),
-  // dispatched on `kind`: an instance carries its values, a variant-child its
-  // three ref def-ids.
+  // B.1a — COMPONENT-PROPS section (bit 128), parsed after TEXT and before
+  // RADIAL in fixed wire order. Dispatch on `kind`: an instance carries its
+  // values, a variant-child its three ref def-ids.
   const componentPropsSection =
     (sectionMask & SECTION_BITS.componentProps) !== 0
       ? parseComponentProps(c, kind)

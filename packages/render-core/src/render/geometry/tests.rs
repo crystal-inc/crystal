@@ -9,7 +9,7 @@ use crate::scene::paint_data::{
     ArrowheadKind, FillRule, PathData, PathVertex, PointsData, SubPath, VertexType,
 };
 use crate::scene::shape::{Kind, RadialShapeData, Shape};
-use skia_safe::{surfaces, Color, Paint, PathFillType, Point, Rect};
+use skia_safe::{surfaces, Color, Paint, Path, PathFillType, Point, Rect};
 
 // ── helpers ──────────────────────────────────────────────────────────
 
@@ -658,54 +658,128 @@ fn radial_registry_route_consumes_the_lod_threshold() {
 
 #[test]
 fn radial_cutover_matches_committed_path_lod_corpus_within_m11_tolerance() {
-    let reference = super::radial_benchmark::committed_max_star_reference();
-    for threshold in [0.0, super::radial_benchmark::LOW_ZOOM_THRESHOLD] {
-        let old = bezier_path(&reference.path, threshold);
-        let new = radial_path(
-            &reference.radial,
-            reference.width,
-            reference.height,
-            reference.corner_radius,
-            reference.corner_smoothing,
-            threshold,
-        )
-        .unwrap();
-        let old_anchors: Vec<Point> = old
-            .iter()
-            .filter_map(|record| record.points().last().copied())
-            .collect();
-        let new_anchors: Vec<Point> = new
-            .iter()
-            .filter_map(|record| record.points().last().copied())
-            .collect();
-        assert_eq!(
-            old_anchors.len(),
-            new_anchors.len(),
-            "threshold {threshold}"
-        );
-        for (index, (old_anchor, new_anchor)) in old_anchors.iter().zip(&new_anchors).enumerate() {
-            for (old_value, new_value) in
-                [(old_anchor.x, new_anchor.x), (old_anchor.y, new_anchor.y)]
-            {
-                let tolerance = 1e-4 + old_value.abs() * 1e-5;
-                assert!(
-                    (old_value - new_value).abs() <= tolerance,
-                    "threshold {threshold} anchor {index}: old={old_value} new={new_value} tolerance={tolerance}"
-                );
+    let references = super::radial_benchmark::committed_cutover_references();
+    assert_eq!(references.len(), 8);
+    for reference in references {
+        let full_old = bezier_path(&reference.path, 0.0);
+        for threshold in [0.0, super::radial_benchmark::LOW_ZOOM_THRESHOLD] {
+            let old = bezier_path(&reference.path, threshold);
+            let new = radial_path(
+                &reference.radial,
+                reference.width,
+                reference.height,
+                reference.corner_radius,
+                reference.corner_smoothing,
+                threshold,
+            )
+            .unwrap();
+            assert!(
+                m11_path_mismatch(&old, &new).is_none(),
+                "case {} threshold {threshold}: {:?}",
+                reference.name,
+                m11_path_mismatch(&old, &new)
+            );
+            if threshold == super::radial_benchmark::LOW_ZOOM_THRESHOLD {
+                match reference.name.as_str() {
+                    "lod-rounded-49-points-98-anchors" | "lod-rounded-50-points-100-anchors" => {
+                        assert_eq!(
+                            old.count_points(),
+                            full_old.count_points(),
+                            "{} must remain below the LOD weight-computation gate",
+                            reference.name
+                        )
+                    }
+                    "lod-rounded-51-points-102-anchors" => assert!(
+                        old.count_points() < full_old.count_points(),
+                        "{} must cross the LOD gate and simplify",
+                        reference.name
+                    ),
+                    _ => {}
+                }
             }
         }
-        let old_bounds = old.compute_tight_bounds();
-        let new_bounds = new.compute_tight_bounds();
-        for (old_value, new_value) in [
-            (old_bounds.left, new_bounds.left),
-            (old_bounds.top, new_bounds.top),
-            (old_bounds.right, new_bounds.right),
-            (old_bounds.bottom, new_bounds.bottom),
+    }
+}
+
+#[test]
+fn max_star_only_check_would_miss_a_controlled_polygon_mismatch() {
+    let max_star = super::radial_benchmark::committed_max_star_reference();
+    let max_star_new = radial_path(
+        &max_star.radial,
+        max_star.width,
+        max_star.height,
+        max_star.corner_radius,
+        max_star.corner_smoothing,
+        0.0,
+    )
+    .unwrap();
+    assert!(m11_path_mismatch(&bezier_path(&max_star.path, 0.0), &max_star_new).is_none());
+
+    let mut polygon = super::radial_benchmark::committed_cutover_references()
+        .into_iter()
+        .find(|reference| reference.name == "polygon-count-5")
+        .unwrap();
+    polygon.path.sub_paths[0].vertices[0].x += 0.25;
+    let polygon_new = radial_path(
+        &polygon.radial,
+        polygon.width,
+        polygon.height,
+        polygon.corner_radius,
+        polygon.corner_smoothing,
+        0.0,
+    )
+    .unwrap();
+    assert!(
+        m11_path_mismatch(&bezier_path(&polygon.path, 0.0), &polygon_new).is_some(),
+        "the expanded polygon case must catch a mismatch outside the old max-star case"
+    );
+}
+
+fn m11_path_mismatch(old: &Path, new: &Path) -> Option<String> {
+    let old_anchors: Vec<Point> = old
+        .iter()
+        .filter_map(|record| record.points().last().copied())
+        .collect();
+    let new_anchors: Vec<Point> = new
+        .iter()
+        .filter_map(|record| record.points().last().copied())
+        .collect();
+    if old_anchors.len() != new_anchors.len() {
+        return Some(format!(
+            "anchor count old={} new={}",
+            old_anchors.len(),
+            new_anchors.len()
+        ));
+    }
+    for (index, (old_anchor, new_anchor)) in old_anchors.iter().zip(&new_anchors).enumerate() {
+        for (axis, old_value, new_value) in [
+            ("x", old_anchor.x, new_anchor.x),
+            ("y", old_anchor.y, new_anchor.y),
         ] {
             let tolerance = 1e-4 + old_value.abs() * 1e-5;
-            assert!((old_value - new_value).abs() <= tolerance);
+            if (old_value - new_value).abs() > tolerance {
+                return Some(format!(
+                    "anchor {index}.{axis}: old={old_value} new={new_value} tolerance={tolerance}"
+                ));
+            }
         }
     }
+    let old_bounds = old.compute_tight_bounds();
+    let new_bounds = new.compute_tight_bounds();
+    for (edge, old_value, new_value) in [
+        ("left", old_bounds.left, new_bounds.left),
+        ("top", old_bounds.top, new_bounds.top),
+        ("right", old_bounds.right, new_bounds.right),
+        ("bottom", old_bounds.bottom, new_bounds.bottom),
+    ] {
+        let tolerance = 1e-4 + old_value.abs() * 1e-5;
+        if (old_value - new_value).abs() > tolerance {
+            return Some(format!(
+                "bounds.{edge}: old={old_value} new={new_value} tolerance={tolerance}"
+            ));
+        }
+    }
+    None
 }
 
 #[test]

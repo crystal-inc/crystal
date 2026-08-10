@@ -111,6 +111,24 @@ function upperSnake(name: string): string {
     .toUpperCase();
 }
 
+interface FlagEntry {
+  name: string;
+  value: string;
+}
+
+/** Derive flag names and masks once for every language-specific emitter. */
+function flagEntries(fields: Field[]): { type: FieldType; entries: FlagEntry[] } | undefined {
+  const flagsField = fields.find((field) => field.bits?.length);
+  if (!flagsField?.bits) return undefined;
+  return {
+    type: flagsField.type,
+    entries: flagsField.bits.map((bit, index) => ({
+      name: upperSnake(bit),
+      value: `0x${(1 << index).toString(16).padStart(2, "0")}`,
+    })),
+  };
+}
+
 /**
  * Emit a TS flag-mask object for a record's `flags` field (if it declares
  * `bits`), e.g. `export const CORE_FLAGS = { VISIBLE: 0x01, ... } as const;`.
@@ -118,10 +136,10 @@ function upperSnake(name: string): string {
  * record has no `bits`-bearing flags field.
  */
 function tsFlagConsts(recordName: string, fields: Field[]): string {
-  const flagsField = fields.find((f) => f.bits && f.bits.length > 0);
-  if (!flagsField) return "";
-  const entries = flagsField
-    .bits!.map((bit, i) => `  ${upperSnake(bit)}: 0x${(1 << i).toString(16).padStart(2, "0")},`)
+  const flags = flagEntries(fields);
+  if (!flags) return "";
+  const entries = flags.entries
+    .map(({ name, value }) => `  ${name}: ${value},`)
     .join("\n");
   return `export const ${recordName}_FLAGS = {
 ${entries}
@@ -130,12 +148,12 @@ ${entries}
 
 /** Emit standalone TS flag constants for readers/writers that need one bit. */
 function tsIndividualFlagConsts(recordName: string, fields: Field[]): string {
-  const flagsField = fields.find((f) => f.bits && f.bits.length > 0);
-  if (!flagsField) return "";
-  return flagsField
-    .bits!.map(
-      (bit, i) =>
-        `export const ${recordName}_FLAG_${upperSnake(bit)} = 0x${(1 << i).toString(16).padStart(2, "0")};`,
+  const flags = flagEntries(fields);
+  if (!flags) return "";
+  return flags.entries
+    .map(
+      ({ name, value }) =>
+        `export const ${recordName}_FLAG_${name} = ${value};`,
     )
     .join("\n");
 }
@@ -146,12 +164,12 @@ function tsIndividualFlagConsts(recordName: string, fields: Field[]): string {
  * the flags field's own width. Returns "" when there's no `bits` flags field.
  */
 function rustFlagConsts(recordName: string, fields: Field[]): string {
-  const flagsField = fields.find((f) => f.bits && f.bits.length > 0);
-  if (!flagsField) return "";
-  return flagsField
-    .bits!.map(
-      (bit, i) =>
-        `pub const ${recordName}_FLAG_${upperSnake(bit)}: ${flagsField.type} = 0x${(1 << i).toString(16).padStart(2, "0")};`,
+  const flags = flagEntries(fields);
+  if (!flags) return "";
+  return flags.entries
+    .map(
+      ({ name, value }) =>
+        `pub const ${recordName}_FLAG_${name}: ${flags.type} = ${value};`,
     )
     .join("\n");
 }

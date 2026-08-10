@@ -19,6 +19,26 @@ const MIN_POINT_COUNT: u16 = 3;
 const MAX_POINT_COUNT: u16 = 60;
 const EPSILON: f64 = 1e-9;
 
+/// Canonical auxiliary radial domain shared by path construction and cache
+/// keying. Invalid radius/smoothing become zero, radius is non-negative,
+/// smoothing is clamped to `[0, 1]`, and either sign of zero becomes `+0.0`.
+pub(super) fn normalize_radial_auxiliary(radius: f32, smoothing: f32) -> (f32, f32) {
+    let radius = if radius.is_finite() {
+        radius.max(0.0)
+    } else {
+        0.0
+    };
+    let smoothing = if smoothing.is_finite() {
+        smoothing.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (
+        if radius == 0.0 { 0.0 } else { radius },
+        if smoothing == 0.0 { 0.0 } else { smoothing },
+    )
+}
+
 /// Build a closed polygon/star path in the signed box `[0,width] x [0,height]`.
 ///
 /// Finite negative dimensions preserve mirror behavior and finite zero
@@ -43,16 +63,9 @@ pub fn radial_path(
         .into_iter()
         .map(|(x, y)| (x * f64::from(width), y * f64::from(height)))
         .collect();
-    let radius = if corner_radius.is_finite() {
-        f64::from(corner_radius.max(0.0))
-    } else {
-        0.0
-    };
-    let smoothing = if corner_smoothing.is_finite() {
-        f64::from(corner_smoothing.clamp(0.0, 1.0))
-    } else {
-        0.0
-    };
+    let (radius, smoothing) = normalize_radial_auxiliary(corner_radius, corner_smoothing);
+    let radius = f64::from(radius);
+    let smoothing = f64::from(smoothing);
 
     let vertices = if radius <= 0.0 {
         points

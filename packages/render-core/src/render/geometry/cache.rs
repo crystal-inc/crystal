@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use skia_safe::Path;
 
+use super::radial::normalize_radial_auxiliary;
 use super::{radial_path, rounded_rect_path};
 use crate::scene::shape::RadialShapeData;
 
@@ -39,20 +40,6 @@ struct RadialSilhouetteKey {
     radius: u32,
     smoothing: u32,
     path_area_threshold: u32,
-}
-
-fn normalized_radial_domain(radius: f32, smoothing: f32) -> (f32, f32) {
-    let radius = if radius.is_finite() {
-        radius.max(0.0)
-    } else {
-        0.0
-    };
-    let smoothing = if smoothing.is_finite() {
-        smoothing.clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (radius, smoothing)
 }
 
 impl RadialSilhouetteKey {
@@ -129,7 +116,7 @@ impl SilhouetteCache {
         smoothing: f32,
         path_area_threshold: f32,
     ) -> Option<Path> {
-        let (radius, smoothing) = normalized_radial_domain(radius, smoothing);
+        let (radius, smoothing) = normalize_radial_auxiliary(radius, smoothing);
         let key = RadialSilhouetteKey::new(radial, w, h, radius, smoothing, path_area_threshold);
         if let Some(path) = self.radials.get(&key) {
             return Some(path.clone());
@@ -346,6 +333,20 @@ mod tests {
             .radial(&radial, 100.0, 100.0, -1.0, f32::NAN, 0.0)
             .unwrap();
         cache.radial(&radial, 100.0, 100.0, 0.0, 0.0, 0.0).unwrap();
+        assert_eq!(cache.radial_build_count(), 1);
+    }
+
+    #[test]
+    fn radial_cache_canonicalizes_negative_zero_radius_and_smoothing() {
+        let mut cache = SilhouetteCache::new();
+        let radial = RadialShapeData {
+            point_count: 5,
+            inner_ratio: Some(0.4),
+        };
+        cache.radial(&radial, 100.0, 80.0, -0.0, -0.0, 0.0).unwrap();
+        cache.radial(&radial, 100.0, 80.0, 0.0, 0.0, 0.0).unwrap();
+
+        assert_eq!(cache.len(), 1);
         assert_eq!(cache.radial_build_count(), 1);
     }
 
