@@ -215,6 +215,34 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     expect(box).toMatchObject({ x: 100, y: 10, width: 200, height: 160 });
   });
 
+  it('uses the largest proportional axis change for a diagonal Cmd-drag', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 1500, y: 2250, width: 300, height: 80, rotation: 0 },
+      }),
+      id: 'subject',
+    });
+    const selectedIds = new Set(['subject']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    const grab = handlePoint(graph, ctx, selectedIds, 'se');
+    expect(grab).toEqual({ x: 1800, y: 2330 });
+    const interaction = new TransformInteraction(ctx);
+    expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+    const target = { x: grab.x + 60, y: grab.y + 40 };
+    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+
+    expect(commits).toEqual(['Scale']);
+    const result = transformOf(graph, 'subject');
+    // The fixture measures the 1.2 X ratio against the 1.5 Y ratio. The larger
+    // proportional change drives both axes, matching the external measurement.
+    expect(result).toMatchObject({ x: 1500, y: 2250, width: 450, height: 120 });
+    expect(result.x + result.width / 2).toBeCloseTo(1725, 9);
+    expect(result.y + result.height / 2).toBeCloseTo(2310, 9);
+  });
+
   it('leaves the subtree alone on a plain resize', async () => {
     // The control: same fixture, same handle, no modifier — but a frame
     // constrains its children, so the gesture stays a resize and the carry never
