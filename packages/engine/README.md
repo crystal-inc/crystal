@@ -538,7 +538,8 @@ getNodeStrokeOutset(node); // max world-units strokes extend outside transform b
 getEffectPadding(node); // max world-units visible effects extend outside box
 //   per effect: radius + spread + max(|offset.x|, |offset.y|)
 getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; use for hit-test / selection
-getNodeRotatedVisualBounds(graph, id); // rotation-aware world AABB + stroke outset + effect padding
+getNodeWorldCorners(graph, id); // committed local corners mapped by the full world affine
+getNodeRotatedVisualBounds(graph, id); // full-affine world AABB + stroke outset + effect padding
 computeCombinedBounds(graph, ids); // AABB of a selection
 
 overlapsFrame(item, frame, threshold); // drop-target helper
@@ -546,7 +547,7 @@ overlapsFrame(item, frame, threshold); // drop-target helper
 
 `WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
 
-`getNodeRotatedVisualBounds` reconstructs the node's corners around its center using the decomposed world rotation/skew, then takes the axis-aligned min/max and inflates uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`. `getWorldTransform` derives that placement from the fully composed `nodeWorldAffine`, so rotated ancestors carry descendants around their centers in the same hierarchy order as render-core. The reconstruction is exact only while the composed axis magnitudes remain 1; nested skews can introduce `scaleX`/`scaleY` that it does not apply. That known gap remains until committed corners are mapped directly through `nodeWorldAffine`.
+`getNodeWorldCorners` maps all four committed local corners directly through `nodeWorldAffine`, preserving the complete ancestor composition, including the axis magnitudes introduced by nested skews. `getNodeRotatedVisualBounds` takes the AABB of those corners and inflates it uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`, so committed bounds remain exact under the full affine. `getWorldTransform` and the renderer's compatibility `EffectiveWorldTransform` expose only position, rotation, and skew; secondary chrome that rebuilds geometry from that projection can still omit composed axis scale and should use the committed or effective world-corner APIs when exact geometry matters.
 
 ### SpatialIndex (`@repo/engine/geometry`)
 
