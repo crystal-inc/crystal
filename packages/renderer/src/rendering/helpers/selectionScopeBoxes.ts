@@ -51,6 +51,7 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import { isSingleElementSelection, resolveScopes, type Scope } from '@repo/engine/selection';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import {
+  createEffectiveTransformFrame,
   getEffectiveWorldCorners,
   getEffectiveWorldTransform,
 } from '../../core/effectiveTransform';
@@ -89,6 +90,9 @@ export function selectionScopeBoxes(
 
   const scopes = resolveScopes([...selectedIds], graph);
   if (scopes.length === 0) return [];
+  const transformFrame = createEffectiveTransformFrame(
+    presence.getLocalPresence(),
+  );
 
   type WorldCorners = readonly [Point, Point, Point, Point];
   const cornerCache = new Map<string, WorldCorners | null>();
@@ -100,6 +104,7 @@ export function selectionScopeBoxes(
       worldTransformCache,
       presence,
       nodeId,
+      transformFrame,
     );
     cornerCache.set(nodeId, corners);
     return corners;
@@ -131,6 +136,7 @@ export function selectionScopeBoxes(
         worldTransformCache,
         presence,
         onlyId,
+        transformFrame,
       );
       rotationDeg = world.rotation;
       skewDeg = world.skew;

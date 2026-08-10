@@ -30,8 +30,10 @@ import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { DEFAULT_LAYOUT_CONFIG, type LayoutChildConfig } from '@repo/engine/layout';
 import {
+  IDENTITY_AFFINE,
   WorldTransformCache,
   concatAffine,
+  decomposeAffine,
   getNodeWorldCorners,
   getParentWorldOffset,
   getRotatedCornersWorld,
@@ -48,7 +50,10 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
-import { getEffectiveWorldTransform } from '../../src/core/effectiveTransform';
+import {
+  getEffectiveWorldCorners,
+  getEffectiveWorldTransform,
+} from '../../src/core/effectiveTransform';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { selectionBoxPlacement } from '../../src/interactions/selectionBoxPlacement';
 import { createPresenceModifierBridge } from '../../src/render-core/preview/PresenceModifierBridge';
@@ -62,14 +67,21 @@ const VIEWPORT = { x: 0, y: 0, scale: 1 };
 
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
 
-function ptr(type: string, x: number, y: number): PointerEvent {
+function ptr(
+  type: string,
+  x: number,
+  y: number,
+  modifiers: Partial<
+    Pick<PointerEvent, 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey'>
+  > = {},
+): PointerEvent {
   return {
     clientX: x,
     clientY: y,
-    shiftKey: false,
-    altKey: false,
-    metaKey: false,
-    ctrlKey: false,
+    shiftKey: modifiers.shiftKey ?? false,
+    altKey: modifiers.altKey ?? false,
+    metaKey: modifiers.metaKey ?? false,
+    ctrlKey: modifiers.ctrlKey ?? false,
     type,
   } as unknown as PointerEvent;
 }
@@ -339,6 +351,93 @@ function presenceBodyCorners(
     width: box.width,
     height: box.height,
   });
+}
+
+type PresenceBodyBox = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rotation: number;
+  readonly skew: number;
+  readonly flipHorizontal: boolean;
+};
+
+function presenceBodyBoxes(
+  graph: Graph,
+  ids: readonly string[],
+  presence: GesturePresence,
+): ReadonlyMap<string, PresenceBodyBox> {
+  const internedIds = new Map(ids.map((id, index) => [id, index + 1] as const));
+  const idsByInterned = new Map(
+    [...internedIds].map(([id, interned]) => [interned, id] as const),
+  );
+  const boxes = new Map<string, PresenceBodyBox>();
+  const worldTransformCache = new WorldTransformCache();
+  const bridge = createPresenceModifierBridge(
+    {
+      setModifier: () => {},
+      setModifierBox: (internedId, x, y, width, height, rotation, skew, flipHorizontal) => {
+        const id = idsByInterned.get(internedId);
+        if (!id) throw new Error(`unknown interned id ${internedId}`);
+        boxes.set(id, { x, y, width, height, rotation, skew, flipHorizontal });
+      },
+      setModifierCorner: () => {},
+      cleanModifiers: () => {},
+    },
+    (id) => internedIds.get(id),
+    (id) => {
+      const local = graph.getNode(id)?.components.transform;
+      return local
+        ? {
+            ...local,
+            skew: local.skew ?? 0,
+            flipHorizontal: local.flipHorizontal ?? false,
+          }
+        : undefined;
+    },
+    (id) => getParentWorldOffset(graph, graph.getNode(id)?.parentId ?? null),
+    (id) => graph.getNode(id) ? worldTransformCache.get(graph, id) : undefined,
+    (id) => getParentWorldOffset(graph, graph.getNode(id)?.parentId ?? null),
+  );
+  bridge.apply(presence);
+  return boxes;
+}
+
+function presenceBodyWorldAffine(
+  graph: Graph,
+  id: string,
+  boxes: ReadonlyMap<string, PresenceBodyBox>,
+  cache = new Map<string, ReturnType<typeof transformAffine>>(),
+): ReturnType<typeof transformAffine> {
+  const cached = cache.get(id);
+  if (cached) return cached;
+  const node = graph.getNode(id);
+  if (!node) return IDENTITY_AFFINE;
+  const parentWorld = node.parentId
+    ? presenceBodyWorldAffine(graph, node.parentId, boxes, cache)
+    : IDENTITY_AFFINE;
+  const world = concatAffine(
+    parentWorld,
+    transformAffine(boxes.get(id) ?? node.components.transform),
+  );
+  cache.set(id, world);
+  return world;
+}
+
+function cornersFromBodyBox(
+  graph: Graph,
+  id: string,
+  boxes: ReadonlyMap<string, PresenceBodyBox>,
+): readonly Point[] {
+  const local = boxes.get(id) ?? graph.getNode(id)!.components.transform;
+  const world = presenceBodyWorldAffine(graph, id, boxes);
+  return [
+    { x: 0, y: 0 },
+    { x: local.width, y: 0 },
+    { x: local.width, y: local.height },
+    { x: 0, y: local.height },
+  ].map((corner) => mapAffinePoint(world, corner));
 }
 
 function selectionCorners(
@@ -668,6 +767,187 @@ describe('TransformInteraction resize — an element inside a turned frame', () 
 });
 
 describe('TransformInteraction resize — full-affine live geometry', () => {
+  it('projects an unchanged child through an ancestor-only live rotation', () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'outer', { x: 85, y: -40, width: 900, height: 700 });
+    graph.updateComponent('outer', 'transform', { rotation: 17, skew: 31 });
+    addFrame(graph, 'parent', { x: 130, y: 95, width: 460, height: 360 }, 'outer');
+    graph.updateComponent('parent', 'transform', { rotation: -23, skew: -19 });
+    addRect(
+      graph,
+      {
+        id: 'child',
+        x: 48,
+        y: 62,
+        width: 96,
+        height: 54,
+        rotation: 28,
+        skew: 11,
+      },
+      'parent',
+    );
+
+    const { ctx, presence } = makeCtx(graph, new Set(['parent']));
+    const parentLocal = transformOf(graph, 'parent');
+    const parentWorld = ctx.worldTransformCache.get(graph, 'parent');
+    const parentOffset = getParentWorldOffset(graph, 'outer');
+    const targetRotation = parentLocal.rotation + 47;
+    const livePresence: GesturePresence = {
+      gestureId: 'ancestor-only-rotate',
+      kind: 'rotate',
+      nodeIds: ['parent'],
+      overrides: new Map([
+        [
+          'parent',
+          {
+            transform: {
+              ...parentLocal,
+              x: parentLocal.x + parentOffset.x,
+              y: parentLocal.y + parentOffset.y,
+              rotation:
+                parentWorld.rotation -
+                parentLocal.rotation +
+                targetRotation,
+            },
+          },
+        ],
+      ]),
+    };
+    presence.setLocalPresence(livePresence);
+
+    const committedCorners = getNodeWorldCorners(graph, 'child');
+    if (!committedCorners) throw new Error('child has no committed corners');
+    const bodyBoxes = presenceBodyBoxes(graph, ['parent'], livePresence);
+    const bodyCorners = cornersFromBodyBox(graph, 'child', bodyBoxes);
+    expect(bodyCorners[0]!.x).not.toBeCloseTo(committedCorners[0]!.x, 7);
+    const liveCorners = getEffectiveWorldCorners(
+      graph,
+      ctx.worldTransformCache,
+      ctx.presence,
+      'child',
+    );
+    if (!liveCorners) throw new Error('child has no live corners');
+    expectCornersClose(liveCorners, bodyCorners);
+
+    const childLocal = transformOf(graph, 'child');
+    const bodyWorld = presenceBodyWorldAffine(graph, 'child', bodyBoxes);
+    const bodyCentre = mapAffinePoint(bodyWorld, {
+      x: childLocal.width / 2,
+      y: childLocal.height / 2,
+    });
+    const bodyAngles = decomposeAffine(bodyWorld);
+    const liveCompatibility = getEffectiveWorldTransform(
+      graph,
+      ctx.worldTransformCache,
+      ctx.presence,
+      'child',
+    );
+    expect(liveCompatibility.x).toBeCloseTo(
+      bodyCentre.x - childLocal.width / 2,
+      7,
+    );
+    expect(liveCompatibility.y).toBeCloseTo(
+      bodyCentre.y - childLocal.height / 2,
+      7,
+    );
+    expect(liveCompatibility.rotation).toBeCloseTo(bodyAngles.rotation, 7);
+    expect(liveCompatibility.skew).toBeCloseTo(bodyAngles.skew, 7);
+  });
+
+  it('projects a carried child through its selected frame live scale before commit', async () => {
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'outer', { x: 85, y: -40, width: 900, height: 700 });
+    graph.updateComponent('outer', 'transform', { rotation: 17, skew: 31 });
+    addFrame(graph, 'selected', { x: 130, y: 95, width: 460, height: 360 }, 'outer');
+    graph.updateComponent('selected', 'transform', { rotation: -23, skew: -19 });
+    addRect(
+      graph,
+      {
+        id: 'carried',
+        x: 48,
+        y: 62,
+        width: 96,
+        height: 54,
+        rotation: 28,
+        skew: 11,
+      },
+      'selected',
+    );
+
+    const selectedIds = new Set(['selected']);
+    const { ctx, presence } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    const interaction = new TransformInteraction(ctx);
+    const mod = { metaKey: true };
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', grab.x, grab.y, mod),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
+    const target = { x: grab.x + 117, y: grab.y - 31 };
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y, mod),
+      target,
+      RECT,
+    );
+
+    const livePresence = presence.getLocalPresence() as GesturePresence;
+    expect(livePresence.kind).toBe('scale');
+    expect(livePresence.overrides.has('selected')).toBe(true);
+    expect(livePresence.overrides.has('carried')).toBe(true);
+    const bodyBoxes = presenceBodyBoxes(
+      graph,
+      ['selected', 'carried'],
+      livePresence,
+    );
+    const bodyCorners = cornersFromBodyBox(graph, 'carried', bodyBoxes);
+    const liveCorners = getEffectiveWorldCorners(
+      graph,
+      ctx.worldTransformCache,
+      ctx.presence,
+      'carried',
+    );
+    if (!liveCorners) throw new Error('carried child has no live corners');
+    expectCornersClose(liveCorners, bodyCorners);
+
+    const bodyLocal = bodyBoxes.get('carried')!;
+    const bodyWorld = presenceBodyWorldAffine(graph, 'carried', bodyBoxes);
+    const bodyCentre = mapAffinePoint(bodyWorld, {
+      x: bodyLocal.width / 2,
+      y: bodyLocal.height / 2,
+    });
+    const bodyAngles = decomposeAffine(bodyWorld);
+    const liveCompatibility = getEffectiveWorldTransform(
+      graph,
+      ctx.worldTransformCache,
+      ctx.presence,
+      'carried',
+    );
+    expect(liveCompatibility.x).toBeCloseTo(
+      bodyCentre.x - bodyLocal.width / 2,
+      7,
+    );
+    expect(liveCompatibility.y).toBeCloseTo(
+      bodyCentre.y - bodyLocal.height / 2,
+      7,
+    );
+    expect(liveCompatibility.rotation).toBeCloseTo(bodyAngles.rotation, 7);
+    expect(liveCompatibility.skew).toBeCloseTo(bodyAngles.skew, 7);
+
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y, mod));
+    const committedCorners = getNodeWorldCorners(graph, 'carried');
+    if (!committedCorners) throw new Error('carried child has no committed corners');
+    expectCornersClose(bodyCorners, committedCorners);
+    expectCornersClose(liveCorners, committedCorners);
+    const committedWorld = getWorldTransform(graph, 'carried');
+    expect(liveCompatibility.x).toBeCloseTo(committedWorld.x, 7);
+    expect(liveCompatibility.y).toBeCloseTo(committedWorld.y, 7);
+    expect(liveCompatibility.rotation).toBeCloseTo(committedWorld.rotation, 7);
+    expect(liveCompatibility.skew).toBeCloseTo(committedWorld.skew, 7);
+  });
+
   it('keeps body, selection corners, and the published fixed anchor on the parent-world × local oracle', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'outer', { x: 85, y: -40, width: 900, height: 700 });

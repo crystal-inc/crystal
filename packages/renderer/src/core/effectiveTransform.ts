@@ -21,16 +21,17 @@ import {
   isFiniteAffine,
   isFinitePoint,
   mapAffinePoint,
-  nodeWorldAffine,
   transformAffine,
   translateAffine,
   wrapSignedDegrees,
+  type Affine2D,
   type Point,
   type WorldTransformCache,
 } from '@repo/engine/geometry';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type {
+  GesturePresence,
   GestureKind,
   NodeComponentOverride,
   PresenceProvider,
@@ -56,6 +57,70 @@ export interface EffectiveLocalSize {
 
 export interface CommittedWorldTransform {
   readonly rotation: number;
+}
+
+/**
+ * One immutable presence read plus the derived transforms resolved from it.
+ * Selection measurement shares this context across every member so one box
+ * cannot combine two animation frames. The caches also ensure that a carried
+ * ancestor is decoded and composed once no matter how many descendants need
+ * live geometry in that frame.
+ */
+export interface EffectiveTransformFrame {
+  readonly presence: GesturePresence | null;
+  readonly boxTransformAncestry: Map<string, boolean>;
+  readonly localTransforms: Map<string, TransformComponent | null>;
+  readonly worldAffines: Map<string, Affine2D>;
+  readonly resolvingWorld: Set<string>;
+}
+
+export function createEffectiveTransformFrame(
+  presence: GesturePresence | null,
+): EffectiveTransformFrame {
+  return {
+    presence,
+    boxTransformAncestry: new Map(),
+    localTransforms: new Map(),
+    worldAffines: new Map(),
+    resolvingWorld: new Set(),
+  };
+}
+
+function hasBoxTransformInAncestry(
+  graph: SceneGraphLike,
+  nodeId: string,
+  frame: EffectiveTransformFrame,
+): boolean {
+  const presence = frame.presence;
+  if (!presence || !isBoxTransformGesture(presence.kind)) return false;
+
+  const lineage: string[] = [];
+  const seen = new Set<string>();
+  let currentId: string | null = nodeId;
+  let hasOverride = false;
+  while (currentId) {
+    const cached = frame.boxTransformAncestry.get(currentId);
+    if (cached !== undefined) {
+      hasOverride = cached;
+      break;
+    }
+    if (seen.has(currentId)) {
+      throw new Error(
+        `hasBoxTransformInAncestry('${nodeId}'): cycle detected at '${currentId}'`,
+      );
+    }
+    seen.add(currentId);
+    lineage.push(currentId);
+    if (presence.overrides.get(currentId)?.transform) {
+      hasOverride = true;
+      break;
+    }
+    currentId = graph.getNode(currentId)?.parentId ?? null;
+  }
+  for (const id of lineage) {
+    frame.boxTransformAncestry.set(id, hasOverride);
+  }
+  return hasOverride;
 }
 
 function isBoxTransformGesture(
@@ -102,31 +167,100 @@ export function decodeHybridTransformOverride(
   };
 }
 
+function effectiveLocalTransform(
+  graph: SceneGraphLike,
+  worldTransformCache: WorldTransformCache,
+  nodeId: string,
+  frame: EffectiveTransformFrame,
+): TransformComponent | null {
+  if (frame.localTransforms.has(nodeId)) {
+    return frame.localTransforms.get(nodeId) ?? null;
+  }
+  const node = graph.getNode(nodeId);
+  if (!node) {
+    frame.localTransforms.set(nodeId, null);
+    return null;
+  }
+
+  const presence = frame.presence;
+  const override = presence?.overrides.get(nodeId)?.transform;
+  const local =
+    presence && override && isBoxTransformGesture(presence.kind)
+      ? decodeHybridTransformOverride(
+          presence.kind,
+          override,
+          node.components.transform,
+          worldTransformCache.get(graph, nodeId),
+          getParentWorldOffset(graph, node.parentId),
+        )
+      : node.components.transform;
+  frame.localTransforms.set(nodeId, local);
+  return local;
+}
+
+function effectiveNodeWorldAffine(
+  graph: SceneGraphLike,
+  worldTransformCache: WorldTransformCache,
+  nodeId: string,
+  frame: EffectiveTransformFrame,
+): Affine2D {
+  const cached = frame.worldAffines.get(nodeId);
+  if (cached) return cached;
+  if (frame.resolvingWorld.has(nodeId)) {
+    throw new Error(
+      `effectiveNodeWorldAffine('${nodeId}'): cycle detected at '${nodeId}'`,
+    );
+  }
+
+  const node = graph.getNode(nodeId);
+  if (!node) return IDENTITY_AFFINE;
+  frame.resolvingWorld.add(nodeId);
+  try {
+    const parentWorld = node.parentId
+      ? effectiveNodeWorldAffine(
+          graph,
+          worldTransformCache,
+          node.parentId,
+          frame,
+        )
+      : IDENTITY_AFFINE;
+    const local = effectiveLocalTransform(
+      graph,
+      worldTransformCache,
+      nodeId,
+      frame,
+    );
+    if (!local) return IDENTITY_AFFINE;
+    const world = concatAffine(parentWorld, transformAffine(local));
+    frame.worldAffines.set(nodeId, world);
+    return world;
+  } finally {
+    frame.resolvingWorld.delete(nodeId);
+  }
+}
+
 function liveBoxProjection(
   graph: SceneGraphLike,
   worldTransformCache: WorldTransformCache,
   nodeId: string,
-  kind: Extract<GestureKind, 'resize' | 'rotate' | 'scale'>,
-  override: NonNullable<NodeComponentOverride['transform']>,
+  frame: EffectiveTransformFrame,
 ): {
   readonly local: TransformComponent;
-  readonly world: ReturnType<typeof transformAffine>;
+  readonly world: Affine2D;
 } | null {
-  const node = graph.getNode(nodeId);
-  if (!node) return null;
-
-  const local = decodeHybridTransformOverride(
-    kind,
-    override,
-    node.components.transform,
-    worldTransformCache.get(graph, nodeId),
-    getParentWorldOffset(graph, node.parentId),
+  const local = effectiveLocalTransform(
+    graph,
+    worldTransformCache,
+    nodeId,
+    frame,
   );
   if (!local) return null;
-  const parentWorld = node.parentId
-    ? nodeWorldAffine(graph, node.parentId)
-    : IDENTITY_AFFINE;
-  const world = concatAffine(parentWorld, transformAffine(local));
+  const world = effectiveNodeWorldAffine(
+    graph,
+    worldTransformCache,
+    nodeId,
+    frame,
+  );
   return { local, world };
 }
 
@@ -152,35 +286,35 @@ function cornersFromProjection(
 
 /**
  * Return the four live world corners for selection/body-aligned geometry.
- * Box gestures decode back to local and compose through the complete committed
- * parent affine. Drag translates M12A's committed corners by its true world
- * position delta. With no node-relevant override, M12A is used verbatim.
+ * Box gestures decode back to local and compose through every effective parent
+ * in the captured frame. Drag translates M12A's committed corners by its true
+ * world position delta. With no node-relevant override, M12A is used verbatim.
  */
 export function getEffectiveWorldCorners(
   graph: SceneGraphLike,
   worldTransformCache: WorldTransformCache,
   presence: PresenceProvider,
   nodeId: string,
+  frame = createEffectiveTransformFrame(presence.getLocalPresence()),
 ): readonly [Point, Point, Point, Point] | null {
   const node = graph.getNode(nodeId);
   if (!node) return null;
-  const localPresence = presence.getLocalPresence();
+  const localPresence = frame.presence;
   const override = localPresence?.overrides.get(nodeId);
-  if (!localPresence || !override?.transform) {
-    return getNodeWorldCorners(graph, nodeId);
-  }
-
-  if (isBoxTransformGesture(localPresence.kind)) {
+  if (hasBoxTransformInAncestry(graph, nodeId, frame)) {
     const projection = liveBoxProjection(
       graph,
       worldTransformCache,
       nodeId,
-      localPresence.kind,
-      override.transform,
+      frame,
     );
     return projection
       ? cornersFromProjection(projection.local, projection.world)
       : null;
+  }
+
+  if (!localPresence || !override?.transform) {
+    return getNodeWorldCorners(graph, nodeId);
   }
 
   if (localPresence.kind !== 'drag') {
@@ -217,25 +351,17 @@ export function getEffectiveWorldTransform(
   worldTransformCache: WorldTransformCache,
   presence: PresenceProvider,
   nodeId: string,
+  frame = createEffectiveTransformFrame(presence.getLocalPresence()),
 ): EffectiveWorldTransform {
   const world = worldTransformCache.get(graph, nodeId);
-  const localPresence = presence.getLocalPresence();
+  const localPresence = frame.presence;
   const override = localPresence?.overrides.get(nodeId);
-  if (!override) {
-    return { x: world.x, y: world.y, rotation: world.rotation, skew: world.skew };
-  }
-
-  if (
-    localPresence &&
-    override.transform &&
-    isBoxTransformGesture(localPresence.kind)
-  ) {
+  if (hasBoxTransformInAncestry(graph, nodeId, frame)) {
     const projection = liveBoxProjection(
       graph,
       worldTransformCache,
       nodeId,
-      localPresence.kind,
-      override.transform,
+      frame,
     );
     if (projection) {
       const centre = mapAffinePoint(projection.world, {
@@ -250,6 +376,10 @@ export function getEffectiveWorldTransform(
         skew,
       };
     }
+  }
+
+  if (!override) {
+    return { x: world.x, y: world.y, rotation: world.rotation, skew: world.skew };
   }
 
   return {
@@ -274,11 +404,12 @@ export function getEffectiveLocalSize(
   graph: SceneGraphLike,
   presence: PresenceProvider,
   nodeId: string,
+  frame = createEffectiveTransformFrame(presence.getLocalPresence()),
 ): EffectiveLocalSize | null {
   const node = graph.getNode(nodeId);
   if (!node) return null;
   const t = node.components.transform;
-  const override = presence.getLocalPresence()?.overrides.get(nodeId);
+  const override = frame.presence?.overrides.get(nodeId);
   return {
     width: override?.transform?.width ?? t.width,
     height: override?.transform?.height ?? t.height,

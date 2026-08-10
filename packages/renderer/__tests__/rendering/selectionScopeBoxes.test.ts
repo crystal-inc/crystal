@@ -707,6 +707,49 @@ describe('selectionScopeBoxes', () => {
     expect(only!.box.width).toBeCloseTo(140, 9);
   });
 
+  it('measures every member from one captured presence frame', () => {
+    const graph = createStandaloneSceneGraph();
+    addRect(graph, 'a', { x: 10, y: 20, width: 20, height: 10 });
+    addRect(graph, 'b', { x: 50, y: 40, width: 30, height: 20 });
+    let reads = 0;
+    const presence = {
+      getLocalPresence: () => {
+        reads += 1;
+        return reads === 1
+          ? {
+              gestureId: 'coherent-frame',
+              kind: 'resize' as const,
+              nodeIds: ['a', 'b'],
+              overrides: new Map([
+                ['a', { transform: { x: 100, y: 200, width: 40, height: 20, rotation: 0 } }],
+                ['b', { transform: { x: 260, y: 230, width: 60, height: 30, rotation: 0 } }],
+              ]),
+            }
+          : null;
+      },
+      getRemotePresences: () => new Map(),
+      setLocalPresence: () => {},
+      subscribe: () => () => {},
+    } as unknown as PresenceProvider;
+
+    const [only] = selectionScopeBoxes({
+      selectedIds: new Set(['a', 'b']),
+      graph,
+      presence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+
+    expect(reads).toBe(1);
+    expect(only!.box).toEqual({
+      x: 100,
+      y: 200,
+      width: 220,
+      height: 60,
+      rotation: 0,
+      skew: 0,
+    });
+  });
+
   it('maps world points through the turned and sheared box frame before hit-testing', () => {
     const graph = createStandaloneSceneGraph();
     addRect(graph, 'a', {
