@@ -1,5 +1,6 @@
 import { describe, expect } from 'vitest';
 import { fc, it } from '@fast-check/vitest';
+import * as Y from 'yjs';
 import {
   concatAffine,
   decomposeAffine,
@@ -9,10 +10,19 @@ import {
   type Affine2D,
   type Point,
 } from '../../../src/geometry';
+import { createNode } from '../../../src/nodes/factory';
 import type { TransformComponent } from '../../../src/nodes/types';
+import { SceneGraph } from '../../../src/scene/SceneGraph';
+import { SceneSchemaError } from '../../../src/scene/errors';
+import { TRANSFORM_BASIS } from '../../../src/scene/keys';
 import { applyScopeTransform } from '../../../src/selection/applyScopeTransform';
 import type { Scope } from '../../../src/selection/types';
-import { canonicalAffine, scaleAboutPoint, storableTransform } from './_arbitraries';
+import {
+  canonicalAffine,
+  finitePersistableTransform,
+  scaleAboutPoint,
+  storableTransform,
+} from './_arbitraries';
 
 const PATCH_FIELDS = [
   'x',
@@ -26,6 +36,221 @@ const PATCH_FIELDS = [
 
 /** Ceiling for the deliberately large runs in this file. */
 const LARGE_RUN_TIMEOUT_MS = 120_000;
+
+// Six calibration runs (4,800 generated transforms) peaked at 3.33e-11. The
+// 1e-9 ceiling leaves ~30× headroom for platforms while remaining far below
+// the wrong-order mutant's geometric error.
+const MATRIX_REL_TOLERANCE = 1e-9;
+
+const MATRIX_FIELDS = ['a', 'b', 'c', 'd', 'tx', 'ty'] as const;
+
+function expectMatrixClose(actual: Affine2D, expected: Affine2D): void {
+  for (const field of MATRIX_FIELDS) {
+    const scale = Math.max(1, Math.abs(expected[field]));
+    const relativeError = Math.abs(actual[field] - expected[field]) / scale;
+    expect(relativeError, field).toBeLessThanOrEqual(MATRIX_REL_TOLERANCE);
+  }
+}
+
+/**
+ * Independent six-cell oracle for the component convention. It deliberately
+ * does not call an affine builder or decomposition helper: changing reflection
+ * order in `transformAffine` must disagree with these cells.
+ */
+function independentTransformMatrix(transform: TransformComponent): Affine2D {
+  const radians = (transform.rotation * Math.PI) / 180;
+  const skewRadians = ((transform.skew ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const cosSkew = Math.cos(skewRadians);
+  const sinSkew = Math.sin(skewRadians);
+  const mirror = transform.flipHorizontal ? -1 : 1;
+  const a = cos * mirror;
+  const b = sin * mirror;
+  const c = -sin * cosSkew + cos * sinSkew;
+  const d = cos * cosSkew + sin * sinSkew;
+  const centerX = transform.width / 2;
+  const centerY = transform.height / 2;
+  return {
+    a,
+    b,
+    c,
+    d,
+    tx: transform.x + centerX - a * centerX - c * centerY,
+    ty: transform.y + centerY - b * centerX - d * centerY,
+  };
+}
+
+function manualSignedDegrees(degrees: number): number {
+  const wrapped = ((((degrees + 180) % 360) + 360) % 360) - 180;
+  return Object.is(wrapped, -0) ? 0 : wrapped;
+}
+
+interface InvalidBasisCase {
+  readonly raw: unknown;
+  readonly fields: readonly ('rotation' | 'skew')[];
+}
+
+const invalidRotation = fc.oneof(
+  fc.double({ min: 180, max: 1_080, noNaN: true, noDefaultInfinity: true }),
+  fc.double({ min: -1_080, max: -180.000_001, noNaN: true, noDefaultInfinity: true }),
+  fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY),
+);
+
+const invalidSkew = fc.oneof(
+  fc.double({ min: 90, max: 180, noNaN: true, noDefaultInfinity: true }),
+  fc.double({ min: -180, max: -90, noNaN: true, noDefaultInfinity: true }),
+  fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY),
+);
+
+const INVALID_BASIS: fc.Arbitrary<InvalidBasisCase> = fc.oneof(
+  fc.oneof(
+    fc.constant(undefined),
+    fc.constant(null),
+    fc.integer(),
+    fc.array(fc.integer(), { maxLength: 3 }),
+  ).map((raw) => ({ raw, fields: ['rotation', 'skew'] as const })),
+  fc
+    .record({ skew: fc.double({ min: -75, max: 75, noNaN: true }) })
+    .map((raw) => ({ raw, fields: ['rotation'] as const })),
+  fc
+    .record({ rotation: fc.double({ min: -179, max: 179, noNaN: true }) })
+    .map((raw) => ({ raw, fields: ['skew'] as const })),
+  fc
+    .record({
+      rotation: invalidRotation,
+      skew: fc.double({ min: -75, max: 75, noNaN: true }),
+    })
+    .map((raw) => ({ raw, fields: ['rotation'] as const })),
+  fc
+    .record({
+      rotation: fc.double({ min: -179, max: 179, noNaN: true }),
+      skew: invalidSkew,
+    })
+    .map((raw) => ({ raw, fields: ['skew'] as const })),
+  fc
+    .record({ rotation: invalidRotation, skew: invalidSkew })
+    .map((raw) => ({ raw, fields: ['rotation', 'skew'] as const })),
+);
+
+function expectSceneBasisFields(
+  run: () => unknown,
+  expected: readonly ('rotation' | 'skew')[],
+): void {
+  let thrown: unknown;
+  try {
+    run();
+  } catch (error) {
+    thrown = error;
+  }
+
+  expect(thrown).toBeInstanceOf(SceneSchemaError);
+  const issue = (thrown as SceneSchemaError).issue;
+  expect(issue).toMatchObject({
+    kind: 'InvalidComponentFields',
+    component: 'transform',
+  });
+  if (!('fields' in issue)) throw new Error('expected component fields issue');
+  expect(issue.fields).toEqual(expected);
+}
+
+describe('canonical affine and scene persistence invariants', () => {
+  it.prop([finitePersistableTransform()], { numRuns: 500 })(
+    'transformAffine matches independent cells and decomposition re-encodes the same matrix',
+    (transform) => {
+      const encoded = transformAffine(transform);
+      expectMatrixClose(encoded, independentTransformMatrix(transform));
+
+      const decomposition = decomposeAffine(encoded);
+      const reencoded = transformAffine({
+        ...transform,
+        rotation: decomposition.rotation,
+        skew: decomposition.skew,
+        flipHorizontal: decomposition.scaleX < 0,
+      });
+      expectMatrixClose(reencoded, encoded);
+    },
+  );
+
+  it.prop([finitePersistableTransform()], { numRuns: 300 })(
+    'real scene write/read keeps a finite matrix and canonical signed rotation',
+    (authored) => {
+      const ydoc = new Y.Doc();
+      const graph = new SceneGraph(
+        ydoc,
+        ydoc.getMap<Y.Map<unknown>>('nodes'),
+        'scope-transform-persistence-property',
+      );
+      const node = createNode('rect', {
+        transform: { ...authored, rotation: 0, skew: 0 },
+      });
+      graph.addNode(node);
+
+      graph.updateComponent(node.id, 'transform', {
+        rotation: authored.rotation,
+        skew: authored.skew,
+        flipHorizontal: authored.flipHorizontal,
+      });
+
+      const reopenedDoc = new Y.Doc();
+      Y.applyUpdate(reopenedDoc, Y.encodeStateAsUpdate(ydoc));
+      const reopened = new SceneGraph(
+        reopenedDoc,
+        reopenedDoc.getMap<Y.Map<unknown>>('nodes'),
+        'scope-transform-persistence-property',
+      );
+      const stored = reopened.getNode(node.id)!.components.transform;
+
+      expect(stored.rotation).toBeGreaterThanOrEqual(-180);
+      expect(stored.rotation).toBeLessThan(180);
+      expect(stored.rotation).toBe(manualSignedDegrees(authored.rotation));
+      expect(MATRIX_FIELDS.every((field) => Number.isFinite(transformAffine(stored)[field]))).toBe(
+        true,
+      );
+      expectMatrixClose(
+        transformAffine(stored),
+        independentTransformMatrix({
+          ...authored,
+          rotation: manualSignedDegrees(authored.rotation),
+        }),
+      );
+    },
+  );
+
+  it.prop([INVALID_BASIS], { numRuns: 300 })(
+    'every malformed persisted basis fails closed during a fresh scene rebuild',
+    ({ raw, fields }) => {
+      const ydoc = new Y.Doc();
+      const nodes = ydoc.getMap<Y.Map<unknown>>('nodes');
+      const graph = new SceneGraph(ydoc, nodes, 'scope-transform-invalid-basis-property');
+      const node = createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      });
+      graph.addNode(node);
+
+      // Detach the live shadow observer before corrupting the raw CRDT cell.
+      // The next SceneGraph must cold-rebuild it through the persisted-data
+      // decoder rather than merely observing a rejected authoring write.
+      graph.destroy();
+      const yNode = nodes.get(node.id)!;
+      if (raw === undefined) yNode.delete(TRANSFORM_BASIS);
+      else {
+        // fast-check records intentionally have a null prototype; Yjs accepts
+        // persisted JSON objects, so normalize only that test-harness detail.
+        const persisted =
+          raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+            ? { ...(raw as Record<string, unknown>) }
+            : raw;
+        yNode.set(TRANSFORM_BASIS, persisted);
+      }
+
+      expectSceneBasisFields(
+        () => new SceneGraph(ydoc, nodes, 'scope-transform-invalid-basis-reopen'),
+        fields,
+      );
+    },
+  );
+});
 
 /** A scope of directly-selected members — nothing carried, so every frame is
  *  the scope's own parent. */
