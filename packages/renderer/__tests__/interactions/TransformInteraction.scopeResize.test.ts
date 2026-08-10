@@ -31,6 +31,7 @@ import { createNode } from '@repo/engine/nodes';
 import { DEFAULT_LAYOUT_CONFIG, type LayoutChildConfig } from '@repo/engine/layout';
 import {
   IDENTITY_AFFINE,
+  SpatialIndex,
   WorldTransformCache,
   concatAffine,
   decomposeAffine,
@@ -58,6 +59,11 @@ import { buildSelectionHitGeometry } from '../../src/interactions/helpers/select
 import { selectionBoxPlacement } from '../../src/interactions/selectionBoxPlacement';
 import { createPresenceModifierBridge } from '../../src/render-core/preview/PresenceModifierBridge';
 import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
+import { KeyboardEmitter } from '../../src/core/KeyboardEmitter';
+import { InteractionLayer } from '../../src/interactions/InteractionLayer';
+import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
+import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
+import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 
 // ── Scaffolding ─────────────────────────────────────────────────────────────
 
@@ -1471,4 +1477,251 @@ describe('TransformInteraction resize — it consumes the box the chrome publish
       skew: 23.44814102856492,
     });
   });
+});
+
+// ── Authorized modifier policy through the real input route ───────────────────
+
+type ResizeModifierState = 'none' | 'shift' | 'alt' | 'shiftAlt';
+
+const MODIFIER_EXPECTED: Record<
+  ResizeModifierState,
+  Record<'a' | 'b', Readonly<RectSpec>>
+> = {
+  none: {
+    a: { id: 'a', x: 106, y: 128, width: 208, height: 97, rotation: 20.99000128633884, skew: -4.166013603549118 },
+    b: { id: 'b', x: 187, y: 167, width: 285, height: 159, rotation: 21.36672481211633, skew: -3.361682110833499 },
+  },
+  shift: {
+    a: { id: 'a', x: 104, y: 132, width: 211, height: 105, rotation: 23, skew: 0 },
+    b: { id: 'b', x: 185, y: 172, width: 289, height: 171, rotation: 23, skew: 0 },
+  },
+  alt: {
+    a: { id: 'a', x: 32, y: 93, width: 276, height: 124, rotation: 19.969818519939054, skew: -6.404691430759158 },
+    b: { id: 'b', x: 115, y: 131, width: 351, height: 189, rotation: 20.342227104333915, skew: -5.57686283717203 },
+  },
+  shiftAlt: {
+    a: { id: 'a', x: 29, y: 85, width: 282, height: 141, rotation: 23, skew: 0 },
+    b: { id: 'b', x: 111, y: 119, width: 357, height: 211, rotation: 23, skew: 0 },
+  },
+};
+
+const modifierFlags = (state: ResizeModifierState) => ({
+  shiftKey: state === 'shift' || state === 'shiftAlt',
+  altKey: state === 'alt' || state === 'shiftAlt',
+});
+
+function routedPointer(
+  type: 'pointerdown' | 'pointermove' | 'pointerup',
+  point: Point,
+  state: ResizeModifierState,
+): PointerEvent {
+  return new PointerEvent(type, {
+    clientX: point.x,
+    clientY: point.y,
+    ...modifierFlags(state),
+    button: 0,
+    buttons: type === 'pointerup' ? 0 : 1,
+    pointerId: 17,
+    bubbles: true,
+  });
+}
+
+function physicalModifier(
+  type: 'keydown' | 'keyup',
+  key: 'Shift' | 'Alt',
+  state: ResizeModifierState,
+): void {
+  window.dispatchEvent(new KeyboardEvent(type, {
+    key,
+    ...modifierFlags(state),
+    bubbles: true,
+  }));
+}
+
+function expectTransformClose(
+  actual: Readonly<{ x: number; y: number; width: number; height: number; rotation: number; skew?: number }>,
+  expected: Readonly<{ x: number; y: number; width: number; height: number; rotation?: number; skew?: number }>,
+): void {
+  expect(actual.x).toBeCloseTo(expected.x, 9);
+  expect(actual.y).toBeCloseTo(expected.y, 9);
+  expect(actual.width).toBeCloseTo(expected.width, 9);
+  expect(actual.height).toBeCloseTo(expected.height, 9);
+  expect(actual.rotation).toBeCloseTo(expected.rotation ?? 0, 9);
+  expect(actual.skew ?? 0).toBeCloseTo(expected.skew ?? 0, 9);
+}
+
+interface RoutedResizeHarness {
+  readonly graph: Graph;
+  readonly ctx: SharedEngineContext;
+  readonly layer: InteractionLayer;
+  readonly keyboard: KeyboardEmitter;
+  readonly canvas: HTMLCanvasElement;
+  readonly grab: Point;
+  readonly target: Point;
+  preview(id: 'a' | 'b'): ReturnType<typeof transformOf>;
+  start(state: ResizeModifierState): void;
+  release(state: ResizeModifierState): Promise<void>;
+  destroy(): void;
+}
+
+function makeRoutedResizeHarness(): RoutedResizeHarness {
+  const graph = createStandaloneSceneGraph();
+  addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
+  addFrame(graph, 'f2', { x: 1500, y: 900, width: 2000, height: 2000 });
+  addRect(graph, { id: 'a', x: 100, y: 120, width: 140, height: 70, rotation: 23 }, 'f1');
+  addRect(graph, { id: 'b', x: 180, y: 160, width: 220, height: 130, rotation: 23 }, 'f2');
+  const selectedIds = new Set(['a', 'b']);
+  const base = makeCtx(graph, selectedIds);
+  const listeners = new Set<() => void>();
+  Object.assign(base.ctx.state, {
+    getActivePageId: () => 'page-1',
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getEditingPathId: () => null,
+    setHovered: vi.fn(),
+    setDropTargetFrame: vi.fn(),
+    setEditingPathId: vi.fn(),
+    clearSelection: vi.fn(),
+    select: vi.fn(),
+    toggleSelect: vi.fn(),
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.getBoundingClientRect = () => ({
+    left: 0,
+    top: 0,
+    right: 3000,
+    bottom: 2400,
+    width: 3000,
+    height: 2400,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  }) as DOMRect;
+  const keyboard = new KeyboardEmitter();
+  keyboard.start();
+  const spatialIndex = new SpatialIndex();
+  reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+  Object.assign(base.ctx, {
+    canvas,
+    keyboard,
+    spatialIndex,
+    interactionTasks: new InteractionTaskScope(),
+  });
+  const layer = new InteractionLayer();
+  layer.register(new SelectionHandler());
+  layer.initAll(base.ctx);
+  const grab = eachHandlePoint(graph, base.ctx, selectedIds, 'se')[0]!;
+  const target = { x: grab.x + 79, y: grab.y + 43 };
+
+  const preview = (id: 'a' | 'b') => {
+    const presence = base.presence.getLocalPresence() as GesturePresence;
+    const transform = presence.overrides.get(id)!.transform!;
+    const parent = id === 'a' ? { x: 500, y: 300 } : { x: 1500, y: 900 };
+    return { ...transform, x: transform.x - parent.x, y: transform.y - parent.y };
+  };
+
+  return {
+    graph,
+    ctx: base.ctx,
+    layer,
+    keyboard,
+    canvas,
+    grab,
+    target,
+    preview,
+    start(state) {
+      layer.route(routedPointer('pointerdown', grab, state), canvas);
+      layer.route(routedPointer('pointermove', target, state), canvas);
+    },
+    async release(state) {
+      layer.route(routedPointer('pointerup', target, state), canvas);
+      await base.ctx.interactionTasks.beginReset();
+      base.ctx.interactionTasks.endReset();
+    },
+    destroy() {
+      layer.destroy();
+      keyboard.destroy();
+    },
+  };
+}
+
+describe('TransformInteraction resize — authorized modifier contract', () => {
+  it.each([
+    ['none', []],
+    ['shift', [['keydown', 'Shift', 'shift']]],
+    ['alt', [['keydown', 'Alt', 'alt']]],
+    ['shiftAlt', [['keydown', 'Shift', 'shift'], ['keydown', 'Alt', 'shiftAlt']]],
+  ] as const)(
+    'commits the exact currently visible %s state for both asymmetric rotated scopes',
+    async (state, heldBeforePointerdown) => {
+      const harness = makeRoutedResizeHarness();
+      try {
+        for (const [type, key, physicalState] of heldBeforePointerdown) {
+          physicalModifier(type, key, physicalState);
+        }
+        harness.start(state);
+        const visible = {
+          a: harness.preview('a'),
+          b: harness.preview('b'),
+        };
+        expectTransformClose(visible.a, MODIFIER_EXPECTED[state].a);
+        expectTransformClose(visible.b, MODIFIER_EXPECTED[state].b);
+
+        await harness.release(state);
+        expectTransformClose(transformOf(harness.graph, 'a'), visible.a);
+        expectTransformClose(transformOf(harness.graph, 'b'), visible.b);
+        expect(harness.ctx.presence.getLocalPresence()).toBeNull();
+      } finally {
+        harness.destroy();
+      }
+    },
+  );
+
+  it.each([
+    {
+      name: 'none → Shift → Shift+Alt → Alt → none',
+      edges: [
+        ['keydown', 'Shift', 'shift'],
+        ['keydown', 'Alt', 'shiftAlt'],
+        ['keyup', 'Shift', 'alt'],
+        ['keyup', 'Alt', 'none'],
+      ],
+    },
+    {
+      name: 'none → Alt → Shift+Alt → Shift → none',
+      edges: [
+        ['keydown', 'Alt', 'alt'],
+        ['keydown', 'Shift', 'shiftAlt'],
+        ['keyup', 'Alt', 'shift'],
+        ['keyup', 'Shift', 'none'],
+      ],
+    },
+  ] as const)(
+    'recomputes $name immediately at the last pointer and releases to default',
+    async ({ edges }) => {
+      const harness = makeRoutedResizeHarness();
+      try {
+        harness.start('none');
+        expectTransformClose(harness.preview('a'), MODIFIER_EXPECTED.none.a);
+        expectTransformClose(harness.preview('b'), MODIFIER_EXPECTED.none.b);
+        for (const [type, key, state] of edges) {
+          physicalModifier(type, key, state);
+          expectTransformClose(harness.preview('a'), MODIFIER_EXPECTED[state].a);
+          expectTransformClose(harness.preview('b'), MODIFIER_EXPECTED[state].b);
+        }
+
+        const visibleA = harness.preview('a');
+        const visibleB = harness.preview('b');
+        await harness.release('none');
+        expectTransformClose(transformOf(harness.graph, 'a'), visibleA);
+        expectTransformClose(transformOf(harness.graph, 'b'), visibleB);
+      } finally {
+        harness.destroy();
+      }
+    },
+  );
 });

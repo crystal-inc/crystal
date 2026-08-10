@@ -189,6 +189,16 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
+    // Controls are painted above the selected body, so they own the press
+    // before body-level modifier semantics (Alt drill / Shift toggle). This is
+    // also what lets a resize begin with either modifier already held.
+    for (const interaction of this.controlInteractions) {
+      if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
+        this.activeInteraction = interaction;
+        return;
+      }
+    }
+
     // 4. Step-by-step drill: walk up the body hit to the first ancestor whose
     //    parent is "open" (in the selection, or a top-level frame/section).
     const hitNodeId = rawHitId ? findClickTarget(graph, rawHitId, selectedIds) : null;
@@ -247,15 +257,6 @@ export class SelectionHandler extends BaseInputHandler {
       }
       if (node && hasComponent(node, 'path')) {
         this.context.state.setEditingPathId(hitNodeId);
-        return;
-      }
-    }
-
-    // Controls painted over the selection get the press first — a handle on the
-    // box's edge is a resize, not a grab of the box it sits on.
-    for (const interaction of this.controlInteractions) {
-      if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
-        this.activeInteraction = interaction;
         return;
       }
     }
