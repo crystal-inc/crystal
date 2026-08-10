@@ -495,6 +495,7 @@ sub_git .private/glaze-server commit -m "feat(frontier): order presentations by 
 - Modify: `apps/server/src/features/frontier-copy-risk/adapters/outbound/copy-risk-authority.adapter.ts`
 - Create: `apps/server/__tests__/features/frontier-qualification/application/qualify-candidate-for-product.test.ts`
 - Modify: `apps/server/__tests__/features/frontier-run/candidate-commit-authorities.conformance.test.ts`
+- Modify: `apps/server/__tests__/features/frontier-run/application/resolve-accepted-candidate-graph.test.ts`
 - Modify: `apps/server/__tests__/features/frontier-qualification/frontier-qualification.composition.test.ts`
 
 **Interfaces:**
@@ -602,6 +603,7 @@ sub_git .private/glaze-server add \
   apps/server/src/features/frontier-copy-risk/adapters/outbound/copy-risk-authority.adapter.ts \
   apps/server/__tests__/features/frontier-qualification/application/qualify-candidate-for-product.test.ts \
   apps/server/__tests__/features/frontier-run/candidate-commit-authorities.conformance.test.ts \
+  apps/server/__tests__/features/frontier-run/application/resolve-accepted-candidate-graph.test.ts \
   apps/server/__tests__/features/frontier-qualification/frontier-qualification.composition.test.ts
 sub_git .private/glaze-server diff --cached --check
 sub_git .private/glaze-server commit -m "feat(frontier): qualify product candidates without ranking"
