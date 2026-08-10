@@ -107,6 +107,28 @@ describe('switchInstanceVariant', () => {
     ]);
   });
 
+  it('preserves the whole box when one dimension has an explicit source', async () => {
+    const { doc, graph, largeVariantId, instanceId, boxOf } =
+      await componentWithTwoSizes();
+    await doc.atomic('bind instance width', () => {
+      graph.updateComponent(instanceId, 'valueSources', {
+        sources: { 'transform:width': { source: '{card.width}' } },
+      });
+    });
+
+    await switchInstanceVariant({ instanceId, variantId: largeVariantId });
+
+    expect(boxOf(instanceId)).toEqual({
+      width: SMALL.width,
+      height: SMALL.height,
+    });
+    expect(
+      graph.getNode(instanceId)!.components.valueSources?.sources[
+        'transform:width'
+      ],
+    ).toEqual({ source: '{card.width}' });
+  });
+
   it('reports a node that is not an instance', async () => {
     const { graph, largeVariantId, smallVariantId } = await componentWithTwoSizes();
 

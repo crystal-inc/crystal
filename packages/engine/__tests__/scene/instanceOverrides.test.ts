@@ -81,6 +81,42 @@ describe('listInstanceOverrides', () => {
     ]);
   });
 
+  it('treats bound dimensions as one size override and fully resets it', () => {
+    const { graph, instanceId } = sceneWithInstance();
+    graph.updateComponent(instanceId, 'valueSources', {
+      sources: {
+        'transform:width': { source: '{card.width}' },
+        'transform:height': { source: '{card.height}' },
+        'transform:x': { source: '{card.x}' },
+      },
+    });
+
+    // Resolved dimensions still equal the variant, but their explicit sources
+    // mean the component no longer owns this instance's size.
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
+      { kind: 'size', label: 'Size' },
+    ]);
+
+    graph.updateComponent(instanceId, 'transform', { width: 500, height: 300 });
+    expect(
+      clearInstanceOverride(graph, instanceId, {
+        kind: 'size',
+        label: 'Size',
+      }),
+    ).toBe(true);
+
+    const reset = graph.getNode(instanceId)!;
+    expect(reset.components.transform).toMatchObject({
+      x: 400,
+      width: 240,
+      height: 140,
+    });
+    expect(reset.components.valueSources?.sources).toEqual({
+      'transform:x': { source: '{card.x}' },
+    });
+    expect(listInstanceOverrides(graph, reset)).toEqual([]);
+  });
+
   it('reports a renamed instance', () => {
     const { graph, instanceId } = sceneWithInstance();
     graph.updateNode(instanceId, { name: 'Hero card' });
