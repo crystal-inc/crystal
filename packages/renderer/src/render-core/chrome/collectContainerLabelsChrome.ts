@@ -33,6 +33,7 @@ import {
   CONTAINER_LABEL_COLOR_LIGHT,
   CONTAINER_LABEL_HOVER_ALPHA,
   COMPONENT_LABEL_COLOR,
+  COMPONENT_SELECTION_COLOR,
 } from '../../config';
 import {
   layoutContainerLabels,
@@ -109,11 +110,15 @@ export function laidOutContainerLabels(
   if (!inputs.lodFlags.showContainerLabels) return [];
 
   const colors: ContainerLabelColors = {
-    default: inputs.theme === 'dark' ? CONTAINER_LABEL_COLOR_DARK : CONTAINER_LABEL_COLOR_LIGHT,
-    // The accent arrives packed 0xRRGGBBAA; the label color model is 24-bit RGB
-    // (each label composes its own alpha below), so drop the accent's alpha byte.
-    selection: inputs.selectionColor >>> 8,
-    component: COMPONENT_LABEL_COLOR >>> 8,
+    ordinary: {
+      idle: inputs.theme === 'dark' ? CONTAINER_LABEL_COLOR_DARK : CONTAINER_LABEL_COLOR_LIGHT,
+      // The accent arrives packed 0xRRGGBBAA; the label color model is 24-bit RGB.
+      active: inputs.selectionColor >>> 8,
+    },
+    component: {
+      idle: COMPONENT_LABEL_COLOR >>> 8,
+      active: COMPONENT_SELECTION_COLOR >>> 8,
+    },
   };
 
   return layoutContainerLabels({

@@ -1,8 +1,27 @@
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 
+export interface InteractionColorPalette {
+  idle: number;
+  active: number;
+}
+
+export interface NodeInteractionColors {
+  ordinary: InteractionColorPalette;
+  component: InteractionColorPalette;
+}
+
 export function nodeUsesComponentAccent(node: BaseNode): boolean {
   return hasComponent(node, 'component') || hasComponent(node, 'instance');
+}
+
+export function resolveNodeInteractionColor(
+  node: BaseNode,
+  active: boolean,
+  colors: NodeInteractionColors,
+): number {
+  const palette = nodeUsesComponentAccent(node) ? colors.component : colors.ordinary;
+  return active ? palette.active : palette.idle;
 }
 
 export function selectionUsesComponentAccent(

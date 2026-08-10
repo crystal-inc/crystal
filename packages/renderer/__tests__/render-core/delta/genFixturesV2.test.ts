@@ -910,7 +910,14 @@ function buildChromeState(): FlatChromeState {
     // A populated hover box (rotation in RADIANS) — exercises the hover record
     // POPULATED across the wire, closing the one offset-drift blind spot where
     // only its ABSENCE was previously tested.
-    hover: { x: 11, y: 22, w: 33, h: 44, rotation: Math.PI / 6 },
+    hover: {
+      x: 11,
+      y: 22,
+      w: 33,
+      h: 44,
+      rotation: Math.PI / 6,
+      usesComponentAccent: false,
+    },
     labels: [
       {
         x: 1,

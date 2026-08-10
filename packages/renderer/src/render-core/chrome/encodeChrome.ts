@@ -85,6 +85,10 @@ export interface FlatChromeBox {
   rotation: number;
 }
 
+export interface FlatChromeHover extends FlatChromeBox {
+  usesComponentAccent: boolean;
+}
+
 /** One selected node's chrome: bounding box + the decorations to draw for it. */
 export interface FlatChromeSelection {
   bbox: FlatChromeBox;
@@ -274,7 +278,7 @@ export interface FlatChromeState {
   /** Marquee rectangle, or null for no marquee. */
   marquee: FlatChromeMarquee | null;
   /** Hover outline box, or null for nothing hovered. */
-  hover: FlatChromeBox | null;
+  hover: FlatChromeHover | null;
   labels: FlatChromeLabel[];
   cursors: FlatChromeCursor[];
   /** Corner-radius drag handles for the single eligible node (empty otherwise). */
@@ -397,6 +401,8 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
   let flags = 0;
   if (state.marquee !== null) flags |= CHROME_HEADER_FLAGS.HAS_MARQUEE;
   if (state.hover !== null) flags |= CHROME_HEADER_FLAGS.HAS_HOVER;
+  if (state.hover?.usesComponentAccent)
+    flags |= CHROME_HEADER_FLAGS.HOVER_USES_COMPONENT_ACCENT;
   view.setUint16(off + CHROME_HEADER_OFFSETS.flags, flags, true);
   view.setUint8(off + CHROME_HEADER_OFFSETS.theme, CHROME_THEMES[state.theme]);
   // _pad u8 @11 stays zero.

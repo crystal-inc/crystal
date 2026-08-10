@@ -143,7 +143,11 @@ pub fn paint_chrome(
         let mut stroke = Paint::default();
         stroke.set_anti_alias(true);
         stroke.set_style(PaintStyle::Stroke);
-        stroke.set_color(selection_color);
+        stroke.set_color(if chrome.hover_uses_component_accent {
+            component_selection_color
+        } else {
+            selection_color
+        });
         stroke.set_stroke_width(hairline);
         stroke_corner_quad(canvas, &corners, &stroke);
     }
