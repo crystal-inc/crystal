@@ -253,11 +253,11 @@ export const SNAP_AXES = {
 // (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
-// records, then ONE trailing UTF-8 blob the label/cursor records index into by
-// *ByteLen. Corner-handle, path-vertex, measure-line, AND remote-selection
-// records carry no blob content (they sit before the blob, after the cursors —
-// corner handles, then path vertices, then measure lines, then remote selections).
-export const CHROME_HEADER_SIZE = 32;
+// records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
+// componentSetOutlineCount Component Set outline records, then ONE trailing
+// UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
+// after the cursors carries no blob content and sits before that trailing blob.
+export const CHROME_HEADER_SIZE = 34;
 export const CHROME_SELECTION_RECORD_SIZE = 28;
 export const CHROME_SNAP_LINE_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
@@ -270,6 +270,7 @@ export const CHROME_MEASURE_LINE_RECORD_SIZE = 20;
 export const CHROME_REMOTE_SELECTION_RECORD_SIZE = 24;
 export const CHROME_PEN_GUIDE_RECORD_SIZE = 20;
 export const CHROME_LAYOUT_GRID_RECORD_SIZE = 20;
+export const CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE = 16;
 
 export const CHROME_HEADER_OFFSETS = {
   selectionCount: 0,
@@ -280,13 +281,14 @@ export const CHROME_HEADER_OFFSETS = {
   theme: 10,
   _pad: 11,
   selectionColor: 12,
-  primaryColor: 16,
+  componentSelectionColor: 16,
   cornerHandleCount: 20,
   pathVertexCount: 22,
   measureLineCount: 24,
   remoteSelectionCount: 26,
   penGuideCount: 28,
   layoutGridCount: 30,
+  componentSetOutlineCount: 32,
 } as const;
 
 export const CHROME_SELECTION_OFFSETS = {
@@ -402,13 +404,21 @@ export const CHROME_LAYOUT_GRID_OFFSETS = {
   color: 16,
 } as const;
 
+export const CHROME_COMPONENT_SET_OUTLINE_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+} as const;
+
 // CHROME flag-mask bits, derived from each record's `bits` declaration.
 export const CHROME_HEADER_FLAGS = {
   HAS_MARQUEE: 0x01,
   HAS_HOVER: 0x02,
+  HOVER_USES_COMPONENT_ACCENT: 0x04,
 } as const;
 export const CHROME_SELECTION_FLAGS = {
-  IS_COMPONENT: 0x01,
+  USES_COMPONENT_ACCENT: 0x01,
   IS_PRIMARY: 0x02,
   SHOW_HANDLES: 0x04,
   IS_DROP_TARGET: 0x08,

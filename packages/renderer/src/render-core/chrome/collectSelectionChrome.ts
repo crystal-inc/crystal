@@ -5,10 +5,9 @@
  *
  * ONE BOX PER SCOPE. A selection splits into scopes — groups of selected nodes
  * sharing a parent — and each transforms as its own rigid body, so each gets its
- * own box with its own handles (MEASURED, probe R5: the number of boxes equals
- * the number of scopes). `selectionScopeBoxes` owns that measurement, and the
- * interaction's hit geometry rides the same call, so the box the user sees and
- * the box the user can grab cannot drift.
+ * own box with its own handles. `selectionScopeBoxes` owns that measurement, and
+ * the interaction's hit geometry rides the same call, so the box the user sees
+ * and the box the user can grab cannot drift.
  *
  * The wire records carry world boxes (`x,y,w,h,rotation,skew`); render-core
  * projects them to screen at draw time with the SAME viewport the tile blit
@@ -16,10 +15,10 @@
  * render-side.
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
-import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
+import { scopeUsesComponentAccent } from '../../rendering/helpers/componentAccent';
 import { ALL_HANDLES_MASK, handleMaskForNode } from '../../rendering/helpers/selectionGeometry';
 import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
 import { degToRad, type FlatChromeLabel, type FlatChromeSelection } from './encodeChrome';
@@ -42,19 +41,10 @@ export interface CollectedSelectionChrome {
   sizeBadges: FlatChromeLabel[];
 }
 
-/**
- * Format the size-badge text as rounded width × height dimensions.
- */
 function badgeText(width: number, height: number): string {
   return `${Math.round(width)} × ${Math.round(height)}`;
 }
 
-/**
- * Build a size-badge label anchored just below a world box's bottom edge. Color
- * 0 / fontSize as a marker — render-side decides the actual badge styling; the
- * label record is the transport. `selected: true` so a future render-side
- * styling switch can tell badges from container labels.
- */
 function sizeBadge(box: { x: number; y: number; width: number; height: number }): FlatChromeLabel {
   return {
     x: box.x,
@@ -76,6 +66,22 @@ export function collectSelectionChrome(
   const { selectedIds, dropTargetFrameId, graph, presence, worldTransformCache } = inputs;
   const selection: FlatChromeSelection[] = [];
   const sizeBadges: FlatChromeLabel[] = [];
+  const scopeBoxes = selectionScopeBoxes({
+    selectedIds,
+    graph,
+    presence,
+    worldTransformCache,
+  });
+  const componentAccentByMember = new Map<string, boolean>();
+  for (const { scope } of scopeBoxes) {
+    const usesComponentAccent = scopeUsesComponentAccent(
+      graph,
+      scope.members.map(({ id }) => id),
+    );
+    for (const member of scope.members) {
+      componentAccentByMember.set(member.id, usesComponentAccent);
+    }
+  }
 
   // -- drop target: a handle-less highlight on the frame being dropped into --
   if (dropTargetFrameId) {
@@ -98,7 +104,7 @@ export function collectSelectionChrome(
           rotation: degToRad(world.rotation),
           skew: degToRad(world.skew),
         },
-        isComponent: false,
+        usesComponentAccent: false,
         isPrimary: false,
         showHandles: false,
         isDropTarget: true,
@@ -125,7 +131,7 @@ export function collectSelectionChrome(
           rotation: degToRad(world.rotation),
           skew: degToRad(world.skew),
         },
-        isComponent: hasComponent(node, 'component'),
+        usesComponentAccent: componentAccentByMember.get(id) ?? false,
         isPrimary: false,
         showHandles: false,
         isDropTarget: false,
@@ -136,12 +142,7 @@ export function collectSelectionChrome(
 
   // -- one primary box per scope, each carrying its own handles --------------
   const single = selectedIds.size === 1;
-  for (const { scope, box } of selectionScopeBoxes({
-    selectedIds,
-    graph,
-    presence,
-    worldTransformCache,
-  })) {
+  for (const { scope, box } of scopeBoxes) {
     // A zero-dimension single selection has no meaningful outline; the
     // interaction's hit geometry drops it for the same reason.
     if (single && (box.width === 0 || box.height === 0)) continue;
@@ -159,7 +160,7 @@ export function collectSelectionChrome(
         rotation: degToRad(box.rotation),
         skew: degToRad(box.skew),
       },
-      isComponent: soleNode ? hasComponent(soleNode, 'component') : false,
+      usesComponentAccent: componentAccentByMember.get(scope.members[0]!.id) ?? false,
       isPrimary: true,
       showHandles: true,
       isDropTarget: false,

@@ -70,7 +70,10 @@ export function projectLabelBoxes(inputs: ProjectLabelBoxesInputs): ProjectedNod
     selectedIds: new Set(),
     hoveredId: null,
     // Attribution only cares about geometry — colors are irrelevant here.
-    colors: { default: 0, selection: 0, component: 0 },
+    colors: {
+      ordinary: { idle: 0, active: 0 },
+      component: { idle: 0, active: 0 },
+    },
     measure,
   });
 

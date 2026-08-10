@@ -112,7 +112,6 @@ export function RenderCoreEngineSpikeScreen() {
         theme: 'dark',
         dotColor: 0x444444,
         background: 0x1e1e1e,
-        primaryColor: 0x7b61ff,
         selectionColor: 0x0d99ff,
         backgroundPattern: 'dots',
         canvasColor: '#1e1e1e',

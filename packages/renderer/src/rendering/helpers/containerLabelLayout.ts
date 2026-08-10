@@ -6,13 +6,16 @@ import {
 import {
   getDisplayConfig,
   getParentingConfig,
-  hasComponent,
   type BaseNode,
 } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
 import { CONTAINER_LABEL_GAP_PX, CONTAINER_LABEL_MIN_WIDTH_PX } from '../../config';
+import {
+  resolveNodeInteractionColor,
+  type NodeInteractionColors,
+} from './componentAccent';
 
 interface GraphShim {
   getParent(id: string): BaseNode | null;
@@ -123,15 +126,8 @@ export interface LabelMeasure {
   height: number;
 }
 
-/** The theme-driven colors a label can take (24-bit `0xRRGGBB` fills). */
-export interface ContainerLabelColors {
-  /** The idle gray (theme-default) label color. */
-  default: number;
-  /** Selection accent — used when the node is selected or hovered. */
-  selection: number;
-  /** Component accent (purple) — used when the node is a component/component-set. */
-  component: number;
-}
+/** Family palettes for idle and interactive label states (24-bit `0xRRGGBB`). */
+export type ContainerLabelColors = NodeInteractionColors;
 
 /** A single eligible container label, fully laid out and surviving collision. */
 export interface LaidOutContainerLabel {
@@ -233,12 +229,7 @@ export function layoutContainerLabels(
 
     const isSelected = selectedIds.has(id);
     const isHovered = hoveredId === id;
-    const isComponent = hasComponent(node, 'component');
-    const color = isComponent
-      ? colors.component
-      : isSelected || isHovered
-        ? colors.selection
-        : colors.default;
+    const color = resolveNodeInteractionColor(graph, node, isSelected || isHovered, colors);
     const fontSize = getDisplayConfig(node).containerLabelFontSizePx;
 
     // Truncate the name to fit the box width. `truncateToWidth`'s strict-< guard

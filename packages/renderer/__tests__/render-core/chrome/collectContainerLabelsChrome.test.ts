@@ -7,8 +7,9 @@ import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_COLOR_LIGHT,
-  CONTAINER_LABEL_COMPONENT_COLOR,
   CONTAINER_LABEL_HOVER_ALPHA,
+  COMPONENT_LABEL_COLOR,
+  COMPONENT_SELECTION_COLOR,
 } from '../../../src/config';
 
 function frame(
@@ -126,13 +127,39 @@ describe('collectContainerLabelsChrome', () => {
     expect(labels[0]!.selected).toBe(true);
   });
 
-  it('colors a component / component-set label purple (overrides selection)', () => {
-    const set = makeGraph({
-      s: frame('s', 'Set', {}, { component: { isComponent: true } as never }),
+  it('uses the component label accent for an instance instead of the ordinary frame color', () => {
+    const graph = makeGraph({
+      c: frame('c', 'Component', {}, { component: { isComponent: true } as never }),
+      i: frame('i', 'Instance', { x: 250 }, { instance: { mainComponentId: 'component' } as never }),
+      f: frame('f', 'Frame', { x: 500 }),
     });
-    const labels = collectContainerLabelsChrome(inputs({ graph: set, selectedIds: new Set(['s']) }));
-    // Component purple wins even when selected.
-    expect(labels[0]!.color).toBe(((CONTAINER_LABEL_COMPONENT_COLOR << 8) | 0xff) >>> 0);
+    const labels = collectContainerLabelsChrome(inputs({ graph }));
+    const colors = Object.fromEntries(labels.map((label) => [label.text, label.color]));
+    expect(colors.Component).toBe(COMPONENT_LABEL_COLOR);
+    expect(colors.Instance).toBe(COMPONENT_LABEL_COLOR);
+    expect(colors.Frame).toBe(((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0);
+  });
+
+  it.each([
+    ['component', { component: { isComponent: true } }],
+    ['instance', { instance: { mainComponentId: 'component' } }],
+  ] as const)('darkens a %s name on hover and selection', (_family, components) => {
+    const node = frame('a', 'Component family', {}, components as never);
+    const graph = makeGraph({ a: node });
+
+    const idle = collectContainerLabelsChrome(inputs({ graph }));
+    const hovered = collectContainerLabelsChrome(inputs({ graph, hoveredId: 'a' }));
+    const selected = collectContainerLabelsChrome(
+      inputs({ graph, selectedIds: new Set(['a']) }),
+    );
+
+    expect(idle[0]!.color).toBe(COMPONENT_LABEL_COLOR);
+    expect(hovered[0]!.color).toBe(
+      ((COMPONENT_SELECTION_COLOR & 0xffffff00) |
+        Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255)) >>>
+        0,
+    );
+    expect(selected[0]!.color).toBe(COMPONENT_SELECTION_COLOR);
   });
 
   it('dims a hovered-but-unselected label to the hover alpha', () => {

@@ -7,8 +7,6 @@
 pub(super) const HANDLE_PX: f32 = 8.0;
 /// Hairline stroke width in CSS px — a 1px line at any zoom.
 pub(super) const HAIRLINE_PX: f32 = 1.0;
-/// Component-selection accent (skia ARGB) — component purple `#9747FF`.
-pub(super) const COMPONENT_PURPLE: u32 = 0xFF9747FF;
 /// Snap-guide accent (skia ARGB), the pink-red `#FF3366` snap line.
 pub(super) const SNAP_GUIDE_RED: u32 = 0xFFFF3366;
 /// Live-measurement accent (skia ARGB) — distance red `#FF0000`. Used by
@@ -26,6 +24,12 @@ pub(super) const DROP_TARGET_STROKE_MUL: f32 = 2.0;
 /// boxes), so the primary, handle-bearing box (or boxes — the producer draws one
 /// per transform scope) reads as the main chrome.
 pub(super) const SECONDARY_BOX_ALPHA: u8 = 0x80; // ~0.5
+/// Persistent Component Set wrapper style in CSS px. These values belong to
+/// this call site; the shared rounded-dash primitive intentionally has none.
+pub(super) const COMPONENT_SET_OUTLINE_CORNER_RADIUS_PX: f32 = 8.0;
+pub(super) const COMPONENT_SET_OUTLINE_DASH_PX: f32 = 8.0;
+pub(super) const COMPONENT_SET_OUTLINE_GAP_PX: f32 = 4.0;
+pub(super) const COMPONENT_SET_OUTLINE_STROKE_PX: f32 = 1.0;
 /// Cursor arrow length in CSS px (× dpr). A small pointer triangle.
 pub(super) const CURSOR_ARROW_PX: f32 = 14.0;
 /// Remote-collaborator selection outline width in CSS px (× dpr). Drawn a touch

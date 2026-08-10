@@ -20,14 +20,26 @@ function makeNode(id: string, over: Partial<BaseNode['components']['transform']>
 }
 
 function makeGraph(nodes: Record<string, BaseNode>): SceneGraphLike {
+  const getParent = (id: string): BaseNode | null => {
+    const parentId = nodes[id]?.parentId;
+    return parentId ? (nodes[parentId] ?? null) : null;
+  };
   return {
     getNode: (id: string) => nodes[id],
-    getParent: () => null,
+    getParent,
     getChildIds: () => [],
     getRootIds: () => Object.keys(nodes),
     getAllNodes: () => new Map(Object.entries(nodes)),
     getVersion: () => 1,
-    getAncestors: () => [],
+    getAncestors: (id: string) => {
+      const ancestors: BaseNode[] = [];
+      let parent = getParent(id);
+      while (parent) {
+        ancestors.push(parent);
+        parent = getParent(parent.id);
+      }
+      return ancestors;
+    },
   } as unknown as SceneGraphLike;
 }
 
@@ -158,19 +170,137 @@ describe('collectSelectionChrome', () => {
     expect(result.sizeBadges.map((b) => b.text)).toEqual(['100 × 100', '200 × 100']);
   });
 
-  it('marks a component node selection with isComponent', () => {
-    const node = makeNode('c');
-    (node.components as unknown as Record<string, unknown>).component = {};
-    const graph = makeGraph({ c: node });
+  it('uses the component accent for a selected instance', () => {
+    const instance = makeNode('instance');
+    (instance.components as unknown as Record<string, unknown>).instance = {
+      mainComponentId: 'component',
+    };
+    const graph = makeGraph({ instance });
     const result = collectSelectionChrome({
-      selectedIds: new Set(['c']),
+      selectedIds: new Set(['instance']),
       dropTargetFrameId: null,
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
     });
-    expect(result.selection[0]!.isComponent).toBe(true);
+    expect(result.selection[0]!.usesComponentAccent).toBe(true);
   });
+
+  it('uses the component accent for a deeply nested child of a component', () => {
+    const component = makeNode('component');
+    (component.components as unknown as Record<string, unknown>).component = {
+      isComponent: true,
+    };
+    const middle = { ...makeNode('middle'), parentId: component.id };
+    const leaf = { ...makeNode('leaf'), parentId: middle.id };
+    const graph = makeGraph({ component, middle, leaf });
+
+    const result = collectSelectionChrome({
+      selectedIds: new Set([leaf.id]),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+
+    expect(result.selection[0]!.usesComponentAccent).toBe(true);
+  });
+
+  it('uses the component accent for every record when the whole selection belongs to the component family', () => {
+    const component = makeNode('component');
+    (component.components as unknown as Record<string, unknown>).component = {
+      isComponent: true,
+    };
+    const instance = makeNode('instance', { x: 200 });
+    (instance.components as unknown as Record<string, unknown>).instance = {
+      mainComponentId: 'component',
+    };
+    const graph = makeGraph({ component, instance });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['component', 'instance']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+
+    expect(result.selection).toHaveLength(3);
+    expect(result.selection.every((record) => record.usesComponentAccent)).toBe(true);
+  });
+
+  it('keeps every selection record blue when a component node is selected with an ordinary sibling', () => {
+    const component = makeNode('component');
+    (component.components as unknown as Record<string, unknown>).component = {
+      isComponent: true,
+    };
+    const ordinary = makeNode('ordinary', { x: 200 });
+    const graph = makeGraph({ component, ordinary });
+    const result = collectSelectionChrome({
+      selectedIds: new Set([component.id, ordinary.id]),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+
+    expect(result.selection).toHaveLength(3);
+    expect(result.selection.every((record) => !record.usesComponentAccent)).toBe(true);
+  });
+
+  it.each([
+    ['component scope first', ['component-child', 'ordinary-child']],
+    ['ordinary scope first', ['ordinary-child', 'component-child']],
+  ] as const)(
+    'resolves the component accent independently per parent: %s',
+    (_order, selectedOrder) => {
+      const componentParent = makeNode(
+        'component-parent',
+        { x: 100, y: 100, width: 300, height: 300 },
+        'frame',
+      );
+      (componentParent.components as unknown as Record<string, unknown>).component = {
+        isComponent: true,
+      };
+      const ordinaryParent = makeNode(
+        'ordinary-parent',
+        { x: 1000, y: 100, width: 300, height: 300 },
+        'frame',
+      );
+      const componentChild = {
+        ...makeNode('component-child', { x: 10, y: 20 }),
+        parentId: componentParent.id,
+      };
+      const ordinaryChild = {
+        ...makeNode('ordinary-child', { x: 20, y: 30 }),
+        parentId: ordinaryParent.id,
+      };
+      const graph = makeGraph({
+        [componentParent.id]: componentParent,
+        [ordinaryParent.id]: ordinaryParent,
+        [componentChild.id]: componentChild,
+        [ordinaryChild.id]: ordinaryChild,
+      });
+
+      const result = collectSelectionChrome({
+        selectedIds: new Set(selectedOrder),
+        dropTargetFrameId: null,
+        graph,
+        presence: noPresence,
+        worldTransformCache: new WorldTransformCache(),
+      });
+
+      const componentScopeRecords = result.selection.filter(
+        (record) => !record.isDropTarget && record.bbox.x < 500,
+      );
+      const ordinaryScopeRecords = result.selection.filter(
+        (record) => !record.isDropTarget && record.bbox.x > 500,
+      );
+      expect(componentScopeRecords).toHaveLength(2);
+      expect(ordinaryScopeRecords).toHaveLength(2);
+      expect(componentScopeRecords.every((record) => record.usesComponentAccent)).toBe(true);
+      expect(ordinaryScopeRecords.every((record) => !record.usesComponentAccent)).toBe(true);
+    },
+  );
 
   it('emits a drop-target record (no handles) when dropTargetFrameId is set', () => {
     const graph = makeGraph({

@@ -37,6 +37,7 @@ pub mod instances;
 pub mod lod;
 pub mod paint;
 pub mod paints;
+pub(crate) mod primitives;
 // Unified snapshot pool (phase 8d.1): the ONE budgeted `makeImageSnapshot` cache
 // effect-leaf / level-2 / instance snapshots allocate from (decision 2). Its first
 // consumer is effect-leaf caching in the paint walk.

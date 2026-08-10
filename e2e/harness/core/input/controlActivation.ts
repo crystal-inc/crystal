@@ -163,9 +163,20 @@ async function prepareControlForPointer(
 
 const MAC2_SCROLL_ATTEMPTS = 4;
 const MAC2_SCROLL_CONTAINER_INSET = 16;
+const MAC2_MENU_ITEM_INSET = 12;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
+}
+
+function mac2MenuItemPoint(bounds: ElementBounds) {
+  // A submenu trigger can report bounds containing its open submenu. Its
+  // leading/top edges still describe the row itself, so aim at a small inset
+  // instead of a fraction of the inflated rectangle.
+  return pointInBounds(bounds, {
+    x: Math.min(0.5, MAC2_MENU_ITEM_INSET / Math.max(bounds.width, 1)),
+    y: Math.min(0.5, MAC2_MENU_ITEM_INSET / Math.max(bounds.height, 1)),
+  });
 }
 
 /**
@@ -259,16 +270,21 @@ export function createControlActivation(
       // `getElementRect` costs ~190ms and would be spent on an answer nobody
       // consults.
       const aims = key !== 'macos-w3c' || aimed;
-      const program = aims
-        ? clickGesture(
-            pointInBounds(
-              scrolledBounds ?? (await resolveBounds(element, options.driver)),
-              // Left of centre on Mac2: a property row's control sits at the
-              // start of its row, and the row is what the tree names.
-              key === 'macos-w3c' ? { x: 0.25, y: 0.5 } : undefined,
-            ),
-          )
-        : undefined;
+      let program: InputProgram | undefined;
+      if (aims) {
+        const bounds =
+          scrolledBounds ?? (await resolveBounds(element, options.driver));
+        const point =
+          key === 'macos-w3c' && activationOptions.mustBeAimed === 'menu-item'
+            ? mac2MenuItemPoint(bounds)
+            : pointInBounds(
+                bounds,
+                // Left of centre on Mac2: a property row's control sits at the
+                // start of its row, and the row is what the tree names.
+                key === 'macos-w3c' ? { x: 0.25, y: 0.5 } : undefined,
+              );
+        program = clickGesture(point);
+      }
       const request = Object.freeze({
         elementId: element.elementId,
         program,

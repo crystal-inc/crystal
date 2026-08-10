@@ -32,12 +32,11 @@ mod selection;
 mod tests;
 
 use consts::{
-    COMPONENT_PURPLE, DROP_TARGET_STROKE_MUL, HAIRLINE_PX, MARQUEE_FILL_ALPHA, SECONDARY_BOX_ALPHA,
-    SNAP_GUIDE_RED,
+    DROP_TARGET_STROKE_MUL, HAIRLINE_PX, MARQUEE_FILL_ALPHA, SECONDARY_BOX_ALPHA, SNAP_GUIDE_RED,
 };
 use handles::{draw_corner_handles, draw_path_edit_vertices, draw_pen_guides};
 use labels::{draw_cursors, draw_labels};
-use overlays::{draw_layout_grids, draw_measure_lines};
+use overlays::{draw_component_set_outlines, draw_layout_grids, draw_measure_lines};
 use project::{device_corners, stroke_corner_quad, world_to_device};
 use selection::{draw_handles, draw_remote_selection};
 
@@ -74,6 +73,7 @@ pub fn paint_chrome(
     };
     let hairline = HAIRLINE_PX * dpr;
     let selection_color = rgba_color(chrome.selection_color);
+    let component_selection_color = rgba_color(chrome.component_selection_color);
 
     // ── LAYOUT-GRID OVERLAY BANDS (L2b) ─────────────────────────────────
     // Drawn FIRST — the design-aid grid sits UNDER every other chrome element
@@ -82,6 +82,18 @@ pub fn paint_chrome(
     // own low-alpha color.
     if !chrome.layout_grids.is_empty() {
         draw_layout_grids(canvas, &chrome.layout_grids, viewport);
+    }
+
+    // Persistent Component Set wrapper: above design-aid grids, below every
+    // transient interaction affordance so selection always wins visually.
+    if !chrome.component_set_outlines.is_empty() {
+        draw_component_set_outlines(
+            canvas,
+            &chrome.component_set_outlines,
+            viewport,
+            component_selection_color,
+            dpr,
+        );
     }
 
     // ── SNAP LINES (red, span the whole screen) ─────────────────────────
@@ -131,7 +143,11 @@ pub fn paint_chrome(
         let mut stroke = Paint::default();
         stroke.set_anti_alias(true);
         stroke.set_style(PaintStyle::Stroke);
-        stroke.set_color(selection_color);
+        stroke.set_color(if chrome.hover_uses_component_accent {
+            component_selection_color
+        } else {
+            selection_color
+        });
         stroke.set_stroke_width(hairline);
         stroke_corner_quad(canvas, &corners, &stroke);
     }
@@ -144,10 +160,10 @@ pub fn paint_chrome(
     for &idx in &selection_draw_plan(&chrome.selection, viewport, MAX_SECONDARY_SELECTION_BOXES) {
         let sel = &chrome.selection[idx];
         let corners = device_corners(&sel.bbox, viewport);
-        // Component selections use the purple accent; everything else uses the
-        // theme selection color.
-        let accent = if sel.is_component {
-            Color::from(COMPONENT_PURPLE)
+        // Component-family selections use their transported accent; everything
+        // else uses the theme selection color.
+        let accent = if sel.uses_component_accent {
+            component_selection_color
         } else {
             selection_color
         };
