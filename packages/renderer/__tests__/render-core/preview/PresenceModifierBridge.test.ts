@@ -1,5 +1,6 @@
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
+import fc from 'fast-check';
 import {
   createPresenceModifierBridge,
   type ModifierSink,
@@ -58,10 +59,10 @@ function baseLocalBox(id: string): BaseLocalBox | undefined {
 }
 
 /**
- * Build a full-transform override — a transform component with WORLD x/y and
- * committed LOCAL width/height/rotation (see NodeComponentOverride). The box
- * gestures replace the whole local box; the drag gesture reads only x/y, so its
- * width/height/rotation are inert (filled from the committed base for realism).
+ * Build a full-transform override. Drag reads x/y as true world values. Box
+ * gestures read x/y and rotation as the hybrid slots documented by
+ * NodeComponentOverride; their simple root-like tests make those slots equal
+ * the supplied local values. The remaining fields are inert for drag.
  */
 function boxOverride(
   x: number,
@@ -88,6 +89,148 @@ function presence(
 }
 
 describe('PresenceModifierBridge', () => {
+  it('roundtrip: every finite hybrid box encoding decodes to its target local transform', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('resize', 'rotate', 'scale'),
+        fc.record({
+          committedX: fc.integer({ min: -2_000, max: 2_000 }),
+          committedY: fc.integer({ min: -2_000, max: 2_000 }),
+          committedRotation: fc.integer({ min: -720, max: 720 }),
+          committedWorldRotation: fc.integer({ min: -180, max: 179 }),
+          offsetX: fc.integer({ min: -2_000, max: 2_000 }),
+          offsetY: fc.integer({ min: -2_000, max: 2_000 }),
+          targetX: fc.integer({ min: -2_000, max: 2_000 }),
+          targetY: fc.integer({ min: -2_000, max: 2_000 }),
+          targetWidth: fc.integer({ min: 0, max: 2_000 }),
+          targetHeight: fc.integer({ min: 0, max: 2_000 }),
+          rotationDelta: fc.integer({ min: -179, max: 179 }),
+          targetSkew: fc.integer({ min: -89, max: 89 }),
+          targetFlip: fc.boolean(),
+        }),
+        (kind, sample) => {
+          const { sink, calls } = recordingSink();
+          const committed = {
+            x: sample.committedX,
+            y: sample.committedY,
+            width: 40,
+            height: 50,
+            rotation: sample.committedRotation,
+            skew: 0,
+            flipHorizontal: false,
+          };
+          const targetRotation =
+            sample.committedRotation + sample.rotationDelta;
+          const bridge = createPresenceModifierBridge(
+            sink,
+            resolver,
+            () => committed,
+            () => ({ x: sample.offsetX, y: sample.offsetY }),
+            () => ({ rotation: sample.committedWorldRotation }),
+          );
+
+          bridge.apply(presence(kind, [[
+            'a',
+            {
+              transform: {
+                x: sample.targetX + sample.offsetX,
+                y: sample.targetY + sample.offsetY,
+                width: sample.targetWidth,
+                height: sample.targetHeight,
+                rotation:
+                  sample.committedWorldRotation -
+                  sample.committedRotation +
+                  targetRotation,
+                skew: sample.targetSkew,
+                flipHorizontal: sample.targetFlip,
+              },
+            },
+          ]]));
+
+          expect(calls.find((call) => call.kind === 'box')).toEqual({
+            kind: 'box',
+            id: 1,
+            x: sample.targetX,
+            y: sample.targetY,
+            w: sample.targetWidth,
+            h: sample.targetHeight,
+            rotation: targetRotation,
+            skew: sample.targetSkew,
+            flipHorizontal: sample.targetFlip,
+          });
+        },
+      ),
+    );
+  });
+
+  it.each(['resize', 'rotate', 'scale'] as const)(
+    'decodes %s hybrid rotation with the wrapped world delta before setModifierBox',
+    (kind) => {
+      const { sink, calls } = recordingSink();
+      const committedLocal = () => ({
+        x: 10,
+        y: 20,
+        width: 40,
+        height: 50,
+        rotation: 170,
+        skew: -8,
+        flipHorizontal: true,
+      });
+      const committedOffset = () => ({ x: 100, y: 50 });
+      const committedWorld = () => ({
+        x: 0,
+        y: 0,
+        rotation: -170,
+        skew: 0,
+        scaleX: 1,
+        scaleY: 1,
+      });
+      const bridge = createPresenceModifierBridge(
+        sink,
+        resolver,
+        committedLocal,
+        committedOffset,
+        committedWorld,
+      );
+
+      // Target local rotation -175° is transported as
+      // committedWorld(-170) - committedLocal(170) + target(-175) = -515.
+      // The inverse is 170 + wrap(-515 - -170) = 185, the same orientation as
+      // the canonical -175 committed value without a seam-dependent full turn.
+      bridge.apply(
+        presence(kind, [[
+          'a',
+          {
+            transform: {
+              x: 115,
+              y: 76,
+              width: 64,
+              height: 33,
+              rotation: -515,
+              skew: 12,
+              flipHorizontal: false,
+            },
+          },
+        ]]),
+      );
+
+      expect(calls).toEqual([
+        { kind: 'clean' },
+        {
+          kind: 'box',
+          id: 1,
+          x: 15,
+          y: 26,
+          w: 64,
+          h: 33,
+          rotation: 185,
+          skew: 12,
+          flipHorizontal: false,
+        },
+      ]);
+    },
+  );
+
   it('dispatches resize → setModifierBox with the local box', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
@@ -109,6 +252,28 @@ describe('PresenceModifierBridge', () => {
     // offset: x = 115−100 = 15, y = 76−50 = 26. Size/rotation are unaffected.
     const committedOffset = (id: string) => (id === 'a' ? { x: 100, y: 50 } : { x: 0, y: 0 });
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox, committedOffset);
+
+    bridge.apply(presence('resize', [['a', boxOverride(115, 76, 40, 50, 0)]]));
+
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'box', id: 1, x: 15, y: 26, w: 40, h: 50, rotation: 0, skew: 0, flipHorizontal: false },
+    ]);
+  });
+
+  it('box decoding ignores a different effective drag parent and uses the committed offset', () => {
+    const { sink, calls } = recordingSink();
+    const effectiveDragOffset = () => ({ x: 900, y: 800 });
+    const committedWorld = () => ({ rotation: 0 });
+    const committedOffset = () => ({ x: 100, y: 50 });
+    const bridge = createPresenceModifierBridge(
+      sink,
+      resolver,
+      baseLocalBox,
+      effectiveDragOffset,
+      committedWorld,
+      committedOffset,
+    );
 
     bridge.apply(presence('resize', [['a', boxOverride(115, 76, 40, 50, 0)]]));
 

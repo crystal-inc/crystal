@@ -11,23 +11,19 @@
  * gestures stay render-core-agnostic — they only ever write presence.
  *
  * COORDINATE SEMANTICS:
- *   - Presence override x/y are WORLD-space (see `NodeComponentOverride`); width/
- *     height are local sizes; rotation is degrees. render-core's modifiers, though,
- *     speak the node's LOCAL frame under the parent its MIRROR draws it under. That
- *     parent is the EFFECTIVE parent: `DeltaSerializerV2` upserts each node under
- *     `getEffectiveParentId(id)`, so a drag's reparent preview mirrors the body UNDER
- *     THE FRAME. So the bridge converts world → that local frame by subtracting
- *     `bodyParentOffset` (the effective parent's world offset). The world target is
- *     parent-agnostic; we re-anchor it to whichever frame the serializer placed the
- *     body under, so it lands at the cursor whether or not it reparents.
+ *   - Drag override x/y are true WORLD positions. render-core's modifier speaks
+ *     the node's LOCAL frame under the EFFECTIVE parent its mirror draws it under,
+ *     so the bridge subtracts `bodyParentOffset` before producing a delta.
+ *   - Resize/rotate/scale overrides are the hybrid transport documented by
+ *     `NodeComponentOverride`: x/y are local targets plus the committed parent
+ *     offset, rotation is a reversible world-delta slot, and size/skew/flip are
+ *     local. The shared decoder restores the committed parent-local box before
+ *     `set_modifier_box`; no reparent semantics enter this branch.
  *   - `set_modifier(id, tx, ty)` is a LOCAL translation DELTA off the node's local
  *     position: `tx = override_world − bodyParentOffset − base` (base = the local
  *     box, same transform the serializer mirrored). Zero when the override has no x/y.
- *   - `set_modifier_box(id, x, y, w, h, rotation, skew, flipHorizontal)` replaces the
- *     LOCAL box WHOLE — shear and mirror bit included, because a multi-selection
- *     resize shears members that sit at an angle to the selection box and mirrors
- *     them past the anchor. The world override x/y convert to local as
- *     `override_world − bodyParentOffset` (omitted fields fall back to `base`).
+ *   - `set_modifier_box(id, x, y, w, h, rotation, skew, flipHorizontal)` replaces
+ *     the LOCAL box WHOLE — the exact output of the shared hybrid decoder.
  *
  * PER-FRAME DISCIPLINE (P0 #20, render-core audit
  * `docs/render-core-audit/02-modifiers-presence.md`): `apply()` DIFFS the
@@ -67,6 +63,10 @@
  * byte-identical, so diffing the raw override would under-detect changes.
  */
 import type { GesturePresence, NodeComponentOverride } from '../../core/PresenceProvider';
+import {
+  decodeHybridTransformOverride,
+  type CommittedWorldTransform,
+} from '../../core/effectiveTransform';
 import { cornersToTuple, expandCornerValue } from '@repo/shared';
 import type { NodeIdResolver } from '../readback/ReadbackChannel';
 
@@ -90,6 +90,11 @@ export interface BaseLocalBox {
 /** Resolves a string node id to its committed local box. */
 export type BaseLocalBoxResolver = (nodeId: string) => BaseLocalBox | undefined;
 
+/** Resolves the committed composed world transform needed by the hybrid inverse. */
+export type BaseWorldTransformResolver = (
+  nodeId: string,
+) => CommittedWorldTransform | undefined;
+
 /** A parent's accumulated world offset (`getParentWorldOffset`). */
 export interface ParentOffset {
   x: number;
@@ -107,6 +112,9 @@ export interface ParentOffset {
  * mirrored under a frame lands it a frame-offset off-screen. Defaults to root (0,0).
  */
 export type BodyParentOffsetResolver = (nodeId: string) => ParentOffset;
+
+/** The committed parent's transport offset used only by box-gesture decoding. */
+export type CommittedParentOffsetResolver = (nodeId: string) => ParentOffset;
 
 const ROOT_OFFSET: ParentOffset = { x: 0, y: 0 };
 
@@ -179,12 +187,22 @@ type ResolvedCall =
  *                     the EFFECTIVE parent render-core's mirror draws it under (see
  *                     COORDINATE SEMANTICS). Subtracted from the world override to
  *                     re-anchor it into that local frame. Defaults to the root offset.
+ * @param baseWorldTransform string node id → committed composed world transform.
+ *                     Box gestures use its rotation to invert their world-delta
+ *                     transport slot. Defaults to the base local rotation for
+ *                     root-like/unit-test callers; live wiring always supplies it.
+ * @param committedParentOffset string node id → committed parent's transport
+ *                     offset. Kept separate from `bodyParentOffset`, which may
+ *                     follow a drag preview's effective reparent claim.
  */
 export function createPresenceModifierBridge(
   sink: ModifierSink,
   idResolver: NodeIdResolver,
   baseLocalBox: BaseLocalBoxResolver,
   bodyParentOffset: BodyParentOffsetResolver = () => ROOT_OFFSET,
+  baseWorldTransform: BaseWorldTransformResolver = (nodeId) =>
+    baseLocalBox(nodeId),
+  committedParentOffset: CommittedParentOffsetResolver = bodyParentOffset,
 ): PresenceModifierBridge {
   // `null` = UNKNOWN baseline: this bridge has never applied a frame, so it
   // can't assume render-core's overlay maps are empty (see the module doc's
@@ -232,6 +250,8 @@ export function createPresenceModifierBridge(
           override,
           baseLocalBox,
           bodyParentOffset,
+          baseWorldTransform,
+          committedParentOffset,
         );
         if (resolved) current.set(nodeId, resolved);
       }
@@ -280,6 +300,8 @@ function resolveOne(
   override: NodeComponentOverride,
   baseLocalBox: BaseLocalBoxResolver,
   bodyParentOffset: BodyParentOffsetResolver,
+  baseWorldTransform: BaseWorldTransformResolver,
+  committedParentOffset: CommittedParentOffsetResolver,
 ): ResolvedCall | null {
   switch (kind) {
     case 'corner-radius': {
@@ -306,31 +328,27 @@ function resolveOne(
     case 'rotate':
     case 'scale': {
       const base = baseLocalBox(nodeId);
-      // set_modifier_box REPLACES the whole LOCAL box, so any field the override
-      // omits falls back to the committed base. A transform override's x/y are
-      // WORLD → convert to committed-local (− bodyParentOffset); the base is already
-      // local. Width/height MUST resolve to a number (a box with no dims is invalid).
-      const t = override.transform;
-      const off = bodyParentOffset(nodeId);
-      const x = t?.x === undefined ? base?.x : t.x - off.x;
-      const y = t?.y === undefined ? base?.y : t.y - off.y;
-      const w = t?.width ?? base?.width;
-      const h = t?.height ?? base?.height;
-      const rotation = t?.rotation ?? base?.rotation;
-      // A resize composed across a multi-selection SHEARS a member that sits at
-      // an angle to the selection box and MIRRORS it once the drag passes the
-      // anchor. Both ride the same replace-the-whole-box override as the size,
-      // so both fall back to the committed value the same way — which is also
-      // what lets a gesture that straightens a member CLEAR a committed shear
-      // rather than leaving it stranded under the new box.
-      const skew = t?.skew ?? base?.skew;
-      const flipHorizontal = t?.flipHorizontal ?? base?.flipHorizontal;
+      const committedWorld = baseWorldTransform(nodeId);
+      if (!base || !committedWorld) return null;
+      const off = committedParentOffset(nodeId);
+      const local = decodeHybridTransformOverride(
+        kind,
+        override.transform,
+        base,
+        committedWorld,
+        off,
+      );
+      if (!local) return null;
+      const {
+        x,
+        y,
+        width: w,
+        height: h,
+        rotation,
+        skew,
+        flipHorizontal,
+      } = local;
       if (
-        x === undefined ||
-        y === undefined ||
-        w === undefined ||
-        h === undefined ||
-        rotation === undefined ||
         skew === undefined ||
         flipHorizontal === undefined
       ) {

@@ -627,14 +627,16 @@ export class TransformInteraction implements CanvasInteraction {
     this.state.lastPointUpdates = pointUpdates;
 
     // Write presence overrides. A transform override carries the FULL transform
-    // component (replace-semantics — see NodeComponentOverride): its x/y are WORLD,
-    // its width/height/rotation LOCAL. The base is the node's COMMITTED transform —
-    // WORLD x/y (from the transform cache) + LOCAL width/height/rotation — so any
-    // field the gesture doesn't touch resolves to the committed value in the space
-    // each reader expects. This matters for a `stretch` constraint child, whose
-    // patch carries only `width`: its x/y must still land at the committed WORLD
-    // position (the old sparse override achieved this via the reader's
-    // `override.x ?? world.x` fallback, which a full transform can't rely on).
+    // component (replace-semantics — see NodeComponentOverride). For these box
+    // gestures x/y are a reversible transport slot: target LOCAL + the committed
+    // parent offset. Rotation carries the established world/local delta; size,
+    // skew and reflection stay local. A reader subtracts the SAME offset and
+    // wraps the rotation delta to recover exactly what pointerup writes.
+    //
+    // The base must therefore be committed LOCAL + offset, never committedWorld.
+    // This matters for a `stretch` constraint child whose patch carries only
+    // `width`: under a rotated/skewed ancestor, committedWorld.x/y are not the
+    // child's local x/y plus the transport offset.
     // EVERY partial is parent-LOCAL — a selected member, a carried descendant
     // and a constraint child alike — so each one lifts by its own parent's world
     // offset. That was not always so: the scale path used to measure its result
@@ -642,13 +644,9 @@ export class TransformInteraction implements CanvasInteraction {
     // commit, both of which are gone now that a scale composes its matrix in the
     // scope's parent space like everything else.
     //
-    // That lift is a TRANSLATION, so it is exact only while the ancestors are
-    // unrotated; under a rotated ancestor a child orbits and no offset can say
-    // where. Every local partial in this file has always been previewed that way
-    // (see `getParentWorldOffset`, which names the limitation and the fix), and
-    // the rotation path now joins them. Only the PREVIEW is affected: the commit
-    // writes the parent-local patch the engine produced without converting it at
-    // all, so what lands in the document is unaffected by this approximation.
+    // The offset is TRANSPORT metadata, not world placement. Live consumers
+    // decode back to local and apply the complete parent affine; the commit keeps
+    // writing the original parent-local patch without conversion.
     const gesture = this.state.gesture;
     for (const [id, rawPartial] of presenceSource) {
       const node = graph.getNode(id);
@@ -666,15 +664,14 @@ export class TransformInteraction implements CanvasInteraction {
 
       const offset = getParentWorldOffset(graph, node.parentId);
 
-      // Base: committed WORLD x/y (transform cache) + committed LOCAL
-      // width/height/rotation/flipHorizontal (spread from the node). The gesture's
-      // changed fields overlay this base.
+      // Base: committed LOCAL fields, with x/y lifted only into their reversible
+      // transport slots and rotation lifted into its world-delta slot.
       const committed = node.components.transform;
       const world = this.context.worldTransformCache.get(graph, id);
       const transform: TransformComponent = {
         ...committed,
-        x: world.x,
-        y: world.y,
+        x: committed.x + offset.x,
+        y: committed.y + offset.y,
         rotation: world.rotation,
       };
       if (partial.x !== undefined) transform.x = partial.x + offset.x;

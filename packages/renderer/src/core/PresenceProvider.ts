@@ -24,14 +24,19 @@ export type GestureKind =
  * the committed one wholesale (no field-merge), so a producer emits the ENTIRE
  * component value, not a sparse patch.
  *
- * SPECIAL CASE — a `transform` override's `x`/`y` are WORLD-space (NOT
- * parent-local), the single source of truth for "where the node is during the
- * gesture": chrome reads it verbatim, and the body projection converts it to a
- * translation delta off the committed parent. World-space keeps the
- * override unambiguous across a `drag`'s preview-reparent (the body lives under
- * the preview parent while the graph still says the committed one) AND
- * multiplayer-ready (a remote peer renders the ghost from the world position
- * directly). `width`/`height`/`rotation` are local, as on `TransformComponent`.
+ * HYBRID TRANSFORM CONTRACT:
+ * - `drag`: x/y are true WORLD positions. They stay parent-agnostic across a
+ *   preview reparent; body projection re-anchors them under the effective
+ *   parent. The remaining transform fields are committed values and inert.
+ * - `resize` / `rotate` / `scale`: x/y reversibly encode target parent-local
+ *   values as `targetLocal + committedParentOffset` (or committed local x/y
+ *   when the raw patch omits that axis). Rotation is
+ *   `committedWorld - committedLocal + targetLocal`; its inverse is
+ *   `committedLocal + wrap(overrideWorld - committedWorld)`. Width/height/skew/
+ *   flipHorizontal are parent-local values. Consumers use the one decoder in
+ *   `effectiveTransform` before applying the complete committed parent affine.
+ * - other gesture kinds do not assign transform coordinate semantics.
+ *
  * Every other component is verbatim its committed shape.
  */
 export type NodeComponentOverride = Partial<NodeComponents>;

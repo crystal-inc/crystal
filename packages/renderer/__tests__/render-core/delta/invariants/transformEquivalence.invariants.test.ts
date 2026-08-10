@@ -37,6 +37,7 @@ import { BLACK } from '@repo/paint';
 import {
   getRotatedCornersWorld,
   boundsFromPoints,
+  getParentWorldOffset,
   getWorldTransform,
   getNodeWorldBounds,
   getNodeRotatedVisualBounds,
@@ -481,25 +482,31 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
   const worldTranslation = { x: world.x, y: world.y };
 
   // Pair 5 — effective world AABB under a box override. The fixture modifier is
-  // parent-LOCAL, exactly what Rust `Modifiers::set_box` receives. Presence's
-  // transform slots are hybrid/world-facing, so derive those slots by applying
-  // the same local modifier through a real TS graph first. This keeps the parity
-  // oracle on full parent-affine composition without duplicating its formula.
+  // parent-LOCAL, exactly what Rust `Modifiers::set_box` receives. Encode it in
+  // the real resize/rotate/scale presence transport: local x/y plus the committed
+  // parent offset, reversible world-delta rotation, and local box fields. The
+  // effective helper must decode those slots back to the same modifier graph.
   const cache = new WorldTransformCache();
   const modifierGraph = buildGraph({ ...inputs, leaf: inputs.modifier }).graph;
-  const modifierWorld = getWorldTransform(modifierGraph, leafId);
+  const modifierLocal = modifierGraph.getNode(leafId)!.components.transform;
   const modifierOrientedPoint = mapAffinePoint(nodeWorldAffine(modifierGraph, leafId), {
     x: inputs.modifier.w,
     y: 0,
   });
-  const worldModifier = {
-    ...inputs.modifier,
-    x: modifierWorld.x,
-    y: modifierWorld.y,
-    rotation: modifierWorld.rotation,
-    skew: modifierWorld.skew,
+  const parentOffset = getParentWorldOffset(graph, leaf.parentId);
+  const hybridModifier: TransformSpec = {
+    x: modifierLocal.x + parentOffset.x,
+    y: modifierLocal.y + parentOffset.y,
+    w: modifierLocal.width,
+    h: modifierLocal.height,
+    rotation:
+      world.rotation -
+      leaf.components.transform.rotation +
+      modifierLocal.rotation,
+    skew: modifierLocal.skew ?? 0,
+    flipHorizontal: modifierLocal.flipHorizontal ?? false,
   };
-  const presence = makePresenceWithBox(leafId, worldModifier);
+  const presence = makePresenceWithBox(leafId, hybridModifier);
   const eff = getEffectiveWorldTransform(graph, cache, presence, leafId);
   const effSize = getEffectiveLocalSize(graph, presence, leafId)!;
   const modifierAabb = boundsFromPoints(
