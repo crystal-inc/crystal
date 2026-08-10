@@ -37,8 +37,53 @@ export const TEXT_PROPERTIES_PROBE_REGION = {
 export type E2EScenarioId =
   | 'empty'
   | 'text-properties'
-  | 'component-instance-property-overrides';
+  | 'component-instance-property-overrides'
+  | 'selection-transforms';
 export type E2ESessionStorageMode = 'clear' | 'preserve';
+
+/**
+ * Stable case-name reservations for the resolved transform rows represented by
+ * the selection-transforms fixture. A derived reservation here is intentionally
+ * not protected-manifest provenance or authorization for a later executable
+ * E2E spec; those gates are evaluated separately when that spec is implemented.
+ */
+export const SELECTION_TRANSFORM_E2E_CASES = [
+  {
+    id: 'TRN-SCALE-001',
+    title: 'diagonal modifier scale uses the strongest axis',
+    classification: 'measured',
+  },
+  {
+    id: 'TRN-SCALE-002',
+    title:
+      'rotated group scale keeps the opposite published-frame handle fixed',
+    classification: 'measured',
+  },
+  {
+    id: 'TRN-CARRY-001',
+    title: 'a selected descendant is transformed exactly once by its own scope',
+    classification: 'derived',
+  },
+  {
+    id: 'TRN-SCALE-003',
+    title: 'a rotated-frame drag uses the published local axes',
+    classification: 'derived',
+  },
+] as const;
+
+function assertUniqueE2EPublicNodeNames(
+  nodes: Iterable<Pick<BaseNode, 'name'>>,
+): void {
+  const publicNames = new Set<string>();
+  for (const node of nodes) {
+    if (publicNames.has(node.name)) {
+      throw new Error(
+        `E2E scenarios require a unique public node name; duplicate ${JSON.stringify(node.name)}`,
+      );
+    }
+    publicNames.add(node.name);
+  }
+}
 
 export interface E2EViewportPrecondition {
   readonly x: number;
@@ -808,6 +853,108 @@ function buildComponentInstancePropertyOverridesScenario(
   });
 }
 
+const SELECTION_TRANSFORM_FIXTURES = [
+  {
+    type: 'rect',
+    id: 'e2e-transform-asymmetric-wide',
+    name: 'Asymmetric Sibling Wide',
+    transform: { x: 40, y: 40, width: 300, height: 80, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-asymmetric-tall',
+    name: 'Asymmetric Sibling Tall',
+    transform: { x: 390, y: 75, width: 95, height: 170, rotation: 0 },
+  },
+  {
+    type: 'frame',
+    id: 'e2e-transform-parent-a',
+    name: 'Two Parent Frame A',
+    transform: { x: 40, y: 290, width: 280, height: 230, rotation: 17 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-parent-a-member',
+    name: 'Two Parent Member A',
+    parentId: 'e2e-transform-parent-a',
+    transform: { x: 55, y: 65, width: 120, height: 70, rotation: 11 },
+  },
+  {
+    type: 'frame',
+    id: 'e2e-transform-parent-b',
+    name: 'Two Parent Frame B',
+    transform: { x: 390, y: 275, width: 260, height: 250, rotation: -23 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-parent-b-member',
+    name: 'Two Parent Member B',
+    parentId: 'e2e-transform-parent-b',
+    transform: { x: 85, y: 45, width: 90, height: 140, rotation: -19 },
+  },
+  {
+    type: 'frame',
+    id: 'e2e-transform-rotated-parent',
+    name: 'Rotated Asymmetric Pair',
+    transform: { x: 760, y: 70, width: 380, height: 300, rotation: 37 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-rotated-small',
+    name: 'Rotated Asymmetric Small',
+    parentId: 'e2e-transform-rotated-parent',
+    transform: { x: 0, y: 0, width: 90, height: 50, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-rotated-large',
+    name: 'Rotated Asymmetric Large',
+    parentId: 'e2e-transform-rotated-parent',
+    transform: { x: 310, y: 170, width: 70, height: 130, rotation: 0 },
+  },
+  {
+    type: 'frame',
+    id: 'e2e-transform-carry-ancestor',
+    name: 'Carry Ancestor',
+    transform: { x: 790, y: 470, width: 320, height: 240, rotation: 13 },
+  },
+  {
+    type: 'frame',
+    id: 'e2e-transform-carry-descendant',
+    name: 'Carry Selected Descendant',
+    parentId: 'e2e-transform-carry-ancestor',
+    transform: { x: 60, y: 45, width: 150, height: 110, rotation: -17 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-carry-grandchild',
+    name: 'Carry Grandchild',
+    parentId: 'e2e-transform-carry-descendant',
+    transform: { x: 20, y: 15, width: 45, height: 30, rotation: 7 },
+  },
+] as const;
+
+// Validate the public selector surface at module load, before a workspace can
+// be mutated by this fixture builder.
+assertUniqueE2EPublicNodeNames(SELECTION_TRANSFORM_FIXTURES);
+
+function buildSelectionTransformsScenario(
+  context: E2EScenarioBuildContext,
+): void {
+  const graph = requirePage(context, MAIN_PAGE.key);
+  addGlobalSet(context.variables);
+  for (const fixture of SELECTION_TRANSFORM_FIXTURES) {
+    const base =
+      fixture.type === 'frame'
+        ? createNode('frame', { transform: fixture.transform })
+        : createNode('rect', { transform: fixture.transform });
+    graph.addNode(
+      { ...base, id: fixture.id, name: fixture.name },
+      'parentId' in fixture ? fixture.parentId : undefined,
+    );
+  }
+}
+
 export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
   empty: {
     id: 'empty',
@@ -829,6 +976,13 @@ export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 0, y: 0, scale: 1 },
     build: buildComponentInstancePropertyOverridesScenario,
+  },
+  'selection-transforms': {
+    id: 'selection-transforms',
+    pages: [MAIN_PAGE],
+    activePageKey: MAIN_PAGE.key,
+    viewport: { x: 20, y: 20, scale: 0.6 },
+    build: buildSelectionTransformsScenario,
   },
 };
 

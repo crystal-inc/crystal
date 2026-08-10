@@ -192,3 +192,26 @@ pixels, because a node can be entirely correct in the model and absent on screen
 | `CMP-OVR-R05 — a main-component effect change reaches the canvas` | an effect edit is visible outside the node's box, where its shadow falls |
 | `CMP-OVR-R06 — an inheriting instance renders the component effects that fall outside its box` | an instance casts the component's shadow, and not only the fills a centre sample would see |
 | `CMP-OVR-R07 — an instance renders the text inside the component` | a component's caption survives the path an instance takes once three of them share it |
+
+---
+
+## editor / transforms — stable scenario reservations
+
+`selection-transforms` prepares deterministic ordinary product data and unique
+public node names for later transform E2E work. This task reserves names only;
+it does not add a broad browser program or executable transform spec.
+
+Reservations follow the resolved-row gate, so they may include derived rows.
+That is separate from protected-manifest provenance and from the later
+measured-or-owner-decided gate for executable E2E coverage.
+
+Later specs may use only public node names, published handle accessibility
+names, panel fields, and final document transforms/bounds. Internal node or
+scope IDs and helper matrices are not observable contracts.
+
+| reserved case | public contract |
+|---|---|
+| `TRN-SCALE-001 — diagonal modifier scale uses the strongest axis` | measured contract reserved against asymmetric siblings |
+| `TRN-SCALE-002 — rotated group scale keeps the opposite published-frame handle fixed` | measured contract reserved against rotated asymmetric nodes |
+| `TRN-CARRY-001 — a selected descendant is transformed exactly once by its own scope` | derived contract reserved against a selected ancestor/descendant/grandchild hierarchy |
+| `TRN-SCALE-003 — a rotated-frame drag uses the published local axes` | derived contract reserved against a non-axis-aligned fixture |

@@ -11,7 +11,10 @@ import {
 } from '@/features/workspace-catalog';
 import { E2EWorkspaceLauncher } from '@/features/e2e-fixtures/E2EWorkspaceLauncher';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { E2E_WORKSPACE } from '@/features/e2e-fixtures/scenarioCatalog';
+import {
+  E2E_SCENARIO_ENTRIES,
+  E2E_WORKSPACE,
+} from '@/features/e2e-fixtures/scenarioCatalog';
 import { createTestNode } from '@repo/engine/testing';
 import { createFakeWorkspaceCatalog } from '../features/workspace-catalog/_fakeCatalog';
 
@@ -109,6 +112,8 @@ describe('E2EWorkspaceLauncher', () => {
     await waitFor(() => {
       expect(window.location.pathname).toBe(`/editor/${E2E_WORKSPACE.id}`);
     });
+    expect(window.location.search).toBe('');
+    expect(window.location.hash).toBe('');
 
     const preparedDoc = await WorkspaceDoc.open({
       workspaceId: E2E_WORKSPACE.id,
@@ -131,6 +136,11 @@ describe('E2EWorkspaceLauncher', () => {
         location: expect.objectContaining({ kind: 'draft' }),
       }),
     ]);
+    expect(
+      E2E_SCENARIO_ENTRIES.some(
+        (scenario) => scenario.id === 'selection-transforms',
+      ),
+    ).toBe(true);
   });
 
   it('clears persisted application storage before reporting a cold-reset boundary ready', async () => {
