@@ -5,6 +5,7 @@ import {
   clearInstanceOverride,
   mergeInstanceOverrides,
   listInstanceOverrides,
+  type CollectionKey,
 } from '@repo/engine/scene';
 import { solidFill } from '@repo/paint';
 
@@ -259,6 +260,34 @@ describe('listInstanceOverrides', () => {
   });
 });
 
+const COLLECTION_SOURCE_CASES: readonly {
+  key: CollectionKey;
+  ownedSources: Record<string, { source: string }>;
+}[] = [
+  {
+    key: 'fills',
+    ownedSources: {
+      'fill:fill-1:paint': { source: '{brand.fill}' },
+      'fill:fill-1:opacity': { source: '{brand.opacity}' },
+    },
+  },
+  {
+    key: 'strokes',
+    ownedSources: {
+      'stroke:stroke-1:paint': { source: '{brand.border}' },
+      'stroke:stroke-1:width': { source: '{border.width}' },
+      'borderSide:top:width': { source: '{border.top}' },
+    },
+  },
+  {
+    key: 'effects',
+    ownedSources: {
+      'effect:effect-1:color': { source: '{shadow.color}' },
+      'effect:effect-1:radius': { source: '{shadow.radius}' },
+    },
+  },
+];
+
 describe('clearInstanceOverride', () => {
   it('drops an owned collection so the variant is the source again', () => {
     const { graph, instanceId } = sceneWithInstance();
@@ -272,6 +301,69 @@ describe('clearInstanceOverride', () => {
 
     expect(changed).toBe(true);
     expect(graph.getNode(instanceId)!.components.fills).toBeUndefined();
+  });
+
+  it.each(COLLECTION_SOURCE_CASES)(
+    'clears $key value sources while preserving unrelated bindings',
+    ({ key, ownedSources }) => {
+      const { graph, instanceId } = sceneWithInstance();
+      graph.replaceCollectionItems(instanceId, key, []);
+      graph.updateComponent(instanceId, 'valueSources', {
+        sources: {
+          ...ownedSources,
+          'transform:x': { source: '{position.x}' },
+        },
+      });
+
+      expect(
+        clearInstanceOverride(graph, instanceId, {
+          kind: 'collection',
+          key,
+          label: key,
+        }),
+      ).toBe(true);
+
+      const reset = graph.getNode(instanceId)!;
+      expect(reset.components[key]).toBeUndefined();
+      expect(reset.components.valueSources?.sources).toEqual({
+        'transform:x': { source: '{position.x}' },
+      });
+    },
+  );
+
+  it('composes collection resets in one transaction', () => {
+    const { graph, instanceId } = sceneWithInstance();
+    for (const { key } of COLLECTION_SOURCE_CASES) {
+      graph.replaceCollectionItems(instanceId, key, []);
+    }
+    graph.updateComponent(instanceId, 'valueSources', {
+      sources: {
+        ...COLLECTION_SOURCE_CASES[0]!.ownedSources,
+        ...COLLECTION_SOURCE_CASES[1]!.ownedSources,
+        ...COLLECTION_SOURCE_CASES[2]!.ownedSources,
+        'transform:x': { source: '{position.x}' },
+      },
+    });
+
+    graph.batchUpdate(() => {
+      for (const { key } of COLLECTION_SOURCE_CASES) {
+        expect(
+          clearInstanceOverride(graph, instanceId, {
+            kind: 'collection',
+            key,
+            label: key,
+          }),
+        ).toBe(true);
+      }
+    });
+
+    const reset = graph.getNode(instanceId)!;
+    expect(reset.components.fills).toBeUndefined();
+    expect(reset.components.strokes).toBeUndefined();
+    expect(reset.components.effects).toBeUndefined();
+    expect(reset.components.valueSources?.sources).toEqual({
+      'transform:x': { source: '{position.x}' },
+    });
   });
 
   it('deletes one property value and leaves the others alone', () => {

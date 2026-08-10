@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_LAYOUT_CONFIG, hasAutoLayout } from '@repo/engine/layout';
 import {
   createInstanceNode,
   buildTextDocFragment,
@@ -61,6 +62,96 @@ describe('detachInstanceInPlace', () => {
     expect(detachedChildren).toHaveLength(1);
     expect(detachedChildren[0]!.id).not.toBe(child.id);
     expect(detachedChildren[0]!.type).toBe('rect');
+  });
+
+  it('preserves the complete auto-layout configuration on the detached frame', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      component: { isComponent: true },
+      componentSet: { defaultVariantId: 'placeholder' },
+    });
+    graph.addNode(set);
+
+    const layout = {
+      ...DEFAULT_LAYOUT_CONFIG,
+      mode: 'vertical' as const,
+      primaryAxisAlign: 'space-between' as const,
+      crossAxisAlign: 'max' as const,
+      paddingTop: 8,
+      paddingRight: 12,
+      paddingBottom: 16,
+      paddingLeft: 20,
+      gap: 24,
+      itemReverseZIndex: true,
+      widthSizing: 'hug' as const,
+      heightSizing: 'fixed' as const,
+      wrap: true,
+    };
+    const variant = createTestNode('frame', {
+      component: { isComponent: true },
+      children: { clipContent: true, layout },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+
+    const child = createTestNode('rect');
+    graph.addNode(child, variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
+      mainComponentId: set.id,
+      activeVariantId: variant.id,
+    });
+    graph.addNode(instance);
+
+    expect(detachInstanceInPlace(graph, instance.id)).toBeNull();
+
+    const detached = graph.getNode(instance.id)!;
+    expect(hasComponent(detached, 'instance')).toBe(false);
+    expect(hasAutoLayout(detached)).toBe(true);
+    expect(detached.components.children).toEqual({
+      clipContent: true,
+      layout,
+    });
+  });
+
+  it('clears instance auto-layout when the source variant has none', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      component: { isComponent: true },
+      componentSet: { defaultVariantId: 'placeholder' },
+    });
+    graph.addNode(set);
+
+    const variant = createTestNode('frame', {
+      component: { isComponent: true },
+      children: { clipContent: false },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+
+    const instance = createInstanceNode({
+      transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
+      mainComponentId: set.id,
+      activeVariantId: variant.id,
+    });
+    graph.addNode(instance);
+    graph.updateComponent(instance.id, 'children', {
+      layout: DEFAULT_LAYOUT_CONFIG,
+    });
+
+    expect(hasAutoLayout(graph.getNode(instance.id)!)).toBe(true);
+    expect(detachInstanceInPlace(graph, instance.id)).toBeNull();
+
+    const detached = graph.getNode(instance.id)!;
+    expect(hasAutoLayout(detached)).toBe(false);
+    expect(detached.components.children).toEqual({
+      clipContent: false,
+      layout: null,
+    });
   });
 
   it('reports a non-instance without mutating it', () => {
