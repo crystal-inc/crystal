@@ -5,11 +5,11 @@
 //! `ChromeState` (7a.2), in SCREEN space, AFTER the content tile blit
 //! (world→device projection + constant-device-px handles).
 //!
-//! THE INVARIANT (the defining property of the screen-space chrome): every stroke
-//! width, handle size, label/cursor font is `* dpr` (device px), NEVER `* scale`.
-//! The chrome stays crisp + constant-size at any zoom. World geometry projects
-//! through the SAME `Viewport` mapping `blit_visible` uses → sync-by-construction,
-//! it cannot swim relative to the painted content.
+//! THE INTERACTION-CHROME INVARIANT: every interaction stroke width, handle size,
+//! and label/cursor font is `* dpr` (device px), NEVER `* scale`, so it stays crisp
+//! and constant-size at any zoom. Persistent Component Set wrappers and layout
+//! grids intentionally scale with their world geometry. All world geometry uses
+//! the SAME `Viewport` mapping as `blit_visible` → sync-by-construction.
 //!
 //! All `ChromeState` colors are wire straight-alpha `0xRRGGBBAA`; the chrome
 //! constants here are skia ARGB (`0xAARRGGBB`). `rgba_color` bridges the former,
@@ -51,12 +51,12 @@ use crate::scene::chrome_state::ChromeState;
 use crate::text::fonts::FontStore;
 use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 
-/// Paint the full chrome over the already-composited content. Every size is in
-/// DEVICE px (`* dpr`) so the chrome is crisp + constant-size at any zoom. Draws
+/// Paint the full chrome over the already-composited content. Interaction sizes
+/// are in DEVICE px (`* dpr`) so they stay crisp and constant at any zoom. Draws
 /// in back-to-front order: layout grids → snap lines → marquee → hover → selection
-/// (+ handles) → remote selections → labels → cursors. Layout-grid bands are the
-/// ONE world-scaled element (they track the content at every zoom); everything
-/// else is constant device px. A non-finite-or-zero `dpr` is clamped
+/// (+ handles) → remote selections → labels → cursors. Layout-grid bands and
+/// persistent Component Set wrappers are world-scaled; interaction affordances
+/// are constant device px. A non-finite-or-zero `dpr` is clamped
 /// to 1. `show_labels` is the held LOD flag (8c.1): when false (far zoom-out,
 /// below `LOD_MIN_LABEL`) the container-label pass is skipped.
 pub fn paint_chrome(
@@ -92,7 +92,6 @@ pub fn paint_chrome(
             &chrome.component_set_outlines,
             viewport,
             component_selection_color,
-            dpr,
         );
     }
 

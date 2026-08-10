@@ -1,10 +1,10 @@
-//! World-scaled chrome overlays: the layout-grid design-aid bands (drawn FIRST,
-//! under everything) and the live-measurement dimension lines. Unlike the
-//! constant-px interaction chrome, the grid bands scale with content.
+//! Chrome overlays outside transient selection: world-scaled layout-grid bands
+//! and Component Set wrappers, plus live-measurement lines whose endpoints are
+//! world-projected while their stroke and markers remain screen-stable.
 
 use super::consts::{
-    COMPONENT_SET_OUTLINE_CORNER_RADIUS_PX, COMPONENT_SET_OUTLINE_DASH_PX,
-    COMPONENT_SET_OUTLINE_GAP_PX, COMPONENT_SET_OUTLINE_STROKE_PX,
+    COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, COMPONENT_SET_OUTLINE_DASH_WORLD,
+    COMPONENT_SET_OUTLINE_GAP_WORLD, COMPONENT_SET_OUTLINE_STROKE_WORLD,
     EQUAL_MARK_GAP_PX, EQUAL_MARK_HALF_PX, HAIRLINE_PX, MEASURE_MAGENTA, MEASURE_TICK_PX, SNAP_RED,
 };
 use super::project::world_to_device;
@@ -33,15 +33,15 @@ pub(super) fn draw_layout_grids(canvas: &Canvas, grids: &[ChromeLayoutGrid], vp:
     }
 }
 
-/// Draw persistent Component Set wrappers in device space. Geometry follows the
-/// world box, while every style value stays constant in CSS pixels across zoom.
+/// Draw persistent Component Set wrappers in device space. Both geometry and
+/// caller-owned style values follow the world-to-device viewport transform.
 pub(super) fn draw_component_set_outlines(
     canvas: &Canvas,
     outlines: &[ChromeBox],
     vp: &Viewport,
     color: Color,
-    dpr: f32,
 ) {
+    let style_scale = vp.factor();
     for outline in outlines {
         let (x0, y0) = world_to_device(outline.x, outline.y, vp);
         let (x1, y1) = world_to_device(outline.x + outline.w, outline.y + outline.h, vp);
@@ -49,10 +49,10 @@ pub(super) fn draw_component_set_outlines(
             canvas,
             &DashedRoundedRect {
                 rect: Rect::new(x0, y0, x1, y1),
-                corner_radius: COMPONENT_SET_OUTLINE_CORNER_RADIUS_PX * dpr,
-                dash_length: COMPONENT_SET_OUTLINE_DASH_PX * dpr,
-                gap_length: COMPONENT_SET_OUTLINE_GAP_PX * dpr,
-                stroke_width: COMPONENT_SET_OUTLINE_STROKE_PX * dpr,
+                corner_radius: COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD * style_scale,
+                dash_length: COMPONENT_SET_OUTLINE_DASH_WORLD * style_scale,
+                gap_length: COMPONENT_SET_OUTLINE_GAP_WORLD * style_scale,
+                stroke_width: COMPONENT_SET_OUTLINE_STROKE_WORLD * style_scale,
                 color,
                 opacity: 1.0,
                 anti_alias: true,

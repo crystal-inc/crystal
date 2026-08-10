@@ -1,8 +1,8 @@
-//! Screen-space chrome constants (CSS px → device px via `* dpr`); mirror
-//! config.ts discipline. Every value here is a CSS-pixel size or a skia ARGB
-//! accent shared across the chrome draw passes.
+//! Chrome visual constants shared across draw passes. Most dimensions are
+//! screen-space CSS pixels converted to device pixels via `* dpr`; explicitly
+//! named world-unit values instead follow the full viewport factor.
 
-// ── Constants (CSS px → device px via `* dpr`); mirror config.ts discipline ──
+// ── Constants; mirror config.ts discipline where applicable ────────────────
 /// Handle side length in CSS px. Constant regardless of zoom.
 pub(super) const HANDLE_PX: f32 = 8.0;
 /// Hairline stroke width in CSS px — a 1px line at any zoom.
@@ -24,12 +24,12 @@ pub(super) const DROP_TARGET_STROKE_MUL: f32 = 2.0;
 /// boxes), so the primary, handle-bearing box (or boxes — the producer draws one
 /// per transform scope) reads as the main chrome.
 pub(super) const SECONDARY_BOX_ALPHA: u8 = 0x80; // ~0.5
-/// Persistent Component Set wrapper style in CSS px. These values belong to
-/// this call site; the shared rounded-dash primitive intentionally has none.
-pub(super) const COMPONENT_SET_OUTLINE_CORNER_RADIUS_PX: f32 = 8.0;
-pub(super) const COMPONENT_SET_OUTLINE_DASH_PX: f32 = 8.0;
-pub(super) const COMPONENT_SET_OUTLINE_GAP_PX: f32 = 4.0;
-pub(super) const COMPONENT_SET_OUTLINE_STROKE_PX: f32 = 1.0;
+/// Persistent Component Set wrapper style in world units. These values belong
+/// to this call site; the shared rounded-dash primitive intentionally has none.
+pub(super) const COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD: f32 = 8.0;
+pub(super) const COMPONENT_SET_OUTLINE_DASH_WORLD: f32 = 8.0;
+pub(super) const COMPONENT_SET_OUTLINE_GAP_WORLD: f32 = 4.0;
+pub(super) const COMPONENT_SET_OUTLINE_STROKE_WORLD: f32 = 1.0;
 /// Cursor arrow length in CSS px (× dpr). A small pointer triangle.
 pub(super) const CURSOR_ARROW_PX: f32 = 14.0;
 /// Remote-collaborator selection outline width in CSS px (× dpr). Drawn a touch
