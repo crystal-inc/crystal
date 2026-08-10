@@ -1,27 +1,31 @@
 // One UPSERT body → a `Shape`: the fixed `UPSERT_CORE_SIZE` CORE block, then the mask-gated
 // sections in FIXED wire order (fills → strokes → effects → points → path →
-// image → text → component-props). The parsed length must land exactly on the
+// image → text → component-props → radial). The parsed length must land exactly on the
 // declared `body_end` or it's `BodyLenMismatch`.
 
 use super::component_props::parse_component_props;
 use super::error::DeltaError;
 use super::reader::{blend_mode, f32_at, u16_at, u32_at, Cursor};
 use super::sections::{
-    parse_effects, parse_fills, parse_image, parse_path, parse_points, parse_strokes,
+    parse_effects, parse_fills, parse_image, parse_path, parse_points, parse_radial, parse_strokes,
 };
 use super::text::parse_text;
 use crate::delta::generated_layout_v2::{
     CORE_FLAG_CLIP_CONTENT, CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE, OFFSET_BLENDMODE,
     OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
     OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION, OFFSET_SECTIONMASK, OFFSET_SKEW, OFFSET_W,
-    OFFSET_X, OFFSET_Y, OFFSET__RESERVED, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
-    SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, SECTION_BIT_TEXT,
-    UPSERT_CORE_SIZE,
+    OFFSET_X, OFFSET_Y, OFFSET__RESERVED, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS,
+    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_RADIAL,
+    SECTION_BIT_STROKES, SECTION_BIT_TEXT, UPSERT_CORE_SIZE,
 };
 use crate::scene::shape::{Kind, Shape};
 
 /// Parse one UPSERT body (CORE + mask-gated sections) into a `Shape`.
-pub(super) fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, DeltaError> {
+pub(super) fn parse_upsert(
+    buf: &[u8],
+    body_off: usize,
+    body_end: usize,
+) -> Result<Shape, DeltaError> {
     if body_end - body_off < UPSERT_CORE_SIZE {
         return Err(DeltaError::Truncated);
     }
@@ -73,10 +77,16 @@ pub(super) fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Resu
     // B.1a — COMPONENT-PROPS section (bit 128), dispatched on `kind`: an instance
     // carries its `componentProperties` values, a variant-child carries its 3
     // `componentPropertyReferences` def-ids. Parsed AFTER text (fixed wire order).
-    let (component_prop_refs, component_props) = if section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
+    let (component_prop_refs, component_props) = if section_mask & SECTION_BIT_COMPONENT_PROPS != 0
+    {
         parse_component_props(&mut c, &kind)?
     } else {
         (None, None)
+    };
+    let radial = if section_mask & SECTION_BIT_RADIAL != 0 {
+        Some(parse_radial(&mut c)?)
+    } else {
+        None
     };
 
     // The parsed length must agree exactly with the record's declared bodyLen.
@@ -102,6 +112,25 @@ pub(super) fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Resu
     } else {
         0
     };
+
+    let valid_geometry = match &kind {
+        Kind::Polygon => {
+            path.is_none()
+                && radial
+                    .as_ref()
+                    .is_some_and(|data| data.inner_ratio.is_none())
+        }
+        Kind::Star => {
+            path.is_none()
+                && radial
+                    .as_ref()
+                    .is_some_and(|data| data.inner_ratio.is_some())
+        }
+        _ => radial.is_none(),
+    };
+    if !valid_geometry {
+        return Err(DeltaError::InvalidGeometry);
+    }
 
     Ok(Shape {
         id: u32_at(core, OFFSET_ID),
@@ -131,6 +160,7 @@ pub(super) fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Resu
         instance_appearance_overrides,
         points,
         path,
+        radial,
         image,
         text,
         instance_variant,

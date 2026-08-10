@@ -9,20 +9,20 @@
 // on the binary delta boundary down to the f32 bits.
 //
 // Regenerate / bless the fixtures with:
-//   UPDATE_FIXTURES=1 pnpm --filter @repo/renderer exec vitest run \
-//     __tests__/render-core/genFixturesV2.test.ts
+//   UPDATE_FIXTURES=1 pnpm --filter=@repo/renderer exec vitest run \
+//     __tests__/render-core/delta/genFixturesV2.test.ts
 
 use std::fs;
 use std::path::PathBuf;
 
+use render_core::scene::paint_data::{
+    AutoResize, BlendMode, FillRule, ImageFit, LetterSpacingUnit, LineHeightUnit, StrokeCap,
+    TextAlign, TextDecoration, VerticalAlign,
+};
 use render_core::scene::{
     apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromeLayoutGrid,
     ChromeMeasureLine, ChromePathVertex, ChromePenGuide, ChromeRemoteSelection, ChromeStateBox,
     Kind, PropValue, ShapesPool, SnapLine,
-};
-use render_core::scene::paint_data::{
-    AutoResize, BlendMode, FillRule, ImageFit, LetterSpacingUnit, LineHeightUnit, StrokeCap,
-    TextAlign, TextDecoration, VerticalAlign,
 };
 
 fn fixtures_dir() -> PathBuf {
@@ -37,10 +37,8 @@ fn assert_fixture_v2(bins: &[&str], expected_stem: &str) {
     let dir = fixtures_dir();
     let mut pool = ShapesPool::new();
     for bin in bins {
-        let bytes = fs::read(dir.join(bin))
-            .unwrap_or_else(|e| panic!("read fixture {bin}: {e}"));
-        apply_delta_v2(&mut pool, &bytes)
-            .unwrap_or_else(|e| panic!("apply_delta_v2 {bin}: {e:?}"));
+        let bytes = fs::read(dir.join(bin)).unwrap_or_else(|e| panic!("read fixture {bin}: {e}"));
+        apply_delta_v2(&mut pool, &bytes).unwrap_or_else(|e| panic!("apply_delta_v2 {bin}: {e:?}"));
     }
     let got = dump_json_v2(&pool);
     let expected_path = dir.join(format!("{expected_stem}.expected.json"));
@@ -91,38 +89,30 @@ fn v2_remove_cascade_with_sections() {
 
 #[test]
 fn v2_radial_shapes() {
-    // Cross-language dump parity: TS derived each polygon/star contour via the
-    // engine kernel and transported it through the path section; the Rust reader
-    // decodes kind=polygon/star with that contour, and the dump must match the
+    // Cross-language dump parity: TS transported polygon/star parameters through
+    // RADIAL; Rust validates the model with no PATH fallback and matches the
     // TS-authored expected.json byte-for-byte.
     assert_fixture_v2(&["v2-radial-shapes.bin"], "v2-radial-shapes");
 
-    // Direct structural assertions: the kinds decode distinctly (not "path") and
-    // each carries its transported contour in `Shape::path` — render-core renders
-    // it through the SAME path silhouette (task 4.3), never re-deriving geometry.
+    // Direct structural assertions: the kinds decode distinctly, carry the
+    // compact radial model, and carry no authored PATH payload.
     let buf = std::fs::read(fixtures_dir().join("v2-radial-shapes.bin")).expect("read bin");
     let mut pool = ShapesPool::new();
     let applied = apply_delta_v2(&mut pool, &buf).expect("radial delta applies");
 
     let polygon = pool.get(applied.upserted[0]).expect("polygon shape");
     assert!(matches!(polygon.kind, Kind::Polygon));
-    let poly_path = polygon.path.as_ref().expect("polygon carries its contour");
-    assert_eq!(poly_path.sub_paths.len(), 1);
-    assert!(poly_path.sub_paths[0].closed);
-    assert_eq!(poly_path.sub_paths[0].vertices.len(), 5); // sharp 5-gon
+    assert!(polygon.path.is_none());
+    let polygon_radial = polygon.radial.expect("polygon radial parameters");
+    assert_eq!(polygon_radial.point_count, 5);
+    assert_eq!(polygon_radial.inner_ratio, None);
 
     let star = pool.get(applied.upserted[1]).expect("star shape");
     assert!(matches!(star.kind, Kind::Star));
-    let star_path = star.path.as_ref().expect("star carries its contour");
-    // 6-point rounded star: each of the 12 contour points → 2 tangent anchors.
-    assert_eq!(star_path.sub_paths[0].vertices.len(), 24);
-    assert!(
-        star_path.sub_paths[0]
-            .vertices
-            .iter()
-            .any(|v| v.handle_in.is_some() || v.handle_out.is_some()),
-        "the rounded corner radius/smoothing rode the wire as bezier handles"
-    );
+    assert!(star.path.is_none());
+    let star_radial = star.radial.expect("star radial parameters");
+    assert_eq!(star_radial.point_count, 6);
+    assert_eq!(star_radial.inner_ratio, Some(0.45));
 }
 
 #[test]
@@ -255,8 +245,14 @@ fn chrome_roundtrip() {
     assert_eq!(
         chrome.snap_lines,
         vec![
-            SnapLine { axis: 0, value: 12.5 },
-            SnapLine { axis: 1, value: 42.0 },
+            SnapLine {
+                axis: 0,
+                value: 12.5
+            },
+            SnapLine {
+                axis: 1,
+                value: 42.0
+            },
         ]
     );
 
@@ -427,11 +423,23 @@ fn chrome_roundtrip() {
     assert_eq!(chrome.layout_grids.len(), 2);
     assert_eq!(
         chrome.layout_grids[0],
-        ChromeLayoutGrid { x: 400.0, y: 410.0, w: 20.0, h: 200.0, color: 0xFF000033 }
+        ChromeLayoutGrid {
+            x: 400.0,
+            y: 410.0,
+            w: 20.0,
+            h: 200.0,
+            color: 0xFF000033
+        }
     );
     assert_eq!(
         chrome.layout_grids[1],
-        ChromeLayoutGrid { x: 440.0, y: 410.0, w: 20.0, h: 200.0, color: 0xFF000033 }
+        ChromeLayoutGrid {
+            x: 440.0,
+            y: 410.0,
+            w: 20.0,
+            h: 200.0,
+            color: 0xFF000033
+        }
     );
 
     assert_eq!(
@@ -501,8 +509,12 @@ fn v2_advanced_sections() {
         .find(|s| s.component_props.is_some())
         .expect("instance with componentProps present");
     let values = instance.component_props.as_ref().unwrap();
-    assert!(values.iter().any(|(_, v)| matches!(v, PropValue::Bool(false))));
-    assert!(values.iter().any(|(_, v)| matches!(v, PropValue::Text(t) if t == "Hi")));
+    assert!(values
+        .iter()
+        .any(|(_, v)| matches!(v, PropValue::Bool(false))));
+    assert!(values
+        .iter()
+        .any(|(_, v)| matches!(v, PropValue::Text(t) if t == "Hi")));
     assert!(values.iter().any(|(_, v)| matches!(v, PropValue::Ref(_))));
 
     // A variant-child carries the componentProps REFS role (visible bound, others not).

@@ -1,19 +1,21 @@
-// The mask-gated paint sections that follow an UPSERT's CORE block, in the
-// FIXED wire order fills → strokes → effects → points → path → image. Each
-// decoder reads through the bounds-checked `Cursor`, so a truncated/garbage
-// section is `Err`, never a panic; unknown enum bytes are `UnknownKind`.
+// The mask-gated sections that follow an UPSERT's CORE block, in the FIXED wire
+// order fills → strokes → effects → points → path → image → text →
+// component-props → radial. Each decoder reads through the bounds-checked
+// `Cursor`, so a truncated/garbage section is `Err`, never a panic.
 
 use super::error::DeltaError;
-use super::reader::{blend_mode, Cursor};
+use super::reader::{blend_mode, f32_at, u16_at, Cursor};
 use crate::delta::generated_layout_v2::{
     HANDLE_FLAG_IN, HANDLE_FLAG_OUT, PAINT_ANGULAR, PAINT_DIAMOND, PAINT_LINEAR, PAINT_RADIAL,
-    PAINT_SOLID,
+    PAINT_SOLID, RADIAL_FLAG_HAS_INNER_RATIO, RADIAL_OFFSET_FLAGS, RADIAL_OFFSET_INNER_RATIO,
+    RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE,
 };
 use crate::scene::paint_data::{
     ArrowheadKind, Effect, EffectKind, Fill, FillRule, GradientStop, ImageFit, ImageRef, Paint,
     PathData, PathVertex, PointsData, Stroke, StrokeCap, StrokePosition, SubPath, VertexType,
 };
 use crate::scene::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
+use crate::scene::shape::RadialShapeData;
 
 /// Parse the TRAILING gradient-transform gate: a `hasTransform u8` flag and,
 /// when set, the 2×3 affine as `f32×6`. A `0` flag → `None` (axis-aligned,
@@ -143,8 +145,8 @@ pub(super) fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
         let visible = c.u8()? != 0;
         let blend = blend_mode(c.u8()?)?;
         let position_byte = c.u8()?;
-        let position =
-            StrokePosition::from_byte(position_byte).ok_or(DeltaError::UnknownKind(position_byte))?;
+        let position = StrokePosition::from_byte(position_byte)
+            .ok_or(DeltaError::UnknownKind(position_byte))?;
         let cap_byte = c.u8()?;
         let cap = StrokeCap::from_byte(cap_byte).ok_or(DeltaError::UnknownKind(cap_byte))?;
         let opacity = c.f32()?;
@@ -279,6 +281,36 @@ pub(super) fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
     Ok(PathData {
         fill_rule,
         sub_paths,
+    })
+}
+
+/// RADIAL (8 B): pointCount u16 + flags u8 + pad u8 + innerRatio f32.
+/// Numeric and flag validity is established here before the caller may attach
+/// the model to a Shape; kind-specific polygon/star semantics are checked once
+/// all mask-gated sections have been parsed.
+pub(super) fn parse_radial(c: &mut Cursor) -> Result<RadialShapeData, DeltaError> {
+    let record = c.take(RADIAL_RECORD_SIZE)?;
+    let point_count = u16_at(record, RADIAL_OFFSET_POINT_COUNT);
+    let flags = record[RADIAL_OFFSET_FLAGS];
+    let raw_inner_ratio = f32_at(record, RADIAL_OFFSET_INNER_RATIO);
+
+    if flags & !RADIAL_FLAG_HAS_INNER_RATIO != 0
+        || !(3..=60).contains(&point_count)
+        || !raw_inner_ratio.is_finite()
+    {
+        return Err(DeltaError::InvalidGeometry);
+    }
+    let inner_ratio = if flags & RADIAL_FLAG_HAS_INNER_RATIO != 0 {
+        if !(0.0..=1.0).contains(&raw_inner_ratio) {
+            return Err(DeltaError::InvalidGeometry);
+        }
+        Some(raw_inner_ratio)
+    } else {
+        None
+    };
+    Ok(RadialShapeData {
+        point_count,
+        inner_ratio,
     })
 }
 

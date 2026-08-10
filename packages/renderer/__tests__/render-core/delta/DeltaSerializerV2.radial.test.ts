@@ -1,20 +1,10 @@
-import { uniformValue } from '@repo/shared';
+import fc from 'fast-check';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { buildRadialContour } from '@repo/engine/geometry';
-import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
-
-/**
- * Task 4.3 — polygon / star nodes transport their DERIVED radial contour through
- * the EXISTING path section, tagged with their own wire kind (polygon 13 / star
- * 14). The engine owns the geometry (`buildRadialContour`); the serializer must
- * NOT re-derive vertices — it emits exactly the engine's canonical contour so
- * the Rust render, hit-test and SVG export all trace the same outline.
- */
 
 /** Serialize `graph` as a bulk and decode it back into a mirror pool. */
 function roundTrip(graph: ReturnType<typeof createStandaloneSceneGraph>): DecodedPoolV2 {
@@ -24,100 +14,109 @@ function roundTrip(graph: ReturnType<typeof createStandaloneSceneGraph>): Decode
   return pool;
 }
 
-describe('DeltaSerializerV2 — radial (polygon / star) path transport', () => {
-  it('serializes a polygon as kind=polygon with its derived contour in the path section', () => {
-    const g = createStandaloneSceneGraph();
-    const polygon = createNode('polygon', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      radialShape: { pointCount: 5 },
-      fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 1 })] },
-    });
-    g.addNode(polygon, null);
+describe('DeltaSerializerV2 — radial parameter transport', () => {
+  it('serializes a polygon as RADIAL parameters without a PATH payload', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      createNode('polygon', {
+        transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+        radialShape: { pointCount: 5 },
+      }),
+      null,
+    );
 
-    const shape = roundTrip(g).get(1);
+    const shape = roundTrip(graph).get(1);
     expect(shape).toBeDefined();
     expect(shape!.kind).toBe('polygon');
-    expect(shape!.path).not.toBeNull();
-
-    const expected = buildRadialContour({ pointCount: 5, width: 100, height: 100 });
-    expect(expected).not.toBeNull();
-    const sub = shape!.path!.subPaths;
-    expect(sub).toHaveLength(1);
-    expect(sub[0]!.closed).toBe(true);
-    // 5 sharp outer vertices — exactly the kernel's contour, not a re-derivation.
-    expect(sub[0]!.vertices).toHaveLength(expected!.vertices.length);
-    sub[0]!.vertices.forEach((v, i) => {
-      expect(v.x).toBeCloseTo(expected!.vertices[i]!.x, 4);
-      expect(v.y).toBeCloseTo(expected!.vertices[i]!.y, 4);
-    });
-    // top-facing: the first vertex sits at the top-center of the box.
-    expect(sub[0]!.vertices[0]!.x).toBeCloseTo(50, 4);
-    expect(sub[0]!.vertices[0]!.y).toBeCloseTo(0, 4);
+    expect(shape!.radial).toEqual({ pointCount: 5, innerRatio: null });
+    expect(shape!.path).toBeNull();
   });
 
-  it('serializes a star as kind=star with 2×pointCount contour vertices', () => {
-    const g = createStandaloneSceneGraph();
-    const star = createNode('star', {
-      transform: { x: 0, y: 0, width: 120, height: 80, rotation: 0 },
-      radialShape: { pointCount: 5, innerRatio: 0.382 },
-      fills: { fills: [solidFill({ r: 0, g: 0, b: 1, a: 1 }, { opacity: 1 })] },
-    });
-    g.addNode(star, null);
+  it('serializes a star as RADIAL parameters without a PATH payload', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      createNode('star', {
+        transform: { x: 0, y: 0, width: 120, height: 80, rotation: 0 },
+        radialShape: { pointCount: 6, innerRatio: 0.382 },
+      }),
+      null,
+    );
 
-    const shape = roundTrip(g).get(1);
+    const shape = roundTrip(graph).get(1);
+    expect(shape).toBeDefined();
     expect(shape!.kind).toBe('star');
+    expect(shape!.radial).toEqual({
+      pointCount: 6,
+      innerRatio: Math.fround(0.382),
+    });
+    expect(shape!.path).toBeNull();
+  });
+
+  it('keeps an authored path in PATH and does not fabricate RADIAL parameters', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      createNode('path', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        path: {
+          fillRule: 'nonzero',
+          subPaths: [
+            {
+              closed: true,
+              vertices: [
+                { x: 50, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+                { x: 100, y: 100, handleIn: null, handleOut: null, vertexType: 'straight' },
+                { x: 0, y: 100, handleIn: null, handleOut: null, vertexType: 'straight' },
+              ],
+            },
+          ],
+        },
+      }),
+      null,
+    );
+
+    const shape = roundTrip(graph).get(1);
+    expect(shape).toBeDefined();
+    expect(shape!.kind).toBe('path');
     expect(shape!.path).not.toBeNull();
-    const expected = buildRadialContour({
-      pointCount: 5,
-      innerRatio: 0.382,
-      width: 120,
-      height: 80,
-    });
-    expect(shape!.path!.subPaths[0]!.vertices).toHaveLength(expected!.vertices.length);
-    expect(shape!.path!.subPaths[0]!.vertices).toHaveLength(10);
+    expect(shape!.radial).toBeNull();
   });
 
-  it('bakes corner radius + smoothing INTO the transported contour (rounded → bezier handles)', () => {
-    const g = createStandaloneSceneGraph();
-    const polygon = createNode('polygon', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      radialShape: { pointCount: 4 },
-      cornerRadius: { cornerRadius: uniformValue(12) },
-      cornerSmoothing: { cornerSmoothing: 0.6 },
-      fills: { fills: [solidFill({ r: 0, g: 1, b: 0, a: 1 }, { opacity: 1 })] },
-    });
-    g.addNode(polygon, null);
+  it('property: every valid polygon/star parameter pair round-trips through RADIAL only', () => {
+    const ratio = fc.oneof(
+      fc.constant(0),
+      fc.constant(1),
+      fc.float({ min: 0, max: 1, noNaN: true }),
+    );
 
-    const shape = roundTrip(g).get(1);
-    const expected = buildRadialContour({
-      pointCount: 4,
-      width: 100,
-      height: 100,
-      cornerRadius: 12,
-      cornerSmoothing: 0.6,
-    });
-    // Each rounded corner becomes two tangent anchors → 2×pointCount vertices.
-    expect(shape!.path!.subPaths[0]!.vertices).toHaveLength(expected!.vertices.length);
-    expect(shape!.path!.subPaths[0]!.vertices.length).toBe(8);
-    // At least one vertex carries a bezier handle (the rounding rode the wire).
-    expect(shape!.path!.subPaths[0]!.vertices.some((v) => v.handleIn !== null || v.handleOut !== null)).toBe(true);
-  });
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 3, max: 60 }),
+        fc.option(ratio, { nil: undefined }),
+        (pointCount, innerRatio) => {
+          const type = innerRatio === undefined ? 'polygon' : 'star';
+          const graph = createStandaloneSceneGraph();
+          graph.addNode(
+            createNode(type, {
+              transform: { x: 0, y: 0, width: 137, height: 53, rotation: 0 },
+              radialShape:
+                innerRatio === undefined
+                  ? { pointCount }
+                  : { pointCount, innerRatio },
+            }),
+            null,
+          );
 
-  it('reflects a transform (width/height) change in the transported contour', () => {
-    const g = createStandaloneSceneGraph();
-    const polygon = createNode('polygon', {
-      transform: { x: 0, y: 0, width: 200, height: 60, rotation: 0 },
-      radialShape: { pointCount: 3 },
-      fills: { fills: [solidFill({ r: 1, g: 1, b: 0, a: 1 }, { opacity: 1 })] },
-    });
-    g.addNode(polygon, null);
-
-    const shape = roundTrip(g).get(1);
-    const expected = buildRadialContour({ pointCount: 3, width: 200, height: 60 });
-    const verts = shape!.path!.subPaths[0]!.vertices;
-    expect(verts).toHaveLength(expected!.vertices.length);
-    // Top-center at half of the (wider) box width.
-    expect(verts[0]!.x).toBeCloseTo(100, 4);
-    expect(verts[0]!.y).toBeCloseTo(0, 4);
+          const shape = roundTrip(graph).get(1);
+          expect(shape).toBeDefined();
+          expect(shape!.path).toBeNull();
+          expect(shape!.radial).toEqual({
+            pointCount,
+            innerRatio:
+              innerRatio === undefined ? null : Math.fround(innerRatio),
+          });
+        },
+      ),
+      { numRuns: 100 },
+    );
   });
 });

@@ -3,12 +3,22 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 4;
+export const DELTA_V2_VERSION = 5;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
 export const UPSERT_CORE_SIZE = 68;
 export const REMOVE_SIZE = 4;
+
+// Fixed RADIAL section record — polygon/star parametric shape data.
+export const RADIAL_RECORD_SIZE = 8;
+export const RADIAL_OFFSETS = {
+  pointCount: 0,
+  flags: 2,
+  _pad: 3,
+  innerRatio: 4,
+} as const;
+export const RADIAL_FLAG_HAS_INNER_RATIO = 0x01;
 
 export const OPS = {
   UPSERT: 1,
@@ -80,6 +90,7 @@ export const SECTION_BITS = {
   image: 32,
   text: 64,
   componentProps: 128,
+  radial: 256,
 } as const;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill

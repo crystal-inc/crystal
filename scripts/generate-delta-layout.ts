@@ -128,6 +128,18 @@ ${entries}
 } as const;`;
 }
 
+/** Emit standalone TS flag constants for readers/writers that need one bit. */
+function tsIndividualFlagConsts(recordName: string, fields: Field[]): string {
+  const flagsField = fields.find((f) => f.bits && f.bits.length > 0);
+  if (!flagsField) return "";
+  return flagsField
+    .bits!.map(
+      (bit, i) =>
+        `export const ${recordName}_FLAG_${upperSnake(bit)} = 0x${(1 << i).toString(16).padStart(2, "0")};`,
+    )
+    .join("\n");
+}
+
 /**
  * Emit Rust flag-mask consts for a record's `flags` field (if it declares
  * `bits`), e.g. `pub const CORE_FLAG_VISIBLE: u8 = 0x01;`. The const type is
@@ -158,6 +170,7 @@ interface SchemaV2 {
   recordTag: Field[];
   removeRecord: Field[];
   upsertCore: Field[];
+  radialRecord: Field[];
   kinds: Record<string, number>;
   paintTypes: Record<string, number>;
   effectTypes: Record<string, number>;
@@ -217,11 +230,13 @@ const headerV2 = layout(schemaV2.header);
 const recordTagV2 = layout(schemaV2.recordTag);
 const upsertCoreV2 = layout(schemaV2.upsertCore);
 const removeV2 = layout(schemaV2.removeRecord);
+const radialRecord = layout(schemaV2.radialRecord);
 
 const HEADER_V2_SIZE = headerV2.size;
 const RECORD_TAG_V2_SIZE = recordTagV2.size;
 const UPSERT_CORE_SIZE = upsertCoreV2.size;
 const REMOVE_V2_SIZE = removeV2.size;
+const RADIAL_RECORD_SIZE = radialRecord.size;
 
 // TEXT section sub-records — fixed layouts (the trailing UTF-8 blob is variable
 // and hand-walked by the reader). Each lays out back-to-back from offset 0.
@@ -320,6 +335,10 @@ function emitTsV2(): string {
 
   const headerFlagConsts = tsFlagConsts("HEADER", schemaV2.header);
   const coreFlagConsts = tsFlagConsts("CORE", schemaV2.upsertCore);
+  const radialFlagConsts = tsIndividualFlagConsts("RADIAL", schemaV2.radialRecord);
+  const radialOffsetEntries = radialRecord.fields
+    .map((f) => `  ${f.name}: ${f.offset},`)
+    .join("\n");
 
   const magicLiteral = magicBytesV2
     .map((b) => `0x${b.toString(16)}`)
@@ -395,6 +414,13 @@ export const HEADER_SIZE = ${HEADER_V2_SIZE};
 export const RECORD_TAG_V2_SIZE = ${RECORD_TAG_V2_SIZE};
 export const UPSERT_CORE_SIZE = ${UPSERT_CORE_SIZE};
 export const REMOVE_SIZE = ${REMOVE_V2_SIZE};
+
+// Fixed RADIAL section record — polygon/star parametric shape data.
+export const RADIAL_RECORD_SIZE = ${RADIAL_RECORD_SIZE};
+export const RADIAL_OFFSETS = {
+${radialOffsetEntries}
+} as const;
+${radialFlagConsts}
 
 export const OPS = {
 ${tsDictEntries(schemaV2.ops)}
@@ -639,6 +665,13 @@ function emitRustV2(): string {
 
   const headerFlagConsts = rustFlagConsts("HEADER", schemaV2.header);
   const coreFlagConsts = rustFlagConsts("CORE", schemaV2.upsertCore);
+  const radialFlagConsts = rustFlagConsts("RADIAL", schemaV2.radialRecord);
+  const radialOffsetConsts = radialRecord.fields
+    .map(
+      (f) =>
+        `pub const RADIAL_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`,
+    )
+    .join("\n");
 
   const magicLiteral = magicBytesV2
     .map((b) => `0x${b.toString(16)}`)
@@ -753,6 +786,11 @@ pub const HEADER_SIZE: usize = ${HEADER_V2_SIZE};
 pub const RECORD_TAG_V2_SIZE: usize = ${RECORD_TAG_V2_SIZE};
 pub const UPSERT_CORE_SIZE: usize = ${UPSERT_CORE_SIZE};
 pub const REMOVE_SIZE: usize = ${REMOVE_V2_SIZE};
+
+// Fixed RADIAL section record — polygon/star parametric shape data.
+pub const RADIAL_RECORD_SIZE: usize = ${RADIAL_RECORD_SIZE};
+${radialOffsetConsts}
+${radialFlagConsts}
 
 ${opConsts}
 
@@ -905,7 +943,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 4);
+        assert_eq!(DELTA_V2_VERSION, 5);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer
@@ -940,6 +978,13 @@ mod tests {
         assert_eq!(SECTION_BIT_IMAGE, 32);
         assert_eq!(SECTION_BIT_TEXT, 64);
         assert_eq!(SECTION_BIT_COMPONENT_PROPS, 128);
+        assert_eq!(SECTION_BIT_RADIAL, 256);
+        assert_eq!(RADIAL_RECORD_SIZE, 8);
+        assert_eq!(RADIAL_OFFSET_POINT_COUNT, 0);
+        assert_eq!(RADIAL_OFFSET_FLAGS, 2);
+        assert_eq!(RADIAL_OFFSET__PAD, 3);
+        assert_eq!(RADIAL_OFFSET_INNER_RATIO, 4);
+        assert_eq!(RADIAL_FLAG_HAS_INNER_RATIO, 0x01);
         assert_eq!(TEXT_ALIGN_JUSTIFY, 3);
         assert_eq!(TEXT_CASE_SMALL_CAPS, 4);
         assert_eq!(TEXT_DECORATION_UNDERLINE_STRIKE, 3);

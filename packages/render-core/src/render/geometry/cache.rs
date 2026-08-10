@@ -1,13 +1,13 @@
-// Silhouette memo: the keyed cache over `rounded_rect_path` (the only
-// parametric silhouette family worth caching — squircle tessellation is the
-// expensive build) plus the per-render-thread `thread_local!` the dispatch
-// reads through.
+// Silhouette memo: one shared-capacity keyed cache over rounded-rect/squircle
+// and radial polygon/star paths, plus the per-render-thread `thread_local!`
+// that silhouette dispatch reads through.
 
 use std::collections::HashMap;
 
 use skia_safe::Path;
 
-use super::rounded_rect_path;
+use super::{radial_path, rounded_rect_path};
+use crate::scene::shape::RadialShapeData;
 
 /// Cache key for the rounded-rect/squircle silhouette family: the f32 bit
 /// patterns of (w, h, radii[4], smoothing). Bit-exact keying — two calls with
@@ -29,21 +29,77 @@ impl SilhouetteKey {
     }
 }
 
+/// Bit-exact key for a normalized radial silhouette and its LOD threshold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct RadialSilhouetteKey {
+    point_count: u16,
+    inner_ratio: Option<u32>,
+    width: u32,
+    height: u32,
+    radius: u32,
+    smoothing: u32,
+    path_area_threshold: u32,
+}
+
+fn normalized_radial_domain(radius: f32, smoothing: f32) -> (f32, f32) {
+    let radius = if radius.is_finite() {
+        radius.max(0.0)
+    } else {
+        0.0
+    };
+    let smoothing = if smoothing.is_finite() {
+        smoothing.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (radius, smoothing)
+}
+
+impl RadialSilhouetteKey {
+    fn new(
+        radial: &RadialShapeData,
+        w: f32,
+        h: f32,
+        radius: f32,
+        smoothing: f32,
+        path_area_threshold: f32,
+    ) -> Self {
+        Self {
+            point_count: radial.point_count,
+            inner_ratio: radial.inner_ratio.map(f32::to_bits),
+            width: w.to_bits(),
+            height: h.to_bits(),
+            radius: radius.to_bits(),
+            smoothing: smoothing.to_bits(),
+            path_area_threshold: path_area_threshold.to_bits(),
+        }
+    }
+}
+
 /// Safety-valve cap on the distinct silhouette keys retained (see `rounded_rect`).
 const SILHOUETTE_CACHE_CAP: usize = 4096;
 
-/// Keyed cache over `rounded_rect_path` (the only parametric silhouette
-/// family worth caching — squircle tessellation is the expensive build).
-/// Bounded by `SILHOUETTE_CACHE_CAP` (clear-on-overflow). The `build_*` functions
-/// stay pure; callers opt into caching via the thread-local below.
+/// Keyed cache over rounded-rect/squircle and radial silhouettes. Both maps
+/// share `SILHOUETTE_CACHE_CAP` and clear together on a miss at capacity.
+/// Geometry builders stay pure; callers opt into caching via the thread-local.
 #[derive(Default)]
 pub struct SilhouetteCache {
-    map: HashMap<SilhouetteKey, Path>,
+    rounded_rects: HashMap<SilhouetteKey, Path>,
+    radials: HashMap<RadialSilhouetteKey, Path>,
+    #[cfg(test)]
+    radial_builds: usize,
 }
 
 impl SilhouetteCache {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    fn clear_if_full(&mut self) {
+        if self.len() >= SILHOUETTE_CACHE_CAP {
+            self.rounded_rects.clear();
+            self.radials.clear();
+        }
     }
 
     /// The cached rounded-rect/squircle path for these parameters, building
@@ -54,21 +110,51 @@ impl SilhouetteCache {
         // doc has at most a few thousand distinct ones — the cap is a safety valve,
         // almost never hit. Clear-on-overflow (vs a full LRU) keeps it simple; the
         // rebuild after a rare clear is cheap and self-heals on the next frame.
-        if self.map.len() >= SILHOUETTE_CACHE_CAP {
-            self.map.clear();
-        }
-        self.map
+        self.clear_if_full();
+        self.rounded_rects
             .entry(SilhouetteKey::new(w, h, radii, smoothing))
             .or_insert_with(|| rounded_rect_path(w, h, radii, smoothing))
             .clone()
     }
 
+    /// Cached parametric polygon/star silhouette. Radius and smoothing are
+    /// normalized before keying and building; every remaining input bit,
+    /// including the LOD threshold and optional-ratio presence, is in the key.
+    pub fn radial(
+        &mut self,
+        radial: &RadialShapeData,
+        w: f32,
+        h: f32,
+        radius: f32,
+        smoothing: f32,
+        path_area_threshold: f32,
+    ) -> Option<Path> {
+        let (radius, smoothing) = normalized_radial_domain(radius, smoothing);
+        let key = RadialSilhouetteKey::new(radial, w, h, radius, smoothing, path_area_threshold);
+        if let Some(path) = self.radials.get(&key) {
+            return Some(path.clone());
+        }
+        self.clear_if_full();
+        let path = radial_path(radial, w, h, radius, smoothing, path_area_threshold)?;
+        #[cfg(test)]
+        {
+            self.radial_builds += 1;
+        }
+        self.radials.insert(key, path.clone());
+        Some(path)
+    }
+
+    #[cfg(test)]
+    pub(super) fn radial_build_count(&self) -> usize {
+        self.radial_builds
+    }
+
     pub fn len(&self) -> usize {
-        self.map.len()
+        self.rounded_rects.len() + self.radials.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.map.is_empty()
+        self.rounded_rects.is_empty() && self.radials.is_empty()
     }
 }
 
@@ -92,11 +178,30 @@ pub(super) fn cached_rounded_rect(w: f32, h: f32, radii: [f32; 4], smoothing: f3
     SILHOUETTE_CACHE.with(|c| c.borrow_mut().rounded_rect(w, h, radii, smoothing))
 }
 
+pub(super) fn cached_radial(
+    radial: &RadialShapeData,
+    w: f32,
+    h: f32,
+    radius: f32,
+    smoothing: f32,
+    path_area_threshold: f32,
+) -> Option<Path> {
+    SILHOUETTE_CACHE.with(|c| {
+        c.borrow_mut()
+            .radial(radial, w, h, radius, smoothing, path_area_threshold)
+    })
+}
+
 /// Test-only: clear the thread-local silhouette memo so a cache-sensitive test
 /// (or a fresh measurement) starts from an empty cache.
 #[cfg(test)]
 pub fn clear_silhouette_cache_for_test() {
-    SILHOUETTE_CACHE.with(|c| c.borrow_mut().map.clear());
+    SILHOUETTE_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        cache.rounded_rects.clear();
+        cache.radials.clear();
+        cache.radial_builds = 0;
+    });
 }
 
 #[cfg(test)]
@@ -107,7 +212,7 @@ mod tests {
     use super::*;
     use crate::render::geometry::silhouette_lod;
     use crate::scene::modifiers::EffectiveLocal;
-    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shape::{Kind, RadialShapeData, Shape};
 
     fn shape_of(kind: Kind, w: f32, h: f32) -> Shape {
         Shape {
@@ -134,7 +239,7 @@ mod tests {
         other.corner_radius = [4.0; 4];
         let eff2 = EffectiveLocal::from_shape(&other);
         let _ = silhouette_lod(&other, &eff2, 0.0).unwrap(); // distinct key
-        // Two repeated calls + one distinct geometry → exactly TWO retained entries.
+                                                             // Two repeated calls + one distinct geometry → exactly TWO retained entries.
         SILHOUETTE_CACHE.with(|c| assert_eq!(c.borrow().len(), 2));
     }
 
@@ -155,5 +260,135 @@ mod tests {
         cache.rounded_rect(100.0, 100.0, [21.0, 20.0, 20.0, 20.0], 0.6);
         cache.rounded_rect(101.0, 100.0, [20.0; 4], 0.6);
         assert_eq!(cache.len(), 4);
+    }
+
+    #[test]
+    fn radial_cache_builds_once_and_keys_every_geometry_and_lod_input() {
+        let mut cache = SilhouetteCache::new();
+        let star = RadialShapeData {
+            point_count: 60,
+            inner_ratio: Some(0.382),
+        };
+        for _ in 0..100 {
+            let path = cache.radial(&star, 200.0, 120.0, 8.0, 0.6, 0.0).unwrap();
+            let tangent_anchors = path
+                .iter()
+                .filter(|record| {
+                    matches!(
+                        record.verb(),
+                        skia_safe::PathVerb::Line
+                            | skia_safe::PathVerb::Quad
+                            | skia_safe::PathVerb::Conic
+                            | skia_safe::PathVerb::Cubic
+                    )
+                })
+                .count();
+            assert!(tangent_anchors <= 240);
+        }
+        assert_eq!(cache.radial_build_count(), 1);
+
+        let cases = [
+            (
+                RadialShapeData {
+                    point_count: 59,
+                    ..star
+                },
+                200.0,
+                120.0,
+                8.0,
+                0.6,
+                0.0,
+            ),
+            (
+                RadialShapeData {
+                    inner_ratio: None,
+                    ..star
+                },
+                200.0,
+                120.0,
+                8.0,
+                0.6,
+                0.0,
+            ),
+            (
+                RadialShapeData {
+                    inner_ratio: Some(0.5),
+                    ..star
+                },
+                200.0,
+                120.0,
+                8.0,
+                0.6,
+                0.0,
+            ),
+            (star, 201.0, 120.0, 8.0, 0.6, 0.0),
+            (star, 200.0, 121.0, 8.0, 0.6, 0.0),
+            (star, 200.0, 120.0, 9.0, 0.6, 0.0),
+            (star, 200.0, 120.0, 8.0, 0.7, 0.0),
+            (star, 200.0, 120.0, 8.0, 0.6, 1.0),
+        ];
+        for (radial, w, h, radius, smoothing, threshold) in cases {
+            cache
+                .radial(&radial, w, h, radius, smoothing, threshold)
+                .unwrap();
+        }
+        assert_eq!(cache.radial_build_count(), 9);
+    }
+
+    #[test]
+    fn radial_cache_normalizes_radius_and_smoothing_before_keying() {
+        let mut cache = SilhouetteCache::new();
+        let radial = RadialShapeData {
+            point_count: 5,
+            inner_ratio: Some(0.4),
+        };
+        cache
+            .radial(&radial, 100.0, 100.0, -1.0, f32::NAN, 0.0)
+            .unwrap();
+        cache.radial(&radial, 100.0, 100.0, 0.0, 0.0, 0.0).unwrap();
+        assert_eq!(cache.radial_build_count(), 1);
+    }
+
+    #[test]
+    fn rounded_and_radial_entries_share_one_capacity_budget() {
+        let mut cache = SilhouetteCache::new();
+        for i in 0..SILHOUETTE_CACHE_CAP {
+            cache.rounded_rect(i as f32, 10.0, [0.0; 4], 0.0);
+        }
+        assert_eq!(cache.len(), SILHOUETTE_CACHE_CAP);
+        cache
+            .radial(
+                &RadialShapeData {
+                    point_count: 3,
+                    inner_ratio: None,
+                },
+                10.0,
+                10.0,
+                0.0,
+                0.0,
+                0.0,
+            )
+            .unwrap();
+        assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn radial_hit_at_shared_capacity_does_not_clear_or_rebuild() {
+        let mut cache = SilhouetteCache::new();
+        let radial = RadialShapeData {
+            point_count: 60,
+            inner_ratio: Some(0.382),
+        };
+        cache.radial(&radial, 200.0, 120.0, 8.0, 0.6, 32.0).unwrap();
+        for index in 0..SILHOUETTE_CACHE_CAP - 1 {
+            cache.rounded_rect(index as f32, 10.0, [0.0; 4], 0.0);
+        }
+        assert_eq!(cache.len(), SILHOUETTE_CACHE_CAP);
+        assert_eq!(cache.radial_build_count(), 1);
+
+        cache.radial(&radial, 200.0, 120.0, 8.0, 0.6, 32.0).unwrap();
+
+        assert_eq!(cache.len(), SILHOUETTE_CACHE_CAP);
+        assert_eq!(cache.radial_build_count(), 1);
     }
 }
