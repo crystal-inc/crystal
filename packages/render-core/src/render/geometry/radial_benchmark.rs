@@ -9,7 +9,7 @@ use serde::Deserialize;
 use super::{bezier_path, fit_to_box, SilhouetteCache};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{FillRule, PathData, PathVertex, SubPath, VertexType};
-use crate::scene::path_simplify::compute_effective_areas;
+use crate::scene::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
 use crate::scene::shape::{Kind, RadialShapeData, Shape};
 
 const SAMPLE_COUNT: usize = 7;
@@ -62,6 +62,7 @@ struct Point {
 }
 
 pub(super) struct CommittedRadialReference {
+    pub name: String,
     pub radial: RadialShapeData,
     pub width: f32,
     pub height: f32,
@@ -71,6 +72,26 @@ pub(super) struct CommittedRadialReference {
 }
 
 pub(super) fn committed_max_star_reference() -> CommittedRadialReference {
+    committed_radial_reference("star-count-60-ratio-0.382")
+}
+
+pub(super) fn committed_cutover_references() -> Vec<CommittedRadialReference> {
+    [
+        "polygon-count-5",
+        "star-count-6-ratio-0.382",
+        "manual-rounded-square-radius10-smoothing1",
+        "box-non-square",
+        "lod-rounded-49-points-98-anchors",
+        "lod-rounded-50-points-100-anchors",
+        "lod-rounded-51-points-102-anchors",
+        "star-count-60-ratio-0.382",
+    ]
+    .into_iter()
+    .map(committed_radial_reference)
+    .collect()
+}
+
+fn committed_radial_reference(case_name: &str) -> CommittedRadialReference {
     let corpus: Corpus = serde_json::from_str(include_str!(
         "../../../tests/fixtures/radial_geometry_corpus.json"
     ))
@@ -78,13 +99,10 @@ pub(super) fn committed_max_star_reference() -> CommittedRadialReference {
     let case_value = corpus
         .cases
         .into_iter()
-        .find(|case| {
-            case.get("name").and_then(serde_json::Value::as_str)
-                == Some("star-count-60-ratio-0.382")
-        })
-        .expect("max-star reference case");
-    let case: Case = serde_json::from_value(case_value).expect("max-star reference schema");
-    let expected = case.expected.expect("max-star expected contour");
+        .find(|case| case.get("name").and_then(serde_json::Value::as_str) == Some(case_name))
+        .unwrap_or_else(|| panic!("missing committed radial reference {case_name}"));
+    let case: Case = serde_json::from_value(case_value).expect("radial reference schema");
+    let expected = case.expected.expect("radial expected contour");
     let vertices = expected
         .vertices
         .into_iter()
@@ -101,8 +119,11 @@ pub(super) fn committed_max_star_reference() -> CommittedRadialReference {
         })
         .collect();
     let mut sub_path = SubPath::new(expected.closed, vertices);
-    sub_path.effective_areas = compute_effective_areas(&sub_path.vertices, sub_path.closed);
+    if sub_path.vertices.len() > SIMPLIFY_MIN_VERTICES {
+        sub_path.effective_areas = compute_effective_areas(&sub_path.vertices, sub_path.closed);
+    }
     CommittedRadialReference {
+        name: case_name.to_string(),
         radial: RadialShapeData {
             point_count: case.input.point_count,
             inner_ratio: case.input.inner_ratio,
