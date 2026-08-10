@@ -40,6 +40,40 @@ function serializedRadialNode(type: 'polygon' | 'star'): ArrayBuffer {
   return new DeltaSerializerV2(graph, new LocalScene(graph)).serializeBulk();
 }
 
+function staleBakedPath() {
+  return {
+    fillRule: 'nonzero' as const,
+    subPaths: [
+      {
+        closed: true,
+        vertices: [
+          {
+            x: 50,
+            y: 0,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight' as const,
+          },
+          {
+            x: 100,
+            y: 100,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight' as const,
+          },
+          {
+            x: 0,
+            y: 100,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight' as const,
+          },
+        ],
+      },
+    ],
+  };
+}
+
 describe('DeltaSerializerV2 — radial parameter transport', () => {
   it('serializes a polygon as RADIAL parameters without a PATH payload', () => {
     const graph = createStandaloneSceneGraph();
@@ -120,6 +154,42 @@ describe('DeltaSerializerV2 — radial parameter transport', () => {
 
     const shape = roundTrip(graph).get(1);
     expect(shape).toBeDefined();
+    expect(shape!.kind).toBe('path');
+    expect(shape!.path).not.toBeNull();
+    expect(shape!.radial).toBeNull();
+  });
+
+  it('routes stale geometry components by the canonical node primitive', () => {
+    for (const [type, radialShape] of [
+      ['polygon', { pointCount: 5 }],
+      ['star', { pointCount: 5, innerRatio: 0.4 }],
+    ] as const) {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(
+        createNode(type, {
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+          radialShape,
+          path: staleBakedPath(),
+        }),
+        null,
+      );
+
+      const shape = roundTrip(graph).get(1);
+      expect(shape!.kind).toBe(type);
+      expect(shape!.path).toBeNull();
+      expect(shape!.radial).not.toBeNull();
+    }
+
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      createNode('path', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        path: staleBakedPath(),
+        radialShape: { pointCount: 5, innerRatio: 0.4 },
+      }),
+      null,
+    );
+    const shape = roundTrip(graph).get(1);
     expect(shape!.kind).toBe('path');
     expect(shape!.path).not.toBeNull();
     expect(shape!.radial).toBeNull();
