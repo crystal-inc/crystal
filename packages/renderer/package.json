@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./accessibility": "./src/accessibility/index.ts",
     "./config": "./src/config.ts",
+    "./geometry-projection": "./src/geometry-projection/index.ts",
     "./shapes/text/layout": "./src/shapes/text/layout.ts",
     "./shapes/text/caretPosition": "./src/shapes/text/caretPosition.ts",
     "./shapes/text/logicalToPhysical": "./src/shapes/text/logicalToPhysical.ts",
