@@ -5,6 +5,7 @@ import { encode } from 'fast-png';
 
 import {
   channelDistance,
+  contourMaskChangeFraction,
   contourMaskDistance,
   createContourSettlementObserver,
   darkestCanvasPixel,
@@ -182,7 +183,7 @@ describe('contourMaskDistance', () => {
     assert.equal(mismatch.beforeUnknownPixels, 8);
     assert.equal(mismatch.afterUnknownPixels, 8);
     assert.ok(
-      mismatch.changedPixels / mismatch.comparedPixels > 0.05,
+      mismatch.changedPixels / mismatch.totalPixels > 0.05,
       JSON.stringify(mismatch),
     );
   });
@@ -219,6 +220,23 @@ describe('contourMaskDistance', () => {
         }),
       /same dimensions/,
     );
+  });
+});
+
+describe('contourMaskChangeFraction', () => {
+  it('rejects 4.9% fixed-region change when unknown exclusion makes the comparable ratio exceed 5%', () => {
+    const distance = {
+      changedPixels: 49,
+      comparedPixels: 950,
+      totalPixels: 1_000,
+      beforeForegroundPixels: 100,
+      afterForegroundPixels: 149,
+      beforeUnknownPixels: 25,
+      afterUnknownPixels: 25,
+    } as const;
+    assert.ok(distance.changedPixels / distance.comparedPixels > 0.05);
+    assert.equal(contourMaskChangeFraction(distance), 0.049);
+    assert.equal(contourMaskChangeFraction(distance) > 0.05, false);
   });
 });
 
