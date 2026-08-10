@@ -19,7 +19,7 @@ export interface HeldInputProgram {
   release(): Promise<void>;
 }
 
-export function createHeldInputProgram(
+export function createHeldInputReleaseHandle(
   releaseAll: () => Promise<void>,
 ): HeldInputProgram {
   let releasePromise: Promise<void> | undefined;

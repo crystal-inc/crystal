@@ -4,9 +4,10 @@ import type { Harness } from '../../../harness/index.ts';
 import { createHarness } from '../../../harness/index.ts';
 import type { HeldKey } from '../../../harness/core/input/program.ts';
 import type { Rect } from '../../../harness/core/input/input.ts';
-import { decodeRgbaImage } from '../../../harness/editor/visual/pngComparison.ts';
+import { waitUntil } from '../../../harness/core/wait.ts';
 import {
   contourMaskDistance,
+  createContourSettlementObserver,
   type ContourMaskDistance,
 } from '../../../harness/editor/visual/canvasPixels.ts';
 
@@ -20,33 +21,37 @@ const COLOURS = Object.freeze({
 });
 
 function mismatch(distance: ContourMaskDistance): number {
-  return distance.changedPixels / distance.totalPixels;
+  if (distance.comparedPixels === 0) {
+    throw new Error('Radial contour capture has no comparable known-colour pixels');
+  }
+  return distance.changedPixels / distance.comparedPixels;
 }
 
 function captureEvidence(png: Buffer) {
-  const image = decodeRgbaImage(png, 'Radial diagnostic capture');
-  let foregroundPixels = 0;
-  for (let offset = 0; offset < image.data.length; offset += 4) {
-    const red = image.data[offset] ?? 0;
-    const green = image.data[offset + 1] ?? 0;
-    const blue = image.data[offset + 2] ?? 0;
-    const fillDistance = Math.max(
-      Math.abs(red - COLOURS.fill.r),
-      Math.abs(green - COLOURS.fill.g),
-      Math.abs(blue - COLOURS.fill.b),
-    );
-    const backgroundDistance = Math.max(
-      Math.abs(red - COLOURS.background.r),
-      Math.abs(green - COLOURS.background.g),
-      Math.abs(blue - COLOURS.background.b),
-    );
-    if (fillDistance < backgroundDistance) foregroundPixels += 1;
-  }
+  const self = contourMaskDistance(png, png, COLOURS);
   return Object.freeze({
-    width: image.width,
-    height: image.height,
-    foregroundPixels,
+    totalPixels: self.totalPixels,
+    comparedPixels: self.comparedPixels,
+    foregroundPixels: self.beforeForegroundPixels,
+    unknownPixels: self.beforeUnknownPixels,
   });
+}
+
+function requireFixtureForeground(
+  distance: ContourMaskDistance,
+  labels: readonly [string, string],
+): void {
+  for (const [label, foregroundPixels] of [
+    [labels[0], distance.beforeForegroundPixels],
+    [labels[1], distance.afterForegroundPixels],
+  ] as const) {
+    const fraction = foregroundPixels / distance.totalPixels;
+    if (fraction <= 0.05) {
+      throw new Error(
+        `${label} radial capture fixture foreground ${fraction} is not above 5%; distance=${JSON.stringify(distance)}`,
+      );
+    }
+  }
 }
 
 function observationRect(node: Rect): Rect {
@@ -71,6 +76,7 @@ async function waitForChangedCapture(
       async () => {
         current = await harness.editor.canvas.captureRectPng(region);
         lastDistance = contourMaskDistance(before, current, COLOURS);
+        requireFixtureForeground(lastDistance, ['before', 'live']);
         return mismatch(lastDistance) > 0.05;
       },
       { timeoutMsg: 'Radial live contour did not change by more than 5%' },
@@ -95,14 +101,20 @@ async function waitForStableCapture(
   live: Buffer,
 ): Promise<Buffer> {
   let current: Buffer | undefined;
-  await browser.waitUntil(
+  const settlement = createContourSettlementObserver({
+    maxMismatch: 0.005,
+    requiredMatchingCaptures: 3,
+  });
+  await waitUntil(
     async () => {
       current = await harness.editor.canvas.captureRectPng(region);
-      return mismatch(contourMaskDistance(live, current, COLOURS)) <= 0.005;
+      const distance = contourMaskDistance(live, current, COLOURS);
+      requireFixtureForeground(distance, ['live', 'post-release']);
+      return settlement.observe(mismatch(distance));
     },
     {
-      timeoutMsg:
-        'Committed radial contour differs from live preview by over 0.5%',
+      description:
+        'three agreeing post-release radial contour captures at or below 0.5%',
     },
   );
   if (current === undefined)

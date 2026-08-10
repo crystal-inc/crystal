@@ -877,6 +877,37 @@ test("a failed held web perform releases any partially depressed input in finall
   );
 });
 
+test("held web begin keeps perform failure primary when its mandatory cleanup also fails", async () => {
+  const performFailure = new Error("held perform failed");
+  const releaseFailure = new Error("held cleanup failed");
+  const fixture = webFixture({
+    performError: performFailure,
+    releaseError: releaseFailure,
+  });
+  const beginHeld = fixture.transport.beginHeld;
+  assert.ok(beginHeld);
+  const attempt = createInputReleaseFailureAttempt();
+
+  await assert.rejects(
+    beginHeld(
+      beginDragGesture(viewportPoint(10, 20), viewportPoint(80, 90)),
+      attempt,
+    ),
+    (error: unknown) => {
+      assert.equal(error, performFailure);
+      assert.deepEqual(attempt.consume(error), {
+        performFailure,
+        releaseFailure,
+      });
+      return true;
+    },
+  );
+  assert.deepEqual(
+    fixture.calls.map((call) => (call as unknown[])[0]),
+    ["tree", "perform", "release"],
+  );
+});
+
 test("non-web transports do not expose a held-program dispatch boundary", () => {
   assert.equal(macosFixture().transport.beginHeld, undefined);
   assert.equal(mac2Fixture().transport.beginHeld, undefined);
