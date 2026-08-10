@@ -420,6 +420,35 @@ fn decodes_full_chrome_buffer() {
 }
 
 #[test]
+fn decodes_component_accent_hover() {
+    let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+    let flags = CHROME_HEADER_FLAG_HAS_HOVER | CHROME_HEADER_FLAG_HOVER_USES_COMPONENT_ACCENT;
+    buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
+        .copy_from_slice(&flags.to_le_bytes());
+
+    let mut hover = vec![0u8; CHROME_HOVER_RECT_SIZE];
+    hover[CHROME_HOVER_OFFSET_X..CHROME_HOVER_OFFSET_X + 4]
+        .copy_from_slice(&10.0f32.to_le_bytes());
+    hover[CHROME_HOVER_OFFSET_Y..CHROME_HOVER_OFFSET_Y + 4]
+        .copy_from_slice(&20.0f32.to_le_bytes());
+    hover[CHROME_HOVER_OFFSET_W..CHROME_HOVER_OFFSET_W + 4]
+        .copy_from_slice(&80.0f32.to_le_bytes());
+    hover[CHROME_HOVER_OFFSET_H..CHROME_HOVER_OFFSET_H + 4]
+        .copy_from_slice(&40.0f32.to_le_bytes());
+    hover[CHROME_HOVER_OFFSET_ROTATION..CHROME_HOVER_OFFSET_ROTATION + 4]
+        .copy_from_slice(&0.5f32.to_le_bytes());
+    buf.extend_from_slice(&hover);
+
+    let chrome = decode_chrome(&buf).expect("component hover decodes");
+    let hover = chrome.hover.expect("hover is present");
+    assert!(chrome.hover_uses_component_accent);
+    assert_eq!(
+        hover,
+        ChromeBox { x: 10.0, y: 20.0, w: 80.0, h: 40.0, rotation: 0.5 }
+    );
+}
+
+#[test]
 fn empty_buffer_is_truncated() {
     assert_eq!(decode_chrome(&[]), Err(DeltaError::Truncated));
     // A buffer shorter than the header fails too.

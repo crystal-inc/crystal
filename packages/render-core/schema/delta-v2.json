@@ -72,7 +72,7 @@
       { "name": "snapLineCount", "type": "u16" },
       { "name": "labelCount", "type": "u16" },
       { "name": "cursorCount", "type": "u16" },
-      { "name": "flags", "type": "u16", "bits": ["hasMarquee", "hasHover"] },
+      { "name": "flags", "type": "u16", "bits": ["hasMarquee", "hasHover", "hoverUsesComponentAccent"] },
       { "name": "theme", "type": "u8" },
       { "name": "_pad", "type": "u8" },
       { "name": "selectionColor", "type": "u32" },

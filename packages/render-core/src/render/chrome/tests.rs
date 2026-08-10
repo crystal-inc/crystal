@@ -218,6 +218,51 @@ fn component_accent_selection_uses_the_transported_color_instead_of_the_ordinary
 }
 
 #[test]
+fn component_accent_hover_uses_the_transported_color_instead_of_the_ordinary_selection_color() {
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((80, 40)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let hover = |x: f32, hover_uses_component_accent: bool| ChromeState {
+        hover: Some(ChromeBox { x, y: 5.0, w: 24.0, h: 24.0, rotation: 0.0 }),
+        hover_uses_component_accent,
+        selection_color: 0xFF0000FF,
+        component_selection_color: 0x00FF00FF,
+        ..ChromeState::default()
+    };
+
+    let viewport = vp(1.0, 1.0);
+    let fonts = FontStore::default();
+    paint_chrome(surface.canvas(), &hover(5.0, false), &viewport, &fonts, false);
+    paint_chrome(surface.canvas(), &hover(45.0, true), &viewport, &fonts, false);
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32| -> [u8; 4] {
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, 5),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        pixel
+    };
+
+    let ordinary = read(17);
+    let component = read(57);
+    assert!(ordinary[0] > ordinary[1], "ordinary hover is not red: {ordinary:?}");
+    assert!(component[1] > component[0], "component hover is not green: {component:?}");
+}
+
+#[test]
 fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
     use crate::scene::chrome_state::ChromeSelection;
     use skia_safe::surfaces;

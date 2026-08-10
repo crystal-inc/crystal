@@ -8,6 +8,7 @@ import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 function makeNode(
   id: string,
   over: Partial<BaseNode['components']['transform']> = {},
+  components: Partial<BaseNode['components']> = {},
 ): BaseNode {
   return {
     id,
@@ -17,6 +18,7 @@ function makeNode(
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0, ...over },
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      ...components,
     },
   } as unknown as BaseNode;
 }
@@ -60,7 +62,25 @@ describe('collectHoverChrome', () => {
   it('returns the hovered node world box under the move tool', () => {
     const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 80, height: 40 }) });
     const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }));
-    expect(box).toEqual({ x: 10, y: 20, w: 80, h: 40, rotation: 0 });
+    expect(box).toEqual({
+      x: 10,
+      y: 20,
+      w: 80,
+      h: 40,
+      rotation: 0,
+      usesComponentAccent: false,
+    });
+  });
+
+  it.each([
+    ['component', { component: { isComponent: true } }],
+    ['instance', { instance: { mainComponentId: 'component' } }],
+  ] as const)('marks a hovered %s for the component accent', (_family, components) => {
+    const graph = makeGraph({ a: makeNode('a', {}, components as never) });
+
+    expect(collectHoverChrome(inputs({ hoveredId: 'a', graph }))).toMatchObject({
+      usesComponentAccent: true,
+    });
   });
 
   it('converts the hovered node rotation from engine degrees to wire radians', () => {

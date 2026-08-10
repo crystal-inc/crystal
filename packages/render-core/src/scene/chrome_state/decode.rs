@@ -5,6 +5,7 @@ use crate::delta::generated_layout_v2::{
     CHROME_CORNER_HANDLE_OFFSET_X, CHROME_CORNER_HANDLE_OFFSET_Y, CHROME_CORNER_HANDLE_RECORD_SIZE,
     CHROME_CURSOR_OFFSET_COLOR, CHROME_CURSOR_OFFSET_NAMEBYTELEN, CHROME_CURSOR_OFFSET_X,
     CHROME_CURSOR_OFFSET_Y, CHROME_CURSOR_RECORD_SIZE, CHROME_HEADER_FLAG_HAS_HOVER,
+    CHROME_HEADER_FLAG_HOVER_USES_COMPONENT_ACCENT,
     CHROME_HEADER_FLAG_HAS_MARQUEE, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT,
     CHROME_HEADER_OFFSET_CURSORCOUNT, CHROME_HEADER_OFFSET_FLAGS,
     CHROME_HEADER_OFFSET_LABELCOUNT, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT,
@@ -134,10 +135,13 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let component_selection_color = u32_at(buf, CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR);
     let has_marquee = flags & CHROME_HEADER_FLAG_HAS_MARQUEE != 0;
     let has_hover = flags & CHROME_HEADER_FLAG_HAS_HOVER != 0;
+    let hover_uses_component_accent =
+        has_hover && flags & CHROME_HEADER_FLAG_HOVER_USES_COMPONENT_ACCENT != 0;
 
     let mut state = ChromeState {
         selection_color,
         component_selection_color,
+        hover_uses_component_accent,
         theme,
         ..ChromeState::default()
     };

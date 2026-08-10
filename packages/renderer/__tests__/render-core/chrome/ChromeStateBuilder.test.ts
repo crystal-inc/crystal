@@ -242,7 +242,14 @@ describe('buildChromeState', () => {
   });
 
   it('forwards a precomputed hover box onto the state', () => {
-    const hover = { x: 5, y: 7, w: 80, h: 40, rotation: 0 };
+    const hover = {
+      x: 5,
+      y: 7,
+      w: 80,
+      h: 40,
+      rotation: 0,
+      usesComponentAccent: false,
+    };
     const state = buildChromeState({
       selection: null,
       hover,
@@ -256,7 +263,14 @@ describe('buildChromeState', () => {
   });
 
   it('forwards a rotated hover box (rotation preserved)', () => {
-    const hover = { x: 100, y: 100, w: 60, h: 30, rotation: 0.52 };
+    const hover = {
+      x: 100,
+      y: 100,
+      w: 60,
+      h: 30,
+      rotation: 0.52,
+      usesComponentAccent: true,
+    };
     const state = buildChromeState({
       selection: { selection: [], sizeBadge: null },
       hover,

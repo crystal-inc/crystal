@@ -1190,6 +1190,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             h: 24.0,
             rotation: 0.0,
         }),
+        hover_uses_component_accent: false,
         labels: vec![ChromeLabel {
             // Anchored above the selection box.
             bbox: ChromeBox {
@@ -1262,6 +1263,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ],
         marquee: None,
         hover: None,
+        hover_uses_component_accent: false,
         labels: vec![],
         cursors: vec![],
         corner_handles: vec![],
@@ -1357,6 +1359,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         snap_lines: vec![],
         marquee: None,
         hover: None,
+        hover_uses_component_accent: false,
         // The size badge below the combined bbox: "200 × 130" reads in CSS px in
         // production; here we pass the combined world size so the badge text is
         // "130 × 100" — anchored just below the bbox.
@@ -1423,6 +1426,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         snap_lines: vec![],
         marquee: None,
         hover: Some(ChromeBox { x: 16.0, y: 16.0, w: 64.0, h: 40.0, rotation: 0.0 }),
+        hover_uses_component_accent: false,
         labels: vec![],
         cursors: vec![],
         corner_handles: vec![],
@@ -1443,6 +1447,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         snap_lines: vec![],
         marquee: None,
         hover: Some(ChromeBox { x: 60.0, y: 70.0, w: 56.0, h: 34.0, rotation: 0.52 }),
+        hover_uses_component_accent: false,
         labels: vec![],
         cursors: vec![],
         corner_handles: vec![],

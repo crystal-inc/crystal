@@ -165,6 +165,8 @@ pub struct ChromeState {
     pub marquee: Option<ChromeBox>,
     /// Hover outline box. `None` = nothing hovered.
     pub hover: Option<ChromeBox>,
+    /// Whether the local hover uses the transported component-family accent.
+    pub hover_uses_component_accent: bool,
     pub labels: Vec<ChromeLabel>,
     pub cursors: Vec<ChromeCursor>,
     /// Corner-radius drag handles for the single eligible node. Empty when no

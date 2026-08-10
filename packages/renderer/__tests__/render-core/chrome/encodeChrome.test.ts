@@ -59,7 +59,14 @@ function fullState(): FlatChromeState {
       { axis: 1, value: 42 },
     ],
     marquee: { x: 5, y: 6, w: 7, h: 8 },
-    hover: { x: 1, y: 2, w: 3, h: 4, rotation: 0.25 },
+    hover: {
+      x: 1,
+      y: 2,
+      w: 3,
+      h: 4,
+      rotation: 0.25,
+      usesComponentAccent: true,
+    },
     labels: [
       {
         x: 1,
@@ -149,6 +156,7 @@ describe('encodeChrome', () => {
     const flags = view.getUint16(CHROME_HEADER_OFFSETS.flags, true);
     expect(flags & CHROME_HEADER_FLAGS.HAS_MARQUEE).toBeTruthy();
     expect(flags & CHROME_HEADER_FLAGS.HAS_HOVER).toBeTruthy();
+    expect(flags & CHROME_HEADER_FLAGS.HOVER_USES_COMPONENT_ACCENT).toBeTruthy();
 
     expect(view.getUint8(CHROME_HEADER_OFFSETS.theme)).toBe(1); // dark
     expect(view.getUint32(CHROME_HEADER_OFFSETS.selectionColor, true)).toBe(0x0d99ffff);

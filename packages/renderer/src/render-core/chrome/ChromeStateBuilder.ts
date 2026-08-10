@@ -1,7 +1,7 @@
 import type { SnapLine } from '@repo/engine/snapping';
 import type {
-  FlatChromeBox,
   FlatChromeCursor,
+  FlatChromeHover,
   FlatChromeLabel,
   FlatChromeRect,
   FlatChromeState,
@@ -49,7 +49,7 @@ export interface ChromeStateInputs {
    * Precomputed hover outline (world box) from `collectHoverChrome`, which owns
    * the gating (move tool, hovered, not in selection). `null` when no outline.
    */
-  hover: FlatChromeBox | null;
+  hover: FlatChromeHover | null;
   /**
    * Precomputed corner-radius drag handles from `collectCornerHandlesChrome`,
    * which owns the gating (single node + cornerRadius component + ≥40px screen +
