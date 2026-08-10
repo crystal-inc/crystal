@@ -5,10 +5,12 @@ import {
   canonicalLinearSegment,
   getNodePointBoundsInParent,
   getNodePositionBoundsInWorld,
+  mapAffinePoint,
+  nodeWorldAffine,
 } from '@repo/engine/geometry';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, type SceneGraphLike } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -16,6 +18,7 @@ import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocal
 import { useTransform } from '@/features/editor/ui/properties/hooks/useTransform';
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
+import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
 
@@ -34,6 +37,22 @@ async function setup(): Promise<{
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
   return { doc, localScene, wrapper };
+}
+
+function worldCenterAndHandedness(
+  graph: SceneGraphLike,
+  id: string,
+): { center: { x: number; y: number }; handedness: number } {
+  const node = graph.getNode(id);
+  if (!node) throw new Error(`Expected node '${id}'`);
+  const affine = nodeWorldAffine(graph, id);
+  return {
+    center: mapAffinePoint(affine, {
+      x: node.components.transform.width / 2,
+      y: node.components.transform.height / 2,
+    }),
+    handedness: Math.sign(affine.a * affine.d - affine.b * affine.c),
+  };
 }
 
 describe('useTransform', () => {
@@ -79,8 +98,8 @@ describe('useTransform', () => {
     ) {
       throw new Error('A single line must expose numeric endpoint coordinates');
     }
-    expect(Math.round(result.current.x)).toBe(21);
-    expect(Math.round(result.current.y)).toBe(10);
+    expect(Math.round(Number(result.current.x.toFixed(10)))).toBe(21);
+    expect(Math.round(Number(result.current.y.toFixed(10)))).toBe(10);
     expect(result.current.width).toBeCloseTo(geometry.transform.width, 12);
     expect(result.current.height).toBe(1);
     expect(result.current.rotation).toBeCloseTo(
@@ -601,6 +620,92 @@ describe('useTransform', () => {
     expect(page.sceneGraph.getNode('b')?.components.transform.flipHorizontal).toBe(true);
   });
 
+  it('panel flip preserves each rotated node world centre and reverses its own handedness', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    const transforms = {
+      a: {
+        x: 40,
+        y: -12,
+        width: 120,
+        height: 70,
+        rotation: 37,
+        skew: 23,
+      },
+      b: {
+        x: 410,
+        y: 95,
+        width: 190,
+        height: 55,
+        rotation: -28,
+        skew: -17,
+      },
+    } as const;
+    for (const [id, transform] of Object.entries(transforms)) {
+      page.sceneGraph.addNode({
+        ...createNode('rect', { transform }),
+        id,
+      });
+    }
+    doc.undo.stopCapturing();
+
+    const ids = Object.keys(transforms);
+    const historyBefore = doc.undo.undoStackLength;
+    const geometryBefore = new Map(
+      ids.map((id) => [id, worldCenterAndHandedness(page.sceneGraph, id)]),
+    );
+    const transformsBefore = new Map(
+      ids.map((id) => [id, page.sceneGraph.getNode(id)!.components.transform]),
+    );
+    const notifiedIds = new Set<string>();
+    const unsubscribe = page.sceneGraph.subscribeAll((dirtyIds) => {
+      for (const id of dirtyIds) notifiedIds.add(id);
+    });
+
+    const { result } = renderHook(() => useTransform(ids), { wrapper });
+    await act(async () => {
+      result.current.toggleFlipHorizontal();
+      await awaitWorkspaceActionsIdle(doc);
+    });
+    unsubscribe();
+
+    expect([...notifiedIds].sort()).toEqual(ids);
+    expect(doc.undo.undoStackLength).toBe(historyBefore + 1);
+    const transformsAfter = new Map(
+      ids.map((id) => [id, page.sceneGraph.getNode(id)!.components.transform]),
+    );
+    for (const id of ids) {
+      const before = geometryBefore.get(id)!;
+      const after = worldCenterAndHandedness(page.sceneGraph, id);
+      expect(after.center.x).toBeCloseTo(before.center.x, 10);
+      expect(after.center.y).toBeCloseTo(before.center.y, 10);
+      expect(after.handedness).toBe(-before.handedness);
+    }
+
+    await act(async () => {
+      await doc.undo.undoAsync();
+    });
+    for (const id of ids) {
+      expect(page.sceneGraph.getNode(id)!.components.transform).toEqual(
+        transformsBefore.get(id),
+      );
+    }
+
+    await act(async () => {
+      await doc.undo.redoAsync();
+    });
+    for (const id of ids) {
+      expect(page.sceneGraph.getNode(id)!.components.transform).toEqual(
+        transformsAfter.get(id),
+      );
+      const before = geometryBefore.get(id)!;
+      const redone = worldCenterAndHandedness(page.sceneGraph, id);
+      expect(redone.center.x).toBeCloseTo(before.center.x, 10);
+      expect(redone.center.y).toBeCloseTo(before.center.y, 10);
+      expect(redone.handedness).toBe(-before.handedness);
+    }
+  });
+
   it('a flip negates the stored skew instead of wiping it', async () => {
     // The engine proves `flipTransform` negates skew; this proves the panel
     // actually HANDS it the node's skew and persists what comes back. Without
@@ -641,6 +746,6 @@ describe('useTransform', () => {
     expect(page.sceneGraph.getNode('a')?.components.transform.skew).toBeCloseTo(23, 10);
     // Two flips on different axes = a half turn, and the node is unmirrored again.
     expect(page.sceneGraph.getNode('a')?.components.transform.flipHorizontal ?? false).toBe(false);
-    expect(page.sceneGraph.getNode('a')?.components.transform.rotation).toBeCloseTo(180, 10);
+    expect(page.sceneGraph.getNode('a')?.components.transform.rotation).toBeCloseTo(-180, 10);
   });
 });
