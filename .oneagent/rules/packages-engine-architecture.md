@@ -86,8 +86,8 @@ src/
 │   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
 ├── selection/             — one affine per selection scope, per gesture frame
-│   ├── types.ts               — Scope, ScopeMember, CarriedMember, ScopePlacement, ScopeSelectionBox, SelectionBehavior
-│   ├── behavior.ts            — getSelectionBehavior() (scopeBy, snap step, epsilons)
+│   ├── types.ts               — Scope, ScopeMember, CarriedMember, ScopePlacement, ScopeSelectionBox
+│   ├── measured.ts            — SELECTION_ROTATION_SNAP_DEGREES (15), SELECTION_ORIENTATION_EPSILON_DEG (1e-9)
 │   ├── resolveScopes.ts       — the ONLY graph read: selection → frozen Scope[]
 │   ├── carrySubtrees.ts       — the other graph read: add each member's subtree as carried
 │   ├── rotateScope.ts         — rigid turn about the scope's pivot
@@ -545,7 +545,8 @@ getNodeStrokeOutset(node); // max world-units strokes extend outside transform b
 getEffectPadding(node); // max world-units visible effects extend outside box
 //   per effect: radius + spread + max(|offset.x|, |offset.y|)
 getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; use for hit-test / selection
-getNodeRotatedVisualBounds(graph, id); // rotation-aware world AABB + stroke outset + effect padding
+getNodeWorldCorners(graph, id); // committed local corners mapped by the full world affine
+getNodeRotatedVisualBounds(graph, id); // full-affine world AABB + stroke outset + effect padding
 computeCombinedBounds(graph, ids); // AABB of a selection
 
 overlapsFrame(item, frame, threshold); // drop-target helper
@@ -553,7 +554,7 @@ overlapsFrame(item, frame, threshold); // drop-target helper
 
 `WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
 
-`getNodeRotatedVisualBounds` rotates the node's own corners around its own center by the world rotation, then takes the axis-aligned min/max and inflates uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`. It follows the existing `getWorldTransform` model — ancestor rotations sum additively, child positions are NOT rotated by ancestor rotation, scale is fixed at 1 — so a node under a rotated parent reports an AABB that diverges from true screen geometry (a pre-existing engine limitation). Matching it keeps the spatial index in step with hit-testing and selection bounds.
+`getNodeWorldCorners` maps all four committed local corners directly through `nodeWorldAffine`, preserving the complete ancestor composition, including the axis magnitudes introduced by nested skews. `getNodeRotatedVisualBounds` takes the AABB of those corners and inflates it uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`, so committed bounds remain exact under the full affine. `getWorldTransform` and the renderer's compatibility `EffectiveWorldTransform` expose only position, rotation, and skew; secondary chrome that rebuilds geometry from that projection can still omit composed axis scale and should use the committed or effective world-corner APIs when exact geometry matters.
 
 ### SpatialIndex (`@repo/engine/geometry`)
 
@@ -748,10 +749,10 @@ from a scope.
 ### `orientation` anchors the Shift-snap, and nothing else
 
 `Scope.orientation` is the members' shared rotation (0 when they disagree, within
-`orientationEpsilonDeg`). Its ONLY consumer is `snapAnchorDelta(anchor,
+`SELECTION_ORIENTATION_EPSILON_DEG`). Its ONLY consumer is `snapAnchorDelta(anchor,
 rawDeltaDeg)`, which snaps the **resulting orientation** rather than the bare
 delta: the anchor's current orientation is added in, the SUM is snapped to
-`rotationSnapDegrees`, and the orientation is taken back out. An anchor already
+`SELECTION_ROTATION_SNAP_DEGREES`, and the orientation is taken back out. An anchor already
 at 7° therefore snaps to 15, not to 7 + 15, and there is no dead zone — from 29°
 the stop at 30 is a legal one-degree move. Ties resolve to the higher stop on
 both sides of zero, which keeps the rule monotonic. The caller applies the
@@ -812,12 +813,10 @@ Both are the shared rule rather than a preserved special case, because preservin
 either would mean a permanent configuration field bought with an unmeasured
 behaviour. Both want a probe before anyone treats them as settled.
 
-Behaviour constants live in `behavior.ts` behind `getSelectionBehavior()` — keep
-callers on the accessor so retuning one stays a single-file change. `scopeBy`
-(`'common-parent'`) and `rotationSnapDegrees` (15) are measured;
-`orientationEpsilonDeg` is a floating-point tolerance, not a measurement; and
-`marqueeHit` is declared but UNMEASURED and read by nobody yet — the field exists
-so that pinning it down later does not change the shape of the config.
+The selection module uses direct named constants from `measured.ts`:
+`SELECTION_ROTATION_SNAP_DEGREES` (15) is measured, while
+`SELECTION_ORIENTATION_EPSILON_DEG` (1e-9) is a floating-point tolerance rather
+than a measurement.
 
 ## Traversal (`@repo/engine/scene`)
 
