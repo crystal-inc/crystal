@@ -6,6 +6,7 @@ import type {
   ClickOptions,
   DragDestination,
   GestureOptions,
+  HeldPointerGesture,
   Input,
   Point,
   Rect,
@@ -45,9 +46,16 @@ type CommonKeys = AssertTrue<
     | 'longPress'
     | 'drag'
     | 'dragBy'
+    | 'beginDragBy'
     | 'dragThrough'
     | 'dragAndCancel'
     | 'wheel'
+  >
+>;
+type CommonBeginDragBy = AssertTrue<
+  Exact<
+    PointerTargetActions['beginDragBy'],
+    (delta: Point, options?: GestureOptions) => Promise<HeldPointerGesture>
   >
 >;
 type CommonMove = AssertTrue<
@@ -247,6 +255,7 @@ type CanvasKeys = AssertTrue<
     | 'point'
     | 'matchVisual'
     | 'capturePng'
+    | 'captureRectPng'
     | 'captureNodePng'
     | 'nodePixel'
     | 'canvasPixel'

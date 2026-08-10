@@ -1,4 +1,5 @@
 import {
+  createHeldInputProgram,
   createInputProgram,
   inputTick,
   keyDown,
@@ -95,6 +96,25 @@ function compileGesture(
   return createInputProgram(id, ticks);
 }
 
+function compileHeldGesture(
+  id: string,
+  body: readonly InputTick[],
+  release: readonly InputTick[],
+  options: ModifierOptions,
+): InputProgram {
+  const modifiers = normalizeHeldKeys(options);
+  if (body.length === 0) throw new Error("Gesture requires an input action");
+  const complete = compileGesture(id, [...body, ...release], options);
+
+  // Validate the held prefix as part of a complete canonical gesture, then
+  // deliberately retain its depressed pointer/key state for the transport-
+  // owned release. Ordinary input programs remain complete-by-contract.
+  return createHeldInputProgram(
+    id,
+    complete.ticks.slice(0, modifiers.length + body.length),
+  );
+}
+
 function approach(point: ViewportPoint): InputTick {
   return inputTick([pointerMove(point)], APPROACH_DURATION_MS);
 }
@@ -186,6 +206,44 @@ export function dragGesture(
     ],
     options,
   );
+}
+
+/**
+ * Approach, press, and move without releasing the pointer or held modifiers.
+ * The web BiDi transport owns the eventual all-sources release.
+ */
+export function beginDragGesture(
+  start: ViewportPoint,
+  end: ViewportPoint,
+  options: GestureOptions = {},
+): InputProgram {
+  const button = options.button ?? "left";
+  return compileHeldGesture(
+    "held-drag",
+    [
+      approach(start),
+      inputTick([pointerDown(button)]),
+      inputTick([pointerMove(end)], dragDuration(start, end)),
+    ],
+    [inputTick([pointerUp(button)])],
+    options,
+  );
+}
+
+export function beginDragByGesture(
+  start: ViewportPoint,
+  delta: Point,
+  options: GestureOptions = {},
+): InputProgram {
+  if (!Number.isFinite(delta.x) || !Number.isFinite(delta.y)) {
+    throw new Error("Pointer drag requires a finite delta");
+  }
+  const end = viewportPoint(
+    Math.round(start.x + delta.x),
+    Math.round(start.y + delta.y),
+  );
+  assertViewportPoint(end);
+  return beginDragGesture(start, end, options);
 }
 
 export function dragByGesture(

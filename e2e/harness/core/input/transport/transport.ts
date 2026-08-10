@@ -17,6 +17,7 @@ import {
 } from "../program.ts";
 import {
   createInputReleaseFailureAttempt,
+  type HeldInputProgram,
   type InputProgramTransport,
 } from "./lifecycle.ts";
 import { createMacosEmbeddedInputTransport } from "./macosEmbedded.ts";
@@ -120,6 +121,19 @@ export function createInputProgramTransport(
     return createMac2InputTransport(driver);
   }
   return PROGRAM_TRANSPORTS[key](driver);
+}
+
+export function beginInputProgram(
+  transport: InputProgramTransport,
+  program: InputProgram,
+): Promise<HeldInputProgram> {
+  const beginHeld = transport.beginHeld;
+  if (beginHeld === undefined) {
+    throw new Error(
+      `Input transport ${JSON.stringify(transport.key)} cannot hold input program ${JSON.stringify(program.id)}`,
+    );
+  }
+  return beginHeld(program);
 }
 
 const PHYSICAL_GESTURES: Readonly<Record<string, PhysicalGestureName>> =

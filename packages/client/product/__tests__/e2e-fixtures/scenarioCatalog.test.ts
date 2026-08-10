@@ -263,10 +263,20 @@ describe("scenarioCatalog", () => {
       'Rotated Asymmetric Large',
       'Rotated Asymmetric Pair',
       'Rotated Asymmetric Small',
+      'Rounded Preview Polygon',
+      'Rounded Preview Star',
+      'Scoped Flip Large',
+      'Scoped Flip Small',
+      'Single Flip Frame',
+      'Single Flip Marker',
       'Two Parent Frame A',
       'Two Parent Frame B',
       'Two Parent Member A',
       'Two Parent Member B',
+      'Two Scope Modifier Frame A',
+      'Two Scope Modifier Frame B',
+      'Two Scope Modifier Member A',
+      'Two Scope Modifier Member B',
     ]);
     expect(new Set(snapshot.map((node) => node.name)).size).toBe(
       snapshot.length,
@@ -310,6 +320,90 @@ describe("scenarioCatalog", () => {
           }),
         }),
         expect.objectContaining({
+          name: 'Rounded Preview Polygon',
+          parentName: null,
+          type: 'polygon',
+          transform: expect.objectContaining({
+            width: 220,
+            height: 70,
+            rotation: 0,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Rounded Preview Star',
+          parentName: null,
+          type: 'star',
+          transform: expect.objectContaining({
+            width: 160,
+            height: 90,
+            rotation: 0,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Two Scope Modifier Member A',
+          parentName: 'Two Scope Modifier Frame A',
+          transform: expect.objectContaining({
+            x: 100,
+            y: 120,
+            width: 140,
+            height: 70,
+            rotation: 23,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Two Scope Modifier Member B',
+          parentName: 'Two Scope Modifier Frame B',
+          transform: expect.objectContaining({
+            x: 180,
+            y: 160,
+            width: 220,
+            height: 130,
+            rotation: 23,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Scoped Flip Small',
+          parentName: null,
+          transform: expect.objectContaining({
+            x: 410,
+            y: 560,
+            width: 20,
+            height: 30,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Scoped Flip Large',
+          parentName: null,
+          transform: expect.objectContaining({
+            x: 490,
+            y: 650,
+            width: 40,
+            height: 50,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Single Flip Frame',
+          parentName: null,
+          transform: expect.objectContaining({
+            x: 1530,
+            y: 2575,
+            width: 140,
+            height: 50,
+            rotation: 37,
+          }),
+        }),
+        expect.objectContaining({
+          name: 'Single Flip Marker',
+          parentName: 'Single Flip Frame',
+          transform: expect.objectContaining({
+            x: 15,
+            y: 5,
+            width: 10,
+            height: 10,
+            rotation: 0,
+          }),
+        }),
+        expect.objectContaining({
           name: 'Carry Selected Descendant',
           parentName: 'Carry Ancestor',
           transform: expect.objectContaining({
@@ -329,6 +423,20 @@ describe("scenarioCatalog", () => {
         }),
       ]),
     );
+
+    const nodesByName = new Map(
+      [...forward.getAllNodes().values()].map((node) => [node.name, node]),
+    );
+    expect(nodesByName.get('Rounded Preview Polygon')?.components).toMatchObject({
+      radialShape: { pointCount: 5 },
+      cornerRadius: { cornerRadius: { kind: 'uniform', value: 12 } },
+      cornerSmoothing: { cornerSmoothing: 0.5 },
+    });
+    expect(nodesByName.get('Rounded Preview Star')?.components).toMatchObject({
+      radialShape: { pointCount: 6, innerRatio: 0.45 },
+      cornerRadius: { cornerRadius: { kind: 'uniform', value: 10 } },
+      cornerSmoothing: { cornerSmoothing: 0.4 },
+    });
   });
 
   it('reserves only resolved transform rows and keeps derived reservations distinct from protected provenance', () => {
@@ -344,6 +452,16 @@ describe("scenarioCatalog", () => {
         classification: 'measured',
       },
       {
+        id: 'TRN-RESIZE-001',
+        title: 'Shift and Alt resize recompute uniformity and anchor at the stationary pointer',
+        classification: 'owner-decided',
+      },
+      {
+        id: 'TRN-FLIP-002B',
+        title: 'panel flip keeps single selection in place and reflects multi-selection by scope',
+        classification: 'owner-decided',
+      },
+      {
         id: 'TRN-CARRY-001',
         title: 'a selected descendant is transformed exactly once by its own scope',
         classification: 'derived',
@@ -356,9 +474,9 @@ describe("scenarioCatalog", () => {
     ]);
     expect(SELECTION_TRANSFORM_E2E_CASES.map((entry) => entry.id)).not.toEqual(
       expect.arrayContaining<string>([
-        'TRN-RESIZE-001',
         'TRN-FLIP-001',
         'TRN-FLIP-002',
+        'TRN-FLIP-002A',
         'TRN-FLIP-003',
         'TRN-GUARD-001A',
         'TRN-GUARD-001B',

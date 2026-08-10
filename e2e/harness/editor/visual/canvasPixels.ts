@@ -8,6 +8,16 @@ export interface CanvasPixel {
   readonly a: number;
 }
 
+export interface ContourMaskColours {
+  readonly fill: CanvasPixel;
+  readonly background: CanvasPixel;
+}
+
+export interface ContourMaskDistance {
+  readonly changedPixels: number;
+  readonly totalPixels: number;
+}
+
 /** Where to sample, as a 0..1 fraction of the captured image. */
 export interface CanvasSamplePoint {
   readonly x: number;
@@ -72,6 +82,101 @@ export function channelDistance(left: CanvasPixel, right: CanvasPixel): number {
     Math.abs(left.g - right.g),
     Math.abs(left.b - right.b),
   );
+}
+
+function maskForKnownColours(
+  data: Uint8Array,
+  colours: ContourMaskColours,
+): Uint8Array {
+  const mask = new Uint8Array(data.length / 4);
+  for (let pixel = 0; pixel < mask.length; pixel += 1) {
+    const offset = pixel * 4;
+    const red = data[offset] ?? 0;
+    const green = data[offset + 1] ?? 0;
+    const blue = data[offset + 2] ?? 0;
+    const fillDistance = Math.max(
+      Math.abs(red - colours.fill.r),
+      Math.abs(green - colours.fill.g),
+      Math.abs(blue - colours.fill.b),
+    );
+    const backgroundDistance = Math.max(
+      Math.abs(red - colours.background.r),
+      Math.abs(green - colours.background.g),
+      Math.abs(blue - colours.background.b),
+    );
+    mask[pixel] = fillDistance < backgroundDistance ? 1 : 0;
+  }
+  return mask;
+}
+
+function hasForegroundWithinOnePixel(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+): boolean {
+  const top = Math.max(0, y - 1);
+  const bottom = Math.min(height - 1, y + 1);
+  const left = Math.max(0, x - 1);
+  const right = Math.min(width - 1, x + 1);
+  for (let neighbourY = top; neighbourY <= bottom; neighbourY += 1) {
+    for (let neighbourX = left; neighbourX <= right; neighbourX += 1) {
+      if (mask[neighbourY * width + neighbourX] === 1) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Symmetric contour difference for a fixed screenshot region. Pixels are
+ * classified against the fixture's known colours, then each foreground mask
+ * receives one device pixel of boundary tolerance before unmatched pixels are
+ * counted.
+ */
+export function contourMaskDistance(
+  beforePng: Buffer,
+  afterPng: Buffer,
+  colours: ContourMaskColours,
+): ContourMaskDistance {
+  const before = decodeRgbaImage(beforePng, 'Before contour capture');
+  const after = decodeRgbaImage(afterPng, 'After contour capture');
+  if (before.width !== after.width || before.height !== after.height) {
+    throw new Error(
+      `Contour captures must have the same dimensions; received ${before.width}x${before.height} and ${after.width}x${after.height}`,
+    );
+  }
+
+  const beforeMask = maskForKnownColours(before.data, colours);
+  const afterMask = maskForKnownColours(after.data, colours);
+  const changed = new Set<number>();
+  for (let y = 0; y < before.height; y += 1) {
+    for (let x = 0; x < before.width; x += 1) {
+      const index = y * before.width + x;
+      if (
+        beforeMask[index] === 1 &&
+        !hasForegroundWithinOnePixel(afterMask, after.width, after.height, x, y)
+      ) {
+        changed.add(index);
+      }
+      if (
+        afterMask[index] === 1 &&
+        !hasForegroundWithinOnePixel(
+          beforeMask,
+          before.width,
+          before.height,
+          x,
+          y,
+        )
+      ) {
+        changed.add(index);
+      }
+    }
+  }
+  return Object.freeze({
+    changedPixels: changed.size,
+    totalPixels: before.width * before.height,
+  });
 }
 
 export function formatPixel(pixel: CanvasPixel): string {

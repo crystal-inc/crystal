@@ -314,7 +314,11 @@ function keyLabel(action: KeyInputAction): string {
   return action.kind === "physicalKey" ? action.key : action.character;
 }
 
-function validateProgram(id: string, ticks: readonly InputTick[]): void {
+function validateProgram(
+  id: string,
+  ticks: readonly InputTick[],
+  requireReleased: boolean,
+): void {
   if (typeof id !== "string" || id.trim().length === 0) {
     throw new Error("Input program id must be non-whitespace");
   }
@@ -405,21 +409,24 @@ function validateProgram(id: string, ticks: readonly InputTick[]): void {
     throw new Error("Input program requires at least one device action");
   }
 
-  const heldKey = pressedKeys.values().next().value;
-  if (heldKey !== undefined) {
-    throw new Error(`Key still down at program end: ${heldKey}`);
-  }
-  const heldButton = pressedButtons.values().next().value;
-  if (heldButton !== undefined) {
-    throw new Error(`Pointer button still down at program end: ${heldButton}`);
+  if (requireReleased) {
+    const heldKey = pressedKeys.values().next().value;
+    if (heldKey !== undefined) {
+      throw new Error(`Key still down at program end: ${heldKey}`);
+    }
+    const heldButton = pressedButtons.values().next().value;
+    if (heldButton !== undefined) {
+      throw new Error(
+        `Pointer button still down at program end: ${heldButton}`,
+      );
+    }
   }
 }
 
-export function createInputProgram(
+function copyInputProgram(
   id: string,
   ticks: readonly InputTick[],
 ): InputProgram {
-  validateProgram(id, ticks);
   return {
     id,
     ticks: ticks.map((tick) => ({
@@ -427,6 +434,23 @@ export function createInputProgram(
       durationMs: tick.durationMs,
     })),
   };
+}
+
+export function createInputProgram(
+  id: string,
+  ticks: readonly InputTick[],
+): InputProgram {
+  validateProgram(id, ticks, true);
+  return copyInputProgram(id, ticks);
+}
+
+/** Canonical program prefix whose depressed sources are transport-owned. */
+export function createHeldInputProgram(
+  id: string,
+  ticks: readonly InputTick[],
+): InputProgram {
+  validateProgram(id, ticks, false);
+  return copyInputProgram(id, ticks);
 }
 
 export function requiredCapabilities(

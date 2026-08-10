@@ -5,12 +5,39 @@ import { encode } from 'fast-png';
 
 import {
   channelDistance,
+  contourMaskDistance,
   darkestCanvasPixel,
   readCanvasPixel,
 } from '../../../../harness/editor/visual/canvasPixels.ts';
 
+const BACKGROUND = Object.freeze({ r: 250, g: 250, b: 250, a: 255 });
+const FILL = Object.freeze({ r: 217, g: 217, b: 217, a: 255 });
+
+function maskCapture(
+  width: number,
+  height: number,
+  contains: (x: number, y: number) => boolean,
+  antialias?: (x: number, y: number) => boolean,
+): Buffer {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const pixel = contains(x, y)
+        ? FILL
+        : antialias?.(x, y)
+          ? { r: 232, g: 232, b: 232, a: 255 }
+          : BACKGROUND;
+      const offset = (y * width + x) * 4;
+      data.set([pixel.r, pixel.g, pixel.b, pixel.a], offset);
+    }
+  }
+  return Buffer.from(encode({ width, height, channels: 4, depth: 8, data }));
+}
+
 /** A 4x4 RGBA capture, white unless the caller darkened a pixel. */
-function capture(darken: (data: Uint8Array, at: (x: number, y: number) => number) => void): Buffer {
+function capture(
+  darken: (data: Uint8Array, at: (x: number, y: number) => number) => void,
+): Buffer {
   const width = 4;
   const height = 4;
   const data = new Uint8Array(width * height * 4).fill(255);
@@ -35,7 +62,10 @@ describe('darkestCanvasPixel', () => {
     });
 
     assert.equal(readCanvasPixel(png, { x: 0.5, y: 0.5 }).r, 255);
-    assert.equal(darkestCanvasPixel(png, { x: 0, y: 0, width: 1, height: 1 }).r, 10);
+    assert.equal(
+      darkestCanvasPixel(png, { x: 0, y: 0, width: 1, height: 1 }).r,
+      10,
+    );
   });
 
   it('sees only the region it was given', () => {
@@ -46,7 +76,12 @@ describe('darkestCanvasPixel', () => {
       data[at(0, 0)] = 0;
     });
 
-    const bottom = darkestCanvasPixel(png, { x: 0, y: 0.5, width: 1, height: 0.5 });
+    const bottom = darkestCanvasPixel(png, {
+      x: 0,
+      y: 0.5,
+      width: 1,
+      height: 0.5,
+    });
     const top = darkestCanvasPixel(png, { x: 0, y: 0, width: 1, height: 0.5 });
 
     assert.equal(bottom.r, 255);
@@ -60,6 +95,65 @@ describe('darkestCanvasPixel', () => {
     assert.throws(
       () => darkestCanvasPixel(png, { x: 0.5, y: 0, width: 0.9, height: 1 }),
       /0\.\.1 fraction/,
+    );
+  });
+});
+
+describe('contourMaskDistance', () => {
+  it('tolerates a one-device-pixel antialias boundary displacement', () => {
+    const before = maskCapture(
+      16,
+      16,
+      (x, y) => x >= 4 && x <= 11 && y >= 4 && y <= 11,
+      (x, y) => x >= 3 && x <= 12 && y >= 3 && y <= 12,
+    );
+    const after = maskCapture(
+      16,
+      16,
+      (x, y) => x >= 5 && x <= 12 && y >= 4 && y <= 11,
+      (x, y) => x >= 4 && x <= 13 && y >= 3 && y <= 12,
+    );
+
+    assert.deepEqual(
+      contourMaskDistance(before, after, {
+        fill: FILL,
+        background: BACKGROUND,
+      }),
+      { changedPixels: 0, totalPixels: 256 },
+    );
+  });
+
+  it('reports an elliptically stretched rounded corner beyond the dilation', () => {
+    const rounded = maskCapture(24, 20, (x, y) => {
+      const dx = Math.max(0, 5 - x, x - 18);
+      const dy = Math.max(0, 5 - y, y - 14);
+      return dx * dx + dy * dy <= 25;
+    });
+    const stretched = maskCapture(24, 20, (x, y) => {
+      const dx = Math.max(0, 2 - x, x - 21) / 2;
+      const dy = Math.max(0, 6 - y, y - 13);
+      return dx * dx + dy * dy <= 16;
+    });
+
+    const result = contourMaskDistance(rounded, stretched, {
+      fill: FILL,
+      background: BACKGROUND,
+    });
+    assert.equal(result.totalPixels, 480);
+    assert.ok(result.changedPixels > 24, JSON.stringify(result));
+  });
+
+  it('requires equal-size RGBA captures', () => {
+    const left = maskCapture(4, 4, () => false);
+    const right = maskCapture(5, 4, () => false);
+
+    assert.throws(
+      () =>
+        contourMaskDistance(left, right, {
+          fill: FILL,
+          background: BACKGROUND,
+        }),
+      /same dimensions/,
     );
   });
 });

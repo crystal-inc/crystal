@@ -60,6 +60,18 @@ export const SELECTION_TRANSFORM_E2E_CASES = [
     classification: 'measured',
   },
   {
+    id: 'TRN-RESIZE-001',
+    title:
+      'Shift and Alt resize recompute uniformity and anchor at the stationary pointer',
+    classification: 'owner-decided',
+  },
+  {
+    id: 'TRN-FLIP-002B',
+    title:
+      'panel flip keeps single selection in place and reflects multi-selection by scope',
+    classification: 'owner-decided',
+  },
+  {
     id: 'TRN-CARRY-001',
     title: 'a selected descendant is transformed exactly once by its own scope',
     classification: 'derived',
@@ -931,6 +943,75 @@ const SELECTION_TRANSFORM_FIXTURES = [
     parentId: 'e2e-transform-carry-descendant',
     transform: { x: 20, y: 15, width: 45, height: 30, rotation: 7 },
   },
+  {
+    type: 'frame',
+    id: 'e2e-transform-modifier-parent-a',
+    name: 'Two Scope Modifier Frame A',
+    transform: { x: 500, y: 300, width: 2000, height: 2000, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-modifier-member-a',
+    name: 'Two Scope Modifier Member A',
+    parentId: 'e2e-transform-modifier-parent-a',
+    transform: { x: 100, y: 120, width: 140, height: 70, rotation: 23 },
+  },
+  {
+    type: 'frame',
+    id: 'e2e-transform-modifier-parent-b',
+    name: 'Two Scope Modifier Frame B',
+    transform: { x: 1500, y: 900, width: 2000, height: 2000, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-modifier-member-b',
+    name: 'Two Scope Modifier Member B',
+    parentId: 'e2e-transform-modifier-parent-b',
+    transform: { x: 180, y: 160, width: 220, height: 130, rotation: 23 },
+  },
+  {
+    type: 'polygon',
+    id: 'e2e-transform-rounded-polygon',
+    name: 'Rounded Preview Polygon',
+    transform: { x: 1200, y: 100, width: 220, height: 70, rotation: 0 },
+    radialShape: { pointCount: 5 },
+    cornerRadius: 12,
+    cornerSmoothing: 0.5,
+  },
+  {
+    type: 'star',
+    id: 'e2e-transform-rounded-star',
+    name: 'Rounded Preview Star',
+    transform: { x: 1200, y: 300, width: 160, height: 90, rotation: 0 },
+    radialShape: { pointCount: 6, innerRatio: 0.45 },
+    cornerRadius: 10,
+    cornerSmoothing: 0.4,
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-flip-small',
+    name: 'Scoped Flip Small',
+    transform: { x: 410, y: 560, width: 20, height: 30, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-flip-large',
+    name: 'Scoped Flip Large',
+    transform: { x: 490, y: 650, width: 40, height: 50, rotation: 0 },
+  },
+  {
+    type: 'frame',
+    id: 'e2e-transform-single-flip-frame',
+    name: 'Single Flip Frame',
+    transform: { x: 1530, y: 2575, width: 140, height: 50, rotation: 37 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-single-flip-marker',
+    name: 'Single Flip Marker',
+    parentId: 'e2e-transform-single-flip-frame',
+    transform: { x: 15, y: 5, width: 10, height: 10, rotation: 0 },
+  },
 ] as const;
 
 // Validate the public selector surface at module load, before a workspace can
@@ -943,10 +1024,36 @@ function buildSelectionTransformsScenario(
   const graph = requirePage(context, MAIN_PAGE.key);
   addGlobalSet(context.variables);
   for (const fixture of SELECTION_TRANSFORM_FIXTURES) {
-    const base =
-      fixture.type === 'frame'
-        ? createNode('frame', { transform: fixture.transform })
-        : createNode('rect', { transform: fixture.transform });
+    const base = (() => {
+      switch (fixture.type) {
+        case 'frame':
+          return createNode('frame', { transform: fixture.transform });
+        case 'polygon':
+          return createNode('polygon', {
+            transform: fixture.transform,
+            radialShape: fixture.radialShape,
+            cornerRadius: {
+              cornerRadius: { kind: 'uniform', value: fixture.cornerRadius },
+            },
+            cornerSmoothing: {
+              cornerSmoothing: fixture.cornerSmoothing,
+            },
+          });
+        case 'star':
+          return createNode('star', {
+            transform: fixture.transform,
+            radialShape: fixture.radialShape,
+            cornerRadius: {
+              cornerRadius: { kind: 'uniform', value: fixture.cornerRadius },
+            },
+            cornerSmoothing: {
+              cornerSmoothing: fixture.cornerSmoothing,
+            },
+          });
+        case 'rect':
+          return createNode('rect', { transform: fixture.transform });
+      }
+    })();
     graph.addNode(
       { ...base, id: fixture.id, name: fixture.name },
       'parentId' in fixture ? fixture.parentId : undefined,

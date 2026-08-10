@@ -1,4 +1,5 @@
 import {
+  createHeldInputProgram,
   createInputProgram,
   type InputAction,
   type InputProgram,
@@ -155,10 +156,9 @@ function hasDurationBearingAction(actions: readonly InputAction[]): boolean {
   );
 }
 
-export function encodeW3cInputProgram(
-  program: InputProgram,
+function encodeValidatedW3cInputProgram(
+  validated: InputProgram,
 ): readonly W3cInputSource[] {
-  const validated = createInputProgram(program.id, program.ticks);
   const hasKey = validated.ticks.some((tick) =>
     tick.actions.some((action) => action.device === "key"),
   );
@@ -270,4 +270,20 @@ export function encodeW3cInputProgram(
     });
   }
   return sources;
+}
+
+export function encodeW3cInputProgram(
+  program: InputProgram,
+): readonly W3cInputSource[] {
+  return encodeValidatedW3cInputProgram(
+    createInputProgram(program.id, program.ticks),
+  );
+}
+
+export function encodeW3cHeldInputProgram(
+  program: InputProgram,
+): readonly W3cInputSource[] {
+  return encodeValidatedW3cInputProgram(
+    createHeldInputProgram(program.id, program.ticks),
+  );
 }
