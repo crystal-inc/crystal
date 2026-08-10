@@ -624,6 +624,7 @@ inherited nested untracked duplicate. Never add the inherited nested path.
 
 **Files:**
 
+- Modify: `apps/server/src/contracts/frontier-portfolio/presentation.ts`
 - Modify: `apps/server/src/contracts/frontier-run/candidate-commit-artifacts.ts`
 - Modify: `apps/server/src/contracts/frontier-run/candidate-commit.ts`
 - Modify: `apps/server/src/contracts/frontier-run/projection.ts`
@@ -636,6 +637,7 @@ inherited nested untracked duplicate. Never add the inherited nested path.
 - Modify: `apps/server/src/features/frontier-run/application/read-artifact.usecase.ts`
 - Modify: `apps/server/src/features/frontier-run/adapters/inbound/frontier-run.http.ts`
 - Modify: `apps/server/src/features/frontier-run/frontier-run.module.ts`
+- Modify: `apps/server/__tests__/contracts/frontier-portfolio/presentation.test.ts`
 - Modify: `apps/server/__tests__/contracts/frontier-run/candidate-commit.test.ts`
 - Modify: `apps/server/__tests__/contracts/frontier-run/projection.test.ts`
 - Create: `apps/server/__tests__/features/frontier-run/application/present-frontier-portfolio.usecase.test.ts`
@@ -701,6 +703,9 @@ type PortfolioPresentedEventV1 = {
 
 Product acceptance intent/decision/event replaces `recommendationRef` with `presentationRef`.
 Historical recommendation fields/events remain parseable but cannot satisfy the product resolver.
+Authority failures that do not carry a structurally validated Tier A/Tier B or blocked/abstained
+outcome use closed neutral `qualification-refused` / `copy-risk-refused` omission codes; the
+publisher never fabricates a more specific cause from an arbitrary exception.
 
 - [ ] **Step 1: Write failing publication, CAS, migration, and offline-integration tests**
 
@@ -770,6 +775,7 @@ sub_git .private/glaze-server diff --check
 ```bash
 source scripts/sub-git.sh
 sub_git .private/glaze-server add \
+  apps/server/src/contracts/frontier-portfolio/presentation.ts \
   apps/server/src/contracts/frontier-run/candidate-commit-artifacts.ts \
   apps/server/src/contracts/frontier-run/candidate-commit.ts \
   apps/server/src/contracts/frontier-run/projection.ts \
@@ -782,6 +788,7 @@ sub_git .private/glaze-server add \
   apps/server/src/features/frontier-run/application/read-artifact.usecase.ts \
   apps/server/src/features/frontier-run/adapters/inbound/frontier-run.http.ts \
   apps/server/src/features/frontier-run/frontier-run.module.ts \
+  apps/server/__tests__/contracts/frontier-portfolio/presentation.test.ts \
   apps/server/__tests__/contracts/frontier-run/candidate-commit.test.ts \
   apps/server/__tests__/contracts/frontier-run/projection.test.ts \
   apps/server/__tests__/features/frontier-run/application/present-frontier-portfolio.usecase.test.ts \
