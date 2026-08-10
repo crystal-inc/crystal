@@ -5,13 +5,39 @@ import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
+import {
+  HEADER_SIZE,
+  RADIAL_OFFSETS,
+  RADIAL_RECORD_SIZE,
+  RECORD_TAG_V2_SIZE,
+} from '../../../src/render-core/generated/deltaLayoutV2';
 
 /** Serialize `graph` as a bulk and decode it back into a mirror pool. */
-function roundTrip(graph: ReturnType<typeof createStandaloneSceneGraph>): DecodedPoolV2 {
-  const buf = new DeltaSerializerV2(graph, new LocalScene(graph)).serializeBulk();
+function roundTrip(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+): DecodedPoolV2 {
+  const buf = new DeltaSerializerV2(
+    graph,
+    new LocalScene(graph),
+  ).serializeBulk();
   const pool = new DecodedPoolV2();
   applyDeltaV2ToPool(pool, buf);
   return pool;
+}
+
+function serializedRadialNode(type: 'polygon' | 'star'): ArrayBuffer {
+  const graph = createStandaloneSceneGraph();
+  graph.addNode(
+    createNode(type, {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      radialShape:
+        type === 'polygon'
+          ? { pointCount: 5 }
+          : { pointCount: 5, innerRatio: 0.4 },
+    }),
+    null,
+  );
+  return new DeltaSerializerV2(graph, new LocalScene(graph)).serializeBulk();
 }
 
 describe('DeltaSerializerV2 — radial parameter transport', () => {
@@ -63,9 +89,27 @@ describe('DeltaSerializerV2 — radial parameter transport', () => {
             {
               closed: true,
               vertices: [
-                { x: 50, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
-                { x: 100, y: 100, handleIn: null, handleOut: null, vertexType: 'straight' },
-                { x: 0, y: 100, handleIn: null, handleOut: null, vertexType: 'straight' },
+                {
+                  x: 50,
+                  y: 0,
+                  handleIn: null,
+                  handleOut: null,
+                  vertexType: 'straight',
+                },
+                {
+                  x: 100,
+                  y: 100,
+                  handleIn: null,
+                  handleOut: null,
+                  vertexType: 'straight',
+                },
+                {
+                  x: 0,
+                  y: 100,
+                  handleIn: null,
+                  handleOut: null,
+                  vertexType: 'straight',
+                },
               ],
             },
           ],
@@ -79,6 +123,21 @@ describe('DeltaSerializerV2 — radial parameter transport', () => {
     expect(shape!.kind).toBe('path');
     expect(shape!.path).not.toBeNull();
     expect(shape!.radial).toBeNull();
+  });
+
+  it('rejects a RADIAL record with unknown flags at the reader boundary', () => {
+    // This mirrors the Rust reader's InvalidGeometry=-10 gate. The reference
+    // decoder is intentionally strict too, so a future writer cannot emit a
+    // forward-compatible-looking flag that render-core would fail-close.
+    const bytes = serializedRadialNode('polygon');
+    const view = new DataView(bytes);
+    const bodyLength = view.getUint32(HEADER_SIZE + 4, true);
+    // RADIAL is the terminal v5 section, after optional appearance sections.
+    const radialOffset =
+      HEADER_SIZE + RECORD_TAG_V2_SIZE + bodyLength - RADIAL_RECORD_SIZE;
+    view.setUint8(radialOffset + RADIAL_OFFSETS.flags, 0b10);
+
+    expect(() => applyDeltaV2ToPool(new DecodedPoolV2(), bytes)).toThrow();
   });
 
   it('property: every valid polygon/star parameter pair round-trips through RADIAL only', () => {

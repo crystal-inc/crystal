@@ -4,7 +4,7 @@
 //! `SILHOUETTE_CACHE` / `SilhouetteCache.map`, so they live in `cache.rs`.)
 
 use super::*;
-use crate::scene::modifiers::{EffectiveLocal, Modifiers};
+use crate::scene::modifiers::{EffectiveLocal, Modifiers, MAX_MODIFIER_BOX_SPAN};
 use crate::scene::paint_data::{
     ArrowheadKind, FillRule, PathData, PathVertex, PointsData, SubPath, VertexType,
 };
@@ -487,6 +487,161 @@ fn radial_uses_live_box_and_uniform_live_radius_with_committed_smoothing() {
         };
         assert!(silhouette(&shape, &non_uniform).is_none());
     }
+}
+
+#[test]
+fn radial_boundary_rejects_invalid_geometry_and_sanitizes_live_box_inputs() {
+    // A polygon/star has no baked PATH fallback: missing scene-owned radial
+    // parameters or a per-corner live radius are both rejected before a path is
+    // built. This would fail if radial dispatch started accepting PATH/refit.
+    let missing_radial = Shape {
+        id: 1,
+        kind: Kind::Polygon,
+        w: 100.0,
+        h: 80.0,
+        path: Some(triangle_contour()),
+        ..Shape::default()
+    };
+    assert!(silhouette(
+        &missing_radial,
+        &EffectiveLocal::from_shape(&missing_radial)
+    )
+    .is_none());
+
+    let radial = RadialShapeData {
+        point_count: 5,
+        inner_ratio: Some(0.4),
+    };
+    let shape = Shape {
+        id: 1,
+        kind: Kind::Star,
+        w: 100.0,
+        h: 80.0,
+        radial: Some(radial),
+        ..Shape::default()
+    };
+    let non_uniform = EffectiveLocal {
+        corner_radius: [8.0, 8.0, 7.0, 8.0],
+        ..EffectiveLocal::from_shape(&shape)
+    };
+    assert!(silhouette(&shape, &non_uniform).is_none());
+
+    // The direct kernel is fail-closed for untrusted dimensions, while every
+    // finite signed/zero dimension remains a valid (possibly mirrored or
+    // degenerate) contour.
+    for (width, height) in [
+        (f32::NAN, 80.0),
+        (100.0, f32::NAN),
+        (f32::INFINITY, 80.0),
+        (100.0, f32::NEG_INFINITY),
+    ] {
+        assert!(radial_path(&radial, width, height, 8.0, 0.4, 0.0).is_none());
+    }
+    for (width, height) in [(-100.0, 80.0), (100.0, -80.0), (0.0, 80.0), (100.0, 0.0)] {
+        assert!(radial_path(&radial, width, height, 8.0, 0.4, 0.0).is_some());
+    }
+
+    // Auxiliary values normalize at the one radial boundary: negative/non-finite
+    // radius and smoothing produce the same silhouette as their canonical zero.
+    let normalized = radial_path(&radial, 100.0, 80.0, -1.0, f32::NAN, 0.0).unwrap();
+    let canonical = radial_path(&radial, 100.0, 80.0, 0.0, 0.0, 0.0).unwrap();
+    assert_eq!(path_verbs(&normalized), path_verbs(&canonical));
+    assert_eq!(path_points(&normalized), path_points(&canonical));
+
+    // The raw modifier boundary sanitizes a malformed live box before it reaches
+    // the finite-only kernel: NaN becomes zero and infinity is span-capped.
+    let mut modifiers = Modifiers::new();
+    modifiers.set_box(1, 0.0, 0.0, f32::NAN, f32::INFINITY, 0.0, 0.0, false);
+    let effective = modifiers.effective_local(&shape);
+    assert_eq!((effective.w, effective.h), (0.0, MAX_MODIFIER_BOX_SPAN));
+    assert!(silhouette(&shape, &effective).is_some());
+}
+
+#[test]
+fn every_radial_input_independently_changes_the_pure_silhouette() {
+    // Each source of radial geometry must be visible in the pure path result.
+    // A cache key that splits without a silhouette change is accidental churn;
+    // a silhouette change without a key split would be stale-cache corruption.
+    let base = Shape {
+        id: 1,
+        kind: Kind::Star,
+        w: 200.0,
+        h: 120.0,
+        corner_radius: [8.0; 4],
+        corner_smoothing: 0.6,
+        radial: Some(RadialShapeData {
+            point_count: 8,
+            inner_ratio: Some(0.4),
+        }),
+        ..Shape::default()
+    };
+    let base_eff = EffectiveLocal::from_shape(&base);
+    let baseline = silhouette_lod(&base, &base_eff, 0.0).unwrap();
+
+    let mut point_count = base.clone();
+    point_count.radial.as_mut().unwrap().point_count = 59;
+    let mut inner_ratio = base.clone();
+    inner_ratio.radial.as_mut().unwrap().inner_ratio = Some(0.5);
+    let mut smoothing = base.clone();
+    smoothing.corner_smoothing = 0.7;
+    let width = EffectiveLocal {
+        w: 201.0,
+        ..base_eff
+    };
+    let height = EffectiveLocal {
+        h: 121.0,
+        ..base_eff
+    };
+    let radius = EffectiveLocal {
+        corner_radius: [12.0; 4],
+        ..base_eff
+    };
+
+    let changed = [
+        (
+            "point count",
+            silhouette_lod(&point_count, &base_eff, 0.0).unwrap(),
+        ),
+        (
+            "inner ratio",
+            silhouette_lod(&inner_ratio, &base_eff, 0.0).unwrap(),
+        ),
+        ("live width", silhouette_lod(&base, &width, 0.0).unwrap()),
+        ("live height", silhouette_lod(&base, &height, 0.0).unwrap()),
+        (
+            "uniform radius",
+            silhouette_lod(&base, &radius, 0.0).unwrap(),
+        ),
+        (
+            "smoothing",
+            silhouette_lod(&smoothing, &base_eff, 0.0).unwrap(),
+        ),
+    ];
+    for (input, path) in changed {
+        assert_ne!(
+            path_points(&path),
+            path_points(&baseline),
+            "{input} must independently change the radial silhouette"
+        );
+    }
+
+    // LOD only engages above the simplification vertex gate, so it has its own
+    // otherwise-identical high-point-count pair.
+    let lod_base = Shape {
+        radial: Some(RadialShapeData {
+            point_count: 60,
+            inner_ratio: Some(0.4),
+        }),
+        ..base
+    };
+    let lod_eff = EffectiveLocal::from_shape(&lod_base);
+    let full = silhouette_lod(&lod_base, &lod_eff, 0.0).unwrap();
+    let simplified = silhouette_lod(&lod_base, &lod_eff, 10_000.0).unwrap();
+    assert_ne!(
+        path_points(&simplified),
+        path_points(&full),
+        "path-area threshold must independently change the radial silhouette"
+    );
 }
 
 /// Line / arrow points are the same story: the engine rescales them to the new
