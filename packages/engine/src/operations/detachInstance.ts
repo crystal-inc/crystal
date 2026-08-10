@@ -127,7 +127,9 @@ export function detachInstanceInPlace(
     }
 
     graph.updateComponent(instanceId, 'children', {
-      clipContent: variant.components.children.clipContent,
+      ...variant.components.children,
+      clipContent: variant.components.children.clipContent ?? false,
+      layout: variant.components.children.layout ?? null,
     });
     if (hasComponent(instance, 'componentProperties')) {
       graph.removeComponent(instanceId, 'componentProperties');

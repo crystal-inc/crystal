@@ -1,5 +1,8 @@
 import type { BaseNode } from '../nodes/types';
-import { clearValueSourceEntries } from '../variables/binding/valueSourceEntries';
+import {
+  clearCollectionValueSourceEntries,
+  clearValueSourceEntries,
+} from '../variables/binding/valueSourceEntries';
 import { COLLECTION_KEYS, type CollectionKey, type SceneGraphLike } from './SceneGraphLike';
 import { TRANSFORM_HEIGHT, TRANSFORM_WIDTH } from './keys';
 
@@ -237,6 +240,7 @@ export function clearInstanceOverride(
   switch (override.kind) {
     case 'collection': {
       if (node.components[override.key] === undefined) return false;
+      clearCollectionValueSourceEntries(graph, instanceId, override.key);
       graph.removeComponent(instanceId, override.key);
       return true;
     }
