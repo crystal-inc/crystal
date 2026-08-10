@@ -77,7 +77,7 @@ describe('candidate commit architecture', () => {
     );
   });
 
-  it('keeps ledger root ownership and writes confined to the ledger module', () => {
+  it('keeps ledger root ownership confined and allows only authoritative receipt consumers', () => {
     expect(filesContaining([WORKSPACE_SRC], /\bCANDIDATE_COMMITS\b/)).toEqual([
       'packages/workspace/src/doc/workspaceRoots.ts',
       'packages/workspace/src/operations/candidate/candidateCommitLedger.ts',
@@ -87,6 +87,7 @@ describe('candidate commit architecture', () => {
     ).toEqual([
       'packages/workspace/src/operations/candidate/candidateCommitLedger.ts',
       'packages/workspace/src/operations/candidate/commitAcceptedCandidate.ts',
+      'packages/workspace/src/operations/candidate/postInsertEditCapture.ts',
     ]);
   });
 

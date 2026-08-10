@@ -18,7 +18,7 @@ export {
   type CandidateVariableInput,
   type CandidateVariableModeInput,
   type CandidateVariableSetInput,
-} from "./candidateOperation";
+} from './candidateOperation';
 export {
   applyCandidateOperations,
   createCandidateImmutableResourceContext,
@@ -29,20 +29,20 @@ export {
   type CandidateDiagnostic,
   type CandidateImmutableResourceContext,
   type CreateCandidateImmutableResourceContextInput,
-} from "./applyCandidateOperations";
-export { nodeForestToCandidateOperations } from "./nodeForestToCandidateOperations";
+} from './applyCandidateOperations';
+export { nodeForestToCandidateOperations } from './nodeForestToCandidateOperations';
 export {
   createCandidateInstance,
   type PreparedCandidateInstance,
-} from "./createCandidateInstance";
+} from './createCandidateInstance';
 export {
   assertAuthority,
   parseCandidateAuthority,
   CandidateAuthorityError,
   type CandidateAuthorityV1,
   type NativePatchPreconditionV1,
-} from "./candidateAuthority";
-export { assertPatchPreconditions } from "./patchPreconditions";
+} from './candidateAuthority';
+export { assertPatchPreconditions } from './patchPreconditions';
 export {
   guardFromCandidatePlacementBinding,
   hashCandidateOperations,
@@ -65,29 +65,29 @@ export {
   type DesignProgramSourceMapV1,
   type GenerationScope,
   type PlaceCandidateRootOperation,
-} from "./candidatePlacementContracts";
+} from './candidatePlacementContracts';
 export {
   hashCandidatePlacementOperations,
   hashCandidateRootSubtree,
   hashPlacementPageRoots,
   hashPlacementParentRecord,
   hashPlacementSiblingOrder,
-} from "./candidatePlacementFingerprints";
+} from './candidatePlacementFingerprints';
 export {
   createCandidatePlacementAuthorization,
   type CandidatePlacementTargetRequestV1,
   type CreateCandidatePlacementAuthorizationInput,
-} from "./createCandidatePlacementAuthorization";
+} from './createCandidatePlacementAuthorization';
 export {
   assertCandidatePlacementTarget,
   deriveCandidatePlacementOperations,
   type CandidatePlacementFailureCode,
-} from "./candidatePlacementExecution";
+} from './candidatePlacementExecution';
 export {
   bindCandidatePlacement,
   type BindCandidatePlacementInput,
   type BindCandidatePlacementResult,
-} from "./bindCandidatePlacement";
+} from './bindCandidatePlacement';
 export {
   CANDIDATE_COMMIT_DEPENDENCY_KINDS,
   FRONTIER_ARTIFACT_KINDS_V1,
@@ -113,7 +113,7 @@ export {
   type CandidateCommitReceiptV1,
   type FrontierArtifactKindV1,
   type OwnerScopedArtifactRefV1,
-} from "./candidateCommitContracts";
+} from './candidateCommitContracts';
 export {
   hashCandidateCommitPlacementState,
   hashCandidateCommitRelevantTarget,
@@ -126,7 +126,7 @@ export {
   type CandidateCommitTopLevelTargetStateV1,
   type ObserveCandidateCommitPlacementStateInput,
   type ObserveCandidateCommitRelevantTargetInput,
-} from "./candidateCommitFingerprints";
+} from './candidateCommitFingerprints';
 export {
   commitAcceptedCandidate,
   type CandidateCommitDependencyAuthority,
@@ -134,4 +134,39 @@ export {
   type CandidateCommitFailureCode,
   type CommitAcceptedCandidateInput,
   type CommitAcceptedCandidateResult,
-} from "./commitAcceptedCandidate";
+} from './commitAcceptedCandidate';
+export {
+  POST_INSERT_EDIT_BATCH_CONTRACT_DESCRIPTOR,
+  POST_INSERT_EDIT_BATCH_CONTRACT_HASH,
+  POST_INSERT_EDIT_CAPTURE_LIMITS,
+  POST_INSERT_EDIT_CATEGORIES,
+  POST_INSERT_EDIT_STOP_REASONS,
+  PostInsertEditContractError,
+  hashPostInsertEditBatch,
+  parsePostInsertEditBatch,
+  type PostInsertEditBatchV1,
+  type PostInsertEditCategoryV1,
+  type PostInsertEditSourceV1,
+  type PostInsertEditStopReasonV1,
+} from './postInsertEditContract';
+export {
+  hashPostInsertEditPrivacyProjection,
+  postInsertEditTextLengthBucket,
+  projectPostInsertEditNode,
+  projectPostInsertEditPrivacy,
+  summarizePostInsertEditNodeChanges,
+  type PostInsertEditNodeChangeSummaryV1,
+  type PostInsertEditNodeProjectionV1,
+  type PostInsertEditTextLengthBucket,
+} from './postInsertEditPrivacyProjection';
+export {
+  createPostInsertEditCaptureSession,
+  hashCreatedRootNodeIds,
+  type CreatePostInsertEditCaptureSessionInput,
+  type PostInsertEditCaptureSession,
+  type PostInsertEditClockPort,
+  type PostInsertEditCloseResultV1,
+  type PostInsertEditFlushResultV1,
+  type PostInsertEditFlushStatusV1,
+  type PostInsertEditSinkPort,
+} from './postInsertEditCapture';
