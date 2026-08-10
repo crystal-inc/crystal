@@ -20,7 +20,7 @@ type SelectionBoxPlacement = {
   readonly box: ScopeSelectionBox;
 };
 
-/** Re-express the exact box published by selection chrome in its parent. */
+/** Re-express the exact box published by selection chrome in its scope parent. */
 export function publishedSelectionBoxPlacement(
   entry: SelectionScopeBox,
 ): SelectionBoxPlacement | null {
@@ -34,8 +34,10 @@ export function publishedSelectionBoxPlacement(
 }
 
 /**
- * Re-express the exact world box that chrome published in its scope parent's
- * space. This is the sole world-to-parent conversion for a resize frame.
+ * Re-express the characterized resize-policy placement in its scope parent's
+ * space. This may differ from selection chrome's published box because
+ * `resizePolicyBox` preserves the historical rotation-only sheared-element
+ * frame.
  */
 export function selectionBoxPlacement(
   entry: SelectionScopeBox,
