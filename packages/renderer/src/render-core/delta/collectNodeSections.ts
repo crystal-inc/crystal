@@ -146,10 +146,13 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
     sections.arrowheads = node.components.arrowheads;
     sections.mask |= SECTION_BITS.points;
   }
-  const path = node.components.path;
-  if (path !== undefined && path.subPaths.length > 0) {
-    sections.path = path;
+  const geometry = geometryWireSectionFor(node);
+  if (geometry?.kind === 'path') {
+    sections.path = geometry.path;
     sections.mask |= SECTION_BITS.path;
+  } else if (geometry?.kind === 'radial') {
+    sections.radial = geometry.radial;
+    sections.mask |= SECTION_BITS.radial;
   }
   const image = node.components.image;
   if (image !== undefined) {
@@ -187,12 +190,36 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
     };
     sections.mask |= SECTION_BITS.componentProps;
   }
-  const radial: RadialShapeComponent | undefined = node.components.radialShape;
-  if (radial !== undefined) {
-    sections.radial = radial;
-    sections.mask |= SECTION_BITS.radial;
-  }
   return sections;
+}
+
+/**
+ * The canonical node primitive owns its geometry section. This prevents stale
+ * component data from crossing the renderer boundary as both PATH and RADIAL:
+ * polygon/star own RADIAL, authored paths own PATH, and every other primitive
+ * owns neither of these sections.
+ */
+function geometryWireSectionFor(
+  node: BaseNode,
+):
+  | { kind: 'path'; path: PathComponent }
+  | { kind: 'radial'; radial: RadialWireData }
+  | undefined {
+  switch (getGeometryConfig(node).primitive) {
+    case 'path': {
+      const path = node.components.path;
+      return path !== undefined && path.subPaths.length > 0
+        ? { kind: 'path', path }
+        : undefined;
+    }
+    case 'radial': {
+      const radial: RadialShapeComponent | undefined =
+        node.components.radialShape;
+      return radial !== undefined ? { kind: 'radial', radial } : undefined;
+    }
+    default:
+      return undefined;
+  }
 }
 
 /**
