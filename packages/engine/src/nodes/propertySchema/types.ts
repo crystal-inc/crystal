@@ -106,6 +106,8 @@ export type FieldSchemas<Value extends object> = {
 export interface ComponentPropertySchema<Value extends object> {
   readonly kind: 'fields';
   readonly fields: FieldSchemas<Value>;
+  /** Creates an optional supported component on its first semantic property edit. */
+  readonly create?: () => Value;
 }
 
 export type ComponentPropertySchemas = {

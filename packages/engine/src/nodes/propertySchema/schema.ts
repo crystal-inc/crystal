@@ -1,5 +1,6 @@
 import type { Effect, Fill, Stroke } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../../layout/types';
+import { DEFAULT_LAYOUT_CHILD_CONFIG } from '../../layout/defaults';
 import type {
   AppearanceComponent,
   ChildrenComponent,
@@ -97,10 +98,12 @@ const dynamicRecord = (
   bindable,
 });
 
-const fields = <Value extends object>() =>
+const fields = <Value extends object>(
+  options: { readonly create?: () => Value } = {},
+) =>
   <const Schema extends FieldSchemas<Value>>(
     value: Schema & Record<Exclude<keyof Schema, keyof Value>, never>,
-  ) => ({ kind: 'fields', fields: value } as const);
+  ) => ({ kind: 'fields', fields: value, ...options } as const);
 
 const STYLE = ['style'] as const;
 const CONTENT = ['content'] as const;
@@ -183,7 +186,9 @@ export const NODE_PROPERTY_SCHEMA = {
       wrap: property(['layout-container']),
     }),
   }),
-  layoutChild: fields<LayoutChildConfig>()({
+  layoutChild: fields<LayoutChildConfig>({
+    create: () => ({ ...DEFAULT_LAYOUT_CHILD_CONFIG }),
+  })({
     sizingAlongPrimary: property(['layout-child']),
     sizingAlongCross: property(['layout-child']),
     isAbsolute: property(['layout-child']),

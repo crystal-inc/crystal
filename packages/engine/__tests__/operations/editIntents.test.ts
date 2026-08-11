@@ -49,6 +49,38 @@ describe('semantic edit intent planning', () => {
     });
   });
 
+  it('materializes the canonical optional component when editing its property', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect');
+    node.id = 'child';
+    delete node.components.layoutChild;
+    graph.addNode(node);
+
+    const result = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: node.id },
+        property: {
+          kind: 'component-field',
+          component: 'layoutChild',
+          path: ['isAbsolute'],
+        },
+        value: true,
+      },
+    );
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.effectiveNode.components.layoutChild).toEqual({
+      sizingAlongPrimary: 'fixed',
+      sizingAlongCross: 'fixed',
+      isAbsolute: true,
+    });
+  });
+
   it('produces no plan when an exact property already has the requested value', () => {
     const graph = createStandaloneSceneGraph();
     const node = createTestNode('rect', { appearance: { opacity: 1 } });
