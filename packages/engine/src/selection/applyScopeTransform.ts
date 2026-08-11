@@ -1,9 +1,8 @@
 import {
   concatAffine,
-  decomposeAffine,
   invertAffine,
-  mapAffinePoint,
   transformAffine,
+  transformComponentFromAffine,
   IDENTITY_AFFINE,
   type Affine2D,
 } from '../geometry';
@@ -95,7 +94,8 @@ export function applyScopeTransform(
       concatAffine(frame.fromScope, concatAffine(matrix, frame.toScope)),
       local,
     );
-    const box = boxFromComposed(member.transform, composed);
+    const box = transformComponentFromAffine(member.transform, composed);
+    if (!box) return;
     patches.set(member.id, box);
     if (containers.has(member.id)) {
       frames.set(member.id, {
@@ -119,58 +119,4 @@ export function applyScopeTransform(
   }
 
   return patches;
-}
-
-/** Read a composed matrix back out as the box the model stores. */
-function boxFromComposed(
-  transform: TransformComponent,
-  composed: Affine2D,
-): TransformComponent {
-  const { rotation, skew, scaleX, scaleY } = decomposeAffine(composed);
-
-  // THE SIZE ABSORBS THE SCALE. The model has no scale fields — `width` and
-  // `height` are the parallelogram's side lengths — so a matrix that stretches
-  // an axis has to land as a longer side. `transformAffine` builds both axes
-  // as UNIT vectors, so the composed matrix's column lengths ARE the factors
-  // by which this matrix lengthens the member's own sides.
-  //
-  // `scaleX` carries the mirror sign (see `decomposeAffine`) and a side length
-  // is never negative, so the sign is dropped here and recovered as
-  // `flipHorizontal` below. `scaleY` is a length and never negative.
-  const width = transform.width * Math.abs(scaleX);
-  const height = transform.height * scaleY;
-
-  // POSITION COMES FROM THE CENTRE, NOT FROM A CORNER. `x`/`y` are the origin
-  // the box's size extends from BEFORE rotation and skew are applied about its
-  // centre, so the image of the member's local `(0, 0)` is its SPUN corner and
-  // not its new origin. The centre is the one point that survives the trip:
-  // `transformAffine` sends local `(w/2, h/2)` to `(x + w/2, y + h/2)` at any
-  // orientation, so wherever the composed matrix puts the old centre is where
-  // the new box must be centred.
-  //
-  // At rotation 0 the corner route happens to agree, which is exactly why
-  // getting this wrong stays invisible until something is turned.
-  const centre = mapAffinePoint(composed, {
-    x: transform.width / 2,
-    y: transform.height / 2,
-  });
-
-  return {
-    x: centre.x - width / 2,
-    y: centre.y - height / 2,
-    width,
-    height,
-    rotation,
-    // MIRRORING IS READ OFF THE COMPOSED MATRIX, not toggled against the
-    // member's stored flag: `composed` already contains the member's own
-    // reflection, so consulting the flag as well would count it twice and
-    // un-mirror an element nobody flipped.
-    //
-    // `skew` and `flipHorizontal` are always emitted, including at their
-    // neutral values. A patch is MERGED onto the node's transform, so a field
-    // left out keeps whatever was there before — an omission would strand a
-    // shear or a reflection that the new matrix has undone.
-    skew,
-    flipHorizontal: scaleX < 0,
-  };
 }

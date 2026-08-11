@@ -6,11 +6,12 @@
  * targets from the dragged nodes must merge overrides to stay in sync with
  * what the body renderer is actually drawing.
  *
- * Drag presence keeps true world x/y. Resize/rotate/scale presence is a hybrid
- * transport value: x/y encode a parent-local target plus the committed parent
- * offset, rotation encodes a reversible world delta, and the remaining box
- * fields are local. The decoder below is the one inverse used by selection
- * chrome and the render-core modifier bridge.
+ * Drag presence keeps true world x/y. Local-transform presence is already a
+ * complete parent-local box. Resize/rotate/scale presence is a hybrid transport
+ * value: x/y encode a parent-local target plus the committed parent offset,
+ * rotation encodes a reversible world delta, and the remaining box fields are
+ * local. The decoder below is the one inverse used by selection chrome and the
+ * render-core modifier bridge.
  */
 import {
   IDENTITY_AFFINE,
@@ -126,8 +127,8 @@ function hasBoxTransformInAncestry(
 
 function isBoxTransformGesture(
   kind: GestureKind,
-): kind is Extract<GestureKind, 'resize' | 'rotate' | 'scale'> {
-  return kind === 'resize' || kind === 'rotate' || kind === 'scale';
+): kind is Extract<GestureKind, 'local-transform' | 'resize' | 'rotate' | 'scale'> {
+  return kind === 'local-transform' || kind === 'resize' || kind === 'rotate' || kind === 'scale';
 }
 
 /**
@@ -143,7 +144,7 @@ export function decodeHybridTransformOverride(
   committedWorld: CommittedWorldTransform,
   committedParentOffset: Point,
 ): TransformComponent | null {
-  if (!isBoxTransformGesture(kind)) return null;
+  if (!isBoxTransformGesture(kind) || kind === 'local-transform') return null;
 
   return {
     ...committedLocal,
@@ -169,9 +170,10 @@ export function decodeHybridTransformOverride(
 
 /**
  * Resolve one node's transform in its committed parent's local space from the
- * captured presence frame. Box gestures use the canonical hybrid decoder;
- * drag's world-box origin is mapped back through the same effective ancestor
- * chain that will position local geometry.
+ * captured presence frame. Local-transform overrides layer directly; canvas box
+ * gestures use the canonical hybrid decoder; drag's world-box origin is mapped
+ * back through the same effective ancestor chain that will position local
+ * geometry.
  */
 export function resolveEffectiveLocalTransform(
   graph: SceneGraphLike,
@@ -191,7 +193,9 @@ export function resolveEffectiveLocalTransform(
   const presence = frame.presence;
   const override = presence?.overrides.get(nodeId)?.transform;
   let local = node.components.transform;
-  if (presence && override && isBoxTransformGesture(presence.kind)) {
+  if (presence?.kind === 'local-transform' && override) {
+    local = { ...local, ...override };
+  } else if (presence && override && isBoxTransformGesture(presence.kind)) {
     local =
       decodeHybridTransformOverride(
         presence.kind,

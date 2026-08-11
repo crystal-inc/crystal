@@ -140,6 +140,14 @@ export interface FlatChromeLabel {
   color: number;
   selected: boolean;
   hovered: boolean;
+  /**
+   * Marks the selection SIZE BADGE ("W × H") rather than a container name /
+   * measurement label. Render-side the badge is right-aligned to the box's
+   * top-RIGHT corner while every other label is left-aligned at the top-LEFT —
+   * that's what keeps a selected container's name and its size badge from
+   * painting over each other. Absent = an ordinary left-anchored label.
+   */
+  sizeBadge?: boolean;
   text: string;
 }
 
@@ -178,7 +186,7 @@ export interface FlatRemoteSelection {
 
 /**
  * The corner-radius drag handles for the single eligible selected node: its world
- * box (x/y top-left, w/h, rotation in RADIANS — producers go through `degToRad`)
+ * box (x/y top-left, w/h, rotation/skew in RADIANS — producers go through `degToRad`)
  * plus the four effective corner radii (TL/TR/BR/BL) in world units. PURE WORLD —
  * the render-core chrome pass applies the 16px screen-floor + the 3.5px circle +
  * the 1px stroke render-side (constant-px), so the raw radii (not the inset
@@ -191,6 +199,8 @@ export interface FlatCornerHandles {
   h: number;
   /** Rotation in radians (the wire contract — see `degToRad`). */
   rotation: number;
+  /** Shear in radians (the wire contract — see `degToRad`). */
+  skew: number;
   /** Effective corner radii in world units, TL/TR/BR/BL order. */
   radii: [number, number, number, number];
 }
@@ -347,7 +357,11 @@ export function measureChrome(state: FlatChromeState): number {
  * offset (= `off + measureChrome(state)`), so callers can assert the buffer was
  * filled exactly. Counts are guarded against the u16 wire max.
  */
-export function encodeChrome(view: DataView, off: number, state: FlatChromeState): number {
+export function encodeChrome(
+  view: DataView,
+  off: number,
+  state: FlatChromeState,
+): number {
   const start = off;
 
   // -- header ------------------------------------------------------------
@@ -417,7 +431,11 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
   view.setUint16(off + CHROME_HEADER_OFFSETS.flags, flags, true);
   view.setUint8(off + CHROME_HEADER_OFFSETS.theme, CHROME_THEMES[state.theme]);
   // _pad u8 @11 stays zero.
-  view.setUint32(off + CHROME_HEADER_OFFSETS.selectionColor, state.selectionColor >>> 0, true);
+  view.setUint32(
+    off + CHROME_HEADER_OFFSETS.selectionColor,
+    state.selectionColor >>> 0,
+    true,
+  );
   view.setUint32(
     off + CHROME_HEADER_OFFSETS.componentSelectionColor,
     state.componentSelectionColor >>> 0,
@@ -431,7 +449,11 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setFloat32(off + CHROME_SELECTION_OFFSETS.y, sel.bbox.y, true);
     view.setFloat32(off + CHROME_SELECTION_OFFSETS.w, sel.bbox.w, true);
     view.setFloat32(off + CHROME_SELECTION_OFFSETS.h, sel.bbox.h, true);
-    view.setFloat32(off + CHROME_SELECTION_OFFSETS.rotation, sel.bbox.rotation, true);
+    view.setFloat32(
+      off + CHROME_SELECTION_OFFSETS.rotation,
+      sel.bbox.rotation,
+      true,
+    );
     view.setFloat32(off + CHROME_SELECTION_OFFSETS.skew, sel.bbox.skew, true);
     let recFlags = 0;
     if (sel.usesComponentAccent)
@@ -440,7 +462,10 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     if (sel.showHandles) recFlags |= CHROME_SELECTION_FLAGS.SHOW_HANDLES;
     if (sel.isDropTarget) recFlags |= CHROME_SELECTION_FLAGS.IS_DROP_TARGET;
     view.setUint8(off + CHROME_SELECTION_OFFSETS.flags, recFlags);
-    view.setUint8(off + CHROME_SELECTION_OFFSETS.handleMask, sel.handleMask & 0xff);
+    view.setUint8(
+      off + CHROME_SELECTION_OFFSETS.handleMask,
+      sel.handleMask & 0xff,
+    );
     // _pad u16 @22 stays zero.
     off += CHROME_SELECTION_RECORD_SIZE;
   }
@@ -468,7 +493,11 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setFloat32(off + CHROME_HOVER_OFFSETS.y, state.hover.y, true);
     view.setFloat32(off + CHROME_HOVER_OFFSETS.w, state.hover.w, true);
     view.setFloat32(off + CHROME_HOVER_OFFSETS.h, state.hover.h, true);
-    view.setFloat32(off + CHROME_HOVER_OFFSETS.rotation, state.hover.rotation, true);
+    view.setFloat32(
+      off + CHROME_HOVER_OFFSETS.rotation,
+      state.hover.rotation,
+      true,
+    );
     view.setFloat32(off + CHROME_HOVER_OFFSETS.skew, state.hover.skew, true);
     off += CHROME_HOVER_RECT_SIZE;
   }
@@ -497,11 +526,16 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setFloat32(off + CHROME_LABEL_OFFSETS.w, label.w, true);
     view.setFloat32(off + CHROME_LABEL_OFFSETS.h, label.h, true);
     view.setFloat32(off + CHROME_LABEL_OFFSETS.rotation, label.rotation, true);
-    view.setFloat32(off + CHROME_LABEL_OFFSETS.fontSizePx, label.fontSize, true);
+    view.setFloat32(
+      off + CHROME_LABEL_OFFSETS.fontSizePx,
+      label.fontSize,
+      true,
+    );
     view.setUint32(off + CHROME_LABEL_OFFSETS.color, label.color >>> 0, true);
     let recFlags = 0;
     if (label.selected) recFlags |= CHROME_LABEL_FLAGS.SELECTED;
     if (label.hovered) recFlags |= CHROME_LABEL_FLAGS.HOVERED;
+    if (label.sizeBadge) recFlags |= CHROME_LABEL_FLAGS.SIZE_BADGE;
     view.setUint8(off + CHROME_LABEL_OFFSETS.flags, recFlags);
     // _pad u8 @29 stays zero.
     view.setUint16(
@@ -510,7 +544,8 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
       true,
     );
     off += CHROME_LABEL_RECORD_SIZE;
-    for (let i = 0; i < bytes.length; i++) view.setUint8(blobOff + i, bytes[i] as number);
+    for (let i = 0; i < bytes.length; i++)
+      view.setUint8(blobOff + i, bytes[i] as number);
     blobOff += bytes.length;
   }
 
@@ -527,7 +562,8 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     );
     // _pad u16 @14 stays zero.
     off += CHROME_CURSOR_RECORD_SIZE;
-    for (let i = 0; i < bytes.length; i++) view.setUint8(blobOff + i, bytes[i] as number);
+    for (let i = 0; i < bytes.length; i++)
+      view.setUint8(blobOff + i, bytes[i] as number);
     blobOff += bytes.length;
   }
 
@@ -537,7 +573,12 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.y, ch.y, true);
     view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.w, ch.w, true);
     view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.h, ch.h, true);
-    view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.rotation, ch.rotation, true);
+    view.setFloat32(
+      off + CHROME_CORNER_HANDLE_OFFSETS.rotation,
+      ch.rotation,
+      true,
+    );
+    view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.skew, ch.skew, true);
     view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r0, ch.radii[0], true);
     view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r1, ch.radii[1], true);
     view.setFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r2, ch.radii[2], true);
@@ -582,8 +623,16 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.y, remote.y, true);
     view.setFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.w, remote.w, true);
     view.setFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.h, remote.h, true);
-    view.setFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.rotation, remote.rotation, true);
-    view.setUint32(off + CHROME_REMOTE_SELECTION_OFFSETS.color, remote.color >>> 0, true);
+    view.setFloat32(
+      off + CHROME_REMOTE_SELECTION_OFFSETS.rotation,
+      remote.rotation,
+      true,
+    );
+    view.setUint32(
+      off + CHROME_REMOTE_SELECTION_OFFSETS.color,
+      remote.color >>> 0,
+      true,
+    );
     off += CHROME_REMOTE_SELECTION_RECORD_SIZE;
   }
 
@@ -608,7 +657,11 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.y, grid.y, true);
     view.setFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.w, grid.w, true);
     view.setFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.h, grid.h, true);
-    view.setUint32(off + CHROME_LAYOUT_GRID_OFFSETS.color, grid.color >>> 0, true);
+    view.setUint32(
+      off + CHROME_LAYOUT_GRID_OFFSETS.color,
+      grid.color >>> 0,
+      true,
+    );
     off += CHROME_LAYOUT_GRID_RECORD_SIZE;
   }
 

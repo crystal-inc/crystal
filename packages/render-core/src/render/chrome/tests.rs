@@ -1,10 +1,11 @@
-use super::*;
 use super::consts::{
     COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, COMPONENT_SET_OUTLINE_DASH_WORLD,
     COMPONENT_SET_OUTLINE_GAP_WORLD, COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX,
     MEASURE_MAGENTA, SNAP_RED,
 };
-use crate::scene::chrome_state::ChromeBox;
+use super::handles::corner_handle_world_position;
+use super::*;
+use crate::scene::chrome_state::{ChromeBox, ChromeCornerHandles};
 
 fn vp(scale: f32, dpr: f32) -> Viewport {
     Viewport {
@@ -76,7 +77,10 @@ fn handle_size_is_zoom_invariant() {
 #[test]
 fn chrome_constants_match_canonical_targets() {
     // Handle side: SELECTION_HANDLE_SIZE = 8.
-    assert_eq!(HANDLE_PX, 8.0, "handle side must match SELECTION_HANDLE_SIZE");
+    assert_eq!(
+        HANDLE_PX, 8.0,
+        "handle side must match SELECTION_HANDLE_SIZE"
+    );
 
     // Selection, hover, and handle-border hairline = 1 CSS px.
     assert_eq!(HAIRLINE_PX, 1.0, "hairline must be a 1px CSS stroke");
@@ -118,7 +122,14 @@ fn drop_target_outline_is_solid() {
     let v = vp(1.0, 1.0);
     let chrome = ChromeState {
         selection: vec![ChromeSelection {
-            bbox: ChromeBox { x: 8.0, y: 8.0, w: 48.0, h: 48.0, rotation: 0.0, skew: 0.0 },
+            bbox: ChromeBox {
+                x: 8.0,
+                y: 8.0,
+                w: 48.0,
+                h: 48.0,
+                rotation: 0.0,
+                skew: 0.0,
+            },
             uses_component_accent: false,
             is_primary: false,
             show_handles: false,
@@ -171,7 +182,14 @@ fn component_accent_selection_uses_the_transported_color_instead_of_the_ordinary
     surface.canvas().clear(Color::WHITE);
 
     let selection = |x: f32, uses_component_accent: bool| ChromeSelection {
-        bbox: ChromeBox { x, y: 5.0, w: 24.0, h: 24.0, rotation: 0.0, skew: 0.0 },
+        bbox: ChromeBox {
+            x,
+            y: 5.0,
+            w: 24.0,
+            h: 24.0,
+            rotation: 0.0,
+            skew: 0.0,
+        },
         uses_component_accent,
         is_primary: true,
         show_handles: false,
@@ -214,8 +232,14 @@ fn component_accent_selection_uses_the_transported_color_instead_of_the_ordinary
 
     let ordinary = read(17);
     let component = read(57);
-    assert!(ordinary[0] > ordinary[1], "ordinary outline is not red: {ordinary:?}");
-    assert!(component[1] > component[0], "component outline is not green: {component:?}");
+    assert!(
+        ordinary[0] > ordinary[1],
+        "ordinary outline is not red: {ordinary:?}"
+    );
+    assert!(
+        component[1] > component[0],
+        "component outline is not green: {component:?}"
+    );
 }
 
 #[test]
@@ -226,7 +250,14 @@ fn component_accent_hover_uses_the_transported_color_instead_of_the_ordinary_sel
     surface.canvas().clear(Color::WHITE);
 
     let hover = |x: f32, hover_uses_component_accent: bool| ChromeState {
-        hover: Some(ChromeBox { x, y: 5.0, w: 24.0, h: 24.0, rotation: 0.0, skew: 0.0 }),
+        hover: Some(ChromeBox {
+            x,
+            y: 5.0,
+            w: 24.0,
+            h: 24.0,
+            rotation: 0.0,
+            skew: 0.0,
+        }),
         hover_uses_component_accent,
         selection_color: 0xFF0000FF,
         component_selection_color: 0x00FF00FF,
@@ -235,8 +266,20 @@ fn component_accent_hover_uses_the_transported_color_instead_of_the_ordinary_sel
 
     let viewport = vp(1.0, 1.0);
     let fonts = FontStore::default();
-    paint_chrome(surface.canvas(), &hover(5.0, false), &viewport, &fonts, false);
-    paint_chrome(surface.canvas(), &hover(45.0, true), &viewport, &fonts, false);
+    paint_chrome(
+        surface.canvas(),
+        &hover(5.0, false),
+        &viewport,
+        &fonts,
+        false,
+    );
+    paint_chrome(
+        surface.canvas(),
+        &hover(45.0, true),
+        &viewport,
+        &fonts,
+        false,
+    );
 
     let image = surface.image_snapshot();
     let info = skia_safe::ImageInfo::new(
@@ -259,8 +302,14 @@ fn component_accent_hover_uses_the_transported_color_instead_of_the_ordinary_sel
 
     let ordinary = read(17);
     let component = read(57);
-    assert!(ordinary[0] > ordinary[1], "ordinary hover is not red: {ordinary:?}");
-    assert!(component[1] > component[0], "component hover is not green: {component:?}");
+    assert!(
+        ordinary[0] > ordinary[1],
+        "ordinary hover is not red: {ordinary:?}"
+    );
+    assert!(
+        component[1] > component[0],
+        "component hover is not green: {component:?}"
+    );
 }
 
 #[test]
@@ -327,8 +376,16 @@ fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
         pixel
     };
 
-    assert_eq!(read(16, 16), [255, 255, 255, 255], "rounded corner must be cut away");
-    assert_eq!(read(48, 40), [255, 255, 255, 255], "wrapper must not fill its interior");
+    assert_eq!(
+        read(16, 16),
+        [255, 255, 255, 255],
+        "rounded corner must be cut away"
+    );
+    assert_eq!(
+        read(48, 40),
+        [255, 255, 255, 255],
+        "wrapper must not fill its interior"
+    );
 
     let top_edge: Vec<_> = (24..73).map(|x| read(x, 16)).collect();
     assert!(
@@ -578,7 +635,10 @@ fn pen_rubber_band_paints_a_line() {
     // The rubber band is blue at ~0.4 alpha over white → blue channel stays
     // high, red is pulled down below the white 255.
     assert!(px[2] > 200, "rubber-band midpoint blue channel low: {px:?}");
-    assert!(px[0] < 230, "rubber-band midpoint not tinted (still white): {px:?}");
+    assert!(
+        px[0] < 230,
+        "rubber-band midpoint not tinted (still white): {px:?}"
+    );
 }
 
 /// The pen hint-ring + connect cross paint near a vertex anchor. GPU-free:
@@ -659,8 +719,20 @@ fn layout_grid_bands_fill_inside_not_gap() {
     // red so the tint is unambiguous over white (the real overlay uses low
     // alpha; opacity handling is Skia's, not this test's concern).
     let grids = vec![
-        ChromeLayoutGrid { x: 8.0, y: 8.0, w: 12.0, h: 48.0, color: 0xFF0000FF },
-        ChromeLayoutGrid { x: 40.0, y: 8.0, w: 12.0, h: 48.0, color: 0xFF0000FF },
+        ChromeLayoutGrid {
+            x: 8.0,
+            y: 8.0,
+            w: 12.0,
+            h: 48.0,
+            color: 0xFF0000FF,
+        },
+        ChromeLayoutGrid {
+            x: 40.0,
+            y: 8.0,
+            w: 12.0,
+            h: 48.0,
+            color: 0xFF0000FF,
+        },
     ];
     draw_layout_grids(surface.canvas(), &grids, &v);
 
@@ -685,13 +757,23 @@ fn layout_grid_bands_fill_inside_not_gap() {
 
     // Inside band A (x=14) → red (r high, g/b low).
     let in_a = read(14, 32);
-    assert!(in_a[0] > 200 && in_a[1] < 60 && in_a[2] < 60, "band A not red: {in_a:?}");
+    assert!(
+        in_a[0] > 200 && in_a[1] < 60 && in_a[2] < 60,
+        "band A not red: {in_a:?}"
+    );
     // In the gap (x=30) → still white (unpainted).
     let gap = read(30, 32);
-    assert_eq!(gap, [255, 255, 255, 255], "gap between bands must stay white: {gap:?}");
+    assert_eq!(
+        gap,
+        [255, 255, 255, 255],
+        "gap between bands must stay white: {gap:?}"
+    );
     // Inside band B (x=46) → red.
     let in_b = read(46, 32);
-    assert!(in_b[0] > 200 && in_b[1] < 60 && in_b[2] < 60, "band B not red: {in_b:?}");
+    assert!(
+        in_b[0] > 200 && in_b[1] < 60 && in_b[2] < 60,
+        "band B not red: {in_b:?}"
+    );
 }
 
 #[test]
@@ -773,7 +855,10 @@ fn a_sheared_selection_box_projects_to_the_bodys_parallelogram() {
 
     // …and the case is not vacuous: an unsheared box of the same size and
     // rotation lands somewhere else entirely.
-    let unsheared = ChromeBox { skew: 0.0, ..b.clone() };
+    let unsheared = ChromeBox {
+        skew: 0.0,
+        ..b.clone()
+    };
     let plain = device_corners(&unsheared, &vp(1.0, 1.0));
     assert!(
         (plain[3].0 - got[3].0).abs() > 1.0 || (plain[3].1 - got[3].1).abs() > 1.0,
@@ -896,4 +981,24 @@ fn corner_handle_with_ordinary_dimensions_still_paints() {
     // pixel-wise by `draw_chrome_corner_radius` in `testing.rs`'s golden —
     // this is just the no-panic half of that same claim, cheaply).
     decode_and_paint_corner_handle(100.0, 50.0);
+}
+
+#[test]
+fn corner_handle_position_uses_the_box_shear() {
+    let handles = ChromeCornerHandles {
+        bbox: ChromeBox {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 80.0,
+            rotation: 0.0,
+            skew: 30.0f32.to_radians(),
+        },
+        radii: [10.0; 4],
+    };
+
+    let (x, y) = corner_handle_world_position(&handles, 0, 0.0);
+
+    assert!((x - -5.0).abs() < 0.0001, "x = {x}");
+    assert!((y - 14.019_238).abs() < 0.0001, "y = {y}");
 }

@@ -359,7 +359,6 @@ describe('useTransform', () => {
       getNodePositionBoundsInWorld(page.sceneGraph, arrow.id).x,
       6,
     );
-
     expect(
       page.sceneGraph.getNode(line.id)!.components.transform.width,
     ).toBeCloseTo(lineGeometry.transform.width, 12);
@@ -829,5 +828,27 @@ describe('useTransform', () => {
     expect(
       page.sceneGraph.getNode('a')?.components.transform.rotation,
     ).toBeCloseTo(-180, 10);
+  });
+
+  it('rotate90 advances rotation by a normalized quarter turn', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 300 },
+      }),
+      id: 'a',
+    });
+
+    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    await act(async () => {
+      result.current.rotate90();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(page.sceneGraph.getNode('a')?.components.transform.rotation).toBe(
+      30,
+    );
   });
 });

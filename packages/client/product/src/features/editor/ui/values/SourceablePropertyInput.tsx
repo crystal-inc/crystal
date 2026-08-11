@@ -1,5 +1,5 @@
-import { useId, useState, type ReactNode } from 'react';
-import { Input } from '@repo/ui-kit/inputs/Input';
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
 import {
   asPureReference,
   bindingTargetKey,
@@ -60,6 +60,7 @@ interface SourceablePropertyInputProps {
   affordance?: ReactNode;
   /** Domain-owned lifecycle for semantic previews such as text marks. */
   editBinding?: NumberEditBinding;
+  /** Presence gesture used for this field's owned scrub session. */
 }
 
 /** Round/format a px number the same way `Input.Provider` displays it. */
@@ -67,6 +68,26 @@ function formatPx(value: number, precision: number): string {
   return precision > 0
     ? String(Number(value.toFixed(precision)))
     : String(Math.round(value));
+}
+
+type ScrubAwareValueSourceInputProps = Omit<
+  ComponentProps<typeof ValueSourceInput>,
+  'text'
+> & {
+  focused: boolean;
+  draft: string;
+  precision: number;
+};
+
+function ScrubAwareValueSourceInput({
+  focused,
+  draft,
+  precision,
+  ...props
+}: ScrubAwareValueSourceInputProps) {
+  const { state } = useInputContext();
+  const displayText = formatPx(Number(state.displayValue), precision);
+  return <ValueSourceInput {...props} text={focused ? draft : displayText} />;
 }
 
 /**
@@ -164,10 +185,6 @@ export function SourceablePropertyInput({
 
   const pxText = formatPx(value, precision);
 
-  // When focused, the editor shows the editable draft; when idle, the resolved
-  // px. The same `<input>` stays mounted across the swap.
-  const text = focused ? draft : pxText;
-
   function seedDraftOnFocus() {
     // Seed the editable draft from the stored source string, or the formatted
     // px when there's no entry.
@@ -177,6 +194,10 @@ export function SourceablePropertyInput({
   }
 
   async function commit(committed: string) {
+    // A scrub (or target switch) can leave the native input focused while this
+    // component has already exited source-edit mode. Ignore its later debounced
+    // blur; otherwise numeric scrub presentation would be committed as source.
+    if (!focused) return;
     setFocused(false);
     setDraft('');
     const trimmed = committed.trim();
@@ -253,12 +274,30 @@ export function SourceablePropertyInput({
     if (intent) preview([intent]);
   }
 
+  function handleScrubStart() {
+    // Pointer-lock scrubbing can start while this input still owns DOM focus.
+    // Leave source-edit presentation without blurring (blur would commit the
+    // abandoned text after its debounce) so the numeric draft wins immediately.
+    setFocused(false);
+    setDraft('');
+    setError(false);
+    if (editBinding) editBinding.begin();
+    else begin();
+  }
+
+  function handleDraftChange(next: string) {
+    // The label's pointerdown deliberately preserves DOM focus. If the user
+    // types again after scrubbing, re-enter source editing on that first input.
+    setFocused(true);
+    setDraft(next);
+  }
+
   return (
     <div className='relative'>
       <Input.Provider
         value={value}
         onChange={handleScrub}
-        onScrubStart={editBinding?.begin ?? begin}
+        onScrubStart={handleScrubStart}
         onScrubEnd={editBinding?.end ?? end}
         onScrubCancel={editBinding?.cancel ?? cancel}
         min={min}
@@ -276,10 +315,12 @@ export function SourceablePropertyInput({
             </Input.DragLabel>
           )}
 
-          <ValueSourceInput
+          <ScrubAwareValueSourceInput
             id={inputId}
-            text={text}
-            onTextChange={setDraft}
+            focused={focused}
+            draft={draft}
+            precision={precision}
+            onTextChange={handleDraftChange}
             onCommit={commit}
             onFocus={seedDraftOnFocus}
             variableType={variableType}

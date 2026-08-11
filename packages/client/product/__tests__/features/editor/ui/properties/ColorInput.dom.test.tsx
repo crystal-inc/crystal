@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import React from 'react';
+import { useRef, type MouseEvent } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useMountEffect } from '@repo/shared/react';
 
 const gesture = vi.hoisted(() => ({
   activeOwner: null as symbol | null,
@@ -30,14 +31,13 @@ const fixture = vi.hoisted(() => ({
 vi.mock('@/features/editor/core/workspace/useLiveEditSession', () => ({
   useLiveEditSession: () => gesture,
   useOwnedLiveEditSession: () => {
-    const owner = React.useRef<symbol | null>(null);
-    React.useEffect(
-      () => () => {
+    const owner = useRef<symbol | null>(null);
+    useMountEffect(() => {
+      return () => {
         if (owner.current) gesture.cancel(owner.current);
         owner.current = null;
-      },
-      [],
-    );
+      };
+    });
     return {
       begin: () => {
         owner.current = gesture.begin();
@@ -75,25 +75,47 @@ vi.mock('@/features/editor/core/values/hooks', () => ({
   }),
 }));
 vi.mock('@repo/ui-kit/color', () => ({
-  ColorSwatch: ({ onClick }: { onClick?: (e: React.MouseEvent) => void }) => (
+  ColorSwatch: ({ onClick }: { onClick?: (e: MouseEvent) => void }) => (
     <button aria-label='Open color' onClick={onClick}>
       open
     </button>
   ),
   ColorPickerPopover: ({
+    anchorElement,
+    capabilities,
+    documentColors,
+    surface,
     onChange,
     onClose,
     onInteractionStart,
     onInteractionEnd,
     onInteractionCancel,
   }: {
+    anchorElement?: HTMLElement;
+    capabilities?: { placement?: string };
+    documentColors?: readonly unknown[];
+    surface?: {
+      width: number;
+      radius: number;
+      gap: number;
+      viewportPadding: number;
+    };
     onChange: (next: typeof paint, opacity: number) => void;
     onClose: () => void;
     onInteractionStart: () => void;
     onInteractionEnd: () => void;
     onInteractionCancel: () => void;
   }) => (
-    <div>
+    <div
+      data-testid='editor-color-picker'
+      data-anchor-tag={anchorElement?.tagName}
+      data-document-colors={documentColors?.length}
+      data-gap={surface?.gap}
+      data-placement={capabilities?.placement}
+      data-radius={surface?.radius}
+      data-viewport-padding={surface?.viewportPadding}
+      data-width={surface?.width}
+    >
       <button aria-label='Start color gesture' onClick={onInteractionStart}>
         start
       </button>
@@ -111,6 +133,9 @@ vi.mock('@repo/ui-kit/color', () => ({
       </button>
     </div>
   ),
+}));
+vi.mock('@/features/editor/ui/properties/color/useDocumentColors', () => ({
+  useDocumentColors: () => [],
 }));
 vi.mock('@/features/editor/ui/values/color/ColorAdvancedSection', () => ({
   ColorAdvancedSection: () => null,
@@ -135,6 +160,21 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('ColorInput live-edit lifecycle', () => {
+  it('opens the editor adapter from the live swatch element with app-shell metrics', async () => {
+    const user = userEvent.setup();
+    render(<ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />);
+
+    await user.click(screen.getByLabelText('Open color'));
+
+    const picker = screen.getByTestId('editor-color-picker');
+    expect(picker.dataset.anchorTag).toBe('BUTTON');
+    expect(picker.dataset.width).toBe('264');
+    expect(picker.dataset.radius).toBe('10');
+    expect(picker.dataset.gap).toBe('12');
+    expect(picker.dataset.viewportPadding).toBe('12');
+    expect(picker.dataset.placement).toBe('inspector-sidecar');
+  });
+
   it('cancels an in-flight gesture when the popover closes', async () => {
     const user = userEvent.setup();
     render(<ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />);

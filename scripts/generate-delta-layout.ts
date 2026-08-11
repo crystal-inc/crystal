@@ -1078,7 +1078,7 @@ mod tests {
         assert_eq!(CHROME_HOVER_RECT_SIZE, 24);
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
-        assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 36);
+        assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 40);
         assert_eq!(CHROME_PATH_VERTEX_RECORD_SIZE, 28);
         assert_eq!(CHROME_MEASURE_LINE_RECORD_SIZE, 20);
         assert_eq!(CHROME_REMOTE_SELECTION_RECORD_SIZE, 24);
@@ -1113,8 +1113,9 @@ mod tests {
         assert_eq!(CHROME_MEASURE_LINE_FLAG_START_TICK, 0x01);
         assert_eq!(CHROME_MEASURE_LINE_FLAG_END_TICK, 0x02);
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_ROTATION, 16);
-        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R0, 20);
-        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R3, 32);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_SKEW, 20);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R0, 24);
+        assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R3, 36);
         assert_eq!(CHROME_SELECTION_OFFSET_ROTATION, 16);
         assert_eq!(CHROME_SELECTION_OFFSET_SKEW, 20);
         assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 24);

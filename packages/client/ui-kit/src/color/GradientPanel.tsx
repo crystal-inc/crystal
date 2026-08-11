@@ -6,12 +6,15 @@ import {
   type GradientTransform,
   type ColorStop,
   type HSVA,
+  type RGBA,
 } from '@repo/paint';
 import { GradientStopBar } from './GradientStopBar';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
 import { HueSlider } from './HueSlider';
 import { AlphaSlider } from './AlphaSlider';
 import { ColorInputs } from './ColorInputs';
+import { DocumentColorSwatches } from './DocumentColorSwatches';
+import { HUE_CYCLE_DEGREES } from './metrics';
 
 /**
  * A rotation (degrees, about the normalized box centre) → the 2×3 gradient
@@ -22,25 +25,43 @@ import { ColorInputs } from './ColorInputs';
  * (axis-aligned), keeping a non-rotated gradient's model clean. Full on-canvas
  * handles that also express shear/scale are the richer follow-up.
  */
-export function rotationToGradientTransform(deg: number): GradientTransform | undefined {
-  const norm = ((deg % 360) + 360) % 360;
+export function rotationToGradientTransform(
+  deg: number,
+): GradientTransform | undefined {
+  const norm =
+    ((deg % HUE_CYCLE_DEGREES) + HUE_CYCLE_DEGREES) % HUE_CYCLE_DEGREES;
   if (norm === 0) return undefined;
-  const rad = (norm * Math.PI) / 180;
+  const rad = (norm * Math.PI) / (HUE_CYCLE_DEGREES / 2);
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  return [cos, -sin, 0.5 - 0.5 * (cos - sin), sin, cos, 0.5 - 0.5 * (sin + cos)];
+  return [
+    cos,
+    -sin,
+    0.5 - 0.5 * (cos - sin),
+    sin,
+    cos,
+    0.5 - 0.5 * (sin + cos),
+  ];
 }
 
 /** Read the rotation (degrees, 0–359) back from a transform's linear part. */
-export function rotationFromGradientTransform(transform: GradientTransform | undefined): number {
+export function rotationFromGradientTransform(
+  transform: GradientTransform | undefined,
+): number {
   if (!transform) return 0;
-  const deg = (Math.atan2(transform[3], transform[0]) * 180) / Math.PI;
-  return Math.round(((deg % 360) + 360) % 360);
+  const deg =
+    (Math.atan2(transform[3], transform[0]) * (HUE_CYCLE_DEGREES / 2)) /
+    Math.PI;
+  return Math.round(
+    ((deg % HUE_CYCLE_DEGREES) + HUE_CYCLE_DEGREES) % HUE_CYCLE_DEGREES,
+  );
 }
 
 interface GradientPanelProps {
   paint: GradientPaint;
   onChange: (paint: GradientPaint) => void;
+  documentColors?: readonly RGBA[];
+  onSelectedStopChange?: (stopId: string) => void;
   /** Threaded onto every drag surface (stop bar + stop-color SB/Hue/Alpha) so a
    *  drag on any of them opens ONE batch-on-release write session upstream. */
   onInteractionStart?: () => void;
@@ -48,23 +69,50 @@ interface GradientPanelProps {
   onInteractionCancel?: () => void;
 }
 
-export function GradientPanel({ paint, onChange, onInteractionStart, onInteractionEnd, onInteractionCancel }: GradientPanelProps) {
-  const [selectedStopId, setSelectedStopId] = useState(() => paint.stops[0]!.id);
-  const currentStop = paint.stops.find((stop) => stop.id === selectedStopId) ?? paint.stops[0]!;
+export function GradientPanel({
+  paint,
+  onChange,
+  documentColors = [],
+  onSelectedStopChange,
+  onInteractionStart,
+  onInteractionEnd,
+  onInteractionCancel,
+}: GradientPanelProps) {
+  const [selectedStopId, setSelectedStopId] = useState(
+    () => paint.stops[0]!.id,
+  );
+  const currentStop =
+    paint.stops.find((stop) => stop.id === selectedStopId) ?? paint.stops[0]!;
   const stopHsva = rgbaToHsva(currentStop.color);
 
   const handleStopsChange = useCallback(
-    (stops: ColorStop[]) => { onChange({ ...paint, stops } as GradientPaint); },
+    (stops: ColorStop[]) => {
+      onChange({ ...paint, stops } as GradientPaint);
+    },
     [paint, onChange],
   );
 
   const handleStopColorChange = useCallback(
-    (hsva: HSVA) => {
-      const newColor = hsvaToRgba(hsva);
-      const newStops = paint.stops.map((stop) => stop.id === currentStop.id ? { ...stop, color: newColor } : stop);
+    (color: RGBA) => {
+      const newStops = paint.stops.map((stop) =>
+        stop.id === currentStop.id ? { ...stop, color } : stop,
+      );
       onChange({ ...paint, stops: newStops } as GradientPaint);
     },
     [paint, currentStop.id, onChange],
+  );
+
+  const handleStopHsvaChange = useCallback(
+    (hsva: HSVA) => handleStopColorChange(hsvaToRgba(hsva)),
+    [handleStopColorChange],
+  );
+
+  const handleSelectedStopChange = useCallback(
+    (stopId: string) => {
+      setSelectedStopId(stopId);
+      onSelectedStopChange?.(stopId);
+    },
+    [onSelectedStopChange],
   );
 
   const handleAngleChange = useCallback(
@@ -88,26 +136,30 @@ export function GradientPanel({ paint, onChange, onInteractionStart, onInteracti
   );
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className='flex flex-col gap-2'>
       {/* Gradient type is chosen by the popover's SegmentedControl (the single
           type selector) — GradientPanel renders only the per-kind editors. */}
       <GradientStopBar
         stops={paint.stops}
         selectedId={currentStop.id}
         onChange={handleStopsChange}
-        onSelectStop={setSelectedStopId}
+        onSelectStop={handleSelectedStopChange}
         onInteractionStart={onInteractionStart}
         onInteractionEnd={onInteractionEnd}
         onInteractionCancel={onInteractionCancel}
       />
 
       {'angle' in paint && (
-        <label className="flex items-center gap-2">
-          <span className="text-caption text-foreground-muted">Angle</span>
+        <label className='flex items-center gap-2'>
+          <span className='w-10 text-caption text-foreground-muted'>Angle</span>
           <input
-            type="number"
-            className="bg-surface-secondary text-foreground text-section-label font-mono px-1.5 py-0.5 rounded w-16"
-            value={Math.round(paint.angle)} onChange={(e) => handleAngleChange(Number(e.target.value))} min={0} max={360}
+            type='number'
+            className='h-7 min-w-0 flex-1 rounded-md px-2 text-right text-label text-foreground outline-none focus:ring-1 focus:ring-primary'
+            style={{ background: 'var(--panel-input-bg)' }}
+            value={Math.round(paint.angle)}
+            onChange={(e) => handleAngleChange(Number(e.target.value))}
+            min={0}
+            max={HUE_CYCLE_DEGREES}
           />
         </label>
       )}
@@ -118,41 +170,52 @@ export function GradientPanel({ paint, onChange, onInteractionStart, onInteracti
           Rotate too would be a redundant second rotation control. Wrapped in a
           <label> so the input has an accessible name (no test-only props). */}
       {!('angle' in paint) && (
-        <label className="flex items-center gap-2">
-          <span className="text-caption text-foreground-muted">Rotate</span>
+        <label className='flex items-center gap-2'>
+          <span className='w-10 text-caption text-foreground-muted'>
+            Rotate
+          </span>
           <input
-            type="number"
-            className="bg-surface-secondary text-foreground text-section-label font-mono px-1.5 py-0.5 rounded w-16"
+            type='number'
+            className='h-7 min-w-0 flex-1 rounded-md px-2 text-right text-label text-foreground outline-none focus:ring-1 focus:ring-primary'
+            style={{ background: 'var(--panel-input-bg)' }}
             value={rotationFromGradientTransform(paint.transform)}
             onChange={(e) => handleRotateChange(Number(e.target.value))}
             min={0}
-            max={360}
+            max={HUE_CYCLE_DEGREES}
           />
         </label>
       )}
 
       <SaturationBrightnessArea
         hsva={stopHsva}
-        onChange={handleStopColorChange}
+        onChange={handleStopHsvaChange}
         onInteractionStart={onInteractionStart}
         onInteractionEnd={onInteractionEnd}
         onInteractionCancel={onInteractionCancel}
       />
       <HueSlider
         hsva={stopHsva}
-        onChange={handleStopColorChange}
+        onChange={handleStopHsvaChange}
         onInteractionStart={onInteractionStart}
         onInteractionEnd={onInteractionEnd}
         onInteractionCancel={onInteractionCancel}
       />
       <AlphaSlider
         hsva={stopHsva}
-        onChange={handleStopColorChange}
+        onChange={handleStopHsvaChange}
         onInteractionStart={onInteractionStart}
         onInteractionEnd={onInteractionEnd}
         onInteractionCancel={onInteractionCancel}
       />
-      <ColorInputs hsva={stopHsva} onChange={handleStopColorChange} />
+      <ColorInputs hsva={stopHsva} onChange={handleStopHsvaChange} />
+      {documentColors.length > 0 && (
+        <div className='border-t border-[var(--panel-separator)] pt-2'>
+          <DocumentColorSwatches
+            colors={documentColors}
+            onSelect={handleStopColorChange}
+          />
+        </div>
+      )}
     </div>
   );
 }

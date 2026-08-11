@@ -580,12 +580,23 @@ describe('SourceablePropertyInput', () => {
 
       const undoBefore = doc.undo.undoStackLength;
       const label = screen.getByText('W');
+      const input = screen.getByLabelText('Width') as HTMLInputElement;
+      fireEvent.focus(input);
+      expect(input.value).toBe('1rem');
       fireEvent.pointerDown(label);
-      // A single drag → +10 total from 16, released with mouseup.
+      // A single drag → +10 total from 16. The field must show the local
+      // preview while the committed graph is still unchanged.
       act(() => {
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 4 }));
+      });
+      expect(input.value).toBe('26');
+      expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
+        16,
+      );
+
+      act(() => {
         window.dispatchEvent(new MouseEvent('mouseup'));
       });
 
@@ -628,6 +639,9 @@ describe('SourceablePropertyInput', () => {
 
       const undoBefore = doc.undo.undoStackLength;
       const label = screen.getByText('W');
+      const input = screen.getByLabelText('Width') as HTMLInputElement;
+      fireEvent.focus(input);
+      expect(input.value).toBe('1rem');
       fireEvent.pointerDown(label);
       act(() => {
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 5 }));
@@ -635,6 +649,12 @@ describe('SourceablePropertyInput', () => {
         // Abandon the gesture — useScrub fires onScrubCancel on Escape.
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       });
+      expect(input.value).toBe('16');
+
+      // The input intentionally keeps DOM focus during pointer lock. Its first
+      // later blur must not debounce-commit the scrub presentation as source.
+      fireEvent.blur(input);
+      await new Promise((resolve) => setTimeout(resolve, 250));
 
       // Nothing committed — width and source are untouched, no undo entry.
       const stored = page.sceneGraph.getNode(rect.id);

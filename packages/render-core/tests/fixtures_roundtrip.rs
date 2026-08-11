@@ -310,9 +310,7 @@ fn chrome_roundtrip() {
                 w: 100.0,
                 h: 50.0,
                 rotation: 0.5,
-                // The corner-handle record has no shear field — a rounded
-                // corner's inset is measured on the unsheared box.
-                skew: 0.0,
+                skew: -0.25,
             },
             radii: [4.0, 8.0, 12.0, 16.0],
         }

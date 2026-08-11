@@ -16,6 +16,19 @@ pub(super) fn world_to_device(wx: f32, wy: f32, vp: &Viewport) -> (f32, f32) {
     ((wx + vp.tx) * factor, (wy + vp.ty) * factor)
 }
 
+/// Map a box-centred local offset through the same rotation + shear as chrome
+/// outlines and inset controls.
+pub(super) fn box_centered_to_world(b: &ChromeBox, ox: f32, oy: f32) -> (f32, f32) {
+    let cx = b.x + b.w * 0.5;
+    let cy = b.y + b.h * 0.5;
+    let (sin, cos) = b.rotation.sin_cos();
+    let (sin_k, cos_k) = b.skew.sin_cos();
+    // K first (the Y axis tilts off perpendicular), then R.
+    let sx = ox + oy * sin_k;
+    let sy = oy * cos_k;
+    (cx + sx * cos - sy * sin, cy + sx * sin + sy * cos)
+}
+
 /// The four corners of a world box, projected to device px, in TL/TR/BR/BL
 /// order. Rotation and shear are applied about the box center in WORLD space
 /// BEFORE projection (GATE 7's approach) so the outline is tight.
@@ -32,15 +45,10 @@ pub(super) fn world_to_device(wx: f32, wy: f32, vp: &Viewport) -> (f32, f32) {
 pub(super) fn device_corners(b: &ChromeBox, vp: &Viewport) -> [(f32, f32); 4] {
     let cx = b.x + b.w * 0.5;
     let cy = b.y + b.h * 0.5;
-    let (sin, cos) = b.rotation.sin_cos();
-    let (sin_k, cos_k) = b.skew.sin_cos();
     let map = |px: f32, py: f32| -> (f32, f32) {
         let ox = px - cx;
         let oy = py - cy;
-        // K first (the Y axis tilts off perpendicular), then R.
-        let sx = ox + oy * sin_k;
-        let sy = oy * cos_k;
-        (cx + sx * cos - sy * sin, cy + sx * sin + sy * cos)
+        box_centered_to_world(b, ox, oy)
     };
     let tl = map(b.x, b.y);
     let tr = map(b.x + b.w, b.y);

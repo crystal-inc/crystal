@@ -12,12 +12,25 @@
  * rejected answers each fixture is built to rule out.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import type { TransformComponent } from '@repo/engine/nodes';
-import { computeCombinedBounds, type Bounds } from '@repo/engine/geometry';
+import {
+  concatAffine,
+  computeCombinedBounds,
+  getNodeWorldCorners,
+  mapAffinePoint,
+  transformAffine,
+  WorldTransformCache,
+  type Bounds,
+} from '@repo/engine/geometry';
+import { LocalScene } from '@repo/engine/scene';
+import { getEffectiveWorldCorners } from '@repo/renderer';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
 import { renderWithDoc } from '../../../../_test-utils';
 import {
@@ -68,6 +81,55 @@ function transformOf(doc: WorkspaceDoc, id: string): TransformComponent {
   const node = doc.getPages()[0]!.sceneGraph.getNode(id);
   if (!node) throw new Error(`node ${id} is gone`);
   return node.components.transform;
+}
+
+function withPointerLockStubbed(fn: () => Promise<void>): Promise<void> {
+  const origRPL = (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock;
+  const origEPL = (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock;
+  (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = () => {};
+  (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = () => {};
+  return fn().finally(() => {
+    cleanup();
+    (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = origRPL;
+    (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = origEPL;
+  });
+}
+
+function scrubLabelFor(input: HTMLInputElement): HTMLElement {
+  const associated = input.id
+    ? document.querySelector(`label[for="${input.id}"]`)
+    : null;
+  let ancestor: HTMLElement | null = input.parentElement;
+  let scrubber = associated;
+  while (!(scrubber instanceof HTMLElement) && ancestor) {
+    scrubber = ancestor.querySelector('.cursor-ew-resize');
+    ancestor = ancestor.parentElement;
+  }
+  if (!(scrubber instanceof HTMLElement)) {
+    throw new Error(`Missing scrub label for '${input.getAttribute('aria-label') ?? input.id}'`);
+  }
+  return scrubber;
+}
+
+function cornersFromAffine(transform: TransformComponent, parent: TransformComponent) {
+  const affine = concatAffine(transformAffine(parent), transformAffine(transform));
+  return [
+    { x: 0, y: 0 },
+    { x: transform.width, y: 0 },
+    { x: transform.width, y: transform.height },
+    { x: 0, y: transform.height },
+  ].map((point) => mapAffinePoint(affine, point));
+}
+
+function expectCornersClose(
+  actual: readonly { x: number; y: number }[],
+  expected: readonly { x: number; y: number }[],
+): void {
+  expect(actual).toHaveLength(expected.length);
+  actual.forEach((point, index) => {
+    expect(point.x).toBeCloseTo(expected[index]!.x, 8);
+    expect(point.y).toBeCloseTo(expected[index]!.y, 8);
+  });
 }
 
 /**
@@ -314,6 +376,196 @@ describe('TransformInputs — a multi-selection field writes per element', () =>
       golden.members[1].y + golden.typedHeight - golden.members[0].y,
     );
     expect(boxHeight).not.toBe(golden.typedHeight);
+  });
+});
+
+describe('TransformInputs — parent-local affine scrub contract', () => {
+  afterEach(() => {
+    presenceProvider.setLocalPresence(null);
+    setCurrentLocalScene(null);
+    cleanup();
+  });
+
+  it.each([
+    { label: 'X', movementX: 17 },
+    { label: 'Y', movementX: -13 },
+    { label: 'W', movementX: 29 },
+    { label: 'H', movementX: 23 },
+    { label: 'Rotation', movementX: 19 },
+  ])('$label scrub previews and commits one identical local box under an affine parent', async ({
+    label,
+    movementX,
+  }) => {
+    await withPointerLockStubbed(async () => {
+      const rendered = await renderWithDoc(<div />);
+      const graph = rendered.doc.getPages()[0]!.sceneGraph;
+      const parentTransform = {
+        x: 240,
+        y: -75,
+        width: 400,
+        height: 300,
+        rotation: 31,
+        skew: -18,
+        flipHorizontal: true,
+      };
+      const childTransform = {
+        x: 43,
+        y: -22,
+        width: 137,
+        height: 68,
+        rotation: 47,
+        skew: 13,
+        flipHorizontal: true,
+      };
+      graph.addNode({
+        ...createNode('frame', { transform: parentTransform }),
+        id: 'affine-parent',
+      });
+      graph.addNode({
+        ...createNode('rect', { transform: childTransform }),
+        id: 'affine-child',
+      }, 'affine-parent');
+      attachSceneGraph(graph);
+      setCurrentLocalScene(new LocalScene(graph));
+      rendered.doc.undo.stopCapturing();
+      const undoBefore = rendered.doc.undo.undoStackLength;
+      rendered.rerender(<TransformInputs ids={['affine-child']} />);
+
+      const input = screen.getByLabelText(label) as HTMLInputElement;
+      fireEvent.pointerDown(scrubLabelFor(input));
+      act(() => {
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX }));
+      });
+
+      const live = presenceProvider.getLocalPresence();
+      expect(live?.kind).toBe('local-transform');
+      const effectiveLocal = live?.overrides.get('affine-child')?.transform;
+      expect(effectiveLocal).toBeDefined();
+      const field = label === 'W'
+        ? 'width'
+        : label === 'H'
+          ? 'height'
+          : label.toLowerCase() as 'x' | 'y' | 'rotation';
+      const expectedLocal = {
+        ...childTransform,
+        [field]: childTransform[field] + movementX,
+      };
+      expect(effectiveLocal).toEqual(expectedLocal);
+      expectCornersClose(
+        getEffectiveWorldCorners(
+          graph,
+          new WorldTransformCache(),
+          presenceProvider,
+          'affine-child',
+        ) ?? [],
+        cornersFromAffine(expectedLocal, parentTransform),
+      );
+      expect(graph.getNode('affine-child')?.components.transform).toEqual(childTransform);
+
+      act(() => window.dispatchEvent(new MouseEvent('mouseup')));
+      await awaitWorkspaceActionsIdle(rendered.doc);
+
+      const committed = graph.getNode('affine-child')!.components.transform;
+      expect(committed).toEqual(effectiveLocal);
+      expectCornersClose(
+        getNodeWorldCorners(graph, 'affine-child') ?? [],
+        cornersFromAffine(expectedLocal, parentTransform),
+      );
+      expect(rendered.doc.undo.undoStackLength).toBe(undoBefore + 1);
+      await waitFor(() => expect(presenceProvider.getLocalPresence()).toBeNull());
+    });
+  });
+
+  it('bound width previews and cancels both patches, then commits them in one undo item', async () => {
+    await withPointerLockStubbed(async () => {
+      const rendered = await renderWithDoc(<div />);
+      const graph = rendered.doc.getPages()[0]!.sceneGraph;
+      graph.addNode({
+        ...createNode('frame', {
+          transform: {
+            x: 240,
+            y: -75,
+            width: 400,
+            height: 300,
+            rotation: 31,
+            skew: -18,
+            flipHorizontal: true,
+          },
+        }),
+        id: 'affine-parent',
+      });
+      graph.addNode({
+        ...createNode('rect', {
+          transform: {
+            x: 43,
+            y: -22,
+            width: 137,
+            height: 68,
+            rotation: 47,
+            skew: 13,
+            flipHorizontal: true,
+          },
+        }),
+        id: 'affine-child',
+      }, 'affine-parent');
+      graph.updateComponent('affine-child', 'valueSources', {
+        sources: { 'transform:width': { source: '1rem' } },
+      });
+      attachSceneGraph(graph);
+      const localScene = new LocalScene(graph);
+      setCurrentLocalScene(localScene);
+      rendered.doc.undo.stopCapturing();
+      const before = graph.getNode('affine-child')!;
+      const undoBefore = rendered.doc.undo.undoStackLength;
+      rendered.rerender(<TransformInputs ids={['affine-child']} />);
+
+      const input = screen.getByLabelText('W') as HTMLInputElement;
+      fireEvent.pointerDown(scrubLabelFor(input));
+      act(() => window.dispatchEvent(new MouseEvent('mousemove', { movementX: 12 })));
+      const live = presenceProvider.getLocalPresence();
+      expect(live?.kind).toBe('local-transform');
+      expect(live?.overrides.get('affine-child')?.transform?.width).toBe(149);
+      expect(
+        localScene
+          .getEffectiveNode('affine-child')
+          ?.components.valueSources?.sources['transform:width'],
+      ).toBeUndefined();
+      expect(
+        graph.getNode('affine-child')?.components.valueSources?.sources['transform:width']?.source,
+      ).toBe('1rem');
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      });
+
+      expect(graph.getNode('affine-child')?.components.transform).toEqual(
+        before.components.transform,
+      );
+      expect(
+        graph.getNode('affine-child')?.components.valueSources?.sources['transform:width']?.source,
+      ).toBe('1rem');
+      expect(rendered.doc.undo.undoStackLength).toBe(undoBefore);
+      expect(presenceProvider.getLocalPresence()).toBeNull();
+
+      fireEvent.pointerDown(scrubLabelFor(input));
+      act(() => {
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 12 }));
+        window.dispatchEvent(new MouseEvent('mouseup'));
+      });
+      await awaitWorkspaceActionsIdle(rendered.doc);
+      await waitFor(() => expect(presenceProvider.getLocalPresence()).toBeNull());
+      expect(graph.getNode('affine-child')?.components.transform.width).toBe(149);
+      expect(
+        graph.getNode('affine-child')?.components.valueSources?.sources['transform:width'],
+      ).toBeUndefined();
+      expect(rendered.doc.undo.undoStackLength).toBe(undoBefore + 1);
+
+      act(() => rendered.doc.undo.undo());
+      expect(graph.getNode('affine-child')?.components.transform.width).toBe(137);
+      expect(
+        graph.getNode('affine-child')?.components.valueSources?.sources['transform:width']?.source,
+      ).toBe('1rem');
+    });
   });
 });
 

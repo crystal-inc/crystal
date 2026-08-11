@@ -1,5 +1,5 @@
 export { NodeNameInput } from './NodeNameInput';
-export { FramePresetsGrid } from './FramePresetsGrid';
+export { FramePresetsPanel } from './frame-presets/FramePresetsPanel';
 export { TransformInputs } from './TransformInputs';
 export { ConstraintsSection } from './ConstraintsSection';
 export { LayoutGridSection } from './LayoutGridSection';

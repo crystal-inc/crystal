@@ -3,20 +3,17 @@
  * path node's LOCAL vertices + bezier handles into WORLD space. The chrome pass
  * (`collectPathEditChrome` → world-space wire records) computes from this helper.
  *
- * Vertices cannot be placed from the node's plain local transform because that
- * would ignore (a) the node's ROTATION, (b) any ANCESTOR world
- * offset (a path nested in a frame was mispositioned), and (c) PRESENCE overrides
- * (a live drag of the path node didn't move the overlay). The fix routes through
- * the node's EFFECTIVE world transform (presence-aware world origin + rotation;
- * ancestor offset is already folded into `getEffectiveWorldTransform`) and
- * rotates each local point about the node's world center, matching how the chrome
- * selection box places a rotated node's corners.
+ * Vertices cannot be placed from a projected world origin + rotation because
+ * that discards ancestor shear, composed axis scale, and mirroring. The chrome
+ * collector therefore supplies the node's complete EFFECTIVE local-to-world
+ * affine, including presence overrides.
  *
  * `handleIn` / `handleOut` are OFFSETS relative to their vertex (the engine
  * model); this helper resolves them to ABSOLUTE world endpoints so downstream
  * consumers just draw/project a point.
  */
 import type { PathComponent } from '../nodes';
+import { mapAffinePoint, transformAffine, type Affine2D } from './affine';
 
 /** A world-space point. */
 export interface WorldPoint {
@@ -46,42 +43,48 @@ export interface PathEditWorldFrame {
 }
 
 /**
- * Map every vertex of `path` (across all subpaths, flattened) into WORLD space
- * under `frame`. Each local point `(lx, ly)` is offset by the world origin then
- * rotated about the node's world center by `frame.rotationDeg`, mirroring the
- * renderer's center-pivot rotation model. Handle offsets are added to their
- * vertex's LOCAL point before the same transform, so the resolved endpoint is
- * absolute world space.
+ * Compatibility projection for callers that hold an origin/rotation frame.
+ * The frame is first converted through the canonical transform affine, then the
+ * complete affine mapper below resolves every anchor and handle endpoint.
  */
 export function pathEditVerticesWorld(
   path: PathComponent,
   frame: PathEditWorldFrame,
 ): PathEditVertexWorld[] {
   const { originX, originY, rotationDeg, width, height } = frame;
-  // Rotation pivot = the node's world center (same as the selection box).
-  const cx = originX + width / 2;
-  const cy = originY + height / 2;
-  const rad = (rotationDeg * Math.PI) / 180;
-  const sin = Math.sin(rad);
-  const cos = Math.cos(rad);
+  return pathEditVerticesFromAffine(
+    path,
+    transformAffine({
+      x: originX,
+      y: originY,
+      width,
+      height,
+      rotation: rotationDeg,
+      skew: 0,
+      flipHorizontal: false,
+    }),
+  );
+}
 
-  // Transform a LOCAL point (relative to the node's local origin) to world:
-  // add the world origin, then rotate about the world center.
-  const toWorld = (lx: number, ly: number): WorldPoint => {
-    const wx = originX + lx;
-    const wy = originY + ly;
-    const ox = wx - cx;
-    const oy = wy - cy;
-    return { x: cx + ox * cos - oy * sin, y: cy + ox * sin + oy * cos };
-  };
+/** Map path anchors and absolute handle endpoints through a complete affine. */
+export function pathEditVerticesFromAffine(
+  path: PathComponent,
+  localToWorld: Affine2D,
+): PathEditVertexWorld[] {
+  const toWorld = (x: number, y: number): WorldPoint =>
+    mapAffinePoint(localToWorld, { x, y });
 
   const out: PathEditVertexWorld[] = [];
   for (const subPath of path.subPaths) {
     for (const v of subPath.vertices) {
       out.push({
         anchor: toWorld(v.x, v.y),
-        handleIn: v.handleIn ? toWorld(v.x + v.handleIn.x, v.y + v.handleIn.y) : null,
-        handleOut: v.handleOut ? toWorld(v.x + v.handleOut.x, v.y + v.handleOut.y) : null,
+        handleIn: v.handleIn
+          ? toWorld(v.x + v.handleIn.x, v.y + v.handleIn.y)
+          : null,
+        handleOut: v.handleOut
+          ? toWorld(v.x + v.handleOut.x, v.y + v.handleOut.y)
+          : null,
       });
     }
   }

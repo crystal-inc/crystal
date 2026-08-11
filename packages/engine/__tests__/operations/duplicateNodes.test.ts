@@ -4,7 +4,18 @@ import { createNode } from '../../src/nodes/factory';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
 import { textFragmentToPmJson } from '../../src/nodes/text/textDocFragment';
 import { duplicateNodes } from '../../src/operations/duplicateNodes';
-import { canonicalLinearSegment, getWorldTransform } from '../../src/geometry';
+import {
+  canonicalLinearSegment,
+  concatAffine,
+  getWorldTransform,
+  IDENTITY_AFFINE,
+  localPositionUnderParent,
+  mapAffinePoint,
+  nodeWorldAffine,
+  transformAffine,
+  type Point,
+} from '../../src/geometry';
+import type { TransformComponent } from '../../src/nodes/types';
 import {
   expectSamePoints,
   PIXEL_SNAP_TOLERANCE,
@@ -64,22 +75,57 @@ function createRichTextNode() {
   return node;
 }
 
+function localCorners(
+  transform: Pick<TransformComponent, 'width' | 'height'>,
+): Point[] {
+  return [
+    { x: 0, y: 0 },
+    { x: transform.width, y: 0 },
+    { x: transform.width, y: transform.height },
+    { x: 0, y: transform.height },
+  ];
+}
+
+function maxCornerDistance(
+  first: readonly Point[],
+  second: readonly Point[],
+): number {
+  expect(first).toHaveLength(second.length);
+  return Math.max(
+    ...first.map((point, index) =>
+      Math.hypot(point.x - second[index]!.x, point.y - second[index]!.y),
+    ),
+  );
+}
+
 describe('duplicateNodes', () => {
   it.each([
     ['rotation', 41, { rotation: 41, skew: -13 }],
     ['skew', 22, { rotation: 17, skew: 22 }],
-  ] as const)('preserves both transform basis fields after a partial %s update', (field, value, expected) => {
-    const graph = createStandaloneSceneGraph();
-    const source = createNode('rect', {
-      transform: { x: 1, y: 2, width: 30, height: 40, rotation: 17, skew: -13 },
-    });
-    graph.addNode(source);
-    graph.updateComponent(source.id, 'transform', { [field]: value });
+  ] as const)(
+    'preserves both transform basis fields after a partial %s update',
+    (field, value, expected) => {
+      const graph = createStandaloneSceneGraph();
+      const source = createNode('rect', {
+        transform: {
+          x: 1,
+          y: 2,
+          width: 30,
+          height: 40,
+          rotation: 17,
+          skew: -13,
+        },
+      });
+      graph.addNode(source);
+      graph.updateComponent(source.id, 'transform', { [field]: value });
 
-    const [duplicateId] = duplicateNodes(graph, [source.id]);
+      const [duplicateId] = duplicateNodes(graph, [source.id]);
 
-    expect(graph.getNode(duplicateId!)?.components.transform).toMatchObject(expected);
-  });
+      expect(graph.getNode(duplicateId!)?.components.transform).toMatchObject(
+        expected,
+      );
+    },
+  );
 
   it('duplicates a text node with an independent equivalent text document', () => {
     const graph = createStandaloneSceneGraph();
@@ -90,7 +136,9 @@ describe('duplicateNodes', () => {
     const original = graph.getNode(source.id)!;
     const duplicate = graph.getNode(duplicateId!)!;
 
-    expect(duplicate.components.text!.doc).not.toBe(original.components.text!.doc);
+    expect(duplicate.components.text!.doc).not.toBe(
+      original.components.text!.doc,
+    );
     expect(textFragmentToPmJson(original.components.text!.doc)).toEqual(
       RICH_TEXT_DOC_JSON,
     );
@@ -113,7 +161,9 @@ describe('duplicateNodes', () => {
     const original = graph.getNode(text.id)!;
     const duplicate = graph.getNode(duplicateTextId!)!;
 
-    expect(duplicate.components.text!.doc).not.toBe(original.components.text!.doc);
+    expect(duplicate.components.text!.doc).not.toBe(
+      original.components.text!.doc,
+    );
     expect(textFragmentToPmJson(original.components.text!.doc)).toEqual(
       RICH_TEXT_DOC_JSON,
     );
@@ -255,8 +305,14 @@ describe('duplicateNodes', () => {
 
       const [instanceId] = duplicateNodes(graph, [variant.id]);
 
-      expectSamePoints(worldCorners(graph, instanceId!), before, PIXEL_SNAP_TOLERANCE);
-      expect(graph.getNode(instanceId!)?.components.transform).toMatchObject(expected);
+      expectSamePoints(
+        worldCorners(graph, instanceId!),
+        before,
+        PIXEL_SNAP_TOLERANCE,
+      );
+      expect(graph.getNode(instanceId!)?.components.transform).toMatchObject(
+        expected,
+      );
     },
   );
 
@@ -296,6 +352,90 @@ describe('duplicateNodes', () => {
     // Same four corners on screen: position AND orientation carried across,
     // to within the whole-unit snap the graph applies to the stored position.
     expectSamePoints(worldCorners(graph, newId!), before, PIXEL_SNAP_TOLERANCE);
+  });
+
+  it('duplicates a reflected, skewed Component Set variant with its full affine placement', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = createNode('frame', {
+      transform: {
+        x: 40,
+        y: 70,
+        width: 1_000,
+        height: 800,
+        rotation: 31,
+        skew: -17,
+      },
+    });
+    graph.addNode(outer);
+
+    const set = createNode('frame', {
+      transform: {
+        x: 200,
+        y: 140,
+        width: 300,
+        height: 220,
+        rotation: 37,
+        skew: 23,
+        flipHorizontal: true,
+      },
+    });
+    graph.addNode(set, outer.id);
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+    graph.updateComponent(set.id, 'children', {});
+
+    const variant = createNode('frame', {
+      transform: {
+        // Centre the variant in the set so the full-affine placement lands on
+        // whole-pixel model values and can be compared without snap tolerance.
+        x: 100,
+        y: 70,
+        width: 100,
+        height: 80,
+        rotation: 0,
+      },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+
+    const sourceCorners = worldCorners(graph, variant.id);
+    const targetParentId = outer.id;
+    const oldLocal = localPositionUnderParent(
+      graph,
+      variant.id,
+      targetParentId,
+    );
+    const oldManualTransform: TransformComponent = {
+      x: oldLocal.x,
+      y: oldLocal.y,
+      width: variant.components.transform.width,
+      height: variant.components.transform.height,
+      rotation:
+        variant.components.transform.rotation +
+        set.components.transform.rotation,
+      skew: variant.components.transform.skew ?? 0,
+    };
+    const oldManualWorld = concatAffine(
+      targetParentId ? nodeWorldAffine(graph, targetParentId) : IDENTITY_AFFINE,
+      transformAffine(oldManualTransform),
+    );
+    const oldManualCorners = localCorners(oldManualTransform).map((point) =>
+      mapAffinePoint(oldManualWorld, point),
+    );
+
+    const [instanceId] = duplicateNodes(graph, [variant.id]);
+    const instanceCorners = worldCorners(graph, instanceId!);
+    const oldManualPlacementDistance = maxCornerDistance(
+      sourceCorners,
+      oldManualCorners,
+    );
+
+    expect(maxCornerDistance(sourceCorners, instanceCorners)).toBeLessThan(
+      1e-8,
+    );
+    expect(oldManualPlacementDistance).toBeGreaterThan(60);
   });
 
   it('gives the instance a local rotation that is not wrapped away from the source', () => {

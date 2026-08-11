@@ -207,6 +207,24 @@ describe('AppShell geometry', () => {
     expect(handle?.getAttribute('aria-valuenow')).toBe('400');
   });
 
+  it('keeps the left panel surface flush with the window edge', () => {
+    render(
+      <ShellProvider>
+        <ResizableLeftPanel>Navigation</ResizableLeftPanel>
+      </ShellProvider>,
+    );
+
+    const panel = screen.getByRole('complementary', {
+      name: 'Left panel',
+    }) as HTMLElement;
+
+    // A leading gap here sits OUTSIDE the panel's own surface, so the shell
+    // background shows through it as a grey stripe. Content alignment is the
+    // content root's job (LEFT_PANEL_CONTENT_INSET), not the panel box's.
+    expect(panel.style.paddingLeft).toBe('');
+    expect(panel.style.width).toBe(`${NAVIGATION_PANEL_DEFAULT_WIDTH}px`);
+  });
+
   it('removes collapsed panel content and landmarks from the accessibility tree', () => {
     render(
       <ShellProvider leftCollapsed rightCollapsed>
@@ -258,6 +276,21 @@ describe('AppShell geometry', () => {
     expect(main.contains(track)).toBe(true);
     expect(main.contains(overlay)).toBe(false);
     expect(frame.contains(overlay)).toBe(true);
+  });
+
+  it('lets the floating surface shadow extend beyond a right overlay', () => {
+    render(
+      <ShellProvider>
+        <TestRightOverlay>Inspector</TestRightOverlay>
+      </ShellProvider>,
+    );
+
+    const overlay = screen.getByRole('complementary', {
+      name: 'Right overlay',
+    });
+
+    expect(overlay.className).toContain('overflow-visible');
+    expect(overlay.className).not.toContain('overflow-hidden');
   });
 });
 

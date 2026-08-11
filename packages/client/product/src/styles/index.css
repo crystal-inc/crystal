@@ -243,7 +243,29 @@
     0 8px 32px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(99, 165, 255, 0.08);
   --app-surface-shadow:
     0 0 2px rgba(0, 0, 0, 0.05), 0 0 16px rgba(0, 0, 0, 0.045);
+  --app-work-surface-inset-shadow:
+    inset 0 0 2px rgba(0, 0, 0, 0.05), inset 0 0 16px rgba(0, 0, 0, 0.045);
   --app-toolbar-active-bg: #f1f1f1;
+  --page-group-bg: var(--panel-input-bg);
+  --page-tab-hover-bg: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --page-tab-active-bg: var(--panel-bg);
+  --page-tab-active-edge: var(--panel-border);
+  --page-tab-selected-bg: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --page-tab-selected-edge: color-mix(
+    in srgb,
+    var(--foreground) 18%,
+    transparent
+  );
+  --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
+
+  /* Stored page-group palette for document/menu choices. The page strip stays
+     neutral and intentionally does not render these hues. */
+  --page-group-gray: #8a8a8e;
+  --page-group-blue: #3b82f6;
+  --page-group-green: #22a06b;
+  --page-group-yellow: #d4a017;
+  --page-group-orange: #e2703a;
+  --page-group-purple: #7c5bf5;
 
   /* Floating containers (`@repo/ui-kit/containers/FloatingContainer`) — the
      opaque cards that sit above the canvas. `inverted` is a contrast tone, not
@@ -435,7 +457,27 @@
     0 8px 32px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(99, 165, 255, 0.06);
   --app-surface-shadow:
     0 0 2px rgba(0, 0, 0, 0.3), 0 0 16px rgba(0, 0, 0, 0.22);
+  --app-work-surface-inset-shadow:
+    inset 0 0 2px rgba(0, 0, 0, 0.3), inset 0 0 16px rgba(0, 0, 0, 0.22);
   --app-toolbar-active-bg: rgba(255, 255, 255, 0.08);
+  --page-group-bg: var(--panel-input-bg);
+  --page-tab-hover-bg: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --page-tab-active-bg: var(--panel-bg);
+  --page-tab-active-edge: var(--panel-border);
+  --page-tab-selected-bg: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --page-tab-selected-edge: color-mix(
+    in srgb,
+    var(--foreground) 18%,
+    transparent
+  );
+  --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
+
+  --page-group-gray: #a1a1a6;
+  --page-group-blue: #6ba5ff;
+  --page-group-green: #4ac08a;
+  --page-group-yellow: #e5bb4a;
+  --page-group-orange: #f08a5c;
+  --page-group-purple: #9b7fff;
 
   /* App chrome (dark) — same roles, inverted ramp. */
   --app-shell-bg: #17171b;
