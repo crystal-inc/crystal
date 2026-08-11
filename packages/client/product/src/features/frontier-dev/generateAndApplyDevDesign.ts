@@ -37,6 +37,27 @@ function activePage(doc: WorkspaceDoc): WorkspacePage {
   return page
 }
 
+function installBinaryResources(
+  doc: WorkspaceDoc,
+  resources: ReturnType<typeof parseDevDesignPayload>['resources'],
+): void {
+  const bundle = resources.resources
+  if (
+    bundle.variableSets.length > 0 ||
+    bundle.variableModes.length > 0 ||
+    bundle.variableCollections.length > 0 ||
+    bundle.activeVariableModes.length > 0
+  ) {
+    throw new Error('The development harness does not support generated variables')
+  }
+  for (const font of bundle.fonts) {
+    doc.addFont(font.id, Uint8Array.from(font.bytes))
+  }
+  for (const image of bundle.images) {
+    doc.addImage(image.id, Uint8Array.from(image.bytes))
+  }
+}
+
 export async function generateAndApplyDevDesign(
   doc: WorkspaceDoc,
   prompt: string,
@@ -50,6 +71,7 @@ export async function generateAndApplyDevDesign(
     operations: parsed.operations,
     rootIds: parsed.rootIds,
   })
+  installBinaryResources(doc, parsed.resources)
   const applied = await applyCandidateOperations({
     workspace: doc,
     page,
