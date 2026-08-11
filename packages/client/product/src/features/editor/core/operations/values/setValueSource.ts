@@ -47,7 +47,6 @@ export interface SetValueSourceInput {
   target: BindingTarget;
   text: string;
 }
-
 interface ResolveEnv {
   context: ReadonlyMap<string, Variable>;
   baseFontSize: number;
@@ -137,4 +136,3 @@ export async function setValueSource(input: SetValueSourceInput): Promise<Operat
     _setValueSource(input, env),
   );
 }
-

@@ -85,7 +85,7 @@ export function LayersTree() {
   if (rootIds.length === 0) {
     return (
       <div className="px-5 py-2">
-        <span className="text-label text-foreground-muted">No layers</span>
+        <span className="text-section-label text-foreground-muted">No layers</span>
       </div>
     )
   }
@@ -102,7 +102,7 @@ export function LayersTree() {
         aria-multiselectable="true"
         className="overflow-x-auto scrollbar-themed"
       >
-        <div className="flex flex-col gap-0.5 px-5 w-max min-w-full">
+        <div className="flex flex-col gap-0.5 px-2 w-max min-w-full">
         {flatItems.map(({ id, key, depth }, index) => {
           const node = allNodes.get(id)
           if (!node) return null

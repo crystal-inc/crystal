@@ -31,6 +31,8 @@ interface SelectProps {
   /** Flat options, or nested `{ label, options }` groups for a tree. */
   options: SelectNode[];
   className?: string;
+  /** Inline z-index for the portaled menu when nested inside another overlay. */
+  menuZIndex?: number;
   /** Shown on the trigger when no option matches `value`. */
   placeholder?: string;
   'aria-label'?: string;
@@ -53,6 +55,7 @@ export function Select({
   onChange,
   options,
   className,
+  menuZIndex,
   placeholder = '',
   'aria-label': ariaLabel,
 }: SelectProps): JSX.Element {
@@ -77,8 +80,8 @@ export function Select({
       size({
         padding: OVERLAY_VIEWPORT_PADDING,
         apply({ rects, availableHeight, elements }) {
-          // Match the trigger width and cap to the viewport (scrolls if taller).
-          elements.floating.style.minWidth = `${rects.reference.width}px`;
+          // Keep the menu as compact as its control and cap it to the viewport.
+          elements.floating.style.width = `${rects.reference.width}px`;
           elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
         },
       }),
@@ -161,8 +164,14 @@ export function Select({
             <div
               ref={refs.setFloating}
               {...getFloatingProps()}
-              style={{ ...floatingStyles, background: 'var(--white)' }}
-              className="z-50 rounded-lg border border-[var(--panel-separator)] py-1 shadow-lg outline-none"
+              style={{
+                ...floatingStyles,
+                background: 'var(--panel-bg)',
+                border: '0.5px solid var(--panel-border)',
+                boxShadow: 'var(--panel-shadow)',
+                zIndex: menuZIndex,
+              }}
+              className="z-50 rounded-md p-1 outline-none"
             >
               {items.map((item) => {
                 if (item.kind === 'group') {
@@ -191,12 +200,12 @@ export function Select({
                     {...getItemProps({ onClick: () => choose(item.value) })}
                     style={{ paddingLeft: INDENT_BASE + item.depth * INDENT_STEP }}
                     className={cn(
-                      'flex items-center gap-1.5 w-full pr-3 py-1 text-label text-left rounded-[5px] transition-colors',
+                      'flex h-7 w-full items-center gap-1.5 rounded-[5px] pr-2 text-left text-label outline-none transition-colors',
                       selected
-                        ? 'bg-[var(--primary)] text-white'
+                        ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
                         : active
-                          ? 'bg-[var(--surface-hover)] text-[var(--foreground)]'
-                          : 'text-[var(--foreground)] hover:bg-[var(--surface-hover)]',
+                          ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
+                          : 'text-foreground-secondary hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]',
                     )}
                   >
                     <span className="w-3 shrink-0 flex items-center justify-center">

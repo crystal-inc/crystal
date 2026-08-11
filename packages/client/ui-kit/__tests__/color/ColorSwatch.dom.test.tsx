@@ -26,4 +26,18 @@ describe('<ColorSwatch> element semantics', () => {
     expect(container.querySelector('button')).toBeNull();
     expect(container.querySelector('span')).not.toBeNull();
   });
+
+  it('renders the flat appearance without a border and with a compact shadow', () => {
+    render(
+      <ColorSwatch paint={RED} size={18} appearance='flat' onClick={vi.fn()} />,
+    );
+
+    const swatch = screen.getByRole('button');
+    expect(swatch.style.width).toBe('18px');
+    expect(swatch.style.height).toBe('18px');
+    expect(swatch.style.boxShadow).toBe('0 0.5px 1px rgba(0, 0, 0, 0.1)');
+    expect(swatch.classList.contains('rounded-[6px]')).toBe(true);
+    expect(swatch.classList.contains('border-0')).toBe(true);
+    expect(swatch.classList.contains('border-border')).toBe(false);
+  });
 });

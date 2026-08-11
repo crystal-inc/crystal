@@ -1,26 +1,26 @@
-import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { Properties } from '../index';
-import { useExportSettings } from '../hooks/useExportSettings';
+import {
+  makeDefaultExportSetting,
+  useExportSettings,
+} from '../hooks/useExportSettings';
 import { ExportRow } from './ExportRow';
 
 /**
  * The Export authoring section (layer E — the point of the feature). Mirrors the
- * Effects / Layout-grid array-editor UX: a `SectionAddButton` "+" appends a
- * default export row, each row edits format / scale / suffix, and a per-row
- * Export button runs the export (SVG via the pure-engine serializer, PNG/JPG via
- * render-core) and downloads. Available for any node type; edits the primary
- * selected node's `exportSettings` component.
+ * The section always exposes one useful default (PNG @1×) when the node has no
+ * stored settings. Editing that virtual row materializes it in `exportSettings`;
+ * existing stored rows continue to render normally.
  */
 export function ExportSection({ ids }: { ids: readonly string[] }) {
-  const { settings, addExport, updateExport, removeExport, runExport } = useExportSettings(ids);
+  const { settings, updateExport, removeExport, runExport } =
+    useExportSettings(ids);
+  const visibleSettings =
+    settings.length > 0 ? settings : [makeDefaultExportSetting()];
 
   return (
-    <Properties.Section
-      label="Export"
-      action={<SectionAddButton label="Add export" onClick={addExport} />}
-    >
-      <Properties.Stack gap="1.5">
-        {settings.map((setting, i) => (
+    <Properties.Section label='Export' defaultOpen={false}>
+      <Properties.Stack gap='1.5'>
+        {visibleSettings.map((setting, i) => (
           <ExportRow
             key={i}
             setting={setting}
@@ -29,11 +29,6 @@ export function ExportSection({ ids }: { ids: readonly string[] }) {
             onExport={() => runExport(setting)}
           />
         ))}
-        {settings.length === 0 && (
-          <div className="flex items-center h-7 text-label text-foreground-muted italic opacity-60">
-            No export settings
-          </div>
-        )}
       </Properties.Stack>
     </Properties.Section>
   );

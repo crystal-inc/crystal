@@ -46,16 +46,32 @@ export function usePageActions() {
       const activeId = useActivePageStore.getState().activePageId;
       // Post-action logic runs inside the atomic fn so we stay fire-and-forget.
       runWorkspaceAction(doc, 'Remove page', () => {
+        const nextId =
+          doc.getPages().find((page) => page.id !== id)?.id ?? null;
         doc.removePage(id);
         // If we just deleted the active page, fall back to the first
         // remaining page. The structuralVersion bump from removal triggers
         // consumer re-renders; this keeps the scene shim pointed at a
         // live page.
         if (activeId === id) {
-          const next = doc.getPages()[0];
-          setActivePageId(next?.id ?? null);
+          setActivePageId(nextId);
         }
       }).catch((e) => console.error('Remove page failed:', e));
+    },
+    [doc, setActivePageId],
+  );
+
+  const removePages = useCallback(
+    (ids: readonly string[]) => {
+      const removing = new Set(ids);
+      const activeId = useActivePageStore.getState().activePageId;
+      runWorkspaceAction(doc, 'Delete pages', () => {
+        const nextId =
+          doc.getPages().find((page) => !removing.has(page.id))?.id ?? null;
+        doc.removePages(ids);
+        if (activeId !== null && removing.has(activeId))
+          setActivePageId(nextId);
+      }).catch((e) => console.error('Delete pages failed:', e));
     },
     [doc, setActivePageId],
   );
@@ -105,6 +121,7 @@ export function usePageActions() {
   return {
     addPage,
     removePage,
+    removePages,
     renamePage,
     reorderPages,
     duplicatePage,

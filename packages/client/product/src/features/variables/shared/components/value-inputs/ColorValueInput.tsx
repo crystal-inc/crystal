@@ -1,8 +1,22 @@
 import { useState } from 'react';
-import { rgbaToHex8, hexToRgba, cssToRgba, type Paint, type RGBA } from '@repo/paint';
-import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
-import { type PrimitiveVariableValue, asPureReference, containsReference } from '@repo/engine/variables';
+import {
+  rgbaToHex8,
+  hexToRgba,
+  cssToRgba,
+  type Paint,
+  type RGBA,
+} from '@repo/paint';
+import { ColorSwatch } from '@repo/ui-kit/color';
+import {
+  type PrimitiveVariableValue,
+  asPureReference,
+  containsReference,
+} from '@repo/engine/variables';
 import { ColorModifierEditor } from '@/features/editor/ui/values/color/ColorModifierEditor';
+import {
+  EditorColorPickerPopover,
+  RGBA_COLOR_PICKER,
+} from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { VariableInput } from '@/features/editor/ui/values/VariableInput';
 
 interface Props {
@@ -14,10 +28,12 @@ export function ColorValueInput({ value, onChange }: Props) {
   // Token with modifier — render base editor + modifier controls
   if (value.modifier) {
     return (
-      <div className="flex flex-col gap-2">
+      <div className='flex flex-col gap-2'>
         <ColorValueInput
           value={{ type: 'color', source: value.source }}
-          onChange={(nextBase) => onChange({ ...value, source: nextBase.source })}
+          onChange={(nextBase) =>
+            onChange({ ...value, source: nextBase.source })
+          }
         />
         <ColorModifierEditor
           modifier={value.modifier}
@@ -41,10 +57,10 @@ export function ColorValueInput({ value, onChange }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className='flex flex-col gap-2'>
       <RawColorEditor value={value} onChange={onChange} />
       <button
-        type="button"
+        type='button'
         onClick={() => {
           onChange({
             type: 'color',
@@ -52,7 +68,7 @@ export function ColorValueInput({ value, onChange }: Props) {
             modifier: { type: 'lighten', value: '0.2', space: 'srgb' },
           });
         }}
-        className="self-start text-caption text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+        className='self-start text-caption text-[var(--foreground-muted)] hover:text-[var(--foreground)]'
       >
         + Modify
       </button>
@@ -60,7 +76,7 @@ export function ColorValueInput({ value, onChange }: Props) {
   );
 }
 
-/** Swatch + hex input for a literal color token. Clicking the swatch opens the shared ColorPickerPopover. */
+/** Swatch + hex input for a literal color token. */
 function RawColorEditor({
   value,
   onChange,
@@ -68,7 +84,7 @@ function RawColorEditor({
   value: PrimitiveVariableValue<'color'>;
   onChange: (value: PrimitiveVariableValue<'color'>) => void;
 }) {
-  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
+  const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   const rgba: RGBA = cssToRgba(value.source) ?? { r: 0, g: 0, b: 0, a: 1 };
   const paint: Paint = { type: 'solid', color: rgba };
   const hex = rgbaToHex8(rgba);
@@ -79,28 +95,31 @@ function RawColorEditor({
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <ColorSwatch
-        paint={paint}
-        size={24}
-        onClick={(e) => setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect())}
-      />
+    <div className='flex items-center gap-2'>
+      <button
+        type='button'
+        aria-label='Edit variable color'
+        className='flex shrink-0'
+        onClick={(event) => setAnchorElement(event.currentTarget)}
+      >
+        <ColorSwatch paint={paint} size={24} />
+      </button>
       <VariableInput
-        className="flex-1"
+        className='flex-1'
         value={hex}
         onChange={(e) => {
           const parsed = hexToRgba(e.target.value);
           if (parsed) onChange({ type: 'color', source: rgbaToHex8(parsed) });
         }}
       />
-      {anchorRect && (
-        <ColorPickerPopover
+      {anchorElement && (
+        <EditorColorPickerPopover
+          anchorElement={anchorElement}
           paint={paint}
           opacity={1}
+          capabilities={RGBA_COLOR_PICKER}
           onChange={handleChange}
-          onClose={() => setAnchorRect(null)}
-          anchorRect={anchorRect}
-          solidOnly
+          onClose={() => setAnchorElement(null)}
         />
       )}
     </div>

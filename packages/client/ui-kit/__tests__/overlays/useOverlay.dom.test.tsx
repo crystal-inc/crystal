@@ -1,14 +1,21 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import { useOverlay } from '../../src/overlays/useOverlay';
-import type { OverlayAnchor } from '../../src/overlays/useOverlay';
+import type { OverlayAnchor, OverlayVirtualAnchor } from '../../src/overlays/useOverlay';
 
-function Harness({ anchor }: { anchor: OverlayAnchor | null }) {
+function Harness({
+  anchor,
+  viewportPadding,
+}: {
+  anchor: OverlayAnchor | null;
+  viewportPadding?: number;
+}) {
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: true,
     onOpenChange: () => {},
     anchor,
     role: 'dialog',
+    viewportPadding,
   });
   return (
     <div ref={setFloating} style={floatingStyles} {...getFloatingProps()} data-overlay>
@@ -38,6 +45,17 @@ describe('useOverlay', () => {
   it('renders with a stable DOMRect anchor', () => {
     const rect = new DOMRect(10, 20, 0, 0);
     const { container } = render(<Harness anchor={rect} />);
+    expect(container.querySelector('[data-overlay]')).not.toBeNull();
+  });
+
+  it('renders with a virtual anchor and custom viewport padding without looping', () => {
+    const anchor: OverlayVirtualAnchor = {
+      contextElement: document.createElement('button'),
+      getBoundingClientRect: () => new DOMRect(10, 20, 0, 0),
+    };
+
+    const { container } = render(<Harness anchor={anchor} viewportPadding={12} />);
+
     expect(container.querySelector('[data-overlay]')).not.toBeNull();
   });
 });
