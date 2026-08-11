@@ -1,8 +1,4 @@
 import type { BaseNode } from '@repo/engine/nodes';
-import {
-  encodeNativeSceneSnapshot,
-  hashNativeSceneSnapshot,
-} from '@repo/engine/serialization';
 import type { SceneGraph, SceneGraphLike } from '@repo/engine/scene';
 import { deepFreeze, hashCanonicalJsonValue } from '@repo/shared';
 import type * as Y from 'yjs';
@@ -17,6 +13,10 @@ import {
   type CandidateCommitReceiptV1,
 } from './candidateCommitContracts';
 import { candidateCommitLedgerFor } from './candidateCommitLedger';
+import {
+  verifyPostInsertEditCaptureBaselineAuthority,
+  type PostInsertEditCaptureBaselineAuthority,
+} from './postInsertEditCaptureBaseline';
 import {
   POST_INSERT_EDIT_BATCH_CONTRACT_HASH,
   POST_INSERT_EDIT_CAPTURE_LIMITS,
@@ -67,6 +67,7 @@ export interface CreatePostInsertEditCaptureSessionInput {
   readonly runId: string;
   readonly decisionHash: string;
   readonly receipt: CandidateCommitReceiptV1;
+  readonly baselineAuthority: PostInsertEditCaptureBaselineAuthority;
   readonly capturePolicyHash: string;
   readonly sessionId: string;
   readonly clock: PostInsertEditClockPort;
@@ -148,6 +149,7 @@ const INPUT_REQUIRED_KEYS = Object.freeze([
   'runId',
   'decisionHash',
   'receipt',
+  'baselineAuthority',
   'capturePolicyHash',
   'sessionId',
   'clock',
@@ -499,6 +501,15 @@ function verifyAuthority(input: CreatePostInsertEditCaptureSessionInput): {
     ) {
       throw captureAuthorityError();
     }
+    if (
+      !verifyPostInsertEditCaptureBaselineAuthority({
+        authority: input.baselineAuthority,
+        workspace: input.workspace,
+        receipt,
+      })
+    ) {
+      throw captureAuthorityError();
+    }
     const roots = [...receipt.createdRootNodeIds];
     const pages = [...input.workspace.getPages()];
     let authorityPageId: string | null = null;
@@ -513,12 +524,6 @@ function verifyAuthority(input: CreatePostInsertEditCaptureSessionInput): {
     if (authorityPageId === null) throw captureAuthorityError();
     const page = input.workspace.getPage(authorityPageId);
     if (!page) throw captureAuthorityError();
-    const liveCommittedSnapshotHash = hashNativeSceneSnapshot(
-      encodeNativeSceneSnapshot(page.sceneGraph, page.sceneGraph.getRootIds()),
-    );
-    if (liveCommittedSnapshotHash !== receipt.committedSnapshotHash) {
-      throw captureAuthorityError();
-    }
     const attribution = snapshotPostInsertEditAttributedNodes(
       page.sceneGraph,
       roots,

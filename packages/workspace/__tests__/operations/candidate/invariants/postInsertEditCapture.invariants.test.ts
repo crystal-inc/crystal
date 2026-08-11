@@ -15,6 +15,7 @@ import type { CandidateCommitReceiptV1 } from '../../../../src/operations/candid
 import type { PostInsertEditBatchV1 } from '../../../../src/operations/candidate/postInsertEditContract';
 import { projectPostInsertEditPrivacy } from '../../../../src/operations/candidate/postInsertEditPrivacyProjection';
 import { candidateCommitLedgerFor } from '../../../../src/operations/candidate/candidateCommitLedger';
+import { issuePostInsertEditCaptureBaselineAuthority } from '../../../../src/operations/candidate/postInsertEditCaptureBaseline';
 
 const DIGEST_A = `sha256:${'a'.repeat(64)}`;
 const DIGEST_B = `sha256:${'b'.repeat(64)}`;
@@ -105,6 +106,10 @@ describe('post-insert edit capture invariants', () => {
               nonceHash: DIGEST_A,
             });
           }, workspace);
+          const baselineAuthority = issuePostInsertEditCaptureBaselineAuthority(
+            workspace,
+            receipt,
+          );
           workspace.undo.clear();
           const batches: PostInsertEditBatchV1[] = [];
           const testClock: PostInsertEditClockPort = { now: () => 0 };
@@ -114,6 +119,7 @@ describe('post-insert edit capture invariants', () => {
             runId: 'run-property',
             decisionHash: DIGEST_B,
             receipt,
+            baselineAuthority,
             capturePolicyHash: DIGEST_A,
             sessionId: 'session-property',
             clock: testClock,
@@ -223,6 +229,10 @@ describe('post-insert edit capture invariants', () => {
         nonceHash: DIGEST_A,
       });
     }, workspace);
+    const baselineAuthority = issuePostInsertEditCaptureBaselineAuthority(
+      workspace,
+      receipt,
+    );
     workspace.undo.clear();
     const batches: PostInsertEditBatchV1[] = [];
     const session = createPostInsertEditCaptureSession({
@@ -231,6 +241,7 @@ describe('post-insert edit capture invariants', () => {
       runId: 'run-privacy',
       decisionHash: DIGEST_B,
       receipt,
+      baselineAuthority,
       capturePolicyHash: DIGEST_A,
       sessionId: 'session-privacy',
       clock: { now: () => 0 },
