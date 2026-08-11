@@ -28,7 +28,9 @@ describe('<VariablesSpace>', () => {
   it('keeps the deep surface the dialog had', async () => {
     await renderSpace();
 
-    expect(screen.getByRole('textbox', { name: 'Search variables' })).toBeTruthy();
+    expect(
+      screen.getByRole('searchbox', { name: 'Search variables' }),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Import' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Export' })).toBeTruthy();
     expect(screen.getByText('Colors')).toBeTruthy();
@@ -49,7 +51,7 @@ describe('<VariablesSpace>', () => {
     const root = title.parentElement?.parentElement;
     const header = title.parentElement;
     const sets = screen.getByText('Sets').parentElement?.parentElement;
-    const detail = screen.getByRole('textbox', {
+    const detail = screen.getByRole('searchbox', {
       name: 'Search variables',
     }).parentElement?.parentElement?.parentElement;
 
