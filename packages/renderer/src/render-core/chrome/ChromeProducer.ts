@@ -1,6 +1,7 @@
 // packages/renderer/src/render-core/chrome/ChromeProducer.ts
 import type { SnapLine } from '@repo/engine/snapping';
 import type { NodeComponents } from '@repo/engine/nodes';
+import { resolveSceneTarget, sceneTargetKey } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { DirtyFlags } from '../../types';
 import { ALL_SENTINEL } from '../../core/DirtyTracker';
@@ -8,12 +9,17 @@ import type {
   FlatChromeState,
   FlatChromeLabel,
   FlatChromeRect,
+  FlatChromeSelection,
   FlatLayoutGrid,
 } from './encodeChrome';
 import { serializeChrome } from './encodeChrome';
 import { buildChromeState, type MarqueeDragWorld } from './ChromeStateBuilder';
 import { collectSelectionChrome } from './collectSelectionChrome';
 import { collectHoverChrome } from './collectHoverChrome';
+import {
+  resolvedTargetHoverChrome,
+  resolvedTargetSelectionChrome,
+} from './collectResolvedTargetChrome';
 import { collectCornerHandlesChrome } from './collectCornerHandlesChrome';
 import { collectLayoutGridsChrome } from './collectLayoutGridsChrome';
 import { collectComponentSetOutlinesChrome } from './collectComponentSetOutlinesChrome';
@@ -250,7 +256,7 @@ export class ChromeProducer {
         local.kind === 'rotate' ||
         local.kind === 'scale');
 
-    const selection =
+    const concreteSelection =
       selectedIds.size > 0 || dropTargetFrameId !== null
         ? collectSelectionChrome({
             selectedIds,
@@ -260,15 +266,62 @@ export class ChromeProducer {
             worldTransformCache: wtc,
           })
         : null;
+    const resolvedSelections: FlatChromeSelection[] = [];
+    for (const target of sceneSelection.targets.values()) {
+      if (target.kind !== 'instance-layer') continue;
+      const resolved = resolveSceneTarget({
+        pageId: ctx.state.getActivePageId(),
+        graph,
+        components: ctx.state.getComponentIndex(),
+        target,
+      });
+      if (resolved) {
+        resolvedSelections.push(
+          resolvedTargetSelectionChrome(
+            resolved,
+            sceneSelection.primaryKey === sceneTargetKey(target),
+          ),
+        );
+      }
+    }
+    const selection =
+      concreteSelection !== null || resolvedSelections.length > 0
+        ? {
+            selection: [
+              ...(concreteSelection?.selection ?? []),
+              ...resolvedSelections,
+            ],
+            sizeBadges: concreteSelection?.sizeBadges ?? [],
+          }
+        : null;
 
-    const hover = collectHoverChrome({
-      hoveredId,
-      selectedIds,
-      tool: activeTool,
-      graph,
-      presence,
-      worldTransformCache: wtc,
-    });
+    const hoveredTarget = sceneSelection.hoveredTarget;
+    const resolvedHover =
+      hoveredTarget?.kind === 'instance-layer'
+        ? resolveSceneTarget({
+            pageId: ctx.state.getActivePageId(),
+            graph,
+            components: ctx.state.getComponentIndex(),
+            target: hoveredTarget,
+          })
+        : undefined;
+    const resolvedHoverSelected =
+      hoveredTarget?.kind === 'instance-layer' &&
+      sceneSelection.targets.has(sceneTargetKey(hoveredTarget));
+    const hover =
+      resolvedHover !== undefined && activeTool === 'move'
+        ? resolvedTargetHoverChrome(
+            resolvedHover,
+            resolvedHoverSelected,
+          )
+        : collectHoverChrome({
+            hoveredId,
+            selectedIds,
+            tool: activeTool,
+            graph,
+            presence,
+            worldTransformCache: wtc,
+          });
 
     const cornerHandle = collectCornerHandlesChrome({
       selectedIds,

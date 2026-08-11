@@ -11,8 +11,13 @@ import { NavigationHandler } from '../../src/interactions/handlers/NavigationHan
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { componentLayerId, type SceneTarget } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
-import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
+import {
+  nodeIdsFromTargets,
+  nodeSelection,
+  targetSelection,
+} from '../_sceneSelection';
 
 const layers: InteractionLayer[] = [];
 
@@ -109,6 +114,7 @@ type ContextOptions = {
   editingNodeId?: string | null;
   editingPathId?: string | null;
   selectedIds?: string[];
+  selectedTargets?: SceneTarget[];
 };
 
 function context(options: ContextOptions = {}) {
@@ -125,6 +131,7 @@ function context(options: ContextOptions = {}) {
   let editingNodeId = options.editingNodeId ?? null;
   let editingPathId = options.editingPathId ?? null;
   const selectedIds = new Set(options.selectedIds ?? []);
+  const selectedTargets = options.selectedTargets ?? [];
   let clearSelectionCalls = 0;
   let exitEditingCalls = 0;
 
@@ -178,10 +185,14 @@ function context(options: ContextOptions = {}) {
       setEditingPathId: (id: string | null) => {
         editingPathId = id;
       },
-      getSelection: () => nodeSelection(selectedIds),
+      getSelection: () =>
+        selectedTargets.length > 0
+          ? targetSelection(selectedTargets)
+          : nodeSelection(selectedIds),
       clearSelection: () => {
         clearSelectionCalls += 1;
         selectedIds.clear();
+        selectedTargets.length = 0;
       },
       subscribe: vi.fn((next: () => void) => {
         listener = next;
@@ -605,6 +616,24 @@ describe('InteractionLayer', () => {
 
     ctx.pressEscape();
     expect(ctx.selectedIds()).toEqual([]);
+  });
+
+  it('clears a selected logical instance layer on Escape', () => {
+    const ctx = context({
+      selectedTargets: [
+        {
+          kind: 'instance-layer',
+          instanceId: 'button-instance',
+          layerPath: [componentLayerId('label')],
+        },
+      ],
+    });
+    const layer = createLayer();
+    layer.initAll(ctx as never);
+
+    ctx.pressEscape();
+
+    expect(ctx.clearSelectionCalls()).toBe(1);
   });
 
   it.each([

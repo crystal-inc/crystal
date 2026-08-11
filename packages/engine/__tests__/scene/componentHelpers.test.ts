@@ -45,7 +45,7 @@ describe('resolveChildrenIds', () => {
     expect(resolveChildrenIds(g, g.getNode(rect.id)!)).toEqual([]);
   });
 
-  it('returns variant children for instance node', () => {
+  it('does not expose shared variant node ids as children of an instance', () => {
     const g = createStandaloneSceneGraph();
     const componentSet = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -75,7 +75,7 @@ describe('resolveChildrenIds', () => {
     });
 
     const result = resolveChildrenIds(g, g.getNode(instance.id)!);
-    expect(result).toEqual([variantChild.id]);
+    expect(result).toEqual([]);
   });
 
   it('returns empty array for instance with missing variant', () => {

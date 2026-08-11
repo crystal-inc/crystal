@@ -29,7 +29,13 @@ import {
   WorldTransformCache,
   SpatialIndex,
 } from '@repo/engine/geometry';
-import { LocalScene, nodeSceneTarget, SceneGraph } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  LocalScene,
+  nodeSceneTarget,
+  SceneGraph,
+  type ComponentIndexReader,
+} from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
@@ -1917,5 +1923,142 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     expect(selectedIds).toEqual(new Set(['b']));
     handler.onPointerUp(pointerEvent('pointerup', { clientX: 50, clientY: 50 }), canvas);
     expect(selectedIds).toEqual(new Set(['b']));
+  });
+
+  it('opens concrete parents, the instance root, and a logical child one level at a time', async () => {
+    const harness = setup();
+    const { graph, handler, state, canvas, ctx } = harness;
+    const layerId = componentLayerId('label');
+    const set = {
+      ...createNode('frame', {
+        transform: {
+          x: 1000,
+          y: 1000,
+          width: 100,
+          height: 100,
+          rotation: 0,
+        },
+        componentSet: {
+          defaultVariantId: 'component-variant',
+          variantAxes: [],
+        },
+      }),
+      id: 'component-set',
+    };
+    const variant = {
+      ...createNode('frame', {
+        transform: {
+          x: 1000,
+          y: 1000,
+          width: 100,
+          height: 100,
+          rotation: 0,
+        },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'component-variant',
+    };
+    const source = {
+      ...createNode('rect', {
+        transform: { x: 10, y: 10, width: 40, height: 40, rotation: 0 },
+        componentLayer: { id: layerId },
+      }),
+      id: 'component-label',
+    };
+    const instance = {
+      ...createNode('frame', {
+        transform: { x: 50, y: 0, width: 100, height: 100, rotation: 0 },
+        instance: { componentSetId: set.id, variantId: variant.id },
+        instanceOverrides: { properties: [] },
+      }),
+      id: 'component-instance',
+    };
+    const outerFrame = {
+      ...createNode('frame', {
+        transform: { x: 400, y: 0, width: 220, height: 140, rotation: 0 },
+      }),
+      id: 'outer-frame',
+    };
+    const innerFrame = {
+      ...createNode('frame', {
+        transform: { x: 50, y: 0, width: 150, height: 120, rotation: 0 },
+      }),
+      id: 'inner-frame',
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(source, variant.id);
+    graph.addNode(outerFrame);
+    graph.addNode(innerFrame, outerFrame.id);
+    graph.addNode(instance, innerFrame.id);
+    const componentIndex: ComponentIndexReader = {
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page-1' && nodeId === set.id
+          ? graph.getNode(set.id)
+          : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'page-1' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? graph.getNode(variant.id)
+          : undefined,
+      getVariantLayer: ({
+        pageId,
+        componentSetId,
+        variantId,
+        layerPath,
+      }) =>
+        pageId === 'page-1' &&
+        componentSetId === set.id &&
+        variantId === variant.id &&
+        layerPath.length === 1 &&
+        layerPath[0] === layerId
+          ? graph.getNode(source.id)
+          : undefined,
+      getInstances: () => [],
+    };
+    state.getComponentIndex = () => componentIndex;
+    reconcileSpatialIndex(graph, ctx.spatialIndex, new Set(['__all__']));
+    const target = {
+      kind: 'instance-layer' as const,
+      instanceId: instance.id,
+      layerPath: [layerId],
+    };
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    await handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    expect(state.select).toHaveBeenLastCalledWith([
+      nodeSceneTarget(innerFrame.id),
+    ]);
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    await handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    expect(state.select).toHaveBeenLastCalledWith([
+      nodeSceneTarget(instance.id),
+    ]);
+
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    expect(state.setHovered).toHaveBeenLastCalledWith(target);
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    expect(state.select).toHaveBeenLastCalledWith([target]);
   });
 });

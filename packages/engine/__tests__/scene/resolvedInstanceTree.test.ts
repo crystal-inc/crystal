@@ -1,0 +1,557 @@
+import { describe, expect, it } from 'vitest';
+import {
+  concatAffine,
+  mapAffinePoint,
+  nodeLocalAffine,
+  nodeWorldAffine,
+  translateAffine,
+} from '../../src/geometry';
+import { createTestNode, createStandaloneSceneGraph } from '../../src/testing';
+import type { BaseNode } from '../../src/nodes';
+import {
+  componentLayerId,
+  resolveInstanceTree,
+  resolveSceneTarget,
+  sceneTargetKey,
+  type ComponentIndexReader,
+  type ComponentLayerPath,
+  type SceneTarget,
+} from '../../src/scene';
+import type { SceneGraph } from '../../src/scene/SceneGraph';
+
+const PAGE_ID = 'page';
+
+function pathKey(path: ComponentLayerPath): string {
+  return JSON.stringify(path);
+}
+
+function testComponentIndex(
+  graph: SceneGraph,
+  entries: {
+    readonly sets: readonly BaseNode[];
+    readonly variants: readonly {
+      readonly setId: string;
+      readonly node: BaseNode;
+    }[];
+    readonly layers: readonly {
+      readonly setId: string;
+      readonly variantId: string;
+      readonly path: ComponentLayerPath;
+      readonly node: BaseNode;
+    }[];
+  },
+): ComponentIndexReader {
+  const sets = new Set(entries.sets.map((node) => node.id));
+  const variants = new Map(
+    entries.variants.map(({ setId, node }) => [node.id, { setId, nodeId: node.id }]),
+  );
+  const layers = new Map(
+    entries.layers.map(({ setId, variantId, path, node }) => [
+      `${setId}:${variantId}:${pathKey(path)}`,
+      node.id,
+    ]),
+  );
+  return {
+    getComponentSet: ({ pageId, nodeId }) =>
+      pageId === PAGE_ID && sets.has(nodeId) ? graph.getNode(nodeId) : undefined,
+    getVariant: ({ pageId, componentSetId, variantId }) => {
+      const entry = pageId === PAGE_ID ? variants.get(variantId) : undefined;
+      return entry?.setId === componentSetId
+        ? graph.getNode(entry.nodeId)
+        : undefined;
+    },
+    getVariantLayer: ({
+      pageId,
+      componentSetId,
+      variantId,
+      layerPath,
+    }) =>
+      pageId === PAGE_ID
+        ? graph.getNode(
+            layers.get(
+              `${componentSetId}:${variantId}:${pathKey(layerPath)}`,
+            ) ?? '',
+          )
+        : undefined,
+    getInstances: () => [],
+  };
+}
+
+function addNode(
+  graph: SceneGraph,
+  node: BaseNode,
+  id: string,
+  parentId: string | null = null,
+): BaseNode {
+  node.id = id;
+  graph.addNode(node, parentId);
+  return node;
+}
+
+function setAndVariant(
+  graph: SceneGraph,
+  prefix: string,
+  transform: Partial<BaseNode['components']['transform']> = {},
+): { set: BaseNode; variant: BaseNode } {
+  const variantId = `${prefix}-variant`;
+  const set = addNode(
+    graph,
+    createTestNode('frame', {
+      componentSet: { defaultVariantId: variantId, variantAxes: [] },
+    }),
+    `${prefix}-set`,
+  );
+  const variant = addNode(
+    graph,
+    createTestNode('frame', {
+      transform,
+      componentVariant: { coordinates: {} },
+    }),
+    variantId,
+    set.id,
+  );
+  return { set, variant };
+}
+
+function instance(
+  graph: SceneGraph,
+  id: string,
+  set: BaseNode,
+  variant: BaseNode,
+  x: number,
+  y: number,
+): BaseNode {
+  return addNode(
+    graph,
+    createTestNode('frame', {
+      transform: { x, y },
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    }),
+    id,
+  );
+}
+
+describe('resolved instance tree', () => {
+  it('addresses the same source layer independently in two instances', () => {
+    const graph = createStandaloneSceneGraph();
+    const { set, variant } = setAndVariant(graph, 'button', {
+      x: 300,
+      y: 200,
+    });
+    const layerId = componentLayerId('label');
+    const source = addNode(
+      graph,
+      createTestNode('rect', {
+        transform: { x: 10, y: 15, width: 30, height: 20 },
+        componentLayer: { id: layerId },
+      }),
+      'source-label',
+      variant.id,
+    );
+    const first = instance(graph, 'first-instance', set, variant, 100, 50);
+    const second = instance(graph, 'second-instance', set, variant, 500, 80);
+    const components = testComponentIndex(graph, {
+      sets: [set],
+      variants: [{ setId: set.id, node: variant }],
+      layers: [
+        { setId: set.id, variantId: variant.id, path: [layerId], node: source },
+      ],
+    });
+
+    const firstTree = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: first.id,
+    });
+    const secondTree = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: second.id,
+    });
+
+    expect(firstTree?.layers).toHaveLength(1);
+    expect(secondTree?.layers).toHaveLength(1);
+    const firstLayer = firstTree!.layers[0]!;
+    const secondLayer = secondTree!.layers[0]!;
+    expect(firstLayer.sourceNode.id).toBe(source.id);
+    expect(secondLayer.sourceNode.id).toBe(source.id);
+    expect(sceneTargetKey(firstLayer.target)).not.toBe(
+      sceneTargetKey(secondLayer.target),
+    );
+    expect(mapAffinePoint(firstLayer.worldAffine, { x: 0, y: 0 })).toEqual({
+      x: 110,
+      y: 65,
+    });
+    expect(mapAffinePoint(secondLayer.worldAffine, { x: 0, y: 0 })).toEqual({
+      x: 510,
+      y: 95,
+    });
+  });
+
+  it('does not materialize resolved layers in the scene graph', () => {
+    const graph = createStandaloneSceneGraph();
+    const { set, variant } = setAndVariant(graph, 'button');
+    const layerId = componentLayerId('label');
+    const source = addNode(
+      graph,
+      createTestNode('rect', {
+        componentLayer: { id: layerId },
+      }),
+      'source-label',
+      variant.id,
+    );
+    const root = instance(graph, 'button-instance', set, variant, 100, 50);
+    const components = testComponentIndex(graph, {
+      sets: [set],
+      variants: [{ setId: set.id, node: variant }],
+      layers: [
+        { setId: set.id, variantId: variant.id, path: [layerId], node: source },
+      ],
+    });
+    const beforeIds = [...graph.getAllNodes().keys()];
+
+    const tree = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: root.id,
+    });
+
+    expect(tree?.layers.map((layer) => layer.target)).toEqual([
+      {
+        kind: 'instance-layer',
+        instanceId: root.id,
+        layerPath: [layerId],
+      },
+    ]);
+    expect([...graph.getAllNodes().keys()]).toEqual(beforeIds);
+    expect(graph.getNode(sceneTargetKey(tree!.layers[0]!.target))).toBeUndefined();
+  });
+
+  it('resolves a complete logical path through a nested instance', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = setAndVariant(graph, 'outer', { x: 300, y: 200 });
+    const inner = setAndVariant(graph, 'inner', { x: 800, y: 500 });
+    const nestedId = componentLayerId('nested');
+    const leafId = componentLayerId('leaf');
+    const nested = addNode(
+      graph,
+      createTestNode('frame', {
+        transform: { x: 20, y: 30 },
+        componentLayer: { id: nestedId },
+        instance: {
+          componentSetId: inner.set.id,
+          variantId: inner.variant.id,
+        },
+        instanceOverrides: { properties: [] },
+      }),
+      'nested-instance-source',
+      outer.variant.id,
+    );
+    const leaf = addNode(
+      graph,
+      createTestNode('rect', {
+        transform: { x: 7, y: 11, width: 12, height: 9 },
+        componentLayer: { id: leafId },
+      }),
+      'nested-leaf-source',
+      inner.variant.id,
+    );
+    const root = instance(
+      graph,
+      'outer-instance',
+      outer.set,
+      outer.variant,
+      100,
+      200,
+    );
+    const components = testComponentIndex(graph, {
+      sets: [outer.set, inner.set],
+      variants: [
+        { setId: outer.set.id, node: outer.variant },
+        { setId: inner.set.id, node: inner.variant },
+      ],
+      layers: [
+        {
+          setId: outer.set.id,
+          variantId: outer.variant.id,
+          path: [nestedId],
+          node: nested,
+        },
+        {
+          setId: inner.set.id,
+          variantId: inner.variant.id,
+          path: [leafId],
+          node: leaf,
+        },
+      ],
+    });
+    const target: SceneTarget = {
+      kind: 'instance-layer',
+      instanceId: root.id,
+      layerPath: [nestedId, leafId],
+    };
+
+    const resolved = resolveSceneTarget({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      target,
+    });
+
+    expect(resolved?.sourceNode.id).toBe(leaf.id);
+    expect(resolved?.rootInstance?.id).toBe(root.id);
+    expect(resolved?.parentTarget).toEqual({
+      kind: 'instance-layer',
+      instanceId: root.id,
+      layerPath: [nestedId],
+    });
+    expect(mapAffinePoint(resolved!.worldAffine, { x: 0, y: 0 })).toEqual({
+      x: 127,
+      y: 241,
+    });
+  });
+
+  it('composes variant, transformed instance, and auto-layout child geometry', () => {
+    const graph = createStandaloneSceneGraph();
+    const { set, variant } = setAndVariant(graph, 'card', {
+      x: 300,
+      y: 200,
+      width: 180,
+      height: 120,
+      rotation: 10,
+    });
+    const rowId = componentLayerId('row');
+    const itemId = componentLayerId('item');
+    const row = addNode(
+      graph,
+      createTestNode('frame', {
+        transform: { x: 18, y: 12, width: 130, height: 50, rotation: 15 },
+        componentLayer: { id: rowId },
+        children: {
+          clipContent: false,
+          layout: {
+            mode: 'horizontal',
+            primaryAxisAlign: 'min',
+            crossAxisAlign: 'center',
+            paddingTop: 5,
+            paddingRight: 6,
+            paddingBottom: 5,
+            paddingLeft: 6,
+            gap: 8,
+            itemReverseZIndex: false,
+            widthSizing: 'fixed',
+            heightSizing: 'fixed',
+            wrap: false,
+          },
+        },
+      }),
+      'auto-layout-row',
+      variant.id,
+    );
+    const item = addNode(
+      graph,
+      createTestNode('rect', {
+        transform: { x: 40, y: 9, width: 25, height: 20, rotation: -5 },
+        componentLayer: { id: itemId },
+      }),
+      'auto-layout-item',
+      row.id,
+    );
+    const root = instance(graph, 'card-instance', set, variant, 500, 320);
+    graph.updateComponent(root.id, 'transform', { rotation: 25 });
+    const components = testComponentIndex(graph, {
+      sets: [set],
+      variants: [{ setId: set.id, node: variant }],
+      layers: [
+        { setId: set.id, variantId: variant.id, path: [rowId], node: row },
+        {
+          setId: set.id,
+          variantId: variant.id,
+          path: [rowId, itemId],
+          node: item,
+        },
+      ],
+    });
+    const target: SceneTarget = {
+      kind: 'instance-layer',
+      instanceId: root.id,
+      layerPath: [rowId, itemId],
+    };
+
+    const resolved = resolveSceneTarget({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      target,
+    });
+    const expected = concatAffine(
+      nodeWorldAffine(graph, root.id),
+      concatAffine(
+        translateAffine(
+          -variant.components.transform.x,
+          -variant.components.transform.y,
+        ),
+        concatAffine(
+          nodeLocalAffine(variant),
+          concatAffine(nodeLocalAffine(row), nodeLocalAffine(item)),
+        ),
+      ),
+    );
+
+    for (const key of ['a', 'b', 'c', 'd', 'tx', 'ty'] as const) {
+      expect(resolved?.worldAffine[key]).toBeCloseTo(expected[key], 10);
+    }
+    const actualCenter = mapAffinePoint(resolved!.worldAffine, {
+      x: 12.5,
+      y: 10,
+    });
+    const expectedCenter = mapAffinePoint(expected, { x: 12.5, y: 10 });
+    expect(actualCenter.x).toBeCloseTo(expectedCenter.x, 10);
+    expect(actualCenter.y).toBeCloseTo(expectedCenter.y, 10);
+  });
+
+  it('projects component-property visibility without mutating the source node', () => {
+    const graph = createStandaloneSceneGraph();
+    const { set, variant } = setAndVariant(graph, 'toggle');
+    graph.updateComponent(set.id, 'componentPropertyDefs', {
+      definitions: [
+        {
+          id: 'show-label',
+          name: 'Show label',
+          type: 'boolean',
+          defaultValue: true,
+        },
+      ],
+    });
+    const layerId = componentLayerId('conditional-label');
+    const source = addNode(
+      graph,
+      createTestNode('rect', {
+        componentLayer: { id: layerId },
+        componentPropertyRefs: { visible: 'show-label' },
+      }),
+      'conditional-label-source',
+      variant.id,
+    );
+    const root = instance(graph, 'toggle-instance', set, variant, 0, 0);
+    graph.updateComponent(root.id, 'componentProperties', {
+      values: { 'show-label': false },
+    });
+    const components = testComponentIndex(graph, {
+      sets: [set],
+      variants: [{ setId: set.id, node: variant }],
+      layers: [
+        { setId: set.id, variantId: variant.id, path: [layerId], node: source },
+      ],
+    });
+
+    const tree = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: root.id,
+    });
+
+    expect(tree?.layers[0]?.node.components.appearance.visible).toBe(false);
+    expect(graph.getNode(source.id)?.components.appearance.visible).toBe(true);
+  });
+
+  it('follows an instance-swap property while resolving a nested path', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = setAndVariant(graph, 'swap-host');
+    const original = setAndVariant(graph, 'original-icon');
+    const swapped = setAndVariant(graph, 'swapped-icon');
+    graph.updateComponent(outer.set.id, 'componentPropertyDefs', {
+      definitions: [
+        {
+          id: 'icon-source',
+          name: 'Icon source',
+          type: 'instanceSwap',
+          defaultValue: swapped.set.id,
+        },
+      ],
+    });
+    const nestedId = componentLayerId('icon');
+    const contentId = componentLayerId('content');
+    const nested = addNode(
+      graph,
+      createTestNode('frame', {
+        componentLayer: { id: nestedId },
+        componentPropertyRefs: { mainComponent: 'icon-source' },
+        instance: {
+          componentSetId: original.set.id,
+          variantId: original.variant.id,
+        },
+        instanceOverrides: { properties: [] },
+      }),
+      'nested-swappable-icon',
+      outer.variant.id,
+    );
+    const originalLeaf = addNode(
+      graph,
+      createTestNode('rect', { componentLayer: { id: contentId } }),
+      'original-content',
+      original.variant.id,
+    );
+    const swappedLeaf = addNode(
+      graph,
+      createTestNode('ellipse', { componentLayer: { id: contentId } }),
+      'swapped-content',
+      swapped.variant.id,
+    );
+    const root = instance(
+      graph,
+      'swap-host-instance',
+      outer.set,
+      outer.variant,
+      0,
+      0,
+    );
+    const components = testComponentIndex(graph, {
+      sets: [outer.set, original.set, swapped.set],
+      variants: [
+        { setId: outer.set.id, node: outer.variant },
+        { setId: original.set.id, node: original.variant },
+        { setId: swapped.set.id, node: swapped.variant },
+      ],
+      layers: [
+        {
+          setId: outer.set.id,
+          variantId: outer.variant.id,
+          path: [nestedId],
+          node: nested,
+        },
+        {
+          setId: original.set.id,
+          variantId: original.variant.id,
+          path: [contentId],
+          node: originalLeaf,
+        },
+        {
+          setId: swapped.set.id,
+          variantId: swapped.variant.id,
+          path: [contentId],
+          node: swappedLeaf,
+        },
+      ],
+    });
+
+    const resolved = resolveSceneTarget({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      target: {
+        kind: 'instance-layer',
+        instanceId: root.id,
+        layerPath: [nestedId, contentId],
+      },
+    });
+
+    expect(resolved?.sourceNode.id).toBe(swappedLeaf.id);
+    expect(resolved?.sourceNode.type).toBe('ellipse');
+  });
+});

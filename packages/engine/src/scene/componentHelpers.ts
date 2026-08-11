@@ -243,11 +243,6 @@ export function resolveChildrenIds(
   graph: SceneGraphLike,
   node: BaseNode,
 ): readonly string[] {
-  if (hasComponent(node, 'instance')) {
-    const variant = graph.getNode(node.components.instance.variantId);
-    if (!variant || !hasComponent(variant, 'children')) return [];
-    return graph.getChildIds(variant.id);
-  }
   if (hasComponent(node, 'children')) {
     return graph.getChildIds(node.id);
   }

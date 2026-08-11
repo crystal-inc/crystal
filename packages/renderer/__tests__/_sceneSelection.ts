@@ -27,6 +27,20 @@ export function nodeSelection(
   };
 }
 
+export function targetSelection(
+  selected: Iterable<SceneTarget> = [],
+  hoveredTarget: SceneTarget | null = null,
+  dropTargetFrameId: string | null = null,
+): RendererSceneSelection {
+  const targets = new Map<SceneTargetKey, SceneTarget>();
+  let primaryKey: SceneTargetKey | null = null;
+  for (const target of selected) {
+    primaryKey = sceneTargetKey(target);
+    targets.set(primaryKey, target);
+  }
+  return { targets, primaryKey, hoveredTarget, dropTargetFrameId };
+}
+
 export function nodeIdsFromTargets(
   targets: readonly SceneTarget[],
 ): string[] {

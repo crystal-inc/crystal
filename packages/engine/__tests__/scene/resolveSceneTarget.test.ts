@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
+import { nodeWorldAffine } from '../../src/geometry';
 import type { ComponentIndexReader } from '../../src/scene/ComponentIndexReader';
 import { resolveSceneTarget } from '../../src/scene/resolveSceneTarget';
 import { createStandaloneSceneGraph } from '../../src/testing';
@@ -40,7 +41,9 @@ describe('resolveSceneTarget', () => {
       sourceNode: graph.getNode(node.id),
       rootInstance: undefined,
       layerPath: [],
-      parentId: null,
+      parentTarget: null,
+      worldAffine: nodeWorldAffine(graph, node.id),
+      clipChain: [],
     });
   });
 
