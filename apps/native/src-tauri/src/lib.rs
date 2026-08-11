@@ -184,6 +184,13 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|_window, _event| {
+            #[cfg(target_os = "macos")]
+            if let Some(theme) = platform::macos::app_icon::theme_change(_event) {
+                if let Err(error) = platform::macos::app_icon::apply(theme) {
+                    eprintln!("[glaze-native] application icon update failed: {error}");
+                }
+            }
+
             // Drive the surface from the OS resize, not the webview: WKWebView
             // withholds `resize` from page JS until the gesture ends, so a
             // JS-driven rebuild leaves the whole drag on a stale drawable.
@@ -237,6 +244,29 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| {
+            // Tauri applies its configured development icon during its own
+            // Ready handling. Run our appearance-aware override afterward so
+            // the initial icon is correct in both development and bundles.
+            #[cfg(target_os = "macos")]
+            if platform::macos::app_icon::initial_update(&event) {
+                if let Some(window) = app_handle.get_webview_window("main") {
+                    match window.theme() {
+                        Ok(theme) => {
+                            if let Err(error) = platform::macos::app_icon::apply(theme) {
+                                eprintln!(
+                                    "[glaze-native] application icon update failed: {error}"
+                                );
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("[glaze-native] failed to read system theme: {error}");
+                        }
+                    }
+                } else {
+                    eprintln!("[glaze-native] main window missing during icon setup");
+                }
+            }
+
             // Explicit shutdown on process exit: take the host out of state and
             // stop + join its render thread. `shutdown()` is idempotent and Drop
             // remains the backstop, but draining here guarantees the render thread
