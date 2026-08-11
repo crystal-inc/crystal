@@ -202,7 +202,7 @@ pub fn tiny_scene_delta_v2() -> (Vec<u8>, u32) {
     fills.push(PAINT_SOLID);
     fills.extend_from_slice(&AMBER.to_le_bytes());
 
-    // 64-byte CORE block with the FILLS section bit set.
+    // Schema-generated CORE block with the FILLS section bit set.
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&RECT_ID.to_le_bytes());
     core[OFFSET_KIND] = KIND_RECT;

@@ -82,7 +82,10 @@ test("discoverSpecs recursively discovers normalized specs paths under E2E_SPECS
   const editorSpecs = discoverSpecs(join(E2E_SPECS_DIR, "editor"));
 
   assert.ok(editorSpecs.includes("specs/editor/creation/create-frame.e2e.ts"));
-  assert.equal(editorSpecs.length, 29);
+  assert.ok(
+    editorSpecs.includes("specs/editor/transforms/selection-transforms.e2e.ts"),
+  );
+  assert.equal(editorSpecs.length, 30);
   assert.ok(editorSpecs.every((spec) => spec.startsWith("specs/editor/")));
   assert.deepEqual(editorSpecs, [...editorSpecs].sort());
 });

@@ -200,6 +200,8 @@ async function queryCanvasNode(
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
   matchVisual(tag: string): Promise<void>;
   capturePng(): Promise<Buffer>;
+  /** Capture one fixed screen-space rectangle across live and committed frames. */
+  captureRectPng(screenRect: Rect): Promise<Buffer>;
   captureNodePng(name: string, padding?: number): Promise<Buffer>;
   /**
    * The colour the renderer actually produced inside the named canvas node —
@@ -243,6 +245,18 @@ export function createEditorCanvas(
           (await resolveCanvasRoot(target, automationProfile)).elementId,
         ),
         'base64',
+      );
+    },
+    async captureRectPng(screenRect: Rect): Promise<Buffer> {
+      const root = await resolveCanvasRoot(target, automationProfile);
+      const [rootBounds, screenshot] = await Promise.all([
+        elementBounds(root),
+        browser.takeElementScreenshot(root.elementId),
+      ]);
+      return cropPngToRect(
+        Buffer.from(screenshot, 'base64'),
+        rootBounds,
+        screenRect,
       );
     },
     async captureNodePng(name: string, padding = 0): Promise<Buffer> {

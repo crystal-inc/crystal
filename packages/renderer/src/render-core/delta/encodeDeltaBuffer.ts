@@ -21,6 +21,7 @@ import {
   encodeImageRef,
   encodePath,
   encodePoints,
+  encodeRadial,
   encodeStroke,
   encodeText,
   measureComponentProps,
@@ -29,6 +30,7 @@ import {
   measureImageRef,
   measurePath,
   measurePoints,
+  measureRadial,
   measureStroke,
   measureText,
 } from './encodeSections';
@@ -74,6 +76,7 @@ function measureSections(s: NodeSections): number {
   if (s.image !== undefined) size += measureImageRef(s.image);
   if (s.text !== undefined) size += measureText(s.text);
   if (s.componentProps !== undefined) size += measureComponentProps(s.componentProps);
+  if (s.radial !== undefined) size += measureRadial(s.radial);
   return size;
 }
 
@@ -101,6 +104,7 @@ function writeSections(view: DataView, off: number, s: NodeSections, registry: D
   }
   if (s.text !== undefined) off = encodeText(view, off, s.text);
   if (s.componentProps !== undefined) off = encodeComponentProps(view, off, s.componentProps);
+  if (s.radial !== undefined) off = encodeRadial(view, off, s.radial);
   return off;
 }
 

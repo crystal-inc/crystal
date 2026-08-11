@@ -68,6 +68,9 @@ import {
   LOD_SOLID_FILLS as GENERATED_LOD_SOLID_FILLS,
   LOD_HIDE_TEXT as GENERATED_LOD_HIDE_TEXT,
   LOD_MIN_LABEL as GENERATED_LOD_MIN_LABEL,
+  RADIAL_RECORD_SIZE,
+  RADIAL_OFFSETS,
+  RADIAL_FLAG_HAS_INNER_RATIO,
 } from '../../../src/render-core/generated/deltaLayoutV2';
 // Local alias: the live renderer module still names its ladder LOD_LADDER —
 // the drift guard compares it against the generated (Rust-symmetric) ZOOM_LADDER.
@@ -76,7 +79,7 @@ import { LOD_SHADOWS, LOD_SOLID_FILLS, LOD_HIDE_TEXT, LOD_MIN_LABEL } from '../.
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(4);
+    expect(DELTA_V2_VERSION).toBe(5);
     expect(HEADER_SIZE).toBe(12);
     expect(RECORD_TAG_V2_SIZE).toBe(8); // op u8 + pad3 + bodyLen u32
     // The CORE record size is the TS↔Rust layout contract: the Rust reader
@@ -106,9 +109,19 @@ describe('delta layout v2', () => {
     expect(SECTION_BITS.image).toBe(32);
     expect(SECTION_BITS.text).toBe(64);
     expect(SECTION_BITS.componentProps).toBe(128);
+    expect(SECTION_BITS.radial).toBe(256);
     expect(CORE_FLAGS.FLIP_HORIZONTAL).toBe(4);
     expect(BLEND_MODES['pass-through']).toBe(0);
     expect(BLEND_MODES.normal).toBe(1);
+  });
+
+  it('pins the schema-generated RADIAL record layout shared with Rust', () => {
+    expect(RADIAL_RECORD_SIZE).toBe(8);
+    expect(RADIAL_OFFSETS.pointCount).toBe(0);
+    expect(RADIAL_OFFSETS.flags).toBe(2);
+    expect(RADIAL_OFFSETS._pad).toBe(3);
+    expect(RADIAL_OFFSETS.innerRatio).toBe(4);
+    expect(RADIAL_FLAG_HAS_INNER_RATIO).toBe(0x01);
   });
 
   it('pins the section sub-enums (schema-generated, mirrored by Rust)', () => {

@@ -200,23 +200,12 @@ pixels, because a node can be entirely correct in the model and absent on screen
 
 ---
 
-## editor / transforms — stable scenario reservations
+## editor / transforms — public transform lifecycles
 
-`selection-transforms` prepares deterministic ordinary product data and unique
-public node names for later transform E2E work. This task reserves names only;
-it does not add a broad browser program or executable transform spec.
+`selection-transforms` owns two public lifecycle journeys: modifier resize from
+one exact baseline with undo/redo, and multi-parent horizontal flip with
+one-step undo/redo. Both use only public node names, published handle
+accessibility names, panel fields, and final document bounds.
 
-Reservations follow the resolved-row gate, so they may include derived rows.
-That is separate from protected-manifest provenance and from the later
-measured-or-owner-decided gate for executable E2E coverage.
-
-Later specs may use only public node names, published handle accessibility
-names, panel fields, and final document transforms/bounds. Internal node or
-scope IDs and helper matrices are not observable contracts.
-
-| reserved case | public contract |
-|---|---|
-| `TRN-SCALE-001 — diagonal modifier scale uses the strongest axis` | measured contract reserved against asymmetric siblings |
-| `TRN-SCALE-002 — rotated group scale keeps the opposite published-frame handle fixed` | measured contract reserved against rotated asymmetric nodes |
-| `TRN-CARRY-001 — a selected descendant is transformed exactly once by its own scope` | derived contract reserved against a selected ancestor/descendant/grandchild hierarchy |
-| `TRN-SCALE-003 — a rotated-frame drag uses the published local axes` | derived contract reserved against a non-axis-aligned fixture |
+Exact radial live-vs-commit geometry belongs to render-core. Transform E2E owns
+only these two public lifecycle journeys.

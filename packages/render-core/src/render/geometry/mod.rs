@@ -48,6 +48,9 @@ mod registry;
 mod squircle;
 
 #[cfg(test)]
+mod radial_benchmark;
+
+#[cfg(test)]
 mod tests;
 
 pub use boxes::{clamp_radii, ellipse_path, rounded_rect_path, rrect_with_radii};
@@ -59,7 +62,7 @@ pub use registry::{geometry_definition, GeometryBuilder, GeometryDefinition, Geo
 #[cfg(test)]
 pub use cache::clear_silhouette_cache_for_test;
 
-use cache::cached_rounded_rect;
+use cache::{cached_radial, cached_rounded_rect};
 
 /// Dispatching entry: the LOCAL silhouette for `shape` at the
 /// gesture-effective geometry, or `None` when the kind has no silhouette data
@@ -70,7 +73,7 @@ use cache::cached_rounded_rect;
 ///   ever stroke this path (the dashed marker outline IS the slice).
 /// * Ellipse → ellipse.
 /// * Line / Arrow → open polyline from `points`, scaled to the effective box.
-/// * Polygon / Star → bezier path from `path`, scaled to the effective box.
+/// * Polygon / Star → parametric radial path from `radial` and the effective box.
 /// * Path → bezier path from `path`, as authored.
 ///
 /// BAKED CONTOURS AND THE GESTURE BOX: the analytic kinds above read `eff.w/h`
@@ -113,9 +116,6 @@ pub fn silhouette_lod(
             .as_ref()
             .map(|p| fit_for_ownership(polyline_path(p), definition.ownership, shape, eff)),
         GeometryBuilder::Path => shape.path.as_ref().map(|p| {
-            // Polygon/star and authored path share tessellation and LOD. Their
-            // ownership is the deliberate distinction: only the transported,
-            // box-derived radial contours are refitted to the live box.
             let threshold = if definition.supports_lod {
                 path_area_threshold
             } else {
@@ -123,6 +123,30 @@ pub fn silhouette_lod(
             };
             fit_for_ownership(bezier_path(p, threshold), definition.ownership, shape, eff)
         }),
+        GeometryBuilder::Radial => {
+            let radial = shape.radial.as_ref()?;
+            let radius = eff.corner_radius[0];
+            if !eff
+                .corner_radius
+                .iter()
+                .all(|candidate| *candidate == radius)
+            {
+                return None;
+            }
+            let threshold = if definition.supports_lod {
+                path_area_threshold
+            } else {
+                0.0
+            };
+            cached_radial(
+                radial,
+                eff.w,
+                eff.h,
+                radius,
+                shape.corner_smoothing,
+                threshold,
+            )
+        }
         GeometryBuilder::Slice => {
             // Slice radii are always 0 on the wire, so the generic silhouette
             // stays its plain outline. The visible screen-stable marker remains
@@ -159,33 +183,13 @@ fn fit_for_ownership(
 /// The factor a BAKED local contour has to be scaled by to sit in the
 /// gesture-effective box, or `None` when it already does.
 ///
-/// WHY A BAKED CONTOUR NEEDS THIS AT ALL. A polygon's or star's outline is
-/// DERIVED from its box: the engine walks `pointCount` vertices round a unit
-/// box and scales that into `[0,w]×[0,h]`, and the same is true of a line's
-/// points, which the engine rescales by the size ratio whenever the box moves.
-/// Neither derivation is repeated here — render-core is read-only over the
-/// document and receives the finished vertices — so the vertices in the mirror
-/// are the ones the CURRENT COMMITTED box produced. That is fine at rest,
-/// where `eff` equals the shape. It is not fine during a resize / scale
-/// gesture: those preview through a BOX OVERRIDE and never touch the document,
-/// so `eff.w/h` move under the cursor while `shape.w/h` and the baked vertices
-/// stay at the committed size. Refitting the contour to `eff` is what makes the
-/// preview move; without it the shape holds its committed size for the whole
-/// drag and only jumps to the new one on release.
+/// WHY A BAKED CONTOUR NEEDS THIS AT ALL. Line/arrow points are committed at
+/// the document box but a gesture previews through an effective box override.
 ///
 /// WHICH KINDS ASK FOR IT is the caller's decision and it follows one rule: the
-/// box owns the geometry iff the engine itself re-derives that geometry when
-/// the box changes. Polygon, star, line and arrow do; an authored `path` does
-/// not, and scaling one would show a drag the release then undoes.
-///
-/// EXACTNESS. For sharp corners this is exactly what the engine commits — the
-/// derivation is a linear map of a unit contour, so scaling the result and
-/// re-deriving at the new size are the same contour. A ROUNDED polygon is the
-/// one approximation: its fillets were cut at the committed size and a
-/// non-uniform scale turns them elliptical, where the commit re-cuts them
-/// circular at the new size. The corner therefore settles on release. Making
-/// that exact means re-deriving, which means carrying the radial parameters on
-/// the wire — a protocol change, deliberately not taken here.
+/// box owns baked geometry iff the engine itself rescales it when the box
+/// changes. Line and arrow do; authored path does not. Polygon/star are no
+/// longer baked and derive directly from the live effective box above.
 ///
 /// A zero committed extent carries no ratio (mirroring the engine's own
 /// commit-time guard), and a non-finite ratio is refused rather than allowed to
