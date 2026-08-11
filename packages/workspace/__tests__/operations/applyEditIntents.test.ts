@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest';
+import { createTestNode } from '@repo/engine/testing';
+import { componentLayerId } from '@repo/engine/scene';
+import { WorkspaceTesting } from '../../src/testing';
+import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
+import { applyEditIntents } from '../../src/operations/applyEditIntents';
+
+describe('applyEditIntents', () => {
+  it('writes real nodes and instance layers through their canonical storage', async () => {
+    const fixture = await workspaceFixture('edit-intents-storage');
+    const result = await fixture.runner.run('Edit opacity', (mutation) =>
+      applyEditIntents(fixture.doc, mutation, {
+        pageId: fixture.pageId,
+        intents: [
+          {
+            kind: 'set-property',
+            target: { kind: 'node', nodeId: fixture.rectId },
+            property: {
+              kind: 'component-field',
+              component: 'appearance',
+              path: ['opacity'],
+            },
+            value: 0.6,
+          },
+          {
+            kind: 'set-property',
+            target: fixture.layerTarget,
+            property: {
+              kind: 'component-field',
+              component: 'appearance',
+              path: ['opacity'],
+            },
+            value: 0.25,
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(fixture.graph.getNode(fixture.rectId)?.components.appearance.opacity).toBe(0.6);
+    expect(fixture.graph.getNode(fixture.childId)?.components.appearance.opacity).toBe(1);
+    expect(
+      fixture.graph.getNode(fixture.instanceId)?.components.instanceOverrides
+        ?.properties,
+    ).toEqual([
+      {
+        layerPath: fixture.layerTarget.layerPath,
+        property: {
+          kind: 'component-field',
+          component: 'appearance',
+          path: ['opacity'],
+        },
+        value: { kind: 'value', value: 0.25 },
+      },
+    ]);
+  });
+
+  it('rejects a mixed batch atomically when one intent is restricted', async () => {
+    const fixture = await workspaceFixture('edit-intents-atomic');
+    const result = await fixture.runner.run('Mixed edit', (mutation) =>
+      applyEditIntents(fixture.doc, mutation, {
+        pageId: fixture.pageId,
+        intents: [
+          {
+            kind: 'set-property',
+            target: { kind: 'node', nodeId: fixture.rectId },
+            property: {
+              kind: 'component-field',
+              component: 'appearance',
+              path: ['opacity'],
+            },
+            value: 0.1,
+          },
+          {
+            kind: 'set-property',
+            target: fixture.layerTarget,
+            property: {
+              kind: 'component-field',
+              component: 'transform',
+              path: ['width'],
+            },
+            value: 240,
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+    expect(fixture.graph.getNode(fixture.rectId)?.components.appearance.opacity).toBe(1);
+    expect(
+      fixture.graph.getNode(fixture.instanceId)?.components.instanceOverrides
+        ?.properties,
+    ).toEqual([]);
+  });
+
+  it('composes multiple properties for one instance layer in one batch', async () => {
+    const fixture = await workspaceFixture('edit-intents-compose');
+    const result = await fixture.runner.run('Edit appearance', (mutation) =>
+      applyEditIntents(fixture.doc, mutation, {
+        pageId: fixture.pageId,
+        intents: [
+          {
+            kind: 'set-property',
+            target: fixture.layerTarget,
+            property: {
+              kind: 'component-field',
+              component: 'appearance',
+              path: ['opacity'],
+            },
+            value: 0.25,
+          },
+          {
+            kind: 'set-property',
+            target: fixture.layerTarget,
+            property: {
+              kind: 'component-field',
+              component: 'appearance',
+              path: ['blendMode'],
+            },
+            value: 'multiply',
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(
+      fixture.graph.getNode(fixture.instanceId)?.components.instanceOverrides
+        ?.properties,
+    ).toHaveLength(2);
+  });
+});
+
+async function workspaceFixture(workspaceId: string) {
+  const doc = await WorkspaceTesting.open({ workspaceId });
+  const page = doc.getPages()[0]!;
+  const graph = page.sceneGraph;
+  const layerId = componentLayerId('label');
+  const rect = createTestNode('rect');
+  rect.id = 'rect';
+  const set = createTestNode('frame', {
+    componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+  });
+  set.id = 'set';
+  const variant = createTestNode('frame', {
+    componentVariant: { coordinates: {} },
+  });
+  variant.id = 'variant';
+  const child = createTestNode('rect', {
+    componentLayer: { id: layerId },
+    appearance: { opacity: 1 },
+  });
+  child.id = 'child';
+  const instance = createTestNode('frame', {
+    instance: { componentSetId: set.id, variantId: variant.id },
+    instanceOverrides: { properties: [] },
+  });
+  instance.id = 'instance';
+
+  await doc.atomic('Setup', () => {
+    graph.addNode(rect);
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(child, variant.id);
+    graph.addNode(instance);
+  });
+
+  return {
+    doc,
+    graph,
+    runner: new WorkspaceActionRunner(doc),
+    pageId: page.id,
+    rectId: rect.id,
+    childId: child.id,
+    instanceId: instance.id,
+    layerTarget: {
+      kind: 'instance-layer',
+      instanceId: instance.id,
+      layerPath: [layerId],
+    } as const,
+  };
+}

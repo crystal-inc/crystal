@@ -26,3 +26,13 @@ export {
 } from './detachInstance';
 export { removeNodesPreservingComponentInstances } from './removeNodes';
 export type { EditIntent, SetPropertyIntent } from './editIntents';
+export {
+  planEditIntent,
+  planEditIntents,
+  EditIntentRejectedError,
+  type EditIntentPlanningContext,
+  type PlanEditIntentResult,
+  type PlanEditIntentsResult,
+  type PlannedPropertyWrite,
+  type PlannedSetPropertyIntent,
+} from './planEditIntent';

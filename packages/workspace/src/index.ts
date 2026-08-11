@@ -114,6 +114,10 @@ export {
 } from './plugin-data/PluginDataStore';
 export { atomicWithStackItemMeta } from './atomic/atomicWithStackItemMeta';
 export * from './operations/candidate';
+export {
+  applyEditIntents,
+  type ApplyEditIntentsInput,
+} from './operations/applyEditIntents';
 export * from './snapshots';
 export {
   propagateValueSources,

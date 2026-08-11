@@ -135,9 +135,11 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
       return;
     }
     const wasFirstIntent = !this.hasIntent;
+    this.options.projection.preview(this.options.owner, intent);
+    // A projection may reject an invalid semantic intent. It only becomes the
+    // committable latest value after preview accepted it successfully.
     this.latestIntent = intent;
     this.hasIntent = true;
-    this.options.projection.preview(this.options.owner, intent);
     if (wasFirstIntent) {
       devTrace('live-edit.preview-first', () => ({ sessionId: this.debugId }));
     }
