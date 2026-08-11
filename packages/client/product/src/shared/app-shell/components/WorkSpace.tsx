@@ -23,9 +23,9 @@ const WORK_SPACE_SURFACE_BOUNDS = {
  * hole — the renderer is a full-window layer underneath it, so it hardcodes
  * `pointerEvents: 'none'` and anything drawn "in" it is really drawn behind it.
  * A space is the opposite: opaque, and it takes input. It shares the radius,
- * gutter and shadow so the two still read as one family. The outer section
- * also paints its background because its right and bottom gutters otherwise
- * expose the full-window renderer underneath the shell.
+ * gutter and a subtle border so the two still read as one family. The outer
+ * section also paints its background because its right and bottom gutters
+ * otherwise expose the full-window renderer underneath the shell.
  *
  * Narrowing the canvas is a side effect of occupying the row, not something
  * this component does to the canvas: the canvas frame measures whatever width
@@ -55,11 +55,11 @@ export function AppShellWorkSpace({
       </div>
       <div
         aria-hidden='true'
-        data-app-shell-work-space-shadow=''
+        data-app-shell-work-space-border=''
         className='pointer-events-none absolute z-50'
         style={{
           ...WORK_SPACE_SURFACE_BOUNDS,
-          boxShadow: 'var(--app-work-surface-inset-shadow)',
+          border: '1px solid var(--panel-border)',
         }}
       />
       <Panel.ResizeHandle />
