@@ -4,10 +4,16 @@ import {
   ALL_HANDLES_MASK,
   HANDLE_BIT,
 } from '../../../src/rendering/helpers/selectionGeometry';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import {
+  getNodeWorldCorners,
+  getRotatedCornersWorld,
+  WorldTransformCache,
+  type Point,
+} from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
+import type { FlatChromeBox } from '../../../src/render-core/chrome/encodeChrome';
 
 function makeNode(
   id: string,
@@ -62,6 +68,32 @@ const noPresence: PresenceProvider = {
   setLocalPresence: () => {},
   subscribe: () => () => {},
 } as unknown as PresenceProvider;
+
+function maxCornerDrift(
+  actual: readonly Point[],
+  expected: readonly Point[],
+): number {
+  return Math.max(
+    ...expected.map((point) =>
+      Math.min(
+        ...actual.map((candidate) =>
+          Math.hypot(candidate.x - point.x, candidate.y - point.y),
+        ),
+      ),
+    ),
+  );
+}
+
+function flatBoxCorners(box: FlatChromeBox): Point[] {
+  return getRotatedCornersWorld(
+    box.x,
+    box.y,
+    box.w,
+    box.h,
+    (box.rotation * 180) / Math.PI,
+    (box.skew * 180) / Math.PI,
+  );
+}
 
 /** Non-opaque accent so the badge's opaque-alpha policy is observable. */
 const SELECTION_COLOR = 0x3b82f680;
@@ -466,6 +498,54 @@ describe('collectSelectionChrome', () => {
     expect(outlines).toHaveLength(2);
     expect(outlines[0]!.bbox.skew).toBeCloseTo((SKEW * Math.PI) / 180, 9);
     expect(outlines[1]!.bbox.skew).toBe(0);
+  });
+
+  it('projects nested affine secondary outlines and drop targets onto their world corners', () => {
+    const parent = makeNode(
+      'parent',
+      { x: 100, y: 60, width: 300, height: 200, rotation: 20, skew: 35 },
+      'frame',
+    );
+    const child = {
+      ...makeNode('child', {
+        x: 40,
+        y: 30,
+        width: 120,
+        height: 80,
+        rotation: -15,
+        skew: -20,
+        flipHorizontal: true,
+      }),
+      parentId: parent.id,
+    };
+    const sibling = {
+      ...makeNode('sibling', { x: 220, y: 120, width: 60, height: 50 }),
+      parentId: parent.id,
+    };
+    const graph = makeGraph({ parent, child, sibling });
+
+    const result = collectSelectionChrome({
+      selectedIds: new Set([child.id, sibling.id]),
+      dropTargetFrameId: child.id,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+    });
+    const expected = getNodeWorldCorners(graph, child.id)!;
+    const childOutline = result.selection.find(
+      (record) => !record.isPrimary && !record.isDropTarget,
+    );
+    const dropTarget = result.selection.find((record) => record.isDropTarget);
+
+    expect(childOutline).toBeDefined();
+    expect(dropTarget).toBeDefined();
+    expect(
+      maxCornerDrift(flatBoxCorners(childOutline!.bbox), expected),
+    ).toBeLessThan(1e-9);
+    expect(
+      maxCornerDrift(flatBoxCorners(dropTarget!.bbox), expected),
+    ).toBeLessThan(1e-9);
   });
 
   it('restricts the handle mask for an auto-width text node', () => {

@@ -196,7 +196,7 @@ describe('delta layout v2', () => {
     expect(CHROME_HOVER_RECT_SIZE).toBe(24);
     expect(CHROME_LABEL_RECORD_SIZE).toBe(32);
     expect(CHROME_CURSOR_RECORD_SIZE).toBe(16);
-    expect(CHROME_CORNER_HANDLE_RECORD_SIZE).toBe(36);
+    expect(CHROME_CORNER_HANDLE_RECORD_SIZE).toBe(40);
     expect(CHROME_PATH_VERTEX_RECORD_SIZE).toBe(28);
     expect(CHROME_MEASURE_LINE_RECORD_SIZE).toBe(20);
     expect(CHROME_REMOTE_SELECTION_RECORD_SIZE).toBe(24);
@@ -228,8 +228,9 @@ describe('delta layout v2', () => {
       EQUAL_MARK: 0x04,
     });
     expect(CHROME_CORNER_HANDLE_OFFSETS.rotation).toBe(16);
-    expect(CHROME_CORNER_HANDLE_OFFSETS.r0).toBe(20);
-    expect(CHROME_CORNER_HANDLE_OFFSETS.r3).toBe(32);
+    expect(CHROME_CORNER_HANDLE_OFFSETS.skew).toBe(20);
+    expect(CHROME_CORNER_HANDLE_OFFSETS.r0).toBe(24);
+    expect(CHROME_CORNER_HANDLE_OFFSETS.r3).toBe(36);
     expect(CHROME_SELECTION_OFFSETS.rotation).toBe(16);
     // The shear sits between the two angles and the flag byte — a node outline
     // is a parallelogram, so the record carries both.

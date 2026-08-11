@@ -1,6 +1,7 @@
 import {
   NodeLiveEditSession,
   writeOverridesToGraph,
+  type GestureKind,
   type NodeLiveEditIntent,
 } from '@repo/renderer';
 import type { NodeComponents } from '@repo/engine/nodes';
@@ -21,7 +22,7 @@ import type { CanvasBackgroundState } from '@repo/renderer';
 export type LiveEditOwner = symbol;
 
 export interface LiveEditSessionBinding {
-  begin(): LiveEditOwner;
+  begin(kind?: GestureKind): LiveEditOwner;
   preview(intent: NodeLiveEditIntent, owner?: LiveEditOwner): void;
   write(label: string, intents: readonly NodeLiveEditIntent[], owner?: LiveEditOwner): void;
   commit(label?: string, owner?: LiveEditOwner): Promise<void>;
@@ -30,7 +31,7 @@ export interface LiveEditSessionBinding {
 }
 
 export interface OwnedLiveEditSessionBinding {
-  begin(): void;
+  begin(kind?: GestureKind): void;
   preview(intent: NodeLiveEditIntent): void;
   write(label: string, intents: readonly NodeLiveEditIntent[]): void;
   commit(label?: string): Promise<void>;
@@ -55,7 +56,7 @@ function ownsActiveSession(owner?: LiveEditOwner): boolean {
   return owner === undefined || owner === activeOwner;
 }
 
-function begin(): LiveEditOwner {
+function begin(kind?: GestureKind): LiveEditOwner {
   session?.cancel();
   activeOwner = Symbol('node-live-edit-owner');
   const localScene = getCurrentLocalScene();
@@ -65,6 +66,7 @@ function begin(): LiveEditOwner {
         state,
         localScene: localScene.forOwner(activeOwner),
         owner: activeOwner,
+        kind,
       })
     : null;
   session?.begin();
@@ -77,11 +79,29 @@ function preview(intent: NodeLiveEditIntent, owner?: LiveEditOwner): void {
   session?.preview(intent);
 }
 
+function collectTransformSpaces(
+  intents: readonly NodeLiveEditIntent[],
+): ReadonlyMap<string, 'world' | 'local'> {
+  const spaces = new Map<string, 'world' | 'local'>();
+  let batchSpace: 'world' | 'local' | undefined;
+  for (const intent of intents) {
+    if (intent.patch.transform === undefined) continue;
+    const space = intent.transformSpace ?? 'world';
+    if (batchSpace !== undefined && batchSpace !== space) {
+      throw new Error('Node live edit mixes transform spaces in one write');
+    }
+    batchSpace = space;
+    spaces.set(intent.id, space);
+  }
+  return spaces;
+}
+
 function write(label: string, intents: readonly NodeLiveEditIntent[], owner?: LiveEditOwner): void {
   if (!ownsActiveSession(owner)) return;
+  const transformSpaces = collectTransformSpaces(intents);
   if (active) {
     lastLabel = label;
-    for (const intent of intents) session?.preview(intent);
+    session?.previewBatch(intents);
     return;
   }
 
@@ -92,7 +112,13 @@ function write(label: string, intents: readonly NodeLiveEditIntent[], owner?: Li
   }
   if (overrides.size === 0) return;
   void state.commit(label, (scene) =>
-    writeOverridesToGraph(scene, overrides),
+    writeOverridesToGraph(scene, overrides, {
+      localTransformIds: new Set(
+        [...transformSpaces]
+          .filter(([, space]) => space === 'local')
+          .map(([id]) => id),
+      ),
+    }),
   );
 }
 
@@ -134,8 +160,8 @@ export function useLiveEditSession(): LiveEditSessionBinding {
 
 export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {
   const owner = useRef<LiveEditOwner | null>(null);
-  const beginOwned = useCallback(() => {
-    owner.current = binding.begin();
+  const beginOwned = useCallback((kind?: GestureKind) => {
+    owner.current = binding.begin(kind);
   }, []);
   const previewOwned = useCallback((intent: NodeLiveEditIntent) => {
     if (owner.current) binding.preview(intent, owner.current);

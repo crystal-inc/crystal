@@ -21,9 +21,10 @@ const COLLECTION_KEY_SET = new Set<keyof NodeComponents>(COLLECTION_KEYS);
  * live-edit projections and never enter this node overlay path.
  *
  * Per (id, override), for each component key present:
- * - `transform` → its `x`/`y` are WORLD-space, so they are converted to the
- *   graph's LOCAL frame (world − parent world offset) before writing; the rest
- *   (`width`/`height`/`rotation`/…) is written verbatim.
+ * - `transform` → ids in `options.localTransformIds` are already parent-local
+ *   and written verbatim. Every other transform has WORLD-space `x`/`y`, which
+ *   are converted to the graph's LOCAL frame (world − parent world offset);
+ *   the remaining fields (`width`/`height`/`rotation`/…) are written verbatim.
  * - `fills` / `strokes` / `effects` → written per-item via `updateCollectionItem`
  *   when the length matches, else the collection is cleared and reinserted.
  * - any other scalar component → `updateComponent(id, key, value)`.
@@ -31,6 +32,7 @@ const COLLECTION_KEY_SET = new Set<keyof NodeComponents>(COLLECTION_KEYS);
 export function writeOverridesToGraph(
   graph: SceneGraphLike,
   overrides: ReadonlyMap<string, NodeComponentOverride>,
+  options?: { readonly localTransformIds?: ReadonlySet<string> },
 ): void {
   for (const [id, override] of overrides) {
     const node = graph.getNode(id);
@@ -43,6 +45,7 @@ export function writeOverridesToGraph(
           graph,
           node,
           value as TransformComponent,
+          options?.localTransformIds?.has(id) ?? false,
         );
       } else if (COLLECTION_KEY_SET.has(key)) {
         writeCollection(graph, id, key as CollectionKey, value);
@@ -72,7 +75,12 @@ function writeTransform(
   graph: SceneGraphLike,
   node: BaseNode,
   transform: TransformComponent,
+  isLocal: boolean,
 ): void {
+  if (isLocal) {
+    graph.updateComponent(node.id, 'transform', transform);
+    return;
+  }
   const off = getParentWorldOffset(graph, node.parentId);
   const localTransform = {
     ...transform,
