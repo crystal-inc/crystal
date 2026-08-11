@@ -380,7 +380,7 @@ describe('scenarioCatalog', () => {
       ),
     );
     expect(snapshot.map((node) => node.name)).not.toEqual(
-      expect.arrayContaining(REMOVED_TRANSFORM_FIXTURE_NAMES),
+      expect.arrayContaining([...REMOVED_TRANSFORM_FIXTURE_NAMES]),
     );
 
     const expectedFlipUnions = Object.fromEntries(
