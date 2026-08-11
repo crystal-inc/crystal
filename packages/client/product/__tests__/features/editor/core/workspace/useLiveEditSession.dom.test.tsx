@@ -18,7 +18,7 @@
  *
  * Asserts against the real graph, undo stack, and LocalScene overlay.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -325,6 +325,86 @@ describe('useLiveEditSession', () => {
     expect(graph.getNode('a')?.components.transform).toEqual(a);
     expect(graph.getNode('b')?.components.transform).toEqual(b);
     expect(doc.undo.undoStackLength).toBe(undoBefore);
+  });
+
+  it('validates the entire active batch against its transform space before any preview', async () => {
+    const { doc, localScene, wrapper } = await setup();
+    const graph = graphOf(doc);
+    const original = graph.getNode('a')!.components.transform;
+    const undoBefore = doc.undo.undoStackLength;
+    const atomic = vi.spyOn(doc, 'atomic');
+    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
+    const owner = result.current.begin('local-transform');
+
+    expect(() =>
+      result.current.write(
+        'Rejected batch',
+        [
+          previewOpacity(doc, 0.25),
+          {
+            kind: 'node',
+            id: 'a',
+            patch: { transform: { ...original, x: 99 } },
+            transformSpace: 'world',
+          },
+        ],
+        owner,
+      ),
+    ).toThrow(/transform space/i);
+
+    expect(presenceProvider.getLocalPresence()).toBeNull();
+    expect(localScene.isOverridden('a')).toBe(false);
+    expect(opacity(doc)).toBe(1);
+
+    await act(async () => {
+      await result.current.commit('Rejected batch', owner);
+    });
+
+    expect(atomic).not.toHaveBeenCalled();
+    expect(graph.getNode('a')?.components.transform).toEqual(original);
+    expect(doc.undo.undoStackLength).toBe(undoBefore);
+    atomic.mockRestore();
+  });
+
+  it('treats an omitted transform space as world for a discrete nested-node write', async () => {
+    const { doc, wrapper } = await setup();
+    const graph = graphOf(doc);
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 200, y: 100, width: 400, height: 400, rotation: 0 },
+      }),
+      id: 'f',
+    });
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 10, y: 20, width: 50, height: 50, rotation: 0 },
+        }),
+        id: 'c',
+      },
+      'f',
+    );
+    doc.undo.stopCapturing();
+    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
+
+    act(() => {
+      result.current.write('World transform', [
+        {
+          kind: 'node',
+          id: 'c',
+          patch: {
+            transform: { x: 255, y: 120, width: 50, height: 50, rotation: 0 },
+          },
+        },
+      ]);
+    });
+
+    await vi.waitFor(() => {
+      expect(graph.getNode('c')?.components.transform).toMatchObject({
+        x: 55,
+        y: 20,
+      });
+    });
   });
 
   it('a canvas-background drag previews locally and commits only the user preference', async () => {
