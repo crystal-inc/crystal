@@ -1,4 +1,5 @@
 export const APP_SHELL_BAR_HEIGHT = 42;
+export const APP_SHELL_FOREGROUND_Z_INDEX = 50;
 export const TRAFFIC_LIGHT_RESERVE = 112;
 export const TITLEBAR_CONTROLS_WIDTH = 84;
 

@@ -1,5 +1,11 @@
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { PageStripInsertionIndicator } from './PageStripInsertionIndicator';
+import {
+  PAGE_GROUP_GEOMETRY_CLASS_NAME,
+  PAGE_STRIP_DROP_RING_CLASS_NAME,
+  PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+} from './styles';
 import { useSingleOrDoubleClick } from './useSingleOrDoubleClick';
 
 interface PageGroupChipProps {
@@ -39,20 +45,17 @@ export function PageGroupChip({
       data-page-group-id={groupId}
       {...click}
       className={cn(
-        'relative flex h-[32px] max-w-[220px] shrink-0 items-center gap-1.5 rounded-[12px] bg-[var(--page-group-bg)] px-3 py-0.5 text-label font-medium leading-[1.25] transition-[color,background-color,box-shadow,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]',
+        'relative flex max-w-[220px] shrink-0 items-center gap-1.5 bg-[var(--page-group-bg)] px-3 py-0.5 text-label font-medium leading-[1.25] transition-[color,background-color,box-shadow,opacity]',
+        PAGE_GROUP_GEOMETRY_CLASS_NAME,
+        PAGE_STRIP_FOCUS_RING_CLASS_NAME,
         activePageName
           ? 'text-foreground'
           : 'text-foreground-secondary hover:text-foreground',
-        dropActive && 'ring-2 ring-[var(--page-strip-feedback)]',
+        dropActive && PAGE_STRIP_DROP_RING_CLASS_NAME,
         isDragging && 'opacity-40',
       )}
     >
-      {insertBefore ? (
-        <span
-          aria-hidden='true'
-          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
-        />
-      ) : null}
+      {insertBefore ? <PageStripInsertionIndicator side='before' /> : null}
       <span className='truncate'>{name}</span>
       {activePageName ? (
         <>
@@ -67,12 +70,7 @@ export function PageGroupChip({
           </span>
         </>
       ) : null}
-      {insertAfter ? (
-        <span
-          aria-hidden='true'
-          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
-        />
-      ) : null}
+      {insertAfter ? <PageStripInsertionIndicator side='after' /> : null}
     </button>
   );
 }

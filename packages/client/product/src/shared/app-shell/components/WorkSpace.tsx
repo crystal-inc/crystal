@@ -1,6 +1,10 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Panel, usePanelContext } from '@/shared/panel';
-import { WORK_SURFACE_CORNER_RADIUS, WORK_SURFACE_GUTTER } from '../metrics';
+import {
+  APP_SHELL_FOREGROUND_Z_INDEX,
+  WORK_SURFACE_CORNER_RADIUS,
+  WORK_SURFACE_GUTTER,
+} from '../metrics';
 
 interface AppShellWorkSpaceProps {
   children: ReactNode;
@@ -56,10 +60,11 @@ export function AppShellWorkSpace({
       <div
         aria-hidden='true'
         data-app-shell-work-space-border=''
-        className='pointer-events-none absolute z-50'
+        className='pointer-events-none absolute'
         style={{
           ...WORK_SPACE_SURFACE_BOUNDS,
           border: '1px solid var(--panel-border)',
+          zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
         }}
       />
       <Panel.ResizeHandle />

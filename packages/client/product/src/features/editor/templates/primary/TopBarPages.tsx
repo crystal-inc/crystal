@@ -4,6 +4,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { Plus } from '@repo/ui-kit/icons';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { ContextMenu } from '@repo/ui-kit/overlays';
+import { cn } from '@repo/ui-kit/utils/cn';
 import {
   usePageActions,
   usePageGroupActions,
@@ -16,6 +17,8 @@ import { PageGroupCapsule } from './page-tabs/PageGroupCapsule';
 import { PageGroupChip } from './page-tabs/PageGroupChip';
 import { PageGroupMenu } from './page-tabs/PageGroupMenu';
 import { PageTab } from './page-tabs/PageTab';
+import { PAGE_STRIP_FOCUS_RING_CLASS_NAME } from './page-tabs/styles';
+import { TOP_BAR_ICON_BUTTON_BASE_CLASS_NAME } from './topBarStyles';
 import { usePageTabDrag } from './page-tabs/usePageTabDrag';
 import { usePageTabSelection } from './page-tabs/usePageTabSelection';
 
@@ -227,7 +230,10 @@ export function TopBarPages() {
             .then(setEditingPageId)
             .catch((error) => console.error('Add page failed:', error));
         }}
-        className='flex size-7 shrink-0 items-center justify-center rounded-[9px] text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]'
+        className={cn(
+          TOP_BAR_ICON_BUTTON_BASE_CLASS_NAME,
+          PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+        )}
       >
         <Plus aria-hidden='true' size={14} />
       </button>
