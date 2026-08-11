@@ -6,6 +6,7 @@ import { useMenuContext } from './Menu';
 import { ToolbarShortcutBadge } from './ShortcutBadge';
 import { SelectionBubble } from './SelectionBubble';
 import { useToolbarContext } from '../context/ToolbarContext';
+import { toolbarControlGeometryClassName } from '../metrics';
 
 interface ToolbarButtonProps {
   active?: boolean;
@@ -93,11 +94,7 @@ export function ToolbarButton({
       }
       className={cn(
         isUnifiedHorizontal ? 'rounded-lg' : 'rounded-full',
-        isCompact
-          ? 'h-5 w-8 [&_svg]:!h-3.5 [&_svg]:!w-3.5'
-          : isUnifiedHorizontal
-            ? 'h-10 w-10 [&_svg]:!h-[18px] [&_svg]:!w-[18px]'
-            : 'h-8 w-8',
+        toolbarControlGeometryClassName(isCompact, isUnifiedHorizontal),
         className,
       )}
     />

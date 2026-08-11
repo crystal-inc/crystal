@@ -2,6 +2,15 @@ import type { MouseEvent } from 'react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { PageStripInsertionIndicator } from './PageStripInsertionIndicator';
+import {
+  PAGE_TAB_ACTIVE_SURFACE_CLASS_NAME,
+  PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+  PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
+  PAGE_TAB_HEIGHT_CLASS_NAME,
+  PAGE_TAB_MAX_WIDTH_CLASS_NAME,
+  PAGE_TAB_RADIUS_CLASS_NAME,
+} from './styles';
 
 interface PageTabProps {
   id: string;
@@ -46,12 +55,7 @@ export function PageTab({
 
   return (
     <span className='relative flex shrink-0 items-center'>
-      {insertBefore ? (
-        <span
-          aria-hidden='true'
-          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
-        />
-      ) : null}
+      {insertBefore ? <PageStripInsertionIndicator side='before' /> : null}
       <button
         ref={ref}
         type='button'
@@ -64,9 +68,12 @@ export function PageTab({
         onContextMenu={onContextMenu}
         onDoubleClick={onStartRename}
         className={cn(
-          'flex h-[28px] max-w-[168px] shrink-0 items-center justify-center rounded-[10px] px-3 text-label font-medium leading-[1.25] transition-[color,background-color,box-shadow,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]',
+          'flex shrink-0 items-center justify-center px-3 text-label font-medium leading-[1.25] transition-[color,background-color,box-shadow,opacity]',
+          PAGE_TAB_MAX_WIDTH_CLASS_NAME,
+          PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
+          PAGE_STRIP_FOCUS_RING_CLASS_NAME,
           active
-            ? 'min-w-[72px] bg-[var(--page-tab-active-bg)] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]'
+            ? cn('min-w-[72px]', PAGE_TAB_ACTIVE_SURFACE_CLASS_NAME)
             : 'min-w-[52px] text-foreground-secondary hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground',
           selected &&
             !active &&
@@ -76,12 +83,7 @@ export function PageTab({
       >
         <span className='truncate'>{name}</span>
       </button>
-      {insertAfter ? (
-        <span
-          aria-hidden='true'
-          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
-        />
-      ) : null}
+      {insertAfter ? <PageStripInsertionIndicator side='after' /> : null}
     </span>
   );
 }
@@ -101,18 +103,32 @@ function PageTabNameInput({
   });
 
   return (
-    <div className='h-[28px] min-w-[120px] max-w-[168px] shrink-0'>
+    <div
+      className={cn(
+        'min-w-[120px] shrink-0',
+        PAGE_TAB_HEIGHT_CLASS_NAME,
+        PAGE_TAB_MAX_WIDTH_CLASS_NAME,
+      )}
+    >
       <input
         autoFocus
         type='text'
+        name='page-name'
         aria-label='Page name'
+        autoComplete='off'
+        spellCheck={false}
         {...bindings}
         onFocus={(event) => event.currentTarget.select()}
         onBlur={() => {
           bindings.onBlur();
           onFinish();
         }}
-        className='h-full w-full appearance-none rounded-[10px] border-0 bg-[var(--page-tab-active-bg)] px-3 text-label font-medium leading-[1.25] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)] outline-none'
+        className={cn(
+          'h-full w-full appearance-none border-0 px-3 text-label font-medium leading-[1.25] outline-none',
+          PAGE_TAB_RADIUS_CLASS_NAME,
+          PAGE_TAB_ACTIVE_SURFACE_CLASS_NAME,
+          PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+        )}
       />
     </div>
   );

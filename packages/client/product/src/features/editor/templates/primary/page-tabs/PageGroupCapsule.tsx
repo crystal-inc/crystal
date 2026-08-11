@@ -2,6 +2,13 @@ import type { ReactNode } from 'react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { PageStripInsertionIndicator } from './PageStripInsertionIndicator';
+import {
+  PAGE_GROUP_GEOMETRY_CLASS_NAME,
+  PAGE_STRIP_DROP_RING_CLASS_NAME,
+  PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+  PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
+} from './styles';
 import { useSingleOrDoubleClick } from './useSingleOrDoubleClick';
 
 interface PageGroupCapsuleProps {
@@ -43,17 +50,13 @@ export function PageGroupCapsule({
       id={`page-group-${groupId}`}
       data-page-group-id={groupId}
       className={cn(
-        'relative flex h-[32px] shrink-0 items-center gap-0.5 rounded-[12px] bg-[var(--page-group-bg)] p-0.5',
-        dropActive && 'ring-2 ring-[var(--page-strip-feedback)]',
+        'relative flex shrink-0 items-center gap-0.5 bg-[var(--page-group-bg)] p-0.5',
+        PAGE_GROUP_GEOMETRY_CLASS_NAME,
+        dropActive && PAGE_STRIP_DROP_RING_CLASS_NAME,
         isDragging && 'opacity-40',
       )}
     >
-      {insertBefore ? (
-        <span
-          aria-hidden='true'
-          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
-        />
-      ) : null}
+      {insertBefore ? <PageStripInsertionIndicator side='before' /> : null}
       {editing ? (
         <GroupNameInput
           name={name}
@@ -65,19 +68,19 @@ export function PageGroupCapsule({
           ref={ref}
           type='button'
           aria-label={`Collapse ${name}`}
+          aria-expanded={true}
           {...click}
-          className='flex h-[28px] shrink-0 items-center rounded-[10px] px-2.5 text-label font-medium leading-[1.25] text-foreground-secondary transition-colors hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]'
+          className={cn(
+            'flex shrink-0 items-center px-2.5 text-label font-medium leading-[1.25] text-foreground-secondary transition-colors hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground',
+            PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
+            PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+          )}
         >
           <span className='max-w-[120px] truncate'>{name}</span>
         </button>
       )}
       {children}
-      {insertAfter ? (
-        <span
-          aria-hidden='true'
-          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
-        />
-      ) : null}
+      {insertAfter ? <PageStripInsertionIndicator side='after' /> : null}
     </div>
   );
 }
@@ -100,14 +103,21 @@ function GroupNameInput({
     <input
       autoFocus
       type='text'
+      name='page-group-name'
       aria-label='Group name'
+      autoComplete='off'
+      spellCheck={false}
       {...bindings}
       onFocus={(event) => event.currentTarget.select()}
       onBlur={() => {
         bindings.onBlur();
         onFinish();
       }}
-      className='h-[28px] w-[110px] shrink-0 appearance-none rounded-[10px] border-0 bg-transparent px-2.5 text-label font-medium leading-[1.25] text-foreground outline-none'
+      className={cn(
+        'w-[110px] shrink-0 appearance-none border-0 bg-transparent px-2.5 text-label font-medium leading-[1.25] text-foreground outline-none',
+        PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
+        PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+      )}
     />
   );
 }

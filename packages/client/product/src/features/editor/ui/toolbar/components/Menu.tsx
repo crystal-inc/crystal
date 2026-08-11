@@ -21,6 +21,7 @@ import {
   TOOLBAR_SURFACE_PADDING_CLASS_NAME,
   TOOLBAR_SURFACE_RADIUS,
   TOOLBAR_SURFACE_VERTICAL_INSET,
+  toolbarControlGeometryClassName,
 } from '../metrics';
 
 // --- Menu Context (for children in dropdown mode) ---
@@ -191,11 +192,7 @@ function ToolbarMenuRoot({
             className={cn(
               'flex items-center justify-center transition-[width,height,color,background-color] duration-300 cursor-pointer',
               isUnifiedHorizontal ? 'rounded-lg' : 'rounded-full',
-              isCompact
-                ? 'h-5 w-8 [&_svg]:!h-3.5 [&_svg]:!w-3.5'
-                : isUnifiedHorizontal
-                  ? 'h-10 w-10 [&_svg]:!h-[18px] [&_svg]:!w-[18px]'
-                  : 'h-8 w-8',
+              toolbarControlGeometryClassName(isCompact, isUnifiedHorizontal),
               active
                 ? isUnifiedHorizontal
                   ? 'text-foreground'
@@ -232,7 +229,7 @@ function ToolbarMenuRoot({
         </div>
         {!isCompact && !isUnifiedHorizontal && (
           <span
-            className={`absolute left-1/2 -translate-x-1/2 top-[calc(50%+10px)] w-1 h-1 rounded-full bg-primary pointer-events-none transition-all duration-150 ${
+            className={`absolute left-1/2 -translate-x-1/2 top-[calc(50%+10px)] w-1 h-1 rounded-full bg-primary pointer-events-none transition-[opacity,transform] duration-150 ${
               active ? 'opacity-100 scale-100' : 'opacity-0 scale-50'
             }`}
           />

@@ -1,4 +1,5 @@
 import { Play } from '@repo/ui-kit/icons';
+import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 
 /**
  * Trailing action of the top bar: run the workspace preview. It closes the bar
@@ -11,7 +12,7 @@ export function TopBarPlay() {
     <button
       type='button'
       aria-label='Play preview'
-      className='flex size-7 shrink-0 items-center justify-center rounded-[9px] text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+      className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
     >
       <Play
         aria-hidden='true'

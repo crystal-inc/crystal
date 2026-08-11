@@ -194,14 +194,17 @@ describe('primary editor AppShell composition', () => {
     expect(topGutter).toBeNull();
   });
 
-  it('uses the 12px cluster rhythm across the editor titlebar', () => {
+  it('centers the pages and uses the 12px trailing-edge rhythm', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const play = screen.getByRole('button', { name: 'Play preview' });
     const trailing = play.parentElement;
-    const pagesSlot = trailing?.previousElementSibling;
+    const pagesCenter = trailing?.previousElementSibling;
+    const pagesViewport = pagesCenter?.firstElementChild;
 
-    expect(pagesSlot?.classList.contains('ml-3')).toBe(true);
+    expect(pagesCenter?.classList.contains('absolute')).toBe(true);
+    expect(pagesCenter?.classList.contains('justify-center')).toBe(true);
+    expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);
     expect(trailing?.classList.contains('mr-3')).toBe(true);
     expect((trailing as HTMLElement | null)?.style.width).toBe('264px');

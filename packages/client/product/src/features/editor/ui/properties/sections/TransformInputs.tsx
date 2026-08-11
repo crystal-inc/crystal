@@ -22,6 +22,15 @@ import {
 } from '../components/MixedValuesPopover';
 import { getNodePanelPosition } from '../utils/nodePanelPosition';
 
+const PANEL_VALUE_PRECISION = 1e10;
+
+/** Stabilize affine floating-point noise before applying the panel's integer display. */
+function roundPanelValue(value: number): number {
+  const stable =
+    Math.round(value * PANEL_VALUE_PRECISION) / PANEL_VALUE_PRECISION;
+  return Math.round(stable);
+}
+
 /**
  * One-shot flip action button. Intentionally has NO active/toggled state —
  * flipH and flipV share the same canonical bit (`flipHorizontal`) plus a
@@ -173,11 +182,13 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
     ): MixedValueItem[] =>
       nodes.map((n) => ({ id: n.id, name: n.name, display: display(n) }));
     return {
-      x: make((n) => Math.round(getNodePanelPosition(n).x)),
-      y: make((n) => Math.round(getNodePanelPosition(n).y)),
-      width: make((n) => Math.round(n.components.transform.width)),
-      height: make((n) => Math.round(n.components.transform.height)),
-      rotation: make((n) => `${Math.round(n.components.transform.rotation)}°`),
+      x: make((n) => roundPanelValue(getNodePanelPosition(n).x)),
+      y: make((n) => roundPanelValue(getNodePanelPosition(n).y)),
+      width: make((n) => roundPanelValue(n.components.transform.width)),
+      height: make((n) => roundPanelValue(n.components.transform.height)),
+      rotation: make(
+        (n) => `${roundPanelValue(n.components.transform.rotation)}°`,
+      ),
     };
   }, [ids.length, nodes]);
   const popover = (kind: keyof NonNullable<typeof mixedItems>) =>

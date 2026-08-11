@@ -1,6 +1,10 @@
 import type { CSSProperties, ReactNode, Ref } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { WORK_SURFACE_CORNER_RADIUS, WORK_SURFACE_GUTTER } from '../../metrics';
+import {
+  APP_SHELL_FOREGROUND_Z_INDEX,
+  WORK_SURFACE_CORNER_RADIUS,
+  WORK_SURFACE_GUTTER,
+} from '../../metrics';
 
 interface WorkSurfaceFrameSurfaceProps {
   children: ReactNode;
@@ -47,7 +51,7 @@ export function WorkSurfaceFrameShadow({
           ? 'var(--app-work-surface-inset-shadow)'
           : 'var(--app-surface-shadow)',
         pointerEvents: 'none',
-        zIndex: 50,
+        zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
       }}
     />
   );

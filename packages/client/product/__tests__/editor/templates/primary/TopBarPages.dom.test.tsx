@@ -31,6 +31,7 @@ describe('page groups in the top bar', () => {
     expect(group.classList.contains('p-0.5')).toBe(true);
     expect(group.classList.contains('bg-[var(--page-group-bg)]')).toBe(true);
     expect(group.style.backgroundColor).toBe('');
+    expect(groupLabel.getAttribute('aria-expanded')).toBe('true');
     expect(groupLabel.classList.contains('h-[28px]')).toBe(true);
     expect(groupLabel.classList.contains('px-2.5')).toBe(true);
     expect(groupLabel.querySelector('[aria-hidden="true"]')).toBeNull();
