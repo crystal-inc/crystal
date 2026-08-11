@@ -11,17 +11,26 @@ import { perCornerValue } from '@repo/shared';
  */
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { LocalScene } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  LocalScene,
+  resolveSceneTarget,
+  type ComponentIndexReader,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import { createNode, type CornerRadius } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
-import type { EditIntent } from '@repo/engine/operations';
+import { planEditIntents, type EditIntent } from '@repo/engine/operations';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { CornerRadiusInteraction } from '../../src/interactions/gestures/CornerRadiusInteraction';
-import { buildCornerRadiusHitHandles } from '../../src/interactions/helpers/selectionHitGeometry';
-import { nodeSelection } from '../_sceneSelection';
+import {
+  buildCornerRadiusHitHandles,
+  buildResolvedCornerRadiusHitHandles,
+} from '../../src/interactions/helpers/selectionHitGeometry';
+import { nodeSelection, targetSelection } from '../_sceneSelection';
 
 function setup({ flipHorizontal = false, rotation = 0 } = {}) {
   const graph = createStandaloneSceneGraph();
@@ -207,6 +216,154 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     if (committed?.kind === 'uniform')
       expect(committed.value).toBeGreaterThan(0);
     expect(ctx.presence.getLocalPresence()).toBeNull();
+  });
+});
+
+describe('CornerRadiusInteraction on an instance layer', () => {
+  it('commits the radius as a logical-layer override without exposing transform controls', async () => {
+    const graph = createStandaloneSceneGraph();
+    const layerId = componentLayerId('card');
+    const set = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 240, height: 240, rotation: 0 },
+      }),
+      id: 'set',
+    };
+    set.components.componentSet = {
+      defaultVariantId: 'variant',
+      variantAxes: [],
+    };
+    const variant = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      }),
+      id: 'variant',
+    };
+    variant.components.componentVariant = { coordinates: {} };
+    const source = {
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      }),
+      id: 'source',
+    };
+    source.components.componentLayer = { id: layerId };
+    const instance = {
+      ...createNode('frame', {
+        transform: { x: 300, y: 100, width: 200, height: 200, rotation: 0 },
+      }),
+      id: 'instance',
+    };
+    instance.components.instance = {
+      componentSetId: set.id,
+      variantId: variant.id,
+    };
+    instance.components.instanceOverrides = { properties: [] };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(source, variant.id);
+    graph.addNode(instance);
+
+    const components: ComponentIndexReader = {
+      getComponentSet: ({ nodeId }) => (nodeId === set.id ? set : undefined),
+      getVariant: ({ variantId }) =>
+        variantId === variant.id ? variant : undefined,
+      getVariantLayer: ({ layerPath }) =>
+        layerPath.length === 1 && layerPath[0] === layerId ? source : undefined,
+      getInstances: () => [],
+    };
+    const target: SceneTarget = {
+      kind: 'instance-layer',
+      instanceId: instance.id,
+      layerPath: [layerId],
+    };
+    let localPresence: GesturePresence | null = null;
+    const localScene = new LocalScene(graph);
+    const commits: EditIntent[][] = [];
+    const state = {
+      getGraph: () => graph,
+      getActivePageId: () => 'page',
+      getComponentIndex: () => components,
+      getSelection: () => targetSelection([target]),
+      getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      getEditingState: () => ({ nodeId: null }),
+      commitEditIntents: async (
+        _label: string,
+        intents: readonly EditIntent[],
+      ) => {
+        commits.push([...intents]);
+        const result = planEditIntents(
+          { pageId: 'page', graph, components },
+          intents,
+        );
+        if (!result.ok) throw new Error(result.decision.reason);
+        for (const plan of result.plans) {
+          if (plan.write.kind === 'instance-property-override') {
+            graph.updateComponent(plan.write.instanceId, 'instanceOverrides', {
+              properties: plan.write.properties,
+            });
+          }
+        }
+      },
+    } as unknown as CanvasStateProvider;
+    const ctx = {
+      state,
+      localScene,
+      worldTransformCache: new WorldTransformCache(),
+      presence: {
+        getLocalPresence: () => localPresence,
+        setLocalPresence: (next: GesturePresence | null) => {
+          localPresence = next;
+        },
+      },
+      getPlugin: () => undefined,
+    } as unknown as SharedEngineContext;
+    const resolved = resolveSceneTarget({
+      pageId: 'page',
+      graph,
+      components,
+      target,
+    })!;
+    const handles = buildResolvedCornerRadiusHitHandles(
+      resolved,
+      state.getViewport(),
+    );
+    const topLeft = handles[0]!;
+    const interaction = new CornerRadiusInteraction(ctx);
+
+    expect(
+      interaction.onPointerDown(
+        pe('pointerdown', topLeft.screenX, topLeft.screenY),
+        { x: 0, y: 0 },
+        RECT,
+      ),
+    ).toBe(true);
+    interaction.onPointerMove(
+      pe('pointermove', topLeft.screenX + 40, topLeft.screenY + 40),
+      { x: 0, y: 0 },
+      RECT,
+    );
+    await interaction.onPointerUp(pe('pointerup', 0, 0));
+
+    expect(commits).toHaveLength(1);
+    expect(commits[0]?.[0]).toMatchObject({
+      kind: 'set-property',
+      target,
+      property: {
+        kind: 'component-field',
+        component: 'cornerRadius',
+        path: ['cornerRadius'],
+      },
+    });
+    const after = resolveSceneTarget({
+      pageId: 'page',
+      graph,
+      components,
+      target,
+    })!;
+    expect(after.node.components.cornerRadius?.cornerRadius).toMatchObject({
+      kind: 'uniform',
+      value: 56,
+    });
   });
 });
 

@@ -1,5 +1,8 @@
-import { createTestNode, createStandaloneSceneGraph } from '@repo/engine/testing';
-import type { SceneGraph } from '@repo/engine/scene';
+import {
+  createTestNode,
+  createStandaloneSceneGraph,
+} from '@repo/engine/testing';
+import type { ComponentIndexReader, SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachCanvasAccessibility } from '@/features/editor/core/accessibility/attachCanvasAccessibility';
@@ -13,11 +16,20 @@ type Provider = Pick<
   | 'getEditingState'
   | 'getActiveTool'
   | 'getEditingPathId'
+  | 'getComponentIndex'
+  | 'getActivePageId'
   | 'subscribe'
 > & {
   // The a11y controller needs an OBSERVABLE graph (`subscribeAll`); the standalone
   // `SceneGraph` this harness builds is one, so type it concretely.
   getGraph(): SceneGraph;
+};
+
+const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  getComponentSet: () => undefined,
+  getVariant: () => undefined,
+  getVariantLayer: () => undefined,
+  getInstances: () => [],
 };
 
 describe('attachCanvasAccessibility', () => {
@@ -31,19 +43,23 @@ describe('attachCanvasAccessibility', () => {
     graph.addNode({ ...createTestNode('rect'), id: 'rect', name: 'Rectangle' });
     const subscribeToGraph = graph.subscribeAll.bind(graph);
     const graphUnsubscribe = vi.fn();
-    const graphSubscribe = vi.spyOn(graph, 'subscribeAll').mockImplementation((listener) => {
-      const unsubscribe = subscribeToGraph(listener);
-      return () => {
-        graphUnsubscribe();
-        unsubscribe();
-      };
-    });
+    const graphSubscribe = vi
+      .spyOn(graph, 'subscribeAll')
+      .mockImplementation((listener) => {
+        const unsubscribe = subscribeToGraph(listener);
+        return () => {
+          graphUnsubscribe();
+          unsubscribe();
+        };
+      });
     const providerUnsubscribe = vi.fn();
     const subscribe = vi.fn(() => providerUnsubscribe);
     const getGraph = vi.fn(() => graph);
     const emptySelection = createSceneSelection();
     const provider: Provider = {
       getGraph,
+      getActivePageId: () => 'page',
+      getComponentIndex: () => EMPTY_COMPONENT_INDEX,
       getViewport: () => ({ x: 0, y: 0, scale: 1 }),
       getSelection: () => ({
         targets: emptySelection.targets,
@@ -71,13 +87,17 @@ describe('attachCanvasAccessibility', () => {
     expect(subscribe).not.toHaveBeenCalled();
 
     useCanvasAccessibilityStore.getState().setEnabled(true);
-    expect(host.querySelectorAll('[data-canvas-accessibility-root]')).toHaveLength(1);
+    expect(
+      host.querySelectorAll('[data-canvas-accessibility-root]'),
+    ).toHaveLength(1);
     expect(host.querySelectorAll('[data-node-id="rect"]')).toHaveLength(1);
     expect(graphSubscribe).toHaveBeenCalledTimes(1);
     expect(subscribe).toHaveBeenCalledTimes(1);
 
     useCanvasAccessibilityStore.getState().setEnabled(true);
-    expect(host.querySelectorAll('[data-canvas-accessibility-root]')).toHaveLength(1);
+    expect(
+      host.querySelectorAll('[data-canvas-accessibility-root]'),
+    ).toHaveLength(1);
     expect(graphSubscribe).toHaveBeenCalledTimes(1);
     expect(subscribe).toHaveBeenCalledTimes(1);
 
@@ -87,7 +107,9 @@ describe('attachCanvasAccessibility', () => {
     expect(graphUnsubscribe).toHaveBeenCalledTimes(1);
 
     useCanvasAccessibilityStore.getState().setEnabled(true);
-    expect(host.querySelectorAll('[data-canvas-accessibility-root]')).toHaveLength(1);
+    expect(
+      host.querySelectorAll('[data-canvas-accessibility-root]'),
+    ).toHaveLength(1);
     expect(graphSubscribe).toHaveBeenCalledTimes(2);
     expect(subscribe).toHaveBeenCalledTimes(2);
 

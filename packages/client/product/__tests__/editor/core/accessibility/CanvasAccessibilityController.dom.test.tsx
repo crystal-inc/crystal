@@ -1,6 +1,11 @@
 import type { BaseNode, NodeType } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
+import {
+  nodeSceneTarget,
+  type ComponentIndexReader,
+  type SceneGraph,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { CanvasStateProvider } from '@repo/renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,12 +23,21 @@ type Provider = Pick<
   | 'getEditingState'
   | 'getActiveTool'
   | 'getEditingPathId'
+  | 'getComponentIndex'
+  | 'getActivePageId'
   | 'subscribe'
 > & {
   // The controller needs an OBSERVABLE graph (`subscribeAll`); the standalone
   // `SceneGraph` the harness builds is one, so type it concretely rather than the
   // renderer contract's `SceneGraphLike`.
   getGraph(): SceneGraph;
+};
+
+const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  getComponentSet: () => undefined,
+  getVariant: () => undefined,
+  getVariantLayer: () => undefined,
+  getInstances: () => [],
 };
 
 function sceneNode(
@@ -51,6 +65,7 @@ function makeProvider(initialGraph: SceneGraph) {
   let graph = initialGraph;
   let viewport = { x: 0, y: 0, scale: 1 };
   let selection = createSceneSelection();
+  let hoveredTarget: SceneTarget | null = null;
   let editingId: string | null = null;
   let editingPathId: string | null = null;
   let listener: (() => void) | null = null;
@@ -63,11 +78,13 @@ function makeProvider(initialGraph: SceneGraph) {
   });
   const provider: Provider = {
     getGraph: () => graph,
+    getActivePageId: () => 'page',
+    getComponentIndex: () => EMPTY_COMPONENT_INDEX,
     getViewport: () => viewport,
     getSelection: () => ({
       targets: selection.targets,
       primaryKey: selection.primaryKey,
-      hoveredTarget: null,
+      hoveredTarget,
       dropTargetFrameId: null,
     }),
     getEditingState: () => ({
@@ -94,6 +111,9 @@ function makeProvider(initialGraph: SceneGraph) {
     },
     setSelection: (next: ReadonlySet<string>) => {
       selection = createSceneSelection(nodeSceneTargets(next));
+    },
+    setHovered: (nodeId: string | null) => {
+      hoveredTarget = nodeId === null ? null : nodeSceneTarget(nodeId);
     },
     setEditing: (next: string | null) => {
       editingId = next;
@@ -556,6 +576,25 @@ describe('CanvasAccessibilityController', () => {
     expect(requestAnimationFrame).not.toHaveBeenCalled();
   });
 
+  it('reprojects contextual controls when only hover presentation changes', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('selected'));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    new CanvasAccessibilityController(host, state.provider).start();
+    state.setSelection(new Set(['selected']));
+    state.notify();
+    const setControls = vi.spyOn(
+      SpatialMirrorDom.prototype,
+      'setContextualControls',
+    );
+
+    state.setHovered('selected');
+    state.notify();
+
+    expect(setControls).toHaveBeenCalledTimes(1);
+  });
+
   it('reprojects only selection and editing diagnostics whose runtime state changed', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('selected'));
@@ -589,6 +628,28 @@ describe('CanvasAccessibilityController', () => {
     expect(
       upsert.mock.calls.some(([descriptor]) => descriptor.id === 'unaffected'),
     ).toBe(false);
+  });
+
+  it('reprojects selection controls when text editing visibility changes', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('text', 'text'));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    new CanvasAccessibilityController(host, state.provider).start();
+
+    state.setSelection(new Set(['text']));
+    state.notify();
+    expect(
+      host.querySelectorAll('[aria-label$="resize handle"]'),
+    ).not.toHaveLength(0);
+
+    state.setEditing('text');
+    state.notify();
+
+    expect(host.querySelectorAll('[aria-label$="resize handle"]')).toHaveLength(
+      0,
+    );
+    expect(host.querySelectorAll('[aria-label$="rotation"]')).toHaveLength(4);
   });
 
   it('carries live selection state to aria-selected across the reconcile path', () => {

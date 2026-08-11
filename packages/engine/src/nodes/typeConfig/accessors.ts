@@ -29,6 +29,7 @@ import type {
   HitTestConfig,
   ParentingConfig,
   SelectionConfig,
+  SelectionCapabilityVisibility,
   SelectionVisualState,
   ValidatorFn,
 } from './types';
@@ -304,23 +305,15 @@ export function isTextEditable(node: BaseNode | null | undefined): boolean {
 }
 
 /**
- * High-level predicate: should the selection renderer SKIP drawing resize
- * handles for this node right now?
- *
- * Reads through `getSelectionConfig` and evaluates the optional
- * `hideHandles` callback against the supplied runtime state. Returns
- * `false` (show handles) when no callback is registered — so all node
- * types that don't set `hideHandles` keep their current behaviour with
- * no code changes in the renderer.
- *
- * Pattern mirrors `isTextEditable` — a thin adapter over the declarative
- * typeConfig so renderers never branch on `node.type` directly.
+ * Presentation-only capability visibility supplied by the node-type policy.
+ * Missing keys retain the renderer's default visibility and never change
+ * whether the underlying domain operation is enabled.
  */
-export function shouldHideSelectionHandles(
+export function getSelectionCapabilityVisibility(
   state: SelectionVisualState,
-): boolean {
+): SelectionCapabilityVisibility {
   const cfg = getSelectionConfig(state.node);
-  return cfg.hideHandles?.(state) ?? false;
+  return cfg.capabilityVisibility?.(state) ?? {};
 }
 
 /**
@@ -387,13 +380,7 @@ export function canAcceptChild(
   // 3. Component-anchored validators (insertion rules + relational checks)
   for (const key of COMPONENTS_WITH_VALIDATORS) {
     if (
-      componentValidatorBlocks(
-        key,
-        parent,
-        child,
-        getAncestors,
-        getDescendants,
-      )
+      componentValidatorBlocks(key, parent, child, getAncestors, getDescendants)
     ) {
       return false;
     }

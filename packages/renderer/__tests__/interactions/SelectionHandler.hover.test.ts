@@ -25,7 +25,11 @@ import {
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
-import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
+import {
+  emptyComponentIndex,
+  nodeIdsFromTargets,
+  nodeSelection,
+} from '../_sceneSelection';
 
 interface SelectionState {
   selectedIds: Set<string>;
@@ -40,7 +44,9 @@ interface TestHarness {
   setLabelHit: (id: string | null) => void;
 }
 
-function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): TestHarness {
+function makeHarness(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+): TestHarness {
   const selection: SelectionState = {
     selectedIds: new Set<string>(),
     hoveredId: null,
@@ -69,6 +75,8 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
     },
     state: {
       getGraph: () => graph,
+      getActivePageId: () => 'page',
+      getComponentIndex: () => emptyComponentIndex,
       getScene: () => ({
         nodes: graph.getAllNodes(),
         rootIds: graph.getRootIds(),
@@ -87,19 +95,27 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
         isEscapeLocked: () => false,
         isEnterLocked: () => false,
       }),
-      setHovered: vi.fn((target: Parameters<SharedEngineContext['state']['setHovered']>[0]) => {
-        selection.hoveredId = target?.kind === 'node' ? target.nodeId : null;
-      }),
-      select: vi.fn((targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
-        selection.selectedIds = new Set(nodeIdsFromTargets(targets));
-      }),
-      toggleSelect: vi.fn((target: Parameters<SharedEngineContext['state']['toggleSelect']>[0]) => {
-        if (target.kind !== 'node') return;
-        const next = new Set(selection.selectedIds);
-        if (next.has(target.nodeId)) next.delete(target.nodeId);
-        else next.add(target.nodeId);
-        selection.selectedIds = next;
-      }),
+      setHovered: vi.fn(
+        (target: Parameters<SharedEngineContext['state']['setHovered']>[0]) => {
+          selection.hoveredId = target?.kind === 'node' ? target.nodeId : null;
+        },
+      ),
+      select: vi.fn(
+        (targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
+          selection.selectedIds = new Set(nodeIdsFromTargets(targets));
+        },
+      ),
+      toggleSelect: vi.fn(
+        (
+          target: Parameters<SharedEngineContext['state']['toggleSelect']>[0],
+        ) => {
+          if (target.kind !== 'node') return;
+          const next = new Set(selection.selectedIds);
+          if (next.has(target.nodeId)) next.delete(target.nodeId);
+          else next.add(target.nodeId);
+          selection.selectedIds = next;
+        },
+      ),
       clearSelection: vi.fn(() => {
         selection.selectedIds = new Set();
       }),
@@ -116,7 +132,9 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
     spatialIndex,
     textEditing: null,
     getPlugin: <T>(name: string): T | undefined =>
-      name === 'containerLabels' ? (containerLabelsPlugin as unknown as T) : undefined,
+      name === 'containerLabels'
+        ? (containerLabelsPlugin as unknown as T)
+        : undefined,
     requestRender: () => {},
   };
 
@@ -343,7 +361,11 @@ describe('SelectionHandler.onPointerDown — label-click short-circuit', () => {
     handler = new SelectionHandler();
   });
 
-  function down(clientX: number, clientY: number, opts: { shiftKey?: boolean } = {}): PointerEvent {
+  function down(
+    clientX: number,
+    clientY: number,
+    opts: { shiftKey?: boolean } = {},
+  ): PointerEvent {
     return new PointerEvent('pointerdown', {
       clientX,
       clientY,

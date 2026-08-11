@@ -6,23 +6,35 @@ import {
 } from '@repo/shared';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import {
+  affineBoxCenter,
   getRotatedCornersWorld,
   visualToStoredCorner,
   type Point,
 } from '@repo/engine/geometry';
 import { type CornerRadius } from '@repo/engine/nodes';
+import {
+  resolveSceneTarget,
+  type ResolvedSceneTarget,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { CornerIndex, CornerRadiusHit } from '../helpers/chromeHitTest';
 import { hitTestCornerHandles } from '../helpers/chromeHitTest';
-import { buildCornerRadiusHitHandles } from '../helpers/selectionHitGeometry';
+import {
+  buildCornerRadiusHitHandles,
+  buildResolvedCornerRadiusHitHandles,
+} from '../helpers/selectionHitGeometry';
 import { SceneLiveEditSession } from '../SceneLiveEditSession';
-import { selectedNodeIds } from '../../selection/projectSceneSelection';
+import { resolvedTargetSelectionBox } from '../../selection/resolvedSelectionGeometry';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import { SELECTION_CONTROL_PROPERTIES } from '../../selection/selectionAffordances';
+import { singleSelectedTarget } from '../../selection/projectSceneSelection';
 
 interface CornerRadiusState {
   /** The live-edit session owns presence previews and the single atomic commit. */
   gesture: SceneLiveEditSession;
-  nodeId: string;
+  target: SceneTarget;
   /**
    * The STORED `cornerRadius` index this gesture writes — the box corner the user
    * grabbed (`hit.cornerIndex`) mapped through `visualToStoredCorner` for a flipped
@@ -57,18 +69,41 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     screenX: number,
     screenY: number,
   ): CornerRadiusHit | null {
-    const selectedIds = new Set(
-      selectedNodeIds(this.context.state.getSelection()),
-    );
-    if (selectedIds.size === 0) return null;
-    const handles = buildCornerRadiusHitHandles({
-      selectedIds,
-      graph: this.context.state.getGraph(),
-      presence: this.context.presence,
-      worldTransformCache: this.context.worldTransformCache,
-      viewport: this.context.state.getViewport(),
-    });
+    const resolved = this.resolveSelectedTarget();
+    if (resolved === null) return null;
+    const handles =
+      resolved.target.kind === 'node'
+        ? buildCornerRadiusHitHandles({
+            selectedIds: new Set([resolved.target.nodeId]),
+            graph: this.context.state.getGraph(),
+            presence: this.context.presence,
+            worldTransformCache: this.context.worldTransformCache,
+            viewport: this.context.state.getViewport(),
+          })
+        : buildResolvedCornerRadiusHitHandles(
+            resolved,
+            this.context.state.getViewport(),
+          );
     return hitTestCornerHandles(screenX, screenY, handles);
+  }
+
+  private resolveSelectedTarget(): ResolvedSceneTarget | null {
+    const target = singleSelectedTarget(this.context.state.getSelection());
+    return target === null ? null : this.resolveTarget(target);
+  }
+
+  private resolveTarget(target: SceneTarget): ResolvedSceneTarget | null {
+    return (
+      resolveSceneTarget({
+        pageId: this.context.state.getActivePageId(),
+        graph: effectiveSceneGraph(
+          this.context.state.getGraph(),
+          this.context.localScene,
+        ),
+        components: this.context.state.getComponentIndex(),
+        target,
+      }) ?? null
+    );
   }
 
   private getCursorManager() {
@@ -88,39 +123,33 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const hit = this.hitTestCorner(screenX, screenY);
     if (!hit) return false;
 
-    const selectedIds = selectedNodeIds(this.context.state.getSelection());
-    const nodeId = selectedIds.values().next().value;
-    if (!nodeId) return false;
-    const graph = this.context.state.getGraph();
-    const node = graph.getNode(nodeId);
-    if (!node) return false;
+    const resolved = this.resolveSelectedTarget();
+    if (resolved === null) return false;
+    const projection = resolvedTargetSelectionBox(resolved);
+    if (projection === null) return false;
+    const { target, node } = resolved;
 
     const viewport = this.context.state.getViewport();
-    const world = this.context.worldTransformCache.get(graph, nodeId);
-
-    const t = node.components.transform;
     // The box corners don't move under a flip — only WHICH stored radius paints at
     // each corner does. So the screen projection uses the plain box-corner frac
     // (`hit.cornerIndex`), while the WRITE index is remapped through the flip.
     const storedCornerIndex = visualToStoredCorner(
       hit.cornerIndex,
-      t.flipHorizontal ?? false,
+      projection.flipHorizontal,
     );
-    const cx = (world.x + t.width / 2) * viewport.scale + viewport.x;
-    const cy = (world.y + t.height / 2) * viewport.scale + viewport.y;
-    // The grabbed corner comes from the canonical corner projection, with the
-    // shear stated as ZERO rather than dropped. `cornerHandleScreenPositions`
-    // placed the circle the user grabbed on the rotation-only box the chrome
-    // wire carries (see `CornerHandleGeometryInput`); a gesture anchored on a
-    // sheared corner would start measuring from a point that is not under the
-    // pointer. Both become `world.skew` on the day the wire carries it.
+    const center = affineBoxCenter(projection.box);
+    const cx = center.x * viewport.scale + viewport.x;
+    const cy = center.y * viewport.scale + viewport.y;
+    // Anchor the gesture on the same canonical affine corner used by chrome and
+    // hit testing. Keeping skew here matters: measuring from a rotation-only
+    // corner would make the radius jump as soon as a sheared node is dragged.
     const corner = getRotatedCornersWorld(
-      world.x,
-      world.y,
-      t.width,
-      t.height,
-      world.rotation,
-      0,
+      projection.box.x,
+      projection.box.y,
+      projection.box.width,
+      projection.box.height,
+      projection.box.rotation,
+      projection.box.skew,
     )[hit.cornerIndex]!;
     const cornerScreenX = corner.x * viewport.scale + viewport.x;
     const cornerScreenY = corner.y * viewport.scale + viewport.y;
@@ -136,17 +165,25 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     const gesture = new SceneLiveEditSession({
       state: this.context.state,
-      preview: {
-        kind: 'presence',
-        presence: this.context.presence,
-        gestureKind: 'corner-radius',
-        seedNodeIds: [nodeId],
-      },
+      preview:
+        target.kind === 'node'
+          ? {
+              kind: 'presence',
+              presence: this.context.presence,
+              gestureKind: 'corner-radius',
+              seedNodeIds: [target.nodeId],
+            }
+          : {
+              kind: 'local-scene',
+              scene: this.context.localScene.forOwner(
+                Symbol('instance-corner-radius'),
+              ),
+            },
     });
     gesture.begin();
     this.state = {
       gesture,
-      nodeId,
+      target,
       storedCornerIndex,
       cornerScreen: { x: cornerScreenX, y: cornerScreenY },
       diagNorm: { x: dx / len, y: dy / len },
@@ -166,7 +203,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
 
-    const { nodeId, storedCornerIndex, cornerScreen, diagNorm, perCorner } =
+    const { target, storedCornerIndex, cornerScreen, diagNorm, perCorner } =
       this.state;
 
     // Project cursor onto the diagonal
@@ -175,9 +212,9 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const projected = cursorDx * diagNorm.x + cursorDy * diagNorm.y;
 
     const viewport = this.context.state.getViewport();
-    const graph = this.context.state.getGraph();
-    const node = graph.getNode(nodeId);
-    if (!node) return;
+    const resolved = this.resolveTarget(target);
+    if (!resolved) return;
+    const node = resolved.node;
 
     const t = node.components.transform;
     const maxRadius = Math.min(t.width, t.height) / 2;
@@ -202,12 +239,8 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     this.state.gesture.preview([
       createSetPropertyIntent(
-        { kind: 'node', nodeId },
-        {
-          kind: 'component-field',
-          component: 'cornerRadius',
-          path: ['cornerRadius'],
-        },
+        target,
+        SELECTION_CONTROL_PROPERTIES.cornerRadius,
         nextRadius,
       ),
     ]);

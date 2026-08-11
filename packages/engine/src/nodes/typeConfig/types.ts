@@ -1,4 +1,5 @@
 import type { BaseNode, NodeComponents, NodeType } from '../types';
+import type { EditCapability } from '../propertySchema/types';
 import type {
   CreationPropertyMemoryFor,
   NodeDefaultsDefinition,
@@ -208,7 +209,7 @@ export interface ComponentSystemConfig {
   componentable: boolean;
 }
 
-/** Runtime state passed to `SelectionConfig.hideHandles`. */
+/** Runtime state passed to `SelectionConfig.capabilityVisibility`. */
 export interface SelectionVisualState {
   /** The node being evaluated. */
   node: BaseNode;
@@ -220,22 +221,22 @@ export interface SelectionVisualState {
   isEditing: boolean;
 }
 
+export type SelectionCapabilityVisibility = Partial<
+  Readonly<Record<EditCapability, boolean>>
+>;
+
 export interface SelectionConfig {
   /**
-   * Predicate: when this returns true for a node in the given runtime state,
-   * the resize handles (8 corner/edge squares) are not drawn. The selection
-   * outline (boundary stroke) is always drawn — only handles toggle.
+   * Presentation-only visibility overrides keyed by domain capability. The
+   * renderer maps controls to capabilities and intersects this profile with
+   * domain editability; this callback never grants or revokes an operation.
    *
-   * Default: `undefined` (handles always shown). Override per type for
-   * context-sensitive UX:
-   *   - text: hide while editing — caret + DOM editable already convey
-   *     interactive surface; handles would compete for clicks with text
-   *     selection.
-   *   - frame (future): hide on hover — distinguishes "hover preview" from
-   *     "selected for manipulation".
-   *   - path (future): hide when path-edit mode — vertex handles take over.
+   * Missing capabilities keep their default presentation. Text currently hides
+   * resize while editing because the caret and DOM editor own that surface.
    */
-  hideHandles?: (state: SelectionVisualState) => boolean;
+  capabilityVisibility?: (
+    state: SelectionVisualState,
+  ) => SelectionCapabilityVisibility;
 }
 
 export interface CleanupConfig {
