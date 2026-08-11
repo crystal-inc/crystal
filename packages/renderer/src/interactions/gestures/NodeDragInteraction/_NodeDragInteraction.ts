@@ -49,6 +49,10 @@ import {
   type OwnedLocalScene,
   type SceneGraphLike,
 } from '@repo/engine/scene';
+import {
+  nodeSceneTarget,
+  selectedNodeIds,
+} from '../../../selection/projectSceneSelection';
 import { hitTestGrab } from '../../helpers/hitTestGrab';
 import {
   getAutoLayoutConfig,
@@ -180,7 +184,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const viewport = this.context.state.getViewport();
     // Body grab resolver: a selected slice is grabbable from its interior and
     // every element's hit region is widened by GRAB_HIT_PADDING.
-    const { selectedIds } = state.getSelection();
+    const selectedIds = selectedNodeIds(state.getSelection());
     const rawHitId = hitTestGrab(graph, worldPoint, viewport, this.context.spatialIndex, selectedIds);
     if (!rawHitId) return false;
 
@@ -210,7 +214,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     // Alt+drag: arm with ALL selected nodes so the entire selection is
     // duplicated once the pointer crosses the drag threshold.
     if (e.altKey) {
-      const { selectedIds } = this.context.state.getSelection();
+      const selectedIds = selectedNodeIds(this.context.state.getSelection());
       this.altDuplicate.arm([...selectedIds], nodeId, grabPoint);
     }
   }
@@ -941,7 +945,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     graph: ReturnType<SharedEngineContext['state']['getGraph']>,
     state: SharedEngineContext['state'],
   ): string | null {
-    const { selectedIds } = state.getSelection();
+    const selectedIds = selectedNodeIds(state.getSelection());
 
     // An already-selected node is grabbed as ITSELF rather than drilled into —
     // no press on a selected element resolves to something else. The interior of
@@ -954,9 +958,9 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (!nodeId) return null;
 
     if (e.shiftKey) {
-      state.toggleSelect(nodeId);
+      state.toggleSelect(nodeSceneTarget(nodeId));
     } else if (!selectedIds.has(nodeId)) {
-      state.select([nodeId]);
+      state.select([nodeSceneTarget(nodeId)]);
     }
 
     return graph.getNode(nodeId) ? nodeId : null;

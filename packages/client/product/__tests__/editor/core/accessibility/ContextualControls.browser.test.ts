@@ -9,6 +9,10 @@ import { page } from '@vitest/browser/context';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import type { AccessibilityStateProvider } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
+import {
+  createSceneSelection,
+  nodeSceneTargets,
+} from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Real-browser test for the SCREEN-space contextual control layer: a selected
@@ -29,7 +33,7 @@ interface MutableProvider {
 }
 
 function makeProvider(graph: SceneGraph): MutableProvider {
-  let selectedIds = new Set<string>();
+  let selection = createSceneSelection();
   let viewport: ViewportState = { x: 0, y: 0, scale: 1 };
   let editingPathId: string | null = null;
   let listener: (() => void) | null = null;
@@ -37,8 +41,9 @@ function makeProvider(graph: SceneGraph): MutableProvider {
     getGraph: () => graph,
     getViewport: () => viewport,
     getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
+      targets: selection.targets,
+      primaryKey: selection.primaryKey,
+      hoveredTarget: null,
       dropTargetFrameId: null,
     }),
     getEditingState: () => ({
@@ -59,7 +64,7 @@ function makeProvider(graph: SceneGraph): MutableProvider {
     provider,
     notify: () => listener?.(),
     setSelection: (ids) => {
-      selectedIds = new Set(ids);
+      selection = createSceneSelection(nodeSceneTargets(ids));
     },
     setViewport: (next) => {
       viewport = next;

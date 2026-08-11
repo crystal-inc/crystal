@@ -13,6 +13,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
 import { isValidInstanceParent } from '@repo/engine/scene';
 import { insertAtWorldPoint } from '@repo/engine/operations';
+import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Canonical createInstance — exported in TWO forms because the renderer's
@@ -81,7 +82,7 @@ export function createInstanceSync(
     });
 
     scene.updateNode(instance.id, { name: setNode.name });
-    selection.setSelection([instance.id]);
+    selection.setSelection([nodeSceneTarget(instance.id)]);
 
     return { ok: true, data: { instanceId: instance.id as NodeId } };
   } catch (e) {

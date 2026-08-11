@@ -9,6 +9,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
 import { sceneWithTwoInstances } from '../../../../_instanceScene';
+import { nodeSceneTargets } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * The keyboard entry point for detaching. It reads the selection itself, so the
@@ -42,7 +43,7 @@ describe('detachInstanceFromSelection', () => {
     // single-instance op the panel button calls.
     useSelectionStore
       .getState()
-      .setSelection([instanceA, plainFrame, instanceB]);
+      .setSelection(nodeSceneTargets([instanceA, plainFrame, instanceB]));
     const before = doc.undo.undoStackLength;
 
     await detachInstanceFromSelection();
@@ -61,7 +62,7 @@ describe('detachInstanceFromSelection', () => {
 
   it('brings the whole selection back with one undo', async () => {
     const { doc, graph, instanceA, instanceB } = await scene();
-    useSelectionStore.getState().setSelection([instanceA, instanceB]);
+    useSelectionStore.getState().setSelection(nodeSceneTargets([instanceA, instanceB]));
 
     await detachInstanceFromSelection();
     doc.undo.undo();
@@ -78,7 +79,7 @@ describe('detachInstanceFromSelection', () => {
     const brokenVariantId =
       graph.getNode(instanceB)!.components.instance!.variantId;
     graph.removeNode(brokenVariantId);
-    useSelectionStore.getState().setSelection([instanceA, instanceB]);
+    useSelectionStore.getState().setSelection(nodeSceneTargets([instanceA, instanceB]));
     const before = doc.undo.undoStackLength;
 
     await detachInstanceFromSelection();
@@ -108,7 +109,7 @@ describe('detachInstanceFromSelection', () => {
     // mid-gesture takes this path. The shortcut dispatcher does not await, so
     // a throw here would be an unhandled rejection and a silent no-op.
     const { instanceA } = await scene();
-    useSelectionStore.getState().setSelection([instanceA]);
+    useSelectionStore.getState().setSelection(nodeSceneTargets([instanceA]));
     useSceneStore.setState({ graph: null } as never);
 
     await detachInstanceFromSelection();
@@ -120,7 +121,7 @@ describe('detachInstanceFromSelection', () => {
     // Detaching is per-node: the siblings that still point at the component
     // must keep pointing at it.
     const { graph, instanceA, cleanInstance } = await scene();
-    useSelectionStore.getState().setSelection([instanceA]);
+    useSelectionStore.getState().setSelection(nodeSceneTargets([instanceA]));
 
     await detachInstanceFromSelection();
 

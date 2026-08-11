@@ -2,6 +2,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useLayersContext } from '../context/LayersContext';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * On every selection change, reveal the (first) selected node's row in the
@@ -23,8 +24,8 @@ export function useRevealSelection(): void {
 
   useMountEffect(() => {
     return useSelectionStore.subscribe((state, prev) => {
-      if (state.selectedIds === prev.selectedIds) return;
-      const ids = state.selectedIds;
+      if (state.selection === prev.selection) return;
+      const ids = sceneSelectionNodeIds(state.selection);
       if (ids.size === 0) return;
       const targetId = ids.values().next().value;
       if (!targetId) return;

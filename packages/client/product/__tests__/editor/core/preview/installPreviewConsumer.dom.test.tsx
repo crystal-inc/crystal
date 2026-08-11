@@ -3,6 +3,7 @@ import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
 import type { PreviewPayload } from '@repo/ai/bridge';
 
 const realNode = {
@@ -170,7 +171,7 @@ describe('installPreviewConsumer', () => {
     expect(localScene.size().ghosts).toBe(1);
 
     // User selects something — only this consumer's owner is released.
-    useSelectionStore.getState().setSelection(['pframe']);
+    useSelectionStore.getState().setSelection([nodeSceneTarget('pframe')]);
     expect(localScene.size().ghosts).toBe(0);
     expect(onPreviewActiveChange).toHaveBeenLastCalledWith(false);
   });

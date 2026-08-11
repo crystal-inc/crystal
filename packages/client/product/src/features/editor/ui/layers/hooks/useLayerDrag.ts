@@ -16,6 +16,7 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 import { setEscapeLock, setEnterLock } from '@/features/editor/core/operations/locks'
 import { _moveSelection } from '@/features/editor/core/operations/moveSelection'
 import { LayerDragController, type DropIntent } from '@/features/editor/core/utils/LayerDragController';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Pull the multi-selection set when the grabbed row is part of it; otherwise
@@ -23,7 +24,7 @@ import { LayerDragController, type DropIntent } from '@/features/editor/core/uti
  * so getDragGroup / getDescendantIds / applyIntent stay consistent.
  */
 function resolveMultiSelectionIds(sourceId: string): readonly string[] {
-  const selected = useSelectionStore.getState().selectedIds
+  const selected = sceneSelectionNodeIds(useSelectionStore.getState().selection)
   if (selected.size > 1 && selected.has(sourceId)) return [...selected]
   return [sourceId]
 }

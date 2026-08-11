@@ -15,6 +15,10 @@ import { getHitTestConfig } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { MIN_DRAG_THRESHOLD } from '../../config';
+import {
+  nodeSceneTargets,
+  selectedNodeIds,
+} from '../../selection/projectSceneSelection';
 
 export interface MarqueeState {
   startX: number;
@@ -40,7 +44,9 @@ export class MarqueeInteraction implements CanvasInteraction {
     if (activeTool !== 'move') return false;
 
     if (e.shiftKey) {
-      this.previousSelection = new Set(this.context.state.getSelection().selectedIds);
+      this.previousSelection = new Set(
+        selectedNodeIds(this.context.state.getSelection()),
+      );
     } else {
       this.previousSelection = new Set();
       this.context.state.clearSelection();
@@ -106,6 +112,6 @@ export class MarqueeInteraction implements CanvasInteraction {
 
     const merged = new Set(this.previousSelection);
     for (const id of intersecting) merged.add(id);
-    this.context.state.select([...merged]);
+    this.context.state.select(nodeSceneTargets(merged));
   }
 }

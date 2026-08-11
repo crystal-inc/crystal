@@ -6,6 +6,10 @@ import type { CanvasStateProvider } from '@repo/renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
+import {
+  createSceneSelection,
+  nodeSceneTargets,
+} from '@/features/editor/core/selection/sceneSelection';
 
 type Provider = Pick<
   CanvasStateProvider,
@@ -46,7 +50,7 @@ function sceneNode(
 function makeProvider(initialGraph: SceneGraph) {
   let graph = initialGraph;
   let viewport = { x: 0, y: 0, scale: 1 };
-  let selectedIds = new Set<string>();
+  let selection = createSceneSelection();
   let editingId: string | null = null;
   let editingPathId: string | null = null;
   let listener: (() => void) | null = null;
@@ -61,8 +65,9 @@ function makeProvider(initialGraph: SceneGraph) {
     getGraph: () => graph,
     getViewport: () => viewport,
     getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
+      targets: selection.targets,
+      primaryKey: selection.primaryKey,
+      hoveredTarget: null,
       dropTargetFrameId: null,
     }),
     getEditingState: () => ({
@@ -88,7 +93,7 @@ function makeProvider(initialGraph: SceneGraph) {
       viewport = next;
     },
     setSelection: (next: ReadonlySet<string>) => {
-      selectedIds = new Set(next);
+      selection = createSceneSelection(nodeSceneTargets(next));
     },
     setEditing: (next: string | null) => {
       editingId = next;

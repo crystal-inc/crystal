@@ -3,6 +3,7 @@ import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationH
 import type { CanvasStateProvider } from '../../src/types';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { nodeSelection } from '../_sceneSelection';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
 
@@ -16,7 +17,7 @@ function createMockContext() {
       getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
       getScene: vi.fn(() => ({ nodes: new Map(), rootIds: [] })),
       getGraph: vi.fn(() => graph),
-      getSelection: vi.fn(() => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null })),
+      getSelection: vi.fn(() => nodeSelection()),
       addNode: vi.fn((node: any) => addedNodes.push(node)),
       updateComponent: vi.fn((...args: any[]) => updatedComponents.push(args)),
       removeNode: vi.fn(),

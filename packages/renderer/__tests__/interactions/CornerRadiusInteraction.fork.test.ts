@@ -20,6 +20,7 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { CornerRadiusInteraction } from '../../src/interactions/gestures/CornerRadiusInteraction';
 import { buildCornerRadiusHitHandles } from '../../src/interactions/helpers/selectionHitGeometry';
+import { nodeSelection } from '../_sceneSelection';
 
 function setup({ flipHorizontal = false, rotation = 0 } = {}) {
   const graph = createStandaloneSceneGraph();
@@ -36,11 +37,7 @@ function setup({ flipHorizontal = false, rotation = 0 } = {}) {
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
     commit: (label: string, fn: (scene: typeof graph) => void) => {

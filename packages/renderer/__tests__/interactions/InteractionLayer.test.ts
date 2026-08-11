@@ -11,6 +11,8 @@ import { NavigationHandler } from '../../src/interactions/handlers/NavigationHan
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import type { CanvasStateProvider } from '../../src/types';
+import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
 
 const layers: InteractionLayer[] = [];
 
@@ -176,11 +178,7 @@ function context(options: ContextOptions = {}) {
       setEditingPathId: (id: string | null) => {
         editingPathId = id;
       },
-      getSelection: () => ({
-        selectedIds,
-        hoveredId: null,
-        dropTargetFrameId: null,
-      }),
+      getSelection: () => nodeSelection(selectedIds),
       clearSelection: () => {
         clearSelectionCalls += 1;
         selectedIds.clear();
@@ -258,14 +256,10 @@ function realPenCoordinator() {
     }),
     getEditingPathId: () => null,
     setEditingPathId: vi.fn(),
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
-    select: (ids: string[]) => {
+    getSelection: () => nodeSelection(selectedIds),
+    select: (targets: Parameters<CanvasStateProvider['select']>[0]) => {
       selectedIds.clear();
-      for (const id of ids) selectedIds.add(id);
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
     },
     clearSelection: () => selectedIds.clear(),
     commit: async (_label: string, action: (scene: typeof graph) => void) => {

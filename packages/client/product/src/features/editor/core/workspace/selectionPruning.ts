@@ -18,6 +18,7 @@
 import type { SceneGraph } from '@repo/workspace';
 import { useSelectionStore } from '../stores/selection';
 import { useEditingStore } from '../stores/editing';
+import { sceneSelectionTargets } from '../selection/sceneSelection';
 
 /**
  * Subscribe to scene-graph structure changes and prune dangling ids out of
@@ -29,18 +30,21 @@ export function attachSelectionPruning(sceneGraph: SceneGraph): () => void {
     const removedSet = new Set(removed);
     const selection = useSelectionStore.getState();
 
-    // selectedIds — rebuild without removed ids if any of them were selected.
-    let hadSelection = false;
-    for (const id of selection.selectedIds) {
-      if (removedSet.has(id)) { hadSelection = true; break; }
-    }
-    if (hadSelection) {
-      const next = [...selection.selectedIds].filter((id) => !removedSet.has(id));
-      selection.setSelection(next);
+    const targets = sceneSelectionTargets(selection.selection);
+    const nextTargets = targets.filter((target) =>
+      target.kind === 'node'
+        ? !removedSet.has(target.nodeId)
+        : !removedSet.has(target.instanceId),
+    );
+    if (nextTargets.length !== targets.length) {
+      selection.setSelection(nextTargets);
     }
 
-    // hoveredId / editingPathId — null out if their target went away.
-    if (selection.hoveredId && removedSet.has(selection.hoveredId)) {
+    const hoveredRootId =
+      selection.hoveredTarget?.kind === 'node'
+        ? selection.hoveredTarget.nodeId
+        : selection.hoveredTarget?.instanceId;
+    if (hoveredRootId && removedSet.has(hoveredRootId)) {
       selection.setHovered(null);
     }
     if (selection.editingPathId && removedSet.has(selection.editingPathId)) {

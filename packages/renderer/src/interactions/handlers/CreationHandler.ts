@@ -37,6 +37,10 @@ import {
   captureCreationPropertySession,
   type CreationPropertySession,
 } from '../helpers/creationPropertySession';
+import {
+  nodeSceneTarget,
+  selectedNodeIds,
+} from '../../selection/projectSceneSelection';
 
 type StandardDirectCreationInteraction = Exclude<
   NonNullable<ReturnType<typeof getCreationDefinitionByType>['interaction']>,
@@ -324,7 +328,7 @@ export class CreationHandler extends BaseInputHandler {
           if (existingTextEntry) {
             this.reset();
             const state = this.context.state;
-            state.select([existingTextEntry.nodeId]);
+            state.select([nodeSceneTarget(existingTextEntry.nodeId)]);
             if (returnToMove) state.setActiveTool('move');
             this.context.textEditing?.enterEditing(
               existingTextEntry.nodeId,
@@ -445,7 +449,7 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
     // Session-state (not graph writes) — after the commit resolves.
-    state.select([realNode.id]);
+    state.select([nodeSceneTarget(realNode.id)]);
     if (returnToMove) state.setActiveTool('move');
     if (textEditable) {
       this.context.textEditing?.enterEditing(realNode.id, creationProperties);
@@ -865,7 +869,7 @@ export class CreationHandler extends BaseInputHandler {
       }));
       return;
     }
-    state.select([localNode.id]);
+    state.select([nodeSceneTarget(localNode.id)]);
     if (options.returnToMove) state.setActiveTool('move');
     if (textEditable) {
       this.context.textEditing?.enterEditing(
@@ -905,7 +909,7 @@ export class CreationHandler extends BaseInputHandler {
       worldPoint,
       state.getViewport(),
       this.context.spatialIndex,
-      state.getSelection().selectedIds,
+      selectedNodeIds(state.getSelection()),
     );
     if (!hitNodeId || !isTextEditable(graph.getNode(hitNodeId))) return null;
 

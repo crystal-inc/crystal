@@ -19,6 +19,10 @@ export type SceneTargetKey = string & {
   readonly [sceneTargetKeyBrand]: true;
 };
 
+export function nodeSceneTarget(nodeId: NodeId): SceneTarget {
+  return { kind: 'node', nodeId };
+}
+
 export function sceneTargetKey(target: SceneTarget): SceneTargetKey {
   const parts =
     target.kind === 'node'

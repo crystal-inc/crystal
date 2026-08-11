@@ -17,6 +17,11 @@ import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import { pasteNodeIds, setInternalClipboard, getInternalClipboard } from '../../shortcuts/actions';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
+import {
+  nodeSceneTarget,
+  nodeSceneTargets,
+  selectedNodeIds,
+} from '../../selection/projectSceneSelection';
 
 const DEFAULT_IMAGE_SIZE_PX = 400;
 
@@ -142,7 +147,7 @@ export class ClipboardHandler extends BaseInputHandler {
     this.onCopy = (e: ClipboardEvent): void => {
       if (!context.interactionTasks.canStart()) return;
       if (isEditableClipboardTarget(e.target)) return;
-      const { selectedIds } = context.state.getSelection();
+      const selectedIds = selectedNodeIds(context.state.getSelection());
       if (selectedIds.size === 0) return;
 
       // Save IDs to the in-memory clipboard, then wipe the OS clipboard:
@@ -273,7 +278,7 @@ export class ClipboardHandler extends BaseInputHandler {
     if (payload.kind === 'internal') {
       await state.commit(COMMIT_LABEL.internal, () => {
         const newIds = pasteNodeIds(this.context, payload.nodeIds);
-        if (newIds.length > 0) state.select(newIds);
+        if (newIds.length > 0) state.select(nodeSceneTargets(newIds));
       });
       return;
     }
@@ -289,7 +294,7 @@ export class ClipboardHandler extends BaseInputHandler {
     const state = this.context.state;
     await state.commit(COMMIT_LABEL[payload.kind], () => {
       insertAtWorldPoint(state.getGraph(), node, world.x, world.y);
-      state.select([node.id]);
+      state.select([nodeSceneTarget(node.id)]);
     });
   }
 

@@ -6,6 +6,14 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { useToolShortcuts } from '@/features/editor/core/hooks/useToolShortcuts';
 import { createNode } from '@repo/engine/nodes';
+import {
+  createSceneSelection,
+  nodeSceneTargets,
+} from '@/features/editor/core/selection/sceneSelection';
+
+const selectionState = (ids: Iterable<string> = []) => ({
+  selection: createSceneSelection(nodeSceneTargets(ids)),
+});
 
 /** Bare host that just installs the tool/keyboard shortcut listener. */
 function ShortcutHost() {
@@ -20,7 +28,7 @@ const META = navigator.platform.startsWith('Mac') ? 'Meta' : 'Control';
 
 afterEach(() => {
   cleanup();
-  useSelectionStore.setState({ selectedIds: new Set() });
+  useSelectionStore.setState(selectionState());
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
@@ -38,7 +46,7 @@ describe('keyboard shortcuts: group / ungroup', () => {
           ...createNode('rect', { transform: { x: 100, y: 0, width: 10, height: 10 , rotation: 0 } }),
           id: 'b',
         });
-        useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
+        useSelectionStore.setState(selectionState(['a', 'b']));
       },
     });
 
@@ -80,7 +88,7 @@ describe('keyboard shortcuts: group / ungroup', () => {
           { ...createNode('rect', { transform: { x: 100, y: 0, width: 10, height: 10 , rotation: 0 } }), id: 'b' },
           'g',
         );
-        useSelectionStore.setState({ selectedIds: new Set(['g']) });
+        useSelectionStore.setState(selectionState(['g']));
       },
     });
 

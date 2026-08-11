@@ -1,6 +1,10 @@
 import type { NodeId } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { wrapInContainer } from '@/features/editor/core/operations/wrapInContainer';
+import {
+  nodeSceneTarget,
+  sceneSelectionNodeIds,
+} from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Interactive "Wrap in frame / section / group" behavior — reads from the
@@ -10,11 +14,12 @@ import { wrapInContainer } from '@/features/editor/core/operations/wrapInContain
  * Cmd+G path (WRAP, not an in-place type conversion).
  */
 export async function wrapInContainerFromSelection(type: 'frame' | 'section' | 'group' = 'frame'): Promise<void> {
-  const { selectedIds, setSelection } = useSelectionStore.getState();
+  const { selection, setSelection } = useSelectionStore.getState();
+  const selectedIds = sceneSelectionNodeIds(selection);
   if (selectedIds.size === 0) return;
 
   const result = await wrapInContainer({ nodeIds: [...selectedIds] as NodeId[], type });
   if (result.ok) {
-    setSelection([result.data!.containerId]);
+    setSelection([nodeSceneTarget(result.data!.containerId)]);
   }
 }

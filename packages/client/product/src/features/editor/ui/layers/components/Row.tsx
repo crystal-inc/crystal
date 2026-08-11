@@ -20,6 +20,12 @@ import { useLayersContext } from '../context/LayersContext';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { resolveChildrenIds } from '@repo/engine/scene';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
+import { useSelectedIds } from '@/features/editor/core/hooks/useSelection';
+import {
+  nodeSceneTarget,
+  nodeSceneTargets,
+  sceneSelectionNodeIds,
+} from '@/features/editor/core/selection/sceneSelection';
 
 interface NodeIcon {
   icon: IconComponent;
@@ -43,7 +49,7 @@ export interface LayersRowProps {
 
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
 export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
-  const selectedIds = useSelectionStore((s) => s.selectedIds);
+  const selectedIds = useSelectedIds();
   const select = useSelectionStore((s) => s.select);
   const toggleSelect = useSelectionStore((s) => s.toggleSelect);
   const setHovered = useSelectionStore((s) => s.setHovered);
@@ -72,7 +78,9 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const preClickSelectionRef = useRef<readonly string[] | null>(null);
 
   const handlePointerDown = () => {
-    const current = useSelectionStore.getState().selectedIds;
+    const current = sceneSelectionNodeIds(
+      useSelectionStore.getState().selection,
+    );
     if (current.size >= 2 && current.has(nodeId)) {
       preClickSelectionRef.current = [...current];
     }
@@ -86,9 +94,9 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       return;
     }
     if (e.shiftKey) {
-      toggleSelect(nodeId);
+      toggleSelect(nodeSceneTarget(nodeId));
     } else {
-      select(nodeId);
+      select(nodeSceneTarget(nodeId));
     }
     setLastInteractedRowId(nodeId);
   };
@@ -97,7 +105,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
     e.stopPropagation();
     const restore = preClickSelectionRef.current;
     if (restore && restore.length >= 2) {
-      useSelectionStore.getState().setSelection(restore);
+      useSelectionStore.getState().setSelection(nodeSceneTargets(restore));
     }
     preClickSelectionRef.current = null;
     setLastInteractedRowId(nodeId);
@@ -114,7 +122,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       onPointerDown={handlePointerDown}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
-      onMouseEnter={() => setHovered(nodeId)}
+      onMouseEnter={() => setHovered(nodeSceneTarget(nodeId))}
       onMouseLeave={() => setHovered(null)}
       // Tree-item disclosure: announce collapsed/expanded state and let the
       // keyboard expand/collapse via Arrow keys (the chevron below is a
@@ -212,7 +220,9 @@ function RenameInput({
         onComplete();
         return;
       }
-      const selectedIds = useSelectionStore.getState().selectedIds;
+      const selectedIds = sceneSelectionNodeIds(
+        useSelectionStore.getState().selection,
+      );
       if (selectedIds.size >= 2) {
         renameFromSelection(trimmed).catch((err) =>
           console.error('Failed to rename layers', err),

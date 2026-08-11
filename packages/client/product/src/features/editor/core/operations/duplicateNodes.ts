@@ -4,6 +4,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTargets } from '@/features/editor/core/selection/sceneSelection';
 
 export interface DuplicateNodesData {
   rootIds: string[];
@@ -20,7 +21,7 @@ async function _duplicateNodes(
       (id): id is string => id !== null,
     );
     if (rootIds.length > 0) {
-      useSelectionStore.getState().setSelection(rootIds);
+      useSelectionStore.getState().setSelection(nodeSceneTargets(rootIds));
     }
     return { ok: true, data: { rootIds } };
   } catch (e) {

@@ -29,7 +29,11 @@ import {
   SpatialIndex,
   type Point,
 } from '@repo/engine/geometry';
-import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import {
+  LocalScene,
+  nodeSceneTarget,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
@@ -38,6 +42,11 @@ import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
+import {
+  emptyComponentIndex,
+  nodeIdsFromTargets,
+  nodeSelection,
+} from '../_sceneSelection';
 
 /**
  * The fixture, in world units at viewport scale 1.
@@ -82,11 +91,8 @@ function makeProvider(
       rootIds: graph.getRootIds(),
     }),
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getComponentIndex: () => emptyComponentIndex,
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
@@ -127,16 +133,17 @@ function makeProvider(
       return Promise.resolve();
     },
     commitEphemeral: (fn) => fn(),
-    select: vi.fn((ids: string[]) => {
+    select: vi.fn((targets) => {
       selectedIds.clear();
-      for (const id of ids) selectedIds.add(id);
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
     }),
-    deselect: vi.fn((id: string) => {
-      selectedIds.delete(id);
+    deselect: vi.fn((target) => {
+      if (target.kind === 'node') selectedIds.delete(target.nodeId);
     }),
-    toggleSelect: vi.fn((id: string) => {
-      if (selectedIds.has(id)) selectedIds.delete(id);
-      else selectedIds.add(id);
+    toggleSelect: vi.fn((target) => {
+      if (target.kind !== 'node') return;
+      if (selectedIds.has(target.nodeId)) selectedIds.delete(target.nodeId);
+      else selectedIds.add(target.nodeId);
     }),
     clearSelection: vi.fn(() => {
       selectedIds.clear();
@@ -558,7 +565,7 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
 
       await click(s, ON_A, { shiftKey: true });
 
-      expect(s.state.toggleSelect).toHaveBeenCalledWith('a');
+      expect(s.state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('a'));
       expect(s.selectedIds).toEqual(new Set(['b']));
     });
 

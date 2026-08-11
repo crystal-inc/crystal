@@ -13,6 +13,7 @@ import { WorldTransformCache } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { nodeSelection } from '../_sceneSelection';
 
 function setup() {
   const graph = createStandaloneSceneGraph();
@@ -29,11 +30,7 @@ function setup() {
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;

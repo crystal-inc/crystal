@@ -2,6 +2,7 @@ import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
 import { devTrace, devTraceObjectId } from '@repo/shared';
+import { selectedNodeIds } from '../selection/projectSceneSelection';
 
 export interface EscapeContext {
   pointerEvent: PointerEvent;
@@ -160,7 +161,7 @@ export class InteractionLayer extends EngineLayer {
       state.setActiveSubTool('move', 'move');
       return;
     }
-    if (state.getSelection().selectedIds.size > 0) state.clearSelection();
+    if (selectedNodeIds(state.getSelection()).size > 0) state.clearSelection();
   };
 
   initAll(context: SharedEngineContext): void {

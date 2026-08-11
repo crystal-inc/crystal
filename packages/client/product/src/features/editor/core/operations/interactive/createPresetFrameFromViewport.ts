@@ -2,6 +2,7 @@ import type { FramePreset } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { createPresetFrame } from '@/features/editor/core/operations/createPresetFrame';
+import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Interactive "Add preset frame" — reads viewport for placement, delegates to
@@ -23,6 +24,6 @@ export async function createPresetFrameFromViewport(preset: FramePreset): Promis
   });
 
   if (result.ok) {
-    useSelectionStore.getState().select(result.data!.frameId);
+    useSelectionStore.getState().select(nodeSceneTarget(result.data!.frameId));
   }
 }

@@ -8,6 +8,7 @@ import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Properties } from '../index';
 import { InstanceOptionsMenu } from '../instance-menu';
 import { ComponentPropertiesEditor } from './ComponentPropertiesEditor';
+import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
 
 /** Per-instance TEXT property input — draft + commit-on-Enter/blur (CP-D). */
 function TextPropertyInput({
@@ -137,7 +138,7 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
             <div className='flex gap-1.5'>
               <Button
                 variant='ghost'
-                onClick={() => select(data.goToComponent!)}
+                onClick={() => select(nodeSceneTarget(data.goToComponent!))}
               >
                 Go to Component
               </Button>

@@ -2,6 +2,7 @@ import { describeAccessibleNode } from '@repo/engine/accessibility';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
+import { selectedNodeIds } from '@repo/renderer';
 import { AccessibilityBuildScheduler } from './AccessibilityBuildScheduler';
 import { projectContextualControls } from './projectContextualControls';
 import { SpatialMirrorDom } from './SpatialMirrorDom';
@@ -53,6 +54,7 @@ export class CanvasAccessibilityController {
   private frameGeneration = 0;
   private viewport: ReturnType<AccessibilityStateProvider['getViewport']> | null = null;
   private selectedIds: ReadonlySet<string> = new Set();
+  private selectionTargets: ReturnType<AccessibilityStateProvider['getSelection']>['targets'] = new Map();
   private editingId: string | null = null;
   private editingPathId: string | null = null;
   private started = false;
@@ -125,15 +127,19 @@ export class CanvasAccessibilityController {
       shouldReproject = true;
     }
 
-    const nextSelection = this.provider.getSelection().selectedIds;
+    const nextSceneSelection = this.provider.getSelection();
+    const selectionChanged = this.selectionTargets !== nextSceneSelection.targets;
+    const nextSelection = selectionChanged
+      ? selectedNodeIds(nextSceneSelection)
+      : this.selectedIds;
     const nextEditingId = this.provider.getEditingState().nodeId;
     if (this.selectedIds !== nextSelection || this.editingId !== nextEditingId) {
       const runtimeDirtyIds = new Set<string>(this.selectedIds);
       for (const id of nextSelection) runtimeDirtyIds.add(id);
       if (this.editingId) runtimeDirtyIds.add(this.editingId);
       if (nextEditingId) runtimeDirtyIds.add(nextEditingId);
-      const selectionChanged = this.selectedIds !== nextSelection;
       this.selectedIds = nextSelection;
+      this.selectionTargets = nextSceneSelection.targets;
       this.editingId = nextEditingId;
       this.queueDirty(runtimeDirtyIds);
       // Selection drives which contextual controls exist.
@@ -348,14 +354,16 @@ export class CanvasAccessibilityController {
   }
 
   private captureRuntimeState(): void {
-    this.selectedIds = this.provider.getSelection().selectedIds;
+    const selection = this.provider.getSelection();
+    this.selectionTargets = selection.targets;
+    this.selectedIds = selectedNodeIds(selection);
     this.editingId = this.provider.getEditingState().nodeId;
     this.editingPathId = this.provider.getEditingPathId();
   }
 
   private readRuntimeState(): RuntimeState {
     return {
-      selection: this.provider.getSelection().selectedIds,
+      selection: selectedNodeIds(this.provider.getSelection()),
       editingId: this.provider.getEditingState().nodeId,
     };
   }

@@ -20,6 +20,11 @@ import fc from 'fast-check'
 
 import type { SceneGraph } from '@repo/engine/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
+import {
+  nodeSceneTarget,
+  nodeSceneTargets,
+  sceneSelectionNodeIds,
+} from '@/features/editor/core/selection/sceneSelection'
 
 import {
   applyAppOps,
@@ -38,13 +43,24 @@ function ids(graph: SceneGraph): Set<string> {
   return new Set(graph.getAllNodes().keys())
 }
 
+function selectedNodeIds(): ReadonlySet<string> {
+  return sceneSelectionNodeIds(useSelectionStore.getState().selection)
+}
+
+function hoveredNodeId(): string | null {
+  const target = useSelectionStore.getState().hoveredTarget
+  return target?.kind === 'node' ? target.nodeId : null
+}
+
 /**
  * Assert every selection-side invariant at once. Fast to re-run after each
  * op in a property-based suite.
  */
 function assertSelectionInvariants(graph: SceneGraph): void {
   const living = ids(graph)
-  const { selectedIds, hoveredId, editingPathId } = useSelectionStore.getState()
+  const selectedIds = selectedNodeIds()
+  const hoveredId = hoveredNodeId()
+  const { editingPathId } = useSelectionStore.getState()
 
   // I-Sel1: selection is a subset of existing nodes.
   for (const id of selectedIds) {
@@ -91,11 +107,11 @@ describe('Selection invariants (I-Sel*)', () => {
     () => {
       graph.addNode(makeRect('a'))
       graph.addNode(makeRect('b'))
-      useSelectionStore.getState().setSelection(['a', 'b'])
+      useSelectionStore.getState().setSelection(nodeSceneTargets(['a', 'b']))
 
       graph.removeNode('a')
 
-      const { selectedIds } = useSelectionStore.getState()
+      const selectedIds = selectedNodeIds()
       expect(
         [...selectedIds],
         'I-Sel1: selection must exclude removed ids',
@@ -107,20 +123,20 @@ describe('Selection invariants (I-Sel*)', () => {
     'I-Sel1: select(removed-id) followed by removeNode leaves empty selection',
     () => {
       graph.addNode(makeRect('a'))
-      useSelectionStore.getState().select('a')
+      useSelectionStore.getState().select(nodeSceneTarget('a'))
       graph.removeNode('a')
-      const { selectedIds } = useSelectionStore.getState()
+      const selectedIds = selectedNodeIds()
       expect(selectedIds.size, 'I-Sel1: lone-selection delete must prune').toBe(0)
     },
   )
 
   it('I-Sel2: selectedIds is a Set — no duplicates regardless of ops applied', () => {
     graph.addNode(makeRect('a'))
-    useSelectionStore.getState().toggleSelect('a')
-    useSelectionStore.getState().toggleSelect('a') // off
-    useSelectionStore.getState().toggleSelect('a') // on
-    useSelectionStore.getState().select('a')
-    const { selectedIds } = useSelectionStore.getState()
+    useSelectionStore.getState().toggleSelect(nodeSceneTarget('a'))
+    useSelectionStore.getState().toggleSelect(nodeSceneTarget('a')) // off
+    useSelectionStore.getState().toggleSelect(nodeSceneTarget('a')) // on
+    useSelectionStore.getState().select(nodeSceneTarget('a'))
+    const selectedIds = selectedNodeIds()
     expect(selectedIds.size).toBe(1)
   })
 
@@ -128,10 +144,10 @@ describe('Selection invariants (I-Sel*)', () => {
     'I-Sel3: hoveredId is null when the hovered node is removed',
     () => {
       graph.addNode(makeRect('a'))
-      useSelectionStore.getState().setHovered('a')
+      useSelectionStore.getState().setHovered(nodeSceneTarget('a'))
       graph.removeNode('a')
 
-      const { hoveredId } = useSelectionStore.getState()
+      const hoveredId = hoveredNodeId()
       expect(hoveredId, `I-Sel3: stale hover '${hoveredId}'`).toBeNull()
     },
   )
@@ -151,9 +167,9 @@ describe('Selection invariants (I-Sel*)', () => {
   it('I-Sel3: weaker — hoveredId stays valid when its node is NOT removed', () => {
     graph.addNode(makeRect('a'))
     graph.addNode(makeRect('b'))
-    useSelectionStore.getState().setHovered('a')
+    useSelectionStore.getState().setHovered(nodeSceneTarget('a'))
     graph.removeNode('b')
-    expect(useSelectionStore.getState().hoveredId).toBe('a')
+    expect(hoveredNodeId()).toBe('a')
   })
 
   it('I-Sel4: weaker — editingPathId stays valid when its node is NOT removed', () => {
@@ -166,10 +182,10 @@ describe('Selection invariants (I-Sel*)', () => {
 
   it('I-Sel5: clearing selection leaves an empty set (not null, not undefined)', () => {
     graph.addNode(makeRect('a'))
-    useSelectionStore.getState().select('a')
+    useSelectionStore.getState().select(nodeSceneTarget('a'))
     useSelectionStore.getState().clearSelection()
 
-    const { selectedIds } = useSelectionStore.getState()
+    const selectedIds = selectedNodeIds()
     expect(selectedIds).toBeInstanceOf(Set)
     expect(selectedIds.size).toBe(0)
   })
@@ -210,7 +226,7 @@ describe('Property: setSelection then mutate graph — selection stays a valid s
             const unique = [...new Set(nodeIds)].map((s) => `n-${s}`)
             for (const id of unique) graph.addNode(makeRect(id))
 
-            useSelectionStore.getState().setSelection(unique)
+            useSelectionStore.getState().setSelection(nodeSceneTargets(unique))
 
             for (const hint of removeHints) {
               const living = [...graph.getAllNodes().keys()]
@@ -240,10 +256,10 @@ describe('Property: toggleSelect roundtrip — two toggles equal no toggle', () 
           if (unique.length === 0) return
 
           const target = unique[toggleHint % unique.length]!
-          const before = new Set(useSelectionStore.getState().selectedIds)
-          useSelectionStore.getState().toggleSelect(target)
-          useSelectionStore.getState().toggleSelect(target)
-          const after = useSelectionStore.getState().selectedIds
+          const before = new Set(selectedNodeIds())
+          useSelectionStore.getState().toggleSelect(nodeSceneTarget(target))
+          useSelectionStore.getState().toggleSelect(nodeSceneTarget(target))
+          const after = selectedNodeIds()
 
           expect(new Set(after)).toEqual(before)
         },
@@ -270,11 +286,11 @@ describe('Regression tests', () => {
       resetSelection()
       graph.addNode(makeRect('a'))
       graph.addNode(makeFrame('f'))
-      useSelectionStore.getState().setSelection(['a', 'f'])
+      useSelectionStore.getState().setSelection(nodeSceneTargets(['a', 'f']))
 
       graph.removeNode('a')
 
-      const { selectedIds } = useSelectionStore.getState()
+      const selectedIds = selectedNodeIds()
       expect([...selectedIds], 'removed id lingers in selection').not.toContain('a')
     },
   )
@@ -285,11 +301,11 @@ describe('Regression tests', () => {
       const graph = installFreshGraph()
       resetSelection()
       graph.addNode(makeRect('only'))
-      useSelectionStore.getState().select('only')
+      useSelectionStore.getState().select(nodeSceneTarget('only'))
 
       graph.removeNode('only')
 
-      const { selectedIds } = useSelectionStore.getState()
+      const selectedIds = selectedNodeIds()
       expect(selectedIds.has('only')).toBe(false)
     },
   )
@@ -301,9 +317,9 @@ describe('Regression tests', () => {
     resetSelection()
     graph.addNode(makeRect('a'))
     graph.addNode(makeRect('b'))
-    useSelectionStore.getState().setSelection(['a', 'b'])
+    useSelectionStore.getState().setSelection(nodeSceneTargets(['a', 'b']))
     useSelectionStore.getState().clearSelection()
-    expect(useSelectionStore.getState().selectedIds.size).toBe(0)
+    expect(selectedNodeIds().size).toBe(0)
   })
 
   it('regression: deselect(id) removes only that id', () => {
@@ -311,9 +327,9 @@ describe('Regression tests', () => {
     resetSelection()
     graph.addNode(makeRect('a'))
     graph.addNode(makeRect('b'))
-    useSelectionStore.getState().setSelection(['a', 'b'])
-    useSelectionStore.getState().deselect('a')
-    const { selectedIds } = useSelectionStore.getState()
+    useSelectionStore.getState().setSelection(nodeSceneTargets(['a', 'b']))
+    useSelectionStore.getState().deselect(nodeSceneTarget('a'))
+    const selectedIds = selectedNodeIds()
     expect([...selectedIds]).toEqual(['b'])
   })
 })

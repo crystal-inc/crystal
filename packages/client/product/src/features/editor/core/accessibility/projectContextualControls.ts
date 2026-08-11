@@ -9,6 +9,7 @@ import {
 import { hasComponent } from '@repo/engine/nodes';
 import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
 import type { AccessibilityStateProvider } from './CanvasAccessibilityController';
+import { selectedNodeIds } from '@repo/renderer';
 
 /**
  * Project the visible on-canvas CONTROLS into a flat list of screen-space
@@ -38,7 +39,7 @@ export function projectContextualControls(
 ): AccessibleContextualControl[] {
   const graph = provider.getGraph();
   const viewport = provider.getViewport();
-  const { selectedIds } = provider.getSelection();
+  const selectedIds = new Set(selectedNodeIds(provider.getSelection()));
 
   const controls: AccessibleContextualControl[] = [];
 

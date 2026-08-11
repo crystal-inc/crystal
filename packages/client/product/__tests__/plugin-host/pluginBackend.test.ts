@@ -22,6 +22,15 @@ import {
   type PluginModule,
 } from '@glaze/universal-plugin/session';
 import { colorVariable, nodeId, variableRef, variableSetRef, type HostId } from '@glaze/universal-plugin';
+import {
+  createSceneSelection,
+  nodeSceneTargets,
+} from '@/features/editor/core/selection/sceneSelection';
+
+const selectionState = (ids: Iterable<string> = []) => ({
+  selection: createSceneSelection(nodeSceneTargets(ids)),
+  hoveredTarget: null,
+});
 
 function openPlugin(
   module: PluginModule,
@@ -243,7 +252,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const pageId = doc.getPages()[0]!.id;
     useActivePageStore.setState({ activePageId: pageId });
     useSceneStore.setState({ graph: doc.getPage(pageId)!.sceneGraph });
-    useSelectionStore.setState({ selectedIds: new Set(), hoveredId: null });
+    useSelectionStore.setState(selectionState());
 
     selectionStream = pushable();
     const empty = pushable<never>();
@@ -272,7 +281,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const seed = createTestNode('frame');
     seed.name = 'Seed';
     graph.addNode(seed);
-    useSelectionStore.setState({ selectedIds: new Set([seed.id]), hoveredId: null });
+    useSelectionStore.setState(selectionState([seed.id]));
 
     const baseUndo = doc.undo.undoStackLength;
 
@@ -304,7 +313,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
 
     // a selection change fires the handler → a SECOND rect + a SECOND undo entry.
-    useSelectionStore.setState({ selectedIds: new Set(), hoveredId: null });
+    useSelectionStore.setState(selectionState());
     selectionStream.push({ kind: 'selectionChanged', selectedIds: [], hoveredId: null });
     await settle(() => doc.undo.undoStackLength === baseUndo + 2);
 
@@ -381,7 +390,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
     const node = createTestNode('rect');
     graph.addNode(node);
-    useSelectionStore.setState({ selectedIds: new Set([node.id]), hoveredId: null });
+    useSelectionStore.setState(selectionState([node.id]));
     const baseUndo = doc.undo.undoStackLength;
 
     await openPlugin(

@@ -31,6 +31,7 @@ import {
 } from '../../src/core/effectiveTransform';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import { nodeSelection } from '../_sceneSelection';
 import {
   expectPointWithin,
   fixtureChildCorners,
@@ -88,11 +89,7 @@ function setup(containerType: 'group' | 'frame') {
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;

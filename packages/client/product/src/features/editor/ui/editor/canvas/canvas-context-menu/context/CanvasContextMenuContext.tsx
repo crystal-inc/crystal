@@ -9,6 +9,8 @@ import { unwrapContainerFromSelection } from '@/features/editor/core/operations/
 import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
 import { exportSelectionFromContext } from '@/features/editor/core/operations/interactive/exportSelectionFromContext';
 import { findNodesWithSame } from '@/features/editor/core/utils/findNodesWithSame';
+import { useSelectedIds } from '@/features/editor/core/hooks/useSelection';
+import { nodeSceneTargets } from '@/features/editor/core/selection/sceneSelection';
 
 interface State {
   ids: readonly string[];
@@ -75,7 +77,7 @@ export function useCanvasContextMenu(): ContextValue {
  * each item can render conditionally without re-deriving logic.
  */
 export function CanvasContextMenuProvider({ children }: { children: ReactNode }) {
-  const selectedIds = useSelectionStore((s) => s.selectedIds);
+  const selectedIds = useSelectedIds();
   const setSelection = useSelectionStore((s) => s.setSelection);
   const graph = useSceneStore((s) => s.graph);
 
@@ -128,15 +130,15 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
     ungroup: () => unwrapContainerFromSelection(),
     selectAllWithSameFill: () => {
       if (!graph || !focused) return;
-      setSelection(findNodesWithSame(graph, focused.id, 'fill'));
+      setSelection(nodeSceneTargets(findNodesWithSame(graph, focused.id, 'fill')));
     },
     selectAllWithSameStroke: () => {
       if (!graph || !focused) return;
-      setSelection(findNodesWithSame(graph, focused.id, 'stroke'));
+      setSelection(nodeSceneTargets(findNodesWithSame(graph, focused.id, 'stroke')));
     },
     selectAllWithSameType: () => {
       if (!graph || !focused) return;
-      setSelection(findNodesWithSame(graph, focused.id, 'type'));
+      setSelection(nodeSceneTargets(findNodesWithSame(graph, focused.id, 'type')));
     },
     export: () => void exportSelectionFromContext(),
   };

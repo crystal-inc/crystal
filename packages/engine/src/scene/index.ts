@@ -20,6 +20,11 @@ export type {
   ComponentVariantAddress,
 } from './ComponentIndexReader';
 export {
+  resolveSceneTarget,
+  type ResolvedSceneTarget,
+  type ResolveSceneTargetInput,
+} from './resolveSceneTarget';
+export {
   transact,
   type LocalOrigin,
   type LocalOriginKind,
@@ -107,6 +112,7 @@ export type {
   OwnedLocalScene,
 } from './LocalSceneView';
 export {
+  nodeSceneTarget,
   sceneTargetKey,
   type ComponentLayerId,
   type ComponentLayerPath,

@@ -18,13 +18,14 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
+import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
 
 function makeProvider(graph: SceneGraph, selectedIds: Set<string>): CanvasStateProvider {
   const noop = () => {};
   return {
     getScene: () => ({ nodes: graph.getAllNodes(), rootIds: graph.getRootIds() }),
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
@@ -32,7 +33,7 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>): CanvasStateP
     reorderChildren: (p: string, o: string[]) => graph.reorderChildren(p, o),
     updateComponent: (id: string, k: never, partial: never) => graph.updateComponent(id, k, partial),
     commit: (_label: string, fn: () => void) => { fn(); return Promise.resolve(); },
-    select: vi.fn((ids: string[]) => { selectedIds.clear(); for (const id of ids) selectedIds.add(id); }),
+    select: vi.fn((targets) => { selectedIds.clear(); for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id); }),
     toggleSelect: vi.fn(),
     setDropTargetFrame: vi.fn(),
     tryReleaseLock: vi.fn(),

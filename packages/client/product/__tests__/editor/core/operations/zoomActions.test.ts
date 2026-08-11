@@ -4,6 +4,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import { focusNodes } from '@/features/editor/core/operations/interactive';
 import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTargets } from '@/features/editor/core/selection/sceneSelection';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import {
@@ -118,7 +119,9 @@ describe('zoom actions', () => {
   });
 
   it('fits the current selection', () => {
-    useSelectionStore.getState().setSelection(['root-b', 'root-a']);
+    useSelectionStore
+      .getState()
+      .setSelection(nodeSceneTargets(['root-b', 'root-a']));
 
     fitSelection();
 

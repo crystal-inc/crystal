@@ -26,6 +26,7 @@ import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandl
 import type { CanvasStateProvider } from '../../src/types';
 import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './delta/_deltaDecodeV2';
+import { nodeSelection } from '../_sceneSelection';
 
 /**
  * A recording {@link RenderCoreHandle}: every wasm-bound call is logged so the
@@ -156,11 +157,7 @@ function makeStateProvider(initial: SceneGraph): {
       rootIds: graph.getRootIds(),
     }),
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds: new Set<string>(),
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(),
     getViewport: () => viewport,
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({

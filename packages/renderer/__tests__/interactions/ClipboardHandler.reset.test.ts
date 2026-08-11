@@ -11,6 +11,7 @@ import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScop
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { setInternalClipboard } from '../../src/shortcuts/actions';
 import { createCreationPropertiesResolver } from '../../src/types';
+import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
 
 describe('ClipboardHandler reset boundary', () => {
   const handlers: ClipboardHandler[] = [];
@@ -32,7 +33,7 @@ describe('ClipboardHandler reset boundary', () => {
       canvas,
       interactionTasks,
       state: {
-        getSelection: () => ({ selectedIds: new Set<string>() }),
+        getSelection: () => nodeSelection(),
         getViewport: () => ({ x: 0, y: 0, scale: 1 }),
         commit,
       },
@@ -93,9 +94,9 @@ describe('ClipboardHandler reset boundary', () => {
     const commit = vi.fn(async (_label: string, action: () => void) => {
       action();
     });
-    const select = vi.fn((ids: readonly string[]) => {
+    const select = vi.fn((targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
       selectedIds.clear();
-      for (const id of ids) selectedIds.add(id);
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
     });
     const getTextProperties = vi.fn(() => properties);
     const getCreationProperties = createCreationPropertiesResolver({
@@ -107,11 +108,7 @@ describe('ClipboardHandler reset boundary', () => {
       canvas,
       interactionTasks,
       state: {
-        getSelection: () => ({
-          selectedIds,
-          hoveredId: null,
-          dropTargetFrameId: null,
-        }),
+        getSelection: () => nodeSelection(selectedIds),
         getViewport: () => ({ x: 0, y: 0, scale: 1 }),
         getGraph: () => graph,
         getCreationProperties,
@@ -229,20 +226,16 @@ describe('ClipboardHandler reset boundary', () => {
       canvas,
       interactionTasks,
       state: {
-        getSelection: () => ({
-          selectedIds,
-          hoveredId: null,
-          dropTargetFrameId: null,
-        }),
+        getSelection: () => nodeSelection(selectedIds),
         getViewport: () => ({ x: 0, y: 0, scale: 1 }),
         getGraph: () => graph,
         getCreationProperties: createCreationPropertiesResolver({
           text: () => DEFAULT_TEXT_CREATION_PROPERTIES,
         }),
         commit,
-        select: (ids: readonly string[]) => {
+        select: (targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
           selectedIds.clear();
-          for (const id of ids) selectedIds.add(id);
+          for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
         },
         addNode: (node: typeof source, parentId?: string | null) => {
           graph.addNode(node, parentId ?? undefined);

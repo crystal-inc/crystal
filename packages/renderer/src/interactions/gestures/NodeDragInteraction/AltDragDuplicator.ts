@@ -17,6 +17,7 @@ import {
   type StagedDragDuplicate,
 } from './DuplicateOnDrag';
 import { DragTracker } from '../../helpers/DragTracker';
+import { nodeSceneTargets } from '../../../selection/projectSceneSelection';
 
 export interface AltDragTerminalPlacement {
   readonly finalPrimaryParentId: string | null;
@@ -145,7 +146,7 @@ export class AltDragDuplicator {
       const sources = staged.sourceNodeIds.filter((id) =>
         this.context.state.getGraph().getNode(id),
       );
-      this.context.state.select(sources);
+      this.context.state.select(nodeSceneTargets(sources));
     }
     staged?.overlay.clear();
     this.staged = null;

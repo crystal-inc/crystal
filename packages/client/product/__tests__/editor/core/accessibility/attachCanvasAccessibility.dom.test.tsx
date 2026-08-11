@@ -4,6 +4,7 @@ import type { CanvasStateProvider } from '@repo/renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachCanvasAccessibility } from '@/features/editor/core/accessibility/attachCanvasAccessibility';
 import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 type Provider = Pick<
   CanvasStateProvider,
@@ -40,12 +41,14 @@ describe('attachCanvasAccessibility', () => {
     const providerUnsubscribe = vi.fn();
     const subscribe = vi.fn(() => providerUnsubscribe);
     const getGraph = vi.fn(() => graph);
+    const emptySelection = createSceneSelection();
     const provider: Provider = {
       getGraph,
       getViewport: () => ({ x: 0, y: 0, scale: 1 }),
       getSelection: () => ({
-        selectedIds: new Set(),
-        hoveredId: null,
+        targets: emptySelection.targets,
+        primaryKey: emptySelection.primaryKey,
+        hoveredTarget: null,
         dropTargetFrameId: null,
       }),
       getEditingState: () => ({

@@ -10,6 +10,10 @@ import { describe, expect, it } from 'vitest';
 import type { AccessibilityStateProvider } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import { projectContextualControls } from '@/features/editor/core/accessibility/projectContextualControls';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
+import {
+  createSceneSelection,
+  nodeSceneTargets,
+} from '@/features/editor/core/selection/sceneSelection';
 
 function makeProvider(
   graph: SceneGraph,
@@ -17,12 +21,14 @@ function makeProvider(
   viewport: ViewportState = { x: 0, y: 0, scale: 1 },
   editingPathId: string | null = null,
 ): AccessibilityStateProvider {
+  const selection = createSceneSelection(nodeSceneTargets(selectedIds));
   return {
     getGraph: () => graph,
     getViewport: () => viewport,
     getSelection: () => ({
-      selectedIds: new Set(selectedIds),
-      hoveredId: null,
+      targets: selection.targets,
+      primaryKey: selection.primaryKey,
+      hoveredTarget: null,
       dropTargetFrameId: null,
     }),
     getEditingState: () => ({

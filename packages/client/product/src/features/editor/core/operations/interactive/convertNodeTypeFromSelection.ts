@@ -1,6 +1,7 @@
 import type { BaseNode, NodeId } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { convertNodeType } from '@/features/editor/core/operations/convertNodeType';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Interactive "Convert" behavior — reads from the selection store, converts
@@ -12,7 +13,7 @@ import { convertNodeType } from '@/features/editor/core/operations/convertNodeTy
  * so the resulting mutation lands as a single undo entry.
  */
 export async function convertNodeTypeFromSelection(targetType: BaseNode['type']): Promise<void> {
-  const { selectedIds } = useSelectionStore.getState();
+  const selectedIds = sceneSelectionNodeIds(useSelectionStore.getState().selection);
   if (selectedIds.size === 0) return;
 
   await convertNodeType({ nodeIds: [...selectedIds] as NodeId[], targetType });

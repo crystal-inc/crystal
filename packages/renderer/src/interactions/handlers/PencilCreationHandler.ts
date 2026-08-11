@@ -15,6 +15,7 @@ import {
   type InteractionCancelReason,
 } from '../InteractionLayer';
 import { StagedPathCreation } from '../StagedPathCreation';
+import { nodeSceneTarget } from '../../selection/projectSceneSelection';
 
 export class PencilCreationHandler extends BaseInputHandler {
   readonly name = 'pencil-creation';
@@ -97,7 +98,7 @@ export class PencilCreationHandler extends BaseInputHandler {
     this.reset();
     const node = await creation?.commit('Create path');
     if (!node) return;
-    this.context.state.select([node.id]);
+    this.context.state.select([nodeSceneTarget(node.id)]);
     if (returnToMove) this.context.state.setActiveTool('move');
   }
 

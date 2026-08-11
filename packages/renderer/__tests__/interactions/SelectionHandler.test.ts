@@ -29,7 +29,7 @@ import {
   WorldTransformCache,
   SpatialIndex,
 } from '@repo/engine/geometry';
-import { LocalScene, SceneGraph } from '@repo/engine/scene';
+import { LocalScene, nodeSceneTarget, SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
@@ -44,6 +44,11 @@ import {
 } from '../../src/interactions/InteractionLayer';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { uniformValue } from '@repo/shared';
+import {
+  emptyComponentIndex,
+  nodeIdsFromTargets,
+  nodeSelection,
+} from '../_sceneSelection';
 
 function makeProvider(
   graph: SceneGraph,
@@ -66,11 +71,8 @@ function makeProvider(
       rootIds: graph.getRootIds(),
     }),
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getComponentIndex: () => emptyComponentIndex,
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
@@ -123,18 +125,19 @@ function makeProvider(
       return Promise.resolve();
     }),
     commitEphemeral: (fn) => fn(),
-    select: vi.fn((ids: string[]) => {
+    select: vi.fn((targets) => {
       selectedIds.clear();
-      for (const id of ids) selectedIds.add(id);
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
       notify();
     }),
-    deselect: vi.fn((id: string) => {
-      selectedIds.delete(id);
+    deselect: vi.fn((target) => {
+      if (target.kind === 'node') selectedIds.delete(target.nodeId);
       notify();
     }),
-    toggleSelect: vi.fn((id: string) => {
-      if (selectedIds.has(id)) selectedIds.delete(id);
-      else selectedIds.add(id);
+    toggleSelect: vi.fn((target) => {
+      if (target.kind !== 'node') return;
+      if (selectedIds.has(target.nodeId)) selectedIds.delete(target.nodeId);
+      else selectedIds.add(target.nodeId);
       notify();
     }),
     clearSelection: vi.fn(() => {
@@ -1063,7 +1066,7 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     );
 
     expect(state.toggleSelect).toHaveBeenCalledTimes(1);
-    expect(state.toggleSelect).toHaveBeenCalledWith('a');
+    expect(state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('a'));
     expect(selectedIds.has('a')).toBe(true);
   });
 
@@ -1079,7 +1082,7 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
       canvas,
     );
 
-    expect(state.toggleSelect).toHaveBeenCalledWith('a');
+    expect(state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('a'));
     expect(selectedIds.has('a')).toBe(false);
     expect(selectedIds.has('b')).toBe(true);
   });
@@ -1167,7 +1170,7 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
       canvas,
     );
 
-    expect(state.select).toHaveBeenCalledWith(['a']);
+    expect(state.select).toHaveBeenCalledWith([nodeSceneTarget('a')]);
     expect(state.toggleSelect).not.toHaveBeenCalled();
     expect(selectedIds.has('a')).toBe(true);
     expect(selectedIds.has('b')).toBe(false);
@@ -1211,7 +1214,7 @@ describe('SelectionHandler — container label is a grab surface', () => {
 
     // grab the label...
     handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
-    expect(state.select).toHaveBeenCalledWith(['f']);
+    expect(state.select).toHaveBeenCalledWith([nodeSceneTarget('f')]);
 
     // ...and drag +50,+50 (well past MIN_DRAG_THRESHOLD)
     handler.onPointerMove(
@@ -1237,7 +1240,7 @@ describe('SelectionHandler — container label is a grab surface', () => {
     handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
     await handler.onPointerUp(pointerEvent('pointerup', labelPoint), canvas);
 
-    expect(state.select).toHaveBeenCalledWith(['f']);
+    expect(state.select).toHaveBeenCalledWith([nodeSceneTarget('f')]);
     // a click that never moved leaves the frame exactly where it was
     expect(graph.getNode('f')!.components.transform.x).toBe(400);
     expect(graph.getNode('f')!.components.transform.y).toBe(400);

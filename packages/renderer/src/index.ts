@@ -9,6 +9,13 @@ export type {
   TextEditingEntrySelection,
 } from './types';
 export { createCreationPropertiesResolver } from './types';
+export {
+  hoveredNodeId,
+  nodeSceneTarget,
+  nodeSceneTargets,
+  selectedNodeIds,
+  type RendererSceneSelection,
+} from './selection/projectSceneSelection';
 export type {
   Disposable,
   EnginePlugin,

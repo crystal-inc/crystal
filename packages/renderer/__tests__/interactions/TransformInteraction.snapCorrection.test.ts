@@ -21,6 +21,7 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import { nodeSelection } from '../_sceneSelection';
 
 const RECT = { left: 0, top: 0 } as DOMRect;
 const VIEWPORT = { x: 0, y: 0, scale: 1 };
@@ -47,7 +48,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => VIEWPORT,
     getEditingState: () => ({ nodeId: null }),
     commit: async (label: string, fn: (scene: Graph) => void): Promise<void> => {

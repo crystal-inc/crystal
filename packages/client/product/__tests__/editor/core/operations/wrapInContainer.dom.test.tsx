@@ -6,15 +6,20 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { wrapInContainer } from '@/features/editor/core/operations/wrapInContainer';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
+import {
+  createSceneSelection,
+  nodeSceneTargets,
+  sceneSelectionNodeIds,
+} from '@/features/editor/core/selection/sceneSelection';
 
 beforeEach(() => {
   useSceneStore.setState({ graph: null } as never);
-  useSelectionStore.setState({ selectedIds: new Set() });
+  useSelectionStore.setState({ selection: createSceneSelection() });
 });
 
 afterEach(() => {
   useSceneStore.setState({ graph: null } as never);
-  useSelectionStore.setState({ selectedIds: new Set() });
+  useSelectionStore.setState({ selection: createSceneSelection() });
 });
 
 describe('wrapInContainer (canonical)', () => {
@@ -91,13 +96,19 @@ describe('wrapInContainer (canonical)', () => {
     const worldA = getWorldTransform(graph, a.data!.nodeId);
     const worldB = getWorldTransform(graph, b.data!.nodeId);
 
-    useSelectionStore.setState({ selectedIds: new Set([a.data!.nodeId, b.data!.nodeId]) });
+    useSelectionStore.setState({
+      selection: createSceneSelection(
+        nodeSceneTargets([a.data!.nodeId, b.data!.nodeId]),
+      ),
+    });
     const undoBefore = doc.undo.undoStackLength;
 
     await wrapInContainerFromSelection('group');
 
     // A new group was selected — read it back from the selection store.
-    const groupId = [...useSelectionStore.getState().selectedIds][0]!;
+    const groupId = [
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ][0]!;
     const group = graph.getNode(groupId)!;
     expect(group.type).toBe('group');
     expect(group.parentId).toBeNull(); // common ancestor of disjoint subtrees = root

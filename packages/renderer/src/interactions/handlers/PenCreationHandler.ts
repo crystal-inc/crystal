@@ -17,6 +17,7 @@ import {
   type InteractionCancelReason,
 } from '../InteractionLayer';
 import { StagedPathCreation } from '../StagedPathCreation';
+import { nodeSceneTarget } from '../../selection/projectSceneSelection';
 
 interface SubPath {
   readonly vertices: PathVertex[];
@@ -252,7 +253,7 @@ export class PenCreationHandler extends BaseInputHandler {
     this.reset();
     const node = await creation?.commit('Create path');
     if (!node) return;
-    this.context.state.select([node.id]);
+    this.context.state.select([nodeSceneTarget(node.id)]);
     if (returnToMove) this.context.state.setActiveTool('move');
   }
 
