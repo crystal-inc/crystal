@@ -1,8 +1,13 @@
-import { createColorStop, type GradientPaint, type Paint, type RGBA, type SolidPaint } from '@repo/paint';
+import {
+  BLACK,
+  WHITE,
+  createColorStop,
+  type GradientPaint,
+  type Paint,
+  type RGBA,
+  type SolidPaint,
+} from '@repo/paint';
 import type { EditablePaintType } from './types';
-
-const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };
-const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 
 export interface PaintTypeSession {
   readonly lastSolid: SolidPaint | null;
@@ -24,16 +29,18 @@ export function rememberPaint(
 
 function representativeColor(paint: Paint, selectedStopId?: string): RGBA {
   if (paint.type === 'solid') return paint.color;
-  if (paint.type === 'image') return WHITE;
+  if (paint.type === 'image') return { ...WHITE };
 
   return (
     paint.stops.find((stop) => stop.id === selectedStopId)?.color ??
-    paint.stops[0]?.color ??
-    WHITE
+    paint.stops[0]?.color ?? { ...WHITE }
   );
 }
 
-function toGradient(paint: Paint, type: Exclude<EditablePaintType, 'solid'>): GradientPaint {
+function toGradient(
+  paint: Paint,
+  type: Exclude<EditablePaintType, 'solid'>,
+): GradientPaint {
   if (paint.type === type) return paint;
 
   const fromGradient = paint.type !== 'solid' && paint.type !== 'image';
@@ -48,7 +55,7 @@ function toGradient(paint: Paint, type: Exclude<EditablePaintType, 'solid'>): Gr
         createColorStop({
           id: 'color-picker-default-end',
           position: 1,
-          color: BLACK,
+          color: { ...BLACK },
         }),
       ];
   const angle = fromGradient && 'angle' in paint ? paint.angle : 0;
@@ -98,11 +105,10 @@ export function transitionPaintType(args: {
   }
 
   if (args.nextType === 'solid') {
-    const paint: SolidPaint =
-      session.lastSolid ?? {
-        type: 'solid',
-        color: representativeColor(args.current, args.selectedStopId),
-      };
+    const paint: SolidPaint = session.lastSolid ?? {
+      type: 'solid',
+      color: representativeColor(args.current, args.selectedStopId),
+    };
     return { paint, session: rememberPaint(session, paint) };
   }
 

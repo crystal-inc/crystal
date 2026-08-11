@@ -1,8 +1,23 @@
 import type { Paint } from '@repo/paint';
+import { cn } from '../utils/cn';
 import { paintToCss } from './paintToCss';
 import { CHECKERBOARD_STYLE } from './checkerboard';
 
 export type ColorSwatchAppearance = 'default' | 'flat';
+
+const COLOR_SWATCH_SHADOW: Record<ColorSwatchAppearance, string> = {
+  default: '0 0.5px 2px rgba(0,0,0,0.06)',
+  flat: '0 0.5px 1px rgba(0, 0, 0, 0.1)',
+};
+
+const COLOR_SWATCH_APPEARANCE_CLASS_NAME: Record<
+  ColorSwatchAppearance,
+  string
+> = {
+  default:
+    'rounded-[5px] border border-border transition-shadow hover:border-border-hover',
+  flat: 'rounded-[6px] border-0',
+};
 
 interface ColorSwatchProps {
   paint: Paint;
@@ -33,22 +48,16 @@ export function ColorSwatch({
   ariaLabel,
   value,
 }: ColorSwatchProps) {
-  const classes =
-    appearance === 'flat'
-      ? `rounded-[6px] border-0 shrink-0 relative overflow-hidden ${className ?? ''}`
-      : `rounded-[5px] border border-border shrink-0 relative overflow-hidden transition-shadow hover:border-border-hover ${className ?? ''}`;
-  const style =
-    appearance === 'flat'
-      ? {
-          width: size,
-          height: size,
-          boxShadow: '0 0.5px 1px rgba(0, 0, 0, 0.1)',
-        }
-      : {
-          width: size,
-          height: size,
-          boxShadow: '0 0.5px 2px rgba(0,0,0,0.06)',
-        };
+  const classes = cn(
+    'relative shrink-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+    COLOR_SWATCH_APPEARANCE_CLASS_NAME[appearance],
+    className,
+  );
+  const style = {
+    width: size,
+    height: size,
+    boxShadow: COLOR_SWATCH_SHADOW[appearance],
+  };
   const inner = mixed ? (
     <>
       <span

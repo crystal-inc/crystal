@@ -1,12 +1,16 @@
 import { useRef, useCallback } from 'react';
-import {
-  hsvaToRgba,
-  rgbaToCss,
-  type HSVA,
-  type RGBA,
-} from '@repo/paint';
+import { hsvaToRgba, rgbaToCss, type HSVA, type RGBA } from '@repo/paint';
+import { cn } from '../utils/cn';
 import { CHECKERBOARD_STYLE } from './checkerboard';
+import { COLOR_PERCENT_SCALE } from './metrics';
+import { sliderValueFromKey } from './sliderKeyboard';
+import {
+  COLOR_SLIDER_FOCUS_CLASS_NAME,
+  COLOR_SLIDER_THUMB_CLASS_NAME,
+} from './styles';
 import { usePointerOwnership } from './usePointerOwnership';
+
+const ALPHA_KEYBOARD_STEP = 0.01;
 
 interface AlphaSliderProps {
   value: number;
@@ -35,11 +39,7 @@ export function AlphaSlider(props: AlphaSliderProps | LegacyAlphaSliderProps) {
   const value = 'value' in props ? props.value : props.hsva.a;
   const color =
     'color' in props ? props.color : hsvaToRgba({ ...props.hsva, a: 1 });
-  const {
-    onInteractionStart,
-    onInteractionEnd,
-    onInteractionCancel,
-  } = props;
+  const { onInteractionStart, onInteractionEnd, onInteractionCancel } = props;
   const barRef = useRef<HTMLDivElement>(null);
 
   const handlePointer = useCallback(
@@ -68,6 +68,25 @@ export function AlphaSlider(props: AlphaSliderProps | LegacyAlphaSliderProps) {
     onCancel: onInteractionCancel,
   });
 
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLElement>) => {
+      const next = sliderValueFromKey(event.key, value, {
+        min: 0,
+        max: 1,
+        step: ALPHA_KEYBOARD_STEP,
+      });
+      if (next === null) return;
+
+      event.preventDefault();
+      if (next === value) return;
+      onInteractionStart?.();
+      if ('value' in props) props.onChange(next);
+      else props.onChange({ ...props.hsva, a: next });
+      onInteractionEnd?.();
+    },
+    [onInteractionEnd, onInteractionStart, props, value],
+  );
+
   return (
     <div className='relative h-3 w-full cursor-pointer rounded-full ring-1 ring-inset ring-foreground/10'>
       <div
@@ -77,21 +96,27 @@ export function AlphaSlider(props: AlphaSliderProps | LegacyAlphaSliderProps) {
       <div
         ref={barRef}
         role='slider'
+        tabIndex={0}
         aria-label='Opacity'
+        aria-orientation='horizontal'
         aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(value * 100)}
-        className='absolute inset-0 rounded-full'
+        aria-valuemax={COLOR_PERCENT_SCALE}
+        aria-valuenow={Math.round(value * COLOR_PERCENT_SCALE)}
+        className={cn(
+          'absolute inset-0 rounded-full',
+          COLOR_SLIDER_FOCUS_CLASS_NAME,
+        )}
         style={{
           background: `linear-gradient(to right, transparent, ${opaqueColor})`,
           touchAction: 'none',
         }}
+        onKeyDown={handleKeyDown}
         {...pointer}
       >
         <div
-          className='pointer-events-none absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.3)]'
+          className={COLOR_SLIDER_THUMB_CLASS_NAME}
           style={{
-            left: `clamp(7px, ${value * 100}%, calc(100% - 7px))`,
+            left: `clamp(7px, ${value * COLOR_PERCENT_SCALE}%, calc(100% - 7px))`,
           }}
         />
       </div>

@@ -71,7 +71,12 @@ export function MixedPaintRow({
   return (
     <Properties.Field
       gutter={
-        <IconButton icon={Minus} variant='compact' onClick={onClearAll} />
+        <IconButton
+          icon={Minus}
+          variant='compact'
+          ariaLabel='Remove all paints'
+          onClick={onClearAll}
+        />
       }
     >
       <InputRow>
@@ -82,6 +87,7 @@ export function MixedPaintRow({
             size={18}
             appearance='flat'
             onClick={openPicker}
+            ariaLabel='Choose paint for mixed selection'
           />
           {anchorElement && (
             <EditorColorPickerPopover

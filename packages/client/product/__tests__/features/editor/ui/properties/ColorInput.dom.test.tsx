@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import React from 'react';
+import { useRef, type MouseEvent } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useMountEffect } from '@repo/shared/react';
 
 const gesture = vi.hoisted(() => ({
   activeOwner: null as symbol | null,
@@ -30,14 +31,13 @@ const fixture = vi.hoisted(() => ({
 vi.mock('@/features/editor/core/workspace/useLiveEditSession', () => ({
   useLiveEditSession: () => gesture,
   useOwnedLiveEditSession: () => {
-    const owner = React.useRef<symbol | null>(null);
-    React.useEffect(
-      () => () => {
+    const owner = useRef<symbol | null>(null);
+    useMountEffect(() => {
+      return () => {
         if (owner.current) gesture.cancel(owner.current);
         owner.current = null;
-      },
-      [],
-    );
+      };
+    });
     return {
       begin: () => {
         owner.current = gesture.begin();
@@ -75,7 +75,7 @@ vi.mock('@/features/editor/core/values/hooks', () => ({
   }),
 }));
 vi.mock('@repo/ui-kit/color', () => ({
-  ColorSwatch: ({ onClick }: { onClick?: (e: React.MouseEvent) => void }) => (
+  ColorSwatch: ({ onClick }: { onClick?: (e: MouseEvent) => void }) => (
     <button aria-label='Open color' onClick={onClick}>
       open
     </button>

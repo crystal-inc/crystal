@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import {
+  WHITE,
   equalPaint,
   type GradientPaint,
   type Paint,
@@ -20,8 +21,6 @@ import {
 } from './paintTypeSession';
 import { SolidColorEditor } from './SolidColorEditor';
 import type { ColorPickerCapabilities, EditablePaintType } from './types';
-
-const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };
 
 export interface ColorPickerSurface {
   width: number;
@@ -63,8 +62,11 @@ interface ColorPickerDraft {
 
 function representativeSolid(paint: Paint): SolidPaint {
   if (paint.type === 'solid') return paint;
-  if (paint.type === 'image') return { type: 'solid', color: WHITE };
-  return { type: 'solid', color: paint.stops[0]?.color ?? WHITE };
+  if (paint.type === 'image') return { type: 'solid', color: { ...WHITE } };
+  return {
+    type: 'solid',
+    color: paint.stops[0]?.color ?? { ...WHITE },
+  };
 }
 
 export function ColorPickerPopover({

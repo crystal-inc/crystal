@@ -25,7 +25,7 @@ export function DocumentColorSwatches({
               type='button'
               aria-label={`Use ${hex}`}
               title={hex}
-              className='size-5 cursor-pointer rounded-md ring-1 ring-inset ring-foreground/10 transition-shadow hover:ring-foreground/30'
+              className='size-5 cursor-pointer rounded-md ring-1 ring-inset ring-foreground/10 transition-shadow hover:ring-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
               style={{ backgroundColor: rgbaToCss(color) }}
               onClick={() => onSelect(color)}
             />

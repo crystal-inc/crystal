@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { cssToRgba, rgbaToHex8, type Paint, type RGBA } from '@repo/paint';
+import {
+  WHITE,
+  cssToRgba,
+  rgbaToHex8,
+  type Paint,
+  type RGBA,
+} from '@repo/paint';
 import {
   containsReference,
   type ColorModifier,
@@ -10,6 +16,7 @@ import { ColorSwatch } from '@repo/ui-kit/color';
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { VariableInput } from '@/features/editor/ui/values/VariableInput';
+import { VARIABLE_PICKER_COLOR_PICKER_STACKING } from '@/shared/overlays/stacking';
 import {
   EditorColorPickerPopover,
   RGBA_COLOR_PICKER,
@@ -38,7 +45,9 @@ const SPACE_OPTIONS: Array<{ value: ColorSpace; label: string }> = [
   { value: 'p3', label: 'P3' },
 ];
 
-const WHITE_HEX = '#ffffffff';
+const WHITE_HEX = rgbaToHex8(WHITE);
+const MODIFIER_FIELD_CLASS_NAME =
+  'grid grid-cols-[52px_minmax(0,1fr)] items-center gap-2 text-label';
 
 export function ColorModifierEditor({
   modifier,
@@ -99,7 +108,7 @@ export function ColorModifierEditor({
         </button>
       </div>
 
-      <label className='grid grid-cols-[52px_minmax(0,1fr)] items-center gap-2 text-label'>
+      <label className={MODIFIER_FIELD_CLASS_NAME}>
         <span className='text-[var(--foreground-muted)]'>Operation</span>
         <Select
           aria-label='Operation'
@@ -110,7 +119,7 @@ export function ColorModifierEditor({
         />
       </label>
 
-      <label className='grid grid-cols-[52px_minmax(0,1fr)] items-center gap-2 text-label'>
+      <label className={MODIFIER_FIELD_CLASS_NAME}>
         <span className='text-[var(--foreground-muted)]'>Amount</span>
         <VariableInput
           {...bindings}
@@ -118,12 +127,12 @@ export function ColorModifierEditor({
           title={error ?? 'Amount — number 0–1 or {variable} reference'}
           className={cn(
             'w-full bg-[var(--panel-bg)] text-right',
-            error && 'ring-1 ring-red-400/60 focus:ring-red-400',
+            error && 'ring-1 ring-danger/60 focus:ring-danger',
           )}
         />
       </label>
 
-      <label className='grid grid-cols-[52px_minmax(0,1fr)] items-center gap-2 text-label'>
+      <label className={MODIFIER_FIELD_CLASS_NAME}>
         <span className='text-[var(--foreground-muted)]'>Space</span>
         <Select
           aria-label='Space'
@@ -176,7 +185,7 @@ function MixWithField({
 }) {
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
 
-  const rawColor: RGBA = cssToRgba(colorSource) ?? { r: 1, g: 1, b: 1, a: 1 };
+  const rawColor: RGBA = cssToRgba(colorSource) ?? { ...WHITE };
   const paint: Paint = { type: 'solid', color: rawColor };
 
   function handleChange(nextPaint: Paint) {
@@ -185,7 +194,7 @@ function MixWithField({
   }
 
   return (
-    <label className='grid grid-cols-[52px_minmax(0,1fr)] items-center gap-2 text-label'>
+    <label className={MODIFIER_FIELD_CLASS_NAME}>
       <span className='text-[var(--foreground-muted)]'>With</span>
       <div className='flex h-7 items-center rounded-md bg-[var(--panel-bg)] px-2'>
         <button
@@ -205,10 +214,9 @@ function MixWithField({
           capabilities={RGBA_COLOR_PICKER}
           onChange={handleChange}
           onClose={() => setAnchorElement(null)}
-          // The modifier editor lives inside the variable-picker popover, whose
-          // z-999 outside-click overlay would otherwise occlude this picker and
-          // swallow every pointerdown. Render above it.
-          stacking={{ surfaceZIndex: 1001, nestedOverlayZIndex: 1002 }}
+          // The modifier editor lives inside the variable-picker popover, so
+          // this nested picker must stay above its owning overlay.
+          stacking={VARIABLE_PICKER_COLOR_PICKER_STACKING}
         />
       )}
     </label>
