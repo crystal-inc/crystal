@@ -28,16 +28,6 @@ interface ColorModifierEditorProps {
   onRemove: () => void;
 }
 
-const OPERATION_OPTIONS: Array<{
-  value: ColorModifier['type'];
-  label: string;
-}> = [
-  { value: 'lighten', label: 'Lighten' },
-  { value: 'darken', label: 'Darken' },
-  { value: 'alpha', label: 'Alpha' },
-  { value: 'mix', label: 'Mix' },
-];
-
 const SPACE_OPTIONS: Array<{ value: ColorSpace; label: string }> = [
   { value: 'srgb', label: 'sRGB' },
   { value: 'hsl', label: 'HSL' },
@@ -45,7 +35,6 @@ const SPACE_OPTIONS: Array<{ value: ColorSpace; label: string }> = [
   { value: 'p3', label: 'P3' },
 ];
 
-const WHITE_HEX = rgbaToHex8(WHITE);
 const MODIFIER_FIELD_CLASS_NAME =
   'grid grid-cols-[52px_minmax(0,1fr)] items-center gap-2 text-label';
 
@@ -54,19 +43,6 @@ export function ColorModifierEditor({
   onChange,
   onRemove,
 }: ColorModifierEditorProps) {
-  function setOperationType(type: ColorModifier['type']) {
-    if (type === 'mix') {
-      onChange({
-        type: 'mix',
-        value: modifier.value,
-        space: modifier.space,
-        color: modifier.type === 'mix' ? modifier.color : WHITE_HEX,
-      });
-    } else {
-      onChange({ type, value: modifier.value, space: modifier.space });
-    }
-  }
-
   function setAmountSource(source: string) {
     onChange({ ...modifier, value: source });
   }
@@ -107,17 +83,6 @@ export function ColorModifierEditor({
           Remove
         </button>
       </div>
-
-      <label className={MODIFIER_FIELD_CLASS_NAME}>
-        <span className='text-[var(--foreground-muted)]'>Operation</span>
-        <Select
-          aria-label='Operation'
-          value={modifier.type}
-          options={OPERATION_OPTIONS}
-          onChange={(v) => setOperationType(v as ColorModifier['type'])}
-          className='w-full'
-        />
-      </label>
 
       <label className={MODIFIER_FIELD_CLASS_NAME}>
         <span className='text-[var(--foreground-muted)]'>Amount</span>

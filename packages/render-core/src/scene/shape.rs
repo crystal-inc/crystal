@@ -7,7 +7,7 @@ use crate::delta::generated_layout_v2::{
     KIND_PATH, KIND_POLYGON, KIND_RECT, KIND_SECTION, KIND_SLICE, KIND_STAR, KIND_TEXT,
 };
 
-use super::paint_data::{BlendMode, Effect, Fill, ImageRef, PathData, PointsData, Stroke};
+use super::paint_data::{BlendMode, Effect, Fill, ImageRef, Paint, PathData, PointsData, Stroke};
 use crate::text::doc::TextData;
 
 /// Supported node kinds. Maps from the `KIND_*` byte constants in the
@@ -174,6 +174,20 @@ pub struct Shape {
     /// `visible` ref against these; `props_hash` (the snapshot cache key) is a
     /// stable digest of the REFERENCED subset (see `snapshot_variants`).
     pub component_props: Option<Vec<(u32, PropValue)>>,
+}
+
+impl Shape {
+    pub fn visible_image_refs(&self) -> impl Iterator<Item = &ImageRef> {
+        self.image.iter().chain(self.fills.iter().filter_map(|fill| {
+            if !fill.visible {
+                return None;
+            }
+            match &fill.paint {
+                Paint::Image { image } => Some(image),
+                _ => None,
+            }
+        }))
+    }
 }
 
 #[cfg(test)]

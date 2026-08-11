@@ -10,6 +10,9 @@ import {
   RIGHT_PANEL_OFFSET,
 } from '@/shared/app-shell/metrics';
 import { useDocumentColors } from '@/features/editor/ui/properties/color/useDocumentColors';
+import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
 
 export const EDITOR_COLOR_PICKER_SURFACE = {
   width: PROPERTIES_PANEL_DEFAULT_WIDTH,
@@ -25,6 +28,7 @@ export const FULL_PAINT_PICKER: ColorPickerCapabilities = {
     'radial-gradient',
     'angular-gradient',
     'diamond-gradient',
+    'image',
   ],
   solidOpacity: 'paint-opacity',
   documentColors: true,
@@ -52,7 +56,12 @@ export const RGBA_COLOR_PICKER = {
 
 interface EditorColorPickerPopoverProps extends Omit<
   ColorPickerPopoverProps,
-  'advanced' | 'documentColors' | 'sidecarBoundaryElement' | 'surface'
+  | 'advanced'
+  | 'documentColors'
+  | 'imagePreviewSrc'
+  | 'onImageUpload'
+  | 'sidecarBoundaryElement'
+  | 'surface'
 > {
   advanced?: ReactNode;
 }
@@ -64,6 +73,7 @@ export function EditorColorPickerPopover({
   advanced,
   ...props
 }: EditorColorPickerPopoverProps) {
+  const doc = useWorkspaceDoc();
   const documentColors = useDocumentColors();
   const sidecarBoundaryElement =
     capabilities.placement === 'inspector-sidecar'
@@ -78,7 +88,9 @@ export function EditorColorPickerPopover({
       anchorElement={anchorElement}
       sidecarBoundaryElement={sidecarBoundaryElement}
       paint={paint}
+      imagePreviewSrc={imagePaintPreviewSrc(doc, paint)}
       capabilities={capabilities}
+      onImageUpload={(file) => stageImagePaint(doc, file)}
       documentColors={capabilities.documentColors ? documentColors : []}
       advanced={
         paint.type === 'solid' && capabilities.advanced ? advanced : undefined

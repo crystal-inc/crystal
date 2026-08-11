@@ -138,6 +138,32 @@ fn mixed_fill_list_round_trips_invisible_and_gradient_fills() {
 }
 
 #[test]
+fn image_fill_reuses_the_image_reference_payload() {
+    let mut buf = Vec::new();
+    write_header(&mut buf, 1, true);
+    let mut spec = CoreSpec::new(1, 0, KIND_RECT);
+    spec.section_mask = SECTION_BIT_FILLS;
+    write_upsert(
+        &mut buf,
+        &spec,
+        &fills_section(&[fill_image_bytes(42, IMAGE_FIT_COVER)]),
+    );
+
+    let mut pool = ShapesPool::new();
+    apply_delta_v2(&mut pool, &buf).unwrap();
+    assert_eq!(
+        pool.get(1).unwrap().fills[0].paint,
+        Paint::Image {
+            image: ImageRef {
+                asset_id: 42,
+                fit: ImageFit::Cover,
+                ..Default::default()
+            },
+        },
+    );
+}
+
+#[test]
 fn kind_text_constructs_a_text_shape() {
     // A text node with no TEXT section (empty mask) is a valid bare text
     // shape — kind=10 is now mapped, and `text` stays `None`.

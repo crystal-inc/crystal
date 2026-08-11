@@ -101,6 +101,9 @@ pub fn skia_paint(
             let c = unpack_color4f(*rgba);
             sk.set_color4f(Color4f::new(c.r, c.g, c.b, c.a * opacity), None);
         }
+        PaintData::Image { .. } => {
+            sk.set_color4f(Color4f::new(0.91, 0.91, 0.91, opacity), None);
+        }
         PaintData::Linear {
             stops,
             angle,
