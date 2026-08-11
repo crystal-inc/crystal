@@ -1,5 +1,5 @@
-import { fc, it } from '@fast-check/vitest';
-import { describe, expect } from 'vitest';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
 import type { InstancePropertyOverride } from '../../../src/scene';
 import {
   componentLayerId,
@@ -24,30 +24,42 @@ const override = fc
   );
 
 describe('instance override storage invariants', () => {
-  it.prop([fc.array(override, { maxLength: 40 })])(
+  it(
     'normalization is an idempotent JSON round-trip with a stable hash',
-    (input) => {
-      const normalized = normalizeInstancePropertyOverrides(input);
-      const roundTripped = normalizeInstancePropertyOverrides(
-        JSON.parse(JSON.stringify(normalized)) as InstancePropertyOverride[],
-      );
+    () => {
+      fc.assert(
+        fc.property(fc.array(override, { maxLength: 40 }), (input) => {
+          const normalized = normalizeInstancePropertyOverrides(input);
+          const roundTripped = normalizeInstancePropertyOverrides(
+            JSON.parse(
+              JSON.stringify(normalized),
+            ) as InstancePropertyOverride[],
+          );
 
-      expect(roundTripped).toEqual(normalized);
-      expect(normalizeInstancePropertyOverrides(normalized)).toEqual(normalized);
-      expect(normalizedInstanceOverridesHash(roundTripped)).toBe(
-        normalizedInstanceOverridesHash(normalized),
+          expect(roundTripped).toEqual(normalized);
+          expect(normalizeInstancePropertyOverrides(normalized)).toEqual(
+            normalized,
+          );
+          expect(normalizedInstanceOverridesHash(roundTripped)).toBe(
+            normalizedInstanceOverridesHash(normalized),
+          );
+        }),
       );
     },
   );
 
-  it.prop([path, path])(
+  it(
     'path-prefix matching is segment-exact and agrees with concatenation',
-    (prefix, suffix) => {
-      const full = [...prefix, ...suffix];
-      expect(isComponentLayerPathPrefix(prefix, full)).toBe(true);
-      if (suffix.length > 0) {
-        expect(isComponentLayerPathPrefix(full, prefix)).toBe(false);
-      }
+    () => {
+      fc.assert(
+        fc.property(path, path, (prefix, suffix) => {
+          const full = [...prefix, ...suffix];
+          expect(isComponentLayerPathPrefix(prefix, full)).toBe(true);
+          if (suffix.length > 0) {
+            expect(isComponentLayerPathPrefix(full, prefix)).toBe(false);
+          }
+        }),
+      );
     },
   );
 });

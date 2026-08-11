@@ -35,6 +35,7 @@ export class RenderCoreGraphBinding {
   private readonly host: RenderCoreGraphBindingHost;
   private localScene: LocalScene | null = null;
   private graph: SceneGraph | null = null;
+  private context: SharedEngineContext | null = null;
   private serializer: DeltaSerializerV2 | null = null;
   private chromeProducer: ChromeProducer | null = null;
   private bridge: ReturnType<typeof createPresenceModifierBridge> | null = null;
@@ -78,6 +79,7 @@ export class RenderCoreGraphBinding {
   }
 
   initialize(context: SharedEngineContext, graph: SceneGraph): void {
+    this.context = context;
     this.localScene = context.localScene;
     this.chromeProducer = new ChromeProducer(context);
     this.bindGraph(graph);
@@ -98,7 +100,16 @@ export class RenderCoreGraphBinding {
     const localScene = this.localScene ?? new LocalScene(graph);
     this.localScene = localScene;
     localScene.rebind(graph);
-    const serializer = new DeltaSerializerV2(graph, localScene);
+    const serializer = new DeltaSerializerV2(
+      graph,
+      localScene,
+      this.context
+        ? {
+            pageId: this.context.state.getActivePageId(),
+            components: this.context.state.getComponentIndex(),
+          }
+        : undefined,
+    );
     this.serializer = serializer;
     this.graph = graph;
     this.needsBulk = true;

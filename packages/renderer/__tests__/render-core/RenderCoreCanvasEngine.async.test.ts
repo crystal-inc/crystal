@@ -17,7 +17,7 @@ import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { CanvasStateProvider } from '../../src/types';
 import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
-import { nodeSelection } from '../_sceneSelection';
+import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 
 /** Header BULK bit (see `writeHeaderV2`): flags u16 @10, BULK = bit 0. */
 function isBulkBuffer(buf: ArrayBuffer): boolean {
@@ -94,6 +94,7 @@ function makeStateProvider(initial: SceneGraph): { provider: CanvasStateProvider
     getScene: () => ({ nodes: graph.getAllNodes(), rootIds: graph.getRootIds() }),
     getGraph: () => graph,
     getSelection: () => nodeSelection(),
+    getComponentIndex: () => emptyComponentIndex,
     getViewport: () => viewport,
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({

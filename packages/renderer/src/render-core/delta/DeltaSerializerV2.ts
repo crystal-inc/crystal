@@ -1,15 +1,11 @@
 import type { LocalScene, SceneGraph } from '@repo/engine/scene';
-import { getParentingConfigByType, NODE_TYPES } from '@repo/engine/nodes';
-import type { BlendMode } from '@repo/paint';
 import {
-  KINDS_V2,
-  BLEND_MODES,
   OPS,
   HEADER_FLAGS,
 } from '../generated/deltaLayoutV2';
 import { mergedEntries } from '../preview/mergeLocalScene';
 import { DeltaWireRegistry, appendTo, arraysEqual } from './deltaWireRegistry';
-import { isSerializable } from './collectNodeSections';
+import { isSerializable } from './nodeWireIdentity';
 import {
   encodeRecords,
   type EncodeContext,
@@ -22,6 +18,9 @@ import {
   type OverlayEmitState,
 } from './serializeOverlayDelta';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
+import { coreBlendMode } from './coreBlendWire';
+export { CONTAINER_WIRE_KINDS, coreBlendMode } from './coreBlendWire';
 
 /**
  * The TypeScript writer for the render-core v2 delta boundary.
@@ -63,6 +62,7 @@ export class DeltaSerializerV2 {
   private readonly debugId = devTraceId('delta-serializer');
   private readonly graph: SceneGraph;
   private readonly localScene: LocalScene;
+  private readonly instanceResolution: InstanceOverrideResolutionContext | undefined;
 
   /** The wire id space + structure mirror (intern tables + child-order mirror). */
   private readonly registry = new DeltaWireRegistry();
@@ -99,9 +99,14 @@ export class DeltaSerializerV2 {
    * the incremental diff read the committed scene directly (a `LocalScene`
    * doesn't expose its mainScene).
    */
-  constructor(graph: SceneGraph, localScene: LocalScene) {
+  constructor(
+    graph: SceneGraph,
+    localScene: LocalScene,
+    instanceResolution?: InstanceOverrideResolutionContext,
+  ) {
     this.graph = graph;
     this.localScene = localScene;
+    this.instanceResolution = instanceResolution;
     // The overlay diff recomputes the overlay-affected set directly each frame,
     // so it does NOT need a change flag. The subscription is retained only so
     // `dispose()` has something to release (and to keep the serializer in the
@@ -196,7 +201,12 @@ export class DeltaSerializerV2 {
 
   /** The encode context threaded into the two-pass buffer writer. */
   private encodeCtx(): EncodeContext {
-    return { registry: this.registry, graph: this.graph, coreBlendMode };
+    return {
+      registry: this.registry,
+      graph: this.graph,
+      coreBlendMode,
+      instanceResolution: this.instanceResolution,
+    };
   }
 
   /**
@@ -590,21 +600,3 @@ export class DeltaSerializerV2 {
  * a read-only wire kind that is not a `NodeType`, can never slip in). Membership
  * is O(1) at serialize time.
  */
-export const CONTAINER_WIRE_KINDS: ReadonlySet<number> = new Set(
-  NODE_TYPES.filter(
-    (type) => getParentingConfigByType(type).acceptsChildren,
-  ).map((type) => KINDS_V2[type]),
-);
-
-/**
- * CORE blend byte. A CONTAINER kind (see {@link CONTAINER_WIRE_KINDS}) with
- * `'normal'` maps to 0 (`pass-through` — the D4 mapping: a "normal" container
- * does not flatten its children into an isolated group). Everything else maps
- * through `BLEND_MODES` (`normal` → 1).
- */
-export function coreBlendMode(kind: number, blendMode: BlendMode): number {
-  if (blendMode === 'normal' && CONTAINER_WIRE_KINDS.has(kind)) {
-    return BLEND_MODES['pass-through'];
-  }
-  return BLEND_MODES[blendMode];
-}

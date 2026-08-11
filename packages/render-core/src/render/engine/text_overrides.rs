@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 
+use crate::delta::generated_layout_v2::SECTION_BIT_STROKES;
 use crate::render::text::{
     effective_layout_box, layout_text, override_text_data, override_text_hash, TextStroke,
 };
 use crate::scene::paint_data::Paint as PaintData;
-use crate::scene::shape::{Kind, PropValue};
+use crate::scene::shape::{scoped_instance_override_hash, Kind, PropValue};
 use crate::scene::shapes_pool::ShapeSource;
 use crate::text::doc::TextData;
 use crate::text::fonts::FontStore;
@@ -56,6 +57,52 @@ pub(super) fn layout_override_text_for_source(
         let Some(variant) = instance.instance_variant else {
             continue;
         };
+        if let Some(overrides) = instance.instance_overrides.as_ref() {
+            for record in &overrides.records {
+                let Some(data) = record.text.as_ref() else {
+                    continue;
+                };
+                let Some(source) = pool.get(record.source_id) else {
+                    continue;
+                };
+                let record_hash = scoped_instance_override_hash(overrides.hash, &record.scope);
+                let key = (record.source_id, record_hash);
+                seen.insert(key);
+                let (box_w, box_h) =
+                    effective_layout_box(data.auto_resize, (source.w, source.h), None);
+                let version = pool.text_version(record.source_id);
+                if destination.get(&key).is_some_and(|cached| {
+                    cached.version == version && cached.box_w == box_w && cached.box_h == box_h
+                }) {
+                    continue;
+                }
+                let strokes = if record.section_mask & SECTION_BIT_STROKES != 0 {
+                    record.strokes.as_slice()
+                } else {
+                    source.strokes.as_slice()
+                };
+                let stroke = strokes
+                    .iter()
+                    .find(|stroke| stroke.visible && stroke.width > 0.0)
+                    .and_then(|stroke| match &stroke.paint {
+                        PaintData::Solid { rgba } => Some(TextStroke {
+                            width: stroke.width,
+                            color: *rgba,
+                            position: stroke.position,
+                        }),
+                        _ => None,
+                    });
+                jobs.push(OverrideJob {
+                    node: record.source_id,
+                    hash: record_hash,
+                    data: data.clone(),
+                    box_w,
+                    box_h,
+                    version,
+                    stroke,
+                });
+            }
+        }
         let Some(props) = instance.component_props.as_deref() else {
             continue;
         };
@@ -154,4 +201,95 @@ pub(super) fn layout_override_text_nodes(state: &mut RenderState) {
         &roots,
         &mut state.text_override_layout,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::delta::generated_layout_v2::SECTION_BIT_TEXT;
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, Kind, Shape};
+    use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+
+    fn text_data(content: &str) -> TextData {
+        TextData {
+            paragraphs: vec![TextParagraph {
+                align: TextAlign::default(),
+                list_style: ListStyle::default(),
+                paragraph_spacing: 0.0,
+                paragraph_indent: 0.0,
+                list_level: 0,
+                spans: vec![TextSpan {
+                    font_id: 0,
+                    font_alias: "inter-400-normal".to_string(),
+                    pm_start: 0,
+                    text: content.to_string(),
+                    font_size: 16.0,
+                    font_weight: 400,
+                    color: 0x000000FF,
+                    letter_spacing: 0.0,
+                    letter_spacing_unit: LetterSpacingUnit::default(),
+                    line_height: 0.0,
+                    line_height_unit: LineHeightUnit::default(),
+                    italic: false,
+                    text_case: TextCase::default(),
+                    decoration: TextDecoration::default(),
+                    decoration_style: 0,
+                    decoration_color: 0,
+                    decoration_thickness: 0.0,
+                    decoration_offset: 0.0,
+                }],
+            }],
+            ..TextData::default()
+        }
+    }
+
+    #[test]
+    fn lays_out_normalized_descendant_text_by_instance_override_hash() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 10,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 11,
+            parent: 10,
+            kind: Kind::Text,
+            w: 120.0,
+            h: 30.0,
+            text: Some(text_data("Base")),
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 20,
+            parent: ROOT_PARENT,
+            kind: Kind::Instance,
+            instance_variant: Some(10),
+            instance_overrides: Some(InstanceOverrides {
+                hash: 123,
+                records: vec![InstanceNodeOverride {
+                    source_id: 11,
+                    section_mask: SECTION_BIT_TEXT,
+                    text: Some(text_data("Override")),
+                    ..InstanceNodeOverride::default()
+                }],
+            }),
+            ..Shape::default()
+        });
+        let mut destination = OverrideTextLayoutCache::new();
+
+        layout_override_text_for_source(
+            &pool,
+            &FontStore::with_bundled(),
+            pool.roots(),
+            &mut destination,
+        );
+
+        assert!(destination.contains_key(&(11, 123)));
+    }
 }

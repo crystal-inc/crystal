@@ -62,14 +62,16 @@ pub(super) fn paint_subtree(
     let Some(source) = pass.pool.get(id) else {
         return;
     };
-    let overridden = pass.overrides.and_then(|ov| ov.apply_appearance(id, source));
-    let instance_body = if overridden.is_none()
-        && matches!(source.kind, Kind::Instance)
-        && source.instance_appearance_overrides != 0
+    let overridden = pass.overrides.and_then(|ov| ov.apply_shape(id, source));
+    let effective_source = overridden.as_ref().unwrap_or(source);
+    let instance_body = if matches!(source.kind, Kind::Instance)
+        && (!effective_source.fills.is_empty()
+            || !effective_source.strokes.is_empty()
+            || !effective_source.effects.is_empty())
     {
         // An instance's own appearance sections are override payload for its
         // active variant root, not a second body painted on the outer instance.
-        let mut body = source.clone();
+        let mut body = effective_source.clone();
         body.fills.clear();
         body.strokes.clear();
         body.effects.clear();
@@ -77,10 +79,10 @@ pub(super) fn paint_subtree(
     } else {
         None
     };
-    let s = if let Some(effective) = overridden.as_ref() {
-        effective
-    } else if let Some(body) = instance_body.as_ref() {
+    let s = if let Some(body) = instance_body.as_ref() {
         body
+    } else if let Some(effective) = overridden.as_ref() {
+        effective
     } else {
         source
     };
@@ -188,13 +190,16 @@ pub(super) fn paint_subtree(
     // single drawable (`effective_drawables <= 1`). Counting DIRECT children was the #5
     // bug: a lone child that is itself a multi-drawable sub-group leaked (its
     // overlapping leaves each took the alpha independently → the overlap doubled).
-    let needs_alpha_layer =
-        is_container
-            && s.opacity < 1.0
-            && effective_drawables(
-                &WithSubstitutedShape { inner: pass.pool, id, shape: s },
+    let needs_alpha_layer = is_container
+        && s.opacity < 1.0
+        && effective_drawables(
+            &WithSubstitutedShape {
+                inner: pass.pool,
                 id,
-            ) > 1;
+                shape: s,
+            },
+            id,
+        ) > 1;
     // D4: PassThrough (container default) and Normal-on-a-LEAF need no blend
     // layer; any other blend (a real blend on any kind, or an explicit Normal
     // ISOLATION on a container — the deferred model-change follow-up) gets one.
@@ -226,10 +231,8 @@ pub(super) fn paint_subtree(
     // the node), so the LOCAL rect is inflated per side BEFORE mapping to the
     // world AABB — inflating the mapped AABB by local side reaches would be
     // wrong under rotation.
-    let cull_shape = if matches!(source.kind, Kind::Instance)
-        && source.instance_appearance_overrides != 0
-    {
-        source
+    let cull_shape = if matches!(source.kind, Kind::Instance) {
+        effective_source
     } else {
         s
     };
@@ -249,7 +252,12 @@ pub(super) fn paint_subtree(
         eff.h
     };
     let aabb = world_matrix
-        .map_rect(Rect::new(-reach_l, -reach_t, eff.w + reach_r, cull_h + reach_b))
+        .map_rect(Rect::new(
+            -reach_l,
+            -reach_t,
+            eff.w + reach_r,
+            cull_h + reach_b,
+        ))
         .0;
     let intersects = rects_touch(aabb, pass.tile_world);
 
@@ -350,7 +358,6 @@ pub(super) fn paint_subtree(
         p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
     });
 
-
     if intersects {
         // PAINT BREAKDOWN: this node paints its body into this tile — tally its kind.
         bump_paint_kind(&s.kind);
@@ -359,7 +366,13 @@ pub(super) fn paint_subtree(
             // the dashed outline is an internal painting rule (the wire sends
             // no fills/strokes for slices; any that arrive are ignored). A
             // slice paints no effects either — it's a marker.
-            draw_slice_marker(canvas, &eff, body_opacity, pass.screen_scale, !pass.fast_mode);
+            draw_slice_marker(
+                canvas,
+                &eff,
+                body_opacity,
+                pass.screen_scale,
+                !pass.fast_mode,
+            );
         } else {
             // Drop shadows UNDER the body (TS parity: shadow containers sit
             // before the main graphics), LOD-gated. InnerShadow (C.2) and
@@ -415,9 +428,7 @@ pub(super) fn paint_subtree(
                         s.corner_smoothing,
                         body_opacity,
                     );
-                    crate::metrics::with_paint(|p| {
-                        p.image_draws = p.image_draws.saturating_add(1)
-                    });
+                    crate::metrics::with_paint(|p| p.image_draws = p.image_draws.saturating_add(1));
                 }
             }
             // INSTANCE (C.7, §14.5 + BLOK 4 / P7): an instance paints its active
@@ -453,19 +464,24 @@ pub(super) fn paint_subtree(
                 // effective variant is the instance's own `instance_variant` —
                 // UNCHANGED (the un-swapped path is byte-identical to before).
                 let swapped = pass.overrides.and_then(|ov| {
-                    source.component_prop_refs
+                    source
+                        .component_prop_refs
                         .and_then(|refs| refs[2])
                         .and_then(|swap_def| ov.resolve_swap(swap_def))
                 });
-                if let Some(variant) = swapped.or(source.instance_variant) {
+                if let Some(variant) = swapped.or(s.instance_variant) {
                     // B.1a — the RESOLVED-instance snapshot key: (variant, props_hash).
                     // The pre-pass computed `props_hash` (a stable digest of the
                     // REFERENCED value subset) and the walk reads it back so the
                     // lookup key matches the bake key exactly. `props_hash == 0` is
                     // the zero-override shared-per-variant snapshot (common case).
                     let props_hash = pass.instances.props_hash(id);
-                    if let Some(snapshot) =
-                        pass.instances.resolved_instance_snapshot(variant, props_hash)
+                    if let Some(snapshot) = (pass.overrides.is_none())
+                        .then(|| {
+                            pass.instances
+                                .resolved_instance_snapshot(variant, props_hash)
+                        })
+                        .flatten()
                     {
                         draw_instance(canvas, Some(snapshot), body_opacity);
                     } else if let Some(v) = pass.pool.get(variant) {
@@ -474,12 +490,17 @@ pub(super) fn paint_subtree(
                         // override lens, so a per-instance-hidden child is skipped.
                         // `component_props` present ⇒ build the lens; absent ⇒ None
                         // (renders the variant as-is, exactly as before B.1a).
-                        let overrides = OverrideContext::for_instance(source, variant);
+                        let overrides = OverrideContext::for_nested_instance(
+                            s,
+                            source,
+                            source.id,
+                            variant,
+                            pass.overrides,
+                        );
                         let (vx, vy) = (v.x, v.y);
                         canvas.save();
                         canvas.translate((-vx, -vy));
-                        let inline_parent =
-                            world_matrix * Matrix::translate((-vx, -vy));
+                        let inline_parent = world_matrix * Matrix::translate((-vx, -vy));
                         let inline_pass = PaintPass {
                             relevant: None,
                             overrides: overrides.as_ref(),
@@ -546,11 +567,16 @@ pub(super) fn paint_subtree(
                 let cached = pass
                     .overrides
                     .and_then(|ov| {
-                        s.component_prop_refs
-                            .and_then(|refs| refs[1])
-                            .and_then(|char_def| ov.resolve_text(char_def))
-                            .and_then(|text| {
-                                pass.text_layout.layout_override(id, override_text_hash(text))
+                        ov.normalized_text_hash(id)
+                            .and_then(|hash| pass.text_layout.layout_override(id, hash))
+                            .or_else(|| {
+                                s.component_prop_refs
+                                    .and_then(|refs| refs[1])
+                                    .and_then(|char_def| ov.resolve_text(char_def))
+                                    .and_then(|text| {
+                                        pass.text_layout
+                                            .layout_override(id, override_text_hash(text))
+                                    })
                             })
                     })
                     .or_else(|| pass.text_layout.layout(id));
@@ -566,7 +592,12 @@ pub(super) fn paint_subtree(
                     // At rest `eff.h == s.h`, so goldens are unchanged.
                     let v_offset = match s.text.as_ref().map(|t| t.auto_resize) {
                         Some(AutoResize::Fixed) => {
-                            match s.text.as_ref().map(|t| t.vertical_align).unwrap_or_default() {
+                            match s
+                                .text
+                                .as_ref()
+                                .map(|t| t.vertical_align)
+                                .unwrap_or_default()
+                            {
                                 VerticalAlign::Top => 0.0,
                                 VerticalAlign::Middle => {
                                     ((eff.h - cached.total_height) / 2.0).max(0.0)
@@ -603,7 +634,14 @@ pub(super) fn paint_subtree(
             // straddles its outline, so clipping it to its own bounds would
             // halve it.
             // FAST-MODE (B1): stroke edge AA off while moving (matches the fill pass).
-            draw_shape_strokes(canvas, s, &eff, body_opacity, flatten_gradient, !pass.fast_mode);
+            draw_shape_strokes(
+                canvas,
+                s,
+                &eff,
+                body_opacity,
+                flatten_gradient,
+                !pass.fast_mode,
+            );
             for _ in 0..frost_layers {
                 canvas.restore();
             }
@@ -679,10 +717,7 @@ pub(super) fn paint_subtree(
     // body is in the tile (`intersects`) — the inner shadow is the shape's own
     // silhouette, never a child's. A non-slice kind only (slices are markers).
     // Renders in fast-mode too — a cached tile must carry its inner shadow.
-    if intersects
-        && shadows_visible
-        && !matches!(s.kind, Kind::Slice)
-    {
+    if intersects && shadows_visible && !matches!(s.kind, Kind::Slice) {
         draw_effects_at(canvas, s, &eff, EffectScope::OverSubtree, body_opacity);
     }
 
