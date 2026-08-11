@@ -1,9 +1,10 @@
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { BlendMode } from '@repo/paint';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 /**
  * Reactive appearance bindings for a selection.
@@ -17,10 +18,10 @@ import type { BlendMode } from '@repo/paint';
  * live on the LocalScene overlay and collapses to one undo entry on release;
  * blend-mode is a discrete select.
  */
-export function useAppearance(ids: readonly string[]) {
-  const edit = useEditSelection(ids);
-  const nodes = useSceneNodes(ids);
-  const read = useNodeReader(ids, nodes);
+export function useAppearance(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const nodes = targets.map(({ node }) => node);
+  const read = useNodeReader(nodes);
 
   return {
     exists: nodes.length > 0,
@@ -29,26 +30,18 @@ export function useAppearance(ids: readonly string[]) {
       (n) => (n.components.appearance.blendMode ?? 'normal') as BlendMode,
     ),
     setOpacity: (value: number) =>
-      edit(EDIT_LABEL.opacity, (nodeId) =>
+      edit(EDIT_LABEL.opacity, ({ target }) =>
         createSetPropertyIntent(
-          { kind: 'node', nodeId },
-          {
-            kind: 'component-field',
-            component: 'appearance',
-            path: ['opacity'],
-          },
+          target,
+          PROPERTY_TARGET.appearance.opacity,
           value,
         ),
       ),
     setBlendMode: (value: BlendMode) =>
-      edit(EDIT_LABEL.blendMode, (nodeId) =>
+      edit(EDIT_LABEL.blendMode, ({ target }) =>
         createSetPropertyIntent(
-          { kind: 'node', nodeId },
-          {
-            kind: 'component-field',
-            component: 'appearance',
-            path: ['blendMode'],
-          },
+          target,
+          PROPERTY_TARGET.appearance.blendMode,
           value,
         ),
       ),

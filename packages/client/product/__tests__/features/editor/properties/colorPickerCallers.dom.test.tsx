@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { useState } from 'react';
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -87,7 +88,10 @@ describe('contextual color picker capability matrix', () => {
 
   it('Layout Grid exposes RGBA alpha but no unsupported paint controls', async () => {
     const { user } = await renderWithDoc(
-      <LayoutGridSection ids={['frame']} />,
+      <PropertyPanelSelectionHarness
+        ids={['frame']}
+        component={LayoutGridSection}
+      />,
       {
         setup: (doc) => {
           seedDocumentColor(doc);

@@ -346,7 +346,10 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       return;
     }
     case 'layoutChild': {
-      yNode.set(LAYOUT_CHILD, deepClone(partial));
+      const current = yNode.get(LAYOUT_CHILD) as
+        | NonNullable<NodeComponents['layoutChild']>
+        | undefined;
+      yNode.set(LAYOUT_CHILD, deepClone({ ...current, ...partial }));
       return;
     }
     case 'constraints': {

@@ -5,6 +5,7 @@ import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/us
 import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
 import { equalFill, type Fill, type Paint } from '@repo/paint';
 import { generateId } from '@repo/shared';
+import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
 
 const EMPTY_FILLS: readonly Fill[] = [];
 
@@ -28,37 +29,44 @@ const sameFillList = (a: readonly Fill[], b: readonly Fill[]): boolean =>
  * collection and commit once; discrete length changes use the same policy and
  * transaction path.
  */
-export function useFill(ids: readonly string[]) {
-  const edit = useEditSelection(ids);
-  const { nodes, itemsById, itemIdsById } = useInstanceCollections(
-    ids,
+export function useFill(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const { itemsByTarget, itemIdsByTarget } = useInstanceCollections(
+    targets,
     'fills',
   );
   const collapseItemIds = useMemo(
-    () => new Map(nodes.map((node) => [node.id, generateId()])),
-    [nodes],
+    () =>
+      new Map(
+        targets.map(({ target }) => [sceneTargetKey(target), generateId()]),
+      ),
+    [targets],
   );
 
   const fillsOrMixed = useMemo(
     () =>
       reduceToMixed<readonly Fill[]>(
-        nodes.map((n) => itemsById.get(n.id) ?? EMPTY_FILLS),
+        targets.map(
+          ({ target }) =>
+            itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_FILLS,
+        ),
         EMPTY_FILLS,
         sameFillList,
       ),
-    [itemsById, nodes],
+    [itemsByTarget, targets],
   );
   const mixed = isMixed(fillsOrMixed);
   const fills = mixed ? EMPTY_FILLS : fillsOrMixed;
 
   const writeUpdate = (label: string, index: number, patch: Partial<Fill>) =>
-    edit(label, (id) => {
-      const itemId = itemIdsById.get(id)?.[index];
+    edit(label, ({ target }) => {
+      const key = sceneTargetKey(target);
+      const itemId = itemIdsByTarget.get(key)?.[index];
       return itemId === undefined
         ? undefined
         : {
             kind: 'update-collection-item',
-            target: { kind: 'node', nodeId: id },
+            target,
             collection: 'fills',
             itemId,
             itemIndex: index,
@@ -76,21 +84,21 @@ export function useFill(ids: readonly string[]) {
     fills,
     mixed,
     addFill: () =>
-      edit('Add fill', (id) => ({
+      edit('Add fill', ({ target }) => ({
         kind: 'insert-collection-item',
-        target: { kind: 'node', nodeId: id },
+        target,
         collection: 'fills',
         itemId: generateId(),
         item: newFill,
       })),
     removeFill: (index: number) =>
-      edit('Remove fill', (id) => {
-        const itemId = itemIdsById.get(id)?.[index];
+      edit('Remove fill', ({ target }) => {
+        const itemId = itemIdsByTarget.get(sceneTargetKey(target))?.[index];
         return itemId === undefined
           ? undefined
           : {
               kind: 'remove-collection-item',
-              target: { kind: 'node', nodeId: id },
+              target,
               collection: 'fills',
               itemId,
               itemIndex: index,
@@ -113,13 +121,13 @@ export function useFill(ids: readonly string[]) {
      * while the one-click "Replace mixed fills" button is a single discrete atomic.
      */
     collapseTo: (paint: Paint, opacity: number) =>
-      edit('Replace fill', (id) => ({
+      edit('Replace fill', ({ target }) => ({
         kind: 'replace-collection',
-        target: { kind: 'node', nodeId: id },
+        target,
         collection: 'fills',
         items: [
           {
-            referenceId: collapseItemIds.get(id)!,
+            referenceId: collapseItemIds.get(sceneTargetKey(target))!,
             paint,
             opacity,
             visible: true,
@@ -128,9 +136,9 @@ export function useFill(ids: readonly string[]) {
       })),
     /** Remove every fill from every selected node. */
     clearAll: () =>
-      edit('Clear fills', (id) => ({
+      edit('Clear fills', ({ target }) => ({
         kind: 'replace-collection',
-        target: { kind: 'node', nodeId: id },
+        target,
         collection: 'fills',
         items: [],
       })),

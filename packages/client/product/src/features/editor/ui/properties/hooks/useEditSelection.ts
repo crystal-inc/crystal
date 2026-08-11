@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import type { EditIntent } from '@repo/engine/operations';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 
 /**
@@ -10,26 +11,26 @@ import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEdit
  * the same intents are committed as one discrete workspace action.
  */
 export function useEditSelection(
-  ids: readonly string[],
+  targets: readonly ResolvedSceneTarget[],
 ): (
   label: string,
-  intentsFor: (id: string) => EditIntent | readonly EditIntent[] | undefined,
+  intentsFor: (
+    target: ResolvedSceneTarget,
+  ) => EditIntent | readonly EditIntent[] | undefined,
 ) => void {
   const { write } = useLiveEditSession();
-  const key = ids.join(',');
   return useCallback(
     (label, intentsFor) => {
-      if (ids.length === 0) return;
+      if (targets.length === 0) return;
       const intents: EditIntent[] = [];
-      for (const id of ids) {
-        const next = intentsFor(id);
+      for (const target of targets) {
+        const next = intentsFor(target);
         if (next === undefined) continue;
         if (Array.isArray(next)) intents.push(...next);
         else intents.push(next as EditIntent);
       }
       write(label, intents);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, write],
+    [targets, write],
   );
 }

@@ -4,6 +4,7 @@ import {
   useExportSettings,
 } from '../hooks/useExportSettings';
 import { ExportRow } from './ExportRow';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /**
  * The Export authoring section (layer E — the point of the feature). Mirrors the
@@ -11,9 +12,14 @@ import { ExportRow } from './ExportRow';
  * stored settings. Editing that virtual row materializes it in `exportSettings`;
  * existing stored rows continue to render normally.
  */
-export function ExportSection({ ids }: { ids: readonly string[] }) {
-  const { settings, updateExport, removeExport, runExport } =
-    useExportSettings(ids);
+export function ExportSection({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
+  const { settings, updateExport, removeExport, runExport } = useExportSettings(
+    selection.targets,
+  );
   const visibleSettings =
     settings.length > 0 ? settings : [makeDefaultExportSetting()];
 

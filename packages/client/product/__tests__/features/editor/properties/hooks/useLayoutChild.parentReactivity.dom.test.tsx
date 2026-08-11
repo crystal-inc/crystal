@@ -1,3 +1,4 @@
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
@@ -8,7 +9,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useLayoutChild } from '@/features/editor/ui/properties/hooks/useAutoLayout';
 import type { LayoutConfig } from '@repo/engine/layout';
-import  { createTestNode } from '@repo/engine/testing';
+import { createTestNode } from '@repo/engine/testing';
 
 const baseLayout: LayoutConfig = {
   mode: 'horizontal',
@@ -28,7 +29,9 @@ async function setup(): Promise<{
   doc: WorkspaceDoc;
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `t-${crypto.randomUUID()}`,
+  });
   setCurrentDoc(doc);
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
@@ -57,7 +60,7 @@ describe('useLayoutChild — parent reactivity', () => {
     const { result } = renderHook(
       () => {
         renderCount++;
-        return useLayoutChild(['child']);
+        return useLayoutChild(useResolvedNodeTargets(['child']));
       },
       { wrapper },
     );
@@ -85,21 +88,29 @@ describe('useLayoutChild — parent reactivity', () => {
     const { doc, wrapper } = await setup();
     const graph = doc.getPages()[0]!.sceneGraph;
     graph.addNode({
-      ...createTestNode('frame', { children: { clipContent: true, layout: baseLayout } }),
+      ...createTestNode('frame', {
+        children: { clipContent: true, layout: baseLayout },
+      }),
       id: 'parent',
     });
-    graph.addNode({
-      ...createTestNode('group', {
-        layoutChild: {
-          sizingAlongPrimary: 'fill',
-          sizingAlongCross: 'fill',
-          isAbsolute: false,
-        },
-        constraints: { horizontal: 'max', vertical: 'center' },
-      }),
-      id: 'child',
-    }, 'parent');
-    const { result } = renderHook(() => useLayoutChild(['child']), { wrapper });
+    graph.addNode(
+      {
+        ...createTestNode('group', {
+          layoutChild: {
+            sizingAlongPrimary: 'fill',
+            sizingAlongCross: 'fill',
+            isAbsolute: false,
+          },
+          constraints: { horizontal: 'max', vertical: 'center' },
+        }),
+        id: 'child',
+      },
+      'parent',
+    );
+    const { result } = renderHook(
+      () => useLayoutChild(useResolvedNodeTargets(['child'])),
+      { wrapper },
+    );
 
     await act(async () => {
       result.current.setIsAbsolute(true);

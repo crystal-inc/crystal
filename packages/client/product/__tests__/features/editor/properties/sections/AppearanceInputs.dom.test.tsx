@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
@@ -16,7 +17,12 @@ describe('AppearanceInputs', () => {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
     page.sceneGraph.addNode(rect);
-    rendered.rerender(<AppearanceInputs ids={[rect.id]} />);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[rect.id]}
+        component={AppearanceInputs}
+      />,
+    );
 
     const toggle = screen.getByRole('button', { name: 'Appearance' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');

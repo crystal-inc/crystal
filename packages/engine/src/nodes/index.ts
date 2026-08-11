@@ -8,9 +8,13 @@ export * from './typeConfig';
 export {
   getPropertyDefinition,
   INSTANCE_LAYER_CAPABILITIES,
+  propertyTargetKey,
   resolveEditDecision,
 } from './propertySchema/accessors';
-export { NODE_FIELD_SCHEMA, NODE_PROPERTY_SCHEMA } from './propertySchema/schema';
+export {
+  NODE_FIELD_SCHEMA,
+  NODE_PROPERTY_SCHEMA,
+} from './propertySchema/schema';
 export type { BindablePropertyTarget } from './propertySchema/schema';
 export type {
   CollectionItemFieldTarget,

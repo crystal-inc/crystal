@@ -1,3 +1,4 @@
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 /**
  * Advanced cases for `useText`: PM-position boundaries, paragraph attrs with
  * range, reactivity to selection moves and mark mutations, multi-paragraph
@@ -7,7 +8,7 @@
  * Each test seeds a deterministic PM doc, mutates it via the engine's
  * `applyMarkToYFragment` / `applyParagraphAttrToYFragment` helpers, sets up
  * the `useEditingStore` state to simulate the active PM editor, and asserts
- * `useText(ids)` returns what the property panel would render.
+ * `useText(useResolvedNodeTargets(ids))` returns what the property panel would render.
  *
  * Position arithmetic refresher for the seeded docs used below:
  *
@@ -174,7 +175,10 @@ describe('useText — PM-range boundary semantics', () => {
     applyMark(doc, graph, 't1', 'fontWeight', 700, { from: 1, to: 6 }); // "hello" → bold
 
     setEditing('t1', 2, 5); // inside "ell"
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(700);
   });
 
@@ -185,7 +189,10 @@ describe('useText — PM-range boundary semantics', () => {
     applyMark(doc, graph, 't1', 'fontWeight', 700, { from: 1, to: 6 });
 
     setEditing('t1', 1, 6); // exactly "hello"
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(700);
   });
 
@@ -196,7 +203,10 @@ describe('useText — PM-range boundary semantics', () => {
     applyMark(doc, graph, 't1', 'fontWeight', 700, { from: 1, to: 6 });
 
     setEditing('t1', 1, 7); // "hello " — includes the space which is in the 400 run
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(MIXED);
   });
 
@@ -207,7 +217,10 @@ describe('useText — PM-range boundary semantics', () => {
     applyMark(doc, graph, 't1', 'fontWeight', 700, { from: 1, to: 6 });
 
     setEditing('t1', 7, 12); // "world"
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(400);
   });
 
@@ -218,7 +231,10 @@ describe('useText — PM-range boundary semantics', () => {
     applyMark(doc, graph, 't1', 'fontWeight', 700, { from: 1, to: 6 });
 
     setEditing('t1', 6, 1); // backwards — should still cover "hello"
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(700);
   });
 
@@ -231,7 +247,10 @@ describe('useText — PM-range boundary semantics', () => {
     applyMark(doc, graph, 't1', 'fontSize', 28, { from: 9, to: 12 }); // ccc → 28
 
     setEditing('t1', 5, 8); // exactly "bbb"
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(20);
   });
 
@@ -244,7 +263,10 @@ describe('useText — PM-range boundary semantics', () => {
     applyMark(doc, graph, 't1', 'fontSize', 28, { from: 9, to: 12 });
 
     setEditing('t1', 1, 12); // everything
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(MIXED);
   });
 });
@@ -258,7 +280,10 @@ describe('useText — paragraph attrs with range', () => {
     applyParaAttr(doc, graph, 't1', 'textAlign', 'right', { from: 7, to: 13 }); // second para
 
     setEditing('t1', 8, 11); // inside "beta"
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.textAlign).toBe('right');
   });
 
@@ -270,7 +295,10 @@ describe('useText — paragraph attrs with range', () => {
     applyParaAttr(doc, graph, 't1', 'textAlign', 'right', { from: 7, to: 13 });
 
     setEditing('t1', 3, 10); // alp[ha\nbe]ta — spans the break
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.textAlign).toBe(MIXED);
   });
 
@@ -285,7 +313,10 @@ describe('useText — paragraph attrs with range', () => {
     });
 
     setEditing('t1', 1, 6); // inside alpha
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.paragraphSpacing).toBe(4);
   });
 });
@@ -299,7 +330,10 @@ describe('useText — structural-value marks (lineHeight, letterSpacing)', () =>
     applyMark(doc, graph, 't1', 'lineHeight', lh, { from: 1, to: 6 });
 
     setEditing('t1', 2, 5);
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.lineHeight).toEqual({ unit: 'px', value: 28 });
   });
 
@@ -325,7 +359,10 @@ describe('useText — structural-value marks (lineHeight, letterSpacing)', () =>
     );
 
     setEditing('t1', 1, 12);
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.lineHeight).toBe(MIXED);
   });
 
@@ -342,7 +379,10 @@ describe('useText — structural-value marks (lineHeight, letterSpacing)', () =>
     applyMark(doc, graph, 't1', 'letterSpacing', ls2, { from: 7, to: 12 }); // "world"
 
     // No editing — whole-doc reduction. Every run carries { px, 2 } — eqLetterSpacing returns true.
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.letterSpacing).toEqual({ unit: 'px', value: 2 });
   });
 });
@@ -358,7 +398,10 @@ describe('useText — multiple marks within range', () => {
     // fontWeight on "world" stays 400 (default).
 
     setEditing('t1', 1, 12);
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(MIXED);
     expect(result.current!.fontWeight).toBe(MIXED);
   });
@@ -372,7 +415,10 @@ describe('useText — multiple marks within range', () => {
     applyMark(doc, graph, 't1', 'fontWeight', 700); // whole doc → uniform 700
 
     setEditing('t1', 1, 12);
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(MIXED);
     expect(result.current!.fontWeight).toBe(700);
   });
@@ -386,7 +432,10 @@ describe('useText — reactivity', () => {
     applyMark(doc, graph, 't1', 'fontWeight', 700, { from: 1, to: 6 });
 
     setEditing('t1', 1, 6);
-    const { result, rerender } = renderHook(() => useText(['t1']), { wrapper });
+    const { result, rerender } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(700);
 
     setEditing('t1', 7, 12);
@@ -404,7 +453,10 @@ describe('useText — reactivity', () => {
     seedOneParagraph(doc, graph, 't1', 'hello world');
 
     setEditing('t1', 1, 6); // selecting "hello"
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(400); // default
 
     await act(async () => {
@@ -420,7 +472,10 @@ describe('useText — reactivity', () => {
     applyMark(doc, graph, 't1', 'fontWeight', 700, { from: 1, to: 6 });
 
     setEditing('t1', 1, 6); // "hello"
-    const { result, rerender } = renderHook(() => useText(['t1']), { wrapper });
+    const { result, rerender } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(700);
 
     setEditing(null);
@@ -441,12 +496,18 @@ describe('useText — multi-selection interactions with active editing', () => {
 
     // Editing t1 over "hello" (range scopes t1 to 700). t2 is read whole-doc (uniform 700).
     setEditing('t1', 1, 6);
-    const { result } = renderHook(() => useText(['t1', 't2']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1', 't2'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(700); // common across both reads
 
     // Move the selection to "world" inside t1 — t1 narrows to 400, t2 still 700 → MIXED.
     setEditing('t1', 7, 12);
-    const { result: r2 } = renderHook(() => useText(['t1', 't2']), { wrapper });
+    const { result: r2 } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1', 't2'])),
+      { wrapper },
+    );
     expect(r2.current!.fontWeight).toBe(MIXED);
   });
 
@@ -459,7 +520,10 @@ describe('useText — multi-selection interactions with active editing', () => {
     applyMark(doc, graph, 't2', 'fontWeight', 700);
 
     setEditing('t1', 1, 6); // editing t1, but panel shows only t2
-    const { result } = renderHook(() => useText(['t2']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t2'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(700);
   });
 });
@@ -471,7 +535,10 @@ describe('useText — applyTextMark op integration', () => {
     seedOneParagraph(doc, graph, 't1', 'hello world');
 
     // No editing, no range — whole-doc read.
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(400);
 
     // Write fontWeight 700 to just "hello".
@@ -489,12 +556,18 @@ describe('useText — applyTextMark op integration', () => {
 
     // Now narrow the panel by entering edit mode with selection over "hello" → reads 700.
     setEditing('t1', 1, 6);
-    const { result: r2 } = renderHook(() => useText(['t1']), { wrapper });
+    const { result: r2 } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(r2.current!.fontWeight).toBe(700);
 
     // Narrow to "world" — reads 400.
     setEditing('t1', 7, 12);
-    const { result: r3 } = renderHook(() => useText(['t1']), { wrapper });
+    const { result: r3 } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(r3.current!.fontWeight).toBe(400);
   });
 
@@ -511,7 +584,10 @@ describe('useText — applyTextMark op integration', () => {
       });
     });
 
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     await waitFor(() => expect(result.current!.fontWeight).toBe(700));
   });
 
@@ -530,7 +606,10 @@ describe('useText — applyTextMark op integration', () => {
       });
     });
 
-    const { result } = renderHook(() => useText(['t1', 't2']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1', 't2'])),
+      { wrapper },
+    );
     await waitFor(() => expect(result.current!.fontSize).toBe(32));
   });
 
@@ -557,15 +636,24 @@ describe('useText — applyTextMark op integration', () => {
     });
 
     setEditing('t1', 1, 6);
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(20);
 
     setEditing('t1', 7, 12);
-    const { result: r2 } = renderHook(() => useText(['t1']), { wrapper });
+    const { result: r2 } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(r2.current!.fontSize).toBe(28);
 
     setEditing('t1', 1, 12);
-    const { result: r3 } = renderHook(() => useText(['t1']), { wrapper });
+    const { result: r3 } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(r3.current!.fontSize).toBe(MIXED);
   });
 
@@ -576,7 +664,10 @@ describe('useText — applyTextMark op integration', () => {
 
     // Simulate the TextInputs flow: user has "hello" selected, clicks 24px in size input.
     setEditing('t1', 1, 6);
-    const { result, rerender } = renderHook(() => useText(['t1']), { wrapper });
+    const { result, rerender } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(16); // initial
 
     await act(async () => {
@@ -609,7 +700,10 @@ describe('useText — empty / degenerate cases', () => {
     // whole-doc reduction that would otherwise smear unrelated runs into the
     // result.
     setEditing('t1', 3, 3);
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(700);
   });
 
@@ -625,7 +719,10 @@ describe('useText — empty / degenerate cases', () => {
     // weight 400. This is the natural cursor-mode read; clamping to a
     // mid-paragraph position would be a UI choice, not a hook responsibility.
     setEditing('t1', null, null);
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(400);
   });
 
@@ -634,7 +731,10 @@ describe('useText — empty / degenerate cases', () => {
     graph.addNode({ ...createTestNode('text'), id: 't1' });
     // Default factory-seeded doc has one empty paragraph (no runs).
     setEditing('t1', 0, 2); // span the whole empty doc
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(16);
     expect(result.current!.fontWeight).toBe(400);
   });

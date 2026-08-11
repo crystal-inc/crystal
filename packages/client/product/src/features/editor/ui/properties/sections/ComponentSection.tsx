@@ -9,6 +9,9 @@ import { Properties } from '../index';
 import { InstanceOptionsMenu } from '../instance-menu';
 import { ComponentPropertiesEditor } from './ComponentPropertiesEditor';
 import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 /** Per-instance TEXT property input — draft + commit-on-Enter/blur (CP-D). */
 function TextPropertyInput({
@@ -34,8 +37,12 @@ function TextPropertyInput({
   );
 }
 
-export function ComponentSection({ nodeId }: { nodeId: string }) {
-  const data = useComponentSection(nodeId);
+export function ComponentSection({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
+  const data = useComponentSection(selection);
   const { select } = useSelectionActions();
 
   if (!data) return null;
@@ -44,70 +51,122 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
     return (
       <Properties.Section
         label={data.componentName}
-        action={<InstanceOptionsMenu instanceIds={[nodeId]} />}
+        action={
+          data.instanceNodeId ? (
+            <InstanceOptionsMenu instanceIds={[data.instanceNodeId]} />
+          ) : undefined
+        }
       >
         <Properties.Stack>
+          {data.sourceOptions.length > 0 && (
+            <PropertyDecisionBoundary
+              availability={selection.property(
+                PROPERTY_TARGET.instance.componentSetId,
+              )}
+            >
+              <Select
+                aria-label='Swap component'
+                value={data.componentSetId}
+                onChange={data.swapSource}
+                options={data.sourceOptions}
+                className='w-full'
+              />
+            </PropertyDecisionBoundary>
+          )}
           {data.axes.length > 0
             ? // Grouped per-axis dropdowns — one Select per VARIANT axis.
               data.axes.map((axis) => (
-                <Select
+                <PropertyDecisionBoundary
                   key={axis.def.id}
-                  aria-label={axis.def.name}
-                  value={axis.value}
-                  onChange={(value) => data.setAxis(axis.def.id, value)}
-                  options={axis.options}
-                  className='w-full'
-                />
+                  availability={selection.property(
+                    PROPERTY_TARGET.instance.variantId,
+                  )}
+                >
+                  <Select
+                    aria-label={axis.def.name}
+                    value={axis.value}
+                    onChange={(value) => data.setAxis(axis.def.id, value)}
+                    options={axis.options}
+                    className='w-full'
+                  />
+                </PropertyDecisionBoundary>
               ))
             : // Opaque / imported set (no derivable axes) → flat variant selector.
               data.variants.length > 0 && (
-                <Select
-                  aria-label='Variant'
-                  value={data.variantId}
-                  onChange={data.switchVariant}
-                  options={data.variants.map((v) => ({
-                    value: v.id,
-                    label: v.name,
-                  }))}
-                  className='w-full'
-                />
+                <PropertyDecisionBoundary
+                  availability={selection.property(
+                    PROPERTY_TARGET.instance.variantId,
+                  )}
+                >
+                  <Select
+                    aria-label='Variant'
+                    value={data.variantId}
+                    onChange={data.switchVariant}
+                    options={data.variants.map((v) => ({
+                      value: v.id,
+                      label: v.name,
+                    }))}
+                    className='w-full'
+                  />
+                </PropertyDecisionBoundary>
               )}
           {/* Typed BOOLEAN properties → a toggle per prop, per-instance. */}
           {data.booleans.map((b) => (
-            <Properties.Field key={b.def.id}>
-              <Properties.Row label={b.def.name}>
-                <Toggle
-                  aria-label={b.def.name}
-                  checked={b.value}
-                  onChange={(checked) => data.setBoolean(b.def.id, checked)}
-                />
-              </Properties.Row>
-            </Properties.Field>
+            <PropertyDecisionBoundary
+              key={b.def.id}
+              availability={selection.property(
+                PROPERTY_TARGET.componentProperties.value(b.def.id),
+              )}
+            >
+              <Properties.Field>
+                <Properties.Row label={b.def.name}>
+                  <Toggle
+                    aria-label={b.def.name}
+                    checked={b.value}
+                    onChange={(checked) => data.setBoolean(b.def.id, checked)}
+                  />
+                </Properties.Row>
+              </Properties.Field>
+            </PropertyDecisionBoundary>
           ))}
           {/* Typed TEXT properties → a text input per prop, per-instance (CP-D). */}
           {data.texts.map((t) => (
-            <Properties.Field key={t.def.id}>
-              <TextPropertyInput
-                label={t.def.name}
-                value={t.value}
-                onCommit={(next) => data.setText(t.def.id, next)}
-              />
-            </Properties.Field>
+            <PropertyDecisionBoundary
+              key={t.def.id}
+              availability={selection.property(
+                PROPERTY_TARGET.componentProperties.value(t.def.id),
+              )}
+            >
+              <Properties.Field>
+                <TextPropertyInput
+                  label={t.def.name}
+                  value={t.value}
+                  onCommit={(next) => data.setText(t.def.id, next)}
+                />
+              </Properties.Field>
+            </PropertyDecisionBoundary>
           ))}
           {/* Typed INSTANCE_SWAP properties → a component picker per prop
               (preferred targets first), per-instance. */}
           {data.swaps.map((s) => (
-            <Properties.Field key={s.def.id}>
-              <Properties.Row label={s.def.name}>
-                <Select
-                  aria-label={s.def.name}
-                  value={s.value}
-                  onChange={(value) => data.setSwap(s.def.id, value)}
-                  options={s.options}
-                  className='w-32'
-                />
-              </Properties.Row>
-            </Properties.Field>
+            <PropertyDecisionBoundary
+              key={s.def.id}
+              availability={selection.property(
+                PROPERTY_TARGET.componentProperties.value(s.def.id),
+              )}
+            >
+              <Properties.Field>
+                <Properties.Row label={s.def.name}>
+                  <Select
+                    aria-label={s.def.name}
+                    value={s.value}
+                    onChange={(value) => data.setSwap(s.def.id, value)}
+                    options={s.options}
+                    className='w-32'
+                  />
+                </Properties.Row>
+              </Properties.Field>
+            </PropertyDecisionBoundary>
           ))}
           {/* "Apply instance-swap property" — on a NESTED instance being authored
               inside a component definition, bind its identity to a swap def. */}

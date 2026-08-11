@@ -1,3 +1,4 @@
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
@@ -58,7 +59,10 @@ describe('useFill', () => {
     } = base.components;
     graph.addNode({ ...base, id: 'instance', components });
 
-    const { result } = renderHook(() => useFill(['instance']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['instance'])),
+      { wrapper },
+    );
     expect(result.current.fills).toEqual([RED]);
 
     act(() => graph.replaceCollectionItems(variant.id, 'fills', [GREEN]));
@@ -87,7 +91,10 @@ describe('useFill', () => {
     const version = graph.getVersion();
     const undoEntries = doc.undo.undoStackLength;
 
-    const { result } = renderHook(() => useFill(['instance']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['instance'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.updateFill(0, { paint: RED.paint });
       await Promise.resolve();
@@ -118,7 +125,10 @@ describe('useFill', () => {
     } = base.components;
     graph.addNode({ ...base, id: 'instance', components });
 
-    const { result } = renderHook(() => useFill(['instance']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['instance'])),
+      { wrapper },
+    );
     await act(async () => result.current.addFill());
 
     const overridden = graph.getNode('instance')?.components.fills?.fills;
@@ -146,7 +156,10 @@ describe('useFill', () => {
     graph.addNode({ ...base, id: 'instance', components });
     doc.undo.clear();
 
-    const { result } = renderHook(() => useFill(['instance']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['instance'])),
+      { wrapper },
+    );
     await act(async () => result.current.updateFill(0, { paint: BLUE.paint }));
     const overridden = graph.getNode('instance')?.components.fills?.fills;
     expect(overridden).toHaveLength(1);
@@ -180,7 +193,10 @@ describe('useFill', () => {
       id: 'a',
     });
 
-    const { result } = renderHook(() => useFill(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     expect(result.current.fills).toHaveLength(1);
   });
 
@@ -196,7 +212,10 @@ describe('useFill', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(() => useFill(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.addFill();
     });
@@ -224,7 +243,10 @@ describe('useFill', () => {
     // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useFill(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.updateFill(0, { opacity: 0.25 });
       await Promise.resolve();
@@ -264,7 +286,10 @@ describe('useFill — mixed (whole-section)', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(() => useFill(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     expect(result.current.mixed).toBe(true);
     expect(result.current.fills).toHaveLength(0);
   });
@@ -288,7 +313,10 @@ describe('useFill — mixed (whole-section)', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(() => useFill(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     expect(result.current.mixed).toBe(false);
     expect(result.current.fills).toHaveLength(1);
   });
@@ -301,7 +329,10 @@ describe('useFill — mixed (whole-section)', () => {
       id: 'a',
     });
 
-    const { result } = renderHook(() => useFill(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     expect(result.current.mixed).toBe(false);
     expect(result.current.fills).toHaveLength(2);
   });
@@ -321,7 +352,10 @@ describe('useFill — mixed (whole-section)', () => {
 
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useFill(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     expect(result.current.mixed).toBe(true);
 
     await act(async () => {
@@ -367,7 +401,10 @@ describe('useFill — mixed (whole-section)', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(() => useFill(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.clearAll();
     });
@@ -422,7 +459,7 @@ const opacityOf = (doc: WorkspaceDoc, id: string) =>
 
 /** renderHook value: both the fill setters and the gesture lifecycle. */
 const useFillHarness = (ids: readonly string[]) => ({
-  fill: useFill(ids),
+  fill: useFill(useResolvedNodeTargets(ids)),
   gesture: useLiveEditSession(),
 });
 

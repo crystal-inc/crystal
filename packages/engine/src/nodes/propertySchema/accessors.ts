@@ -393,11 +393,28 @@ function isSupported(
 
   const component = propertyComponent(property);
   if (component === null) return true;
+  if (property.kind === 'collection-item-field') {
+    const items = nodeCollectionItems(context.node, property.component);
+    return items.some((item) => item.referenceId === property.itemId);
+  }
   return (
     canNodeTypeCarryComponent(context.node.type, component) &&
     (context.node.components[component] !== undefined ||
       NODE_PROPERTY_SCHEMA[component].create !== undefined)
   );
+}
+
+function nodeCollectionItems(
+  node: BaseNode,
+  component: CollectionItemFieldTarget['component'],
+): readonly { readonly referenceId?: string }[] {
+  const value = node.components[component] as
+    | Record<string, unknown>
+    | undefined;
+  const items = value?.[component];
+  return Array.isArray(items)
+    ? (items as readonly { readonly referenceId?: string }[])
+    : [];
 }
 
 function resolveOneTargetDecision(

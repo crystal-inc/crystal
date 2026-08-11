@@ -1,6 +1,8 @@
 import type { Effect, Fill, Stroke } from '@repo/paint';
+import { uniformValue } from '@repo/shared';
 import type { LayoutConfig, LayoutChildConfig } from '../../layout/types';
 import { DEFAULT_LAYOUT_CHILD_CONFIG } from '../../layout/defaults';
+import { createDefaultConstraints } from '../../layout/constraints';
 import type {
   AppearanceComponent,
   ChildrenComponent,
@@ -72,14 +74,15 @@ const textDocument = (
   capabilities: readonly EditCapability[],
 ): TextDocumentDefinition => ({ kind: 'text-document', capabilities });
 
-const nested = <Value extends object>() =>
+const nested =
+  <Value extends object>() =>
   <const Schema extends FieldSchemas<Value>>(
     value: Schema & Record<Exclude<keyof Schema, keyof Value>, never>,
-  ) => ({ kind: 'nested', capabilities: [], fields: value } as const);
+  ) =>
+    ({ kind: 'nested', capabilities: [], fields: value }) as const;
 
-const stableCollection = <Item extends object>(
-  capabilities: readonly EditCapability[],
-) =>
+const stableCollection =
+  <Item extends object>(capabilities: readonly EditCapability[]) =>
   <const Schema extends FieldSchemas<Item>>(
     itemFields: Schema & Record<Exclude<keyof Schema, keyof Item>, never>,
   ) =>
@@ -98,12 +101,12 @@ const dynamicRecord = (
   bindable,
 });
 
-const fields = <Value extends object>(
-  options: { readonly create?: () => Value } = {},
-) =>
+const fields =
+  <Value extends object>(options: { readonly create?: () => Value } = {}) =>
   <const Schema extends FieldSchemas<Value>>(
     value: Schema & Record<Exclude<keyof Schema, keyof Value>, never>,
-  ) => ({ kind: 'fields', fields: value, ...options } as const);
+  ) =>
+    ({ kind: 'fields', fields: value, ...options }) as const;
 
 const STYLE = ['style'] as const;
 const CONTENT = ['content'] as const;
@@ -125,7 +128,7 @@ export const NODE_PROPERTY_SCHEMA = {
     locked: property(['lock']),
     blendMode: property(STYLE),
   }),
-  fills: fields<FillComponent>()({
+  fills: fields<FillComponent>({ create: () => ({ fills: [] }) })({
     fills: stableCollection<Fill>(STYLE)({
       referenceId: internal(),
       paint: property(STYLE, true),
@@ -134,7 +137,7 @@ export const NODE_PROPERTY_SCHEMA = {
       blendMode: property(STYLE),
     }),
   }),
-  strokes: fields<StrokeComponent>()({
+  strokes: fields<StrokeComponent>({ create: () => ({ strokes: [] }) })({
     strokes: stableCollection<Stroke>(STYLE)({
       referenceId: internal(),
       paint: property(STYLE, true),
@@ -148,7 +151,7 @@ export const NODE_PROPERTY_SCHEMA = {
       dashOffset: property(STYLE),
     }),
   }),
-  effects: fields<EffectsComponent>()({
+  effects: fields<EffectsComponent>({ create: () => ({ effects: [] }) })({
     effects: stableCollection<Effect>(STYLE)({
       referenceId: internal(),
       type: property(STYLE),
@@ -163,10 +166,14 @@ export const NODE_PROPERTY_SCHEMA = {
       blendMode: property(STYLE),
     }),
   }),
-  cornerRadius: fields<CornerRadiusComponent>()({
+  cornerRadius: fields<CornerRadiusComponent>({
+    create: () => ({ cornerRadius: uniformValue(0) }),
+  })({
     cornerRadius: property(STYLE, true),
   }),
-  cornerSmoothing: fields<CornerSmoothingComponent>()({
+  cornerSmoothing: fields<CornerSmoothingComponent>({
+    create: () => ({ cornerSmoothing: 0 }),
+  })({
     cornerSmoothing: property(STYLE),
   }),
   children: fields<ChildrenComponent>()({
@@ -199,11 +206,13 @@ export const NODE_PROPERTY_SCHEMA = {
     minHeight: property(['layout-child'], true),
     maxHeight: property(['layout-child'], true),
   }),
-  constraints: fields<ConstraintsComponent>()({
+  constraints: fields<ConstraintsComponent>({
+    create: createDefaultConstraints,
+  })({
     horizontal: property(['constraints']),
     vertical: property(['constraints']),
   }),
-  layoutGrids: fields<LayoutGridComponent>()({
+  layoutGrids: fields<LayoutGridComponent>({ create: () => ({ grids: [] }) })({
     grids: property(['layout-container']),
   }),
   text: fields<TextComponent>()({
@@ -238,7 +247,9 @@ export const NODE_PROPERTY_SCHEMA = {
     pointCount: property(VECTOR_GEOMETRY),
     innerRatio: property(VECTOR_GEOMETRY),
   }),
-  exportSettings: fields<ExportSettingsComponent>()({
+  exportSettings: fields<ExportSettingsComponent>({
+    create: () => ({ settings: [] }),
+  })({
     settings: property(['export']),
   }),
   componentSet: fields<ComponentSetComponent>()({
@@ -266,7 +277,9 @@ export const NODE_PROPERTY_SCHEMA = {
     characters: internal(),
     mainComponent: internal(),
   }),
-  componentProperties: fields<ComponentPropertiesComponent>()({
+  componentProperties: fields<ComponentPropertiesComponent>({
+    create: () => ({ values: {} }),
+  })({
     values: dynamicRecord(['component-property']),
   }),
   valueSources: fields<ValueSourcesComponent>()({
@@ -336,11 +349,12 @@ type StableCollectionDefinitionFor<
 
 type StableCollectionItemFieldsFor<
   Component extends CollectionItemFieldTarget['component'],
-> = StableCollectionDefinitionFor<Component> extends {
-  readonly itemFields: infer ItemFields;
-}
-  ? ItemFields
-  : never;
+> =
+  StableCollectionDefinitionFor<Component> extends {
+    readonly itemFields: infer ItemFields;
+  }
+    ? ItemFields
+    : never;
 
 type BindableCollectionFields<
   Component extends CollectionItemFieldTarget['component'],

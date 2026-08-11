@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useRef } from 'react';
 import { EDIT_LABEL, editLabelFor } from '@/features/editor/core/constants';
-import {
-  useSceneNodes,
-} from '@/features/editor/core/stores/scene';
+import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
-import { getNodeAutoLayout, type LayoutConfig, type LayoutChildConfig } from '@repo/engine/layout';
+import {
+  getNodeAutoLayout,
+  type LayoutConfig,
+  type LayoutChildConfig,
+} from '@repo/engine/layout';
 import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
 import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
 import type { NodeId } from '@repo/engine/nodes';
@@ -14,10 +16,12 @@ import {
   type EditIntent,
   type LayoutEditIntent,
 } from '@repo/engine/operations';
-import type {
-  PropertyTarget,
-  PropertyValue,
-} from '@repo/engine/nodes';
+import type { PropertyValue } from '@repo/engine/nodes';
+import {
+  sceneTargetKey,
+  type ResolvedSceneTarget,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import { LayoutLiveEditSession } from '@repo/renderer';
 import { useMountEffect } from '@repo/shared/react';
 import {
@@ -26,9 +30,15 @@ import {
 } from '@/features/editor/core/engine/currentLocalScene';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import type { NumberEditBinding } from '../inputs/NumberEditBinding';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 const layoutState = createStateProvider();
-type SourceableLayoutField = 'gap' | 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft';
+type SourceableLayoutField =
+  | 'gap'
+  | 'paddingTop'
+  | 'paddingRight'
+  | 'paddingBottom'
+  | 'paddingLeft';
 const SOURCEABLE_LAYOUT_FIELDS = new Set<SourceableLayoutField>([
   'gap',
   'paddingTop',
@@ -43,83 +53,20 @@ function isSourceableLayoutField(
   return SOURCEABLE_LAYOUT_FIELDS.has(field as SourceableLayoutField);
 }
 
-const LAYOUT_PROPERTIES = {
-  mode: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'mode'],
-  },
-  primaryAxisAlign: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'primaryAxisAlign'],
-  },
-  crossAxisAlign: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'crossAxisAlign'],
-  },
-  paddingTop: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'paddingTop'],
-  },
-  paddingRight: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'paddingRight'],
-  },
-  paddingBottom: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'paddingBottom'],
-  },
-  paddingLeft: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'paddingLeft'],
-  },
-  gap: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'gap'],
-  },
-  itemReverseZIndex: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'itemReverseZIndex'],
-  },
-  widthSizing: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'widthSizing'],
-  },
-  heightSizing: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'heightSizing'],
-  },
-  wrap: {
-    kind: 'component-field',
-    component: 'children',
-    path: ['layout', 'wrap'],
-  },
-} as const satisfies Record<keyof LayoutConfig, PropertyTarget>;
+const LAYOUT_PROPERTIES = PROPERTY_TARGET.children.layout;
 
 function layoutIntent<Key extends keyof LayoutConfig>(
-  nodeId: string,
+  target: SceneTarget,
   key: Key,
   value: PropertyValue<(typeof LAYOUT_PROPERTIES)[Key]>,
 ): LayoutEditIntent {
-  return createSetPropertyIntent(
-    { kind: 'node', nodeId },
-    LAYOUT_PROPERTIES[key],
-    value,
-  );
+  return createSetPropertyIntent(target, LAYOUT_PROPERTIES[key], value);
 }
 
-function useLayoutLiveEdit(ids: readonly string[]) {
-  const targetKey = ids.join('\0');
+function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
+  const targetKey = targets
+    .map(({ target }) => sceneTargetKey(target))
+    .join('\0');
   const current = useRef<{
     readonly session: LayoutLiveEditSession;
     readonly targetKey: string;
@@ -134,51 +81,63 @@ function useLayoutLiveEdit(ids: readonly string[]) {
     cancel();
     const localScene = getCurrentLocalScene();
     if (!localScene) return;
-    const session = new LayoutLiveEditSession({ state: layoutState, localScene });
+    const session = new LayoutLiveEditSession({
+      state: layoutState,
+      localScene,
+    });
     session.begin();
     current.current = { session, targetKey };
   }, [cancel, targetKey]);
-  const intents = useCallback((partial: Partial<LayoutConfig>) => {
-    const batch: LayoutEditIntent[] = [];
-    for (const id of ids) {
-      for (const key of Object.keys(partial) as (keyof LayoutConfig)[]) {
-        const rawValue = partial[key];
-        if (rawValue === undefined && key !== 'wrap') {
-          throw new Error(`Layout property '${key}' cannot be absent`);
-        }
-        const value = rawValue as PropertyValue<
-          (typeof LAYOUT_PROPERTIES)[typeof key]
-        >;
-        batch.push(layoutIntent(id, key, value));
-        if (isSourceableLayoutField(key)) {
-          batch.push({
-            kind: 'clear-binding',
-            target: { kind: 'node', nodeId: id },
-            binding: { kind: 'layout', field: key },
-          });
+  const intents = useCallback(
+    (partial: Partial<LayoutConfig>) => {
+      const batch: LayoutEditIntent[] = [];
+      for (const { target } of targets) {
+        for (const key of Object.keys(partial) as (keyof LayoutConfig)[]) {
+          const rawValue = partial[key];
+          if (rawValue === undefined && key !== 'wrap') {
+            throw new Error(`Layout property '${key}' cannot be absent`);
+          }
+          const value = rawValue as PropertyValue<
+            (typeof LAYOUT_PROPERTIES)[typeof key]
+          >;
+          batch.push(layoutIntent(target, key, value));
+          if (isSourceableLayoutField(key)) {
+            batch.push({
+              kind: 'clear-binding',
+              target,
+              binding: { kind: 'layout', field: key },
+            });
+          }
         }
       }
-    }
-    return batch;
-  }, [ids]);
-  const write = useCallback((nextLabel: string, partial: Partial<LayoutConfig>) => {
-    label.current = nextLabel;
-    const active = current.current;
-    if (active?.targetKey === targetKey) {
-      active.session.preview(intents(partial));
-      return;
-    }
-    active?.session.cancel();
-    current.current = null;
-    const localScene = getCurrentLocalScene();
-    if (!localScene) return;
-    const discrete = new LayoutLiveEditSession({ state: layoutState, localScene });
-    discrete.begin();
-    discrete.preview(intents(partial));
-    void discrete.commit(nextLabel).catch((error: unknown) => {
-      console.error('[useAutoLayout] commit failed', error);
-    });
-  }, [intents, targetKey]);
+      return batch;
+    },
+    [targets],
+  );
+  const write = useCallback(
+    (nextLabel: string, partial: Partial<LayoutConfig>) => {
+      label.current = nextLabel;
+      const active = current.current;
+      if (active?.targetKey === targetKey) {
+        active.session.preview(intents(partial));
+        return;
+      }
+      active?.session.cancel();
+      current.current = null;
+      const localScene = getCurrentLocalScene();
+      if (!localScene) return;
+      const discrete = new LayoutLiveEditSession({
+        state: layoutState,
+        localScene,
+      });
+      discrete.begin();
+      discrete.preview(intents(partial));
+      void discrete.commit(nextLabel).catch((error: unknown) => {
+        console.error('[useAutoLayout] commit failed', error);
+      });
+    },
+    [intents, targetKey],
+  );
   const end = useCallback(() => {
     const active = current.current;
     current.current = null;
@@ -191,12 +150,15 @@ function useLayoutLiveEdit(ids: readonly string[]) {
       console.error('[useAutoLayout] commit failed', error);
     });
   }, [targetKey]);
-  const binding = useCallback((field: keyof LayoutConfig): NumberEditBinding => ({
-    begin,
-    write: (value) => write(editLabelFor(String(field)), { [field]: value }),
-    end,
-    cancel,
-  }), [begin, cancel, end, write]);
+  const binding = useCallback(
+    (field: keyof LayoutConfig): NumberEditBinding => ({
+      begin,
+      write: (value) => write(editLabelFor(String(field)), { [field]: value }),
+      end,
+      cancel,
+    }),
+    [begin, cancel, end, write],
+  );
 
   useMountEffect(() => {
     const unsubscribe = subscribeCurrentLocalScene(cancel);
@@ -238,27 +200,41 @@ function layoutEq(
  * ADD/REMOVE go through the canonical ops, which already handle the multi-id
  * atomic boundary internally.
  */
-export function useAutoLayout(ids: readonly string[]) {
-  const nodes = useSceneNodes(ids);
-  const read = useNodeReader(ids, nodes);
-  const liveEdit = useLayoutLiveEdit(ids);
+export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const nodes = targets.map(({ node }) => node);
+  const read = useNodeReader(nodes);
+  const liveEdit = useLayoutLiveEdit(targets);
+  const nodeIds = targets.flatMap(({ target }) =>
+    target.kind === 'node' ? [target.nodeId] : [],
+  );
+  const hasOnlyNodeTargets = nodeIds.length === targets.length;
 
   const layoutRead = read<LayoutConfig | null>(
     (n) => getNodeAutoLayout(n) ?? null,
     layoutEq,
   );
+  const clipContent = read(
+    (node) => node.components.children?.clipContent ?? false,
+  );
 
   const hasAutoLayout = layoutRead !== null && typeof layoutRead === 'object';
-  const layout: LayoutConfig | null = hasAutoLayout ? (layoutRead as LayoutConfig) : null;
+  const layout: LayoutConfig | null = hasAutoLayout
+    ? (layoutRead as LayoutConfig)
+    : null;
 
   const addAutoLayout = (mode?: LayoutConfig['mode']) =>
-    applyAutoLayoutOp({
-      nodeIds: ids as readonly NodeId[],
-      ...(mode ? { config: { mode } } : {}),
-    });
+    hasOnlyNodeTargets
+      ? applyAutoLayoutOp({
+          nodeIds: nodeIds as readonly NodeId[],
+          ...(mode ? { config: { mode } } : {}),
+        })
+      : undefined;
 
   const removeAutoLayout = () =>
-    removeAutoLayoutOp({ nodeIds: ids as readonly NodeId[] });
+    hasOnlyNodeTargets
+      ? removeAutoLayoutOp({ nodeIds: nodeIds as readonly NodeId[] })
+      : undefined;
 
   const writeLayout = (label: string, partial: Partial<LayoutConfig>) =>
     liveEdit.write(label, partial);
@@ -267,7 +243,9 @@ export function useAutoLayout(ids: readonly string[]) {
     key: K,
     value: LayoutConfig[K],
   ) => {
-    writeLayout(editLabelFor(String(key)), { [key]: value } as Partial<LayoutConfig>);
+    writeLayout(editLabelFor(String(key)), {
+      [key]: value,
+    } as Partial<LayoutConfig>);
   };
 
   /** Patch multiple layout props in a single update — avoids the stale-closure
@@ -280,6 +258,15 @@ export function useAutoLayout(ids: readonly string[]) {
   return {
     hasAutoLayout,
     layout,
+    clipContent,
+    setClipContent: (value: boolean) =>
+      edit('Clip content', ({ target }) =>
+        createSetPropertyIntent(
+          target,
+          PROPERTY_TARGET.children.clipContent,
+          value,
+        ),
+      ),
     addAutoLayout,
     removeAutoLayout,
     setMode: (mode: LayoutConfig['mode']) => setLayoutProp('mode', mode),
@@ -313,10 +300,10 @@ export function useAutoLayout(ids: readonly string[]) {
   };
 }
 
-export function useLayoutChild(ids: readonly string[]) {
-  const edit = useEditSelection(ids);
-  const nodes = useSceneNodes(ids);
-  const read = useNodeReader(ids, nodes);
+export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const nodes = targets.map(({ node }) => node);
+  const read = useNodeReader(nodes);
 
   // Subscribe to parent nodes too, so a parent's auto-layout config change
   // (e.g. toggling auto-layout on the parent) reactively re-derives the
@@ -325,9 +312,7 @@ export function useLayoutChild(ids: readonly string[]) {
     () =>
       Array.from(
         new Set(
-          nodes
-            .map((n) => n.parentId)
-            .filter((p): p is string => p !== null),
+          nodes.map((n) => n.parentId).filter((p): p is string => p !== null),
         ),
       ),
     [nodes],
@@ -338,14 +323,11 @@ export function useLayoutChild(ids: readonly string[]) {
     [parents],
   );
 
-  const parentLayoutRead = read<LayoutConfig | null>(
-    (n) => {
-      if (!n.parentId) return null;
-      const parent = parentById.get(n.parentId);
-      return parent ? getNodeAutoLayout(parent) ?? null : null;
-    },
-    layoutEq,
-  );
+  const parentLayoutRead = read<LayoutConfig | null>((n) => {
+    if (!n.parentId) return null;
+    const parent = parentById.get(n.parentId);
+    return parent ? (getNodeAutoLayout(parent) ?? null) : null;
+  }, layoutEq);
   const layoutChildRead = read<LayoutChildConfig | null>(
     (n) => n.components.layoutChild ?? null,
   );
@@ -364,8 +346,7 @@ export function useLayoutChild(ids: readonly string[]) {
     label: string,
     key: Key,
     value: PropertyValue<(typeof LAYOUT_CHILD_PROPERTIES)[Key]>,
-  ) =>
-    edit(label, (id) => layoutChildIntent(id, key, value));
+  ) => edit(label, ({ target }) => layoutChildIntent(target, key, value));
 
   return {
     isInsideAutoLayout,
@@ -386,74 +367,24 @@ export function useLayoutChild(ids: readonly string[]) {
     setMaxHeight: (v: number | undefined) =>
       write(EDIT_LABEL.layoutChildSizeLimit, 'maxHeight', v),
     setIsAbsolute: (v: boolean) =>
-      edit(EDIT_LABEL.absolutePosition, (id) =>
+      edit(EDIT_LABEL.absolutePosition, ({ target }) =>
         v
           ? [
-              layoutChildIntent(id, 'isAbsolute', true),
-              layoutChildIntent(id, 'sizingAlongPrimary', 'fixed'),
-              layoutChildIntent(id, 'sizingAlongCross', 'fixed'),
+              layoutChildIntent(target, 'isAbsolute', true),
+              layoutChildIntent(target, 'sizingAlongPrimary', 'fixed'),
+              layoutChildIntent(target, 'sizingAlongCross', 'fixed'),
             ]
-          : layoutChildIntent(id, 'isAbsolute', false),
+          : layoutChildIntent(target, 'isAbsolute', false),
       ),
   };
 }
 
-const LAYOUT_CHILD_PROPERTIES = {
-  sizingAlongPrimary: {
-    kind: 'component-field',
-    component: 'layoutChild',
-    path: ['sizingAlongPrimary'],
-  },
-  sizingAlongCross: {
-    kind: 'component-field',
-    component: 'layoutChild',
-    path: ['sizingAlongCross'],
-  },
-  isAbsolute: {
-    kind: 'component-field',
-    component: 'layoutChild',
-    path: ['isAbsolute'],
-  },
-  primaryGrow: {
-    kind: 'component-field',
-    component: 'layoutChild',
-    path: ['primaryGrow'],
-  },
-  alignSelf: {
-    kind: 'component-field',
-    component: 'layoutChild',
-    path: ['alignSelf'],
-  },
-  minWidth: {
-    kind: 'component-field',
-    component: 'layoutChild',
-    path: ['minWidth'],
-  },
-  maxWidth: {
-    kind: 'component-field',
-    component: 'layoutChild',
-    path: ['maxWidth'],
-  },
-  minHeight: {
-    kind: 'component-field',
-    component: 'layoutChild',
-    path: ['minHeight'],
-  },
-  maxHeight: {
-    kind: 'component-field',
-    component: 'layoutChild',
-    path: ['maxHeight'],
-  },
-} as const satisfies Record<keyof LayoutChildConfig, PropertyTarget>;
+const LAYOUT_CHILD_PROPERTIES = PROPERTY_TARGET.layoutChild;
 
 function layoutChildIntent<Key extends keyof LayoutChildConfig>(
-  nodeId: string,
+  target: SceneTarget,
   key: Key,
   value: PropertyValue<(typeof LAYOUT_CHILD_PROPERTIES)[Key]>,
 ): EditIntent {
-  return createSetPropertyIntent(
-    { kind: 'node', nodeId },
-    LAYOUT_CHILD_PROPERTIES[key],
-    value,
-  );
+  return createSetPropertyIntent(target, LAYOUT_CHILD_PROPERTIES[key], value);
 }

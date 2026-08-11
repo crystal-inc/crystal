@@ -7,6 +7,7 @@ import {
   resolveEditDecision,
   serializePropertyOverrideValue,
 } from '../nodes/propertySchema/accessors';
+import { NODE_PROPERTY_SCHEMA } from '../nodes/propertySchema/schema';
 import type {
   EditDecision,
   PropertyTarget,
@@ -469,15 +470,19 @@ function withEffectiveCollectionSource(
   collection: CollectionKey,
 ): BaseNode {
   if (node.components[collection] !== undefined) return node;
-  if (resolved.target.kind !== 'node') return node;
-  const variantId = node.components.instance?.variantId;
-  if (variantId === undefined) return node;
-  const inherited = context.graph.getNode(variantId)?.components[collection];
-  return inherited === undefined
+  const variantId =
+    resolved.target.kind === 'node'
+      ? node.components.instance?.variantId
+      : undefined;
+  const inherited = variantId
+    ? context.graph.getNode(variantId)?.components[collection]
+    : undefined;
+  const component = inherited ?? NODE_PROPERTY_SCHEMA[collection].create?.();
+  return component === undefined
     ? node
     : {
         ...node,
-        components: { ...node.components, [collection]: inherited },
+        components: { ...node.components, [collection]: component },
       };
 }
 

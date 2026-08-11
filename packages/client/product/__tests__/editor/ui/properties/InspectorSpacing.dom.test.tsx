@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -50,7 +51,12 @@ async function renderNode(
 
 describe('inspector product spacing', () => {
   it('does not add top padding inside Effects', async () => {
-    const { user } = await renderNode(<EffectsInputs ids={['node']} />);
+    const { user } = await renderNode(
+      <PropertyPanelSelectionHarness
+        ids={['node']}
+        component={EffectsInputs}
+      />,
+    );
     await user.click(screen.getByRole('button', { name: 'Add effect' }));
     await user.click(screen.getByRole('menuitem', { name: 'Drop Shadow' }));
 

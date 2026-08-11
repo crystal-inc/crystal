@@ -1,19 +1,16 @@
 import { flipTransform, type FlipAxis } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import type { ResolvedSceneTarget, SceneTarget } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   createSetPropertyIntent,
   type EditIntent,
 } from '@repo/engine/operations';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import {
-  useSceneNodes,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
 import { flipSelection } from '@/features/editor/core/operations/flipSelection';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 /**
  * The transform fields a panel field writes ONE NUMBER onto.
@@ -27,16 +24,12 @@ type PerElementField = 'x' | 'y' | 'width' | 'height' | 'rotation';
 type NumericTransformField = PerElementField | 'skew';
 
 const NUMERIC_TRANSFORM_PROPERTIES = {
-  x: { kind: 'component-field', component: 'transform', path: ['x'] },
-  y: { kind: 'component-field', component: 'transform', path: ['y'] },
-  width: { kind: 'component-field', component: 'transform', path: ['width'] },
-  height: { kind: 'component-field', component: 'transform', path: ['height'] },
-  rotation: {
-    kind: 'component-field',
-    component: 'transform',
-    path: ['rotation'],
-  },
-  skew: { kind: 'component-field', component: 'transform', path: ['skew'] },
+  x: PROPERTY_TARGET.transform.x,
+  y: PROPERTY_TARGET.transform.y,
+  width: PROPERTY_TARGET.transform.width,
+  height: PROPERTY_TARGET.transform.height,
+  rotation: PROPERTY_TARGET.transform.rotation,
+  skew: PROPERTY_TARGET.transform.skew,
 } as const;
 
 const QUARTER_TURN_DEGREES = 90;
@@ -95,10 +88,10 @@ const QUARTER_TURN_DEGREES = 90;
  *   per-element behavior for one node. From two nodes upward it reflects each
  *   renderer-published selection scope around that scope's visible box.
  */
-export function useTransform(ids: readonly string[]) {
+export function useTransform(targets: readonly ResolvedSceneTarget[]) {
   const { write } = useLiveEditSession();
-  const nodes = useSceneNodes(ids);
-  const read = useNodeReader(ids, nodes);
+  const nodes = targets.map(({ node }) => node);
+  const read = useNodeReader(nodes);
 
   const isLineOrArrow =
     nodes.length > 0 &&
@@ -110,26 +103,20 @@ export function useTransform(ids: readonly string[]) {
    * Build one exact transform property intent from a canonical local value.
    */
   const transformIntent = (
-    nodeId: string,
+    target: SceneTarget,
     field: NumericTransformField,
     value: number,
   ): EditIntent =>
-    createSetPropertyIntent(
-      { kind: 'node', nodeId },
-      NUMERIC_TRANSFORM_PROPERTIES[field],
-      value,
-    );
+    createSetPropertyIntent(target, NUMERIC_TRANSFORM_PROPERTIES[field], value);
 
-  /** Read the graph, build per-id targets, dispatch to the gesture (no-op if empty). */
-  const emit = (
-    label: string,
-    build: (graph: SceneGraphLike) => (EditIntent | null)[],
-  ) => {
-    if (ids.length === 0) return;
-    const graph = requireGraph();
-    const targets = build(graph).filter((t): t is EditIntent => t !== null);
+  /** Build exact target intents and dispatch to the gesture (no-op if empty). */
+  const emit = (label: string, build: () => (EditIntent | null)[]) => {
     if (targets.length === 0) return;
-    write(label, targets);
+    const intents = build().filter(
+      (intent): intent is EditIntent => intent !== null,
+    );
+    if (intents.length === 0) return;
+    write(label, intents);
   };
 
   /**
@@ -145,13 +132,10 @@ export function useTransform(ids: readonly string[]) {
     field: PerElementField,
     valueFor: (node: BaseNode) => number,
   ) =>
-    emit(label, (g) =>
-      ids.map((id) => {
-        const node = g.getNode(id);
-        return node === undefined
-          ? null
-          : transformIntent(id, field, valueFor(node));
-      }),
+    emit(label, () =>
+      targets.map(({ target, node }) =>
+        transformIntent(target, field, valueFor(node)),
+      ),
     );
 
   /** The stored origin that puts this node's DISPLAYED coordinate on `v`. */
@@ -176,14 +160,15 @@ export function useTransform(ids: readonly string[]) {
   };
 
   const writeFlip = (label: string, axis: FlipAxis) => {
-    if (ids.length >= 2) {
-      void flipSelection(ids, axis);
+    const nodeIds = targets.flatMap(({ target }) =>
+      target.kind === 'node' ? [target.nodeId] : [],
+    );
+    if (targets.length >= 2 && nodeIds.length === targets.length) {
+      void flipSelection(nodeIds, axis);
       return;
     }
-    emit(label, (graph) =>
-      ids.flatMap((id) => {
-        const node = graph.getNode(id);
-        if (!node) return [];
+    emit(label, () =>
+      targets.flatMap(({ target, node }) => {
         const next = flipTransform(
           {
             flipHorizontal: node.components.transform.flipHorizontal ?? false,
@@ -194,16 +179,12 @@ export function useTransform(ids: readonly string[]) {
         );
         return [
           createSetPropertyIntent(
-            { kind: 'node', nodeId: id },
-            {
-              kind: 'component-field',
-              component: 'transform',
-              path: ['flipHorizontal'],
-            },
+            target,
+            PROPERTY_TARGET.transform.flipHorizontal,
             next.flipHorizontal,
           ),
-          transformIntent(id, 'rotation', next.rotation),
-          transformIntent(id, 'skew', next.skew),
+          transformIntent(target, 'rotation', next.rotation),
+          transformIntent(target, 'skew', next.skew),
         ];
       }),
     );

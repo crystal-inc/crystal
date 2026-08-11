@@ -1,3 +1,4 @@
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { uniformValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -71,7 +72,10 @@ describe('useStroke', () => {
     } = base.components;
     graph.addNode({ ...base, id: 'instance', components });
 
-    const { result } = renderHook(() => useStroke(['instance']), { wrapper });
+    const { result } = renderHook(
+      () => useStroke(useResolvedNodeTargets(['instance'])),
+      { wrapper },
+    );
     expect(result.current.strokes).toEqual([inherited]);
 
     act(() => graph.replaceCollectionItems(variant.id, 'strokes', [updated]));
@@ -98,7 +102,10 @@ describe('useStroke', () => {
     } = base.components;
     graph.addNode({ ...base, id: 'instance', components });
 
-    const { result } = renderHook(() => useStroke(['instance']), { wrapper });
+    const { result } = renderHook(
+      () => useStroke(useResolvedNodeTargets(['instance'])),
+      { wrapper },
+    );
     await act(async () => result.current.toggleStrokeWeightMode(0));
 
     const own = graph.getNode('instance')?.components.strokes?.strokes;
@@ -120,7 +127,10 @@ describe('useStroke', () => {
       id: 'a',
     });
 
-    const { result } = renderHook(() => useStroke(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useStroke(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     expect(result.current.strokes).toHaveLength(1);
   });
 
@@ -136,7 +146,10 @@ describe('useStroke', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useStroke(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.addStroke();
     });
@@ -168,7 +181,10 @@ describe('useStroke', () => {
     // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useStroke(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.updateStroke(0, { weight: uniformValue(5) });
       await Promise.resolve();
@@ -208,7 +224,10 @@ describe('useStroke — mixed (whole-section)', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useStroke(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     expect(result.current.mixed).toBe(true);
     expect(result.current.strokes).toHaveLength(0);
   });
@@ -230,7 +249,10 @@ describe('useStroke — mixed (whole-section)', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useStroke(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     expect(result.current.mixed).toBe(false);
     expect(result.current.strokes).toHaveLength(1);
   });
@@ -252,7 +274,10 @@ describe('useStroke — mixed (whole-section)', () => {
 
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useStroke(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     expect(result.current.mixed).toBe(true);
 
     await act(async () => {
@@ -304,7 +329,10 @@ describe('useStroke — mixed (whole-section)', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useStroke(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.clearAll();
     });
@@ -357,7 +385,7 @@ const widthOf = (doc: WorkspaceDoc, id: string) => {
 };
 
 const useStrokeHarness = (ids: readonly string[]) => ({
-  stroke: useStroke(ids),
+  stroke: useStroke(useResolvedNodeTargets(ids)),
   gesture: useLiveEditSession(),
 });
 

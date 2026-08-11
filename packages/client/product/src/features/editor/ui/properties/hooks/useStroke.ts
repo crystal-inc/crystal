@@ -12,7 +12,11 @@ import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditS
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
 import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
 import { BLACK, equalStroke, type Paint, type Stroke } from '@repo/paint';
-import { supportsPerSideStroke } from '@repo/engine/scene';
+import {
+  sceneTargetKey,
+  supportsPerSideStroke,
+  type ResolvedSceneTarget,
+} from '@repo/engine/scene';
 import { generateId } from '@repo/shared';
 
 const EMPTY_STROKES: readonly Stroke[] = [];
@@ -32,25 +36,31 @@ const sameStrokeList = (a: readonly Stroke[], b: readonly Stroke[]): boolean =>
  * intent. Scrubs preview on LocalScene and commit once; discrete edits use the
  * same transaction path. Collapse preserves the seed stroke's geometry.
  */
-export function useStroke(ids: readonly string[]) {
-  const edit = useEditSelection(ids);
-  const { nodes, itemsById, itemIdsById } = useInstanceCollections(
-    ids,
+export function useStroke(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const { nodes, itemsByTarget, itemIdsByTarget } = useInstanceCollections(
+    targets,
     'strokes',
   );
   const collapseItemIds = useMemo(
-    () => new Map(nodes.map((node) => [node.id, generateId()])),
-    [nodes],
+    () =>
+      new Map(
+        targets.map(({ target }) => [sceneTargetKey(target), generateId()]),
+      ),
+    [targets],
   );
 
   const strokesOrMixed = useMemo(
     () =>
       reduceToMixed<readonly Stroke[]>(
-        nodes.map((n) => itemsById.get(n.id) ?? EMPTY_STROKES),
+        targets.map(
+          ({ target }) =>
+            itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_STROKES,
+        ),
         EMPTY_STROKES,
         sameStrokeList,
       ),
-    [itemsById, nodes],
+    [itemsByTarget, targets],
   );
   const mixed = isMixed(strokesOrMixed);
   const strokes = mixed ? EMPTY_STROKES : strokesOrMixed;
@@ -62,13 +72,13 @@ export function useStroke(ids: readonly string[]) {
     nodes.length > 0 && nodes.every(supportsPerSideStroke);
 
   const writeUpdate = (label: string, index: number, patch: Partial<Stroke>) =>
-    edit(label, (id) => {
-      const itemId = itemIdsById.get(id)?.[index];
+    edit(label, ({ target }) => {
+      const itemId = itemIdsByTarget.get(sceneTargetKey(target))?.[index];
       return itemId === undefined
         ? undefined
         : {
             kind: 'update-collection-item',
-            target: { kind: 'node', nodeId: id },
+            target,
             collection: 'strokes',
             itemId,
             itemIndex: index,
@@ -80,10 +90,10 @@ export function useStroke(ids: readonly string[]) {
   // the selection, so collapsing a mixed selection swaps only paint + opacity.
   const seedStroke = useMemo(
     () =>
-      nodes
-        .map((n) => itemsById.get(n.id)?.[0])
+      targets
+        .map(({ target }) => itemsByTarget.get(sceneTargetKey(target))?.[0])
         .find((stroke) => stroke !== undefined),
-    [itemsById, nodes],
+    [itemsByTarget, targets],
   );
 
   const newStroke: Stroke = {
@@ -102,21 +112,21 @@ export function useStroke(ids: readonly string[]) {
      *  panel hides the per-side toggle + grid. */
     supportsPerSide,
     addStroke: () =>
-      edit('Add stroke', (id) => ({
+      edit('Add stroke', ({ target }) => ({
         kind: 'insert-collection-item',
-        target: { kind: 'node', nodeId: id },
+        target,
         collection: 'strokes',
         itemId: generateId(),
         item: newStroke,
       })),
     removeStroke: (index: number) =>
-      edit('Remove stroke', (id) => {
-        const itemId = itemIdsById.get(id)?.[index];
+      edit('Remove stroke', ({ target }) => {
+        const itemId = itemIdsByTarget.get(sceneTargetKey(target))?.[index];
         return itemId === undefined
           ? undefined
           : {
               kind: 'remove-collection-item',
-              target: { kind: 'node', nodeId: id },
+              target,
               collection: 'strokes',
               itemId,
               itemIndex: index,
@@ -143,10 +153,11 @@ export function useStroke(ids: readonly string[]) {
     toggleStrokeWeightMode: (index: number) => {
       const cur = strokes[index];
       if (!cur) return;
-      edit(EDIT_LABEL.strokeWeightMode, (id) => {
-        const inherited = itemsById.get(id);
+      edit(EDIT_LABEL.strokeWeightMode, ({ target }) => {
+        const key = sceneTargetKey(target);
+        const inherited = itemsByTarget.get(key);
         const current = inherited?.[index];
-        const itemId = itemIdsById.get(id)?.[index];
+        const itemId = itemIdsByTarget.get(key)?.[index];
         if (!inherited || !current || itemId === undefined) return undefined;
         const weight =
           current.weight.kind === 'per-side'
@@ -154,7 +165,7 @@ export function useStroke(ids: readonly string[]) {
             : perSideValue(expandSideValue(current.weight));
         return {
           kind: 'update-collection-item',
-          target: { kind: 'node', nodeId: id },
+          target,
           collection: 'strokes',
           itemId,
           itemIndex: index,
@@ -176,13 +187,13 @@ export function useStroke(ids: readonly string[]) {
      * previews live, the one-click button is a single discrete atomic.
      */
     collapseTo: (paint: Paint, opacity: number) =>
-      edit('Replace stroke', (id) => ({
+      edit('Replace stroke', ({ target }) => ({
         kind: 'replace-collection',
-        target: { kind: 'node', nodeId: id },
+        target,
         collection: 'strokes',
         items: [
           {
-            referenceId: collapseItemIds.get(id)!,
+            referenceId: collapseItemIds.get(sceneTargetKey(target))!,
             paint,
             opacity,
             weight: seedStroke?.weight ?? uniformValue(1),
@@ -193,9 +204,9 @@ export function useStroke(ids: readonly string[]) {
       })),
     /** Remove every stroke from every selected node. */
     clearAll: () =>
-      edit('Clear strokes', (id) => ({
+      edit('Clear strokes', ({ target }) => ({
         kind: 'replace-collection',
-        target: { kind: 'node', nodeId: id },
+        target,
         collection: 'strokes',
         items: [],
       })),

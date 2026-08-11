@@ -5,10 +5,17 @@ import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { EFFECT_TYPES } from '@repo/paint';
 import { EffectRow, EFFECT_LABELS } from './EffectRow';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /** Displays the list of effects applied to a node and provides an add-effect picker. */
-export function EffectsInputs({ ids }: { ids: readonly string[] }) {
-  const { effects, addEffect, removeEffect, updateEffect } = useEffects(ids);
+export function EffectsInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
+  const { effects, addEffect, removeEffect, updateEffect } = useEffects(
+    selection.targets,
+  );
   const [showPicker, setShowPicker] = useState(false);
   const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null);
 
@@ -22,7 +29,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
     role: 'menu',
   });
 
-  const nodeId = ids.length === 1 ? ids[0] : '';
+  const nodeId = selection.bindingNodeId ?? '';
 
   return (
     <Properties.Section
@@ -30,7 +37,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
       showDisclosure={effects.length > 0}
       empty={effects.length === 0}
       action={
-        ids.length >= 1 ? (
+        selection.targets.length >= 1 ? (
           <div className='relative' ref={setTriggerEl}>
             <SectionAddButton
               label='Add effect'

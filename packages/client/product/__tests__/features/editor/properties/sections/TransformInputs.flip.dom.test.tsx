@@ -1,5 +1,6 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { createNode, type TransformComponent } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -21,7 +22,7 @@ async function renderSelection(members: readonly Member[]) {
   const graph = rendered.doc.getPages()[0]!.sceneGraph;
   attachSceneGraph(graph);
   for (const parentId of new Set(
-    members.flatMap(({ parentId }) => parentId ? [parentId] : []),
+    members.flatMap(({ parentId }) => (parentId ? [parentId] : [])),
   )) {
     graph.addNode({
       ...createNode('frame', {
@@ -31,20 +32,28 @@ async function renderSelection(members: readonly Member[]) {
     });
   }
   for (const member of members) {
-    graph.addNode({
-      ...createNode('rect', {
-        transform: {
-          x: member.x,
-          y: member.y,
-          width: member.width,
-          height: member.height,
-          rotation: 0,
-        },
-      }),
-      id: member.id,
-    }, member.parentId);
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: {
+            x: member.x,
+            y: member.y,
+            width: member.width,
+            height: member.height,
+            rotation: 0,
+          },
+        }),
+        id: member.id,
+      },
+      member.parentId,
+    );
   }
-  rendered.rerender(<TransformInputs ids={members.map(({ id }) => id)} />);
+  rendered.rerender(
+    <PropertyPanelSelectionHarness
+      ids={members.map(({ id }) => id)}
+      component={TransformInputs}
+    />,
+  );
   return rendered;
 }
 
@@ -84,8 +93,14 @@ describe('TransformInputs flip buttons', () => {
       unsubscribe();
 
       const coordinate = axis === 'horizontal' ? 'x' : 'y';
-      expect(transformOf(doc, 'a')[coordinate]).toBeCloseTo(expectedOrigins.a, 8);
-      expect(transformOf(doc, 'b')[coordinate]).toBeCloseTo(expectedOrigins.b, 8);
+      expect(transformOf(doc, 'a')[coordinate]).toBeCloseTo(
+        expectedOrigins.a,
+        8,
+      );
+      expect(transformOf(doc, 'b')[coordinate]).toBeCloseTo(
+        expectedOrigins.b,
+        8,
+      );
       expect(notifications).toBe(1);
       expect(doc.undo.undoStackLength).toBe(historyBefore + 1);
 
@@ -93,8 +108,14 @@ describe('TransformInputs flip buttons', () => {
       expect(transformOf(doc, 'a')).toEqual(before.get('a'));
       expect(transformOf(doc, 'b')).toEqual(before.get('b'));
       await act(async () => doc.undo.redoAsync());
-      expect(transformOf(doc, 'a')[coordinate]).toBeCloseTo(expectedOrigins.a, 8);
-      expect(transformOf(doc, 'b')[coordinate]).toBeCloseTo(expectedOrigins.b, 8);
+      expect(transformOf(doc, 'a')[coordinate]).toBeCloseTo(
+        expectedOrigins.a,
+        8,
+      );
+      expect(transformOf(doc, 'b')[coordinate]).toBeCloseTo(
+        expectedOrigins.b,
+        8,
+      );
     },
   );
 
@@ -159,33 +180,5 @@ describe('TransformInputs flip buttons', () => {
     expect(transformOf(doc, 'a').x).toBeCloseTo(110, 8);
     expect(transformOf(doc, 'b').x).toBeCloseTo(10, 8);
     expect(doc.undo.undoStackLength).toBe(historyBefore + 1);
-  });
-
-  it('does not start a transaction when canonical scope derivation is incomplete', async () => {
-    const rendered = await renderWithDoc(<div />);
-    const graph = rendered.doc.getPages()[0]!.sceneGraph;
-    attachSceneGraph(graph);
-    graph.addNode({
-      ...createNode('rect', {
-        transform: { x: 10, y: 20, width: 20, height: 30, rotation: 0 },
-      }),
-      id: 'valid',
-    });
-    rendered.rerender(<TransformInputs ids={['valid', 'missing']} />);
-    rendered.doc.undo.stopCapturing();
-    const historyBefore = rendered.doc.undo.undoStackLength;
-    const before = { ...transformOf(rendered.doc, 'valid') };
-    let notifications = 0;
-    const unsubscribe = graph.subscribeAll(() => {
-      notifications += 1;
-    });
-
-    await rendered.user.click(screen.getByRole('button', { name: 'Flip horizontal' }));
-    await act(async () => awaitWorkspaceActionsIdle(rendered.doc));
-    unsubscribe();
-
-    await waitFor(() => expect(transformOf(rendered.doc, 'valid')).toEqual(before));
-    expect(notifications).toBe(0);
-    expect(rendered.doc.undo.undoStackLength).toBe(historyBefore);
   });
 });

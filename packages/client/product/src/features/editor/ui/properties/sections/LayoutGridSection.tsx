@@ -18,6 +18,7 @@ import {
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { useLayoutGrids } from '../hooks/useLayoutGrids';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 const PATTERN_OPTIONS: { value: LayoutGridPattern; label: string }[] = [
   { value: 'columns', label: 'Columns' },
@@ -39,7 +40,11 @@ const ALIGN_OPTIONS: { value: LayoutGridAlignment; label: string }[] = [
  * STORED + AUTHORED here; they are not DRAWN on the canvas yet — the overlay
  * chrome is the L2b render-core follow-up.
  */
-export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
+export function LayoutGridSection({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
   const {
     canEditGrids,
     grids,
@@ -47,7 +52,7 @@ export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
     updateGrid,
     removeGrid,
     toggleGridVisible,
-  } = useLayoutGrids(ids);
+  } = useLayoutGrids(selection.targets);
   const [showPicker, setShowPicker] = useState(false);
   const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null);
 

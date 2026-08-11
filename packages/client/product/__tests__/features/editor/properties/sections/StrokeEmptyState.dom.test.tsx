@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
@@ -16,7 +17,9 @@ async function setupEmptyStroke() {
     transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
   });
   page.sceneGraph.addNode(rect);
-  rendered.rerender(<StrokeInputs ids={[rect.id]} />);
+  rendered.rerender(
+    <PropertyPanelSelectionHarness ids={[rect.id]} component={StrokeInputs} />,
+  );
   return rendered;
 }
 
