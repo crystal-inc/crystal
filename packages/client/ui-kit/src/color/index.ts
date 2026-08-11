@@ -1,5 +1,13 @@
-export { ColorPickerPopover } from './ColorPickerPopover';
-export { ColorSwatch } from './ColorSwatch';
+export {
+  ColorPickerPopover,
+  type ColorPickerPopoverProps,
+  type ColorPickerStacking,
+  type ColorPickerSurface,
+} from './ColorPickerPopover';
+export { PaintTypeSelect } from './PaintTypeSelect';
+export { SolidColorEditor } from './SolidColorEditor';
+export { DocumentColorSwatches } from './DocumentColorSwatches';
+export { ColorSwatch, type ColorSwatchAppearance } from './ColorSwatch';
 export {
   GradientPanel,
   rotationToGradientTransform,
@@ -13,3 +21,16 @@ export { AlphaSlider } from './AlphaSlider';
 export { ColorInputs } from './ColorInputs';
 export { paintToCss } from './paintToCss';
 export { CHECKERBOARD_STYLE } from './checkerboard';
+export type {
+  ColorPickerCapabilities,
+  ColorPickerPlacement,
+  EditablePaintType,
+  SolidOpacityMode,
+} from './types';
+export {
+  createPaintTypeSession,
+  rememberPaint,
+  transitionPaintType,
+  type PaintTypeSession,
+} from './paintTypeSession';
+export { effectiveSolidOpacity, normalizeSolidOpacity } from './solidOpacity';

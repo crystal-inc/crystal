@@ -1,12 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import { collectSelectionChrome } from '../../../src/render-core/chrome/collectSelectionChrome';
-import { ALL_HANDLES_MASK, HANDLE_BIT } from '../../../src/rendering/helpers/selectionGeometry';
+import {
+  ALL_HANDLES_MASK,
+  HANDLE_BIT,
+} from '../../../src/rendering/helpers/selectionGeometry';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 
-function makeNode(id: string, over: Partial<BaseNode['components']['transform']> = {}, type = 'rect'): BaseNode {
+function makeNode(
+  id: string,
+  over: Partial<BaseNode['components']['transform']> = {},
+  type = 'rect',
+): BaseNode {
   return {
     id,
     type: type as never,
@@ -14,7 +21,12 @@ function makeNode(id: string, over: Partial<BaseNode['components']['transform']>
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0, ...over },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   } as unknown as BaseNode;
 }
@@ -51,6 +63,9 @@ const noPresence: PresenceProvider = {
   subscribe: () => () => {},
 } as unknown as PresenceProvider;
 
+/** Non-opaque accent so the badge's opaque-alpha policy is observable. */
+const SELECTION_COLOR = 0x3b82f680;
+
 describe('collectSelectionChrome', () => {
   it('returns null when nothing is selected', () => {
     const graph = makeGraph({ a: makeNode('a') });
@@ -60,38 +75,54 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result).toEqual({ selection: [], sizeBadges: [] });
   });
 
   it('emits one selection record with handles + a size badge for a single node', () => {
-    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }) });
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
+    });
     const result = collectSelectionChrome({
       selectedIds: new Set(['a']),
       dropTargetFrameId: null,
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection).toHaveLength(1);
     const sel = result.selection[0]!;
-    expect(sel.bbox).toEqual({ x: 10, y: 20, w: 100, h: 50, rotation: 0, skew: 0 });
+    expect(sel.bbox).toEqual({
+      x: 10,
+      y: 20,
+      w: 100,
+      h: 50,
+      rotation: 0,
+      skew: 0,
+    });
     expect(sel.showHandles).toBe(true);
     expect(sel.isPrimary).toBe(true);
     expect(sel.handleMask).toBe(ALL_HANDLES_MASK);
     // One box, one size badge, text "100 × 50".
     expect(result.sizeBadges).toHaveLength(1);
     expect(result.sizeBadges[0]!.text).toBe('100 × 50');
+    expect(result.sizeBadges[0]!.sizeBadge).toBe(true);
+    expect(result.sizeBadges[0]!.color).toBe(0x3b82f6ff);
   });
 
   it('converts the selected node rotation from engine degrees to wire radians', () => {
-    const graph = makeGraph({ a: makeNode('a', { x: 0, y: 0, width: 100, height: 50, rotation: 90 }) });
+    const graph = makeGraph({
+      a: makeNode('a', { x: 0, y: 0, width: 100, height: 50, rotation: 90 }),
+    });
     const result = collectSelectionChrome({
       selectedIds: new Set(['a']),
       dropTargetFrameId: null,
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     // The engine speaks degrees; the chrome wire + Rust paint pass consume radians.
     expect(result.selection[0]!.bbox.rotation).toBeCloseTo(Math.PI / 2, 6);
@@ -105,6 +136,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection).toEqual([]);
     expect(result.sizeBadges).toEqual([]);
@@ -121,6 +153,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     // Two per-node records (no handles) + ONE scope box (with handles): both
     // nodes share a parent, so they are one scope.
@@ -130,7 +163,14 @@ describe('collectSelectionChrome', () => {
     expect(perNode).toHaveLength(2);
     expect(scopeBoxes).toHaveLength(1);
     // The scope's box spans both nodes: x 0..300, y 0..150.
-    expect(scopeBoxes[0]!.bbox).toEqual({ x: 0, y: 0, w: 300, h: 150, rotation: 0, skew: 0 });
+    expect(scopeBoxes[0]!.bbox).toEqual({
+      x: 0,
+      y: 0,
+      w: 300,
+      h: 150,
+      rotation: 0,
+      skew: 0,
+    });
     expect(scopeBoxes[0]!.handleMask).toBe(ALL_HANDLES_MASK);
     expect(result.sizeBadges.map((b) => b.text)).toEqual(['300 × 150']);
   });
@@ -146,10 +186,24 @@ describe('collectSelectionChrome', () => {
    */
   it('draws one handle-bearing box and one badge per scope', () => {
     const graph = makeGraph({
-      f1: makeNode('f1', { x: 500, y: 300, width: 2000, height: 2000 }, 'frame'),
-      f2: makeNode('f2', { x: 1000, y: 700, width: 2000, height: 2000 }, 'frame'),
-      a: { ...makeNode('a', { x: 100, y: 100, width: 100, height: 100 }), parentId: 'f1' },
-      d: { ...makeNode('d', { x: 150, y: 150, width: 200, height: 100 }), parentId: 'f2' },
+      f1: makeNode(
+        'f1',
+        { x: 500, y: 300, width: 2000, height: 2000 },
+        'frame',
+      ),
+      f2: makeNode(
+        'f2',
+        { x: 1000, y: 700, width: 2000, height: 2000 },
+        'frame',
+      ),
+      a: {
+        ...makeNode('a', { x: 100, y: 100, width: 100, height: 100 }),
+        parentId: 'f1',
+      },
+      d: {
+        ...makeNode('d', { x: 150, y: 150, width: 200, height: 100 }),
+        parentId: 'f2',
+      },
     });
     const result = collectSelectionChrome({
       selectedIds: new Set(['a', 'd']),
@@ -157,6 +211,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     const primary = result.selection.filter((s) => s.showHandles);
@@ -167,7 +222,10 @@ describe('collectSelectionChrome', () => {
     ]);
     for (const box of primary) expect(box.handleMask).toBe(ALL_HANDLES_MASK);
     // One badge per box, each reporting its OWN size.
-    expect(result.sizeBadges.map((b) => b.text)).toEqual(['100 × 100', '200 × 100']);
+    expect(result.sizeBadges.map((b) => b.text)).toEqual([
+      '100 × 100',
+      '200 × 100',
+    ]);
   });
 
   it('uses the component accent for a selected instance', () => {
@@ -182,6 +240,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection[0]!.usesComponentAccent).toBe(true);
   });
@@ -201,6 +260,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     expect(result.selection[0]!.usesComponentAccent).toBe(true);
@@ -222,10 +282,13 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     expect(result.selection).toHaveLength(3);
-    expect(result.selection.every((record) => record.usesComponentAccent)).toBe(true);
+    expect(result.selection.every((record) => record.usesComponentAccent)).toBe(
+      true,
+    );
   });
 
   it('keeps every selection record blue when a component node is selected with an ordinary sibling', () => {
@@ -241,10 +304,13 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     expect(result.selection).toHaveLength(3);
-    expect(result.selection.every((record) => !record.usesComponentAccent)).toBe(true);
+    expect(
+      result.selection.every((record) => !record.usesComponentAccent),
+    ).toBe(true);
   });
 
   it.each([
@@ -258,7 +324,9 @@ describe('collectSelectionChrome', () => {
         { x: 100, y: 100, width: 300, height: 300 },
         'frame',
       );
-      (componentParent.components as unknown as Record<string, unknown>).component = {
+      (
+        componentParent.components as unknown as Record<string, unknown>
+      ).component = {
         isComponent: true,
       };
       const ordinaryParent = makeNode(
@@ -287,6 +355,7 @@ describe('collectSelectionChrome', () => {
         graph,
         presence: noPresence,
         worldTransformCache: new WorldTransformCache(),
+        selectionColor: SELECTION_COLOR,
       });
 
       const componentScopeRecords = result.selection.filter(
@@ -297,15 +366,23 @@ describe('collectSelectionChrome', () => {
       );
       expect(componentScopeRecords).toHaveLength(2);
       expect(ordinaryScopeRecords).toHaveLength(2);
-      expect(componentScopeRecords.every((record) => record.usesComponentAccent)).toBe(true);
-      expect(ordinaryScopeRecords.every((record) => !record.usesComponentAccent)).toBe(true);
+      expect(
+        componentScopeRecords.every((record) => record.usesComponentAccent),
+      ).toBe(true);
+      expect(
+        ordinaryScopeRecords.every((record) => !record.usesComponentAccent),
+      ).toBe(true);
     },
   );
 
   it('emits a drop-target record (no handles) when dropTargetFrameId is set', () => {
     const graph = makeGraph({
       a: makeNode('a'),
-      frame: makeNode('frame', { x: 0, y: 0, width: 400, height: 400 }, 'frame'),
+      frame: makeNode(
+        'frame',
+        { x: 0, y: 0, width: 400, height: 400 },
+        'frame',
+      ),
     });
     const result = collectSelectionChrome({
       selectedIds: new Set(['a']),
@@ -313,6 +390,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     const dropTarget = result.selection.find((s) => s.isDropTarget);
     expect(dropTarget).toBeDefined();
@@ -334,7 +412,14 @@ describe('collectSelectionChrome', () => {
     const ROTATION = 30;
     const SKEW = -18;
     const graph = makeGraph({
-      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50, rotation: ROTATION, skew: SKEW }),
+      a: makeNode('a', {
+        x: 10,
+        y: 20,
+        width: 100,
+        height: 50,
+        rotation: ROTATION,
+        skew: SKEW,
+      }),
     });
     const result = collectSelectionChrome({
       selectedIds: new Set(['a']),
@@ -342,6 +427,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     const bbox = result.selection[0]!.bbox;
     expect(bbox.rotation).toBeCloseTo((ROTATION * Math.PI) / 180, 9);
@@ -356,7 +442,14 @@ describe('collectSelectionChrome', () => {
   it('sends each members own shear on the per-node outlines', () => {
     const SKEW = -18;
     const graph = makeGraph({
-      a: makeNode('a', { x: 0, y: 0, width: 100, height: 50, rotation: 30, skew: SKEW }),
+      a: makeNode('a', {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 50,
+        rotation: 30,
+        skew: SKEW,
+      }),
       b: makeNode('b', { x: 200, y: 100, width: 100, height: 50 }),
     });
     const result = collectSelectionChrome({
@@ -365,8 +458,11 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
-    const outlines = result.selection.filter((s) => !s.showHandles && !s.isDropTarget);
+    const outlines = result.selection.filter(
+      (s) => !s.showHandles && !s.isDropTarget,
+    );
     expect(outlines).toHaveLength(2);
     expect(outlines[0]!.bbox.skew).toBeCloseTo((SKEW * Math.PI) / 180, 9);
     expect(outlines[1]!.bbox.skew).toBe(0);
@@ -381,7 +477,12 @@ describe('collectSelectionChrome', () => {
         parentId: null,
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           text: { autoResize: 'auto-width' },
         },
       } as unknown as BaseNode,
@@ -392,6 +493,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection[0]!.handleMask).toBe(HANDLE_BIT.e | HANDLE_BIT.w);
   });

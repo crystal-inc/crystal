@@ -16,9 +16,25 @@ const NESTED: SelectNode[] = [
 ];
 
 /** Controlled wrapper — the Select is a props-in/callback-out component. */
-function Harness({ options, initial }: { options: SelectNode[]; initial: string }) {
+function Harness({
+  options,
+  initial,
+  menuZIndex,
+}: {
+  options: SelectNode[];
+  initial: string;
+  menuZIndex?: number;
+}) {
   const [value, setValue] = useState(initial);
-  return <Select aria-label="Test" value={value} onChange={setValue} options={options} />;
+  return (
+    <Select
+      aria-label='Test'
+      value={value}
+      onChange={setValue}
+      options={options}
+      menuZIndex={menuZIndex}
+    />
+  );
 }
 
 const trigger = () => screen.getByRole('combobox', { name: 'Test' });
@@ -36,6 +52,39 @@ describe('Select (custom dropdown)', () => {
 
     expect(trigger().textContent).toContain('Multiply');
     expect(screen.queryByRole('listbox')).toBeNull(); // closed after pick
+  });
+
+  it('uses the compact panel menu surface and a neutral selected state', async () => {
+    const user = userEvent.setup();
+    render(<Harness options={FLAT} initial="normal" />);
+
+    await user.click(trigger());
+
+    const listbox = screen.getByRole('listbox');
+    const selected = screen.getByRole('option', { name: 'Normal' });
+    expect(listbox.classList.contains('rounded-md')).toBe(true);
+    expect(listbox.classList.contains('p-1')).toBe(true);
+    expect(listbox.style.background).toBe('var(--panel-bg)');
+    expect(listbox.style.border).toBe('0.5px solid var(--panel-border)');
+    expect(listbox.style.boxShadow).toBe('var(--panel-shadow)');
+    expect(listbox.style.zIndex).toBe('');
+    expect(listbox.classList.contains('z-50')).toBe(true);
+    expect(selected.classList.contains('h-7')).toBe(true);
+    expect(selected.classList.contains('bg-[var(--panel-bg)]')).toBe(true);
+    expect(selected.classList.contains('ring-1')).toBe(true);
+    expect(
+      selected.classList.contains('ring-[var(--panel-border)]'),
+    ).toBe(true);
+    expect(selected.classList.contains('bg-[var(--primary)]')).toBe(false);
+  });
+
+  it('places a portaled menu on the requested overlay stack', async () => {
+    const user = userEvent.setup();
+    render(<Harness options={FLAT} initial='normal' menuZIndex={1002} />);
+
+    await user.click(trigger());
+
+    expect(screen.getByRole('listbox').style.zIndex).toBe('1002');
   });
 
   it('arrow-key navigation + Enter selects', async () => {

@@ -18,6 +18,7 @@
     "./buttons/IconButton": "./src/buttons/IconButton.tsx",
     "./buttons/ToolIconButton": "./src/buttons/ToolIconButton.tsx",
     "./buttons/SectionAddButton": "./src/buttons/SectionAddButton.tsx",
+    "./graphics/AspectPreview": "./src/graphics/AspectPreview.tsx",
     "./layout/Row": "./src/layout/Row.tsx",
     "./layout/Section": "./src/layout/Section.tsx",
     "./inputs/ColorPicker": "./src/inputs/ColorPicker.tsx",

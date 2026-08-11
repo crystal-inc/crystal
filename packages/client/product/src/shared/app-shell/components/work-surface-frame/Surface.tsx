@@ -1,6 +1,10 @@
-import type { ReactNode, Ref } from 'react';
+import type { CSSProperties, ReactNode, Ref } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { WORK_SURFACE_CORNER_RADIUS, WORK_SURFACE_GUTTER } from '../../metrics';
+import {
+  APP_SHELL_FOREGROUND_Z_INDEX,
+  WORK_SURFACE_CORNER_RADIUS,
+  WORK_SURFACE_GUTTER,
+} from '../../metrics';
 
 interface WorkSurfaceFrameSurfaceProps {
   children: ReactNode;
@@ -8,6 +12,49 @@ interface WorkSurfaceFrameSurfaceProps {
   leftInset: number;
   surfaceRef?: Ref<HTMLDivElement>;
   topInset: number;
+}
+
+type WorkSurfaceFrameLayerProps = Pick<
+  WorkSurfaceFrameSurfaceProps,
+  'leftInset' | 'topInset'
+>;
+
+interface WorkSurfaceFrameShadowProps extends WorkSurfaceFrameLayerProps {
+  inset: boolean;
+}
+
+function frameBounds({
+  leftInset,
+  topInset,
+}: WorkSurfaceFrameLayerProps): CSSProperties {
+  return {
+    position: 'absolute',
+    top: topInset,
+    left: leftInset,
+    right: WORK_SURFACE_GUTTER,
+    bottom: WORK_SURFACE_GUTTER,
+    borderRadius: WORK_SURFACE_CORNER_RADIUS,
+  };
+}
+
+export function WorkSurfaceFrameShadow({
+  inset,
+  ...bounds
+}: WorkSurfaceFrameShadowProps) {
+  return (
+    <div
+      aria-hidden='true'
+      data-work-surface-frame-shadow=''
+      style={{
+        ...frameBounds(bounds),
+        boxShadow: inset
+          ? 'var(--app-work-surface-inset-shadow)'
+          : 'var(--app-surface-shadow)',
+        pointerEvents: 'none',
+        zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
+      }}
+    />
+  );
 }
 
 export function WorkSurfaceFrameSurface({
@@ -26,17 +73,11 @@ export function WorkSurfaceFrameSurface({
         className,
       )}
       style={{
-        position: 'absolute',
+        ...frameBounds({ leftInset, topInset }),
         display: 'flex',
-        top: topInset,
-        left: leftInset,
-        right: WORK_SURFACE_GUTTER,
-        bottom: WORK_SURFACE_GUTTER,
         minWidth: 0,
         minHeight: 0,
         overflow: 'hidden',
-        borderRadius: WORK_SURFACE_CORNER_RADIUS,
-        boxShadow: 'var(--app-surface-shadow)',
         pointerEvents: 'none',
       }}
     >

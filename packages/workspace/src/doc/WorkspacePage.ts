@@ -7,7 +7,7 @@
 import * as Y from 'yjs';
 import type { NodeLifecycleHooks } from '@repo/engine/scene';
 import { SceneGraph } from '@repo/engine/scene';
-import { NODES, SYS_ID, SYS_INDEX, SYS_NAME } from '@repo/engine/scene';
+import { NODES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_PARENT_ID } from '@repo/engine/scene';
 
 export class WorkspacePage {
   readonly id: string;
@@ -31,6 +31,11 @@ export class WorkspacePage {
 
   get index(): string {
     return (this.yPage.get(SYS_INDEX) as string | undefined) ?? '';
+  }
+
+  /** Owning page-group id, or `null` for a root-level page. */
+  get groupId(): string | null {
+    return (this.yPage.get(SYS_PARENT_ID) as string | undefined) ?? null;
   }
 
   /** Backing Y.Map of nodes — used by WorkspaceDoc to add to UndoManager scope. */

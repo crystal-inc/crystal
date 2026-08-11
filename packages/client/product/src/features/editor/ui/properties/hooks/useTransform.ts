@@ -7,7 +7,10 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode, TransformComponent } from '@repo/engine/nodes';
 import type { NodeLiveEditIntent } from '@repo/renderer';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneNodes,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
@@ -22,6 +25,8 @@ import { flipSelection } from '@/features/editor/core/operations/flipSelection';
  * checker saying a word.
  */
 type PerElementField = 'x' | 'y' | 'width' | 'height' | 'rotation';
+
+const QUARTER_TURN_DEGREES = 90;
 
 /**
  * Reactive transform bindings for a selection.
@@ -89,8 +94,11 @@ export function useTransform(ids: readonly string[]) {
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 
-  const isLineOrArrow = nodes.length > 0 && nodes.every((n) => n.type === 'line' || n.type === 'arrow');
+  const isLineOrArrow =
+    nodes.length > 0 &&
+    nodes.every((n) => n.type === 'line' || n.type === 'arrow');
   const exists = nodes.length > 0;
+  const rotation = read((n) => n.components.transform.rotation);
 
   /**
    * Build a per-id FULL-transform WORLD patch from a LOCAL partial: spread the
@@ -120,7 +128,9 @@ export function useTransform(ids: readonly string[]) {
     return {
       kind: 'node',
       id,
-      patch: { transform: { ...merged, x: merged.x + off.x, y: merged.y + off.y } },
+      patch: {
+        transform: { ...merged, x: merged.x + off.x, y: merged.y + off.y },
+      },
     };
   };
 
@@ -131,7 +141,9 @@ export function useTransform(ids: readonly string[]) {
   ) => {
     if (ids.length === 0) return;
     const graph = requireGraph();
-    const targets = build(graph).filter((t): t is NodeLiveEditIntent => t !== null);
+    const targets = build(graph).filter(
+      (t): t is NodeLiveEditIntent => t !== null,
+    );
     if (targets.length === 0) return;
     write(label, targets);
   };
@@ -164,9 +176,17 @@ export function useTransform(ids: readonly string[]) {
   const setY = (v: number) =>
     setOnEach(EDIT_LABEL.y, 'y', (n) => panelOrigin(n, 'y', v));
   const setWidth = (v: number) => setOnEach(EDIT_LABEL.width, 'width', () => v);
-  const setHeight = (v: number) => setOnEach(EDIT_LABEL.height, 'height', () => v);
+  const setHeight = (v: number) =>
+    setOnEach(EDIT_LABEL.height, 'height', () => v);
   const setRotation = (v: number) =>
     setOnEach(EDIT_LABEL.rotation, 'rotation', () => v);
+  const rotate90 = () => {
+    const base =
+      typeof rotation === 'number'
+        ? rotation
+        : (nodes[0]?.components.transform.rotation ?? 0);
+    setRotation(base + QUARTER_TURN_DEGREES);
+  };
 
   const writeFlip = (label: string, axis: FlipAxis) => {
     if (ids.length >= 2) {
@@ -177,7 +197,11 @@ export function useTransform(ids: readonly string[]) {
       ids.map((id) =>
         transformTarget(g, id, ({ components: { transform: t } }) =>
           flipTransform(
-            { flipHorizontal: t.flipHorizontal ?? false, rotation: t.rotation, skew: t.skew },
+            {
+              flipHorizontal: t.flipHorizontal ?? false,
+              rotation: t.rotation,
+              skew: t.skew,
+            },
             axis,
           ),
         ),
@@ -190,7 +214,7 @@ export function useTransform(ids: readonly string[]) {
     y: read((n) => getNodePanelPosition(n).y),
     width: read((n) => n.components.transform.width),
     height: read((n) => n.components.transform.height),
-    rotation: read((n) => n.components.transform.rotation),
+    rotation,
     flipHorizontal: read((n) => n.components.transform.flipHorizontal ?? false),
     isLineOrArrow,
     exists,
@@ -199,7 +223,9 @@ export function useTransform(ids: readonly string[]) {
     setWidth,
     setHeight,
     setRotation,
-    toggleFlipHorizontal: () => writeFlip(EDIT_LABEL.flipHorizontal, 'horizontal'),
+    rotate90,
+    toggleFlipHorizontal: () =>
+      writeFlip(EDIT_LABEL.flipHorizontal, 'horizontal'),
     toggleFlipVertical: () => writeFlip(EDIT_LABEL.flipVertical, 'vertical'),
   };
 }

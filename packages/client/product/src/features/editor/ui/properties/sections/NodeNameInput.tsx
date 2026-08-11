@@ -8,11 +8,9 @@ import { createComponentFromSelection } from '@/features/editor/core/operations/
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 
-/** Selected-node header — a panel header with a leading icon, name, subtitle,
- *  and a trailing action (gap-4 / px-5 / py-6 / bottom separator). Icon slot →
- *  a 26×26 node-type icon whose thick stroke is painted with the brand
- *  gradient; subtitle → the node's location (page › ancestor frames); right
- *  slot → a create-component action. */
+/** Selected-node header — a compact panel header with a leading 24×24 icon,
+ *  name, subtitle, and trailing action. Subtitle → the node's location
+ *  (page › ancestor frames); right slot → a create-component action. */
 export function NodeNameInput({ nodeId }: { nodeId: string }) {
   const nodeName = useSceneStore((s) => s.getNode(nodeId)?.name);
   const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);
@@ -43,10 +41,7 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
   };
 
   return (
-    <div
-      className='group flex items-center gap-4 px-5 py-6 shrink-0'
-      style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
-    >
+    <div className='group flex shrink-0 items-center gap-3 px-3 py-2.5'>
       <ShapePreview type={nodeType} />
 
       <div className='flex min-w-0 flex-1 flex-col'>
@@ -55,8 +50,8 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
             inputRef={inputRef}
             name={nodeName}
             onCommit={(next) => {
-              renameComponentNode({ nodeId, name: next }).catch((err: unknown) =>
-                console.error('Failed to rename node', err),
+              renameComponentNode({ nodeId, name: next }).catch(
+                (err: unknown) => console.error('Failed to rename node', err),
               );
               setIsEditing(false);
             }}
@@ -83,7 +78,7 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
         onClick={() => void createComponentFromSelection()}
         aria-label='Create component'
         title='Create component'
-        className='shrink-0 cursor-pointer text-foreground-muted opacity-50 transition-opacity hover:opacity-100'
+        className='shrink-0 cursor-pointer text-editor-label-muted transition-colors hover:text-foreground-secondary'
       >
         <Component size={16} />
       </button>
@@ -91,14 +86,18 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
   );
 }
 
-/** 26×26 node-type icon (Square for rect, Circle for ellipse, …) with a
- *  thicker stroke, rendered in a neutral gray. */
+/** 24×24 node-type icon (Square for rect, Circle for ellipse, …) with a
+ *  thicker stroke, rendered with the editor's muted label token. */
 function ShapePreview({ type }: { type: NodeType | undefined }) {
   const Icon = type ? NODE_TYPE_ICONS[type] : undefined;
-  if (!Icon) return <div className='h-[26px] w-[26px] shrink-0' />;
+  if (!Icon) return <div className='size-6 shrink-0' />;
 
   return (
-    <Icon size={26} strokeWidth={2.5} className='shrink-0 text-[#bfbfbf]' />
+    <Icon
+      size={24}
+      strokeWidth={2.5}
+      className='shrink-0 text-editor-label-muted'
+    />
   );
 }
 

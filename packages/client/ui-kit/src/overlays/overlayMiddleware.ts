@@ -8,13 +8,19 @@ import { OVERLAY_VIEWPORT_PADDING } from './constants';
  * colour picker with its Advanced section open) from overflowing the bottom
  * edge. No hard-coded heights anywhere.
  */
-export function overlayMiddleware({ gap = 4 }: { gap?: number } = {}): Middleware[] {
+export function overlayMiddleware({
+  gap = 4,
+  viewportPadding = OVERLAY_VIEWPORT_PADDING,
+}: {
+  gap?: number;
+  viewportPadding?: number;
+} = {}): Middleware[] {
   return [
     offset(gap),
-    flip({ padding: OVERLAY_VIEWPORT_PADDING }),
-    shift({ padding: OVERLAY_VIEWPORT_PADDING }),
+    flip({ padding: viewportPadding }),
+    shift({ padding: viewportPadding }),
     size({
-      padding: OVERLAY_VIEWPORT_PADDING,
+      padding: viewportPadding,
       apply({ availableHeight, elements }) {
         // Cap to the viewport AND let the floating element scroll, so a tall
         // overlay (or a short viewport) scrolls instead of clipping. `auto`

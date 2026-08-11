@@ -34,8 +34,9 @@ import {
   Columns3 as Columns3Data,
   Comment02Icon as CommentData,
   ComponentIcon as ComponentData,
+  CommandIcon as CommandData,
   Copy as CopyData,
-  CursorIcon as CursorData,
+  Cursor02Icon as CursorData,
   Diamond as DiamondData,
   Download as DownloadData,
   Eye as EyeData,
@@ -50,7 +51,7 @@ import {
   Grid3X3Icon as Grid3X3Data,
   GripVertical as GripVerticalData,
   Group as GroupData,
-  Hand as HandData,
+  HandIcon as HandData,
   ImageIcon as ImageIconData,
   LayoutGrid as LayoutGridData,
   Link as LinkData,
@@ -61,8 +62,8 @@ import {
   MessageCircle as MessageCircleData,
   Minimize2 as Minimize2Data,
   Minus as MinusData,
+  MoreHorizontalIcon as MoreHorizontalData,
   Moon as MoonData,
-  MoreHorizontal as MoreHorizontalData,
   MousePointer2 as MousePointer2Data,
   MoveHorizontal as MoveHorizontalData,
   MoveVertical as MoveVerticalData,
@@ -165,6 +166,7 @@ export const CircleDashed = createIcon(CircleDashedData, 'CircleDashed');
 export const Columns3 = createIcon(Columns3Data, 'Columns3');
 export const Comment = createIcon(CommentData, 'Comment');
 export const Component = createIcon(ComponentData, 'Component');
+export const Command = createIcon(CommandData, 'Command');
 export const Copy = createIcon(CopyData, 'Copy');
 export const Cursor = createIcon(CursorData, 'Cursor');
 export const Diamond = createIcon(DiamondData, 'Diamond');
@@ -195,8 +197,8 @@ export const Maximize2 = createIcon(Maximize2Data, 'Maximize2');
 export const MessageCircle = createIcon(MessageCircleData, 'MessageCircle');
 export const Minimize2 = createIcon(Minimize2Data, 'Minimize2');
 export const Minus = createIcon(MinusData, 'Minus');
-export const Moon = createIcon(MoonData, 'Moon');
 export const MoreHorizontal = createIcon(MoreHorizontalData, 'MoreHorizontal');
+export const Moon = createIcon(MoonData, 'Moon');
 export const MousePointer2 = createIcon(MousePointer2Data, 'MousePointer2');
 export const MoveHorizontal = createIcon(MoveHorizontalData, 'MoveHorizontal');
 export const MoveVertical = createIcon(MoveVerticalData, 'MoveVertical');
@@ -391,15 +393,17 @@ export const PaddingLeftIcon = (): JSX.Element => (
 export function StrokeWidthIcon(): JSX.Element {
   return (
     <svg
-      width={10}
-      height={10}
+      width={14}
+      height={14}
       viewBox='0 0 24 24'
       fill='none'
       stroke='currentColor'
-      strokeWidth={3}
+      strokeWidth={2}
       strokeLinecap='round'
     >
+      <line x1='4' y1='7' x2='20' y2='7' opacity='0.45' />
       <line x1='4' y1='12' x2='20' y2='12' />
+      <line x1='4' y1='17' x2='20' y2='17' opacity='0.45' />
     </svg>
   );
 }

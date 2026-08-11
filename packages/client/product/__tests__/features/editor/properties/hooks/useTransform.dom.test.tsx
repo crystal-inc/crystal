@@ -30,7 +30,9 @@ async function setup(): Promise<{
   localScene: LocalScene;
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `t-${crypto.randomUUID()}`,
+  });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
@@ -63,7 +65,9 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 10, y: 20, width: 30, height: 40 , rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 10, y: 20, width: 30, height: 40, rotation: 0 },
+      }),
       id: 'a',
     });
 
@@ -207,11 +211,15 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 100, y: 100, width: 10, height: 10 , rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 100, y: 100, width: 10, height: 10, rotation: 0 },
+      }),
       id: 'b',
     });
 
@@ -225,7 +233,9 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      }),
       id: 'a',
     });
     doc.undo.stopCapturing();
@@ -248,11 +258,15 @@ describe('useTransform', () => {
     // and a translation of the selection box land on the same answer, because
     // the box's left edge IS that shared value.
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 10, y: 0, width: 10, height: 10 , rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 10, y: 0, width: 10, height: 10, rotation: 0 },
+      }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 30, y: 0, width: 10, height: 10 , rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 30, y: 0, width: 10, height: 10, rotation: 0 },
+      }),
       id: 'b',
     });
     doc.undo.stopCapturing();
@@ -281,13 +295,13 @@ describe('useTransform', () => {
     const page = doc.getPages()[0];
     const firstParent = {
       ...createNode('frame', {
-        transform: { x: 100, y: 40, width: 300, height: 200 , rotation: 0 },
+        transform: { x: 100, y: 40, width: 300, height: 200, rotation: 0 },
       }),
       id: 'parent-a',
     };
     const secondParent = {
       ...createNode('frame', {
-        transform: { x: -50, y: 250, width: 300, height: 200 , rotation: 0 },
+        transform: { x: -50, y: 250, width: 300, height: 200, rotation: 0 },
       }),
       id: 'parent-b',
     };
@@ -345,15 +359,18 @@ describe('useTransform', () => {
       getNodePositionBoundsInWorld(page.sceneGraph, arrow.id).x,
       6,
     );
-
-    expect(page.sceneGraph.getNode(line.id)!.components.transform.width)
-      .toBeCloseTo(lineGeometry.transform.width, 12);
-    expect(page.sceneGraph.getNode(line.id)!.components.transform.rotation)
-      .toBeCloseTo(lineGeometry.transform.rotation, 12);
-    expect(page.sceneGraph.getNode(arrow.id)!.components.transform.width)
-      .toBeCloseTo(arrowGeometry.transform.width, 12);
-    expect(page.sceneGraph.getNode(arrow.id)!.components.transform.rotation)
-      .toBeCloseTo(arrowGeometry.transform.rotation, 12);
+    expect(
+      page.sceneGraph.getNode(line.id)!.components.transform.width,
+    ).toBeCloseTo(lineGeometry.transform.width, 12);
+    expect(
+      page.sceneGraph.getNode(line.id)!.components.transform.rotation,
+    ).toBeCloseTo(lineGeometry.transform.rotation, 12);
+    expect(
+      page.sceneGraph.getNode(arrow.id)!.components.transform.width,
+    ).toBeCloseTo(arrowGeometry.transform.width, 12);
+    expect(
+      page.sceneGraph.getNode(arrow.id)!.components.transform.rotation,
+    ).toBeCloseTo(arrowGeometry.transform.rotation, 12);
   });
 
   it('multi line+arrow X/Y writes each element in its OWN parent space under rotated parents', async () => {
@@ -510,17 +527,21 @@ describe('useTransform', () => {
     }
     // The rect's stored origin IS its panel position; the line's is not, and the
     // gap between the two is exactly what `getNodePanelPosition` closes.
-    expect(page.sceneGraph.getNode(rect.id)!.components.transform.x)
-      .toBeCloseTo(250, 12);
-    expect(page.sceneGraph.getNode(line.id)!.components.transform.x)
-      .not.toBeCloseTo(250, 6);
+    expect(
+      page.sceneGraph.getNode(rect.id)!.components.transform.x,
+    ).toBeCloseTo(250, 12);
+    expect(
+      page.sceneGraph.getNode(line.id)!.components.transform.x,
+    ).not.toBeCloseTo(250, 6);
   });
 
   it('a single-id X scrub previews on the overlay then collapses to ONE undo entry', async () => {
     const { doc, localScene, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      }),
       id: 'a',
     });
     doc.undo.stopCapturing();
@@ -559,11 +580,15 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 20, y: 0, width: 10, height: 10 , rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 20, y: 0, width: 10, height: 10, rotation: 0 },
+      }),
       id: 'b',
     });
     doc.undo.stopCapturing();
@@ -604,7 +629,9 @@ describe('useTransform', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      }),
       id: 'a',
     });
     const { result } = renderHook(() => useTransform(['a']), { wrapper });
@@ -614,7 +641,9 @@ describe('useTransform', () => {
       await Promise.resolve();
     });
 
-    expect(page.sceneGraph.getNode('a')?.components.transform.flipHorizontal).toBe(true);
+    expect(
+      page.sceneGraph.getNode('a')?.components.transform.flipHorizontal,
+    ).toBe(true);
   });
 
   it('multi panel flip reflects rotated nodes around the shared wrapper and reverses handedness', async () => {
@@ -664,18 +693,24 @@ describe('useTransform', () => {
       presence: null,
       axis: 'horizontal',
     });
-    if (!exactPatches) throw new Error('Expected complete renderer flip patches');
-    const exactCentres = new Map(ids.map((id) => {
-      const node = page.sceneGraph.getNode(id)!;
-      const transform = {
-        ...node.components.transform,
-        ...exactPatches.get(id),
-      };
-      return [id, mapAffinePoint(transformAffine(transform), {
-        x: transform.width / 2,
-        y: transform.height / 2,
-      })] as const;
-    }));
+    if (!exactPatches)
+      throw new Error('Expected complete renderer flip patches');
+    const exactCentres = new Map(
+      ids.map((id) => {
+        const node = page.sceneGraph.getNode(id)!;
+        const transform = {
+          ...node.components.transform,
+          ...exactPatches.get(id),
+        };
+        return [
+          id,
+          mapAffinePoint(transformAffine(transform), {
+            x: transform.width / 2,
+            y: transform.height / 2,
+          }),
+        ] as const;
+      }),
+    );
     for (const id of ids) {
       const before = geometryBefore.get(id)!;
       const exact = exactCentres.get(id)!;
@@ -762,7 +797,10 @@ describe('useTransform', () => {
       await Promise.resolve();
     });
 
-    expect(page.sceneGraph.getNode('a')?.components.transform.skew).toBeCloseTo(-23, 10);
+    expect(page.sceneGraph.getNode('a')?.components.transform.skew).toBeCloseTo(
+      -23,
+      10,
+    );
 
     // Flip back on the VERTICAL axis rather than the horizontal one. The wire
     // is axis-independent — `writeFlip` takes `axis` as a pure pass-through and
@@ -777,9 +815,39 @@ describe('useTransform', () => {
       await Promise.resolve();
     });
 
-    expect(page.sceneGraph.getNode('a')?.components.transform.skew).toBeCloseTo(23, 10);
+    expect(page.sceneGraph.getNode('a')?.components.transform.skew).toBeCloseTo(
+      23,
+      10,
+    );
     // Two flips on different axes = a half turn, and the node is unmirrored again.
-    expect(page.sceneGraph.getNode('a')?.components.transform.flipHorizontal ?? false).toBe(false);
-    expect(page.sceneGraph.getNode('a')?.components.transform.rotation).toBeCloseTo(-180, 10);
+    expect(
+      page.sceneGraph.getNode('a')?.components.transform.flipHorizontal ??
+        false,
+    ).toBe(false);
+    expect(
+      page.sceneGraph.getNode('a')?.components.transform.rotation,
+    ).toBeCloseTo(-180, 10);
+  });
+
+  it('rotate90 advances rotation by a normalized quarter turn', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 300 },
+      }),
+      id: 'a',
+    });
+
+    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    await act(async () => {
+      result.current.rotate90();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(page.sceneGraph.getNode('a')?.components.transform.rotation).toBe(
+      30,
+    );
   });
 });
