@@ -118,6 +118,9 @@ fn tile_content_is_synchronous(
         if matches!(shape.kind, Kind::Image | Kind::Instance | Kind::Text) {
             return false;
         }
+        if shape.visible_image_refs().next().is_some() {
+            return false;
+        }
     }
     true
 }

@@ -47,6 +47,41 @@ fn effect_shape(id: u32, parent: u32, visible: bool) -> Shape {
     }
 }
 
+fn image_fill_shape(id: u32, parent: u32, visible: bool) -> Shape {
+    use crate::scene::paint_data::{BlendMode, Fill, ImageRef, Paint};
+    Shape {
+        id,
+        parent,
+        fills: vec![Fill {
+            visible,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            paint: Paint::Image {
+                image: ImageRef {
+                    asset_id: 7,
+                    ..Default::default()
+                },
+            },
+        }],
+        ..Shape::default()
+    }
+}
+
+#[test]
+fn image_fill_bucket_tracks_visible_image_paints() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(image_fill_shape(1, ROOT_PARENT, true));
+    pool.upsert(image_fill_shape(2, ROOT_PARENT, false));
+    assert_eq!(sorted(pool.image_fill_ids()), vec![1]);
+
+    pool.upsert(image_fill_shape(1, ROOT_PARENT, false));
+    pool.upsert(image_fill_shape(2, ROOT_PARENT, true));
+    assert_eq!(sorted(pool.image_fill_ids()), vec![2]);
+
+    pool.remove(2);
+    assert_eq!(sorted(pool.image_fill_ids()), Vec::<u32>::new());
+}
+
 #[test]
 fn per_kind_counts_track_insert_and_remove() {
     let mut pool = ShapesPool::new();
@@ -429,7 +464,13 @@ fn text_version_bumps_per_upsert_and_resets_on_remove() {
 fn world_aabb_unrotated_equals_world_rect() {
     let mut pool = ShapesPool::new();
     pool.upsert(geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0));
-    assert_aabb_close(pool.world_aabb(1, &no_drag()).unwrap(), 10.0, 20.0, 100.0, 50.0);
+    assert_aabb_close(
+        pool.world_aabb(1, &no_drag()).unwrap(),
+        10.0,
+        20.0,
+        100.0,
+        50.0,
+    );
     assert!(pool.world_aabb(99, &no_drag()).is_none());
 }
 
@@ -442,7 +483,13 @@ fn world_aabb_rotated_matches_hand_computed_corners() {
     let mut s = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
     s.rotation = 90.0;
     pool.upsert(s);
-    assert_aabb_close(pool.world_aabb(1, &no_drag()).unwrap(), 35.0, -5.0, 50.0, 100.0);
+    assert_aabb_close(
+        pool.world_aabb(1, &no_drag()).unwrap(),
+        35.0,
+        -5.0,
+        50.0,
+        100.0,
+    );
 }
 
 #[test]
@@ -457,7 +504,13 @@ fn world_aabb_child_under_rotated_parent_matches_paint_model_d10() {
     parent.rotation = 90.0;
     pool.upsert(parent);
     pool.upsert(geo_shape(2, 1, 150.0, 0.0, 80.0, 20.0));
-    assert_aabb_close(pool.world_aabb(2, &no_drag()).unwrap(), 80.0, 150.0, 20.0, 80.0);
+    assert_aabb_close(
+        pool.world_aabb(2, &no_drag()).unwrap(),
+        80.0,
+        150.0,
+        20.0,
+        80.0,
+    );
 }
 
 #[test]
@@ -482,7 +535,13 @@ fn world_aabb_flip_horizontal_keeps_rect_bounds() {
     let mut s = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
     s.flip_horizontal = true;
     pool.upsert(s);
-    assert_aabb_close(pool.world_aabb(1, &no_drag()).unwrap(), 10.0, 20.0, 100.0, 50.0);
+    assert_aabb_close(
+        pool.world_aabb(1, &no_drag()).unwrap(),
+        10.0,
+        20.0,
+        100.0,
+        50.0,
+    );
 }
 
 // ── skew: the local frame's axes (`Shape::skew` convention) ─────────────────

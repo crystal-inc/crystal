@@ -40,6 +40,11 @@ impl ShapesPool {
         self.image_ids.iter().copied()
     }
 
+    /// Live shape ids carrying at least one visible image fill.
+    pub fn image_fill_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.image_fill_ids.iter().copied()
+    }
+
     /// Live `Kind::Instance` ids — the working set `referenced_variant_ids` /
     /// `snapshot_referenced_variants` iterate.
     pub fn instance_ids(&self) -> impl Iterator<Item = u32> + '_ {
@@ -86,7 +91,9 @@ impl ShapesPool {
             if self.is_variant_key(current) {
                 out.push(current);
             }
-            let Some(shape) = self.get(current) else { break };
+            let Some(shape) = self.get(current) else {
+                break;
+            };
             if shape.parent == ROOT_PARENT || hops >= 10_000 {
                 break;
             }
@@ -120,7 +127,9 @@ impl ShapesPool {
             if current == child_id {
                 return true;
             }
-            let Some(shape) = self.get(current) else { return false };
+            let Some(shape) = self.get(current) else {
+                return false;
+            };
             if hops >= 10_000 {
                 return false;
             }
@@ -186,6 +195,17 @@ impl ShapesPool {
         }
     }
 
+    pub(super) fn adjust_image_fill_bucket(&mut self, id: u32, has_image_fill: bool, delta: isize) {
+        if !has_image_fill {
+            return;
+        }
+        if delta > 0 {
+            self.image_fill_ids.insert(id);
+        } else {
+            self.image_fill_ids.remove(&id);
+        }
+    }
+
     /// Maintain the reverse `variant root → instances` index for one instance.
     /// Called at the SAME maintenance sites as `adjust_buckets`, but keyed on the
     /// instance's `instance_variant` LINK (not its kind) — so a non-instance, or an
@@ -194,7 +214,12 @@ impl ShapesPool {
     /// when its last instance leaves (so `is_variant_key` never reports a phantom).
     /// An in-place upsert whose `instance_variant` changed unlinks the OLD link
     /// (old-state `-1`) before linking the NEW one (`+1`), exactly like a kind flip.
-    pub(super) fn adjust_variant_index(&mut self, instance_id: u32, variant: Option<u32>, delta: isize) {
+    pub(super) fn adjust_variant_index(
+        &mut self,
+        instance_id: u32,
+        variant: Option<u32>,
+        delta: isize,
+    ) {
         let Some(v) = variant else { return };
         if delta > 0 {
             self.instances_by_variant

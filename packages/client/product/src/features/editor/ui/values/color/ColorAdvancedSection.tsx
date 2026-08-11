@@ -6,10 +6,9 @@
  * A `Settings2` toggle (mirroring the property-panel Text section) reveals the
  * modifier UI:
  *
- *  - `+ Modify` when no modifier — creates the default modifier. For a PLAIN
- *    color (no value-source entry yet) it passes the current resolved hex as
- *    `baseSource`, so `setColorModifier` creates `{ source: '<hex>', modifier }`.
- *    For a bound color the entry already exists; `baseSource` is ignored.
+ *  - A four-option segmented control creates the chosen modifier immediately.
+ *    For a PLAIN color it also passes the current resolved hex as `baseSource`;
+ *    for a bound color the existing source entry is preserved.
  *  - `ColorModifierEditor` when a modifier exists — edits route through
  *    `setColorModifier` (one labeled undo step), which re-resolves the paint.
  *  - Remove drops the modifier (bound: keeps the binding entry; plain: drops the
@@ -22,13 +21,14 @@
 
 import { useState } from 'react';
 import { Settings2 } from '@repo/ui-kit/icons';
-import { rgbaToHex8, type Paint } from '@repo/paint';
+import { WHITE, rgbaToHex8, type Paint } from '@repo/paint';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import type { BindingTarget, ColorModifier } from '@repo/engine/variables';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { setColorModifier } from '@/features/editor/core/operations/values';
 import { ColorModifierEditor } from './ColorModifierEditor';
+import { ColorModifierTypeControl } from './ColorModifierTypeControl';
 
 interface ColorAdvancedSectionProps {
   nodeId: string;
@@ -37,12 +37,24 @@ interface ColorAdvancedSectionProps {
   paint: Paint;
 }
 
-/** Sensible starting modifier when the user adds one. */
-const DEFAULT_MODIFIER: ColorModifier = {
-  type: 'lighten',
-  value: '0.2',
-  space: 'srgb',
-};
+const WHITE_HEX = rgbaToHex8(WHITE);
+
+function modifierWithType(
+  current: ColorModifier | null,
+  type: ColorModifier['type'],
+): ColorModifier {
+  const value = current?.value ?? '0.2';
+  const space = current?.space ?? 'srgb';
+  if (type === 'mix') {
+    return {
+      type,
+      value,
+      space,
+      color: current?.type === 'mix' ? current.color : WHITE_HEX,
+    };
+  }
+  return { type, value, space };
+}
 
 export function ColorAdvancedSection({
   nodeId,
@@ -59,7 +71,7 @@ export function ColorAdvancedSection({
   // the user remove it.
   if (paint.type !== 'solid' && !modifier) return null;
 
-  function addModifier() {
+  function selectModifierType(type: ColorModifier['type']) {
     // For a plain color (no entry), pass the current resolved hex as baseSource
     // so the op creates `{ source: '<hex>', modifier }`. For a bound color the
     // entry exists and baseSource is ignored.
@@ -68,7 +80,7 @@ export function ColorAdvancedSection({
     void setColorModifier({
       nodeId,
       target,
-      modifier: DEFAULT_MODIFIER,
+      modifier: modifierWithType(modifier, type),
       baseSource,
     });
   }
@@ -101,22 +113,21 @@ export function ColorAdvancedSection({
         />
       </div>
 
-      {showAdvanced &&
-        (modifier ? (
-          <ColorModifierEditor
-            modifier={modifier}
-            onChange={change}
-            onRemove={remove}
+      {showAdvanced && (
+        <div className='flex flex-col gap-1.5'>
+          <ColorModifierTypeControl
+            value={modifier?.type ?? null}
+            onChange={selectModifierType}
           />
-        ) : (
-          <button
-            type='button'
-            onClick={addModifier}
-            className='h-7 self-start rounded-md px-2 text-caption text-foreground-muted transition-colors hover:bg-foreground/6 hover:text-foreground'
-          >
-            + Modify
-          </button>
-        ))}
+          {modifier && (
+            <ColorModifierEditor
+              modifier={modifier}
+              onChange={change}
+              onRemove={remove}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

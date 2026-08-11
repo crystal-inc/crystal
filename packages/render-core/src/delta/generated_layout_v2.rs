@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 5;
+pub const DELTA_V2_VERSION: u16 = 6;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -43,6 +43,7 @@ pub const PAINT_LINEAR: u8 = 2;
 pub const PAINT_RADIAL: u8 = 3;
 pub const PAINT_ANGULAR: u8 = 4;
 pub const PAINT_DIAMOND: u8 = 5;
+pub const PAINT_IMAGE: u8 = 6;
 
 pub const EFFECT_DROP_SHADOW: u8 = 1;
 pub const EFFECT_INNER_SHADOW: u8 = 2;

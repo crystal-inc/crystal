@@ -3,6 +3,7 @@ import {
   WHITE,
   createColorStop,
   type GradientPaint,
+  type ImagePaint,
   type Paint,
   type RGBA,
   type SolidPaint,
@@ -12,10 +13,14 @@ import type { EditablePaintType } from './types';
 export interface PaintTypeSession {
   readonly lastSolid: SolidPaint | null;
   readonly lastGradient: GradientPaint | null;
+  readonly lastImage: ImagePaint | null;
 }
 
 export function createPaintTypeSession(initial: Paint): PaintTypeSession {
-  return rememberPaint({ lastSolid: null, lastGradient: null }, initial);
+  return rememberPaint(
+    { lastSolid: null, lastGradient: null, lastImage: null },
+    initial,
+  );
 }
 
 export function rememberPaint(
@@ -23,8 +28,8 @@ export function rememberPaint(
   paint: Paint,
 ): PaintTypeSession {
   if (paint.type === 'solid') return { ...session, lastSolid: paint };
-  if (paint.type !== 'image') return { ...session, lastGradient: paint };
-  return session;
+  if (paint.type === 'image') return { ...session, lastImage: paint };
+  return { ...session, lastGradient: paint };
 }
 
 function representativeColor(paint: Paint, selectedStopId?: string): RGBA {

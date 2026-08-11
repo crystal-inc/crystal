@@ -400,7 +400,7 @@ impl RenderState {
             }
             job.stack.extend(pool.children_of(nid).iter().copied());
             if let Some(shape) = pool.get(nid) {
-                if let Some(image) = shape.image.as_ref() {
+                for image in shape.visible_image_refs() {
                     // SORTED + UNIQUE ON THE WAY IN, so the sweeps that read this
                     // list every step re-establish nothing. A miss costs one
                     // memmove and happens at most once per DISTINCT asset; a hit

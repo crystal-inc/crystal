@@ -4,7 +4,7 @@ import {
   rememberPaint,
   transitionPaintType,
 } from '../../src/color/paintTypeSession';
-import type { GradientPaint, SolidPaint } from '@repo/paint';
+import type { GradientPaint, ImagePaint, SolidPaint } from '@repo/paint';
 
 const editedGradient: GradientPaint = {
   type: 'linear-gradient',
@@ -171,6 +171,21 @@ describe('rememberPaint', () => {
     expect(rememberPaint(createPaintTypeSession(editedGradient), solid)).toEqual({
       lastSolid: solid,
       lastGradient: editedGradient,
+      lastImage: null,
+    });
+  });
+
+  it('remembers an image without replacing the solid or gradient cache', () => {
+    const image: ImagePaint = {
+      type: 'image',
+      imageHash: 'image-hash',
+      scaleMode: 'fill',
+    };
+
+    expect(rememberPaint(createPaintTypeSession(editedGradient), image)).toEqual({
+      lastSolid: null,
+      lastGradient: editedGradient,
+      lastImage: image,
     });
   });
 });
