@@ -4,6 +4,7 @@ import { cssToRgba, rgbaToHex, rgbaToHex8, type Paint } from '@repo/paint';
 import {
   ColorSwatch,
   type ColorPickerCapabilities,
+  type ColorSwatchAppearance,
 } from '@repo/ui-kit/color';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import {
@@ -13,9 +14,7 @@ import {
   makeEvalContext,
   type BindingTarget,
 } from '@repo/engine/variables';
-import {
-  useVariablePicker,
-} from '@/features/editor/core/values/hooks';
+import { useVariablePicker } from '@/features/editor/core/values/hooks';
 import type { NodeLiveEditIntent } from '@repo/renderer';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -41,6 +40,10 @@ interface ColorInputProps {
   nodeId?: string;
   target?: BindingTarget;
   capabilities?: ColorPickerCapabilities;
+  swatchSize?: number;
+  swatchAppearance?: ColorSwatchAppearance;
+  showHexPrefix?: boolean;
+  valueAlign?: 'left' | 'right';
 }
 export function ColorInput({
   paint,
@@ -49,6 +52,10 @@ export function ColorInput({
   nodeId,
   target,
   capabilities = DEFAULT_COLOR_INPUT_PICKER,
+  swatchSize = 18,
+  swatchAppearance,
+  showHexPrefix = true,
+  valueAlign = 'right',
 }: ColorInputProps) {
   const doc = useWorkspaceDoc();
   const node = useSceneNode(nodeId ?? '');
@@ -58,8 +65,14 @@ export function ColorInput({
   const { begin, end, cancel, write } = useOwnedLiveEditSession();
   const interactionActive = useRef(false);
   const [colorAnchor, setColorAnchor] = useState<HTMLElement | null>(null);
-  const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
-    useVariablePicker(nodeId, target);
+  const {
+    binding,
+    anchorRect,
+    openPicker,
+    closePicker,
+    bind,
+    detach: detachBinding,
+  } = useVariablePicker(nodeId, target);
 
   const hasBinding = !!(nodeId && target);
   const boundPath = binding ? asPureReference(binding.source) : null;
@@ -73,8 +86,9 @@ export function ColorInput({
   const literalModifier =
     binding && binding.modifier && boundPath === null ? binding.source : null;
   const baseRgba = literalModifier ? cssToRgba(literalModifier) : undefined;
-  const pickerPaint: Paint =
-    baseRgba ? { type: 'solid', color: baseRgba } : paint;
+  const pickerPaint: Paint = baseRgba
+    ? { type: 'solid', color: baseRgba }
+    : paint;
 
   function openColorPicker(e: React.MouseEvent) {
     setColorAnchor(e.currentTarget as HTMLElement);
@@ -103,20 +117,26 @@ export function ColorInput({
         const source = rgbaToHex8(p.color);
         const sourceKey = bindingTargetKey(target);
         const sources = node?.components.valueSources?.sources ?? {};
-        write('Edit color modifier', [{
-          kind: 'node',
-          id: nodeId,
-          patch: {
-            valueSources: {
-              sources: { ...sources, [sourceKey]: { ...binding, source } },
+        write('Edit color modifier', [
+          {
+            kind: 'node',
+            id: nodeId,
+            patch: {
+              valueSources: {
+                sources: { ...sources, [sourceKey]: { ...binding, source } },
+              },
             },
           },
-        }]);
-        const resolved = applyColorModifier(
-          p.color,
-          binding.modifier,
-          makeEvalContext(doc.variableStore.getResolutionContext(), new Set()),
-        ) ?? p.color;
+        ]);
+        const resolved =
+          applyColorModifier(
+            p.color,
+            binding.modifier,
+            makeEvalContext(
+              doc.variableStore.getResolutionContext(),
+              new Set(),
+            ),
+          ) ?? p.color;
         onPaintChange({ type: 'solid', color: resolved }, o);
         return;
       }
@@ -146,8 +166,13 @@ export function ColorInput({
   }
 
   return (
-    <div className="flex items-center gap-1.5 flex-1 group min-w-0">
-      <ColorSwatch paint={paint} size={18} onClick={openColorPicker} />
+    <div className='flex items-center gap-1.5 flex-1 group min-w-0'>
+      <ColorSwatch
+        paint={paint}
+        size={swatchSize}
+        appearance={swatchAppearance}
+        onClick={openColorPicker}
+      />
       {colorAnchor && (
         <EditorColorPickerPopover
           anchorElement={colorAnchor}
@@ -174,7 +199,11 @@ export function ColorInput({
           }}
           advanced={
             nodeId && target ? (
-              <ColorAdvancedSection nodeId={nodeId} target={target} paint={paint} />
+              <ColorAdvancedSection
+                nodeId={nodeId}
+                target={target}
+                paint={paint}
+              />
             ) : undefined
           }
         />
@@ -183,18 +212,30 @@ export function ColorInput({
       {hasBinding && boundPath !== null ? (
         <button
           onClick={openPicker}
-          className="flex-1 flex items-center min-w-0 overflow-hidden"
+          className='flex-1 flex items-center min-w-0 overflow-hidden'
         >
-          <VariableBindingPill path={boundPath} className="max-w-[80px]" />
+          <VariableBindingPill path={boundPath} className='max-w-[80px]' />
         </button>
       ) : (
-        <span className="flex-1 text-label text-foreground font-mono truncate">
-          {paint.type === 'solid' ? rgbaToHex(paint.color) : paint.type}
+        <span
+          className={`flex-1 truncate text-label tracking-wide text-foreground-secondary ${
+            valueAlign === 'left' ? 'text-left' : 'text-right'
+          }`}
+        >
+          {paint.type === 'solid'
+            ? rgbaToHex(paint.color)
+                .toUpperCase()
+                .slice(showHexPrefix ? 0 : 1)
+            : paint.type}
         </span>
       )}
 
       {hasBinding && boundPath === null && (
-        <Input.HoverAction onClick={openPicker}>
+        <Input.HoverAction
+          aria-label='Bind color variable'
+          className='-ml-1.5 group-hover:ml-0'
+          onClick={openPicker}
+        >
           <Braces size={10} />
         </Input.HoverAction>
       )}

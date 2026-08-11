@@ -17,7 +17,14 @@
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
@@ -25,7 +32,11 @@ import { parseVariableId } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { attachSceneGraph, requireGraph, useSceneNode } from '@/features/editor/core/stores/scene';
+import {
+  attachSceneGraph,
+  requireGraph,
+  useSceneNode,
+} from '@/features/editor/core/stores/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
@@ -45,7 +56,9 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
   // Publish a LocalScene so a scrub's `begin()` builds a live-edit session whose
   // previews land here (the same handle production publishes at engine boot).
   setCurrentLocalScene(new LocalScene(page.sceneGraph));
-  const rect = createNode('rect', { transform: { x: 0, y: 0, width, height: 70 , rotation: 0 } });
+  const rect = createNode('rect', {
+    transform: { x: 0, y: 0, width, height: 70, rotation: 0 },
+  });
   page.sceneGraph.addNode(rect);
   return { page, rect };
 }
@@ -64,8 +77,8 @@ function Inner({ nodeId }: { nodeId: string }) {
       target={WIDTH_TARGET}
       value={width}
       onChange={() => {}}
-      label="W"
-      ariaLabel="Width"
+      label='W'
+      ariaLabel='Width'
     />
   );
 }
@@ -102,8 +115,8 @@ describe('SourceablePropertyInput', () => {
           target={WIDTH_TARGET}
           value={16.5}
           onChange={() => {}}
-          label="W"
-          ariaLabel="Width"
+          label='W'
+          ariaLabel='Width'
           precision={2}
         />
       </WorkspaceDocProvider>,
@@ -129,7 +142,9 @@ describe('SourceablePropertyInput', () => {
 
     // Field collapses to the resolved px.
     await waitFor(() => {
-      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('28');
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+        '28',
+      );
     });
 
     // Node updated with a valueSources entry holding the raw source.
@@ -142,7 +157,9 @@ describe('SourceablePropertyInput', () => {
     // Refocusing shows the SOURCE string, not the px.
     await user.click(screen.getByLabelText('Width'));
     await waitFor(() => {
-      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('25+3');
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+        '25+3',
+      );
     });
   });
 
@@ -165,7 +182,9 @@ describe('SourceablePropertyInput', () => {
 
     // Field collapses to the resolved px.
     await waitFor(() => {
-      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('28');
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+        '28',
+      );
     });
 
     // Wait past the 150ms debounced-blur window so any stray second commit
@@ -175,12 +194,16 @@ describe('SourceablePropertyInput', () => {
     // The expression entry SURVIVES + the resolved px is intact.
     const stored = page.sceneGraph.getNode(rect.id);
     expect(stored?.components.transform.width).toBe(28);
-    expect(stored?.components.valueSources?.sources['transform:width']?.source).toBe('25+3');
+    expect(
+      stored?.components.valueSources?.sources['transform:width']?.source,
+    ).toBe('25+3');
 
     // Refocusing still shows the SOURCE string (source retained).
     await user.click(screen.getByLabelText('Width'));
     await waitFor(() => {
-      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('25+3');
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+        '25+3',
+      );
     });
   });
 
@@ -198,14 +221,18 @@ describe('SourceablePropertyInput', () => {
     await user.keyboard('{Enter}');
 
     await waitFor(() => {
-      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('16');
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+        '16',
+      );
     });
 
     await new Promise((r) => setTimeout(r, 250));
 
     const stored = page.sceneGraph.getNode(rect.id);
     expect(stored?.components.transform.width).toBe(16);
-    expect(stored?.components.valueSources?.sources['transform:width']?.source).toBe('1rem');
+    expect(
+      stored?.components.valueSources?.sources['transform:width']?.source,
+    ).toBe('1rem');
   });
 
   it('typing `1rem` then blur → shows 16, entry stored', async () => {
@@ -222,7 +249,9 @@ describe('SourceablePropertyInput', () => {
     await user.tab();
 
     await waitFor(() => {
-      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('16');
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+        '16',
+      );
     });
     const stored = page.sceneGraph.getNode(rect.id);
     expect(stored?.components.transform.width).toBe(16);
@@ -257,9 +286,13 @@ describe('SourceablePropertyInput', () => {
     await waitFor(() => {
       const stored = page.sceneGraph.getNode(rect.id);
       expect(stored?.components.transform.width).toBe(120);
-      expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
+      expect(
+        stored?.components.valueSources?.sources['transform:width'],
+      ).toBeUndefined();
     });
-    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('120');
+    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+      '120',
+    );
   });
 
   it('typing invalid `abc` reverts to the prior value and shows an inline error; node unchanged', async () => {
@@ -277,14 +310,18 @@ describe('SourceablePropertyInput', () => {
 
     // Field reverts to the prior px (no bad text left behind).
     await waitFor(() => {
-      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe('100');
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+        '100',
+      );
     });
     // Inline error surfaced.
     expect(screen.getByRole('alert')).toBeTruthy();
     // Node untouched.
     const stored = page.sceneGraph.getNode(rect.id);
     expect(stored?.components.transform.width).toBe(100);
-    expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
+    expect(
+      stored?.components.valueSources?.sources['transform:width'],
+    ).toBeUndefined();
   });
 
   it('quiet `=` glyph is present for a unit/expression source, absent for a plain number', async () => {
@@ -348,13 +385,22 @@ describe('SourceablePropertyInput', () => {
   // lands as ONE atomic on release — the source-entry detach riding the same
   // gesture. This exercises the end-to-end batch-on-release collapse path.
   function withPointerLockStubbed(fn: () => Promise<void>): Promise<void> {
-    const origRPL = (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock;
-    const origEPL = (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock;
-    (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = () => {};
-    (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = () => {};
+    const origRPL = (
+      HTMLElement.prototype as { requestPointerLock?: () => void }
+    ).requestPointerLock;
+    const origEPL = (Document.prototype as { exitPointerLock?: () => void })
+      .exitPointerLock;
+    (
+      HTMLElement.prototype as { requestPointerLock?: () => void }
+    ).requestPointerLock = () => {};
+    (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock =
+      () => {};
     return fn().finally(() => {
-      (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = origRPL;
-      (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = origEPL;
+      (
+        HTMLElement.prototype as { requestPointerLock?: () => void }
+      ).requestPointerLock = origRPL;
+      (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock =
+        origEPL;
     });
   }
 
@@ -371,10 +417,16 @@ describe('SourceablePropertyInput', () => {
         value={width}
         onChange={(n) => {
           const cur = requireGraph().getNode(nodeId)!.components.transform;
-          write('Width', [{ kind: 'node', id: nodeId, patch: { transform: { ...cur, width: n } } }]);
+          write('Width', [
+            {
+              kind: 'node',
+              id: nodeId,
+              patch: { transform: { ...cur, width: n } },
+            },
+          ]);
         }}
-        label="W"
-        ariaLabel="Width"
+        label='W'
+        ariaLabel='Width'
       />
     );
   }
@@ -397,12 +449,23 @@ describe('SourceablePropertyInput', () => {
 
       const undoBefore = doc.undo.undoStackLength;
       const label = screen.getByText('W');
+      const input = screen.getByLabelText('Width') as HTMLInputElement;
+      fireEvent.focus(input);
+      expect(input.value).toBe('1rem');
       fireEvent.pointerDown(label);
-      // A single drag → +10 total from 16, released with mouseup.
+      // A single drag → +10 total from 16. The field must show the local
+      // preview while the committed graph is still unchanged.
       act(() => {
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 4 }));
+      });
+      expect(input.value).toBe('26');
+      expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
+        16,
+      );
+
+      act(() => {
         window.dispatchEvent(new MouseEvent('mouseup'));
       });
 
@@ -410,7 +473,9 @@ describe('SourceablePropertyInput', () => {
         const stored = page.sceneGraph.getNode(rect.id);
         expect(stored?.components.transform.width).toBe(26); // final px landed
         // Source entry dropped (detach-on-edit rode the same gesture).
-        expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
+        expect(
+          stored?.components.valueSources?.sources['transform:width'],
+        ).toBeUndefined();
       });
 
       // The whole multi-tick gesture = exactly ONE undo entry (batch-on-release),
@@ -419,7 +484,9 @@ describe('SourceablePropertyInput', () => {
       act(() => doc.undo.undo());
       const reverted = page.sceneGraph.getNode(rect.id);
       expect(reverted?.components.transform.width).toBe(16);
-      expect(reverted?.components.valueSources?.sources['transform:width']?.source).toBe('1rem');
+      expect(
+        reverted?.components.valueSources?.sources['transform:width']?.source,
+      ).toBe('1rem');
     });
   });
 
@@ -441,6 +508,9 @@ describe('SourceablePropertyInput', () => {
 
       const undoBefore = doc.undo.undoStackLength;
       const label = screen.getByText('W');
+      const input = screen.getByLabelText('Width') as HTMLInputElement;
+      fireEvent.focus(input);
+      expect(input.value).toBe('1rem');
       fireEvent.pointerDown(label);
       act(() => {
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 5 }));
@@ -448,11 +518,19 @@ describe('SourceablePropertyInput', () => {
         // Abandon the gesture — useScrub fires onScrubCancel on Escape.
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       });
+      expect(input.value).toBe('16');
+
+      // The input intentionally keeps DOM focus during pointer lock. Its first
+      // later blur must not debounce-commit the scrub presentation as source.
+      fireEvent.blur(input);
+      await new Promise((resolve) => setTimeout(resolve, 250));
 
       // Nothing committed — width and source are untouched, no undo entry.
       const stored = page.sceneGraph.getNode(rect.id);
       expect(stored?.components.transform.width).toBe(16);
-      expect(stored?.components.valueSources?.sources['transform:width']?.source).toBe('1rem');
+      expect(
+        stored?.components.valueSources?.sources['transform:width']?.source,
+      ).toBe('1rem');
       expect(doc.undo.undoStackLength).toBe(undoBefore);
     });
   });

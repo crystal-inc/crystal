@@ -2,6 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
+import { TopBarPlay } from '@/features/editor/templates/primary/TopBarPlay';
 import { TopBarResources } from '@/features/editor/templates/primary/TopBarResources';
 
 const primaryNav = vi.hoisted(() => ({
@@ -20,6 +21,19 @@ afterEach(() => {
 });
 
 describe('primary editor top-bar chrome', () => {
+  it('uses the compact titlebar action metric for preview', () => {
+    render(<TopBarPlay />);
+
+    const play = screen.getByRole('button', { name: 'Play preview' });
+    const icon = play.querySelector('svg');
+
+    expect(play.classList.contains('size-7')).toBe(true);
+    expect(play.classList.contains('rounded-[9px]')).toBe(true);
+    expect(icon?.getAttribute('width')).toBe('14');
+    expect(icon?.getAttribute('height')).toBe('14');
+    expect(icon?.getAttribute('fill')).toBe('currentColor');
+  });
+
   it('renders active and editing pages as the same quiet layered segment', async () => {
     const { user } = await renderWithDoc(<TopBarPages />);
 
@@ -34,10 +48,15 @@ describe('primary editor top-bar chrome', () => {
     ).toBe(true);
     expect(
       activePage.classList.contains(
-        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge),0_1px_2px_var(--page-tab-active-shadow)]',
+        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]',
       ),
     ).toBe(true);
     expect(activePage.classList.contains('active:scale-95')).toBe(false);
+    expect(
+      activePage.classList.contains(
+        'focus-visible:ring-[var(--page-strip-feedback)]',
+      ),
+    ).toBe(true);
 
     await user.dblClick(activePage);
 
@@ -50,7 +69,7 @@ describe('primary editor top-bar chrome', () => {
     );
     expect(
       pageName.classList.contains(
-        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge),0_1px_2px_var(--page-tab-active-shadow)]',
+        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]',
       ),
     ).toBe(true);
   });

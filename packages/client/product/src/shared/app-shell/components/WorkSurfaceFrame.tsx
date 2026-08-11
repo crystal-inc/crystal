@@ -8,6 +8,7 @@ import {
 
 interface WorkSurfaceFrameProps extends ComponentPropsWithoutRef<'div'> {
   leftInset: number;
+  shadow?: 'outset' | 'inset';
   surfaceRef?: Ref<HTMLDivElement>;
   surfaceClassName?: string;
   topInset?: number;
@@ -17,6 +18,7 @@ export function AppShellWorkSurfaceFrame({
   children,
   className,
   leftInset,
+  shadow = 'outset',
   style,
   surfaceClassName,
   surfaceRef,
@@ -34,7 +36,11 @@ export function AppShellWorkSurfaceFrame({
       style={{ ...style, pointerEvents: 'none' }}
     >
       <WorkSurfaceDecorations leftInset={leftInset} topInset={topInset} />
-      <WorkSurfaceFrameShadow leftInset={leftInset} topInset={topInset} />
+      <WorkSurfaceFrameShadow
+        inset={shadow === 'inset'}
+        leftInset={leftInset}
+        topInset={topInset}
+      />
       <WorkSurfaceFrameSurface
         className={surfaceClassName}
         leftInset={leftInset}

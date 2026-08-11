@@ -29,13 +29,34 @@ describe('page groups in the top bar', () => {
     expect(group.classList.contains('h-[32px]')).toBe(true);
     expect(group.classList.contains('rounded-[12px]')).toBe(true);
     expect(group.classList.contains('p-0.5')).toBe(true);
-    expect(group.style.backgroundColor).toBe(
-      'color-mix(in srgb, var(--page-group-blue) 8%, transparent)',
-    );
+    expect(group.classList.contains('bg-[var(--page-group-bg)]')).toBe(true);
+    expect(group.style.backgroundColor).toBe('');
     expect(groupLabel.classList.contains('h-[28px]')).toBe(true);
     expect(groupLabel.classList.contains('px-2.5')).toBe(true);
+    expect(groupLabel.querySelector('[aria-hidden="true"]')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Home' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'About' })).toBeTruthy();
+
+    const addPage = screen.getByRole('button', { name: 'Add page' });
+    const addPageIcon = addPage.querySelector('svg');
+
+    expect(addPage.classList.contains('size-7')).toBe(true);
+    expect(addPage.classList.contains('rounded-[9px]')).toBe(true);
+    expect(addPageIcon?.getAttribute('width')).toBe('14');
+    expect(addPageIcon?.getAttribute('height')).toBe('14');
+
+    const strip = screen.getByRole('tablist', { name: 'Pages' });
+    const stripClasses = Array.from(
+      strip.querySelectorAll<HTMLElement>('[class]'),
+    )
+      .map((element) => element.className)
+      .join(' ');
+    expect(stripClasses).not.toContain('primary');
+    expect(
+      screen
+        .getByRole('button', { name: 'Add page' })
+        .classList.contains('focus-visible:ring-[var(--page-strip-feedback)]'),
+    ).toBe(true);
   });
 
   it('collapses to one chip and expands from it', async () => {
@@ -76,15 +97,14 @@ describe('page groups in the top bar', () => {
     expect(chip.classList.contains('bg-[var(--app-toolbar-active-bg)]')).toBe(
       false,
     );
-    expect(chip.style.backgroundColor).toBe(
-      'color-mix(in srgb, var(--page-group-blue) 8%, transparent)',
-    );
+    expect(chip.classList.contains('bg-[var(--page-group-bg)]')).toBe(true);
+    expect(chip.style.backgroundColor).toBe('');
     expect(
       chip.closest('[role="tablist"]')?.classList.contains('gap-1.5'),
     ).toBe(true);
   });
 
-  it('composes group edges with drag and focus rings', () => {
+  it('keeps drag and focus feedback on flat group tracks', () => {
     const noop = () => undefined;
 
     render(
@@ -92,9 +112,9 @@ describe('page groups in the top bar', () => {
         <PageGroupCapsule
           groupId='expanded'
           name='Expanded'
-          color='blue'
           editing={false}
           dropActive
+          insertBefore
           onCollapse={noop}
           onStartRename={noop}
           onRename={noop}
@@ -105,9 +125,9 @@ describe('page groups in the top bar', () => {
         <PageGroupChip
           groupId='collapsed'
           name='Collapsed'
-          color='blue'
           activePageName={null}
           dropActive
+          insertAfter
           onExpand={noop}
           onStartRename={noop}
         />
@@ -119,18 +139,39 @@ describe('page groups in the top bar', () => {
 
     for (const surface of [expanded, collapsed]) {
       expect(
-        surface.classList.contains(
-          'shadow-[inset_0_0_0_1px_var(--page-group-edge)]',
+        Array.from(surface.classList).some((name) =>
+          name.startsWith('shadow-'),
         ),
-      ).toBe(true);
+      ).toBe(false);
       expect(surface.style.boxShadow).toBe('');
       expect(surface.classList.contains('ring-2')).toBe(true);
-      expect(surface.classList.contains('ring-primary/40')).toBe(true);
+      expect(
+        surface.classList.contains('ring-[var(--page-strip-feedback)]'),
+      ).toBe(true);
     }
     expect(collapsed.classList.contains('focus-visible:ring-2')).toBe(true);
-    expect(collapsed.classList.contains('focus-visible:ring-primary/30')).toBe(
-      true,
-    );
+    expect(
+      collapsed.classList.contains(
+        'focus-visible:ring-[var(--page-strip-feedback)]',
+      ),
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole('button', { name: 'Collapse Expanded' })
+        .classList.contains('focus-visible:ring-[var(--page-strip-feedback)]'),
+    ).toBe(true);
+
+    for (const surface of [expanded, collapsed]) {
+      const indicators = surface.querySelectorAll('[aria-hidden="true"]');
+      expect(indicators).toHaveLength(1);
+      expect(
+        indicators[0]?.classList.contains('bg-[var(--page-strip-feedback)]'),
+      ).toBe(true);
+    }
+    expect(
+      collapsed.querySelector('.size-1\\.5'),
+      'collapsed groups do not render a stored-color dot',
+    ).toBeNull();
   });
 
   it('starts inline rename from a double-click on the expanded header', async () => {

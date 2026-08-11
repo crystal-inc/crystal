@@ -9,8 +9,12 @@ import type { RGBA } from '@repo/paint';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
-import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
+import { ColorSwatch } from '@repo/ui-kit/color';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
+import {
+  EditorColorPickerPopover,
+  RGBA_COLOR_PICKER,
+} from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { useLayoutGrids } from '../hooks/useLayoutGrids';
@@ -63,6 +67,8 @@ export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
   return (
     <Properties.Section
       label='Layout grid'
+      showDisclosure={grids.length > 0}
+      empty={grids.length === 0}
       action={
         <div className='relative' ref={setTriggerEl}>
           <SectionAddButton
@@ -111,9 +117,6 @@ export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
             onToggleVisible={() => toggleGridVisible(i)}
           />
         ))}
-        {grids.length === 0 && (
-          <Properties.EmptyState>No grids</Properties.EmptyState>
-        )}
       </Properties.Stack>
     </Properties.Section>
   );
@@ -242,25 +245,27 @@ function GridColorControl({
   color: RGBA;
   onChange: (color: RGBA) => void;
 }) {
-  const [rect, setRect] = useState<DOMRect | null>(null);
+  const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   return (
     <>
-      <ColorSwatch
-        paint={{ type: 'solid', color }}
-        size={18}
-        onClick={(e) =>
-          setRect((e.currentTarget as HTMLElement).getBoundingClientRect())
-        }
-      />
-      {rect && (
-        <ColorPickerPopover
+      <button
+        type='button'
+        aria-label='Edit layout grid color'
+        className='flex shrink-0'
+        onClick={(event) => setAnchorElement(event.currentTarget)}
+      >
+        <ColorSwatch paint={{ type: 'solid', color }} size={18} />
+      </button>
+      {anchorElement && (
+        <EditorColorPickerPopover
+          anchorElement={anchorElement}
           paint={{ type: 'solid', color }}
-          opacity={color.a}
+          opacity={1}
+          capabilities={RGBA_COLOR_PICKER}
           onChange={(paint) => {
             if (paint.type === 'solid') onChange(paint.color);
           }}
-          onClose={() => setRect(null)}
-          anchorRect={rect}
+          onClose={() => setAnchorElement(null)}
         />
       )}
     </>

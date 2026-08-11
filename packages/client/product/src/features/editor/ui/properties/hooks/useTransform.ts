@@ -16,7 +16,10 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { NodeLiveEditIntent } from '@repo/renderer';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneNodes,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
@@ -68,8 +71,11 @@ export function useTransform(ids: readonly string[]) {
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 
-  const isLineOrArrow = nodes.length > 0 && nodes.every((n) => n.type === 'line' || n.type === 'arrow');
+  const isLineOrArrow =
+    nodes.length > 0 &&
+    nodes.every((n) => n.type === 'line' || n.type === 'arrow');
   const exists = nodes.length > 0;
+  const rotation = read((n) => n.components.transform.rotation);
 
   /**
    * Build a per-id FULL-transform WORLD patch from a LOCAL partial: spread the
@@ -89,7 +95,9 @@ export function useTransform(ids: readonly string[]) {
     return {
       kind: 'node',
       id,
-      patch: { transform: { ...merged, x: merged.x + off.x, y: merged.y + off.y } },
+      patch: {
+        transform: { ...merged, x: merged.x + off.x, y: merged.y + off.y },
+      },
     };
   };
 
@@ -100,17 +108,27 @@ export function useTransform(ids: readonly string[]) {
   ) => {
     if (ids.length === 0) return;
     const graph = requireGraph();
-    const targets = build(graph).filter((t): t is NodeLiveEditIntent => t !== null);
+    const targets = build(graph).filter(
+      (t): t is NodeLiveEditIntent => t !== null,
+    );
     if (targets.length === 0) return;
     write(label, targets);
   };
 
-  const snapshotIds = (graph: SceneGraphLike): Map<string, TransformSnapshot> => {
+  const snapshotIds = (
+    graph: SceneGraphLike,
+  ): Map<string, TransformSnapshot> => {
     const out = new Map<string, TransformSnapshot>();
     for (const id of ids) {
       const t = graph.getNode(id)?.components.transform;
       if (!t) continue;
-      out.set(id, { x: t.x, y: t.y, width: t.width, height: t.height, rotation: t.rotation });
+      out.set(id, {
+        x: t.x,
+        y: t.y,
+        width: t.width,
+        height: t.height,
+        rotation: t.rotation,
+      });
     }
     return out;
   };
@@ -122,13 +140,9 @@ export function useTransform(ids: readonly string[]) {
         if (!node) return [];
         const panelPosition = getNodePanelPosition(node);
         return [
-          transformTarget(
-            g,
-            ids[0],
-            {
-              x: node.components.transform.x + v - panelPosition.x,
-            },
-          ),
+          transformTarget(g, ids[0], {
+            x: node.components.transform.x + v - panelPosition.x,
+          }),
         ];
       });
       return;
@@ -156,13 +170,9 @@ export function useTransform(ids: readonly string[]) {
         if (!node) return [];
         const panelPosition = getNodePanelPosition(node);
         return [
-          transformTarget(
-            g,
-            ids[0],
-            {
-              y: node.components.transform.y + v - panelPosition.y,
-            },
-          ),
+          transformTarget(g, ids[0], {
+            y: node.components.transform.y + v - panelPosition.y,
+          }),
         ];
       });
       return;
@@ -192,27 +202,47 @@ export function useTransform(ids: readonly string[]) {
       const snaps = snapshotIds(g);
       const bounds = computeCombinedBounds(g, new Set(ids));
       // East handle: cursor moves by (v - bounds.width) horizontally.
-      const deltas = computeResize(snaps, bounds, 'e', { x: v - bounds.width, y: 0 }, { shift: false, alt: false });
-      return [...deltas].map(([id, partial]) => transformTarget(g, id, partial));
+      const deltas = computeResize(
+        snaps,
+        bounds,
+        'e',
+        { x: v - bounds.width, y: 0 },
+        { shift: false, alt: false },
+      );
+      return [...deltas].map(([id, partial]) =>
+        transformTarget(g, id, partial),
+      );
     });
   };
 
   const setHeight = (v: number) => {
     if (ids.length === 1) {
-      emit(EDIT_LABEL.height, (g) => [transformTarget(g, ids[0], { height: v })]);
+      emit(EDIT_LABEL.height, (g) => [
+        transformTarget(g, ids[0], { height: v }),
+      ]);
       return;
     }
     emit(EDIT_LABEL.height, (g) => {
       const snaps = snapshotIds(g);
       const bounds = computeCombinedBounds(g, new Set(ids));
-      const deltas = computeResize(snaps, bounds, 's', { x: 0, y: v - bounds.height }, { shift: false, alt: false });
-      return [...deltas].map(([id, partial]) => transformTarget(g, id, partial));
+      const deltas = computeResize(
+        snaps,
+        bounds,
+        's',
+        { x: 0, y: v - bounds.height },
+        { shift: false, alt: false },
+      );
+      return [...deltas].map(([id, partial]) =>
+        transformTarget(g, id, partial),
+      );
     });
   };
 
   const setRotation = (v: number) => {
     if (ids.length === 1) {
-      emit(EDIT_LABEL.rotation, (g) => [transformTarget(g, ids[0], { rotation: v })]);
+      emit(EDIT_LABEL.rotation, (g) => [
+        transformTarget(g, ids[0], { rotation: v }),
+      ]);
       return;
     }
     emit(EDIT_LABEL.rotation, (g) => {
@@ -223,11 +253,27 @@ export function useTransform(ids: readonly string[]) {
       const firstRotation = snaps.values().next().value?.rotation ?? 0;
       const deltaDeg = v - firstRotation;
       const deltaRad = (deltaDeg * Math.PI) / 180;
-      const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-      const cursor = { x: center.x + Math.cos(deltaRad), y: center.y + Math.sin(deltaRad) };
+      const center = {
+        x: bounds.x + bounds.width / 2,
+        y: bounds.y + bounds.height / 2,
+      };
+      const cursor = {
+        x: center.x + Math.cos(deltaRad),
+        y: center.y + Math.sin(deltaRad),
+      };
       const deltas = computeRotate(snaps, center, 0, cursor, false);
-      return [...deltas].map(([id, partial]) => transformTarget(g, id, partial));
+      return [...deltas].map(([id, partial]) =>
+        transformTarget(g, id, partial),
+      );
     });
+  };
+
+  const rotate90 = () => {
+    const base =
+      typeof rotation === 'number'
+        ? rotation
+        : (nodes[0]?.components.transform.rotation ?? 0);
+    setRotation((((base + 90) % 360) + 360) % 360);
   };
 
   // Flip applies per-node uniformly — toggleFlipHorizontal on a multi-selection
@@ -241,7 +287,10 @@ export function useTransform(ids: readonly string[]) {
         return transformTarget(
           g,
           id,
-          flipTransform({ flipHorizontal: t.flipHorizontal ?? false, rotation: t.rotation }, axis),
+          flipTransform(
+            { flipHorizontal: t.flipHorizontal ?? false, rotation: t.rotation },
+            axis,
+          ),
         );
       }),
     );
@@ -251,7 +300,7 @@ export function useTransform(ids: readonly string[]) {
     y: read((n) => getNodePanelPosition(n).y),
     width: read((n) => n.components.transform.width),
     height: read((n) => n.components.transform.height),
-    rotation: read((n) => n.components.transform.rotation),
+    rotation,
     flipHorizontal: read((n) => n.components.transform.flipHorizontal ?? false),
     isLineOrArrow,
     exists,
@@ -260,7 +309,9 @@ export function useTransform(ids: readonly string[]) {
     setWidth,
     setHeight,
     setRotation,
-    toggleFlipHorizontal: () => writeFlip(EDIT_LABEL.flipHorizontal, 'horizontal'),
+    rotate90,
+    toggleFlipHorizontal: () =>
+      writeFlip(EDIT_LABEL.flipHorizontal, 'horizontal'),
     toggleFlipVertical: () => writeFlip(EDIT_LABEL.flipVertical, 'vertical'),
   };
 }

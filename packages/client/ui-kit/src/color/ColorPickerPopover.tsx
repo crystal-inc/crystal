@@ -1,5 +1,12 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import type { GradientPaint, Paint, RGBA, SolidPaint } from '@repo/paint';
+import { flushSync } from 'react-dom';
+import {
+  equalPaint,
+  type GradientPaint,
+  type Paint,
+  type RGBA,
+  type SolidPaint,
+} from '@repo/paint';
 import { FloatingContainer } from '../containers/FloatingContainer';
 import { FloatingPortal, useOverlay } from '../overlays';
 import { cn } from '../utils/cn';
@@ -47,6 +54,13 @@ export interface ColorPickerPopoverProps {
   onInteractionCancel?: () => void;
 }
 
+interface ColorPickerDraft {
+  paint: Paint;
+  opacity: number;
+  controlledPaint: Paint;
+  controlledOpacity: number;
+}
+
 function representativeSolid(paint: Paint): SolidPaint {
   if (paint.type === 'solid') return paint;
   if (paint.type === 'image') return { type: 'solid', color: WHITE };
@@ -70,6 +84,8 @@ export function ColorPickerPopover({
   onInteractionEnd,
   onInteractionCancel,
 }: ColorPickerPopoverProps) {
+  const [draft, setDraft] = useState<ColorPickerDraft | null>(null);
+  const [interactionActive, setInteractionActive] = useState(false);
   const [paintTypeSession, setPaintTypeSession] = useState(() =>
     createPaintTypeSession(paint),
   );
@@ -83,10 +99,7 @@ export function ColorPickerPopover({
   const anchor = useMemo(
     () =>
       capabilities.placement === 'inspector-sidecar'
-        ? createColorPickerAnchor(
-            anchorElement,
-            sidecarBoundaryElement ?? null,
-          )
+        ? createColorPickerAnchor(anchorElement, sidecarBoundaryElement ?? null)
         : anchorElement,
     [anchorElement, capabilities.placement, sidecarBoundaryElement],
   );
@@ -102,19 +115,86 @@ export function ColorPickerPopover({
     viewportPadding: surface.viewportPadding,
     role: 'dialog',
   });
+  const controlledMatchesDraftBase =
+    draft !== null &&
+    equalPaint(paint, draft.controlledPaint) &&
+    opacity === draft.controlledOpacity;
+  const controlledCaughtUp =
+    draft !== null && !interactionActive && !controlledMatchesDraftBase;
+  if (controlledCaughtUp) {
+    // The controlled owner accepted (or replaced) this interaction. Retire the
+    // draft so a later undo to its original base cannot resurrect stale UI.
+    setDraft(null);
+  }
+  const showDraft =
+    draft !== null &&
+    !controlledCaughtUp &&
+    (interactionActive || controlledMatchesDraftBase);
+  const displayPaint = showDraft ? draft.paint : paint;
+  const displayOpacity = showDraft ? draft.opacity : opacity;
+
+  const emitChange = useCallback(
+    (nextPaint: Paint, nextOpacity: number) => {
+      // Keep the small picker UI at input priority. The scene preview that
+      // follows may perform renderer/IPC work, but the handle is already
+      // committed to the DOM for this pointer movement.
+      flushSync(() => {
+        setDraft((current) => {
+          const keepCurrentBase =
+            current !== null &&
+            equalPaint(paint, current.controlledPaint) &&
+            opacity === current.controlledOpacity;
+          return {
+            paint: nextPaint,
+            opacity: nextOpacity,
+            controlledPaint: keepCurrentBase ? current.controlledPaint : paint,
+            controlledOpacity: keepCurrentBase
+              ? current.controlledOpacity
+              : opacity,
+          };
+        });
+      });
+      onChange(nextPaint, nextOpacity);
+    },
+    [onChange, opacity, paint],
+  );
+
+  const handleInteractionStart = useCallback(() => {
+    setInteractionActive(true);
+    onInteractionStart?.();
+  }, [onInteractionStart]);
+
+  const handleInteractionEnd = useCallback(() => {
+    setInteractionActive(false);
+    onInteractionEnd?.();
+  }, [onInteractionEnd]);
+
+  const handleInteractionCancel = useCallback(() => {
+    // This callback is also reached from pointer-owner unmount cleanup, where
+    // React forbids flushSync. Cancellation is not the hot preview path.
+    setInteractionActive(false);
+    setDraft(null);
+    onInteractionCancel?.();
+  }, [onInteractionCancel]);
 
   const handlePaintTypeChange = useCallback(
     (nextType: EditablePaintType) => {
       const transition = transitionPaintType({
         session: paintTypeSession,
-        current: paint,
+        current: displayPaint,
         nextType,
         selectedStopId: selectedGradientStopId,
       });
       setPaintTypeSession(transition.session);
-      onChange(transition.paint, opacity);
+      emitChange(transition.paint, displayOpacity);
     },
-    [onChange, opacity, paint, paintTypeSession, selectedGradientStopId],
+    [
+      displayOpacity,
+      displayPaint,
+      emitChange,
+      paintTypeSession,
+      selectedGradientStopId,
+    ],
   );
 
   const handleSolidChange = useCallback(
@@ -123,9 +203,9 @@ export function ColorPickerPopover({
         ...session,
         lastSolid: nextPaint,
       }));
-      onChange(nextPaint, nextOpacity);
+      emitChange(nextPaint, nextOpacity);
     },
-    [onChange],
+    [emitChange],
   );
 
   const handleGradientChange = useCallback(
@@ -134,18 +214,19 @@ export function ColorPickerPopover({
         ...session,
         lastGradient: nextPaint,
       }));
-      onChange(nextPaint, opacity);
+      emitChange(nextPaint, displayOpacity);
     },
-    [onChange, opacity],
+    [displayOpacity, emitChange],
   );
 
   const handleDocumentColorSelect = useCallback(
     (color: RGBA) => {
-      handleSolidChange({ type: 'solid', color }, opacity);
+      handleSolidChange({ type: 'solid', color }, displayOpacity);
     },
-    [handleSolidChange, opacity],
+    [displayOpacity, handleSolidChange],
   );
-  const editsSolidColor = paint.type === 'solid' || paint.type === 'image';
+  const editsSolidColor =
+    displayPaint.type === 'solid' || displayPaint.type === 'image';
 
   return (
     <FloatingPortal>
@@ -168,7 +249,7 @@ export function ColorPickerPopover({
       >
         {capabilities.paintTypes.length > 1 && (
           <PaintTypeSelect
-            paint={paint}
+            paint={displayPaint}
             capabilities={capabilities}
             menuZIndex={stacking?.nestedOverlayZIndex}
             onChange={handlePaintTypeChange}
@@ -177,25 +258,25 @@ export function ColorPickerPopover({
 
         {editsSolidColor ? (
           <SolidColorEditor
-            paint={representativeSolid(paint)}
-            opacity={opacity}
+            paint={representativeSolid(displayPaint)}
+            opacity={displayOpacity}
             opacityMode={capabilities.solidOpacity}
             onChange={handleSolidChange}
-            onInteractionStart={onInteractionStart}
-            onInteractionEnd={onInteractionEnd}
-            onInteractionCancel={onInteractionCancel}
+            onInteractionStart={handleInteractionStart}
+            onInteractionEnd={handleInteractionEnd}
+            onInteractionCancel={handleInteractionCancel}
           />
         ) : (
           <GradientPanel
-            paint={paint}
+            paint={displayPaint}
             documentColors={
               capabilities.documentColors ? documentColors : undefined
             }
             onChange={handleGradientChange}
             onSelectedStopChange={setSelectedGradientStopId}
-            onInteractionStart={onInteractionStart}
-            onInteractionEnd={onInteractionEnd}
-            onInteractionCancel={onInteractionCancel}
+            onInteractionStart={handleInteractionStart}
+            onInteractionEnd={handleInteractionEnd}
+            onInteractionCancel={handleInteractionCancel}
           />
         )}
 

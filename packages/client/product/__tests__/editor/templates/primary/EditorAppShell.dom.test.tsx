@@ -140,6 +140,73 @@ describe('primary editor AppShell composition', () => {
     expect(shell.style.getPropertyValue('--app-shell-bg')).toBe('');
   });
 
+  it('paints the editor sidebar and pages titlebar with the white surface background', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const sidebarSurface = screen.getByText('Sidebar content').parentElement;
+    const pagesTitlebar = screen.getByRole('banner', {
+      name: 'Editor titlebar',
+    });
+
+    expect(sidebarSurface?.style.backgroundColor).toBe('var(--app-surface-bg)');
+    expect(pagesTitlebar.style.backgroundColor).toBe('var(--app-surface-bg)');
+  });
+
+  it('fills the rounded canvas masks with the white editor chrome', () => {
+    const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const frame = container.querySelector<HTMLElement>(
+      '[data-work-surface-frame]',
+    );
+    const topLeftMask = container.querySelector<HTMLElement>(
+      '[data-work-surface-decoration="corner-top-left"]',
+    );
+
+    expect(frame?.style.getPropertyValue('--app-shell-bg')).toBe(
+      'var(--app-surface-bg)',
+    );
+    expect(topLeftMask?.style.backgroundImage).toContain('var(--app-shell-bg)');
+  });
+
+  it('casts the editor chrome shadow inward over the canvas', () => {
+    const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const shadow = container.querySelector<HTMLElement>(
+      '[data-work-surface-frame-shadow]',
+    );
+
+    expect(shadow?.style.boxShadow).toBe(
+      'var(--app-work-surface-inset-shadow)',
+    );
+  });
+
+  it('keeps the canvas flush beneath the titlebar', () => {
+    const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const surface = container.querySelector<HTMLElement>(
+      '[data-work-surface-frame-surface]',
+    );
+    const topGutter = container.querySelector<HTMLElement>(
+      '[data-work-surface-decoration="gutter-top"]',
+    );
+
+    expect(surface?.style.top).toBe('0px');
+    expect(topGutter).toBeNull();
+  });
+
+  it('uses the 12px cluster rhythm across the editor titlebar', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const play = screen.getByRole('button', { name: 'Play preview' });
+    const trailing = play.parentElement;
+    const pagesSlot = trailing?.previousElementSibling;
+
+    expect(pagesSlot?.classList.contains('ml-3')).toBe(true);
+    expect(trailing?.classList.contains('gap-1.5')).toBe(true);
+    expect(trailing?.classList.contains('mr-3')).toBe(true);
+    expect((trailing as HTMLElement | null)?.style.width).toBe('264px');
+  });
+
   it('returns a failed workspace load to the Agent dashboard', async () => {
     const user = userEvent.setup();
     bootstrap.current = { state: 'error', error: 'Unavailable' };

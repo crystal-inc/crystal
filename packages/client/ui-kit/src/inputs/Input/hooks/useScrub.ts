@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, useCallback, type PointerEvent } from 'react';
+import { useState, useRef, useCallback, type PointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useMountEffect, useWindowEvent } from '@repo/shared/react';
 
 interface UseScrubOptions {
@@ -18,6 +19,11 @@ interface UseScrubOptions {
   onScrubCancel?: () => void;
 }
 
+interface ScrubDraft {
+  value: number;
+  controlledAtStart: number;
+}
+
 export function useScrub({
   value,
   onChange,
@@ -28,35 +34,59 @@ export function useScrub({
   onScrubCancel,
 }: UseScrubOptions) {
   const [scrubbing, setScrubbing] = useState(false);
+  const [draft, setDraft] = useState<ScrubDraft | null>(null);
   const active = useRef(false);
   const cancelCallback = useRef(onScrubCancel);
-  useEffect(() => {
-    cancelCallback.current = onScrubCancel;
-  });
   const scrubStartValue = useRef(value);
   const accumulatedDelta = useRef(0);
+  const controlledCaughtUp =
+    draft !== null && !scrubbing && !Object.is(value, draft.controlledAtStart);
+  if (controlledCaughtUp) {
+    // The owner accepted (or replaced) the preview. Retire this completed
+    // gesture now so a later undo back to `controlledAtStart` cannot revive it.
+    setDraft(null);
+  }
+  const displayValue =
+    draft &&
+    !controlledCaughtUp &&
+    (scrubbing || Object.is(value, draft.controlledAtStart))
+      ? draft.value
+      : value;
 
   const startScrub = useCallback(
     (e: PointerEvent) => {
       if (active.current) return;
       e.preventDefault();
-      scrubStartValue.current = value;
+      scrubStartValue.current = displayValue;
       accumulatedDelta.current = 0;
+      cancelCallback.current = onScrubCancel;
       active.current = true;
+      setDraft({ value: displayValue, controlledAtStart: value });
       setScrubbing(true);
       onScrubStart?.();
       (e.currentTarget as HTMLElement).requestPointerLock();
     },
-    [value, onScrubStart],
+    [displayValue, value, onScrubStart, onScrubCancel],
   );
 
   const handleMove = useCallback(
     (e: MouseEvent) => {
+      if (!active.current) return;
       const multiplier = e.shiftKey ? 10 : 1;
       accumulatedDelta.current += e.movementX * step * multiplier;
-      onChange(clamp(scrubStartValue.current + accumulatedDelta.current));
+      const next = clamp(scrubStartValue.current + accumulatedDelta.current);
+      // React batches continuous-event updates. Flush only this tiny input
+      // subtree before the external preview path does renderer/IPC work, so the
+      // user sees the value in the same movement frame.
+      flushSync(() => {
+        setDraft((current) => ({
+          value: next,
+          controlledAtStart: current?.controlledAtStart ?? value,
+        }));
+      });
+      onChange(next);
     },
-    [step, onChange, clamp],
+    [step, onChange, clamp, value],
   );
 
   // Single teardown for both outcomes: exit pointer lock, drop the scrubbing
@@ -69,10 +99,19 @@ export function useScrub({
       active.current = false;
       setScrubbing(false);
       document.exitPointerLock();
-      if (cancelled) onScrubCancel?.();
-      else onScrubEnd?.();
+      if (cancelled) {
+        flushSync(() => {
+          setDraft({
+            value: scrubStartValue.current,
+            controlledAtStart: value,
+          });
+        });
+        onScrubCancel?.();
+      } else {
+        onScrubEnd?.();
+      }
     },
-    [onScrubEnd, onScrubCancel],
+    [value, onScrubEnd, onScrubCancel],
   );
 
   const handleUp = useCallback(() => finish(false), [finish]);
@@ -95,5 +134,5 @@ export function useScrub({
     cancelCallback.current?.();
   });
 
-  return { scrubbing, startScrub };
+  return { scrubbing, displayValue, startScrub };
 }

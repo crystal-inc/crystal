@@ -2,11 +2,14 @@ import type { Paint } from '@repo/paint';
 import { paintToCss } from './paintToCss';
 import { CHECKERBOARD_STYLE } from './checkerboard';
 
+export type ColorSwatchAppearance = 'default' | 'flat';
+
 interface ColorSwatchProps {
   paint: Paint;
   size?: number;
   onClick?: (e: React.MouseEvent) => void;
   className?: string;
+  appearance?: ColorSwatchAppearance;
   /**
    * Multi-selection: paints diverge across the selection. Renders a brand-
    * gradient "M" on a neutral swatch instead of the paint preview — a compact
@@ -18,14 +21,38 @@ interface ColorSwatchProps {
   mixed?: boolean;
 }
 
-export function ColorSwatch({ paint, size = 20, onClick, className, mixed }: ColorSwatchProps) {
-  const classes = `rounded-[5px] border border-border shrink-0 relative overflow-hidden transition-shadow hover:border-border-hover ${className ?? ''}`;
-  const style = { width: size, height: size, boxShadow: '0 0.5px 2px rgba(0,0,0,0.06)' };
+export function ColorSwatch({
+  paint,
+  size = 20,
+  onClick,
+  className,
+  mixed,
+  appearance = 'default',
+}: ColorSwatchProps) {
+  const classes =
+    appearance === 'flat'
+      ? `rounded-[6px] border-0 shrink-0 relative overflow-hidden ${className ?? ''}`
+      : `rounded-[5px] border border-border shrink-0 relative overflow-hidden transition-shadow hover:border-border-hover ${className ?? ''}`;
+  const style =
+    appearance === 'flat'
+      ? {
+          width: size,
+          height: size,
+          boxShadow: '0 0.5px 1px rgba(0, 0, 0, 0.1)',
+        }
+      : {
+          width: size,
+          height: size,
+          boxShadow: '0 0.5px 2px rgba(0,0,0,0.06)',
+        };
   const inner = mixed ? (
     <>
-      <span className="absolute inset-0" style={{ background: 'var(--panel-input-bg)' }} />
       <span
-        className="absolute inset-0 flex items-center justify-center font-bold leading-none select-none"
+        className='absolute inset-0'
+        style={{ background: 'var(--panel-input-bg)' }}
+      />
+      <span
+        className='absolute inset-0 flex items-center justify-center font-bold leading-none select-none'
         style={{
           fontSize: Math.round(size * 0.62),
           background: 'var(--primary-gradient)',
@@ -39,8 +66,11 @@ export function ColorSwatch({ paint, size = 20, onClick, className, mixed }: Col
     </>
   ) : (
     <>
-      <span className="absolute inset-0" style={CHECKERBOARD_STYLE} />
-      <span className="absolute inset-0" style={{ background: paintToCss(paint) }} />
+      <span className='absolute inset-0' style={CHECKERBOARD_STYLE} />
+      <span
+        className='absolute inset-0'
+        style={{ background: paintToCss(paint) }}
+      />
     </>
   );
 
@@ -55,7 +85,7 @@ export function ColorSwatch({ paint, size = 20, onClick, className, mixed }: Col
     );
   }
   return (
-    <button type="button" onClick={onClick} className={classes} style={style}>
+    <button type='button' onClick={onClick} className={classes} style={style}>
       {inner}
     </button>
   );

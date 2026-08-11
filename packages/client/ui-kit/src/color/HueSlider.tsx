@@ -14,7 +14,13 @@ interface HueSliderProps {
   onInteractionCancel?: () => void;
 }
 
-export function HueSlider({ hsva, onChange, onInteractionStart, onInteractionEnd, onInteractionCancel }: HueSliderProps) {
+export function HueSlider({
+  hsva,
+  onChange,
+  onInteractionStart,
+  onInteractionEnd,
+  onInteractionCancel,
+}: HueSliderProps) {
   const barRef = useRef<HTMLDivElement>(null);
 
   const handlePointer = useCallback(
@@ -22,7 +28,10 @@ export function HueSlider({ hsva, onChange, onInteractionStart, onInteractionEnd
       const bar = barRef.current;
       if (!bar) return;
       const rect = bar.getBoundingClientRect();
-      const h = Math.max(0, Math.min(360, ((e.clientX - rect.left) / rect.width) * 360));
+      const h = Math.max(
+        0,
+        Math.min(360, ((e.clientX - rect.left) / rect.width) * 360),
+      );
       onChange({ ...hsva, h });
     },
     [hsva, onChange],
@@ -38,18 +47,24 @@ export function HueSlider({ hsva, onChange, onInteractionStart, onInteractionEnd
   return (
     <div
       ref={barRef}
-      role="slider"
-      aria-label="Hue"
+      role='slider'
+      aria-label='Hue'
       aria-valuemin={0}
       aria-valuemax={360}
       aria-valuenow={Math.round(hsva.h)}
-      className="relative h-3 w-full rounded-sm cursor-pointer"
-      style={{ background: 'linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)', touchAction: 'none' }}
+      className='relative h-3 w-full cursor-pointer rounded-full ring-1 ring-inset ring-foreground/10'
+      style={{
+        background:
+          'linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)',
+        touchAction: 'none',
+      }}
       {...pointer}
     >
       <div
-        className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 border-2 border-foreground rounded-full shadow-sm pointer-events-none"
-        style={{ left: `${(hsva.h / 360) * 100}%` }}
+        className='pointer-events-none absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.3)]'
+        style={{
+          left: `clamp(7px, ${(hsva.h / 360) * 100}%, calc(100% - 7px))`,
+        }}
       />
     </div>
   );

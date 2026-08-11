@@ -11,11 +11,11 @@ export function TopBarPlay() {
     <button
       type='button'
       aria-label='Play preview'
-      className='flex size-[30px] shrink-0 items-center justify-center rounded-xl text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+      className='flex size-7 shrink-0 items-center justify-center rounded-[9px] text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
     >
       <Play
         aria-hidden='true'
-        size={16}
+        size={14}
         strokeWidth={1.75}
         fill='currentColor'
       />
