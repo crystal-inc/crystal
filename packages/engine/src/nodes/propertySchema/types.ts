@@ -1,0 +1,273 @@
+import type { Effect, Fill, Paint, Stroke } from '@repo/paint';
+import type { LetterSpacingValue, LineHeightValue } from '../text/schema';
+import type { BaseNode, NodeComponents } from '../types';
+import type { SceneTarget } from '../../scene/targets';
+
+export type EditCapability =
+  | 'rename'
+  | 'move'
+  | 'resize'
+  | 'rotate'
+  | 'flip'
+  | 'constraints'
+  | 'layout-container'
+  | 'layout-child'
+  | 'clip-content'
+  | 'style'
+  | 'content'
+  | 'component-property'
+  | 'component-swap'
+  | 'lock'
+  | 'export'
+  | 'variable-mode'
+  | 'vector-geometry'
+  | 'structure';
+
+export type EditDecision =
+  | { readonly enabled: true }
+  | {
+      readonly enabled: false;
+      readonly reason:
+        | 'unsupported'
+        | 'restricted-by-instance'
+        | 'locked'
+        | 'read-only'
+        | 'mixed-selection';
+    };
+
+export interface EditTargetContext {
+  readonly target: SceneTarget;
+  readonly node: BaseNode;
+  readonly readOnly?: boolean;
+}
+
+export interface ResolveEditDecisionInput {
+  readonly property: PropertyTarget;
+  readonly targets: readonly EditTargetContext[];
+}
+
+export interface PropertyDefinition {
+  readonly kind: 'property';
+  readonly capabilities: readonly EditCapability[];
+  readonly bindable: boolean;
+}
+
+export interface StructuralDefinition {
+  readonly kind: 'structural';
+  readonly capabilities: readonly EditCapability[];
+}
+
+export interface InternalDefinition {
+  readonly kind: 'internal';
+  readonly capabilities: readonly [];
+}
+
+export interface TextDocumentDefinition {
+  readonly kind: 'text-document';
+  readonly capabilities: readonly EditCapability[];
+}
+
+export interface NestedDefinition<Value extends object> {
+  readonly kind: 'nested';
+  readonly capabilities: readonly [];
+  readonly fields: FieldSchemas<Value>;
+}
+
+export interface StableCollectionDefinition<Item extends object> {
+  readonly kind: 'stable-collection';
+  readonly capabilities: readonly EditCapability[];
+  readonly itemFields: FieldSchemas<Item>;
+}
+
+export interface DynamicRecordDefinition {
+  readonly kind: 'dynamic-record';
+  readonly capabilities: readonly EditCapability[];
+  readonly bindable: boolean;
+}
+
+export type FieldDefinition<Value> =
+  | PropertyDefinition
+  | StructuralDefinition
+  | InternalDefinition
+  | TextDocumentDefinition
+  | (NonNullable<Value> extends readonly (infer Item)[]
+      ? Item extends object
+        ? StableCollectionDefinition<Item>
+        : never
+      : never)
+  | (NonNullable<Value> extends object
+      ? NestedDefinition<NonNullable<Value>> | DynamicRecordDefinition
+      : never);
+
+export type FieldSchemas<Value extends object> = {
+  readonly [Key in keyof Value]-?: FieldDefinition<Value[Key]>;
+};
+
+export interface ComponentPropertySchema<Value extends object> {
+  readonly kind: 'fields';
+  readonly fields: FieldSchemas<Value>;
+}
+
+export type ComponentPropertySchemas = {
+  readonly [Key in keyof NodeComponents]-?: ComponentPropertySchema<
+    NonNullable<NodeComponents[Key]>
+  >;
+};
+
+type DirectPath<Value extends object> = {
+  [Key in keyof Value]-?: readonly [Key];
+}[keyof Value];
+
+type ChildrenLayout = NonNullable<
+  NonNullable<NodeComponents['children']>['layout']
+>;
+type ChildrenLayoutPath = {
+  [Field in keyof ChildrenLayout]-?: readonly ['layout', Field];
+}[keyof ChildrenLayout];
+
+type ComponentFieldPath<Key extends keyof NodeComponents> =
+  | DirectPath<NonNullable<NodeComponents[Key]>>
+  | (Key extends 'children' ? ChildrenLayoutPath : never)
+  | (Key extends 'componentProperties'
+      ? readonly ['values', string]
+      : never);
+
+export type NodeFieldTarget = {
+  readonly kind: 'node-field';
+  readonly field: 'name';
+};
+
+type ComponentFieldTargetFor<
+  Key extends keyof NodeComponents,
+  Path = ComponentFieldPath<Key>,
+> = Path extends ComponentFieldPath<Key>
+  ? {
+    readonly kind: 'component-field';
+    readonly component: Key;
+    readonly path: Path;
+  }
+  : never;
+
+export type ComponentFieldTarget = {
+  [Key in keyof NodeComponents]-?: ComponentFieldTargetFor<Key>;
+}[keyof NodeComponents];
+
+type StableCollectionItems = {
+  readonly fills: Fill;
+  readonly strokes: Stroke;
+  readonly effects: Effect;
+};
+
+type DirectCollectionItemFieldTarget = {
+  [Component in keyof StableCollectionItems]-?: {
+    [Field in keyof StableCollectionItems[Component]]-?: {
+      readonly kind: 'collection-item-field';
+      readonly component: Component;
+      readonly itemId: string;
+      readonly field: Field;
+    };
+  }[keyof StableCollectionItems[Component]];
+}[keyof StableCollectionItems];
+
+type NestedEffectFieldTarget = {
+  readonly kind: 'collection-item-field';
+  readonly component: 'effects';
+  readonly itemId: string;
+  readonly field: 'offset';
+  readonly subField: keyof NonNullable<Effect['offset']>;
+};
+
+export type CollectionItemFieldTarget =
+  | DirectCollectionItemFieldTarget
+  | NestedEffectFieldTarget;
+
+export interface TextFieldValues {
+  readonly fontSize: number;
+  readonly fontFamily: string;
+  readonly fontWeight: number;
+  readonly lineHeight: LineHeightValue;
+  readonly letterSpacing: LetterSpacingValue;
+  readonly paragraphSpacing: number;
+  readonly textCase: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
+  readonly textDecoration:
+    | 'none'
+    | 'underline'
+    | 'strike'
+    | 'underline-strike';
+  readonly content: string;
+}
+
+export type TextFieldTarget = {
+  [Field in keyof TextFieldValues]-?: {
+    readonly kind: 'text-field';
+    readonly field: Field;
+  };
+}[keyof TextFieldValues];
+
+export type PropertyTarget =
+  | NodeFieldTarget
+  | ComponentFieldTarget
+  | CollectionItemFieldTarget
+  | TextFieldTarget;
+
+type ComponentValueAtPath<
+  Component extends keyof NodeComponents,
+  Path,
+> = Path extends readonly [infer Field]
+  ? Field extends keyof NonNullable<NodeComponents[Component]>
+    ? NonNullable<NodeComponents[Component]>[Field]
+    : never
+  : Path extends readonly [infer Field, infer NestedField]
+    ? Field extends keyof NonNullable<NodeComponents[Component]>
+      ? NestedField extends keyof NonNullable<
+          NonNullable<NodeComponents[Component]>[Field]
+        >
+        ? NonNullable<
+            NonNullable<NodeComponents[Component]>[Field]
+          >[NestedField]
+        : never
+      : never
+    : never;
+
+export type PropertyValue<Target extends PropertyTarget> =
+  Target extends NodeFieldTarget
+    ? string
+    : Target extends {
+          kind: 'component-field';
+          component: infer Component extends keyof NodeComponents;
+          path: infer Path;
+        }
+      ? ComponentValueAtPath<Component, Path>
+      : Target extends {
+            kind: 'collection-item-field';
+            component: 'effects';
+            field: 'offset';
+            subField: infer SubField;
+          }
+        ? SubField extends keyof NonNullable<Effect['offset']>
+          ? NonNullable<Effect['offset']>[SubField]
+          : never
+        : Target extends {
+            kind: 'collection-item-field';
+            component: infer Component;
+            field: infer Field;
+          }
+        ? Component extends keyof StableCollectionItems
+          ? Field extends keyof StableCollectionItems[Component]
+            ? StableCollectionItems[Component][Field]
+            : never
+          : never
+          : Target extends TextFieldTarget
+            ? TextFieldValues[Target['field']]
+            : never;
+
+export type PropertySchemaDefinition =
+  | PropertyDefinition
+  | StructuralDefinition
+  | InternalDefinition
+  | NestedDefinition<object>
+  | StableCollectionDefinition<object>
+  | TextDocumentDefinition
+  | DynamicRecordDefinition;
+
+export type { Paint };

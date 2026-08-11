@@ -4,6 +4,29 @@ export * from './radialShape';
 export * from './guards';
 export * from './presets';
 export * from './typeConfig';
+export {
+  getPropertyDefinition,
+  INSTANCE_LAYER_CAPABILITIES,
+  resolveEditDecision,
+} from './propertySchema/accessors';
+export { NODE_FIELD_SCHEMA, NODE_PROPERTY_SCHEMA } from './propertySchema/schema';
+export type { BindablePropertyTarget } from './propertySchema/schema';
+export type {
+  CollectionItemFieldTarget,
+  ComponentFieldTarget,
+  ComponentPropertySchema,
+  ComponentPropertySchemas,
+  EditCapability,
+  EditDecision,
+  EditTargetContext,
+  NodeFieldTarget,
+  PropertyTarget,
+  PropertySchemaDefinition,
+  PropertyValue,
+  ResolveEditDecisionInput,
+  TextFieldTarget,
+  TextFieldValues,
+} from './propertySchema/types';
 export { createNode, createImageNode, createInstanceNode } from './factory';
 export type {
   CreateInstanceNodeInit,

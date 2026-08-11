@@ -1,4 +1,62 @@
-import { TEXT_FIELD_SCHEMA, type TextField } from './textFields';
+import { TEXT_FIELD_SCHEMA } from './textFields';
+import type {
+  CollectionItemFieldTarget,
+  ComponentFieldTarget,
+  TextFieldTarget,
+} from '../../nodes/propertySchema/types';
+import type { BindablePropertyTarget } from '../../nodes/propertySchema/schema';
+
+type DirectPathField<Path> = Path extends readonly [infer Field]
+  ? Field
+  : never;
+type NestedPathField<Path, Parent> = Path extends readonly [
+  Parent,
+  infer Field,
+]
+  ? Field
+  : never;
+type DirectComponentField<
+  Component extends ComponentFieldTarget['component'],
+> = DirectPathField<
+  Extract<ComponentFieldTarget, { component: Component }>['path']
+>;
+type NestedComponentField<
+  Component extends ComponentFieldTarget['component'],
+  Parent,
+> = NestedPathField<
+  Extract<ComponentFieldTarget, { component: Component }>['path'],
+  Parent
+>;
+type CollectionField<
+  Component extends CollectionItemFieldTarget['component'],
+> = Extract<CollectionItemFieldTarget, { component: Component }>['field'];
+
+type TransformBindingField =
+  | Extract<
+      DirectComponentField<'transform'>,
+      'width' | 'height' | 'x' | 'y' | 'rotation'
+    >
+  | Extract<
+      DirectComponentField<'layoutChild'>,
+      'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight'
+    >;
+type AppearanceBindingField = Extract<
+  DirectComponentField<'appearance'>,
+  'opacity'
+>;
+type FillBindingField = Extract<CollectionField<'fills'>, 'paint' | 'opacity'>;
+type StrokeBindingField =
+  | Extract<CollectionField<'strokes'>, 'paint' | 'opacity'>
+  | 'width';
+type EffectBindingField =
+  | Extract<CollectionField<'effects'>, 'color' | 'radius' | 'spread'>
+  | 'offsetX'
+  | 'offsetY';
+type LayoutBindingField = Extract<
+  NestedComponentField<'children', 'layout'>,
+  'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft' | 'gap'
+>;
+type CanonicalTextField = TextFieldTarget['field'];
 
 /**
  * `itemIndex` (on the collection variants — `fill` / `stroke` / `effect`) is a
@@ -15,26 +73,108 @@ import { TEXT_FIELD_SCHEMA, type TextField } from './textFields';
 export type BindingTarget =
   | {
       kind: 'transform';
-      field:
-        | 'width'
-        | 'height'
-        | 'x'
-        | 'y'
-        | 'rotation'
-        | 'minWidth'
-        | 'maxWidth'
-        | 'minHeight'
-        | 'maxHeight';
+      field: TransformBindingField;
     }
-  | { kind: 'appearance'; field: 'opacity' }
+  | { kind: 'appearance'; field: AppearanceBindingField }
   | { kind: 'appearance-visibility' }
-  | { kind: 'fill'; fillKey: string; field: 'paint' | 'opacity'; itemIndex?: number }
-  | { kind: 'stroke'; strokeKey: string; field: 'paint' | 'opacity' | 'width'; itemIndex?: number }
-  | { kind: 'effect'; effectKey: string; field: 'color' | 'radius' | 'offsetX' | 'offsetY' | 'spread'; itemIndex?: number }
+  | { kind: 'fill'; fillKey: string; field: FillBindingField; itemIndex?: number }
+  | { kind: 'stroke'; strokeKey: string; field: StrokeBindingField; itemIndex?: number }
+  | { kind: 'effect'; effectKey: string; field: EffectBindingField; itemIndex?: number }
   | { kind: 'cornerRadius'; field: 'all' | 'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft' }
-  | { kind: 'text'; field: TextField }
-  | { kind: 'layout'; field: 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft' | 'gap' }
+  | { kind: 'text'; field: CanonicalTextField }
+  | { kind: 'layout'; field: LayoutBindingField }
   | { kind: 'borderSide'; side: 'top' | 'right' | 'bottom' | 'left'; aspect: 'color' | 'width' };
+
+/**
+ * Projects the binding-specific address (including legacy stable key aliases)
+ * onto the canonical property whose edit policy the binding must obey.
+ */
+export function bindingTargetToPropertyTarget(
+  target: BindingTarget,
+): BindablePropertyTarget {
+  switch (target.kind) {
+    case 'transform':
+      if (
+        target.field === 'minWidth' ||
+        target.field === 'maxWidth' ||
+        target.field === 'minHeight' ||
+        target.field === 'maxHeight'
+      ) {
+        return {
+          kind: 'component-field',
+          component: 'layoutChild',
+          path: [target.field],
+        } as BindablePropertyTarget;
+      }
+      return {
+        kind: 'component-field',
+        component: 'transform',
+        path: [target.field],
+      } as BindablePropertyTarget;
+    case 'appearance':
+      return {
+        kind: 'component-field',
+        component: 'appearance',
+        path: [target.field],
+      };
+    case 'appearance-visibility':
+      return {
+        kind: 'component-field',
+        component: 'appearance',
+        path: ['visible'],
+      };
+    case 'fill':
+      return {
+        kind: 'collection-item-field',
+        component: 'fills',
+        itemId: target.fillKey,
+        field: target.field,
+      };
+    case 'stroke':
+      return {
+        kind: 'collection-item-field',
+        component: 'strokes',
+        itemId: target.strokeKey,
+        field: target.field === 'width' ? 'weight' : target.field,
+      };
+    case 'effect':
+      if (target.field === 'offsetX' || target.field === 'offsetY') {
+        return {
+          kind: 'collection-item-field',
+          component: 'effects',
+          itemId: target.effectKey,
+          field: 'offset',
+          subField: target.field === 'offsetX' ? 'x' : 'y',
+        };
+      }
+      return {
+        kind: 'collection-item-field',
+        component: 'effects',
+        itemId: target.effectKey,
+        field: target.field,
+      };
+    case 'cornerRadius':
+      return {
+        kind: 'component-field',
+        component: 'cornerRadius',
+        path: ['cornerRadius'],
+      };
+    case 'text':
+      return { kind: 'text-field', field: target.field };
+    case 'layout':
+      return {
+        kind: 'component-field',
+        component: 'children',
+        path: ['layout', target.field],
+      } as BindablePropertyTarget;
+    case 'borderSide':
+      return {
+        kind: 'component-field',
+        component: 'strokes',
+        path: ['strokes'],
+      };
+  }
+}
 
 export function bindingTargetKey(target: BindingTarget): string {
   switch (target.kind) {
@@ -79,7 +219,9 @@ const FILL_FIELDS = new Set<FillField>(['paint', 'opacity']);
 const STROKE_FIELDS = new Set<StrokeField>(['paint', 'opacity', 'width']);
 const EFFECT_FIELDS = new Set<EffectField>(['color', 'radius', 'offsetX', 'offsetY', 'spread']);
 const CORNER_RADIUS_FIELDS = new Set<CornerRadiusField>(['all', 'topLeft', 'topRight', 'bottomRight', 'bottomLeft']);
-const TEXT_FIELDS = new Set<TextField>(Object.keys(TEXT_FIELD_SCHEMA) as TextField[]);
+const TEXT_FIELDS = new Set<CanonicalTextField>(
+  Object.keys(TEXT_FIELD_SCHEMA) as CanonicalTextField[],
+);
 const LAYOUT_FIELDS = new Set<LayoutField>(['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'gap']);
 const BORDER_SIDE_SIDES = new Set<BorderSideSide>(['top', 'right', 'bottom', 'left']);
 const BORDER_SIDE_ASPECTS = new Set<BorderSideAspect>(['color', 'width']);
@@ -122,8 +264,8 @@ export function narrowBindingTarget(raw: { kind: string; field?: string }): Bind
         ? { kind: 'cornerRadius', field: field as CornerRadiusField }
         : null;
     case 'text':
-      return field !== undefined && TEXT_FIELDS.has(field as TextField)
-        ? { kind: 'text', field: field as TextField }
+      return field !== undefined && TEXT_FIELDS.has(field as CanonicalTextField)
+        ? { kind: 'text', field: field as CanonicalTextField }
         : null;
     case 'layout':
       return field !== undefined && LAYOUT_FIELDS.has(field as LayoutField)

@@ -1,5 +1,15 @@
-export { type BindingTarget, bindingTargetKey, parseBindingTargetKey, narrowBindingTarget } from './targets';
-export { canBindVariable, expectedTypeForTarget } from './scoping';
+export {
+  type BindingTarget,
+  bindingTargetKey,
+  bindingTargetToPropertyTarget,
+  parseBindingTargetKey,
+  narrowBindingTarget,
+} from './targets';
+export {
+  canBindVariable,
+  expectedTypeForTarget,
+  resolveBindingEditDecision,
+} from './scoping';
 export {
   writeResolvedValue,
   resolveAndWriteSource,

@@ -1,7 +1,7 @@
 import { hasComponent } from '../guards';
 import type { NodeComponents, NodeType } from '../types';
 import { DEFAULT_COMPONENT_CONFIG } from './baseDefinition';
-import type { ComponentConfig } from './types';
+import type { ComponentConfig, ComponentConfigMap } from './types';
 
 const DEFAULT = DEFAULT_COMPONENT_CONFIG;
 
@@ -77,11 +77,13 @@ const ALLOWED_NODE_TYPES: Partial<Record<keyof NodeComponents, NodeType[]>> = {
 };
 
 /** Data carrier whose only non-default field is its node-type support. */
-function carrier(key: keyof NodeComponents): ComponentConfig {
+function carrier<Key extends keyof NodeComponents>(
+  key: Key,
+): ComponentConfig<Key> {
   return { ...DEFAULT, allowedNodeTypes: ALLOWED_NODE_TYPES[key] ?? null };
 }
 
-export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
+export const COMPONENT_CONFIG: ComponentConfigMap = {
   // ── Data carriers (no behavior beyond node-type support) ──
   transform: DEFAULT,
   appearance: DEFAULT,

@@ -30,6 +30,7 @@ import type {
   ParentingConfig,
   SelectionConfig,
   SelectionVisualState,
+  ValidatorFn,
 } from './types';
 
 // ── Node type definition accessors ──────────────────────────────
@@ -345,6 +346,25 @@ export function canAcceptChildInGraph(
   );
 }
 
+function componentValidatorBlocks<Key extends keyof NodeComponents>(
+  key: Key,
+  parent: BaseNode,
+  child: BaseNode,
+  getAncestors?: () => BaseNode[],
+  getDescendants?: (id: string) => BaseNode[],
+): boolean {
+  const validate = COMPONENT_CONFIG[key].validate as ValidatorFn<Key> | null;
+  return (
+    validate?.({
+      component: key,
+      parent,
+      child,
+      getAncestors,
+      getDescendants,
+    }) ?? false
+  );
+}
+
 export function canAcceptChild(
   parent: BaseNode,
   child: BaseNode,
@@ -367,12 +387,13 @@ export function canAcceptChild(
   // 3. Component-anchored validators (insertion rules + relational checks)
   for (const key of COMPONENTS_WITH_VALIDATORS) {
     if (
-      COMPONENT_CONFIG[key].validate!({
+      componentValidatorBlocks(
+        key,
         parent,
         child,
         getAncestors,
         getDescendants,
-      })
+      )
     ) {
       return false;
     }

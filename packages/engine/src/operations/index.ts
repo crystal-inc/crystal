@@ -25,3 +25,4 @@ export {
   type DetachInstanceFailure,
 } from './detachInstance';
 export { removeNodesPreservingComponentInstances } from './removeNodes';
+export type { EditIntent, SetPropertyIntent } from './editIntents';
