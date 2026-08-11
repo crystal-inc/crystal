@@ -16,6 +16,10 @@ export interface ObserverBatch {
   readonly nodeOps: Map<string, NodeOp>;
   readonly touched: Map<string, Set<keyof NodeComponents>>;
   readonly parentChanges: Set<string>;
+  readonly reparented: Map<
+    string,
+    { readonly previousParentId: string | null; readonly parentId: string | null }
+  >;
   readonly parentsWithReorder: Set<string | null>;
   readonly parentsAffected: Set<string | null>;
   readonly empty: boolean;
@@ -43,6 +47,10 @@ export function scanEvents(
   const nodeOps = new Map<string, NodeOp>();
   const touched = new Map<string, Set<keyof NodeComponents>>();
   const parentChanges = new Set<string>();
+  const reparented = new Map<
+    string,
+    { previousParentId: string | null; parentId: string | null }
+  >();
   const parentsWithReorder = new Set<string | null>();
   const parentsAffected = new Set<string | null>();
 
@@ -87,7 +95,15 @@ export function scanEvents(
         const oldParent = shadow.get(nodeId)?.parentId ?? null;
         parentsAffected.add(oldParent);
         const yNode = yNodes.get(nodeId);
-        parentsAffected.add((yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null);
+        const parentId =
+          (yNode?.get(SYS_PARENT_ID) as string | null | undefined) ?? null;
+        parentsAffected.add(parentId);
+        if (key === SYS_PARENT_ID && oldParent !== parentId) {
+          reparented.set(nodeId, {
+            previousParentId: oldParent,
+            parentId,
+          });
+        }
       }
       if (key === SYS_INDEX) {
         // Track the parent whose child ordering is affected. The shadow
@@ -111,6 +127,7 @@ export function scanEvents(
     nodeOps,
     touched,
     parentChanges,
+    reparented,
     parentsWithReorder,
     parentsAffected,
     empty: nodeOps.size === 0 && touched.size === 0,

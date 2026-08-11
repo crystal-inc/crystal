@@ -278,6 +278,23 @@ describe('SceneGraph MVP', () => {
       expect(graph.getChildren('b').map((n) => n.id)).toEqual(['c']);
     });
 
+    it('reports the previous and current parent to lifecycle indexes', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeFrame('a'));
+      graph.addNode(makeFrame('b'));
+      graph.addNode(makeRect('c'), 'a');
+      const moves: Array<readonly [string, string | null, string | null]> = [];
+      graph.setHooks({
+        onNodeReparented: (id, previousParentId, parentId) => {
+          moves.push([id, previousParentId, parentId]);
+        },
+      });
+
+      graph.moveNode('c', 'b');
+
+      expect(moves).toEqual([['c', 'a', 'b']]);
+    });
+
     it('preserves caller-provided order when several moves into a freshly added parent run inside one batchUpdate', () => {
       // Regression: `byParent` shadow + `sortedChildrenCache` are only
       // rebuilt at observer time, so within a single transaction
