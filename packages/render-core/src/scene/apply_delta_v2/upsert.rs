@@ -5,6 +5,7 @@
 
 use super::component_props::parse_component_props;
 use super::error::DeltaError;
+use super::instance_overrides::parse_instance_overrides;
 use super::reader::{blend_mode, f32_at, u16_at, u32_at, Cursor};
 use super::sections::{
     parse_effects, parse_fills, parse_image, parse_path, parse_points, parse_radial, parse_strokes,
@@ -15,8 +16,9 @@ use crate::delta::generated_layout_v2::{
     OFFSET_CORNERRADIUS, OFFSET_CORNERSMOOTHING, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
     OFFSET_OPACITY, OFFSET_PARENT, OFFSET_ROTATION, OFFSET_SECTIONMASK, OFFSET_SKEW, OFFSET_W,
     OFFSET_X, OFFSET_Y, OFFSET__RESERVED, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS,
-    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_RADIAL,
-    SECTION_BIT_STROKES, SECTION_BIT_TEXT, UPSERT_CORE_SIZE,
+    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_INSTANCE_OVERRIDES, SECTION_BIT_PATH,
+    SECTION_BIT_POINTS, SECTION_BIT_RADIAL, SECTION_BIT_STROKES, SECTION_BIT_TEXT,
+    UPSERT_CORE_SIZE,
 };
 use crate::scene::shape::{Kind, Shape};
 
@@ -85,6 +87,11 @@ pub(super) fn parse_upsert(
     };
     let radial = if section_mask & SECTION_BIT_RADIAL != 0 {
         Some(parse_radial(&mut c)?)
+    } else {
+        None
+    };
+    let instance_overrides = if section_mask & SECTION_BIT_INSTANCE_OVERRIDES != 0 {
+        Some(parse_instance_overrides(&mut c)?)
     } else {
         None
     };
@@ -166,5 +173,6 @@ pub(super) fn parse_upsert(
         instance_variant,
         component_prop_refs,
         component_props,
+        instance_overrides,
     })
 }

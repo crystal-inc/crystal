@@ -14,33 +14,17 @@ import {
   DELTA_V2_VERSION,
 } from '../generated/deltaLayoutV2';
 import {
-  assertU16Count,
-  encodeComponentProps,
-  encodeEffect,
-  encodeFill,
-  encodeImageRef,
-  encodePath,
-  encodePoints,
-  encodeRadial,
-  encodeStroke,
-  encodeText,
-  measureComponentProps,
-  measureEffect,
-  measureFill,
-  measureImageRef,
-  measurePath,
-  measurePoints,
-  measureRadial,
-  measureStroke,
-  measureText,
-} from './encodeSections';
-import {
   sectionsOf,
-  variantRef,
-  cornerRadiusToWireTuple,
   type NodeSections,
 } from './collectNodeSections';
+import { variantRef } from './nodeWireIdentity';
+import { cornerRadiusToWireTuple } from './geometryWire';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
+import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
+import {
+  encodeNodeSections,
+  measureNodeSections,
+} from './encodeNodeSections';
 
 /** REORDER body header: parent u32 + child count u32. */
 const REORDER_BODY_HEADER_SIZE = 8;
@@ -68,60 +52,7 @@ export interface EncodeContext {
   registry: DeltaWireRegistry;
   graph: SceneGraph;
   coreBlendMode: (kind: number, blendMode: BlendMode) => number;
-}
-
-/** Exact byte size of a node's variable sections (two-pass sizing). */
-function measureSections(s: NodeSections): number {
-  let size = 0;
-  if (s.fills !== undefined)
-    size += 2 + s.fills.reduce((n, f) => n + measureFill(f), 0);
-  if (s.strokes !== undefined)
-    size += 2 + s.strokes.reduce((n, st) => n + measureStroke(st), 0);
-  if (s.effects !== undefined)
-    size += 2 + s.effects.reduce((n, e) => n + measureEffect(e), 0);
-  if (s.points !== undefined) size += measurePoints(s.points);
-  if (s.path !== undefined) size += measurePath(s.path);
-  if (s.image !== undefined) size += measureImageRef(s.image);
-  if (s.text !== undefined) size += measureText(s.text);
-  if (s.componentProps !== undefined)
-    size += measureComponentProps(s.componentProps);
-  if (s.radial !== undefined) size += measureRadial(s.radial);
-  return size;
-}
-
-/** Write the sections in the FIXED wire order; returns the new offset. */
-function writeSections(
-  view: DataView,
-  off: number,
-  s: NodeSections,
-  registry: DeltaWireRegistry,
-): number {
-  if (s.fills !== undefined) {
-    view.setUint16(off, assertU16Count(s.fills.length, 'fill'), true);
-    off += 2;
-    for (const fill of s.fills) off = encodeFill(view, off, fill);
-  }
-  if (s.strokes !== undefined) {
-    view.setUint16(off, assertU16Count(s.strokes.length, 'stroke'), true);
-    off += 2;
-    for (const item of s.strokes) off = encodeStroke(view, off, item);
-  }
-  if (s.effects !== undefined) {
-    view.setUint16(off, assertU16Count(s.effects.length, 'effect'), true);
-    off += 2;
-    for (const effect of s.effects) off = encodeEffect(view, off, effect);
-  }
-  if (s.points !== undefined)
-    off = encodePoints(view, off, s.points, s.arrowheads);
-  if (s.path !== undefined) off = encodePath(view, off, s.path);
-  if (s.image !== undefined) {
-    off = encodeImageRef(view, off, registry.assetIdFor(s.image.src), s.image);
-  }
-  if (s.text !== undefined) off = encodeText(view, off, s.text);
-  if (s.componentProps !== undefined)
-    off = encodeComponentProps(view, off, s.componentProps);
-  if (s.radial !== undefined) off = encodeRadial(view, off, s.radial);
-  return off;
+  instanceResolution?: InstanceOverrideResolutionContext;
 }
 
 /**
@@ -212,11 +143,16 @@ export function encodeRecords(
 ): ArrayBuffer {
   const plans: RecordPlan[] = records.map((record) => {
     if (record.op === OPS.UPSERT) {
-      const sections = sectionsOf(record.node, ctx.graph, ctx.registry);
+      const sections = sectionsOf(
+        record.node,
+        ctx.graph,
+        ctx.registry,
+        ctx.instanceResolution,
+      );
       return {
         record,
         sections,
-        bodyLen: UPSERT_CORE_SIZE + measureSections(sections),
+        bodyLen: UPSERT_CORE_SIZE + measureNodeSections(sections),
       };
     }
     if (record.op === OPS.REMOVE) return { record, bodyLen: REMOVE_SIZE };
@@ -252,7 +188,7 @@ export function encodeRecords(
         plan.sections.mask,
         ctx,
       );
-      const end = writeSections(
+      const end = encodeNodeSections(
         view,
         bodyOff + UPSERT_CORE_SIZE,
         plan.sections,

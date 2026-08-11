@@ -4,7 +4,11 @@ import {
   createStandaloneSceneGraph,
   createTestNode,
 } from '@repo/engine/testing';
-import { LocalScene } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  LocalScene,
+  type ComponentIndexReader,
+} from '@repo/engine/scene';
 import {
   buildTextDocFragment,
   createInstanceNode,
@@ -33,6 +37,10 @@ import {
   CORE_FLAGS,
   OPS,
   HEADER_FLAGS,
+  INSTANCE_OVERRIDE_HEADER_SIZE,
+  INSTANCE_OVERRIDE_CORE_FLAGS,
+  INSTANCE_OVERRIDE_RECORD_OFFSETS,
+  INSTANCE_OVERRIDE_RECORD_SIZE,
 } from '../../../src/render-core/generated/deltaLayoutV2';
 
 /** Byte offset of the first record's body inside a buffer. */
@@ -906,6 +914,136 @@ describe('DeltaSerializerV2', () => {
     expect(view.getUint16(fillsSection, true)).toBe(1);
     const effectsSection = fillsSection + 2 + 13;
     expect(view.getUint16(effectsSection, true)).toBe(0);
+  });
+
+  it('projects normalized descendant overrides to the active source and carries one canonical hash', () => {
+    const g = createStandaloneSceneGraph();
+    const layerId = componentLayerId('label');
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    g.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    g.addNode(variant, set.id);
+    const child = createTestNode('rect', {
+      componentLayer: { id: layerId },
+      appearance: { opacity: 1 },
+    });
+    child.id = 'child';
+    g.addNode(child, variant.id);
+    const overrideFill = solidFill({ r: 1, g: 0, b: 0, a: 1 });
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: {
+        properties: [
+          {
+            layerPath: [layerId],
+            property: {
+              kind: 'component-field',
+              component: 'appearance',
+              path: ['opacity'],
+            },
+            value: { kind: 'value', value: 0.4 },
+          },
+          {
+            layerPath: [layerId],
+            property: {
+              kind: 'component-field',
+              component: 'fills',
+              path: ['fills'],
+            },
+            value: { kind: 'value', value: [overrideFill] },
+          },
+        ],
+      },
+    });
+    instance.id = 'instance';
+    g.addNode(instance);
+    const components: ComponentIndexReader = {
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page' && nodeId === set.id ? set : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'page' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? variant
+          : undefined,
+      getVariantLayer: ({ pageId, componentSetId, variantId, layerPath }) =>
+        pageId === 'page' &&
+        componentSetId === set.id &&
+        variantId === variant.id &&
+        layerPath.length === 1 &&
+        layerPath[0] === layerId
+          ? child
+          : undefined,
+      getInstances: () => [],
+    };
+
+    const serializer = new DeltaSerializerV2(g, new LocalScene(g), {
+      pageId: 'page',
+      components,
+    });
+    const view = new DataView(serializer.serializeBulk());
+    const record = readRecords(view).find(
+      (entry) =>
+        view.getUint32(entry.bodyOff + CORE_OFFSETS.id, true) ===
+        serializer.internedId(instance.id),
+    )!;
+    const mask = view.getUint16(
+      record.bodyOff + CORE_OFFSETS.sectionMask,
+      true,
+    );
+    expect(mask & SECTION_BITS.instanceOverrides).toBe(
+      SECTION_BITS.instanceOverrides,
+    );
+
+    // Instance overrides are the final variable section. This record carries
+    // one solid fill payload: count u16 + fill header 8 B + solid paint 5 B.
+    const fillPayloadSize = 2 + 8 + 5;
+    const section =
+      record.bodyOff +
+      record.bodyLen -
+      (INSTANCE_OVERRIDE_HEADER_SIZE +
+        INSTANCE_OVERRIDE_RECORD_SIZE +
+        fillPayloadSize);
+    expect(view.getUint32(section, true)).not.toBe(0);
+    expect(view.getUint32(section + 4, true)).not.toBe(0);
+    expect(view.getUint16(section + 8, true)).toBe(1);
+    expect(view.getUint32(section + 10, true)).toBe(
+      serializer.internedId(child.id),
+    );
+    const overrideRecord = section + INSTANCE_OVERRIDE_HEADER_SIZE;
+    expect(
+      view.getUint16(
+        overrideRecord + INSTANCE_OVERRIDE_RECORD_OFFSETS.coreMask,
+        true,
+      ) & INSTANCE_OVERRIDE_CORE_FLAGS.OPACITY,
+    ).toBe(INSTANCE_OVERRIDE_CORE_FLAGS.OPACITY);
+    expect(
+      view.getFloat32(
+        overrideRecord + INSTANCE_OVERRIDE_RECORD_OFFSETS.opacity,
+        true,
+      ),
+    ).toBeCloseTo(0.4);
+    expect(
+      view.getUint16(
+        overrideRecord + INSTANCE_OVERRIDE_RECORD_OFFSETS.scopeCount,
+        true,
+      ),
+    ).toBe(0);
+    expect(
+      view.getUint16(
+        overrideRecord + INSTANCE_OVERRIDE_RECORD_OFFSETS.sectionMask,
+        true,
+      ) & SECTION_BITS.fills,
+    ).toBe(SECTION_BITS.fills);
+    expect(
+      view.getUint16(overrideRecord + INSTANCE_OVERRIDE_RECORD_SIZE, true),
+    ).toBe(1);
   });
 
   it('instance with a missing variant serializes _reserved = 0 (paints nothing)', () => {

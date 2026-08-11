@@ -286,6 +286,11 @@ export function resolveInstanceLayer(
     if (!chain) return undefined;
 
     const definitions = componentDefinitions(context, scope.componentSetId);
+    const completePath = [
+      ...scope.pathPrefix,
+      ...remaining.slice(0, found.consumed),
+    ];
+    const traversedPath = [...scope.pathPrefix];
     let world = concatAffine(
       scope.instanceWorld,
       translateAffine(
@@ -296,8 +301,13 @@ export function resolveInstanceLayer(
     let visible = scope.visible;
     let clips = scope.clipChain;
     for (const source of chain) {
-      world = concatAffine(world, nodeLocalAffine(source));
-      visible =
+      const logicalId = source.components.componentLayer?.id;
+      if (source.id !== variant.id && logicalId !== undefined) {
+        traversedPath.push(logicalId);
+      }
+      const sourcePath =
+        source.id === variant.id ? scope.pathPrefix : traversedPath;
+      const propertyVisible =
         visible &&
         (source.id === variant.id
           ? source.components.appearance.visible
@@ -306,15 +316,19 @@ export function resolveInstanceLayer(
               scope.ownerInstance,
               definitions,
             ));
+      const effective = effectiveNode(
+        context,
+        source,
+        sourcePath,
+        propertyVisible,
+      );
+      world = concatAffine(world, nodeLocalAffine(effective));
+      visible = effective.components.appearance.visible;
       if (source.id !== found.source.id) {
-        clips = appendClip(clips, source, world);
+        clips = appendClip(clips, effective, world);
       }
     }
 
-    const completePath = [
-      ...scope.pathPrefix,
-      ...remaining.slice(0, found.consumed),
-    ];
     const result = resolvedLayer(
       context,
       found.source,
@@ -326,7 +340,7 @@ export function resolveInstanceLayer(
     remaining = remaining.slice(found.consumed);
     if (remaining.length === 0) return result;
 
-    const nested = instanceNode(found.source);
+    const nested = instanceNode(result.node);
     if (!nested) return undefined;
     const nestedSource = nestedComponentScope(
       context,

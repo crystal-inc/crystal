@@ -2,23 +2,24 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use skia_safe::{Image, Rect};
-use crate::render::snapshot_variant;
+use super::providers::{DecodedAssets, TextLayouts};
+use super::tile_space::visible_interest_rects;
+use super::tiles::update_subtree_tiles;
+use super::{alloc_render_target, RenderState, MAX_SNAPSHOT_BAKES_PER_FRAME, SETTLE_FRAMES};
+use crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
 use crate::render::effects::requires_live_backdrop;
 use crate::render::instances::{
     referenced_variant_ids, resolved_painted_outset, snapshot_bake_bounds, snapshot_blit_rect,
     snapshot_factor_stepped,
 };
-use crate::render::snapshot_cache::{SnapshotKey, stepped_snapshot_step};
+use crate::render::snapshot_cache::{stepped_snapshot_step, SnapshotKey};
+use crate::render::snapshot_variant;
 use crate::render::OverrideContext;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shape::PropValue;
+use crate::scene::shape::{InstanceNodeOverride, PropValue};
 use crate::scene::shapes_pool::ShapesPool;
-use crate::tiles::grid::{Bounds, TileRange, world_to_tiles};
-use super::{MAX_SNAPSHOT_BAKES_PER_FRAME, RenderState, SETTLE_FRAMES, alloc_render_target};
-use super::providers::{DecodedAssets, TextLayouts};
-use super::tile_space::visible_interest_rects;
-use super::tiles::update_subtree_tiles;
+use crate::tiles::grid::{world_to_tiles, Bounds, TileRange};
+use skia_safe::{Image, Rect};
 
 /// The extracted snapshots for the paint walk this frame (B.1a):
 /// `(variant_id, props_hash) → (Image, local rect)`. The rect is the variant box
@@ -30,6 +31,11 @@ type ResolvedSnapshots = std::collections::HashMap<(u32, u64), (Image, Rect)>;
 type InstancePropsHashes = std::collections::HashMap<u32, u64>;
 /// One instance's component-property override VALUES (B.1a).
 type OverrideValues = Vec<(u32, PropValue)>;
+struct OverridePayload {
+    values: OverrideValues,
+    normalized: Vec<InstanceNodeOverride>,
+    normalized_hash: u64,
+}
 
 /// What one variant subtree tells the passes that read it. Every fact comes from
 /// a SINGLE walk: the subtree is the expensive part, and asking it three
@@ -118,7 +124,11 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
                 stack.push((nested, false));
             }
         }
-        stack.extend(pool.children_of(id).iter().map(|&child| (child, owns_defids)));
+        stack.extend(
+            pool.children_of(id)
+                .iter()
+                .map(|&child| (child, owns_defids)),
+        );
     }
     referenced_defids.sort_unstable();
     referenced_defids.dedup();
@@ -127,6 +137,16 @@ fn collect_variant_facts(pool: &ShapesPool, variant_id: u32) -> VariantFacts {
         needs_live_backdrop,
         text_ids,
     }
+}
+
+fn normalized_overrides_need_live_backdrop(overrides: &[InstanceNodeOverride]) -> bool {
+    overrides.iter().any(|override_| {
+        override_.section_mask & SECTION_BIT_EFFECTS != 0
+            && override_
+                .effects
+                .iter()
+                .any(|effect| effect.visible && requires_live_backdrop(effect))
+    })
 }
 
 /// Make sure `variant_facts` holds an entry for every id in `variants`.
@@ -194,19 +214,33 @@ fn compute_props_hash(values: &[(u32, PropValue)], referenced: &[u32]) -> u64 {
 /// such instance a distinct non-zero lookup hash, guaranteeing it cannot reuse
 /// the shared base snapshot; the promotion predicate below also excludes these
 /// groups explicitly.
-fn compute_instance_override_hash(instance_id: u32, props_hash: u64, appearance_mask: u16) -> u64 {
-    if appearance_mask == 0 {
+fn compute_instance_override_hash(
+    instance_id: u32,
+    props_hash: u64,
+    appearance_mask: u16,
+    normalized_hash: Option<u64>,
+) -> u64 {
+    if appearance_mask == 0 && normalized_hash.is_none() {
         return props_hash;
     }
     let mut hasher = DefaultHasher::new();
-    "instance-appearance-inline".hash(&mut hasher);
-    instance_id.hash(&mut hasher);
+    if appearance_mask != 0 {
+        "instance-appearance-inline".hash(&mut hasher);
+        instance_id.hash(&mut hasher);
+        appearance_mask.hash(&mut hasher);
+    }
+    if let Some(normalized_hash) = normalized_hash {
+        "instance-normalized".hash(&mut hasher);
+        normalized_hash.hash(&mut hasher);
+    }
     props_hash.hash(&mut hasher);
-    appearance_mask.hash(&mut hasher);
     let h = hasher.finish();
-    if h == 0 { 1 } else { h }
+    if h == 0 {
+        1
+    } else {
+        h
+    }
 }
-
 
 /// Whether one `(variant, props_hash)` group may be snapshot-promoted.
 ///
@@ -220,12 +254,12 @@ fn compute_instance_override_hash(instance_id: u32, props_hash: u64, appearance_
 /// exclusion would buy a slower path to the same picture.
 pub(super) fn group_is_promotable(
     instance_count: u32,
-    has_appearance_override: bool,
+    has_inline_only_override: bool,
     needs_live_backdrop: bool,
     fits_snapshot_budget: bool,
 ) -> bool {
     instance_count >= VARIANT_SNAPSHOT_MIN_INSTANCES
-        && !has_appearance_override
+        && !has_inline_only_override
         && !needs_live_backdrop
         && fits_snapshot_budget
 }
@@ -246,7 +280,9 @@ fn snapshot_fits_budget(pool: &ShapesPool, variant_id: u32, step: f32, cap_bytes
     else {
         return false; // degenerate box — nothing to bake
     };
-    let bytes = (surf_w as usize).saturating_mul(surf_h as usize).saturating_mul(4);
+    let bytes = (surf_w as usize)
+        .saturating_mul(surf_h as usize)
+        .saturating_mul(4);
     bytes <= (cap_bytes as f32 * crate::budget::SNAPSHOT_VARIANT_MAX_CAP_FRACTION) as usize
 }
 
@@ -272,7 +308,6 @@ pub(super) fn snapshot_bakes_this_frame() -> u32 {
     let m = crate::metrics::frame_metrics();
     m.instance_rebakes.saturating_add(m.effect_rebakes)
 }
-
 
 /// Whether node `id`'s painted-outset world AABB maps to a tile range that
 /// overlaps `range` (phase 8b.2). The visible/cold gate for the upload + snapshot
@@ -315,7 +350,6 @@ pub(super) fn node_overlaps_range(
         && node_range.max_row >= range.min_row
 }
 
-
 /// The DEBOUNCED snapshot bake step — `stepped_snapshot_step` of the EXACT
 /// settled `bake_scale` (the SAME anchor tiles bake at after a settle re-tile),
 /// NOT the live scale and NOT a ladder band. A continuous zoom sweep keeps every
@@ -331,7 +365,6 @@ pub(super) fn band_snapshot_step(state: &RenderState) -> f32 {
     stepped_snapshot_step(state.bake_scale, state.viewport.dpr)
 }
 
-
 /// Whether the zoom is still MOVING — a continuous sweep past the cold first frame.
 /// The bake pre-passes do NOT bake new snapshots while this holds (a fast zoom that
 /// brings many nodes on-screen at once would be a bake storm); they blit the existing
@@ -340,7 +373,6 @@ pub(super) fn band_snapshot_step(state: &RenderState) -> f32 {
 pub(super) fn is_mid_zoom_sweep(state: &RenderState) -> bool {
     state.render_settle_frames < SETTLE_FRAMES && state.frame_counter > 1
 }
-
 
 /// VARIANT-SNAPSHOT PRE-PASS (C.7 + ZOOM-STEPPED 8d.3): walk the pool for
 /// `Kind::Instance` nodes and bake any referenced-but-missing/stale VARIANT subtree
@@ -374,7 +406,6 @@ pub(super) fn is_mid_zoom_sweep(state: &RenderState) -> bool {
 /// INLINE FALLBACK) — sharper at zoom and cheaper in VRAM for the common
 /// used-once-or-twice component.
 pub(super) const VARIANT_SNAPSHOT_MIN_INSTANCES: u32 = 3;
-
 
 pub(super) fn snapshot_referenced_variants(
     state: &mut RenderState,
@@ -421,7 +452,7 @@ pub(super) fn snapshot_referenced_variants(
     let mut group_counts: HashMap<(u32, u64), u32> = HashMap::new();
     // group → its instance ids (drives the post-bake instance repaint).
     let mut group_instances: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
-    let mut appearance_groups: HashSet<(u32, u64)> = HashSet::new();
+    let mut inline_only_groups: HashSet<(u32, u64)> = HashSet::new();
     for &iid in &instance_ids {
         let Some(s) = state.pool.get(iid) else {
             continue;
@@ -438,9 +469,22 @@ pub(super) fn snapshot_referenced_variants(
             .as_deref()
             .map(|p| compute_props_hash(p, refs))
             .unwrap_or(0);
-        let h = compute_instance_override_hash(iid, props_hash, s.instance_appearance_overrides);
-        if s.instance_appearance_overrides != 0 {
-            appearance_groups.insert((vid, h));
+        let normalized_hash = s
+            .instance_overrides
+            .as_ref()
+            .map(|overrides| overrides.hash);
+        let h = compute_instance_override_hash(
+            iid,
+            props_hash,
+            s.instance_appearance_overrides,
+            normalized_hash,
+        );
+        if s.instance_appearance_overrides != 0
+            || s.instance_overrides.as_ref().is_some_and(|overrides| {
+                normalized_overrides_need_live_backdrop(&overrides.records)
+            })
+        {
+            inline_only_groups.insert((vid, h));
         }
         instance_hashes.insert(iid, h);
         *group_counts.entry((vid, h)).or_insert(0) += 1;
@@ -464,7 +508,7 @@ pub(super) fn snapshot_referenced_variants(
             let facts = variant_facts.get(&vid);
             group_is_promotable(
                 c,
-                appearance_groups.contains(&(vid, h)),
+                inline_only_groups.contains(&(vid, h)),
                 // A variant with no cached facts has not been scanned, so nothing
                 // has cleared it for isolation.
                 facts.is_none_or(|f| f.needs_live_backdrop),
@@ -483,7 +527,10 @@ pub(super) fn snapshot_referenced_variants(
                 continue;
             };
             if let Some(img) = state.snapshot_pool.peek_any(
-                SnapshotKey::ResolvedInstance { variant_id: vid, props_hash: h },
+                SnapshotKey::ResolvedInstance {
+                    variant_id: vid,
+                    props_hash: h,
+                },
                 frame,
             ) {
                 out.insert((vid, h), (img.clone(), blit));
@@ -515,7 +562,10 @@ pub(super) fn snapshot_referenced_variants(
     // Groups whose snapshot ACTUALLY (re)baked this frame — their instances repaint.
     let mut baked_now: Vec<(u32, u64)> = Vec::new();
     for (vid, h) in visible_groups {
-        let key = SnapshotKey::ResolvedInstance { variant_id: vid, props_hash: h };
+        let key = SnapshotKey::ResolvedInstance {
+            variant_id: vid,
+            props_hash: h,
+        };
         // SETTLE-BAKE BUDGET (shared with `bake_effect_leaves`). Over budget → blit
         // only an already-valid snapshot (peek_any); defer a needed re-bake.
         if snapshot_bakes_this_frame() >= MAX_SNAPSHOT_BAKES_PER_FRAME {
@@ -570,7 +620,8 @@ pub(super) fn snapshot_referenced_variants(
         let bake = snapshot_bake_bounds(&variant);
         let blit = snapshot_blit_rect(&variant, bake);
         let (vx, vy) = (bake.left, bake.top);
-        let Some((factor, surf_w, surf_h)) = snapshot_factor_stepped(bake.width(), bake.height(), step)
+        let Some((factor, surf_w, surf_h)) =
+            snapshot_factor_stepped(bake.width(), bake.height(), step)
         else {
             continue; // degenerate variant box
         };
@@ -582,14 +633,26 @@ pub(super) fn snapshot_referenced_variants(
         // copied are the ones a bake is about to apply — a thousand instances
         // with a thousand distinct overrides copy nothing until one of them is
         // actually promoted, visible, and due for a bake.
-        let rep_props: Option<OverrideValues> = if h == 0 {
+        let rep_overrides: Option<OverridePayload> = if h == 0 {
             None
         } else {
             group_instances
                 .get(&(vid, h))
                 .and_then(|ids| ids.first())
                 .and_then(|&iid| state.pool.get(iid))
-                .and_then(|instance| instance.component_props.clone())
+                .map(|instance| OverridePayload {
+                    values: instance.component_props.clone().unwrap_or_default(),
+                    normalized: instance
+                        .instance_overrides
+                        .as_ref()
+                        .map(|overrides| overrides.records.clone())
+                        .unwrap_or_default(),
+                    normalized_hash: instance
+                        .instance_overrides
+                        .as_ref()
+                        .map(|overrides| overrides.hash)
+                        .unwrap_or(0),
+                })
         };
 
         // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
@@ -615,7 +678,13 @@ pub(super) fn snapshot_referenced_variants(
                 let images = DecodedAssets(assets);
                 // B.1a — apply THIS group's override lens to the bake so the
                 // snapshot honors its hidden children (None = the shared bake).
-                let overrides = rep_props.as_deref().map(OverrideContext::new);
+                let overrides = rep_overrides.as_ref().map(|payload| {
+                    OverrideContext::from_parts(
+                        &payload.values,
+                        &payload.normalized,
+                        payload.normalized_hash,
+                    )
+                });
                 snapshot_variant(
                     surface.canvas(),
                     pool,
@@ -675,7 +744,9 @@ mod tests {
         }
     }
 
-    fn visible_effect(kind: crate::scene::paint_data::EffectKind) -> crate::scene::paint_data::Effect {
+    fn visible_effect(
+        kind: crate::scene::paint_data::EffectKind,
+    ) -> crate::scene::paint_data::Effect {
         crate::scene::paint_data::Effect {
             kind,
             blend_mode: crate::scene::paint_data::BlendMode::Normal,
@@ -693,7 +764,9 @@ mod tests {
         // transparency and frost nothing. The group has to take the inline path.
         let mut pool = ShapesPool::new();
         let mut variant = node(10, 0);
-        variant.effects = vec![visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur)];
+        variant.effects = vec![visible_effect(
+            crate::scene::paint_data::EffectKind::BackgroundBlur,
+        )];
         pool.upsert(variant);
 
         assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
@@ -706,7 +779,9 @@ mod tests {
         let mut pool = ShapesPool::new();
         pool.upsert(node(10, 0));
         let mut child = node(11, 10);
-        child.effects = vec![visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur)];
+        child.effects = vec![visible_effect(
+            crate::scene::paint_data::EffectKind::BackgroundBlur,
+        )];
         pool.upsert(child);
 
         assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
@@ -756,7 +831,9 @@ mod tests {
         nested.instance_variant = Some(20);
         pool.upsert(nested);
         let mut inner_variant = node(20, 0); // lives elsewhere in the pool
-        inner_variant.effects = vec![visible_effect(crate::scene::paint_data::EffectKind::BackgroundBlur)];
+        inner_variant.effects = vec![visible_effect(
+            crate::scene::paint_data::EffectKind::BackgroundBlur,
+        )];
         pool.upsert(inner_variant);
 
         assert!(collect_variant_facts(&pool, 10).needs_live_backdrop);
@@ -776,7 +853,23 @@ mod tests {
         inner_variant.component_prop_refs = Some([Some(77), None, None]);
         pool.upsert(inner_variant);
 
-        assert_eq!(collect_variant_facts(&pool, 10).referenced_defids, Vec::<u32>::new());
+        assert_eq!(
+            collect_variant_facts(&pool, 10).referenced_defids,
+            Vec::<u32>::new()
+        );
+    }
+
+    #[test]
+    fn a_background_blur_override_requires_inline_painting() {
+        let override_ = InstanceNodeOverride {
+            section_mask: crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS,
+            effects: vec![visible_effect(
+                crate::scene::paint_data::EffectKind::BackgroundBlur,
+            )],
+            ..InstanceNodeOverride::default()
+        };
+
+        assert!(normalized_overrides_need_live_backdrop(&[override_]));
     }
 
     #[test]
@@ -794,14 +887,22 @@ mod tests {
 
         // Terminates at all — the visited set is what stops it.
         let facts = collect_variant_facts(&pool, 10);
-        assert!(!facts.needs_live_backdrop, "no backdrop effect anywhere in the cycle");
+        assert!(
+            !facts.needs_live_backdrop,
+            "no backdrop effect anywhere in the cycle"
+        );
     }
 
     // ── the promotion rule ──────────────────────────────────────────────────
 
     #[test]
     fn a_shared_plain_variant_is_promotable() {
-        assert!(group_is_promotable(VARIANT_SNAPSHOT_MIN_INSTANCES, false, false, true));
+        assert!(group_is_promotable(
+            VARIANT_SNAPSHOT_MIN_INSTANCES,
+            false,
+            false,
+            true
+        ));
     }
 
     #[test]
@@ -809,10 +910,22 @@ mod tests {
         // One case per reason, each with everything else satisfied — so removing
         // any single clause from the rule turns exactly one of these red.
         let shared = VARIANT_SNAPSHOT_MIN_INSTANCES;
-        assert!(!group_is_promotable(shared - 1, false, false, true), "too few instances");
-        assert!(!group_is_promotable(shared, true, false, true), "appearance override");
-        assert!(!group_is_promotable(shared, false, true, true), "reads the backdrop");
-        assert!(!group_is_promotable(shared, false, false, false), "over the VRAM share");
+        assert!(
+            !group_is_promotable(shared - 1, false, false, true),
+            "too few instances"
+        );
+        assert!(
+            !group_is_promotable(shared, true, false, true),
+            "appearance override"
+        );
+        assert!(
+            !group_is_promotable(shared, false, true, true),
+            "reads the backdrop"
+        );
+        assert!(
+            !group_is_promotable(shared, false, false, false),
+            "over the VRAM share"
+        );
     }
 
     #[test]
@@ -825,9 +938,14 @@ mod tests {
         // A card with an ordinary shadow, at the sharpest bake step.
         let mut card = node(10, 0);
         (card.w, card.h) = (320.0, 200.0);
-        card.effects = vec![visible_effect(crate::scene::paint_data::EffectKind::DropShadow)];
+        card.effects = vec![visible_effect(
+            crate::scene::paint_data::EffectKind::DropShadow,
+        )];
         pool.upsert(card);
-        assert!(snapshot_fits_budget(&pool, 10, 2.0, cap), "an everyday component fits");
+        assert!(
+            snapshot_fits_budget(&pool, 10, 2.0, cap),
+            "an everyday component fits"
+        );
 
         // The same box carrying an effect whose reach dwarfs it. The texture cap
         // alone does not refuse this — both dimensions stay under 4096.
@@ -859,14 +977,24 @@ mod tests {
     #[test]
     fn props_hash_same_for_same_referenced_values_regardless_of_order() {
         let referenced = vec![7u32, 8u32];
-        let a = vec![(7u32, PropValue::Bool(false)), (8u32, PropValue::Bool(true))];
+        let a = vec![
+            (7u32, PropValue::Bool(false)),
+            (8u32, PropValue::Bool(true)),
+        ];
         // Same referenced values, DIFFERENT value-list order → SAME hash.
-        let b = vec![(8u32, PropValue::Bool(true)), (7u32, PropValue::Bool(false))];
+        let b = vec![
+            (8u32, PropValue::Bool(true)),
+            (7u32, PropValue::Bool(false)),
+        ];
         assert_eq!(
             compute_props_hash(&a, &referenced),
             compute_props_hash(&b, &referenced),
         );
-        assert_ne!(compute_props_hash(&a, &referenced), 0, "a real override is non-zero");
+        assert_ne!(
+            compute_props_hash(&a, &referenced),
+            0,
+            "a real override is non-zero"
+        );
     }
 
     #[test]
@@ -904,17 +1032,38 @@ mod tests {
 
     #[test]
     fn appearance_override_hash_forces_instances_off_the_shared_snapshot_key() {
-        assert_eq!(compute_instance_override_hash(7, 0, 0), 0);
-        let first = compute_instance_override_hash(7, 0, 1);
-        let second = compute_instance_override_hash(8, 0, 1);
+        assert_eq!(compute_instance_override_hash(7, 0, 0, None), 0);
+        let first = compute_instance_override_hash(7, 0, 1, None);
+        let second = compute_instance_override_hash(8, 0, 1, None);
         assert_ne!(first, 0);
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn normalized_override_hash_is_stable_across_instances_and_separates_values() {
+        let first = compute_instance_override_hash(7, 0, 0, Some(0xAA));
+        let same = compute_instance_override_hash(8, 0, 0, Some(0xAA));
+        let different = compute_instance_override_hash(7, 0, 0, Some(0xBB));
+
+        assert_eq!(first, same);
+        assert_ne!(first, different);
+        assert_ne!(first, 0);
+    }
+
+    #[test]
+    fn normalized_override_presence_does_not_use_hash_zero_as_absence() {
+        assert_ne!(compute_instance_override_hash(7, 0, 0, Some(0)), 0);
     }
 
     // ── collect_referenced_defids — subtree walk, deduped + sorted ──
 
     fn frame(id: u32, parent: u32) -> Shape {
-        Shape { id, parent, kind: Kind::Frame, ..Shape::default() }
+        Shape {
+            id,
+            parent,
+            kind: Kind::Frame,
+            ..Shape::default()
+        }
     }
     fn child_visible(id: u32, parent: u32, def: u32) -> Shape {
         Shape {
@@ -933,7 +1082,10 @@ mod tests {
         pool.upsert(child_visible(11, 10, 8)); // binds def 8
         pool.upsert(child_visible(12, 10, 8)); // binds def 8 (dup)
         pool.upsert(child_visible(13, 10, 3)); // binds def 3
-        assert_eq!(collect_variant_facts(&pool, 10).referenced_defids, vec![3, 8]);
+        assert_eq!(
+            collect_variant_facts(&pool, 10).referenced_defids,
+            vec![3, 8]
+        );
     }
 
     #[test]
@@ -941,7 +1093,8 @@ mod tests {
         let mut pool = ShapesPool::new();
         pool.upsert(frame(10, 0));
         pool.upsert(frame(11, 10));
-        assert!(collect_variant_facts(&pool, 10).referenced_defids.is_empty());
+        assert!(collect_variant_facts(&pool, 10)
+            .referenced_defids
+            .is_empty());
     }
-
 }

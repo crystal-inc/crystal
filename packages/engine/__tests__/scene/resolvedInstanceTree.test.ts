@@ -625,6 +625,73 @@ describe('resolved instance tree', () => {
     expect(resolved.node.components.text?.doc).not.toBe(source.components.text?.doc);
   });
 
+  it('uses normalized ancestor clip overrides in direct descendant resolution', () => {
+    const graph = createStandaloneSceneGraph();
+    const { set, variant } = setAndVariant(graph, 'clipped-card');
+    graph.updateComponent(variant.id, 'children', { clipContent: false });
+    const frameId = componentLayerId('frame');
+    const childId = componentLayerId('child');
+    const frame = addNode(
+      graph,
+      createTestNode('frame', {
+        transform: { width: 77, height: 55 },
+        componentLayer: { id: frameId },
+        children: { clipContent: false },
+      }),
+      'clip-frame-source',
+      variant.id,
+    );
+    const child = addNode(
+      graph,
+      createTestNode('rect', { componentLayer: { id: childId } }),
+      'clip-child-source',
+      frame.id,
+    );
+    const root = instance(graph, 'clipped-instance', set, variant, 0, 0);
+    graph.updateComponent(root.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [frameId],
+          property: {
+            kind: 'component-field',
+            component: 'children',
+            path: ['clipContent'],
+          },
+          value: { kind: 'value', value: true },
+        },
+      ],
+    });
+    const components = testComponentIndex(graph, {
+      sets: [set],
+      variants: [{ setId: set.id, node: variant }],
+      layers: [
+        { setId: set.id, variantId: variant.id, path: [frameId], node: frame },
+        {
+          setId: set.id,
+          variantId: variant.id,
+          path: [frameId, childId],
+          node: child,
+        },
+      ],
+    });
+
+    const resolved = resolveSceneTarget({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      target: {
+        kind: 'instance-layer',
+        instanceId: root.id,
+        layerPath: [frameId, childId],
+      },
+    });
+
+    expect(resolved?.clipChain).toHaveLength(1);
+    expect(resolved?.clipChain[0]?.width).toBe(
+      frame.components.transform.width,
+    );
+  });
+
   it('follows an instance-swap property while resolving a nested path', () => {
     const graph = createStandaloneSceneGraph();
     const outer = setAndVariant(graph, 'swap-host');
