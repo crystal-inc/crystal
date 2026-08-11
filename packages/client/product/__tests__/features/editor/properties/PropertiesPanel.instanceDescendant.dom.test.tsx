@@ -197,6 +197,22 @@ describe('PropertiesPanel — instance descendant', () => {
       ).toBe(false);
     });
 
+    await rendered.user.click(
+      screen.getByRole('button', { name: 'Instance options' }),
+    );
+    await rendered.user.click(
+      await screen.findByRole('menuitem', { name: 'Reset layer' }),
+    );
+    await waitFor(() => {
+      expect(
+        (
+          screen.getByRole('checkbox', {
+            name: 'Show detail',
+          }) as HTMLInputElement
+        ).checked,
+      ).toBe(true);
+    });
+
     const swap = screen.getByRole('combobox', { name: 'Swap component' });
     expect(isDisabled(swap)).toBe(false);
     await rendered.user.click(swap);

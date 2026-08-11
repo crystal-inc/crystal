@@ -9,6 +9,7 @@ import type {
   ComponentPropertyRefsComponent,
 } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
+import { removeInstancePropertyOverrideGroup } from '@repo/engine/scene';
 import { generateId } from '@repo/shared';
 import {
   useSceneStore,
@@ -207,16 +208,33 @@ async function _deleteComponentProperty(
       }
     }
 
-    // 3. CASCADE — strip only this key from each instance's existing nested
-    //    Y.Map. Replacing the carrier would discard offline concurrent edits
-    //    to unrelated property ids.
+    // 3. CASCADE — remove this globally unique definition from both concrete
+    //    nested-instance defaults and canonical overrides at every logical
+    //    layer. Other definitions and override groups stay untouched.
     for (const node of graph.getAllNodes().values()) {
-      if (!hasComponent(node, 'instance')) continue;
-      if (node.components.instance.componentSetId !== input.setId) continue;
-      if (!hasComponent(node, 'componentProperties')) continue;
-      const values = node.components.componentProperties.values;
-      if (!Object.prototype.hasOwnProperty.call(values, input.defId)) continue;
-      scene.removeComponentPropertyValue(node.id, input.defId);
+      if (hasComponent(node, 'instanceOverrides')) {
+        const properties = node.components.instanceOverrides.properties;
+        const next = removeInstancePropertyOverrideGroup(properties, {
+          kind: 'component-property',
+          definitionId: input.defId,
+        });
+        if (next.length !== properties.length) {
+          scene.updateComponent(node.id, 'instanceOverrides', {
+            properties: next,
+          });
+        }
+      }
+      if (
+        hasComponent(node, 'instance') &&
+        node.components.instance.componentSetId === input.setId &&
+        hasComponent(node, 'componentProperties') &&
+        Object.prototype.hasOwnProperty.call(
+          node.components.componentProperties.values,
+          input.defId,
+        )
+      ) {
+        scene.removeComponentPropertyValue(node.id, input.defId);
+      }
     }
 
     return { ok: true };

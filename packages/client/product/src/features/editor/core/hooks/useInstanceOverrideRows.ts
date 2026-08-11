@@ -1,32 +1,116 @@
-import type { BaseNode } from '@repo/engine/nodes';
+import type { WorkspaceDoc } from '@repo/workspace';
+import type { PropertyTarget } from '@repo/engine/nodes';
 import {
-  listInstanceOverrides,
-  mergeInstanceOverrides,
-  type InstanceOverrideRow,
+  instanceOverrideGroupKey,
+  listInstanceOverrideGroups,
+  type InstanceOverrideGroup,
+  type ResolvedSceneTarget,
+  type SceneTarget,
 } from '@repo/engine/scene';
-import { useSceneNodes, useSceneStore } from '@/features/editor/core/stores/scene';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useResolvedSceneTargets } from './useSelectedScene';
 
-function relatedNodeIds(nodes: readonly BaseNode[]): readonly string[] {
-  return nodes.flatMap((node) => {
-    const instance = node.components.instance;
-    return instance ? [instance.variantId, instance.componentSetId] : [];
-  });
+export interface InstanceOverrideRow {
+  readonly key: string;
+  readonly group: InstanceOverrideGroup;
+  readonly label: string;
 }
 
-/** Reactive override rows for exactly the instances an instance menu owns. */
-export function useInstanceOverrideRows(
-  instanceIds: readonly string[],
-): readonly InstanceOverrideRow[] {
-  // Subscribe to both sides of every comparison: resetting touches the
-  // instance, while variant edits and component-property renames can change a
-  // row without touching that instance.
-  const nodes = useSceneNodes(instanceIds);
-  useSceneNodes(relatedNodeIds(nodes));
-  // Graph identity changes on a page switch; row calculation itself stays in
-  // this domain hook rather than leaking store reads into the UI provider.
-  const graph = useSceneStore((state) => state.graph);
+const COLLECTION_LABELS = {
+  fills: 'Fill',
+  strokes: 'Stroke',
+  effects: 'Effects',
+} as const;
 
-  return graph === null
-    ? []
-    : mergeInstanceOverrides(nodes.map((node) => listInstanceOverrides(graph, node)));
+function humanize(value: string): string {
+  const words = value
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[-_]+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return words.length === 0
+    ? 'Property'
+    : words[0]!.toUpperCase() + words.slice(1);
+}
+
+function propertyLabel(property: PropertyTarget): string {
+  switch (property.kind) {
+    case 'node-field':
+      return humanize(property.field);
+    case 'component-field':
+      return humanize(String(property.path.at(-1) ?? property.component));
+    case 'collection-item-field':
+      return `${humanize(property.component.slice(0, -1))} ${humanize(
+        String('subField' in property ? property.subField : property.field),
+      ).toLowerCase()}`;
+    case 'text-field':
+      return humanize(property.field);
+  }
+}
+
+function componentPropertyLabel(
+  doc: WorkspaceDoc,
+  pageId: string,
+  resolved: ResolvedSceneTarget,
+  definitionId: string,
+): string {
+  const instance = resolved.node.components.instance;
+  if (!instance) return humanize(definitionId);
+  const componentSet = doc.componentIndex.getComponentSet({
+    pageId,
+    nodeId: instance.componentSetId,
+  });
+  const definition =
+    componentSet?.components.componentPropertyDefs?.definitions.find(
+      ({ id }) => id === definitionId,
+    );
+  return definition?.name ?? humanize(definitionId);
+}
+
+function groupLabel(
+  doc: WorkspaceDoc,
+  pageId: string,
+  resolved: ResolvedSceneTarget,
+  group: InstanceOverrideGroup,
+): string {
+  switch (group.kind) {
+    case 'size':
+      return 'Size';
+    case 'collection':
+      return COLLECTION_LABELS[group.collection];
+    case 'component-property':
+      return componentPropertyLabel(doc, pageId, resolved, group.definitionId);
+    case 'property':
+      return propertyLabel(group.property);
+  }
+}
+
+/** Reactive Product rows for exact instance roots or logical descendants. */
+export function useInstanceOverrideRows(
+  sceneTargets: readonly SceneTarget[],
+): readonly InstanceOverrideRow[] {
+  const doc = useWorkspaceDoc();
+  const { targets, pageId } = useResolvedSceneTargets(sceneTargets);
+  if (!pageId) return [];
+
+  const rows = new Map<string, InstanceOverrideRow>();
+  for (const resolved of targets) {
+    const overrides =
+      resolved.rootInstance?.components.instanceOverrides?.properties;
+    if (!overrides) continue;
+    for (const group of listInstanceOverrideGroups(
+      overrides,
+      resolved.layerPath,
+    )) {
+      const key = instanceOverrideGroupKey(group);
+      if (!rows.has(key)) {
+        rows.set(key, {
+          key,
+          group,
+          label: groupLabel(doc, pageId, resolved, group),
+        });
+      }
+    }
+  }
+  return [...rows.values()];
 }

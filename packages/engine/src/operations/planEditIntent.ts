@@ -21,6 +21,7 @@ import {
   getInstancePropertyOverride,
   setInstancePropertyOverride,
 } from '../scene/instanceOverrideStorage';
+import { isInstanceRootOverrideProperty } from '../scene/instanceOverrideGroups';
 import {
   resolveSceneTarget,
   type ResolvedSceneTarget,
@@ -233,7 +234,10 @@ function planBindingIntent(
   if (!decision.enabled) return { ok: false, decision };
 
   const bindingKey = bindingTargetKey(intent.binding);
-  if (intent.target.kind === 'node') {
+  const writesInstanceOverride =
+    resolved.rootInstance !== undefined &&
+    isInstanceRootOverrideProperty(property);
+  if (intent.target.kind === 'node' && !writesInstanceOverride) {
     const current = effectiveNode.components.valueSources?.sources ?? {};
     const nextSource =
       intent.kind === 'clear-binding' ? undefined : intent.source;
@@ -278,7 +282,7 @@ function planBindingIntent(
   const overrides = rootInstance.components.instanceOverrides?.properties ?? [];
   const existing = getInstancePropertyOverride(
     overrides,
-    intent.target.layerPath,
+    resolved.layerPath,
     property,
   );
   const inheritedBinding =
@@ -416,7 +420,10 @@ function planPropertyValue(
     serialized,
   );
 
-  if (intent.target.kind === 'node') {
+  const writesInstanceOverride =
+    resolved.rootInstance !== undefined &&
+    isInstanceRootOverrideProperty(property);
+  if (intent.target.kind === 'node' && !writesInstanceOverride) {
     return {
       ok: true,
       decision,
@@ -437,7 +444,7 @@ function planPropertyValue(
   const rootInstance = resolved.rootInstance;
   if (rootInstance === undefined) return unsupported();
   const override = {
-    layerPath: intent.target.layerPath,
+    layerPath: resolved.layerPath,
     property,
     value: serialized,
   } as InstancePropertyOverride;

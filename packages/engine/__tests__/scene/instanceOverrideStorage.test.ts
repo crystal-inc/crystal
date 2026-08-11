@@ -2,13 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { InstancePropertyOverride } from '../../src/scene';
 import {
   componentLayerId,
-  clearInstancePropertyOverrideGroup,
   getInstancePropertyOverride,
   instanceOverrideKey,
   listInstancePropertyOverridesAtPath,
   normalizeInstancePropertyOverrides,
   normalizedInstanceOverridesHash,
-  propertyOverrideGroupKey,
   propertyOverrideValuesEqual,
   removeInstancePropertyOverride,
   setInstancePropertyOverride,
@@ -143,9 +141,9 @@ describe('normalized instance override storage', () => {
       kind: 'value',
       value: 'Renamed once',
     });
-    expect(removeInstancePropertyOverride(replaced, [], ROOT_NAME.property)).toEqual(
-      [],
-    );
+    expect(
+      removeInstancePropertyOverride(replaced, [], ROOT_NAME.property),
+    ).toEqual([]);
   });
 
   it('lists a direct path separately from its subtree', () => {
@@ -200,38 +198,6 @@ describe('normalized instance override storage', () => {
     );
 
     expect(first).not.toBe(second);
-  });
-
-  it('derives semantic size ownership from the canonical property schema', () => {
-    const width = {
-      kind: 'component-field',
-      component: 'transform',
-      path: ['width'],
-    } as const;
-    const height = {
-      kind: 'component-field',
-      component: 'transform',
-      path: ['height'],
-    } as const;
-    const overrides = normalizeInstancePropertyOverrides([
-      {
-        layerPath: [],
-        property: width,
-        value: { kind: 'value', value: 120 },
-      },
-      {
-        layerPath: [],
-        property: height,
-        value: { kind: 'value', value: 40 },
-      },
-      ROOT_NAME,
-    ]);
-
-    expect(propertyOverrideGroupKey(width)).toBe('size');
-    expect(propertyOverrideGroupKey(height)).toBe('size');
-    expect(clearInstancePropertyOverrideGroup(overrides, [], width)).toEqual([
-      ROOT_NAME,
-    ]);
   });
 
   it('serializes and compares values through schema-owned behavior', () => {

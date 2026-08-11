@@ -20,10 +20,13 @@ import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { ComponentSection } from '@/features/editor/ui/properties/sections/ComponentSection';
-import { isChildVisibleInInstance } from '@repo/engine/scene';
+import { isChildVisibleInInstance, nodeSceneTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
-import { PropertyPanelSelectionHarness } from '../../../_sceneTargetTestUtils';
+import {
+  PropertyPanelSelectionHarness,
+  resolveTestSceneTarget,
+} from '../../../_sceneTargetTestUtils';
 
 afterEach(cleanup);
 
@@ -147,9 +150,8 @@ describe('CP-C — boolean (child-visibility) component property', () => {
 
     await waitFor(() => {
       expect(
-        page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[
-          defId
-        ],
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+          .componentProperties?.values[defId],
       ).toBe(false);
     });
 
@@ -157,10 +159,18 @@ describe('CP-C — boolean (child-visibility) component property', () => {
     const defs = defsOf(doc, setId);
     const childNode = page.sceneGraph.getNode(childId)!;
     expect(
-      isChildVisibleInInstance(childNode, page.sceneGraph.getNode(iaId)!, defs),
+      isChildVisibleInInstance(
+        childNode,
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node,
+        defs,
+      ),
     ).toBe(false);
     expect(
-      isChildVisibleInInstance(childNode, page.sceneGraph.getNode(ibId)!, defs),
+      isChildVisibleInInstance(
+        childNode,
+        resolveTestSceneTarget(doc, nodeSceneTarget(ibId)).node,
+        defs,
+      ),
     ).toBe(true);
 
     // 5. Delete the property → child ref + instance value cascade away.
@@ -183,9 +193,8 @@ describe('CP-C — boolean (child-visibility) component property', () => {
         ?.visible,
     ).toBeUndefined();
     expect(
-      page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[
-        defId
-      ],
+      resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+        .componentProperties?.values[defId],
     ).toBeUndefined();
   });
 });

@@ -10,6 +10,7 @@ import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '../propertyTargets';
 import { useEditSelection } from '../hooks/useEditSelection';
 import { createSetPropertyIntent } from '@repo/engine/operations';
+import { InstanceOptionsMenu } from '../instance-menu';
 
 /** Selected-node header — a compact panel header with a leading 24×24 icon,
  *  name, subtitle, and trailing action. Subtitle → the node's location
@@ -94,16 +95,23 @@ export function NodeNameInput({
         )}
       </div>
 
-      {resolved?.target.kind === 'node' && (
-        <button
-          type='button'
-          onClick={() => void createComponentFromSelection()}
-          aria-label='Create component'
-          title='Create component'
-          className='shrink-0 cursor-pointer text-editor-label-muted transition-colors hover:text-foreground-secondary'
-        >
-          <Component size={16} />
-        </button>
+      {(resolved?.rootInstance || resolved?.target.kind === 'node') && (
+        <div className='flex shrink-0 items-center gap-1'>
+          {resolved?.rootInstance && (
+            <InstanceOptionsMenu targets={[resolved.target]} />
+          )}
+          {resolved?.target.kind === 'node' && (
+            <button
+              type='button'
+              onClick={() => void createComponentFromSelection()}
+              aria-label='Create component'
+              title='Create component'
+              className='shrink-0 cursor-pointer text-editor-label-muted transition-colors hover:text-foreground-secondary'
+            >
+              <Component size={16} />
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

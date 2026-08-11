@@ -7,6 +7,7 @@ import {
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useSceneSelection } from './useSelection';
 
 /** Active scene graph behind the editor's domain-hook boundary. */
@@ -20,13 +21,15 @@ export function useResolvedSceneTargets(targets: readonly SceneTarget[]) {
   const graph = useSceneGraph();
   const version = useSceneStore((state) => state.version);
   const pageId = useActivePageStore((state) => state.activePageId);
+  const resolvedPageId =
+    pageId ?? (graph ? findScenePage(doc, graph)?.id : undefined);
   const targetKey = targets.map(sceneTargetKey).join('\n');
   const resolved = useMemo(() => {
     if (!graph) return [];
     return targets.flatMap((target) => {
-      if (target.kind === 'instance-layer' && !pageId) return [];
+      if (target.kind === 'instance-layer' && !resolvedPageId) return [];
       const resolved = resolveSceneTarget({
-        pageId: pageId ?? '',
+        pageId: resolvedPageId ?? '',
         graph,
         components: doc.componentIndex,
         target,
@@ -36,8 +39,8 @@ export function useResolvedSceneTargets(targets: readonly SceneTarget[]) {
     // `version` refreshes effective source/override nodes while target identity
     // stays stable; `targetKey` avoids depending on transient Map identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, graph, pageId, targetKey, version]);
-  return { targets: resolved, graph } as const;
+  }, [doc, graph, resolvedPageId, targetKey, version]);
+  return { targets: resolved, graph, pageId: resolvedPageId } as const;
 }
 
 /** One coherent reactive snapshot of exact selected scene targets. */

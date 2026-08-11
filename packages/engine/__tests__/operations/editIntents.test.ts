@@ -261,6 +261,96 @@ describe('semantic edit intent planning', () => {
     });
   });
 
+  it('stores an instance-root property at the canonical empty layer path', () => {
+    const fixture = instanceLayerFixture();
+
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-property',
+      target: { kind: 'node', nodeId: fixture.instanceId },
+      property: {
+        kind: 'component-field',
+        component: 'appearance',
+        path: ['opacity'],
+      },
+      value: 0.4,
+    });
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.write).toMatchObject({
+      kind: 'instance-property-override',
+      instanceId: fixture.instanceId,
+      override: {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'appearance',
+          path: ['opacity'],
+        },
+        value: { kind: 'value', value: 0.4 },
+      },
+    });
+  });
+
+  it('keeps instance-root placement as a direct node write', () => {
+    const fixture = instanceLayerFixture();
+
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-property',
+      target: { kind: 'node', nodeId: fixture.instanceId },
+      property: {
+        kind: 'component-field',
+        component: 'transform',
+        path: ['x'],
+      },
+      value: 48,
+    });
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.write).toMatchObject({
+      kind: 'node-property',
+      nodeId: fixture.instanceId,
+      value: { kind: 'value', value: 48 },
+    });
+  });
+
+  it('stores instance-root size binding ownership in the same empty-path override', () => {
+    const fixture = instanceLayerFixture();
+
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-binding-source',
+      target: { kind: 'node', nodeId: fixture.instanceId },
+      binding: { kind: 'transform', field: 'width' },
+      source: { source: '{dimensions.card}' },
+    });
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.write).toMatchObject({
+      kind: 'instance-property-override',
+      instanceId: fixture.instanceId,
+      override: {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['width'],
+        },
+        value: {
+          kind: 'value',
+          valueSource: { source: '{dimensions.card}' },
+        },
+      },
+    });
+  });
+
   it('materializes typed component values for the first descendant override', () => {
     const fixture = instanceLayerFixture('frame');
 

@@ -1,7 +1,6 @@
 import { hashCanonicalJsonValue } from '@repo/shared';
 import {
   materializePropertyOverrideOnNode,
-  propertyOverrideGroupKey,
   propertyTargetKey,
 } from '../nodes/propertySchema/accessors';
 import type { BaseNode } from '../nodes/types';
@@ -36,10 +35,7 @@ function compareOverrides(
   left: InstancePropertyOverride,
   right: InstancePropertyOverride,
 ): number {
-  const sharedLength = Math.min(
-    left.layerPath.length,
-    right.layerPath.length,
-  );
+  const sharedLength = Math.min(left.layerPath.length, right.layerPath.length);
   for (let index = 0; index < sharedLength; index++) {
     const segmentOrder = left.layerPath[index]!.localeCompare(
       right.layerPath[index]!,
@@ -70,9 +66,7 @@ export function normalizeInstancePropertyOverrides(
   return [...byAddress.values()].sort(compareOverrides);
 }
 
-export function getInstancePropertyOverride<
-  Property extends PropertyTarget,
->(
+export function getInstancePropertyOverride<Property extends PropertyTarget>(
   overrides: readonly InstancePropertyOverride[],
   layerPath: ComponentLayerPath,
   property: Property,
@@ -100,22 +94,6 @@ export function removeInstancePropertyOverride(
   return overrides.filter(
     (override) =>
       instanceOverrideKey(override.layerPath, override.property) !== key,
-  );
-}
-
-export function clearInstancePropertyOverrideGroup(
-  overrides: readonly InstancePropertyOverride[],
-  layerPath: ComponentLayerPath,
-  property: PropertyTarget,
-): readonly InstancePropertyOverride[] {
-  const group = propertyOverrideGroupKey(property);
-  return overrides.filter(
-    (override) =>
-      !(
-        override.layerPath.length === layerPath.length &&
-        isComponentLayerPathPrefix(layerPath, override.layerPath) &&
-        propertyOverrideGroupKey(override.property) === group
-      ),
   );
 }
 

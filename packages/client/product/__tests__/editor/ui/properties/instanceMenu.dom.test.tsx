@@ -3,8 +3,8 @@
  *
  * Every assertion reads the graph the menu just wrote to, or the accessible
  * names a user would see — never a callback spy. What the menu offers is
- * derived from `listInstanceOverrides`, so a menu that listed something the
- * document does not override would fail here rather than in front of a user.
+ * derived from canonical stored overrides, so a menu that listed something the
+ * document does not own would fail here rather than in front of a user.
  *
  * `@testing-library/jest-dom` is not a dependency in this repo, so there is no
  * `toBeDisabled` / `toBeInTheDocument` / `toHaveTextContent` — the assertions
@@ -13,13 +13,17 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { listInstanceOverrides } from '@repo/engine/scene';
+import {
+  listInstanceOverrideGroups,
+  nodeSceneTarget,
+} from '@repo/engine/scene';
 import {
   clearAllToasts,
   getToastsSnapshot,
 } from '@repo/ui-kit/feedback/notify';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { InstanceMenu } from '@/features/editor/ui/properties/instance-menu';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { sceneWithTwoInstances } from '../../../_instanceScene';
 
 let disposeScene: (() => void) | null = null;
@@ -41,18 +45,43 @@ async function renderInstanceMenu({ diverged }: { diverged: boolean }) {
   disposeScene = scene.cleanup;
 
   const instanceId = diverged ? scene.instanceA : scene.cleanInstance;
-  if (diverged) scene.graph.replaceCollectionItems(instanceId, 'fills', []);
+  if (diverged) {
+    scene.graph.updateComponent(instanceId, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'fills',
+            path: ['fills'],
+          },
+          value: { kind: 'value', value: [] },
+        },
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'componentProperties',
+            path: ['values', scene.cardPropertyId],
+          },
+          value: { kind: 'value', value: 'Buy now' },
+        },
+      ],
+    });
+  }
 
   render(
-    <InstanceMenu.Root instanceIds={[instanceId]}>
-      <InstanceMenu.Trigger />
-      <InstanceMenu.Content>
-        <InstanceMenu.ResetAllItem />
-        <InstanceMenu.ResetSpecificSubmenu />
-        <ContextMenu.Separator />
-        <InstanceMenu.DetachItem />
-      </InstanceMenu.Content>
-    </InstanceMenu.Root>,
+    <WorkspaceDocProvider value={scene.doc}>
+      <InstanceMenu.Root targets={[nodeSceneTarget(instanceId)]}>
+        <InstanceMenu.Trigger />
+        <InstanceMenu.Content>
+          <InstanceMenu.ResetAllItem />
+          <InstanceMenu.ResetSpecificSubmenu />
+          <ContextMenu.Separator />
+          <InstanceMenu.DetachItem />
+        </InstanceMenu.Content>
+      </InstanceMenu.Root>
+    </WorkspaceDocProvider>,
   );
 
   // safePolygon parks `pointer-events: none` on <body> while a submenu hover
@@ -103,9 +132,9 @@ describe('InstanceMenu', () => {
     );
 
     await waitFor(() =>
-      expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual(
-        [],
-      ),
+      expect(
+        graph.getNode(instanceId)?.components.instanceOverrides?.properties,
+      ).toEqual([]),
     );
 
     // Reopening is what pins the re-derivation: a menu computed once would go
@@ -132,8 +161,17 @@ describe('InstanceMenu', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Fill' }));
 
     await waitFor(() =>
-      expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
-        { kind: 'property', defId: expect.any(String), label: 'Label' },
+      expect(
+        listInstanceOverrideGroups(
+          graph.getNode(instanceId)?.components.instanceOverrides?.properties ??
+            [],
+          [],
+        ),
+      ).toEqual([
+        {
+          kind: 'component-property',
+          definitionId: expect.any(String),
+        },
       ]),
     );
 
@@ -147,13 +185,7 @@ describe('InstanceMenu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Fill' })).toBeNull();
   });
 
-  it('re-reads when the COMPONENT or the VARIANT moves, not only the instance', async () => {
-    // An override is a disagreement, and the instance holds only one side of it.
-    // The COMPONENT supplies the name being compared against and the VARIANT
-    // supplies the size, so a write to either can start an override without the
-    // instance being touched at all — and the menu has to notice while it is
-    // open. Both halves are probed, because subscribing to one node and not the
-    // other passes a test that only exercises the one.
+  it('re-reads a dynamic property display name from its component definition', async () => {
     const { user, graph, doc, instanceId } = await renderInstanceMenu({
       diverged: true,
     });
@@ -163,24 +195,26 @@ describe('InstanceMenu', () => {
     await user.click(
       await screen.findByRole('menuitem', { name: 'Reset specific changes' }),
     );
-    expect(screen.queryByRole('menuitem', { name: 'Name' })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: 'Size' })).toBeNull();
+    expect(
+      await screen.findByRole('menuitem', { name: 'Label' }),
+    ).toBeDefined();
 
-    await doc.atomic('rename component', () => {
-      graph.updateNode(instance.componentSetId, { name: 'Card v2' });
+    await doc.atomic('rename component property', () => {
+      graph.updateComponent(instance.componentSetId, 'componentPropertyDefs', {
+        definitions: [
+          {
+            id: scenePropertyId(graph, instanceId),
+            name: 'Call to action',
+            type: 'text',
+            defaultValue: '',
+          },
+        ],
+      });
     });
 
-    expect(await screen.findByRole('menuitem', { name: 'Name' })).toBeDefined();
-
-    // Resizing the main component does not propagate to instances, so the
-    // instance's unchanged box now disagrees with the variant's. That staleness
-    // is a known consequence of having no propagation; what it pins HERE is that
-    // the variant is subscribed to.
-    await doc.atomic('resize variant', () => {
-      graph.updateComponent(instance.variantId, 'transform', { width: 999 });
-    });
-
-    expect(await screen.findByRole('menuitem', { name: 'Size' })).toBeDefined();
+    expect(
+      await screen.findByRole('menuitem', { name: 'Call to action' }),
+    ).toBeDefined();
   });
 
   it('shows the detach shortcut', async () => {
@@ -202,7 +236,7 @@ describe('InstanceMenu', () => {
     const { user, graph, instanceId } = await renderInstanceMenu({
       diverged: true,
     });
-    const write = vi.spyOn(graph, 'removeComponent').mockImplementation(() => {
+    const write = vi.spyOn(graph, 'updateComponent').mockImplementation(() => {
       throw new Error('boom');
     });
 
@@ -217,7 +251,7 @@ describe('InstanceMenu', () => {
     write.mockRestore();
     // And the failed action was rolled back, so nothing half-reset is left.
     expect(
-      listInstanceOverrides(graph, graph.getNode(instanceId)!),
+      graph.getNode(instanceId)?.components.instanceOverrides?.properties,
     ).not.toEqual([]);
   });
 
@@ -239,3 +273,23 @@ describe('InstanceMenu', () => {
     });
   });
 });
+
+function scenePropertyId(
+  graph: Awaited<ReturnType<typeof sceneWithTwoInstances>>['graph'],
+  instanceId: string,
+): string {
+  const property = graph
+    .getNode(instanceId)
+    ?.components.instanceOverrides?.properties.find(
+      (override) =>
+        override.property.kind === 'component-field' &&
+        override.property.component === 'componentProperties',
+    );
+  if (
+    property?.property.kind !== 'component-field' ||
+    property.property.component !== 'componentProperties'
+  ) {
+    throw new Error('expected a component-property override');
+  }
+  return String(property.property.path[1]);
+}

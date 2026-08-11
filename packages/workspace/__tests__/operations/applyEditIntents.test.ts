@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import type { SubPath } from '@repo/engine/nodes';
-import { componentLayerId } from '@repo/engine/scene';
+import { componentLayerId, resolveSceneTarget } from '@repo/engine/scene';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { applyEditIntents } from '../../src/operations/applyEditIntents';
@@ -14,22 +14,24 @@ describe('applyEditIntents', () => {
     delete child.components.layoutChild;
     await fixture.doc.atomic('Add child', () => fixture.graph.addNode(child));
 
-    const result = await fixture.runner.run('Set absolute position', (mutation) =>
-      applyEditIntents(fixture.doc, mutation, {
-        pageId: fixture.pageId,
-        intents: [
-          {
-            kind: 'set-property',
-            target: { kind: 'node', nodeId: child.id },
-            property: {
-              kind: 'component-field',
-              component: 'layoutChild',
-              path: ['isAbsolute'],
+    const result = await fixture.runner.run(
+      'Set absolute position',
+      (mutation) =>
+        applyEditIntents(fixture.doc, mutation, {
+          pageId: fixture.pageId,
+          intents: [
+            {
+              kind: 'set-property',
+              target: { kind: 'node', nodeId: child.id },
+              property: {
+                kind: 'component-field',
+                component: 'layoutChild',
+                path: ['isAbsolute'],
+              },
+              value: true,
             },
-            value: true,
-          },
-        ],
-      }),
+          ],
+        }),
     );
 
     expect(result.ok).toBe(true);
@@ -137,6 +139,56 @@ describe('applyEditIntents', () => {
         value: { kind: 'value', value: 0.25 },
       },
     ]);
+  });
+
+  it('stores an instance-root edit at the empty path and resolves its effective value', async () => {
+    const fixture = await workspaceFixture('edit-intents-root-instance');
+
+    const result = await fixture.runner.run(
+      'Edit instance opacity',
+      (mutation) =>
+        applyEditIntents(fixture.doc, mutation, {
+          pageId: fixture.pageId,
+          intents: [
+            {
+              kind: 'set-property',
+              target: { kind: 'node', nodeId: fixture.instanceId },
+              property: {
+                kind: 'component-field',
+                component: 'appearance',
+                path: ['opacity'],
+              },
+              value: 0.4,
+            },
+          ],
+        }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(
+      fixture.graph.getNode(fixture.instanceId)?.components.appearance.opacity,
+    ).toBe(1);
+    expect(
+      fixture.graph.getNode(fixture.instanceId)?.components.instanceOverrides
+        ?.properties,
+    ).toMatchObject([
+      {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'appearance',
+          path: ['opacity'],
+        },
+        value: { kind: 'value', value: 0.4 },
+      },
+    ]);
+    const resolved = resolveSceneTarget({
+      pageId: fixture.pageId,
+      graph: fixture.graph,
+      components: fixture.doc.componentIndex,
+      target: { kind: 'node', nodeId: fixture.instanceId },
+    });
+    expect(resolved?.node.components.appearance.opacity).toBe(0.4);
   });
 
   it('rejects a mixed batch atomically when one intent is restricted', async () => {

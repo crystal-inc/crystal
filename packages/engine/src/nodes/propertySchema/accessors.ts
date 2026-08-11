@@ -128,43 +128,6 @@ export function propertyTargetKey(property: PropertyTarget): string {
   }
 }
 
-/**
- * Domain identity used by reset-specific-change. Width and height deliberately
- * share `size`; every other address stays exact unless its schema shape owns a
- * more meaningful collection/component-property identity.
- */
-export function propertyOverrideGroupKey(property: PropertyTarget): string {
-  if (
-    property.kind === 'component-field' &&
-    property.component === 'transform' &&
-    property.path.length === 1 &&
-    (property.path[0] === 'width' || property.path[0] === 'height')
-  ) {
-    return 'size';
-  }
-  if (
-    property.kind === 'component-field' &&
-    (property.component === 'fills' ||
-      property.component === 'strokes' ||
-      property.component === 'effects') &&
-    property.path.length === 1
-  ) {
-    return `collection:${property.component}`;
-  }
-  if (property.kind === 'collection-item-field') {
-    return `collection-item:${propertyTargetKey(property)}`;
-  }
-  if (
-    property.kind === 'component-field' &&
-    property.component === 'componentProperties' &&
-    property.path[0] === 'values' &&
-    property.path.length === 2
-  ) {
-    return `component-property:${property.path[1]}`;
-  }
-  return `property:${propertyTargetKey(property)}`;
-}
-
 function propertyIsBindable(property: PropertyTarget): boolean {
   if (property.kind === 'text-field') return true;
   const definition = getPropertyDefinition(property);

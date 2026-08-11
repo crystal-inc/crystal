@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { listInstanceOverrides } from '@repo/engine/scene';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { openEditorDoc } from '../../../../_editorDoc';
@@ -57,9 +56,11 @@ describe('createInstance', () => {
     // they never did.
     const { graph, instanceId } = await componentWithInstance();
 
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual(
-      [],
-    );
+    const instance = graph.getNode(instanceId)!;
+    expect(instance.components.instanceOverrides?.properties).toEqual([]);
+    expect(instance.components.fills).toBeUndefined();
+    expect(instance.components.strokes).toBeUndefined();
+    expect(instance.components.effects).toBeUndefined();
   });
 
   it('names the instance after the component, not after the variant', async () => {
@@ -79,8 +80,8 @@ describe('createInstance', () => {
     const { graph, setId, instanceId } = await componentWithInstance();
 
     expect(graph.getNode(setId)!.name).toBe('Component');
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual(
-      [],
-    );
+    expect(
+      graph.getNode(instanceId)!.components.instanceOverrides?.properties,
+    ).toEqual([]);
   });
 });

@@ -8,6 +8,7 @@ import {
 } from './resolvedInstanceTree';
 import type { SceneGraphLike } from './SceneGraphLike';
 import type { SceneTarget } from './targets';
+import { materializeInstancePropertyOverrides } from './instanceOverrideStorage';
 
 export interface ResolveSceneTargetInput {
   readonly pageId: string;
@@ -42,16 +43,22 @@ export function resolveSceneTarget(
   }
   const node = input.graph.getNode(input.target.nodeId);
   if (node === undefined) return undefined;
+  const rootInstance = node.components.instance ? node : undefined;
+  const effectiveNode = rootInstance
+    ? materializeInstancePropertyOverrides(
+        rootInstance,
+        [],
+        rootInstance.components.instanceOverrides?.properties ?? [],
+      )
+    : node;
   return {
     target: input.target,
-    node,
+    node: effectiveNode,
     sourceNode: node,
-    rootInstance: node.components.instance ? node : undefined,
+    rootInstance,
     layerPath: [],
     parentTarget:
-      node.parentId === null
-        ? null
-        : { kind: 'node', nodeId: node.parentId },
+      node.parentId === null ? null : { kind: 'node', nodeId: node.parentId },
     worldAffine: nodeWorldAffine(input.graph, node.id),
     clipChain: [],
   };

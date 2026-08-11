@@ -25,10 +25,13 @@ import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { ComponentSection } from '@/features/editor/ui/properties/sections/ComponentSection';
-import { resolveInstanceSwapTarget } from '@repo/engine/scene';
+import { nodeSceneTarget, resolveInstanceSwapTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
-import { PropertyPanelSelectionHarness } from '../../../_sceneTargetTestUtils';
+import {
+  PropertyPanelSelectionHarness,
+  resolveTestSceneTarget,
+} from '../../../_sceneTargetTestUtils';
 
 afterEach(cleanup);
 
@@ -175,9 +178,8 @@ describe('CP-E — instance-swap component property', () => {
 
     await waitFor(() => {
       expect(
-        page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[
-          defId
-        ],
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+          .componentProperties?.values[defId],
       ).toBe(beta.setId);
     });
 
@@ -187,7 +189,7 @@ describe('CP-E — instance-swap component property', () => {
     const nested = page.sceneGraph.getNode(nestedId)!;
     expect(
       resolveInstanceSwapTarget(
-        page.sceneGraph.getNode(iaId)!,
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node,
         nested,
         defs,
         page.sceneGraph,
@@ -195,7 +197,7 @@ describe('CP-E — instance-swap component property', () => {
     ).toBe(beta.variantId);
     expect(
       resolveInstanceSwapTarget(
-        page.sceneGraph.getNode(ibId)!,
+        resolveTestSceneTarget(doc, nodeSceneTarget(ibId)).node,
         nested,
         defs,
         page.sceneGraph,
@@ -221,9 +223,8 @@ describe('CP-E — instance-swap component property', () => {
         ?.mainComponent,
     ).toBeUndefined();
     expect(
-      page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[
-        defId
-      ],
+      resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+        .componentProperties?.values[defId],
     ).toBeUndefined();
   });
 });

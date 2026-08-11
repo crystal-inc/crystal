@@ -96,15 +96,7 @@ export {
   materializeInstanceCollectionOverride,
   resolveInstanceCollectionItems,
 } from './instanceAppearance';
-export {
-  clearInstanceOverride,
-  isInstanceSizedLike,
-  listInstanceOverrides,
-  mergeInstanceOverrides,
-  overrideRowKey,
-  type InstanceOverride,
-  type InstanceOverrideRow,
-} from './instanceOverrides';
+export { isInstanceSizedLike } from './instanceOverrides';
 export { variantSizeToAdopt } from './variantSizeToAdopt';
 export { getEditingNode, isTextEditingActive } from './editingState';
 export { LocalScene, type NodeId } from './LocalScene';
@@ -142,7 +134,6 @@ export {
 } from './componentIdentity';
 export {
   getInstancePropertyOverride,
-  clearInstancePropertyOverrideGroup,
   instanceOverrideKey,
   isComponentLayerPathPrefix,
   listInstancePropertyOverridesAtPath,
@@ -154,9 +145,18 @@ export {
   type InstanceOverridePathScope,
 } from './instanceOverrideStorage';
 export {
-  propertyOverrideGroupKey,
   propertyOverrideValuesEqual,
   materializePropertyOverrideOnNode,
   propertyTargetKey,
   serializePropertyOverrideValue,
 } from '../nodes/propertySchema/accessors';
+export {
+  instanceOverrideGroupKey,
+  isInstanceRootOverrideProperty,
+  listInstanceOverrideGroups,
+  propertyOverrideGroup,
+  removeInstancePropertyOverrideGroup,
+  resetInstancePropertyOverrides,
+  type InstanceOverrideGroup,
+  type InstanceOverrideReset,
+} from './instanceOverrideGroups';

@@ -20,10 +20,13 @@ import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { ComponentSection } from '@/features/editor/ui/properties/sections/ComponentSection';
-import { resolveTextOverride } from '@repo/engine/scene';
+import { nodeSceneTarget, resolveTextOverride } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
-import { PropertyPanelSelectionHarness } from '../../../_sceneTargetTestUtils';
+import {
+  PropertyPanelSelectionHarness,
+  resolveTestSceneTarget,
+} from '../../../_sceneTargetTestUtils';
 
 afterEach(cleanup);
 
@@ -154,9 +157,8 @@ describe('CP-D — text (characters) component property', () => {
 
     await waitFor(() => {
       expect(
-        page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[
-          defId
-        ],
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+          .componentProperties?.values[defId],
       ).toBe('Submit');
     });
 
@@ -164,10 +166,18 @@ describe('CP-D — text (characters) component property', () => {
     const defs = defsOf(doc, setId);
     const childNode = page.sceneGraph.getNode(childId)!;
     expect(
-      resolveTextOverride(page.sceneGraph.getNode(iaId)!, childNode, defs),
+      resolveTextOverride(
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node,
+        childNode,
+        defs,
+      ),
     ).toBe('Submit');
     expect(
-      resolveTextOverride(page.sceneGraph.getNode(ibId)!, childNode, defs),
+      resolveTextOverride(
+        resolveTestSceneTarget(doc, nodeSceneTarget(ibId)).node,
+        childNode,
+        defs,
+      ),
     ).toBe('Button');
 
     // 5. Delete the property → child ref + instance value cascade away.
@@ -190,9 +200,8 @@ describe('CP-D — text (characters) component property', () => {
         ?.characters,
     ).toBeUndefined();
     expect(
-      page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[
-        defId
-      ],
+      resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+        .componentProperties?.values[defId],
     ).toBeUndefined();
   });
 });

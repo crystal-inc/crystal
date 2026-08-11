@@ -1,11 +1,14 @@
-import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
+import {
+  resolveTestSceneTarget,
+  useResolvedNodeTargets,
+} from '@test/_sceneTargetTestUtils';
 import { uniformValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -108,7 +111,8 @@ describe('useStroke', () => {
     );
     await act(async () => result.current.toggleStrokeWeightMode(0));
 
-    const own = graph.getNode('instance')?.components.strokes?.strokes;
+    const own = resolveTestSceneTarget(doc, nodeSceneTarget('instance')).node
+      .components.strokes?.strokes;
     expect(own).toHaveLength(2);
     expect(own?.[0]?.weight.kind).toBe('per-side');
     expect(own?.[1]).toEqual(inherited[1]);
