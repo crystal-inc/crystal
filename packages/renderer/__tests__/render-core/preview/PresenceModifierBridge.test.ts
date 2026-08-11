@@ -89,6 +89,48 @@ function presence(
 }
 
 describe('PresenceModifierBridge', () => {
+  it('dispatches a local-transform override verbatim through setModifierBox', () => {
+    const { sink, calls } = recordingSink();
+    const bridge = createPresenceModifierBridge(
+      sink,
+      resolver,
+      baseLocalBox,
+      () => ({ x: 900, y: -700 }),
+      () => ({ rotation: -120 }),
+      () => ({ x: 500, y: 400 }),
+    );
+
+    bridge.apply(presence('local-transform', [[
+      'a',
+      {
+        transform: {
+          x: 15,
+          y: -26,
+          width: 64,
+          height: 33,
+          rotation: 47,
+          skew: -12,
+          flipHorizontal: true,
+        },
+      },
+    ]]));
+
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      {
+        kind: 'box',
+        id: 1,
+        x: 15,
+        y: -26,
+        w: 64,
+        h: 33,
+        rotation: 47,
+        skew: -12,
+        flipHorizontal: true,
+      },
+    ]);
+  });
+
   it('roundtrip: every finite hybrid box encoding decodes to its target local transform', () => {
     fc.assert(
       fc.property(

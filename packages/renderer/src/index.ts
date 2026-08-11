@@ -23,6 +23,7 @@ export type {
 } from './core/PresenceProvider';
 // Local canvas-preference preview slot.
 export { CANVAS_BACKGROUND_GESTURE_SLOT } from './core/PresenceProvider';
+export { getEffectiveWorldCorners } from './core/effectiveTransform';
 export type {
   InputHandler,
   InteractionCancelReason,
@@ -147,10 +148,10 @@ export type {
   NodeLiveEditIntent,
   OverlayBackend,
 } from './interactions/NodeLiveEditSession';
-// The gesture's commit write path — a WORLD-space override map → committed graph
-// (transform x/y world→local, collections item-wise). Reused by the product's
-// `useLiveEditSession` for the discrete typed-edit path so preview and typed edits
-// share ONE write model.
+// The gesture's commit write path — WORLD transforms convert x/y to local;
+// explicitly local transform ids write verbatim; collections write item-wise.
+// Reused by the product's `useLiveEditSession` so preview and typed edits share
+// ONE write model.
 export { writeOverridesToGraph } from './interactions/writeOverrides';
 export {
   publishedSelectionFlipPatches,

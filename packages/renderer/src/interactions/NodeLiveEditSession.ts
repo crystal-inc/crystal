@@ -22,6 +22,7 @@ export interface NodeLiveEditIntent {
   readonly kind: 'node';
   readonly id: string;
   readonly patch: NodeComponentOverride;
+  readonly transformSpace?: 'world' | 'local';
 }
 
 export type OverlayBackend = 'presence' | 'localScene';
@@ -30,6 +31,7 @@ export type NodeLiveEditFinalize = (graph: SceneGraphLike) => void;
 
 interface NodeCommitPlan {
   readonly overrides: ReadonlyMap<string, NodeComponentOverride>;
+  readonly localTransformIds: ReadonlySet<string>;
   readonly finalize?: NodeLiveEditFinalize;
 }
 
@@ -49,6 +51,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
   private readonly gestureId: string;
   private readonly kind: GestureKind;
   private overrides = new Map<string, NodeComponentOverride>();
+  private transformSpaces = new Map<string, 'world' | 'local'>();
   private usedPresence = false;
   private seedNodeIds: readonly string[] | undefined;
   private finalizeCommit: NodeLiveEditFinalize | undefined;
@@ -96,6 +99,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
 
   begin(): void {
     this.overrides.clear();
+    this.transformSpaces.clear();
     this.usedPresence = false;
     devTrace('node-projection.begin', () => ({
       projectionId: this.debugId,
@@ -147,6 +151,11 @@ class NodeLiveEditProjection implements LiveEditProjection<
     }));
     return {
       overrides: new Map(this.overrides),
+      localTransformIds: new Set(
+        [...this.transformSpaces]
+          .filter(([, space]) => space === 'local')
+          .map(([id]) => id),
+      ),
       ...(this.finalizeCommit ? { finalize: this.finalizeCommit } : {}),
     };
   }
@@ -159,7 +168,9 @@ class NodeLiveEditProjection implements LiveEditProjection<
       hasFinalize: plan.finalize !== undefined,
     }));
     if (plan.finalize) plan.finalize(graph);
-    else writeOverridesToGraph(graph, plan.overrides);
+    else writeOverridesToGraph(graph, plan.overrides, {
+      localTransformIds: plan.localTransformIds,
+    });
     devTrace('node-projection.apply.end', () => ({
       projectionId: this.debugId,
       graph: devTraceObjectId(graph as object, 'graph-capability'),
@@ -181,6 +192,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
     }
     this.localScene.clear();
     this.overrides.clear();
+    this.transformSpaces.clear();
     this.usedPresence = false;
     devTrace('node-projection.release.end', () => ({
       projectionId: this.debugId,
@@ -193,6 +205,24 @@ class NodeLiveEditProjection implements LiveEditProjection<
     return PRESENCE_ROUTED_KEYS.some((key) => patch[key] !== undefined)
       ? 'presence'
       : 'localScene';
+  }
+
+  validate(intent: NodeLiveEditIntent): void {
+    if (intent.patch.transform === undefined) return;
+    const expected = this.kind === 'local-transform' ? 'local' : 'world';
+    if (intent.transformSpace !== undefined && intent.transformSpace !== expected) {
+      throw new Error(
+        `NodeLiveEditSession transform space '${intent.transformSpace}' conflicts with '${this.kind}' gesture`,
+      );
+    }
+    const space = intent.transformSpace ?? expected;
+    const previous = this.transformSpaces.get(intent.id);
+    if (previous !== undefined && previous !== space) {
+      throw new Error(
+        `NodeLiveEditSession transform space changed from '${previous}' to '${space}' for '${intent.id}'`,
+      );
+    }
+    this.transformSpaces.set(intent.id, space);
   }
 }
 
@@ -248,6 +278,7 @@ export class NodeLiveEditSession {
       nodeId: intent.id,
       patchKeys: Object.keys(intent.patch),
     }));
+    this.projection.validate(intent);
     this.session.preview(intent);
   }
 

@@ -30,6 +30,7 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import {
   useLiveEditSession,
   useOwnedLiveEditSession,
@@ -245,11 +246,7 @@ describe('useLiveEditSession', () => {
     expect(opacity(doc)).toBe(0.6);
   });
 
-  it('a nested-node transform scrub round-trips local→world→local to the correct committed x', async () => {
-    // A transform override's x/y are WORLD-space (the presence render + commit
-    // contract). The panel edits LOCAL x, so a transform patch adds the parent's
-    // world offset; the commit's writeOverridesToGraph subtracts it again. This
-    // round-trip must land the exact LOCAL value the panel intended, at depth.
+  it('a nested-node local-transform scrub previews and commits the identical local box', async () => {
     const { doc, wrapper } = await setup();
     const graph = graphOf(doc);
     // Frame at world (200, 100); child at local (10, 20) → world (210, 120).
@@ -258,23 +255,27 @@ describe('useLiveEditSession', () => {
     doc.undo.stopCapturing();
     const base = doc.undo.undoStackLength;
 
-    // Intent: move the child to LOCAL x = 55. The producer (mirroring useTransform)
-    // converts local→world by adding the parent's world offset (200).
-    const parentOffsetX = 200;
+    // Intent: move the child to LOCAL x = 55. The panel transport carries the
+    // complete parent-local box unchanged through preview and commit.
     const localTargetX = 55;
     const target: NodeLiveEditIntent = {
       kind: 'node',
       id: 'c',
       patch: {
-        transform: { x: localTargetX + parentOffsetX, y: 20 + 100, width: 50, height: 50, rotation: 0 },
+        transform: { x: localTargetX, y: 20, width: 50, height: 50, rotation: 0 },
       },
+      transformSpace: 'local',
     };
 
     const { result } = renderHook(() => useLiveEditSession(), { wrapper });
     act(() => {
-      result.current.begin();
+      result.current.begin('local-transform');
       result.current.preview(target);
     });
+    expect(presenceProvider.getLocalPresence()?.kind).toBe('local-transform');
+    expect(presenceProvider.getLocalPresence()?.overrides.get('c')?.transform).toEqual(
+      target.patch.transform,
+    );
     // Committed graph is pristine during the preview.
     expect(graph.getNode('c')?.components.transform.x).toBe(10);
 
@@ -282,10 +283,48 @@ describe('useLiveEditSession', () => {
       await result.current.commit('Move');
     });
 
-    // Commit subtracted the parent world offset → the intended LOCAL x lands.
+    // Commit writes the same parent-local component previewed above.
     expect(doc.undo.undoStackLength).toBe(base + 1);
     expect(graph.getNode('c')?.components.transform.x).toBe(localTargetX);
     expect(graph.getNode('c')?.components.transform.y).toBe(20);
+  });
+
+  it('rejects active and discrete writes that mix local and world transform spaces', async () => {
+    const { doc, wrapper } = await setup();
+    const graph = graphOf(doc);
+    graph.addNode({ ...createTestNode('rect'), id: 'b' });
+    doc.undo.stopCapturing();
+    const undoBefore = doc.undo.undoStackLength;
+    const a = graph.getNode('a')!.components.transform;
+    const b = graph.getNode('b')!.components.transform;
+    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
+    const mixedIntents: readonly NodeLiveEditIntent[] = [
+      {
+        kind: 'node',
+        id: 'a',
+        patch: { transform: { ...a, x: 10 } },
+        transformSpace: 'local',
+      },
+      {
+        kind: 'node',
+        id: 'b',
+        patch: { transform: { ...b, x: 20 } },
+        transformSpace: 'world',
+      },
+    ];
+
+    const owner = result.current.begin('local-transform');
+    expect(() => result.current.write('Mixed spaces', mixedIntents, owner))
+      .toThrow(/transform space/i);
+    expect(presenceProvider.getLocalPresence()).toBeNull();
+    result.current.cancel(owner);
+
+    expect(() => result.current.write('Mixed spaces', mixedIntents))
+      .toThrow(/mixes transform spaces/i);
+
+    expect(graph.getNode('a')?.components.transform).toEqual(a);
+    expect(graph.getNode('b')?.components.transform).toEqual(b);
+    expect(doc.undo.undoStackLength).toBe(undoBefore);
   });
 
   it('a canvas-background drag previews locally and commits only the user preference', async () => {
