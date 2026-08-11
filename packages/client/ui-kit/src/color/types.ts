@@ -5,7 +5,7 @@ export type SolidOpacityMode = 'paint-opacity' | 'color-alpha' | 'none';
 export type ColorPickerPlacement = 'inspector-sidecar' | 'anchor';
 
 export interface ColorPickerCapabilities {
-  readonly paintTypes: readonly EditablePaintType[];
+  readonly paintTypes: readonly Paint['type'][];
   readonly solidOpacity: SolidOpacityMode;
   readonly documentColors: boolean;
   readonly advanced: boolean;

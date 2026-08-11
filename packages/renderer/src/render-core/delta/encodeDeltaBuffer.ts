@@ -85,12 +85,12 @@ function writeSections(view: DataView, off: number, s: NodeSections, registry: D
   if (s.fills !== undefined) {
     view.setUint16(off, assertU16Count(s.fills.length, 'fill'), true);
     off += 2;
-    for (const fill of s.fills) off = encodeFill(view, off, fill);
+    for (const fill of s.fills) off = encodeFill(view, off, fill, registry);
   }
   if (s.strokes !== undefined) {
     view.setUint16(off, assertU16Count(s.strokes.length, 'stroke'), true);
     off += 2;
-    for (const item of s.strokes) off = encodeStroke(view, off, item);
+    for (const item of s.strokes) off = encodeStroke(view, off, item, registry);
   }
   if (s.effects !== undefined) {
     view.setUint16(off, assertU16Count(s.effects.length, 'effect'), true);

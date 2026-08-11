@@ -26,6 +26,7 @@ import {
   CORE_OFFSETS,
   KINDS_V2,
   PAINT_TYPES,
+  IMAGE_FITS,
   EFFECT_TYPES,
   BLEND_MODES,
   SECTION_BITS,
@@ -70,6 +71,51 @@ function recordAt(records: readonly DecodedRecord[], index: number): DecodedReco
 }
 
 describe('DeltaSerializerV2', () => {
+  it('serializes an image fill through the existing image-reference payload', () => {
+    const g = createStandaloneSceneGraph();
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'image',
+              imageHash: 'stored-image',
+              scaleMode: 'crop',
+              adjustments: {
+                exposure: 0.25,
+                contrast: -0.5,
+                saturation: 0.5,
+                temperature: 0,
+                tint: -0.25,
+                highlights: 0.25,
+                shadows: -0.5,
+              },
+              cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.125],
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    g.addNode(rect);
+    const serializer = new DeltaSerializerV2(g, new LocalScene(g));
+    const pool = new DecodedPoolV2();
+
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+
+    const decoded = pool.get(serializer.internedId(rect.id)!);
+    expect(decoded?.fills[0]?.paint).toEqual({
+      type: PAINT_TYPES.image,
+      assetId: 1,
+      fit: IMAGE_FITS.crop,
+      adjust: [0.25, -0.5, 0.5, 0, -0.25, 0.25, -0.5],
+      crop: [0.5, 0, 0.25, 0, 0.5, 0.125],
+      tileScale: null,
+    });
+  });
+
   it.each([
     ['rotation', 41, { rotation: 41, skew: -13 }],
     ['skew', 22, { rotation: 17, skew: 22 }],

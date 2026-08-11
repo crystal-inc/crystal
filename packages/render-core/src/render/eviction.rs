@@ -158,16 +158,12 @@ pub fn compute_warm_set(
     let ids: Vec<u32> = pool.ids().collect();
     for id in ids {
         let Some(shape) = pool.get(id) else { continue };
-        // Only image + instance nodes hold a pool we evict; skip everything else.
-        let asset = match shape.kind {
-            Kind::Image => shape.image.as_ref().map(|img| img.asset_id),
-            _ => None,
-        };
+        let has_asset = shape.visible_image_refs().next().is_some();
         let variant = match shape.kind {
             Kind::Instance => shape.instance_variant,
             _ => None,
         };
-        if asset.is_none() && variant.is_none() {
+        if !has_asset && variant.is_none() {
             continue;
         }
         // Painted world AABB → tile range; warm iff it overlaps the visible range.
@@ -192,9 +188,7 @@ pub fn compute_warm_set(
         if !ranges_overlap(&range, &visible) {
             continue;
         }
-        if let Some(a) = asset {
-            warm_assets.insert(a);
-        }
+        warm_assets.extend(shape.visible_image_refs().map(|image| image.asset_id));
         if let Some(v) = variant {
             warm_variants.insert(v);
         }

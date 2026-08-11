@@ -7,6 +7,7 @@ import {
   GradientPanel,
   rotationToGradientTransform,
 } from '../../src/color/GradientPanel';
+import type { ColorPickerCapabilities } from '../../src/color/types';
 
 afterEach(cleanup);
 
@@ -14,6 +15,21 @@ const STOPS = [
   { id: 'red', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
   { id: 'blue', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
 ];
+
+const GRADIENT_CAPABILITIES = {
+  paintTypes: [
+    'linear-gradient',
+    'radial-gradient',
+    'angular-gradient',
+    'diamond-gradient',
+  ],
+  solidOpacity: 'paint-opacity',
+  documentColors: true,
+  advanced: false,
+  placement: 'anchor',
+} satisfies ColorPickerCapabilities;
+
+const noopTypeChange = () => {};
 
 /** Stateful harness so the controlled Rotate input tracks the edited paint. */
 function Harness({
@@ -31,7 +47,9 @@ function Harness({
   return (
     <GradientPanel
       paint={paint}
+      capabilities={GRADIENT_CAPABILITIES}
       documentColors={documentColors}
+      onTypeChange={noopTypeChange}
       onChange={(p) => {
         setPaint(p);
         onPaint(p);
@@ -95,7 +113,14 @@ describe('<GradientPanel> single rotation control per kind', () => {
       stops: STOPS,
       angle: 0,
     };
-    render(<GradientPanel paint={linear} onChange={noop} />);
+    render(
+      <GradientPanel
+        paint={linear}
+        capabilities={GRADIENT_CAPABILITIES}
+        onTypeChange={noopTypeChange}
+        onChange={noop}
+      />,
+    );
 
     expect(screen.getByLabelText('Angle')).toBeTruthy();
     expect(screen.queryByLabelText('Rotate')).toBeNull();
@@ -108,7 +133,14 @@ describe('<GradientPanel> single rotation control per kind', () => {
       center: { x: 0.5, y: 0.5 },
       angle: 0,
     };
-    render(<GradientPanel paint={angular} onChange={noop} />);
+    render(
+      <GradientPanel
+        paint={angular}
+        capabilities={GRADIENT_CAPABILITIES}
+        onTypeChange={noopTypeChange}
+        onChange={noop}
+      />,
+    );
 
     expect(screen.getByLabelText('Angle')).toBeTruthy();
     expect(screen.queryByLabelText('Rotate')).toBeNull();
@@ -121,7 +153,14 @@ describe('<GradientPanel> single rotation control per kind', () => {
       center: { x: 0.5, y: 0.5 },
       radius: { x: 0.5, y: 0.5 },
     };
-    render(<GradientPanel paint={radial} onChange={noop} />);
+    render(
+      <GradientPanel
+        paint={radial}
+        capabilities={GRADIENT_CAPABILITIES}
+        onTypeChange={noopTypeChange}
+        onChange={noop}
+      />,
+    );
 
     expect(screen.getByLabelText('Rotate')).toBeTruthy();
     expect(screen.queryByLabelText('Angle')).toBeNull();
@@ -134,7 +173,14 @@ describe('<GradientPanel> single rotation control per kind', () => {
       center: { x: 0.5, y: 0.5 },
       radius: { x: 0.5, y: 0.5 },
     };
-    render(<GradientPanel paint={diamond} onChange={noop} />);
+    render(
+      <GradientPanel
+        paint={diamond}
+        capabilities={GRADIENT_CAPABILITIES}
+        onTypeChange={noopTypeChange}
+        onChange={noop}
+      />,
+    );
 
     expect(screen.getByLabelText('Rotate')).toBeTruthy();
     expect(screen.queryByLabelText('Angle')).toBeNull();

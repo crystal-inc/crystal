@@ -4,6 +4,7 @@ import {
   WHITE,
   equalPaint,
   type GradientPaint,
+  type ImagePaint,
   type Paint,
   type RGBA,
   type SolidPaint,
@@ -14,7 +15,12 @@ import { cn } from '../utils/cn';
 import { createColorPickerAnchor } from './createColorPickerAnchor';
 import { DocumentColorSwatches } from './DocumentColorSwatches';
 import { GradientPanel } from './GradientPanel';
-import { PaintTypeSelect } from './PaintTypeSelect';
+import { ImagePaintEditor } from './ImagePaintEditor';
+import {
+  PaintCategoryControl,
+  paintCategory,
+  type PaintCategory,
+} from './PaintCategoryControl';
 import {
   createPaintTypeSession,
   transitionPaintType,
@@ -47,6 +53,8 @@ export interface ColorPickerPopoverProps {
   /** @deprecated Use `stacking` for typed surface + nested-overlay ordering. */
   className?: string;
   onChange: (paint: Paint, opacity: number) => void;
+  imagePreviewSrc?: string;
+  onImageUpload?: (file: File) => Promise<ImagePaint>;
   onClose: () => void;
   onInteractionStart?: () => void;
   onInteractionEnd?: () => void;
@@ -81,6 +89,8 @@ export function ColorPickerPopover({
   stacking,
   className,
   onChange,
+  imagePreviewSrc,
+  onImageUpload,
   onClose,
   onInteractionStart,
   onInteractionEnd,
@@ -88,6 +98,7 @@ export function ColorPickerPopover({
 }: ColorPickerPopoverProps) {
   const [draft, setDraft] = useState<ColorPickerDraft | null>(null);
   const [interactionActive, setInteractionActive] = useState(false);
+  const [pendingImage, setPendingImage] = useState(false);
   const [paintTypeSession, setPaintTypeSession] = useState(() =>
     createPaintTypeSession(paint),
   );
@@ -199,6 +210,41 @@ export function ColorPickerPopover({
     ],
   );
 
+  const handlePaintCategoryChange = useCallback(
+    (category: PaintCategory) => {
+      if (category === 'solid') {
+        setPendingImage(false);
+        handlePaintTypeChange('solid');
+        return;
+      }
+      if (category === 'gradient') {
+        setPendingImage(false);
+        const nextType =
+          paintTypeSession.lastGradient?.type ??
+          capabilities.paintTypes.find(
+            (type): type is GradientPaint['type'] =>
+              type !== 'solid' && type !== 'image',
+          );
+        if (nextType) handlePaintTypeChange(nextType);
+        return;
+      }
+      if (paintTypeSession.lastImage) {
+        setPendingImage(false);
+        emitChange(paintTypeSession.lastImage, displayOpacity);
+      } else {
+        setPendingImage(true);
+      }
+    },
+    [
+      capabilities.paintTypes,
+      displayOpacity,
+      emitChange,
+      handlePaintTypeChange,
+      paintTypeSession.lastGradient,
+      paintTypeSession.lastImage,
+    ],
+  );
+
   const handleSolidChange = useCallback(
     (nextPaint: SolidPaint, nextOpacity: number) => {
       setPaintTypeSession((session) => ({
@@ -221,14 +267,26 @@ export function ColorPickerPopover({
     [displayOpacity, emitChange],
   );
 
+  const handleImageChange = useCallback(
+    (nextPaint: ImagePaint) => {
+      setPendingImage(false);
+      setPaintTypeSession((session) => ({
+        ...session,
+        lastImage: nextPaint,
+      }));
+      emitChange(nextPaint, displayOpacity);
+    },
+    [displayOpacity, emitChange],
+  );
+
   const handleDocumentColorSelect = useCallback(
     (color: RGBA) => {
       handleSolidChange({ type: 'solid', color }, displayOpacity);
     },
     [displayOpacity, handleSolidChange],
   );
-  const editsSolidColor =
-    displayPaint.type === 'solid' || displayPaint.type === 'image';
+  const activeCategory = pendingImage ? 'image' : paintCategory(displayPaint);
+  const editsSolidColor = activeCategory === 'solid';
 
   return (
     <FloatingPortal>
@@ -249,16 +307,13 @@ export function ColorPickerPopover({
           zIndex: stacking?.surfaceZIndex,
         }}
       >
-        {capabilities.paintTypes.length > 1 && (
-          <PaintTypeSelect
-            paint={displayPaint}
-            capabilities={capabilities}
-            menuZIndex={stacking?.nestedOverlayZIndex}
-            onChange={handlePaintTypeChange}
-          />
-        )}
+        <PaintCategoryControl
+          value={activeCategory}
+          capabilities={capabilities}
+          onChange={handlePaintCategoryChange}
+        />
 
-        {editsSolidColor ? (
+        {activeCategory === 'solid' ? (
           <SolidColorEditor
             paint={representativeSolid(displayPaint)}
             opacity={displayOpacity}
@@ -268,9 +323,14 @@ export function ColorPickerPopover({
             onInteractionEnd={handleInteractionEnd}
             onInteractionCancel={handleInteractionCancel}
           />
-        ) : (
+        ) : activeCategory === 'gradient' &&
+          displayPaint.type !== 'solid' &&
+          displayPaint.type !== 'image' ? (
           <GradientPanel
             paint={displayPaint}
+            capabilities={capabilities}
+            menuZIndex={stacking?.nestedOverlayZIndex}
+            onTypeChange={handlePaintTypeChange}
             documentColors={
               capabilities.documentColors ? documentColors : undefined
             }
@@ -279,6 +339,13 @@ export function ColorPickerPopover({
             onInteractionStart={handleInteractionStart}
             onInteractionEnd={handleInteractionEnd}
             onInteractionCancel={handleInteractionCancel}
+          />
+        ) : (
+          <ImagePaintEditor
+            hasImage={displayPaint.type === 'image'}
+            imagePreviewSrc={imagePreviewSrc}
+            onUpload={onImageUpload}
+            onChange={handleImageChange}
           />
         )}
 

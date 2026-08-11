@@ -508,6 +508,7 @@ pub(super) fn paint_subtree(
             draw_shape_fills(
                 canvas,
                 s,
+                pass.images,
                 &eff,
                 body_opacity,
                 flatten_gradient,

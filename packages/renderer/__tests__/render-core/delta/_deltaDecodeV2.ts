@@ -119,6 +119,7 @@ export type DecodedGradientTransformV2 = [number, number, number, number, number
 
 export type DecodedPaintV2 =
   | { type: typeof PAINT_TYPES.solid; rgba: number }
+  | ({ type: typeof PAINT_TYPES.image } & DecodedImageV2)
   | {
       type: typeof PAINT_TYPES.linear;
       stops: DecodedStopV2[];
@@ -442,6 +443,7 @@ class Cursor {
 function parsePaint(c: Cursor): DecodedPaintV2 {
   const type = c.u8();
   if (type === PAINT_TYPES.solid) return { type, rgba: c.u32() };
+  if (type === PAINT_TYPES.image) return { type, ...parseImage(c) };
   if (
     type !== PAINT_TYPES.linear &&
     type !== PAINT_TYPES.radial &&
@@ -911,6 +913,8 @@ function paintJson(paint: DecodedPaintV2): string {
   switch (paint.type) {
     case PAINT_TYPES.solid:
       return `{"type":${paint.type},"rgba":${paint.rgba}}`;
+    case PAINT_TYPES.image:
+      return `{"type":${paint.type},"image":${imageJson(paint)}}`;
     case PAINT_TYPES.linear:
       return (
         `{"type":${paint.type},"stops":${stopsJson(paint.stops)},"angle_bits":${f32Bits(paint.angle)}` +

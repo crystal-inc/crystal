@@ -14,7 +14,7 @@
 //   * `kind` is the lowercase string; enum bytes dump as their wire values.
 
 use crate::delta::generated_layout_v2::{
-    PAINT_ANGULAR, PAINT_DIAMOND, PAINT_LINEAR, PAINT_RADIAL, PAINT_SOLID,
+    PAINT_ANGULAR, PAINT_DIAMOND, PAINT_IMAGE, PAINT_LINEAR, PAINT_RADIAL, PAINT_SOLID,
 };
 
 use super::paint_data::{
@@ -115,6 +115,11 @@ fn write_paint(out: &mut String, paint: &Paint) {
             push_u32(out, PAINT_SOLID as u32);
             out.push_str(",\"rgba\":");
             push_u32(out, *rgba);
+        }
+        Paint::Image { image } => {
+            push_u32(out, PAINT_IMAGE as u32);
+            out.push_str(",\"image\":");
+            write_image(out, image);
         }
         Paint::Linear {
             stops,

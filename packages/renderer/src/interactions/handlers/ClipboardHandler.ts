@@ -1,6 +1,7 @@
 import { screenToWorld, screenDistanceToWorld } from '@repo/engine/geometry';
 import { createImageNode } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
+import type { ImagePaint } from '@repo/paint';
 import { insertAtWorldPoint } from '@repo/engine/operations';
 import { parseSvg } from '@repo/engine/svg-import';
 import {
@@ -121,14 +122,24 @@ function detectDrop(
   return null;
 }
 
+export interface ClipboardHandlerOptions {
+  stageImagePaint?: (file: File) => Promise<ImagePaint>;
+}
+
 export class ClipboardHandler extends BaseInputHandler {
   readonly name = 'clipboard';
   readonly priority = 0;
+  private readonly options: ClipboardHandlerOptions;
 
   private onCopy!: (e: ClipboardEvent) => void;
   private onPaste!: (e: ClipboardEvent) => Promise<void>;
   private onDrop!: (e: DragEvent) => Promise<void>;
   private onDragOver!: (e: DragEvent) => void;
+
+  constructor(options: ClipboardHandlerOptions = {}) {
+    super();
+    this.options = options;
+  }
 
   isActiveInMode(_mode: InteractionMode): boolean { return true; }
   canHandle(_event: PointerEvent, _canvas: HTMLCanvasElement): boolean { return false; }
@@ -183,7 +194,7 @@ export class ClipboardHandler extends BaseInputHandler {
         const payload: Payload | null = externalPayload ?? this.internalPayload();
         if (!payload) return;
         try {
-          await this.placePayload(payload, this.worldAt(null));
+          await this.placePayload(payload, this.worldAt(null), generation);
         } catch (err) {
           console.error('[clipboard] placePayload threw:', err);
         }
@@ -268,7 +279,11 @@ export class ClipboardHandler extends BaseInputHandler {
     }
   }
 
-  private async placePayload(payload: Payload, world: { x: number; y: number }): Promise<void> {
+  private async placePayload(
+    payload: Payload,
+    world: { x: number; y: number },
+    generation?: number,
+  ): Promise<void> {
     const state = this.context.state;
     if (payload.kind === 'internal') {
       await state.commit(COMMIT_LABEL.internal, () => {
@@ -277,8 +292,44 @@ export class ClipboardHandler extends BaseInputHandler {
       });
       return;
     }
+    if (
+      payload.kind === 'image-file' &&
+      (await this.pasteImageAsSelectedFill(payload.file, generation))
+    ) {
+      return;
+    }
     const node = await this.payloadToNode(payload);
     await this.commitExternalNode(payload, node, world);
+  }
+
+  private async pasteImageAsSelectedFill(
+    file: File,
+    generation?: number,
+  ): Promise<boolean> {
+    const stageImagePaint = this.options.stageImagePaint;
+    if (!stageImagePaint) return false;
+
+    const state = this.context.state;
+    const selectedIds = [...state.getSelection().selectedIds];
+    if (selectedIds.length !== 1) return false;
+    const nodeId = selectedIds[0]!;
+    if (state.getGraph().getNode(nodeId)?.components.fills === undefined) {
+      return false;
+    }
+
+    const paint = await stageImagePaint(file);
+    if (
+      generation !== undefined &&
+      !this.context.interactionTasks.isCurrent(generation)
+    ) {
+      return true;
+    }
+    await state.commit('Paste image as fill', (graph) => {
+      graph.replaceCollectionItems(nodeId, 'fills', [
+        { paint, opacity: 1, visible: true },
+      ]);
+    });
+    return true;
   }
 
   private async commitExternalNode(

@@ -5,6 +5,7 @@ import {
   textFragmentToPmJson,
   type TextCreationProperties,
 } from '@repo/engine/nodes';
+import type { ImagePaint } from '@repo/paint';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { ClipboardHandler } from '../../src/interactions/handlers/ClipboardHandler';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
@@ -18,6 +19,87 @@ describe('ClipboardHandler reset boundary', () => {
   afterEach(() => {
     for (const handler of handlers.splice(0)) handler.destroy();
     setInternalClipboard([]);
+  });
+
+  it('pastes an external image into the single selected fill-capable node', async () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      fills: {
+        fills: [
+          {
+            paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+            opacity: 0.5,
+            visible: true,
+          },
+          {
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    graph.addNode(rect);
+    const selectedIds = new Set([rect.id]);
+    const imagePaint: ImagePaint = {
+      type: 'image',
+      imageHash: 'pasted-image',
+      scaleMode: 'fill',
+    };
+    const stageImagePaint = vi.fn(async () => imagePaint);
+    const interactionTasks = new InteractionTaskScope();
+    const canvas = document.createElement('canvas');
+    canvas.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 800, height: 600 }) as DOMRect;
+    const commit = vi.fn(async (_label: string, action: (scene: typeof graph) => void) => {
+      action(graph);
+    });
+    const select = vi.fn();
+    const handler = new ClipboardHandler({ stageImagePaint });
+    handlers.push(handler);
+    handler.init({
+      canvas,
+      interactionTasks,
+      state: {
+        getSelection: () => ({
+          selectedIds,
+          hoveredId: null,
+          dropTargetFrameId: null,
+        }),
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+        getGraph: () => graph,
+        commit,
+        select,
+      },
+    } as unknown as SharedEngineContext);
+
+    const file = new File(['image'], 'paste.png', { type: 'image/png' });
+    const event = new Event('paste', { cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        items: [
+          {
+            kind: 'file',
+            type: 'image/png',
+            getAsFile: () => file,
+          },
+        ],
+      },
+    });
+
+    window.dispatchEvent(event);
+    await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
+
+    expect(stageImagePaint).toHaveBeenCalledWith(file);
+    expect(graph.getNode(rect.id)?.components.fills?.fills).toEqual([
+      { paint: imagePaint, opacity: 1, visible: true },
+    ]);
+    expect(commit).toHaveBeenCalledWith(
+      'Paste image as fill',
+      expect.any(Function),
+    );
+    expect(select).not.toHaveBeenCalled();
   });
 
   it('tracks delayed paste detection and refuses to commit after its generation is reset', async () => {

@@ -83,6 +83,22 @@ describe('render-core asset registry', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('resolves document image bytes before trying URL loading', async () => {
+    const reg = await importRegistry();
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    reg.setAssetByteResolver((key) =>
+      key === 'stored-image' ? new Uint8Array([7, 8, 9]) : null,
+    );
+
+    await reg.ensureAssetLoaded('stored-image');
+
+    expect(reg.getAllRegisteredAssets()).toEqual([
+      { src: 'stored-image', bytes: new Uint8Array([7, 8, 9]) },
+    ]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('ensureAssetLoaded fetches a non-data URL exactly once (coalesced)', async () => {
     const reg = await importRegistry();
     const bytes = new Uint8Array([9, 8, 7]);

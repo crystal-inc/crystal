@@ -61,7 +61,7 @@ impl RenderState {
             }
             stack.extend(self.pool.children_of(nid).iter().copied());
             if let Some(shape) = self.pool.get(nid) {
-                if let Some(image) = shape.image.as_ref() {
+                for image in shape.visible_image_refs() {
                     asset_ids.insert(image.asset_id);
                 }
                 if let Some(variant) = shape.instance_variant {

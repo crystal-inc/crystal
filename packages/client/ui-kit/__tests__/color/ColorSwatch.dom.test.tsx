@@ -40,4 +40,16 @@ describe('<ColorSwatch> element semantics', () => {
     expect(swatch.classList.contains('border-0')).toBe(true);
     expect(swatch.classList.contains('border-border')).toBe(false);
   });
+
+  it('renders an image paint preview over the checkerboard', () => {
+    render(
+      <ColorSwatch
+        paint={{ type: 'image', imageHash: 'image-hash', scaleMode: 'fill' }}
+        imagePreviewSrc='data:image/png;base64,iVBORw=='
+      />,
+    );
+
+    const preview = screen.getByRole('img', { name: 'Image fill preview' });
+    expect(preview.getAttribute('src')).toBe('data:image/png;base64,iVBORw==');
+  });
 });
