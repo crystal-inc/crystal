@@ -119,9 +119,6 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   'specs/editor/creation/text/text-properties.session-parallel.e2e.ts': {
     platforms: ["web"],
   },
-  'specs/editor/transforms/radial-preview.e2e.ts': {
-    platforms: ['web'],
-  },
   'specs/editor/transforms/selection-transforms.e2e.ts': {
     platforms: ['web'],
   },

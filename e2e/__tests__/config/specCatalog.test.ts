@@ -85,10 +85,7 @@ test("discoverSpecs recursively discovers normalized specs paths under E2E_SPECS
   assert.ok(
     editorSpecs.includes("specs/editor/transforms/selection-transforms.e2e.ts"),
   );
-  assert.ok(
-    editorSpecs.includes("specs/editor/transforms/radial-preview.e2e.ts"),
-  );
-  assert.equal(editorSpecs.length, 31);
+  assert.equal(editorSpecs.length, 30);
   assert.ok(editorSpecs.every((spec) => spec.startsWith("specs/editor/")));
   assert.deepEqual(editorSpecs, [...editorSpecs].sort());
 });

@@ -49,7 +49,6 @@ const NATIVE_GATES = [
   "specs/editor/creation/native-pointer.gate.e2e.ts",
 ] as const;
 const TRANSFORM_SPECS = [
-  'specs/editor/transforms/radial-preview.e2e.ts',
   'specs/editor/transforms/selection-transforms.e2e.ts',
 ] as const;
 
