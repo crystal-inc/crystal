@@ -7,7 +7,7 @@ import {
   hashNativeSceneSnapshot,
   parseNativeSceneSnapshot,
   type NativeSceneResourceBundleV1,
-  type NativeSceneSnapshotV2,
+  type NativeSceneSnapshotV3,
 } from '@repo/engine/serialization';
 import { canBindVariable, type Variable } from '@repo/engine/variables';
 import { validateNativeSnapshotResourceClosure } from '../../snapshots/createWorkspaceFromNativeSnapshot';
@@ -49,7 +49,7 @@ export interface ValidatedImmutableContext {
   readonly nodeIds: ReadonlySet<string>;
   readonly nodesById: ReadonlyMap<
     string,
-    NativeSceneSnapshotV2['nodes'][number]
+    NativeSceneSnapshotV3['nodes'][number]
   >;
   readonly variableSetIds: ReadonlySet<string>;
   readonly variablePaths: readonly {
@@ -97,7 +97,7 @@ export function validateImmutableContext(
   }
   const graph = input.page.sceneGraph;
   const store = input.workspace.variableStore;
-  let snapshot: NativeSceneSnapshotV2;
+  let snapshot: NativeSceneSnapshotV3;
   let resources: NativeSceneResourceBundleV1;
   try {
     snapshot = parseNativeSceneSnapshot(input.resources.snapshot);
@@ -130,7 +130,7 @@ export function validateImmutableContext(
   const nodeIds = new Set(snapshot.nodes.map(({ id }) => id));
   const nodesById = new Map(snapshot.nodes.map((node) => [node.id, node]));
   if (snapshot.rootIds.length > 0) {
-    let actual: NativeSceneSnapshotV2;
+    let actual: NativeSceneSnapshotV3;
     try {
       actual = encodeNativeSceneSnapshot(graph, snapshot.rootIds);
     } catch (cause) {

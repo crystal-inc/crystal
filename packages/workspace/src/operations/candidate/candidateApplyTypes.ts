@@ -1,6 +1,6 @@
 import type {
   NativeSceneResourceBundleV1,
-  NativeSceneSnapshotV2,
+  NativeSceneSnapshotV3,
 } from '@repo/engine/serialization';
 import type { ParsedLiteral, Variable } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
@@ -10,7 +10,7 @@ import type { CandidateOperation } from './candidateOperation';
 import type { PreparedCandidateInstance } from './createCandidateInstance';
 
 export interface CandidateImmutableResourceContext {
-  readonly snapshot: NativeSceneSnapshotV2;
+  readonly snapshot: NativeSceneSnapshotV3;
   readonly snapshotHash: string;
   readonly resources: NativeSceneResourceBundleV1;
   readonly resourceBundleHash: string;

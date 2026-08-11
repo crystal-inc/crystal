@@ -1,6 +1,10 @@
 import type { BaseNode, NodeComponents } from './types';
 import type { Paint } from '@repo/paint';
-import { cloneCornerValue, cloneSideValue } from '@repo/shared';
+import {
+  cloneCanonicalJson,
+  cloneCornerValue,
+  cloneSideValue,
+} from '@repo/shared';
 import { cloneTextDocFragment } from './text/textDocFragment';
 import {
   createCloneIdentityContext,
@@ -195,11 +199,7 @@ function cloneNodeWithIdentity(
   }
   if (c.instanceOverrides) {
     components.instanceOverrides = {
-      properties: c.instanceOverrides.properties.map((override) => ({
-        ...override,
-        layerPath: [...override.layerPath],
-        property: { ...override.property },
-      })) as typeof c.instanceOverrides.properties,
+      properties: cloneCanonicalJson(c.instanceOverrides.properties),
     };
   }
   if (c.componentPropertyDefs) {

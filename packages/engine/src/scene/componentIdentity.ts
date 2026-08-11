@@ -3,6 +3,7 @@ import type {
   PropertyTarget,
   PropertyValue,
 } from '../nodes/propertySchema/types';
+import type { ValueSource } from '../nodes/types';
 
 declare const componentLayerIdBrand: unique symbol;
 declare const variantAxisIdBrand: unique symbol;
@@ -141,9 +142,28 @@ export type InstancePropertyOverride<
   ? {
       readonly layerPath: ComponentLayerPath;
       readonly property: Property;
-      readonly value: PropertyValue<Property>;
+      readonly value: SerializedPropertyValue<Property>;
     }
   : never;
+
+/**
+ * The complete current value owned by an instance override.
+ *
+ * `valueSource` is ownership metadata rather than edit history. Keeping it
+ * beside the resolved value means a binding remains an explicit override even
+ * when its current number happens to equal the component source.
+ */
+export type SerializedPropertyValue<
+  Property extends PropertyTarget = PropertyTarget,
+> =
+  | {
+      readonly kind: 'value';
+      readonly value: Exclude<PropertyValue<Property>, undefined>;
+      readonly valueSource?: ValueSource;
+    }
+  | (undefined extends PropertyValue<Property>
+      ? { readonly kind: 'absent' }
+      : never);
 
 export interface InstanceOverridesComponent {
   readonly properties: readonly InstancePropertyOverride[];

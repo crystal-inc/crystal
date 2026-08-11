@@ -5,7 +5,7 @@ import {
   decodeNativeSceneSnapshot,
   parseNativeSceneSnapshot,
   type NativeSceneResourceBundleV1,
-  type NativeSceneSnapshotV2,
+  type NativeSceneSnapshotV3,
 } from '@repo/engine/serialization';
 import { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../doc/WorkspacePage';
@@ -27,7 +27,7 @@ export async function createWorkspaceFromNativeSnapshot(
   snapshotInput: unknown,
   resourcesInput: unknown,
 ): Promise<NativeSnapshotWorkspace> {
-  const snapshot: NativeSceneSnapshotV2 =
+  const snapshot: NativeSceneSnapshotV3 =
     parseNativeSceneSnapshot(snapshotInput);
   const decodedGraph = decodeNativeSceneSnapshot(snapshot);
   let resources: NativeSceneResourceBundleV1;

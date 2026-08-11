@@ -7,6 +7,21 @@ import {
 import { componentLayerId, variantAxisId } from '../../src/scene';
 
 describe('persistent component identity', () => {
+  function addComponentSource(
+    graph: ReturnType<typeof createStandaloneSceneGraph>,
+  ): void {
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+  }
+
   it('round-trips explicit set, variant, layer, instance, and override identity', () => {
     const graph = createStandaloneSceneGraph();
     const stateAxisId = variantAxisId('axis-state');
@@ -52,7 +67,7 @@ describe('persistent component identity', () => {
           {
             layerPath: [labelLayerId],
             property: { kind: 'node-field', field: 'name' },
-            value: 'Custom label',
+            value: { kind: 'value', value: 'Custom label' },
           },
         ],
       },
@@ -62,7 +77,7 @@ describe('persistent component identity', () => {
 
     const snapshot = encodeNativeSceneSnapshot(graph, [instance.id]);
 
-    expect(snapshot.schemaVersion).toBe(2);
+    expect(snapshot.schemaVersion).toBe(3);
     expect(snapshot.nodes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -100,7 +115,7 @@ describe('persistent component identity', () => {
   it('rejects the superseded snapshot version instead of migrating it', () => {
     expect(() =>
       decodeNativeSceneSnapshot({
-        schemaVersion: 1,
+        schemaVersion: 2,
         nodes: [],
         rootIds: [],
       }),
@@ -182,6 +197,90 @@ describe('persistent component identity', () => {
 
     expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
       /canonical property|property target/i,
+    );
+  });
+
+  it('rejects the superseded bare override value instead of reading two storage models', () => {
+    const graph = createStandaloneSceneGraph();
+    addComponentSource(graph);
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: 'set', variantId: 'variant' },
+      instanceOverrides: {
+        properties: [
+          {
+            layerPath: [],
+            property: { kind: 'node-field', field: 'name' },
+            value: { kind: 'value', value: 'Current' },
+          },
+        ],
+      },
+    });
+    instance.id = 'instance';
+    graph.addNode(instance);
+    const snapshot = structuredClone(
+      encodeNativeSceneSnapshot(graph, [instance.id]),
+    ) as unknown as {
+      nodes: Array<{
+        id: string;
+        components: { instanceOverrides: { properties: unknown[] } };
+      }>;
+    };
+    snapshot.nodes[0]!.components.instanceOverrides.properties = [
+      {
+        layerPath: [],
+        property: { kind: 'node-field', field: 'name' },
+        value: 'Legacy',
+      },
+    ];
+
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+      /instanceOverrides.*value/i,
+    );
+  });
+
+  it('rejects malformed value-source metadata on an override', () => {
+    const graph = createStandaloneSceneGraph();
+    addComponentSource(graph);
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: 'set', variantId: 'variant' },
+      instanceOverrides: {
+        properties: [
+          {
+            layerPath: [],
+            property: {
+              kind: 'component-field',
+              component: 'transform',
+              path: ['width'],
+            },
+            value: {
+              kind: 'value',
+              value: 100,
+              valueSource: { source: '{size.width}' },
+            },
+          },
+        ],
+      },
+    });
+    instance.id = 'instance';
+    graph.addNode(instance);
+    const snapshot = structuredClone(
+      encodeNativeSceneSnapshot(graph, [instance.id]),
+    ) as unknown as {
+      nodes: Array<{
+        id: string;
+        components: {
+          instanceOverrides: {
+            properties: Array<{ value: { valueSource: unknown } }>;
+          };
+        };
+      }>;
+    };
+    snapshot.nodes[0]!.components.instanceOverrides.properties[0]!.value.valueSource = {
+      source: 123,
+    };
+
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+      /valueSource\.source/i,
     );
   });
 });
