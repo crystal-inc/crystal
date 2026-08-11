@@ -288,4 +288,31 @@ describe('NodeLiveEditSession', () => {
     expect(presence.getLocalPresence()).toBeNull();
     worldSession.cancel();
   });
+
+  it('rejects an omitted transform space in a local-transform session before publication or commit', async () => {
+    const { graph, localScene, presence, state } = setup();
+    const original = graph.getNode('rect')!.components.transform;
+    const session = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('local-omitted-space')),
+      overlay: 'presence',
+      kind: 'local-transform',
+    });
+    session.begin();
+
+    expect(() =>
+      session.preview({
+        kind: 'node',
+        id: 'rect',
+        patch: { transform: { ...original, x: 99 } },
+      }),
+    ).toThrow(/transform space/i);
+
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(localScene.isOverridden('rect')).toBe(false);
+    await session.commit('Rejected omitted transform space');
+    expect(graph.getNode('rect')?.components.transform).toEqual(original);
+    expect(state.commit).not.toHaveBeenCalled();
+  });
 });

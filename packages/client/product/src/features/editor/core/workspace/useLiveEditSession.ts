@@ -101,7 +101,7 @@ function write(label: string, intents: readonly NodeLiveEditIntent[], owner?: Li
   const transformSpaces = collectTransformSpaces(intents);
   if (active) {
     lastLabel = label;
-    for (const intent of intents) session?.preview(intent);
+    session?.previewBatch(intents);
     return;
   }
 

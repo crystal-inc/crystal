@@ -207,22 +207,36 @@ class NodeLiveEditProjection implements LiveEditProjection<
       : 'localScene';
   }
 
+  validateBatch(intents: readonly NodeLiveEditIntent[]): void {
+    const transformSpaces = new Map(this.transformSpaces);
+    for (const intent of intents) {
+      this.validateTransformSpace(intent, transformSpaces);
+    }
+  }
+
   validate(intent: NodeLiveEditIntent): void {
+    this.validateTransformSpace(intent, this.transformSpaces);
+  }
+
+  private validateTransformSpace(
+    intent: NodeLiveEditIntent,
+    transformSpaces: Map<string, 'world' | 'local'>,
+  ): void {
     if (intent.patch.transform === undefined) return;
     const expected = this.kind === 'local-transform' ? 'local' : 'world';
-    if (intent.transformSpace !== undefined && intent.transformSpace !== expected) {
+    const space = intent.transformSpace ?? 'world';
+    if (space !== expected) {
       throw new Error(
-        `NodeLiveEditSession transform space '${intent.transformSpace}' conflicts with '${this.kind}' gesture`,
+        `NodeLiveEditSession transform space '${space}' conflicts with '${this.kind}' gesture`,
       );
     }
-    const space = intent.transformSpace ?? expected;
-    const previous = this.transformSpaces.get(intent.id);
+    const previous = transformSpaces.get(intent.id);
     if (previous !== undefined && previous !== space) {
       throw new Error(
         `NodeLiveEditSession transform space changed from '${previous}' to '${space}' for '${intent.id}'`,
       );
     }
-    this.transformSpaces.set(intent.id, space);
+    transformSpaces.set(intent.id, space);
   }
 }
 
@@ -280,6 +294,11 @@ export class NodeLiveEditSession {
     }));
     this.projection.validate(intent);
     this.session.preview(intent);
+  }
+
+  previewBatch(intents: readonly NodeLiveEditIntent[]): void {
+    this.projection.validateBatch(intents);
+    for (const intent of intents) this.preview(intent);
   }
 
   commit(label: string, finalize?: NodeLiveEditFinalize): Promise<void> {
