@@ -1,10 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
 import { createNode } from '@repo/engine/nodes';
 import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
-import { LocalScene } from "@repo/engine/scene";
+import { LocalScene, type ComponentIndexReader } from "@repo/engine/scene";
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { CanvasStateProvider } from "../../src/types";
 import { LayoutLiveEditSession } from "../../src/systems/SceneGeometryProjection";
+import { createSetPropertyIntent } from '@repo/engine/operations';
+
+const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  getComponentSet: () => undefined,
+  getVariant: () => undefined,
+  getVariantLayer: () => undefined,
+  getInstances: () => [],
+};
+
+function setLayoutGap(nodeId: string, value: number) {
+  return createSetPropertyIntent(
+    { kind: 'node', nodeId },
+    {
+      kind: 'component-field',
+      component: 'children',
+      path: ['layout', 'gap'],
+    },
+    value,
+  );
+}
 
 function setup() {
   const graph = createStandaloneSceneGraph();
@@ -41,6 +61,8 @@ function setup() {
   );
   const state = {
     getGraph: () => graph,
+    getActivePageId: () => 'page',
+    getComponentIndex: () => EMPTY_COMPONENT_INDEX,
     commit,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -60,7 +82,9 @@ describe("LayoutLiveEditSession", () => {
       owner: Symbol("layout"),
     });
     session.begin();
-    session.preview([{ id: frame.id, layout: { gap: 20 } }]);
+    session.preview([
+      setLayoutGap(frame.id, 20),
+    ]);
 
     expect(graph.getNode(frame.id)?.components.children?.layout?.gap).toBe(8);
     expect(graph.getNode(second.id)?.components.transform.x).toBe(18);
@@ -87,7 +111,7 @@ describe("LayoutLiveEditSession", () => {
       owner: Symbol("layout"),
     });
     session.begin();
-    session.preview([{ id: frame.id, layout: { gap: 20 } }]);
+    session.preview([setLayoutGap(frame.id, 20)]);
 
     graph.updateComponent(frame.id, "children", {
       layout: {
@@ -119,7 +143,7 @@ describe("LayoutLiveEditSession", () => {
       owner: Symbol("layout"),
     });
     session.begin();
-    session.preview([{ id: frame.id, layout: { gap: 20 } }]);
+    session.preview([setLayoutGap(frame.id, 20)]);
     expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
       30,
     );
@@ -132,6 +156,22 @@ describe("LayoutLiveEditSession", () => {
     );
   });
 
+  it('does not retain an intent whose semantic preview was rejected', () => {
+    const { frame, first, localScene, state } = setup();
+    const session = new LayoutLiveEditSession({ state, localScene });
+    session.begin();
+
+    expect(() => session.preview([setLayoutGap(first.id, 20)])).toThrow(
+      'Edit intent rejected: unsupported',
+    );
+
+    expect(() => session.preview([setLayoutGap(frame.id, 20)])).not.toThrow();
+    expect(
+      localScene.getEffectiveNode(frame.id)?.components.children?.layout?.gap,
+    ).toBe(20);
+    session.cancel();
+  });
+
   it("cancels without an empty commit when every edited target is deleted", async () => {
     const { graph, frame, localScene, state, commit, notify } = setup();
     const session = new LayoutLiveEditSession({
@@ -140,7 +180,7 @@ describe("LayoutLiveEditSession", () => {
       owner: Symbol("layout"),
     });
     session.begin();
-    session.preview([{ id: frame.id, layout: { gap: 20 } }]);
+    session.preview([setLayoutGap(frame.id, 20)]);
 
     graph.removeNode(frame.id);
     notify();
@@ -189,6 +229,8 @@ describe("LayoutLiveEditSession", () => {
     const localScene = new LocalScene(graph);
     const state = {
       getGraph: () => graph,
+      getActivePageId: () => 'page',
+      getComponentIndex: () => EMPTY_COMPONENT_INDEX,
       commit: vi.fn(),
       subscribe: () => () => {},
     } as unknown as CanvasStateProvider;
@@ -196,10 +238,24 @@ describe("LayoutLiveEditSession", () => {
     session.begin();
 
     session.preview([
-      {
-        id: frame.id,
-        layout: { paddingLeft: 50, paddingRight: 50 },
-      },
+      createSetPropertyIntent(
+        { kind: 'node', nodeId: frame.id },
+        {
+          kind: 'component-field',
+          component: 'children',
+          path: ['layout', 'paddingLeft'],
+        },
+        50,
+      ),
+      createSetPropertyIntent(
+        { kind: 'node', nodeId: frame.id },
+        {
+          kind: 'component-field',
+          component: 'children',
+          path: ['layout', 'paddingRight'],
+        },
+        50,
+      ),
     ]);
 
     expect(

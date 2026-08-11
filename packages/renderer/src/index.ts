@@ -118,7 +118,6 @@ export {
   type GeometrySize,
   type GeometryStage,
   type GeometryStageContext,
-  type LayoutLiveEditUpdate,
   type SceneGeometryPlan,
 } from './systems/SceneGeometryProjection';
 export {

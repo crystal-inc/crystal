@@ -9,10 +9,10 @@ import { getNodeAutoLayout, type LayoutConfig, type LayoutChildConfig } from '@r
 import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
 import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
 import type { NodeId } from '@repo/engine/nodes';
-import { bindingTargetKey } from '@repo/engine/variables';
 import {
   createSetPropertyIntent,
   type EditIntent,
+  type LayoutEditIntent,
 } from '@repo/engine/operations';
 import type {
   PropertyTarget,
@@ -37,14 +37,97 @@ const SOURCEABLE_LAYOUT_FIELDS = new Set<SourceableLayoutField>([
   'paddingLeft',
 ]);
 
+function isSourceableLayoutField(
+  field: keyof LayoutConfig,
+): field is SourceableLayoutField {
+  return SOURCEABLE_LAYOUT_FIELDS.has(field as SourceableLayoutField);
+}
+
+const LAYOUT_PROPERTIES = {
+  mode: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'mode'],
+  },
+  primaryAxisAlign: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'primaryAxisAlign'],
+  },
+  crossAxisAlign: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'crossAxisAlign'],
+  },
+  paddingTop: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'paddingTop'],
+  },
+  paddingRight: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'paddingRight'],
+  },
+  paddingBottom: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'paddingBottom'],
+  },
+  paddingLeft: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'paddingLeft'],
+  },
+  gap: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'gap'],
+  },
+  itemReverseZIndex: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'itemReverseZIndex'],
+  },
+  widthSizing: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'widthSizing'],
+  },
+  heightSizing: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'heightSizing'],
+  },
+  wrap: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'wrap'],
+  },
+} as const satisfies Record<keyof LayoutConfig, PropertyTarget>;
+
+function layoutIntent<Key extends keyof LayoutConfig>(
+  nodeId: string,
+  key: Key,
+  value: PropertyValue<(typeof LAYOUT_PROPERTIES)[Key]>,
+): LayoutEditIntent {
+  return createSetPropertyIntent(
+    { kind: 'node', nodeId },
+    LAYOUT_PROPERTIES[key],
+    value,
+  );
+}
+
 function useLayoutLiveEdit(ids: readonly string[]) {
-  const idsRef = useRef(ids);
-  idsRef.current = ids;
-  const current = useRef<LayoutLiveEditSession | null>(null);
+  const targetKey = ids.join('\0');
+  const current = useRef<{
+    readonly session: LayoutLiveEditSession;
+    readonly targetKey: string;
+  } | null>(null);
   const label = useRef<string>(EDIT_LABEL.autoLayout);
 
   const cancel = useCallback(() => {
-    current.current?.cancel();
+    current.current?.session.cancel();
     current.current = null;
   }, []);
   const begin = useCallback(() => {
@@ -53,40 +136,61 @@ function useLayoutLiveEdit(ids: readonly string[]) {
     if (!localScene) return;
     const session = new LayoutLiveEditSession({ state: layoutState, localScene });
     session.begin();
-    current.current = session;
-  }, [cancel]);
-  const updates = useCallback((partial: Partial<LayoutConfig>) => {
-    const detachSourceKeys = Object.keys(partial)
-      .filter((key): key is SourceableLayoutField =>
-        SOURCEABLE_LAYOUT_FIELDS.has(key as SourceableLayoutField),
-      )
-      .map((field) => bindingTargetKey({ kind: 'layout', field }));
-    return idsRef.current.map((id) => ({ id, layout: partial, detachSourceKeys }));
-  }, []);
+    current.current = { session, targetKey };
+  }, [cancel, targetKey]);
+  const intents = useCallback((partial: Partial<LayoutConfig>) => {
+    const batch: LayoutEditIntent[] = [];
+    for (const id of ids) {
+      for (const key of Object.keys(partial) as (keyof LayoutConfig)[]) {
+        const rawValue = partial[key];
+        if (rawValue === undefined && key !== 'wrap') {
+          throw new Error(`Layout property '${key}' cannot be absent`);
+        }
+        const value = rawValue as PropertyValue<
+          (typeof LAYOUT_PROPERTIES)[typeof key]
+        >;
+        batch.push(layoutIntent(id, key, value));
+        if (isSourceableLayoutField(key)) {
+          batch.push({
+            kind: 'clear-binding',
+            target: { kind: 'node', nodeId: id },
+            binding: { kind: 'layout', field: key },
+          });
+        }
+      }
+    }
+    return batch;
+  }, [ids]);
   const write = useCallback((nextLabel: string, partial: Partial<LayoutConfig>) => {
     label.current = nextLabel;
     const active = current.current;
-    if (active) {
-      active.preview(updates(partial));
+    if (active?.targetKey === targetKey) {
+      active.session.preview(intents(partial));
       return;
     }
+    active?.session.cancel();
+    current.current = null;
     const localScene = getCurrentLocalScene();
     if (!localScene) return;
     const discrete = new LayoutLiveEditSession({ state: layoutState, localScene });
     discrete.begin();
-    discrete.preview(updates(partial));
+    discrete.preview(intents(partial));
     void discrete.commit(nextLabel).catch((error: unknown) => {
       console.error('[useAutoLayout] commit failed', error);
     });
-  }, [updates]);
+  }, [intents, targetKey]);
   const end = useCallback(() => {
     const active = current.current;
     current.current = null;
     if (!active) return;
-    void active.commit(label.current).catch((error: unknown) => {
+    if (active.targetKey !== targetKey) {
+      active.session.cancel();
+      return;
+    }
+    void active.session.commit(label.current).catch((error: unknown) => {
       console.error('[useAutoLayout] commit failed', error);
     });
-  }, []);
+  }, [targetKey]);
   const binding = useCallback((field: keyof LayoutConfig): NumberEditBinding => ({
     begin,
     write: (value) => write(editLabelFor(String(field)), { [field]: value }),
