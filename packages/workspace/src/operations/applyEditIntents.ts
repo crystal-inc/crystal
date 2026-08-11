@@ -106,6 +106,10 @@ function applyComponentField(
   }
   const component = plan.effectiveNode.components[property.component];
   if (component === undefined) return;
+  if (graph.getNode(nodeId)?.components[property.component] === undefined) {
+    graph.updateComponent(nodeId, property.component, component as never);
+    return;
+  }
   const [field, nestedField] = property.path as readonly [string, string?];
   if (nestedField === undefined) {
     const serialized =

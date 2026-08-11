@@ -7,6 +7,39 @@ import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner
 import { applyEditIntents } from '../../src/operations/applyEditIntents';
 
 describe('applyEditIntents', () => {
+  it('creates a supported optional component from its canonical default', async () => {
+    const fixture = await workspaceFixture('edit-intents-optional-component');
+    const child = createTestNode('rect');
+    child.id = 'layout-child';
+    delete child.components.layoutChild;
+    await fixture.doc.atomic('Add child', () => fixture.graph.addNode(child));
+
+    const result = await fixture.runner.run('Set absolute position', (mutation) =>
+      applyEditIntents(fixture.doc, mutation, {
+        pageId: fixture.pageId,
+        intents: [
+          {
+            kind: 'set-property',
+            target: { kind: 'node', nodeId: child.id },
+            property: {
+              kind: 'component-field',
+              component: 'layoutChild',
+              path: ['isAbsolute'],
+            },
+            value: true,
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(fixture.graph.getNode(child.id)?.components.layoutChild).toEqual({
+      sizingAlongPrimary: 'fixed',
+      sizingAlongCross: 'fixed',
+      isAbsolute: true,
+    });
+  });
+
   it('writes authored path structure through the same page-scoped transaction', async () => {
     const fixture = await workspaceFixture('edit-intents-structure');
     const path = createTestNode('path', {

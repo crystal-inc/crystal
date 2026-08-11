@@ -239,7 +239,9 @@ function materializeComponentField(
   property: ComponentFieldTarget,
   value: SerializedPropertyValue,
 ): BaseNode {
-  const current = node.components[property.component];
+  const current =
+    node.components[property.component] ??
+    NODE_PROPERTY_SCHEMA[property.component].create?.();
   if (current === undefined) return node;
   const component = cloneComponentValue(current);
   const [field, nestedField] = property.path;
@@ -393,7 +395,8 @@ function isSupported(
   if (component === null) return true;
   return (
     canNodeTypeCarryComponent(context.node.type, component) &&
-    context.node.components[component] !== undefined
+    (context.node.components[component] !== undefined ||
+      NODE_PROPERTY_SCHEMA[component].create !== undefined)
   );
 }
 

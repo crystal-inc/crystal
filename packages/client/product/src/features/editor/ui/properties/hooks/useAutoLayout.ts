@@ -1,17 +1,23 @@
 import { useCallback, useMemo, useRef } from 'react';
 import { EDIT_LABEL, editLabelFor } from '@/features/editor/core/constants';
 import {
-  useSceneStore,
   useSceneNodes,
-  requireGraph,
 } from '@/features/editor/core/stores/scene';
-import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodeAutoLayout, type LayoutConfig, type LayoutChildConfig } from '@repo/engine/layout';
 import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
 import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
 import type { NodeId } from '@repo/engine/nodes';
 import { bindingTargetKey } from '@repo/engine/variables';
+import {
+  createSetPropertyIntent,
+  type EditIntent,
+} from '@repo/engine/operations';
+import type {
+  PropertyTarget,
+  PropertyValue,
+} from '@repo/engine/nodes';
 import { LayoutLiveEditSession } from '@repo/renderer';
 import { useMountEffect } from '@repo/shared/react';
 import {
@@ -204,8 +210,7 @@ export function useAutoLayout(ids: readonly string[]) {
 }
 
 export function useLayoutChild(ids: readonly string[]) {
-  const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useImperativeEdit(ids);
+  const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 
@@ -251,60 +256,100 @@ export function useLayoutChild(ids: readonly string[]) {
       ? (layoutChildRead as LayoutChildConfig)
       : null;
 
-  const write = (label: string, partial: Partial<LayoutChildConfig>) =>
-    edit(label, (id) => {
-      const fresh = requireGraph().getNode(id);
-      if (!fresh) return;
-      const current = fresh.components.layoutChild ?? {
-        sizingAlongPrimary: 'fixed' as const,
-        sizingAlongCross: 'fixed' as const,
-        isAbsolute: false,
-      };
-      updateComponent(id, 'layoutChild', { ...current, ...partial });
-    });
-
-  /** Set (number) or clear (`undefined`) a per-child min/max clamp. Clearing
-   *  DELETES the key so the engine reads it as "no clamp" — a spread of
-   *  `{ key: undefined }` would leave the key present, so build the next config
-   *  with an explicit delete. */
-  const writeSizeLimit = (
-    key: 'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight',
-    v: number | undefined,
+  const write = <Key extends keyof LayoutChildConfig>(
+    label: string,
+    key: Key,
+    value: PropertyValue<(typeof LAYOUT_CHILD_PROPERTIES)[Key]>,
   ) =>
-    edit(EDIT_LABEL.layoutChildSizeLimit, (id) => {
-      const fresh = requireGraph().getNode(id);
-      if (!fresh) return;
-      const current: LayoutChildConfig = fresh.components.layoutChild ?? {
-        sizingAlongPrimary: 'fixed',
-        sizingAlongCross: 'fixed',
-        isAbsolute: false,
-      };
-      const next: LayoutChildConfig = { ...current };
-      if (v === undefined) delete next[key];
-      else next[key] = v;
-      updateComponent(id, 'layoutChild', next);
-    });
+    edit(label, (id) => layoutChildIntent(id, key, value));
 
   return {
     isInsideAutoLayout,
     parentLayout,
     layoutChild,
     setSizingAlongPrimary: (v: LayoutChildConfig['sizingAlongPrimary']) =>
-      write(EDIT_LABEL.layoutChildSizing, { sizingAlongPrimary: v }),
+      write(EDIT_LABEL.layoutChildSizing, 'sizingAlongPrimary', v),
     setSizingAlongCross: (v: LayoutChildConfig['sizingAlongCross']) =>
-      write(EDIT_LABEL.layoutChildSizing, { sizingAlongCross: v }),
+      write(EDIT_LABEL.layoutChildSizing, 'sizingAlongCross', v),
     setPrimaryGrow: (v: number) =>
-      write(EDIT_LABEL.layoutChildGrow, { primaryGrow: v }),
-    setMinWidth: (v: number | undefined) => writeSizeLimit('minWidth', v),
-    setMaxWidth: (v: number | undefined) => writeSizeLimit('maxWidth', v),
-    setMinHeight: (v: number | undefined) => writeSizeLimit('minHeight', v),
-    setMaxHeight: (v: number | undefined) => writeSizeLimit('maxHeight', v),
+      write(EDIT_LABEL.layoutChildGrow, 'primaryGrow', v),
+    setMinWidth: (v: number | undefined) =>
+      write(EDIT_LABEL.layoutChildSizeLimit, 'minWidth', v),
+    setMaxWidth: (v: number | undefined) =>
+      write(EDIT_LABEL.layoutChildSizeLimit, 'maxWidth', v),
+    setMinHeight: (v: number | undefined) =>
+      write(EDIT_LABEL.layoutChildSizeLimit, 'minHeight', v),
+    setMaxHeight: (v: number | undefined) =>
+      write(EDIT_LABEL.layoutChildSizeLimit, 'maxHeight', v),
     setIsAbsolute: (v: boolean) =>
-      write(
-        EDIT_LABEL.absolutePosition,
+      edit(EDIT_LABEL.absolutePosition, (id) =>
         v
-          ? { isAbsolute: true, sizingAlongPrimary: 'fixed', sizingAlongCross: 'fixed' }
-          : { isAbsolute: false },
+          ? [
+              layoutChildIntent(id, 'isAbsolute', true),
+              layoutChildIntent(id, 'sizingAlongPrimary', 'fixed'),
+              layoutChildIntent(id, 'sizingAlongCross', 'fixed'),
+            ]
+          : layoutChildIntent(id, 'isAbsolute', false),
       ),
   };
+}
+
+const LAYOUT_CHILD_PROPERTIES = {
+  sizingAlongPrimary: {
+    kind: 'component-field',
+    component: 'layoutChild',
+    path: ['sizingAlongPrimary'],
+  },
+  sizingAlongCross: {
+    kind: 'component-field',
+    component: 'layoutChild',
+    path: ['sizingAlongCross'],
+  },
+  isAbsolute: {
+    kind: 'component-field',
+    component: 'layoutChild',
+    path: ['isAbsolute'],
+  },
+  primaryGrow: {
+    kind: 'component-field',
+    component: 'layoutChild',
+    path: ['primaryGrow'],
+  },
+  alignSelf: {
+    kind: 'component-field',
+    component: 'layoutChild',
+    path: ['alignSelf'],
+  },
+  minWidth: {
+    kind: 'component-field',
+    component: 'layoutChild',
+    path: ['minWidth'],
+  },
+  maxWidth: {
+    kind: 'component-field',
+    component: 'layoutChild',
+    path: ['maxWidth'],
+  },
+  minHeight: {
+    kind: 'component-field',
+    component: 'layoutChild',
+    path: ['minHeight'],
+  },
+  maxHeight: {
+    kind: 'component-field',
+    component: 'layoutChild',
+    path: ['maxHeight'],
+  },
+} as const satisfies Record<keyof LayoutChildConfig, PropertyTarget>;
+
+function layoutChildIntent<Key extends keyof LayoutChildConfig>(
+  nodeId: string,
+  key: Key,
+  value: PropertyValue<(typeof LAYOUT_CHILD_PROPERTIES)[Key]>,
+): EditIntent {
+  return createSetPropertyIntent(
+    { kind: 'node', nodeId },
+    LAYOUT_CHILD_PROPERTIES[key],
+    value,
+  );
 }
