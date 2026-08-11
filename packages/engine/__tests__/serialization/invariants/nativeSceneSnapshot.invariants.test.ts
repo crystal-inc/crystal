@@ -56,7 +56,7 @@ function referenceSurfaceSnapshot() {
     graph,
     'instance',
     {
-      instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      instance: { componentSetId: 'set', variantId: 'variant' },
       componentProperties: {
         values: { visible: true, label: 'Override', swap: 'icon-set' },
       },
@@ -64,8 +64,7 @@ function referenceSurfaceSnapshot() {
     'screen',
   );
   addNode(graph, 'set', {
-    component: { isComponent: true },
-    componentSet: { defaultVariantId: 'variant' },
+    componentSet: { defaultVariantId: 'variant', variantAxes: [] },
     componentPropertyDefs: {
       definitions: [
         {
@@ -85,7 +84,7 @@ function referenceSurfaceSnapshot() {
       ],
     },
   });
-  addNode(graph, 'variant', { component: { isComponent: true } }, 'set');
+  addNode(graph, 'variant', { componentVariant: { coordinates: {} } }, 'set');
   addNode(
     graph,
     'bound-child',
@@ -93,23 +92,21 @@ function referenceSurfaceSnapshot() {
     'variant',
   );
   addNode(graph, 'icon-set', {
-    component: { isComponent: true },
-    componentSet: { defaultVariantId: 'icon-variant' },
+    componentSet: { defaultVariantId: 'icon-variant', variantAxes: [] },
   });
   addNode(
     graph,
     'icon-variant',
-    { component: { isComponent: true } },
+    { componentVariant: { coordinates: {} } },
     'icon-set',
   );
   addNode(graph, 'other-set', {
-    component: { isComponent: true },
-    componentSet: { defaultVariantId: 'other-variant' },
+    componentSet: { defaultVariantId: 'other-variant', variantAxes: [] },
   });
   addNode(
     graph,
     'other-variant',
-    { component: { isComponent: true } },
+    { componentVariant: { coordinates: {} } },
     'other-set',
   );
   return encodeNativeSceneSnapshot(graph, ['screen']);
@@ -160,19 +157,27 @@ describe('Native scene serialization properties', () => {
           ordinaryBeforeSet,
         }) => {
           const graph = createStandaloneSceneGraph();
-          addNode(graph, 'component', {
-            component: { isComponent: true },
+          addNode(graph, 'outer-set', {
+            componentSet: {
+              defaultVariantId: 'outer-variant',
+              variantAxes: [],
+            },
           });
+          addNode(
+            graph,
+            'outer-variant',
+            { componentVariant: { coordinates: {} } },
+            'outer-set',
+          );
           if (ordinaryBeforeSet)
-            addNode(graph, 'ordinary', undefined, 'component');
+            addNode(graph, 'ordinary', undefined, 'outer-variant');
           addNode(
             graph,
             'set',
             {
-              component: { isComponent: true },
-              componentSet: { defaultVariantId: 'variant' },
+              componentSet: { defaultVariantId: 'variant', variantAxes: [] },
             },
-            'component',
+            'outer-variant',
           );
           const variants = selectedVariantBeforeSibling
             ? ['variant', 'other-variant']
@@ -181,22 +186,22 @@ describe('Native scene serialization properties', () => {
             addNode(
               graph,
               variantId,
-              { component: { isComponent: true } },
+              { componentVariant: { coordinates: {} } },
               'set',
             );
           }
           if (!ordinaryBeforeSet)
-            addNode(graph, 'ordinary', undefined, 'component');
+            addNode(graph, 'ordinary', undefined, 'outer-variant');
           addNode(graph, 'component-instance', {
             instance: {
-              mainComponentId: 'component',
-              activeVariantId: 'component',
+              componentSetId: 'outer-set',
+              variantId: 'outer-variant',
             },
           });
           addNode(graph, 'set-instance', {
             instance: {
-              mainComponentId: 'set',
-              activeVariantId: 'variant',
+              componentSetId: 'set',
+              variantId: 'variant',
             },
           });
           addNode(graph, 'unrelated');
@@ -212,16 +217,13 @@ describe('Native scene serialization properties', () => {
           const snapshot = encodeNativeSceneSnapshot(graph, rootIds);
           const actualIds = snapshot.nodes.map(({ id }) => id);
           const expectedIds = new Set(rootIds);
+          expectedIds.add('set');
+          expectedIds.add('variant');
+          expectedIds.add('other-variant');
           if (selectComponentInstance) {
-            expectedIds.add('component');
-            expectedIds.add('set');
-            expectedIds.add('variant');
-            expectedIds.add('other-variant');
+            expectedIds.add('outer-set');
+            expectedIds.add('outer-variant');
             expectedIds.add('ordinary');
-          } else if (selectSetInstance) {
-            expectedIds.add('set');
-            expectedIds.add('variant');
-            expectedIds.add('other-variant');
           }
 
           expect(snapshot.rootIds).toEqual(rootIds);
@@ -230,14 +232,11 @@ describe('Native scene serialization properties', () => {
           expect(actualIds).not.toContain('unrelated');
 
           const decoded = decodeNativeSceneSnapshot(snapshot);
-          const retainsSet = selectComponentInstance || selectSetInstance;
-          expect(decoded.getParent('variant')?.id ?? null).toBe(
-            retainsSet ? 'set' : null,
-          );
-          if (retainsSet) expect(decoded.getChildIds('set')).toEqual(variants);
+          expect(decoded.getParent('variant')?.id).toBe('set');
+          expect(decoded.getChildIds('set')).toEqual(variants);
           if (selectComponentInstance) {
-            expect(decoded.getParent('set')?.id).toBe('component');
-            expect(decoded.getChildIds('component')).toEqual(
+            expect(decoded.getParent('set')?.id).toBe('outer-variant');
+            expect(decoded.getChildIds('outer-variant')).toEqual(
               selectOrdinary
                 ? ['set']
                 : ordinaryBeforeSet
@@ -377,8 +376,7 @@ describe('Native scene serialization properties', () => {
         (textValue, angle, visible) => {
           const graph = createStandaloneSceneGraph();
           addNode(graph, 'set', {
-            component: { isComponent: true },
-            componentSet: { defaultVariantId: 'variant' },
+            componentSet: { defaultVariantId: 'variant', variantAxes: [] },
             componentPropertyDefs: {
               definitions: [
                 {
@@ -406,7 +404,7 @@ describe('Native scene serialization properties', () => {
             graph,
             'variant',
             {
-              component: { isComponent: true },
+              componentVariant: { coordinates: {} },
               fills: {
                 fills: [
                   {
@@ -464,17 +462,16 @@ describe('Native scene serialization properties', () => {
             'variant',
           );
           addNode(graph, 'icon-set', {
-            component: { isComponent: true },
-            componentSet: { defaultVariantId: 'icon-variant' },
+            componentSet: { defaultVariantId: 'icon-variant', variantAxes: [] },
           });
           addNode(
             graph,
             'icon-variant',
-            { component: { isComponent: true } },
+            { componentVariant: { coordinates: {} } },
             'icon-set',
           );
           addNode(graph, 'instance', {
-            instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+            instance: { componentSetId: 'set', variantId: 'variant' },
             componentProperties: {
               values: { visible, label: textValue, swap: 'icon-set' },
             },
@@ -511,10 +508,9 @@ describe('Native scene serialization properties', () => {
         if (mutation === 'default-not-member')
           byId('set').components.componentSet.defaultVariantId = 'icon-variant';
         if (mutation === 'main-not-set')
-          byId('instance').components.instance.mainComponentId = 'variant';
+          byId('instance').components.instance.componentSetId = 'variant';
         if (mutation === 'active-not-member')
-          byId('instance').components.instance.activeVariantId =
-            'other-variant';
+          byId('instance').components.instance.variantId = 'other-variant';
         if (mutation === 'duplicate-definition') {
           const definitions =
             byId('set').components.componentPropertyDefs.definitions;
@@ -565,17 +561,6 @@ describe('Native scene serialization properties', () => {
       },
     ],
     [
-      'preferredValues on variant',
-      {
-        id: 'invalid',
-        name: 'Invalid',
-        type: 'variant',
-        defaultValue: 'Small',
-        variantOptions: ['Small'],
-        preferredValues: ['icon-set'],
-      },
-    ],
-    [
       'preferredValues on boolean',
       {
         id: 'invalid',
@@ -583,25 +568,6 @@ describe('Native scene serialization properties', () => {
         type: 'boolean',
         defaultValue: true,
         preferredValues: ['icon-set'],
-      },
-    ],
-    [
-      'variant without options',
-      {
-        id: 'invalid',
-        name: 'Invalid',
-        type: 'variant',
-        defaultValue: 'Small',
-      },
-    ],
-    [
-      'variant default outside options',
-      {
-        id: 'invalid',
-        name: 'Invalid',
-        type: 'variant',
-        defaultValue: 'Medium',
-        variantOptions: ['Small', 'Large'],
       },
     ],
   ])('rejects %s', (_label, invalidDefinition) => {
@@ -838,7 +804,7 @@ describe('Native scene serialization properties', () => {
 
     const graph = createStandaloneSceneGraph();
     const instance = createNode('frame', {
-      instance: { mainComponentId: 'missing', activeVariantId: 'missing' },
+      instance: { componentSetId: 'missing', variantId: 'missing' },
     });
     instance.id = 'instance';
     graph.addNode(instance);

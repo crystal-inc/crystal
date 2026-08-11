@@ -7,10 +7,10 @@
  * (componentSet). Both refit here — a group hugs its content TIGHT (no padding),
  * a componentSet uses the padding declared by its Engine component config.
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { SceneGeometrySystem } from "../../src/systems/SceneGeometryProjection";
+import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 
 function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
   const commitEphemeral = vi.fn((fn: () => void) => fn());
@@ -28,14 +28,14 @@ function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
   };
 }
 
-describe("SceneGeometrySystem — group (tight, no padding)", () => {
-  it("refits a group to the exact union of its children", () => {
+describe('SceneGeometrySystem — group (tight, no padding)', () => {
+  it('refits a group to the exact union of its children', () => {
     const g = createStandaloneSceneGraph();
-    const group = createNode("group", {
+    const group = createNode('group', {
       transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
     });
     g.addNode(group);
-    const child = createNode("rect", {
+    const child = createNode('rect', {
       transform: { x: 30, y: 40, width: 100, height: 80, rotation: 0 },
     });
     g.addNode(child, group.id);
@@ -60,18 +60,18 @@ describe("SceneGeometrySystem — group (tight, no padding)", () => {
   });
 });
 
-describe("SceneGeometrySystem — componentSet", () => {
-  it("adds component set padding only while it has multiple variants", () => {
+describe('SceneGeometrySystem — componentSet', () => {
+  it('adds component set padding only while it has multiple variants', () => {
     const g = createStandaloneSceneGraph();
-    const set = createNode("frame", {
+    const set = createNode('frame', {
       transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
-      componentSet: { defaultVariantId: "" },
-      component: { isComponent: true },
+      componentSet: { defaultVariantId: '', variantAxes: [] },
+      componentVariant: { coordinates: {} },
     });
     g.addNode(set);
-    const variant = createNode("frame", {
+    const variant = createNode('frame', {
       transform: { x: 30, y: 40, width: 100, height: 80, rotation: 0 },
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
     });
     g.addNode(variant, set.id);
 
@@ -91,9 +91,9 @@ describe("SceneGeometrySystem — componentSet", () => {
       y: 0,
     });
 
-    const secondVariant = createNode("frame", {
+    const secondVariant = createNode('frame', {
       transform: { x: 140, y: 0, width: 100, height: 80, rotation: 0 },
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
     });
     g.addNode(secondVariant, set.id);
     system.update();
@@ -130,9 +130,9 @@ describe("SceneGeometrySystem — componentSet", () => {
     });
   });
 
-  it("leaves an empty auto-fitting container untouched (stale bounds)", () => {
+  it('leaves an empty auto-fitting container untouched (stale bounds)', () => {
     const g = createStandaloneSceneGraph();
-    const group = createNode("group", {
+    const group = createNode('group', {
       transform: { x: 5, y: 5, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(group);

@@ -7,12 +7,11 @@ import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 function sceneWithUsedVariant() {
   const graph = createStandaloneSceneGraph();
   const set = createTestNode('frame', {
-    component: { isComponent: true },
-    componentSet: { defaultVariantId: 'placeholder' },
+    componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
   });
   graph.addNode(set);
   const variant = createTestNode('frame', {
-    component: { isComponent: true },
+    componentVariant: { coordinates: {} },
   });
   graph.addNode(variant, set.id);
   graph.updateComponent(set.id, 'componentSet', {
@@ -22,8 +21,8 @@ function sceneWithUsedVariant() {
   graph.addNode(child, variant.id);
   const instance = createInstanceNode({
     transform: { x: 250, y: 0, width: 100, height: 100, rotation: 0 },
-    mainComponentId: set.id,
-    activeVariantId: variant.id,
+    componentSetId: set.id,
+    variantId: variant.id,
   });
   graph.addNode(instance);
   return { graph, set, variant, child, instance };
@@ -170,7 +169,7 @@ describe('path replacement shortcuts', () => {
     expect(selectedIds.size).toBe(1);
     const result = graph.getNode([...selectedIds][0]!)!;
     expect(result.type).toBe('path');
-    expect(hasComponent(result, 'component')).toBe(false);
+    expect(hasComponent(result, 'componentVariant')).toBe(false);
   });
 
   it('commits Flatten replacement and component-instance detach atomically', async () => {
@@ -187,7 +186,7 @@ describe('path replacement shortcuts', () => {
     expect(selectedIds.size).toBe(1);
     const result = graph.getNode([...selectedIds][0]!)!;
     expect(result.type).toBe('path');
-    expect(hasComponent(result, 'component')).toBe(false);
+    expect(hasComponent(result, 'componentVariant')).toBe(false);
   });
 
   it('preserves a regular node parent, full transform, and supported appearance', async () => {

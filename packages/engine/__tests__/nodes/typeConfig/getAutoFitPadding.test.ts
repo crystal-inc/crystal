@@ -10,8 +10,8 @@ describe('getAutoFitPadding', () => {
 
   it('componentSet-flagged frame insets its variants by 20', () => {
     const node = createTestNode('frame', {
-      componentSet: { defaultVariantId: '' },
-      component: { isComponent: true },
+      componentSet: { defaultVariantId: '', variantAxes: [] },
+      componentVariant: { coordinates: {} },
     });
     expect(getAutoFitPadding(node)).toBe(20);
   });

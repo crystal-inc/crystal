@@ -4,7 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { createInstanceNode } from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
+import {
+  attachSceneGraph,
+  useSceneStore,
+} from '@/features/editor/core/stores/scene';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { renderWithDoc } from '../../../_test-utils';
 
@@ -19,8 +22,10 @@ async function renderPanelFor(selection: 'one' | 'two' | 'node' | 'mixed') {
     setup: (doc) => {
       const graph = doc.getPages()[0]!.sceneGraph;
       const component = {
-        ...createTestNode('frame', { componentSet: { defaultVariantId: 'variant' } }),
-        id: 'component',
+        ...createTestNode('frame', {
+          componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+        }),
+        id: 'componentVariant',
         name: 'Component',
       };
       graph.addNode(component);
@@ -39,8 +44,8 @@ async function renderPanelFor(selection: 'one' | 'two' | 'node' | 'mixed') {
         graph.addNode({
           ...createInstanceNode({
             transform: { x, y: 0, width: 100, height: 100, rotation: 0 },
-            mainComponentId: component.id,
-            activeVariantId: 'variant',
+            componentSetId: component.id,
+            variantId: 'variant',
           }),
           id,
           name: 'Component',
@@ -65,7 +70,9 @@ describe('PropertiesPanel — instance options', () => {
     async (selection) => {
       await renderPanelFor(selection);
 
-      expect(screen.getAllByRole('button', { name: 'Instance options' })).toHaveLength(1);
+      expect(
+        screen.getAllByRole('button', { name: 'Instance options' }),
+      ).toHaveLength(1);
     },
   );
 
@@ -74,7 +81,9 @@ describe('PropertiesPanel — instance options', () => {
     async (selection) => {
       await renderPanelFor(selection);
 
-      expect(screen.queryByRole('button', { name: 'Instance options' })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'Instance options' }),
+      ).toBeNull();
     },
   );
 
@@ -83,10 +92,14 @@ describe('PropertiesPanel — instance options', () => {
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Detach instance' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Detach instance' }),
+    );
 
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Instance options' })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'Instance options' }),
+      ).toBeNull();
     });
     expect([...useSelectionStore.getState().selectedIds]).toEqual([
       'instance-a',

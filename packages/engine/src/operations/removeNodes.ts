@@ -153,17 +153,17 @@ function repairInstanceSwapReferences(
       continue;
     const values = node.components.componentProperties?.values;
     if (values === undefined) continue;
-    const mainComponentId = node.components.instance.mainComponentId;
+    const componentSetId = node.components.instance.componentSetId;
     for (const definitionId of removedDefinitionIdsByOwner.get(
-      mainComponentId,
+      componentSetId,
     ) ?? []) {
       if (Object.prototype.hasOwnProperty.call(values, definitionId)) {
         graph.removeComponentPropertyValue(node.id, definitionId);
       }
     }
     const definitions =
-      definitionsByOwner.get(mainComponentId) ??
-      graph.getNode(mainComponentId)?.components.componentPropertyDefs
+      definitionsByOwner.get(componentSetId) ??
+      graph.getNode(componentSetId)?.components.componentPropertyDefs
         ?.definitions ??
       [];
     for (const definition of definitions) {
@@ -181,8 +181,8 @@ function isDependentInstance(
   removal: ReadonlySet<string>,
 ): boolean {
   if (removal.has(node.id) || !hasComponent(node, 'instance')) return false;
-  const { mainComponentId, activeVariantId } = node.components.instance;
-  return removal.has(mainComponentId) || removal.has(activeVariantId);
+  const { componentSetId, variantId } = node.components.instance;
+  return removal.has(componentSetId) || removal.has(variantId);
 }
 
 function newlyMaterializedDependentInstances(

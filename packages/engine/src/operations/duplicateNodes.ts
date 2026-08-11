@@ -113,8 +113,8 @@ function prepareVariantAsInstance(
         t.rotation + (setNode?.components.transform.rotation ?? 0),
       skew: t.skew ?? 0,
     },
-    mainComponentId: setId,
-    activeVariantId: variant.id,
+    componentSetId: setId,
+    variantId: variant.id,
   });
   return [{ ...instance, parentId: targetParentId }];
 }

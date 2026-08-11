@@ -368,8 +368,8 @@ describe('setValueSource — inherited instance collection target', () => {
       },
     });
     const instance = createInstanceNode({
-      mainComponentId: main.id,
-      activeVariantId: main.id,
+      componentSetId: main.id,
+      variantId: main.id,
       transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
     });
     await doc.atomic('add component fixture', () => {
@@ -415,8 +415,8 @@ describe('setValueSource — inherited instance collection target', () => {
       effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
     });
     const instance = createInstanceNode({
-      mainComponentId: main.id,
-      activeVariantId: main.id,
+      componentSetId: main.id,
+      variantId: main.id,
       transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
     });
     await doc.atomic('add component fixture', () => {
@@ -452,8 +452,8 @@ describe('setValueSource — inherited instance collection target', () => {
       effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
     });
     const instance = createInstanceNode({
-      mainComponentId: main.id,
-      activeVariantId: main.id,
+      componentSetId: main.id,
+      variantId: main.id,
       transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
     });
     await doc.atomic('add component fixture', () => {
@@ -485,8 +485,8 @@ describe('setValueSource — inherited instance collection target', () => {
       effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
     });
     const instance = createInstanceNode({
-      mainComponentId: main.id,
-      activeVariantId: main.id,
+      componentSetId: main.id,
+      variantId: main.id,
       transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
     });
     await doc.atomic('add component fixture', () => {

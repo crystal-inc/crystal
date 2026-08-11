@@ -42,8 +42,8 @@ describe('removeNodesPreservingComponentInstances invariants', () => {
         }
         expect(hasComponent(current, 'instance')).toBe(true);
         const link = current.components.instance!;
-        expect(graph.getNode(link.mainComponentId)).toBeDefined();
-        expect(graph.getNode(link.activeVariantId)).toBeDefined();
+        expect(graph.getNode(link.componentSetId)).toBeDefined();
+        expect(graph.getNode(link.variantId)).toBeDefined();
       }
 
       const survivingVariants = variants.filter(

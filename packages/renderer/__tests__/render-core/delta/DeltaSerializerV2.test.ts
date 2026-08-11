@@ -780,12 +780,11 @@ describe('DeltaSerializerV2', () => {
     const set = createTestNode('frame');
     g.addNode(set, null);
     g.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    g.updateComponent(set.id, 'component', { isComponent: true });
     g.updateComponent(set.id, 'children', {});
 
     const variant = createTestNode('frame');
     g.addNode(variant, set.id);
-    g.updateComponent(variant.id, 'component', { isComponent: true });
+    g.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
     g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
 
     const rect = createTestNode('rect');
@@ -841,18 +840,17 @@ describe('DeltaSerializerV2', () => {
     const set = createTestNode('frame');
     g.addNode(set, null);
     g.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    g.updateComponent(set.id, 'component', { isComponent: true });
     g.updateComponent(set.id, 'children', {});
 
     const variant = createTestNode('frame');
     g.addNode(variant, set.id);
-    g.updateComponent(variant.id, 'component', { isComponent: true });
+    g.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
     g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
 
     const instance = createInstanceNode({
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      mainComponentId: set.id,
-      activeVariantId: variant.id,
+      componentSetId: set.id,
+      variantId: variant.id,
     });
     g.addNode(instance, null);
 
@@ -879,8 +877,8 @@ describe('DeltaSerializerV2', () => {
     g.addNode(variant);
     const instance = createInstanceNode({
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      mainComponentId: 'set',
-      activeVariantId: variant.id,
+      componentSetId: 'set',
+      variantId: variant.id,
     });
     g.addNode(instance);
     g.replaceCollectionItems(instance.id, 'fills', [
@@ -915,8 +913,8 @@ describe('DeltaSerializerV2', () => {
     g.addNode(
       createTestNode('frame', {
         instance: {
-          mainComponentId: 'main',
-          activeVariantId: 'no-such-variant',
+          componentSetId: 'main',
+          variantId: 'no-such-variant',
         },
       }),
       null,
@@ -947,8 +945,8 @@ describe('DeltaSerializerV2', () => {
     // value for `p1`. An instance serializes as bare CORE + the values section.
     const instance = createInstanceNode({
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      mainComponentId: 'set',
-      activeVariantId: 'variant',
+      componentSetId: 'set',
+      variantId: 'variant',
     });
     instance.components.componentProperties = { values: { p1: false } };
     g.addNode(instance, null);
@@ -1002,7 +1000,7 @@ describe('DeltaSerializerV2', () => {
     const variant = createTestNode('frame');
     g.addNode(variant, null);
     const set = createTestNode('frame', {
-      componentSet: { defaultVariantId: variant.id },
+      componentSet: { defaultVariantId: variant.id, variantAxes: [] },
       componentPropertyDefs: {
         definitions: [
           {
@@ -1018,8 +1016,8 @@ describe('DeltaSerializerV2', () => {
     g.addNode(set, null);
     const instance = createInstanceNode({
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      mainComponentId: set.id,
-      activeVariantId: variant.id,
+      componentSetId: set.id,
+      variantId: variant.id,
     });
     g.addNode(instance, null);
 
@@ -1095,13 +1093,13 @@ describe('DeltaSerializerV2', () => {
     const targetVariant = createTestNode('frame');
     g.addNode(targetVariant, null);
     const targetSet = createTestNode('frame', {
-      componentSet: { defaultVariantId: targetVariant.id },
+      componentSet: { defaultVariantId: targetVariant.id, variantAxes: [] },
     });
     g.addNode(targetSet, null);
 
     // Source set S with an instanceSwap def `swap1`.
     const sourceSet = createTestNode('frame', {
-      componentSet: { defaultVariantId: targetVariant.id },
+      componentSet: { defaultVariantId: targetVariant.id, variantAxes: [] },
       componentPropertyDefs: {
         definitions: [
           {
@@ -1118,8 +1116,8 @@ describe('DeltaSerializerV2', () => {
     // Nested instance: an instance carrying a mainComponent ref to `swap1`.
     const nested = createInstanceNode({
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      mainComponentId: sourceSet.id,
-      activeVariantId: targetVariant.id,
+      componentSetId: sourceSet.id,
+      variantId: targetVariant.id,
     });
     nested.components.componentPropertyRefs = { mainComponent: 'swap1' };
     g.addNode(nested, null);
@@ -1127,8 +1125,8 @@ describe('DeltaSerializerV2', () => {
     // Outer instance-of-S: swaps `swap1` to target set Y.
     const outer = createInstanceNode({
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      mainComponentId: sourceSet.id,
-      activeVariantId: targetVariant.id,
+      componentSetId: sourceSet.id,
+      variantId: targetVariant.id,
     });
     outer.components.componentProperties = { values: { swap1: targetSet.id } };
     g.addNode(outer, null);
@@ -1181,16 +1179,15 @@ describe('DeltaSerializerV2', () => {
     const g = createStandaloneSceneGraph();
     const set = createTestNode('frame');
     g.addNode(set, null);
-    g.updateComponent(set.id, 'component', { isComponent: true });
     g.updateComponent(set.id, 'children', {});
     const variant = createTestNode('frame');
     g.addNode(variant, set.id);
-    g.updateComponent(variant.id, 'component', { isComponent: true });
+    g.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
     g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
     const instance = createInstanceNode({
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      mainComponentId: set.id,
-      activeVariantId: variant.id,
+      componentSetId: set.id,
+      variantId: variant.id,
     });
     g.addNode(instance, null);
 
@@ -1203,7 +1200,7 @@ describe('DeltaSerializerV2', () => {
     s.serializeIncremental();
     const restored = { ...variant };
     g.addNode(restored, set.id);
-    g.updateComponent(restored.id, 'component', { isComponent: true });
+    g.updateComponent(restored.id, 'componentVariant', { coordinates: {} });
 
     const view = new DataView(s.serializeIncremental());
     const records = readRecords(view);

@@ -552,16 +552,16 @@ function buildRealFile(graph: SceneGraph, seed = 7): void {
       children: {},
     });
     graph.addNode(set, null);
-    graph.updateComponent(set.id, 'component', { isComponent: true });
 
     const variant = createBenchNode('frame', {
       transform: { x: 0, y: 0, width: 120, height: 100 },
       children: {},
     });
     graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
     graph.updateComponent(set.id, 'componentSet', {
       defaultVariantId: variant.id,
+      variantAxes: [],
     });
 
     const variantChild = createBenchNode('rect', {
@@ -579,8 +579,8 @@ function buildRealFile(graph: SceneGraph, seed = 7): void {
           height: 100,
           rotation: 0,
         },
-        mainComponentId: set.id,
-        activeVariantId: variant.id,
+        componentSetId: set.id,
+        variantId: variant.id,
       });
       graph.addNode(instance, null);
     }
@@ -621,16 +621,18 @@ function buildInstances(graph: SceneGraph, seed = 8): void {
         children: {},
       });
       graph.addNode(set, null);
-      graph.updateComponent(set.id, 'component', { isComponent: true });
 
       const variant = createBenchNode('frame', {
         transform: { x: 0, y: 0, width: 120, height: 100 },
         children: {},
       });
       graph.addNode(variant, set.id);
-      graph.updateComponent(variant.id, 'component', { isComponent: true });
+      graph.updateComponent(variant.id, 'componentVariant', {
+        coordinates: {},
+      });
       graph.updateComponent(set.id, 'componentSet', {
         defaultVariantId: variant.id,
+        variantAxes: [],
       });
 
       const variantChild = createBenchNode('rect', {
@@ -653,8 +655,8 @@ function buildInstances(graph: SceneGraph, seed = 8): void {
           height: 100,
           rotation: 0,
         },
-        mainComponentId: setIds[v],
-        activeVariantId: variantIds[v],
+        componentSetId: setIds[v],
+        variantId: variantIds[v],
       });
       graph.addNode(instance, null);
     }

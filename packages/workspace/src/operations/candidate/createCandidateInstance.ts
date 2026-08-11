@@ -5,7 +5,7 @@ export interface PreparedCandidateInstance {
   readonly nodeId: string;
   readonly componentSetId: string;
   readonly componentSetName: string;
-  readonly activeVariantId: string;
+  readonly variantId: string;
   readonly width: number;
   readonly height: number;
 }
@@ -27,8 +27,8 @@ export function buildCandidateInstanceNode(
       height: prepared.height,
       rotation: 0,
     },
-    mainComponentId: prepared.componentSetId,
-    activeVariantId: prepared.activeVariantId,
+    componentSetId: prepared.componentSetId,
+    variantId: prepared.variantId,
   });
   instance.id = prepared.nodeId;
   instance.name = prepared.componentSetName;

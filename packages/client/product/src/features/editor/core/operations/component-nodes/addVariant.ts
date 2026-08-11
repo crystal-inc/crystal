@@ -5,7 +5,6 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { hasComponent } from '@repo/engine/nodes';
 import { deepCloneSubtree } from '@repo/engine/scene';
-import { syncVariantDefs } from './syncVariantDefs';
 
 /**
  * Internal logic for addVariant — pure work, no atomic boundary.
@@ -53,9 +52,6 @@ async function _addVariant(
       scene.addNode(clones[i]!, clones[i]!.parentId);
     }
     // SceneGeometrySystem refits the component set on the next frame.
-
-    // Keep the set's VARIANT-axis defs in step with the new variant's name.
-    syncVariantDefs(graph, input.setId);
 
     return { ok: true, data: { variantId: clonedVariant.id as NodeId } };
   } catch (e) {

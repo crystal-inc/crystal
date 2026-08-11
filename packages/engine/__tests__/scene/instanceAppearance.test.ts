@@ -15,7 +15,7 @@ describe('resolveInstanceCollectionItems', () => {
     graph.addNode(variant);
 
     const base = createTestNode('frame', {
-      instance: { mainComponentId: 'set', activeVariantId: variant.id },
+      instance: { componentSetId: 'set', variantId: variant.id },
     });
     const { fills: _fills, strokes: _strokes, effects: _effects, ...components } = base.components;
     const instance = { ...base, components };
@@ -31,8 +31,8 @@ describe('resolveInstanceCollectionItems', () => {
     graph.addNode(variant);
     const instance = createInstanceNode({
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      mainComponentId: 'set',
-      activeVariantId: variant.id,
+      componentSetId: 'set',
+      variantId: variant.id,
     });
     instance.components.fills = { fills: [] };
     graph.addNode(instance);
@@ -50,8 +50,8 @@ describe('resolveInstanceCollectionItems', () => {
     graph.addNode(variant);
     const instance = createInstanceNode({
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      mainComponentId: 'set',
-      activeVariantId: variant.id,
+      componentSetId: 'set',
+      variantId: variant.id,
     });
     graph.addNode(instance);
 

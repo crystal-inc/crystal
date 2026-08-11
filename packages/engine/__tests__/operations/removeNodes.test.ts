@@ -60,7 +60,7 @@ describe('removeNodesPreservingComponentInstances', () => {
   it('detaches an instance before deleting a standalone component', () => {
     const graph = createStandaloneSceneGraph();
     const component = createTestNode('frame', {
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
       children: { clipContent: false },
     });
     graph.addNode(component);

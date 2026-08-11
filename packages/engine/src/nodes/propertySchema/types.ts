@@ -126,11 +126,14 @@ type ChildrenLayoutPath = {
 }[keyof ChildrenLayout];
 
 type ComponentFieldPath<Key extends keyof NodeComponents> =
-  | DirectPath<NonNullable<NodeComponents[Key]>>
-  | (Key extends 'children' ? ChildrenLayoutPath : never)
-  | (Key extends 'componentProperties'
-      ? readonly ['values', string]
-      : never);
+  Key extends 'instanceOverrides'
+    ? never
+    :
+        | DirectPath<NonNullable<NodeComponents[Key]>>
+        | (Key extends 'children' ? ChildrenLayoutPath : never)
+        | (Key extends 'componentProperties'
+            ? readonly ['values', string]
+            : never);
 
 export type NodeFieldTarget = {
   readonly kind: 'node-field';
@@ -140,13 +143,14 @@ export type NodeFieldTarget = {
 type ComponentFieldTargetFor<
   Key extends keyof NodeComponents,
   Path = ComponentFieldPath<Key>,
-> = Path extends ComponentFieldPath<Key>
-  ? {
-    readonly kind: 'component-field';
-    readonly component: Key;
-    readonly path: Path;
-  }
-  : never;
+> =
+  Path extends ComponentFieldPath<Key>
+    ? {
+        readonly kind: 'component-field';
+        readonly component: Key;
+        readonly path: Path;
+      }
+    : never;
 
 export type ComponentFieldTarget = {
   [Key in keyof NodeComponents]-?: ComponentFieldTargetFor<Key>;
@@ -189,11 +193,7 @@ export interface TextFieldValues {
   readonly letterSpacing: LetterSpacingValue;
   readonly paragraphSpacing: number;
   readonly textCase: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
-  readonly textDecoration:
-    | 'none'
-    | 'underline'
-    | 'strike'
-    | 'underline-strike';
+  readonly textDecoration: 'none' | 'underline' | 'strike' | 'underline-strike';
   readonly content: string;
 }
 
@@ -248,15 +248,15 @@ export type PropertyValue<Target extends PropertyTarget> =
           ? NonNullable<Effect['offset']>[SubField]
           : never
         : Target extends {
-            kind: 'collection-item-field';
-            component: infer Component;
-            field: infer Field;
-          }
-        ? Component extends keyof StableCollectionItems
-          ? Field extends keyof StableCollectionItems[Component]
-            ? StableCollectionItems[Component][Field]
+              kind: 'collection-item-field';
+              component: infer Component;
+              field: infer Field;
+            }
+          ? Component extends keyof StableCollectionItems
+            ? Field extends keyof StableCollectionItems[Component]
+              ? StableCollectionItems[Component][Field]
+              : never
             : never
-          : never
           : Target extends TextFieldTarget
             ? TextFieldValues[Target['field']]
             : never;

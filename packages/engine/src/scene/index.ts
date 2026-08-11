@@ -67,8 +67,6 @@ export {
   hasMultipleVariants,
 } from './componentHelpers';
 export {
-  parseVariantName,
-  deriveVariantAxes,
   variantValuesFor,
   resolveVariantId,
   resolveComponentPropertyValue,
@@ -109,3 +107,16 @@ export {
   type SceneTarget,
   type SceneTargetKey,
 } from './targets';
+export {
+  componentLayerId,
+  establishVariantIdentityFromNames,
+  generateComponentLayerId,
+  generateVariantAxisId,
+  variantAxisId,
+  type InstanceOverridesComponent,
+  type InstancePropertyOverride,
+  type EstablishedVariantIdentity,
+  type NamedVariantBoundaryValue,
+  type VariantAxis,
+  type VariantAxisId,
+} from './componentIdentity';

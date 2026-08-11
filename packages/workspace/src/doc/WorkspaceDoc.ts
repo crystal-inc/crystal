@@ -602,7 +602,7 @@ export class WorkspaceDoc {
    *
    * Node ids are regenerated via `crypto.randomUUID()` and `SYS_PARENT_ID`
    * plus any cross-node references (`componentSet.defaultVariantId`,
-   * `instance.mainComponentId` / `activeVariantId`) are remapped through the
+   * `instance.componentSetId` / `variantId`) are remapped through the
    * `oldId → newId` map so the new page's hierarchy is self-contained.
    *
    * Returns the new page id.

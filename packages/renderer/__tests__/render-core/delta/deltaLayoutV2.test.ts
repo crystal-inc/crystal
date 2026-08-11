@@ -100,7 +100,7 @@ describe('delta layout v2', () => {
     expect(KINDS_V2.section).toBe(8);
     expect(KINDS_V2.text).toBe(10);
     expect(KINDS_V2.instance).toBe(11);
-    // C.7: the instance's interned activeVariantId rides in the CORE _reserved
+    // C.7: the instance's interned variantId rides in the CORE _reserved
     // u32 slot — pinned so a CORE-layout reshuffle can't silently move it.
     expect(CORE_OFFSETS._reserved).toBe(64);
     expect(PAINT_TYPES.diamond).toBe(5);

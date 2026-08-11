@@ -82,7 +82,7 @@ describe('projectNodeBoxes', () => {
     graph.addNode(
       createNode('frame', {
         transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
-        instance: { mainComponentId: 'cs1', activeVariantId: 'v1' },
+        instance: { componentSetId: 'cs1', variantId: 'v1' },
       }),
       null,
     );

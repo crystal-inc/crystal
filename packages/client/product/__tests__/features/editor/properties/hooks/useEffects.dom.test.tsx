@@ -18,7 +18,9 @@ async function setup(): Promise<{
   doc: WorkspaceDoc;
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `t-${crypto.randomUUID()}`,
+  });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
@@ -37,18 +39,18 @@ const shadow: Effect = {
   spread: 0,
 };
 
-describe("useEffects", () => {
-  it("reads inherited effects reactively from an instance active variant", async () => {
+describe('useEffects', () => {
+  it('reads inherited effects reactively from an instance active variant', async () => {
     const { doc, wrapper } = await setup();
     const graph = doc.getPages()[0].sceneGraph;
-    const updated: Effect = { type: "blur", visible: true, radius: 12 };
+    const updated: Effect = { type: 'blur', visible: true, radius: 12 };
     const variant = {
-      ...createTestNode("frame", { effects: { effects: [shadow] } }),
-      id: "variant",
+      ...createTestNode('frame', { effects: { effects: [shadow] } }),
+      id: 'variant',
     };
     graph.addNode(variant);
-    const base = createTestNode("frame", {
-      instance: { mainComponentId: "set", activeVariantId: variant.id },
+    const base = createTestNode('frame', {
+      instance: { componentSetId: 'set', variantId: variant.id },
     });
     const {
       fills: _fills,
@@ -56,25 +58,25 @@ describe("useEffects", () => {
       effects: _effects,
       ...components
     } = base.components;
-    graph.addNode({ ...base, id: "instance", components });
+    graph.addNode({ ...base, id: 'instance', components });
 
-    const { result } = renderHook(() => useEffects(["instance"]), { wrapper });
+    const { result } = renderHook(() => useEffects(['instance']), { wrapper });
     expect(result.current.effects).toEqual([shadow]);
 
-    act(() => graph.replaceCollectionItems(variant.id, "effects", [updated]));
+    act(() => graph.replaceCollectionItems(variant.id, 'effects', [updated]));
     expect(result.current.effects).toEqual([updated]);
   });
 
-  it("does not create an override when an inherited effect patch changes no visible value", async () => {
+  it('does not create an override when an inherited effect patch changes no visible value', async () => {
     const { doc, wrapper } = await setup();
     const graph = doc.getPages()[0].sceneGraph;
     const variant = {
-      ...createTestNode("frame", { effects: { effects: [shadow] } }),
-      id: "variant",
+      ...createTestNode('frame', { effects: { effects: [shadow] } }),
+      id: 'variant',
     };
     graph.addNode(variant);
-    const base = createTestNode("frame", {
-      instance: { mainComponentId: "set", activeVariantId: variant.id },
+    const base = createTestNode('frame', {
+      instance: { componentSetId: 'set', variantId: variant.id },
     });
     const {
       fills: _fills,
@@ -82,22 +84,22 @@ describe("useEffects", () => {
       effects: _effects,
       ...components
     } = base.components;
-    graph.addNode({ ...base, id: "instance", components });
+    graph.addNode({ ...base, id: 'instance', components });
     doc.undo.stopCapturing();
     const undoEntries = doc.undo.undoStackLength;
 
-    const { result } = renderHook(() => useEffects(["instance"]), { wrapper });
+    const { result } = renderHook(() => useEffects(['instance']), { wrapper });
     await act(async () => {
       result.current.updateEffect(0, { radius: shadow.radius });
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    expect(graph.getNode("instance")?.components.effects).toBeUndefined();
+    expect(graph.getNode('instance')?.components.effects).toBeUndefined();
     expect(doc.undo.undoStackLength).toBe(undoEntries);
   });
 
-  it("returns the first node effects for 1-id selection", async () => {
+  it('returns the first node effects for 1-id selection', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
@@ -112,15 +114,25 @@ describe("useEffects", () => {
   it('addEffect fans out across multi-selection ids', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createTestNode('rect', { effects: { effects: [] } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createTestNode('rect', { effects: { effects: [] } }), id: 'b' });
+    page.sceneGraph.addNode({
+      ...createTestNode('rect', { effects: { effects: [] } }),
+      id: 'a',
+    });
+    page.sceneGraph.addNode({
+      ...createTestNode('rect', { effects: { effects: [] } }),
+      id: 'b',
+    });
 
     const { result } = renderHook(() => useEffects(['a', 'b']), { wrapper });
     await act(async () => {
       result.current.addEffect('dropShadow');
     });
-    expect(page.sceneGraph.getNode('a')?.components.effects?.effects).toHaveLength(1);
-    expect(page.sceneGraph.getNode('b')?.components.effects?.effects).toHaveLength(1);
+    expect(
+      page.sceneGraph.getNode('a')?.components.effects?.effects,
+    ).toHaveLength(1);
+    expect(
+      page.sceneGraph.getNode('b')?.components.effects?.effects,
+    ).toHaveLength(1);
   });
 
   it('updateEffect fans out in one undo entry', async () => {
@@ -146,15 +158,23 @@ describe("useEffects", () => {
       await Promise.resolve();
     });
 
-    expect(page.sceneGraph.getNode('a')?.components.effects?.effects[0]?.radius).toBe(12);
-    expect(page.sceneGraph.getNode('b')?.components.effects?.effects[0]?.radius).toBe(12);
+    expect(
+      page.sceneGraph.getNode('a')?.components.effects?.effects[0]?.radius,
+    ).toBe(12);
+    expect(
+      page.sceneGraph.getNode('b')?.components.effects?.effects[0]?.radius,
+    ).toBe(12);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
     await act(async () => {
       doc.undo.undo();
     });
-    expect(page.sceneGraph.getNode('a')?.components.effects?.effects[0]?.radius).toBe(4);
-    expect(page.sceneGraph.getNode('b')?.components.effects?.effects[0]?.radius).toBe(4);
+    expect(
+      page.sceneGraph.getNode('a')?.components.effects?.effects[0]?.radius,
+    ).toBe(4);
+    expect(
+      page.sceneGraph.getNode('b')?.components.effects?.effects[0]?.radius,
+    ).toBe(4);
   });
 });
 
@@ -168,10 +188,18 @@ async function setupGesture(): Promise<{
   localScene: LocalScene;
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `t-${crypto.randomUUID()}`,
+  });
   const page = doc.getPages()[0];
-  page.sceneGraph.addNode({ ...createTestNode('rect', { effects: { effects: [shadow] } }), id: 'a' });
-  page.sceneGraph.addNode({ ...createTestNode('rect', { effects: { effects: [shadow] } }), id: 'b' });
+  page.sceneGraph.addNode({
+    ...createTestNode('rect', { effects: { effects: [shadow] } }),
+    id: 'a',
+  });
+  page.sceneGraph.addNode({
+    ...createTestNode('rect', { effects: { effects: [shadow] } }),
+    id: 'b',
+  });
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
   const localScene = new LocalScene(page.sceneGraph);
@@ -184,7 +212,8 @@ async function setupGesture(): Promise<{
 }
 
 const radiusOf = (doc: WorkspaceDoc, id: string) =>
-  doc.getPages()[0].sceneGraph.getNode(id)?.components.effects?.effects[0]?.radius;
+  doc.getPages()[0].sceneGraph.getNode(id)?.components.effects?.effects[0]
+    ?.radius;
 
 const useEffectsHarness = (ids: readonly string[]) => ({
   effects: useEffects(ids),
@@ -197,19 +226,26 @@ describe('useEffects — scrub (gesture preview batches on release)', () => {
     const graph = doc.getPages()[0].sceneGraph;
     const baseline = doc.undo.undoStackLength;
     const version = graph.getVersion();
-    const { result } = renderHook(() => useEffectsHarness(['a', 'b']), { wrapper });
+    const { result } = renderHook(() => useEffectsHarness(['a', 'b']), {
+      wrapper,
+    });
 
     act(() => {
       result.current.gesture.begin();
-      for (const r of [6, 9, 12, 16]) result.current.effects.updateEffect(0, { radius: r });
+      for (const r of [6, 9, 12, 16])
+        result.current.effects.updateEffect(0, { radius: r });
     });
 
     expect(radiusOf(doc, 'a')).toBe(4);
     expect(radiusOf(doc, 'b')).toBe(4);
     expect(graph.getVersion()).toBe(version);
     expect(doc.undo.undoStackLength).toBe(baseline);
-    expect(localScene.getEffectiveNode('a')!.components.effects!.effects[0]!.radius).toBe(16);
-    expect(localScene.getEffectiveNode('b')!.components.effects!.effects[0]!.radius).toBe(16);
+    expect(
+      localScene.getEffectiveNode('a')!.components.effects!.effects[0]!.radius,
+    ).toBe(16);
+    expect(
+      localScene.getEffectiveNode('b')!.components.effects!.effects[0]!.radius,
+    ).toBe(16);
 
     await act(async () => {
       await result.current.gesture.commit();
@@ -228,13 +264,17 @@ describe('useEffects — scrub (gesture preview batches on release)', () => {
   it('a discrete addEffect (no active gesture) is its OWN one undo entry', async () => {
     const { doc, wrapper } = await setupGesture();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useEffectsHarness(['a', 'b']), { wrapper });
+    const { result } = renderHook(() => useEffectsHarness(['a', 'b']), {
+      wrapper,
+    });
 
     await act(async () => {
       result.current.effects.addEffect('blur');
     });
 
-    expect(doc.getPages()[0].sceneGraph.getNode('a')?.components.effects?.effects).toHaveLength(2);
+    expect(
+      doc.getPages()[0].sceneGraph.getNode('a')?.components.effects?.effects,
+    ).toHaveLength(2);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
   });
 

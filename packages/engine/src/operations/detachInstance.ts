@@ -65,8 +65,8 @@ function materializeComponentPropertyRefs(
     const target =
       typeof targetId === 'string' ? graph.getNode(targetId) : undefined;
     if (target?.components.componentSet !== undefined) {
-      clone.components.instance.mainComponentId = target.id;
-      clone.components.instance.activeVariantId =
+      clone.components.instance.componentSetId = target.id;
+      clone.components.instance.variantId =
         target.components.componentSet.defaultVariantId;
     }
   }
@@ -91,15 +91,15 @@ export function detachInstanceInPlace(
       return { code: 'not-instance', message: 'node is not an instance' };
     }
 
-    const variantId = instance.components.instance.activeVariantId;
+    const variantId = instance.components.instance.variantId;
     const variant = graph.getNodeLive(variantId);
     if (!variant || !hasComponent(variant, 'children')) {
       return { code: 'no-variant', message: 'active variant not found' };
     }
 
     const definitions =
-      graph.getNodeLive(instance.components.instance.mainComponentId)
-        ?.components.componentPropertyDefs?.definitions ?? [];
+      graph.getNodeLive(instance.components.instance.componentSetId)?.components
+        .componentPropertyDefs?.definitions ?? [];
     const materializedChildren = [...graph.getChildIds(variantId)].map(
       (childId) => {
         const clones = deepCloneSubtree(graph, childId);
@@ -136,6 +136,9 @@ export function detachInstanceInPlace(
     }
     if (hasComponent(instance, 'componentPropertyRefs')) {
       graph.removeComponent(instanceId, 'componentPropertyRefs');
+    }
+    if (hasComponent(instance, 'instanceOverrides')) {
+      graph.removeComponent(instanceId, 'instanceOverrides');
     }
     graph.removeComponent(instanceId, 'instance');
 

@@ -1,15 +1,9 @@
 import type { NodeId } from '../nodes/types';
+import type { ComponentLayerPath } from './componentIdentity';
 
-declare const componentLayerIdBrand: unique symbol;
 declare const sceneTargetKeyBrand: unique symbol;
 
-/** Persistent logical identity of a layer inside one component family. */
-export type ComponentLayerId = string & {
-  readonly [componentLayerIdBrand]: true;
-};
-
-/** A logical route from an instance root to a rendered component layer. */
-export type ComponentLayerPath = readonly ComponentLayerId[];
+export type { ComponentLayerId, ComponentLayerPath } from './componentIdentity';
 
 /** A concrete scene node or a logical layer rendered by a specific instance. */
 export type SceneTarget =

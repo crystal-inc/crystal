@@ -2,7 +2,7 @@ import type { BaseNode, NodeComponents } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
 import { cloneNode } from '../nodes/clone';
 import { generateId } from '@repo/shared';
-import type { SceneGraphLike } from "./SceneGraphLike";
+import type { SceneGraphLike } from './SceneGraphLike';
 
 /**
  * Applies the canonical engine flags that turn a (set, variant) frame pair
@@ -22,12 +22,17 @@ export function applyComponentSetWrap(
   ) => void,
 ): void {
   setComponent(setId, 'children', { clipContent: false });
-  setComponent(setId, 'componentSet', { defaultVariantId: variantId });
-  setComponent(setId, 'component', { isComponent: true });
-  setComponent(variantId, 'component', { isComponent: true });
+  setComponent(setId, 'componentSet', {
+    defaultVariantId: variantId,
+    variantAxes: [],
+  });
+  setComponent(variantId, 'componentVariant', { coordinates: {} });
 }
 
-export function isInsideComponent(graph: SceneGraphLike, nodeId: string): boolean {
+export function isInsideComponent(
+  graph: SceneGraphLike,
+  nodeId: string,
+): boolean {
   return isInsideComponentByLookup(nodeId, (id) => graph.getNode(id));
 }
 
@@ -46,7 +51,11 @@ export function isInsideComponentByLookup(
     visited.add(parentId);
     const parent = getNode(parentId);
     if (!parent) return false;
-    if (hasComponent(parent, 'component')) return true;
+    if (
+      hasComponent(parent, 'componentSet') ||
+      hasComponent(parent, 'componentVariant')
+    )
+      return true;
     parentId = getParentId(parentId);
   }
   return false;
@@ -58,25 +67,29 @@ export function isValidInstanceParent(
   getParentId?: ParentIdLookup,
 ): boolean {
   return (
-    !hasComponent(node, 'componentSet')
-    && !hasComponent(node, 'component')
-    && !isInsideComponentByLookup(node.id, getNode, getParentId)
+    !hasComponent(node, 'componentSet') &&
+    !hasComponent(node, 'componentVariant') &&
+    !isInsideComponentByLookup(node.id, getNode, getParentId)
   );
 }
 
 /**
- * True when `node` is a variant — has the `component` flag AND its parent is a
- * ComponentSet. Stricter than just checking the `component` flag because a
- * raw `component` flag can exist on a frame that isn't (yet) inside a set.
+ * True when `node` is an explicit variant and its parent is its ComponentSet.
  */
-export function isComponentSetVariant(graph: SceneGraphLike, node: BaseNode): boolean {
-  if (!hasComponent(node, 'component')) return false;
+export function isComponentSetVariant(
+  graph: SceneGraphLike,
+  node: BaseNode,
+): boolean {
+  if (!hasComponent(node, 'componentVariant')) return false;
   if (!node.parentId) return false;
   const parent = graph.getNode(node.parentId);
   return parent ? hasComponent(parent, 'componentSet') : false;
 }
 
-export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNode[] {
+export function deepCloneSubtree(
+  graph: SceneGraphLike,
+  rootId: string,
+): BaseNode[] {
   const root = graph.getNode(rootId);
   if (!root) return [];
 
@@ -94,7 +107,9 @@ export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNod
   }
 
   for (const clone of clones) {
-    clone.parentId = clone.parentId ? (idMap.get(clone.parentId) ?? null) : null;
+    clone.parentId = clone.parentId
+      ? (idMap.get(clone.parentId) ?? null)
+      : null;
     remapComponentReferences(clone, idMap);
   }
 
@@ -107,8 +122,8 @@ export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNod
  * Point a clone's component references at the copies, not the originals.
  *
  * A node's parent link is not its only reference to another node: a ComponentSet
- * names its default variant, and an instance names both its main component and
- * its active variant. Copying a set while leaving those pointing at the source
+ * names its default variant, and an instance names both its component set and
+ * its selected variant. Copying a set while leaving those pointing at the source
  * produces a duplicate whose instances silently render — and follow edits to —
  * the ORIGINAL component, which looks like a copy that ignores every change made
  * to it.
@@ -127,18 +142,16 @@ function remapComponentReferences(
       idMap.get(componentSet.defaultVariantId) ?? componentSet.defaultVariantId;
   }
   if (instance !== undefined) {
-    instance.mainComponentId =
-      idMap.get(instance.mainComponentId) ?? instance.mainComponentId;
-    if (instance.activeVariantId !== undefined) {
-      instance.activeVariantId =
-        idMap.get(instance.activeVariantId) ?? instance.activeVariantId;
+    instance.componentSetId =
+      idMap.get(instance.componentSetId) ?? instance.componentSetId;
+    if (instance.variantId !== undefined) {
+      instance.variantId = idMap.get(instance.variantId) ?? instance.variantId;
     }
   }
 }
 
 /**
- * Returns the variant children of a ComponentSet — every child carrying the
- * `component` flag. Children are looked up via the caller-supplied callback,
+ * Returns the explicit variant children of a ComponentSet. Children are looked up via the caller-supplied callback,
  * so this works equally well over a live `SceneGraph` and a plain
  * `BaseNode[]` snapshot (the .fig import path).
  */
@@ -148,7 +161,7 @@ export function getVariantsOf(
 ): BaseNode[] {
   const variants: BaseNode[] = [];
   for (const child of getChildren(setId)) {
-    if (hasComponent(child, 'component')) variants.push(child);
+    if (hasComponent(child, 'componentVariant')) variants.push(child);
   }
   return variants;
 }
@@ -191,16 +204,22 @@ export function findEnclosingComponentSet(
  * Single click on anything inside a component selects the variant, not the set.
  * ComponentSet is only selectable via the layers panel.
  */
-export function resolveComponentHitTarget(graph: SceneGraphLike, nodeId: string): string {
+export function resolveComponentHitTarget(
+  graph: SceneGraphLike,
+  nodeId: string,
+): string {
   const start = graph.getNode(nodeId);
   if (!start) return nodeId;
   const found = findEnclosingComponentSet(start, (n) => graph.getParent(n.id));
   return found ? found.variant.id : nodeId;
 }
 
-export function resolveChildrenIds(graph: SceneGraphLike, node: BaseNode): readonly string[] {
+export function resolveChildrenIds(
+  graph: SceneGraphLike,
+  node: BaseNode,
+): readonly string[] {
   if (hasComponent(node, 'instance')) {
-    const variant = graph.getNode(node.components.instance.activeVariantId);
+    const variant = graph.getNode(node.components.instance.variantId);
     if (!variant || !hasComponent(variant, 'children')) return [];
     return graph.getChildIds(variant.id);
   }

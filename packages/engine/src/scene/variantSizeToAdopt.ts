@@ -20,7 +20,7 @@ import { isInstanceSizedLike } from './instanceOverrides';
  * switch must not discard it.
  *
  * Asked by the product's `applyVariantSwitch`, which is the only writer of
- * `activeVariantId` — the manual variant picker and the per-axis dropdowns both
+ * `variantId` — the manual variant picker and the per-axis dropdowns both
  * switch variants, and an instance may not end up a different size depending on
  * which control the designer reached for. The answer is applied in the same
  * transaction as the switch, so the swap and the resize are one undo entry.

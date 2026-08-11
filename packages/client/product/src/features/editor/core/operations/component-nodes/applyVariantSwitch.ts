@@ -3,10 +3,12 @@ import { variantSizeToAdopt, type SceneGraphLike } from '@repo/engine/scene';
 import type { SceneState } from '@/features/editor/core/stores/scene';
 
 /** An instance node, already narrowed by its caller's `hasComponent` guard. */
-type InstanceNode = BaseNode & { components: Required<Pick<NodeComponents, 'instance'>> };
+type InstanceNode = BaseNode & {
+  components: Required<Pick<NodeComponents, 'instance'>>;
+};
 
 /**
- * Move an instance to a different variant — the ONE way `activeVariantId` is
+ * Move an instance to a different variant — the ONE way `variantId` is
  * written.
  *
  * Two controls switch variants: the manual variant picker, and a per-axis
@@ -27,11 +29,11 @@ export function applyVariantSwitch(
   const adopted = variantSizeToAdopt(
     graph,
     instance,
-    instance.components.instance.activeVariantId,
+    instance.components.instance.variantId,
     nextVariantId,
   );
 
-  scene.updateComponent(instance.id, 'instance', { activeVariantId: nextVariantId });
+  scene.updateComponent(instance.id, 'instance', { variantId: nextVariantId });
   if (adopted !== null) {
     scene.updateComponent(instance.id, 'transform', adopted);
   }

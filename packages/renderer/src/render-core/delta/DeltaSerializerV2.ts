@@ -352,7 +352,7 @@ export class DeltaSerializerV2 {
     if (sourceSets.size === 0) return expandedForReinterning;
     const expanded = new Set(expandedForReinterning);
     for (const node of this.graph.getAllNodes().values()) {
-      const setId = node.components.instance?.mainComponentId;
+      const setId = node.components.instance?.componentSetId;
       if (setId !== undefined && sourceSets.has(setId)) expanded.add(node.id);
     }
     return expanded;
@@ -384,7 +384,7 @@ export class DeltaSerializerV2 {
 
     let expanded: Set<string> | null = null;
     for (const node of this.graph.getAllNodes().values()) {
-      const variantId = node.components.instance?.activeVariantId;
+      const variantId = node.components.instance?.variantId;
       if (variantId === undefined || !returning.has(variantId)) continue;
       if (changedIds.has(node.id)) continue;
       expanded ??= new Set(changedIds);

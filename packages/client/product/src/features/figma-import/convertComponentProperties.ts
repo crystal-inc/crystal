@@ -12,9 +12,9 @@
  * The real fig-kiwi field names are `componentPropDefs` / `componentPropRefs` /
  * `componentPropAssignments` (verified against the reverse-engineered kiwi
  * schema — NOT the plugin-API `componentPropertyDefinitions` names). Figma's
- * typed `ComponentPropType` is `BOOL | TEXT | COLOR | INSTANCE_SWAP` (there is
- * NO `VARIANT` type: variant axes are DERIVED from variant child names, see
- * `deriveVariantAxes`). `ComponentPropNodeField` is `VISIBLE | TEXT_DATA |
+ * typed `ComponentPropType` is `BOOL | TEXT | COLOR | INSTANCE_SWAP`; variant
+ * axes use the separate explicit `componentSet.variantAxes` model established
+ * by the import boundary. `ComponentPropNodeField` is `VISIBLE | TEXT_DATA |
  * OVERRIDDEN_SYMBOL_ID | INHERIT_FILL_STYLE_ID`.
  *
  * **Def identity.** Figma keys typed properties by a def GUID and disambiguates
@@ -36,11 +36,7 @@ import type {
   ComponentPropertyRefsComponent,
 } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import {
-  deriveVariantAxes,
-  getVariantsOf,
-  findEnclosingComponentSet,
-} from '@repo/engine/scene';
+import { getVariantsOf, findEnclosingComponentSet } from '@repo/engine/scene';
 import type {
   FigmaGUID,
   FigmaNodeChange,
@@ -62,8 +58,7 @@ type PreferredSwapResolver = (externalId: string) => string | null;
  *
  * Derived from the GUID (not a name suffix) so refs + assignments resolve to the
  * same id independently, with no shared map or ordering dependency.
- * Namespaced `cpd:` so it never collides with a variant-axis def id
- * (`variant:<axisName>`).
+ * Namespaced `cpd:` to keep imported typed-property identity explicit.
  */
 export function componentPropDefId(guid: FigmaGUID | undefined): string | null {
   const key = guidKey(guid);
@@ -107,8 +102,8 @@ function extractPropValue(
 
 /**
  * Map Figma's typed `componentPropDefs` (BOOL / TEXT / INSTANCE_SWAP) onto glaze
- * `ComponentPropertyDef[]`. VARIANT axes are NOT here — they come from child
- * names via `deriveVariantAxes` and are merged in `applyComponentPropertyDefs`.
+ * `ComponentPropertyDef[]`. Variant axes are a separate domain model and are
+ * never represented as typed component-property definitions.
  * `COLOR` defs and defs with an unresolvable GUID warn + drop.
  */
 export function convertComponentPropDefs(
@@ -137,15 +132,26 @@ export function convertComponentPropDefs(
     const name = stripNameSuffix(def.name) ?? id;
     let defaultValue: string | boolean;
     if (glazeType === 'boolean') {
-      defaultValue = typeof def.initialValue?.boolValue === 'boolean' ? def.initialValue.boolValue : false;
+      defaultValue =
+        typeof def.initialValue?.boolValue === 'boolean'
+          ? def.initialValue.boolValue
+          : false;
     } else if (glazeType === 'text') {
       defaultValue = def.initialValue?.textValue?.characters ?? '';
     } else {
       defaultValue = resolveSwap(def.initialValue?.guidValue) ?? '';
     }
 
-    const glazeDef: ComponentPropertyDef = { id, name, type: glazeType, defaultValue };
-    if (glazeType === 'instanceSwap' && def.preferredValues?.stringValues?.length) {
+    const glazeDef: ComponentPropertyDef = {
+      id,
+      name,
+      type: glazeType,
+      defaultValue,
+    };
+    if (
+      glazeType === 'instanceSwap' &&
+      def.preferredValues?.stringValues?.length
+    ) {
       const resolved: string[] = [];
       for (const externalId of def.preferredValues.stringValues) {
         const setId = resolvePreferredSwap(externalId);
@@ -212,7 +218,7 @@ function makeSwapResolver(
     const target = byId.get(engineId);
     if (!target) return null;
     const found = findEnclosingComponentSet(target, (n) =>
-      n.parentId ? byId.get(n.parentId) ?? null : null,
+      n.parentId ? (byId.get(n.parentId) ?? null) : null,
     );
     return found ? found.set.id : null;
   };
@@ -228,19 +234,22 @@ function makePreferredSwapResolver(
 ): PreferredSwapResolver {
   const externalToEngine = new Map<string, string>();
   for (const [engineId, nc] of ncMap) {
-    if (typeof nc.componentKey === 'string') externalToEngine.set(nc.componentKey, engineId);
+    if (typeof nc.componentKey === 'string')
+      externalToEngine.set(nc.componentKey, engineId);
     if (typeof nc.key === 'string') externalToEngine.set(nc.key, engineId);
   }
   return (externalId) => {
     const engineId = byId.has(externalId)
       ? externalId
-      : guidMap.get(externalId) ?? externalToEngine.get(externalId);
+      : (guidMap.get(externalId) ?? externalToEngine.get(externalId));
     if (!engineId) return null;
     const target = byId.get(engineId);
     if (!target) return null;
-    return findEnclosingComponentSet(target, (n) =>
-      n.parentId ? byId.get(n.parentId) ?? null : null,
-    )?.set.id ?? null;
+    return (
+      findEnclosingComponentSet(target, (n) =>
+        n.parentId ? (byId.get(n.parentId) ?? null) : null,
+      )?.set.id ?? null
+    );
   };
 }
 
@@ -255,16 +264,19 @@ export function applyComponentPropertyRefs(
   push: PushWarning,
 ): void {
   for (const node of nodes) {
-    const refs = mapComponentPropRefs(ncMap.get(node.id)?.componentPropRefs, push, node.id);
+    const refs = mapComponentPropRefs(
+      ncMap.get(node.id)?.componentPropRefs,
+      push,
+      node.id,
+    );
     if (refs) node.components.componentPropertyRefs = refs;
   }
 }
 
 /**
- * Pass — attach each componentSet's `componentPropertyDefs`: variant axes
- * (derived from child names) FIRST, then the typed BOOL/TEXT/INSTANCE_SWAP defs.
- * Runs after `resolveDefaultVariants` so `deriveVariantAxes` sees the default
- * variant. Typed defs live on the SET's nc for a real set, or on the wrapped
+ * Pass — attach each componentSet's typed BOOL/TEXT/INSTANCE_SWAP definitions.
+ * Variant axes live in the explicit `componentSet.variantAxes` domain model.
+ * Typed defs live on the SET's nc for a real set, or on the wrapped
  * component's nc for a synthetic set (a standalone COMPONENT wrapped by
  * `wrapVariantInComponentSet`).
  */
@@ -301,10 +313,8 @@ export function applyComponentPropertyDefs(
       set.id,
     );
 
-    const axes = deriveVariantAxes(set.id, getChildren, set.components.componentSet.defaultVariantId);
-    const definitions = [...axes, ...typed];
-    if (definitions.length > 0) {
-      set.components.componentPropertyDefs = { definitions };
+    if (typed.length > 0) {
+      set.components.componentPropertyDefs = { definitions: typed };
     }
   }
 }
@@ -330,8 +340,9 @@ export function applyComponentPropertyAssignments(
   const resolveSwap = makeSwapResolver(guidMap, byId);
 
   for (const node of nodes) {
-    const assignments: FigmaComponentPropAssignment[] | undefined =
-      ncMap.get(node.id)?.componentPropAssignments;
+    const assignments: FigmaComponentPropAssignment[] | undefined = ncMap.get(
+      node.id,
+    )?.componentPropAssignments;
     if (!assignments?.length) continue;
 
     const values: Record<string, string | boolean> = {};
