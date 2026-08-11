@@ -143,13 +143,8 @@ export interface CornerHandleScreenInfo {
 /**
  * The world box + effective radii needed to place the four corner handles.
  *
- * The box carries a rotation and NO shear, deliberately. `FlatCornerHandles` —
- * the chrome wire record this geometry has to land on top of — carries
- * `rotation` alone, so the drawn handle sits on the node's rotation-only box
- * however sheared the node is. Grabbing is measured against the SAME box, and
- * the two stay in lockstep. Adding shear here alone would move the target off
- * the circle the user can see, which is a worse failure than the one it fixes;
- * the wire field, the Rust pass and this input have to gain it together.
+ * The box carries the complete rotation + shear projection transported by
+ * `FlatCornerHandles`, so the hit target lands on the circle Rust draws.
  */
 export interface CornerHandleGeometryInput {
   /** World top-left + size. */
@@ -159,6 +154,8 @@ export interface CornerHandleGeometryInput {
   height: number;
   /** World rotation in DEGREES (the engine's transform unit). */
   rotation: number;
+  /** World skew in DEGREES (the engine's transform unit). */
+  skew?: number;
   /**
    * Effective corner radii in VISUAL-corner order (TL/TR/BR/BL of the box on
    * screen). Callers that read straight from a node's stored `cornerRadius` must
@@ -205,8 +202,8 @@ const MIN_HANDLE_OFFSET = 16;
  * in the wrong place. There is one converter, so there is nothing to diverge.
  */
 export function cornerHandleScreenPositions(input: CornerHandleGeometryInput): CornerHandleScreenInfo[] {
-  const { x, y, width, height, rotation, radii, viewport } = input;
-  const boxToWorld = transformAffine({ x, y, width, height, rotation });
+  const { x, y, width, height, rotation, skew, radii, viewport } = input;
+  const boxToWorld = transformAffine({ x, y, width, height, rotation, skew });
   const maxRadius = Math.min(width, height) / 2;
   const worldFloor = screenDistanceToWorld(MIN_HANDLE_OFFSET, viewport);
 
