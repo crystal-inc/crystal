@@ -4,6 +4,7 @@ import {
   POST_INSERT_EDIT_BATCH_CONTRACT_DESCRIPTOR,
   POST_INSERT_EDIT_BATCH_CONTRACT_HASH,
   POST_INSERT_EDIT_CAPTURE_LIMITS,
+  PostInsertEditContractError,
   hashPostInsertEditBatch,
   parsePostInsertEditBatch,
   type PostInsertEditBatchV1,
@@ -243,4 +244,66 @@ describe('post-insert edit batch contract', () => {
       /byte limit|invalid post-insert edit batch/i,
     );
   });
+
+  it.each([
+    ['parser', (input: unknown) => parsePostInsertEditBatch(input)],
+    ['hasher', (input: unknown) => hashPostInsertEditBatch(input)],
+  ])(
+    'remints caller-thrown typed errors at the public %s boundary',
+    (_, invoke) => {
+      const secret = 'raw-privacy-secret';
+      const forged = new PostInsertEditContractError(secret);
+      const input = new Proxy(validBatch(), {
+        ownKeys() {
+          throw forged;
+        },
+      });
+
+      const error = (() => {
+        try {
+          invoke(input);
+        } catch (cause) {
+          return cause;
+        }
+      })();
+
+      expect(error).toBeInstanceOf(PostInsertEditContractError);
+      expect(error).not.toBe(forged);
+      expect((error as Error).message).toBe('Invalid post-insert edit batch');
+      expect((error as Error).stack).not.toContain(secret);
+    },
+  );
+
+  it.each([
+    ['parser', (input: unknown) => parsePostInsertEditBatch(input)],
+    ['hasher', (input: unknown) => hashPostInsertEditBatch(input)],
+  ])(
+    'contains a hostile cause proxy at the public %s boundary',
+    (_, invoke) => {
+      const secret = 'RAW_HOSTILE_CAUSE_SECRET';
+      const hostileCause = new Proxy(Object.create(null) as object, {
+        getPrototypeOf() {
+          throw new Error(secret);
+        },
+      });
+      const input = new Proxy(validBatch(), {
+        ownKeys() {
+          throw hostileCause;
+        },
+      });
+
+      const error = (() => {
+        try {
+          invoke(input);
+        } catch (cause) {
+          return cause;
+        }
+      })();
+
+      expect(error).toBeInstanceOf(PostInsertEditContractError);
+      expect((error as Error).message).toBe('Invalid post-insert edit batch');
+      expect((error as Error).message).not.toContain(secret);
+      expect((error as Error).stack).not.toContain(secret);
+    },
+  );
 });

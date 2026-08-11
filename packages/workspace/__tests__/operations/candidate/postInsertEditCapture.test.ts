@@ -329,15 +329,20 @@ describe('post-insert edit capture session', () => {
     await input.workspace.destroy();
   });
 
-  it('starts from ledger authority without serializing changed raw node content', async () => {
+  it('fails closed when the live page has drifted from the committed receipt snapshot', async () => {
     const input = await fixture();
+    const on = vi.spyOn(input.workspace.ydoc, 'on');
     input.graph.updateNode('generated-root', {
       name: 'raw-post-commit-name-sentinel',
     });
 
-    const session = start(input);
-    await expect(session.flush()).resolves.toMatchObject({ status: 'empty' });
-    await session.close();
+    expect(() => start(input)).toThrow(
+      /invalid post-insert edit capture authority/i,
+    );
+    expect(on).not.toHaveBeenCalledWith(
+      'afterTransaction',
+      expect.any(Function),
+    );
     await input.workspace.destroy();
   });
 
@@ -445,6 +450,37 @@ describe('post-insert edit capture session', () => {
     expect(input.batches[0]!.privacyProjectionBeforeHash).not.toBe(
       input.batches[0]!.privacyProjectionAfterHash,
     );
+    await session.close();
+    await input.workspace.destroy();
+  });
+
+  it('includes one coalesced same-bucket text transaction using only a content-change marker', async () => {
+    const input = await fixture(textNode('generated-root', 'cat'), false);
+    const session = start(input);
+    const liveText =
+      input.graph.getNode('generated-root')!.components.text!.doc;
+
+    await input.workspace.atomic('same bucket text edit', () => {
+      input.workspace.ydoc.transact(() => {
+        setPlainTextOnYFragment(liveText, 'owl');
+        setPlainTextOnYFragment(liveText, 'dog');
+      }, input.workspace);
+    });
+    await session.flush();
+
+    expect(input.batches).toHaveLength(1);
+    expect(input.batches[0]).toMatchObject({
+      transactionCount: 1,
+      nodeCounts: { added: 0, removed: 0, movedOrReparented: 0, changed: 1 },
+      categoryCounts: { content: 1 },
+    });
+    expect(input.batches[0]!.privacyProjectionBeforeHash).toBe(
+      input.batches[0]!.privacyProjectionAfterHash,
+    );
+    const serialized = JSON.stringify(input.batches[0]);
+    for (const rawText of ['cat', 'owl', 'dog']) {
+      expect(serialized).not.toContain(`"${rawText}"`);
+    }
     await session.close();
     await input.workspace.destroy();
   });
