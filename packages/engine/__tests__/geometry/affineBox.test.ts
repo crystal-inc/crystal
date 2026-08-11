@@ -6,6 +6,7 @@ import {
   concatAffine,
   decomposeAffine,
   getRotatedCornersWorld,
+  isFiniteAffine,
   isFiniteAffineBox,
   mapAffinePoint,
   scaleAffine,
@@ -261,6 +262,19 @@ describe('affineBox', () => {
       tx: 0,
       ty: 0,
     })).toBeNull();
+
+    const overflowingDecomposition: Affine2D = {
+      a: Number.MAX_VALUE,
+      b: Number.MAX_VALUE,
+      c: 0,
+      d: 1,
+      tx: 0,
+      ty: 0,
+    };
+    expect(isFiniteAffine(overflowingDecomposition)).toBe(true);
+    expect(Number.isFinite(decomposeAffine(overflowingDecomposition).scaleX)).toBe(false);
+    expect(transformComponentFromAffine(source, overflowingDecomposition)).toBeNull();
+
     expect(transformComponentFromAffine({ ...source, width: Number.MAX_VALUE }, {
       a: 2,
       b: 0,
