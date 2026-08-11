@@ -17,11 +17,19 @@
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
-import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
+import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import { scopeUsesComponentAccent } from '../../rendering/helpers/componentAccent';
-import { ALL_HANDLES_MASK, handleMaskForNode } from '../../rendering/helpers/selectionGeometry';
+import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
+import {
+  ALL_HANDLES_MASK,
+  handleMaskForNode,
+} from '../../rendering/helpers/selectionGeometry';
 import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
-import { degToRad, type FlatChromeLabel, type FlatChromeSelection } from './encodeChrome';
+import {
+  degToRad,
+  type FlatChromeLabel,
+  type FlatChromeSelection,
+} from './encodeChrome';
 
 /** The size-badge font size in CSS px (× dpr render-side). Matches the size label. */
 const SIZE_BADGE_FONT_PX = 11;
@@ -45,7 +53,12 @@ function badgeText(width: number, height: number): string {
   return `${Math.round(width)} × ${Math.round(height)}`;
 }
 
-function sizeBadge(box: { x: number; y: number; width: number; height: number }): FlatChromeLabel {
+function sizeBadge(box: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}): FlatChromeLabel {
   return {
     x: box.x,
     y: box.y,
@@ -63,14 +76,24 @@ function sizeBadge(box: { x: number; y: number; width: number; height: number })
 export function collectSelectionChrome(
   inputs: CollectSelectionChromeInputs,
 ): CollectedSelectionChrome {
-  const { selectedIds, dropTargetFrameId, graph, presence, worldTransformCache } = inputs;
+  const {
+    selectedIds,
+    dropTargetFrameId,
+    graph,
+    presence,
+    worldTransformCache,
+  } = inputs;
   const selection: FlatChromeSelection[] = [];
   const sizeBadges: FlatChromeLabel[] = [];
+  const transformFrame = createEffectiveTransformFrame(
+    presence.getLocalPresence(),
+  );
   const scopeBoxes = selectionScopeBoxes({
     selectedIds,
     graph,
     presence,
     worldTransformCache,
+    transformFrame,
   });
   const componentAccentByMember = new Map<string, boolean>();
   for (const { scope } of scopeBoxes) {
@@ -87,29 +110,30 @@ export function collectSelectionChrome(
   if (dropTargetFrameId) {
     const node = graph.getNode(dropTargetFrameId);
     if (node) {
-      const world = getEffectiveWorldTransform(
+      const box = effectiveWorldBox(
         graph,
         worldTransformCache,
         presence,
         dropTargetFrameId,
+        transformFrame,
       );
-      const size =
-        getEffectiveLocalSize(graph, presence, dropTargetFrameId) ?? node.components.transform;
-      selection.push({
-        bbox: {
-          x: world.x,
-          y: world.y,
-          w: size.width,
-          h: size.height,
-          rotation: degToRad(world.rotation),
-          skew: degToRad(world.skew),
-        },
-        usesComponentAccent: false,
-        isPrimary: false,
-        showHandles: false,
-        isDropTarget: true,
-        handleMask: 0,
-      });
+      if (box) {
+        selection.push({
+          bbox: {
+            x: box.x,
+            y: box.y,
+            w: box.width,
+            h: box.height,
+            rotation: degToRad(box.rotation),
+            skew: degToRad(box.skew),
+          },
+          usesComponentAccent: false,
+          isPrimary: false,
+          showHandles: false,
+          isDropTarget: true,
+          handleMask: 0,
+        });
+      }
     }
   }
 
@@ -120,16 +144,22 @@ export function collectSelectionChrome(
     for (const id of selectedIds) {
       const node = graph.getNode(id);
       if (!node) continue;
-      const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
-      const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
+      const box = effectiveWorldBox(
+        graph,
+        worldTransformCache,
+        presence,
+        id,
+        transformFrame,
+      );
+      if (!box) continue;
       selection.push({
         bbox: {
-          x: world.x,
-          y: world.y,
-          w: size.width,
-          h: size.height,
-          rotation: degToRad(world.rotation),
-          skew: degToRad(world.skew),
+          x: box.x,
+          y: box.y,
+          w: box.width,
+          h: box.height,
+          rotation: degToRad(box.rotation),
+          skew: degToRad(box.skew),
         },
         usesComponentAccent: componentAccentByMember.get(id) ?? false,
         isPrimary: false,
@@ -160,7 +190,8 @@ export function collectSelectionChrome(
         rotation: degToRad(box.rotation),
         skew: degToRad(box.skew),
       },
-      usesComponentAccent: componentAccentByMember.get(scope.members[0]!.id) ?? false,
+      usesComponentAccent:
+        componentAccentByMember.get(scope.members[0]!.id) ?? false,
       isPrimary: true,
       showHandles: true,
       isDropTarget: false,

@@ -46,7 +46,11 @@ export {
   unionBounds,
   marqueeOverlapsOutline,
 } from './bounds';
-export { screenToWorld, worldToScreen, screenDistanceToWorld } from './coordinates';
+export {
+  screenToWorld,
+  worldToScreen,
+  screenDistanceToWorld,
+} from './coordinates';
 export {
   computeCombinedBounds,
   boundsFromPoints,
@@ -71,6 +75,7 @@ export {
 } from './zoom';
 export { SpatialIndex } from './SpatialIndex';
 export {
+  pathEditVerticesFromAffine,
   pathEditVerticesWorld,
   type WorldPoint,
   type PathEditVertexWorld,
