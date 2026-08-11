@@ -21,6 +21,7 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 import { findScenePage } from './scenePage';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
+import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
@@ -224,6 +225,9 @@ export function createStateProvider(): AppCanvasStateProvider {
         throw error;
       }
     },
+
+    commitEditIntents: (label, intents) =>
+      commitEditIntents(label, intents, requireGraph()),
 
     // Ephemeral document writes used by operations that deliberately opt into
     // the document's non-undoable live channel.

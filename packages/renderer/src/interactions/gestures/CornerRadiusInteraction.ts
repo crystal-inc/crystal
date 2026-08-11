@@ -1,25 +1,27 @@
 import {
   CORNER_KEYS,
-  cornerValueEqual,
   isPerCornerValue,
   uniformValue,
   withCornerValue,
 } from '@repo/shared';
-import { getRotatedCornersWorld, visualToStoredCorner, type Point } from '@repo/engine/geometry';
+import { createSetPropertyIntent } from '@repo/engine/operations';
 import {
-  type CornerRadius,
-} from '@repo/engine/nodes';
+  getRotatedCornersWorld,
+  visualToStoredCorner,
+  type Point,
+} from '@repo/engine/geometry';
+import { type CornerRadius } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { CornerIndex, CornerRadiusHit } from '../helpers/chromeHitTest';
 import { hitTestCornerHandles } from '../helpers/chromeHitTest';
 import { buildCornerRadiusHitHandles } from '../helpers/selectionHitGeometry';
-import { NodeLiveEditSession } from '../NodeLiveEditSession';
+import { SceneLiveEditSession } from '../SceneLiveEditSession';
 import { selectedNodeIds } from '../../selection/projectSceneSelection';
 
 interface CornerRadiusState {
   /** The live-edit session owns presence previews and the single atomic commit. */
-  gesture: NodeLiveEditSession;
+  gesture: SceneLiveEditSession;
   nodeId: string;
   /**
    * The STORED `cornerRadius` index this gesture writes — the box corner the user
@@ -28,12 +30,9 @@ interface CornerRadiusState {
    * actually painted there (BUG#4).
    */
   storedCornerIndex: CornerIndex;
-  startRadius: CornerRadius;
   cornerScreen: Point;
   diagNorm: Point;
   perCorner: boolean;
-  /** Radius computed on the last pointermove — committed on pointerup. */
-  lastRadius: CornerRadius;
 }
 
 export class CornerRadiusInteraction implements CanvasInteraction {
@@ -54,7 +53,10 @@ export class CornerRadiusInteraction implements CanvasInteraction {
    * Geometry is sourced directly from scene and viewport state, keeping the
    * gesture independent from renderer-owned draw state.
    */
-  private hitTestCorner(screenX: number, screenY: number): CornerRadiusHit | null {
+  private hitTestCorner(
+    screenX: number,
+    screenY: number,
+  ): CornerRadiusHit | null {
     const selectedIds = new Set(
       selectedNodeIds(this.context.state.getSelection()),
     );
@@ -76,7 +78,11 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     }>('cursorManager');
   }
 
-  onPointerDown(e: PointerEvent, _worldPoint: Point, canvasRect: DOMRect): boolean {
+  onPointerDown(
+    e: PointerEvent,
+    _worldPoint: Point,
+    canvasRect: DOMRect,
+  ): boolean {
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
     const hit = this.hitTestCorner(screenX, screenY);
@@ -96,7 +102,10 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     // The box corners don't move under a flip — only WHICH stored radius paints at
     // each corner does. So the screen projection uses the plain box-corner frac
     // (`hit.cornerIndex`), while the WRITE index is remapped through the flip.
-    const storedCornerIndex = visualToStoredCorner(hit.cornerIndex, t.flipHorizontal ?? false);
+    const storedCornerIndex = visualToStoredCorner(
+      hit.cornerIndex,
+      t.flipHorizontal ?? false,
+    );
     const cx = (world.x + t.width / 2) * viewport.scale + viewport.x;
     const cy = (world.y + t.height / 2) * viewport.scale + viewport.y;
     // The grabbed corner comes from the canonical corner projection, with the
@@ -121,40 +130,44 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const dy = cy - cornerScreenY;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
 
-    const currentRadius = node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
+    const currentRadius =
+      node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
     const perCorner = e.altKey || isPerCornerValue(currentRadius);
 
-    const gesture = new NodeLiveEditSession({
-      presence: this.context.presence,
+    const gesture = new SceneLiveEditSession({
       state: this.context.state,
-      localScene: this.context.localScene.forOwner(Symbol('corner-radius')),
-      // Corner-radius previews render through the presence modifier overlay
-      // (render-core's `set_modifier_corner`), not the generic LocalScene path.
-      overlay: 'presence',
-      kind: 'corner-radius',
+      preview: {
+        kind: 'presence',
+        presence: this.context.presence,
+        gestureKind: 'corner-radius',
+        seedNodeIds: [nodeId],
+      },
     });
     gesture.begin();
     this.state = {
       gesture,
       nodeId,
       storedCornerIndex,
-      startRadius: currentRadius,
       cornerScreen: { x: cornerScreenX, y: cornerScreenY },
       diagNorm: { x: dx / len, y: dy / len },
       perCorner,
-      lastRadius: currentRadius,
     };
     this.isActive = true;
     return true;
   }
 
-  onPointerMove(e: PointerEvent, _worldPoint: Point, canvasRect: DOMRect): void {
+  onPointerMove(
+    e: PointerEvent,
+    _worldPoint: Point,
+    canvasRect: DOMRect,
+  ): void {
     if (!this.state) return;
 
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
 
-    const { nodeId, storedCornerIndex, cornerScreen, diagNorm, perCorner } = this.state;
+    const { nodeId, storedCornerIndex, cornerScreen, diagNorm, perCorner } =
+      this.state;
 
     // Project cursor onto the diagonal
     const cursorDx = screenX - cornerScreen.x;
@@ -168,24 +181,36 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     const t = node.components.transform;
     const maxRadius = Math.min(t.width, t.height) / 2;
-    const worldRadius = Math.max(0, Math.min(projected / (Math.SQRT2 * viewport.scale), maxRadius));
+    const worldRadius = Math.max(
+      0,
+      Math.min(projected / (Math.SQRT2 * viewport.scale), maxRadius),
+    );
     const rounded = Math.round(worldRadius);
 
     let nextRadius: CornerRadius;
     if (perCorner) {
-      const current = node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
-      nextRadius = withCornerValue(current, CORNER_KEYS[storedCornerIndex], rounded);
+      const current =
+        node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
+      nextRadius = withCornerValue(
+        current,
+        CORNER_KEYS[storedCornerIndex],
+        rounded,
+      );
     } else {
       nextRadius = uniformValue(rounded);
     }
 
-    this.state.lastRadius = nextRadius;
-
-    this.state.gesture.preview({
-      kind: 'node',
-      id: nodeId,
-      patch: { cornerRadius: { cornerRadius: nextRadius } },
-    });
+    this.state.gesture.preview([
+      createSetPropertyIntent(
+        { kind: 'node', nodeId },
+        {
+          kind: 'component-field',
+          component: 'cornerRadius',
+          path: ['cornerRadius'],
+        },
+        nextRadius,
+      ),
+    ]);
   }
 
   async onPointerUp(e: PointerEvent): Promise<void> {
@@ -194,7 +219,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
       return;
     }
 
-    const { gesture, lastRadius, startRadius } = this.state;
+    const { gesture } = this.state;
 
     // Pointer cancel — discard, no commit.
     if (e.type === 'pointercancel') {
@@ -204,8 +229,6 @@ export class CornerRadiusInteraction implements CanvasInteraction {
       return;
     }
 
-    const changed = !cornerValueEqual(lastRadius, startRadius);
-
     // Wrap commit + cleanup in try/finally: a thrown AtomicError from a
     // failing canonical op must not leave a stuck preview overlay or a
     // gesture handler that thinks the gesture is still active. `gesture.cancel()`
@@ -213,11 +236,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     // skipped (radius unchanged → no spurious undo entry). An unchanged-radius
     // release is an abandon, exactly like the old no-commit path.
     try {
-      if (changed) {
-        // NodeLiveEditSession writes the accumulated cornerRadius override to the
-        // graph in one atomic; awaiting ensures it lands before the overlay clears.
-        await gesture.commit('Corner radius');
-      }
+      await gesture.commit('Corner radius');
     } finally {
       gesture.cancel();
       this.state = null;

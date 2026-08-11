@@ -111,11 +111,13 @@ function applyComponentField(
     const serialized =
       plan.write.kind === 'node-property' ? plan.write.value : undefined;
     const value =
-      serialized?.kind === 'value'
-        ? serialized.value
-        : property.component === 'children' && field === 'clipContent'
-          ? false
-          : undefined;
+      plan.write.kind === 'node-structure'
+        ? Reflect.get(component, field)
+        : serialized?.kind === 'value'
+          ? serialized.value
+          : property.component === 'children' && field === 'clipContent'
+            ? false
+            : undefined;
     graph.updateComponent(nodeId, property.component, {
       [field]: value,
     } as never);

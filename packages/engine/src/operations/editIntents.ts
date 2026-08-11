@@ -9,9 +9,32 @@ import type { BindingTarget } from '../variables/binding/targets';
 import { bindingTargetKey } from '../variables/binding/targets';
 import type { ValueSource } from '../nodes/types';
 
+export type StructurePropertyTarget =
+  | Extract<
+      PropertyTarget,
+      {
+        readonly kind: 'component-field';
+        readonly component: 'points';
+        readonly path: readonly ['points'];
+      }
+    >
+  | Extract<
+      PropertyTarget,
+      {
+        readonly kind: 'component-field';
+        readonly component: 'path';
+        readonly path: readonly ['subPaths'];
+      }
+    >;
+
+export type SetPropertyTarget = Exclude<
+  PropertyTarget,
+  StructurePropertyTarget
+>;
+
 export type SetPropertyIntent<
-  Property extends PropertyTarget = PropertyTarget,
-> = Property extends PropertyTarget
+  Property extends SetPropertyTarget = SetPropertyTarget,
+> = Property extends SetPropertyTarget
   ? {
       readonly kind: 'set-property';
       readonly target: SceneTarget;
@@ -20,11 +43,38 @@ export type SetPropertyIntent<
     }
   : never;
 
+export type SetStructureIntent<
+  Property extends StructurePropertyTarget = StructurePropertyTarget,
+> = Property extends StructurePropertyTarget
+  ? {
+      readonly kind: 'set-structure';
+      readonly target: SceneTarget;
+      readonly property: Property;
+      readonly value: PropertyValue<Property>;
+    }
+  : never;
+
+/** Construct an exact authored-geometry edit. */
+export function createSetStructureIntent<
+  const Property extends StructurePropertyTarget,
+>(
+  target: SceneTarget,
+  property: Property,
+  value: PropertyValue<Property>,
+): SetStructureIntent<Property> {
+  return {
+    kind: 'set-structure',
+    target,
+    property,
+    value,
+  } as SetStructureIntent<Property>;
+}
+
 /**
  * Construct a semantic property edit without losing the compile-time
  * correlation between the addressed property and its canonical value type.
  */
-export function createSetPropertyIntent<const Property extends PropertyTarget>(
+export function createSetPropertyIntent<const Property extends SetPropertyTarget>(
   target: SceneTarget,
   property: Property,
   value: PropertyValue<Property>,
@@ -115,6 +165,7 @@ export type BindingEditIntent = ClearBindingIntent | SetBindingSourceIntent;
 /** Exact semantic editor vocabulary. */
 export type EditIntent =
   | SetPropertyIntent
+  | SetStructureIntent
   | CollectionEditIntent
   | BindingEditIntent;
 
@@ -123,6 +174,7 @@ export function editIntentKey(intent: EditIntent): string {
   const target = sceneTargetKey(intent.target);
   switch (intent.kind) {
     case 'set-property':
+    case 'set-structure':
       return JSON.stringify([
         'property',
         target,

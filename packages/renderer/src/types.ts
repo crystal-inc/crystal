@@ -9,6 +9,7 @@ import type {
   TextCreationProperties,
 } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
+import type { EditIntent } from '@repo/engine/operations';
 import type {
   ComponentIndexReader,
   SceneGraphLike,
@@ -178,6 +179,12 @@ export interface CanvasStateProvider {
   commit(
     label: string,
     fn: (scene: SceneGraphLike) => void | Promise<void>,
+  ): Promise<void>;
+
+  /** Commit exact semantic edits as one undoable workspace action. */
+  commitEditIntents(
+    label: string,
+    intents: readonly EditIntent[],
   ): Promise<void>;
 
   /**

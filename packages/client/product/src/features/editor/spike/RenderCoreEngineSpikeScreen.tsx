@@ -141,6 +141,7 @@ export function RenderCoreEngineSpikeScreen() {
       removeCollectionItem: () => {},
       commit: (_label, fn) =>
         Promise.resolve(fn(doc!.getPage(activePageId)!.sceneGraph)),
+      commitEditIntents: async () => undefined,
       commitEphemeral: (fn) => fn(),
       select: (targets) => {
         sceneSelection = createSceneSelection(targets);

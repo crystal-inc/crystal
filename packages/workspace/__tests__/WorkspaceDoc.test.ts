@@ -48,12 +48,12 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
 }
 
 describe('WorkspaceDoc', () => {
-  it('writes exactly schema version 2 for a fresh workspace', async () => {
+  it('writes exactly schema version 3 for a fresh workspace', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'fresh-schema-version',
     });
 
-    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(2);
+    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(3);
     await doc.destroy();
   });
 

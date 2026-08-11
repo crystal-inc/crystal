@@ -8,10 +8,13 @@ import {
 import type {
   ComponentIndexReader,
   OwnedLocalScene,
+  OverlayOwner,
   SceneGraphLike,
 } from '@repo/engine/scene';
 import type { NodeComponents } from '@repo/engine/nodes';
+import { generateId } from '@repo/shared';
 import type { CanvasStateProvider } from '../types';
+import type { GestureKind, PresenceProvider } from '../core/PresenceProvider';
 import { LiveEditSession, type LiveEditProjection } from './LiveEditSession';
 
 interface SceneEditRead {
@@ -21,6 +24,20 @@ interface SceneEditRead {
 }
 
 type SceneEditCommit = (intents: readonly EditIntent[]) => Promise<void>;
+
+export type SceneLiveEditPreview =
+  | {
+      readonly kind: 'local-scene';
+      readonly scene: OwnedLocalScene;
+    }
+  | {
+      readonly kind: 'presence';
+      readonly presence: PresenceProvider;
+      readonly gestureKind: GestureKind;
+      readonly gestureId?: string;
+      readonly seedNodeIds?: readonly string[];
+      readonly owner?: OverlayOwner;
+    };
 
 interface SceneEditCommitPlan {
   readonly intents: readonly EditIntent[];
@@ -35,32 +52,58 @@ class SceneLiveEditProjection implements LiveEditProjection<
   SceneEditCommit
 > {
   private readonly readLatest: () => SceneEditRead;
-  private readonly localScene: OwnedLocalScene;
+  private readonly previewTarget: SceneLiveEditPreview;
+  private readonly gestureId: string | undefined;
   private projectedNodeIds = new Set<string>();
 
   constructor(options: {
     readonly readLatest: () => SceneEditRead;
-    readonly localScene: OwnedLocalScene;
+    readonly preview: SceneLiveEditPreview;
   }) {
     this.readLatest = options.readLatest;
-    this.localScene = options.localScene;
+    this.previewTarget = options.preview;
+    this.gestureId =
+      options.preview.kind === 'presence'
+        ? (options.preview.gestureId ?? generateId())
+        : undefined;
   }
 
   capture(): undefined {
     return undefined;
   }
 
-  begin(): void {}
+  begin(): void {
+    if (this.previewTarget.kind !== 'presence') return;
+    this.previewTarget.presence.setLocalPresence({
+      gestureId: this.gestureId!,
+      kind: this.previewTarget.gestureKind,
+      nodeIds: this.previewTarget.seedNodeIds ?? [],
+      overrides: new Map(),
+    });
+  }
 
   preview(_owner: symbol | string, intents: readonly EditIntent[]): void {
     const plans = this.requirePlans(this.readLatest(), intents);
     const projections = projectionPatches(plans);
-    this.localScene.batch(() => {
+    if (this.previewTarget.kind === 'presence') {
+      const nodeIds = new Set(this.previewTarget.seedNodeIds);
+      for (const nodeId of projections.keys()) nodeIds.add(nodeId);
+      this.previewTarget.presence.setLocalPresence({
+        gestureId: this.gestureId!,
+        kind: this.previewTarget.gestureKind,
+        nodeIds: [...nodeIds],
+        overrides: projections,
+      });
+      this.projectedNodeIds = new Set(projections.keys());
+      return;
+    }
+    const localScene = this.previewTarget.scene;
+    localScene.batch(() => {
       for (const nodeId of this.projectedNodeIds) {
-        this.localScene.releaseOverride(nodeId);
+        localScene.releaseOverride(nodeId);
       }
       for (const [nodeId, patch] of projections) {
-        this.localScene.overrideNode(nodeId, patch);
+        localScene.overrideNode(nodeId, patch);
       }
     });
     this.projectedNodeIds = new Set(projections.keys());
@@ -86,7 +129,14 @@ class SceneLiveEditProjection implements LiveEditProjection<
   }
 
   release(): void {
-    this.localScene.clear();
+    if (this.previewTarget.kind === 'local-scene') {
+      this.previewTarget.scene.clear();
+    } else if (
+      this.previewTarget.presence.getLocalPresence()?.gestureId ===
+      this.gestureId
+    ) {
+      this.previewTarget.presence.setLocalPresence(null);
+    }
     this.projectedNodeIds.clear();
   }
 
@@ -150,13 +200,9 @@ export class SceneLiveEditSession {
   constructor(options: {
     readonly state: Pick<
       CanvasStateProvider,
-      'getGraph' | 'getActivePageId' | 'getComponentIndex'
+      'getGraph' | 'getActivePageId' | 'getComponentIndex' | 'commitEditIntents'
     >;
-    readonly localScene: OwnedLocalScene;
-    readonly commit: (
-      label: string,
-      intents: readonly EditIntent[],
-    ) => Promise<void>;
+    readonly preview: SceneLiveEditPreview;
   }) {
     const readLatest = (): SceneEditRead => ({
       pageId: options.state.getActivePageId(),
@@ -165,15 +211,21 @@ export class SceneLiveEditSession {
     });
     const projection = new SceneLiveEditProjection({
       readLatest,
-      localScene: options.localScene,
+      preview: options.preview,
     });
+    const owner =
+      options.preview.kind === 'local-scene'
+        ? options.preview.scene.owner
+        : (options.preview.owner ?? Symbol('scene-live-edit'));
     this.session = new LiveEditSession({
-      owner: options.localScene.owner,
+      owner,
       projection,
       readLatest,
       getCommitIdentity: () => options.state.getGraph(),
       runAction: (label, action) =>
-        Promise.resolve(action((intents) => options.commit(label, intents))),
+        Promise.resolve(
+          action((intents) => options.state.commitEditIntents(label, intents)),
+        ),
     });
   }
 

@@ -132,6 +132,7 @@ function makeProvider(
       graph.batchUpdate(() => fn(graph));
       return Promise.resolve();
     },
+    commitEditIntents: async () => undefined,
     commitEphemeral: (fn) => fn(),
     select: vi.fn((targets) => {
       selectedIds.clear();
@@ -294,7 +295,11 @@ async function click(
   opts: { shiftKey?: boolean } = {},
 ): Promise<void> {
   s.handler.onPointerDown(
-    pointerEvent('pointerdown', { clientX: point.x, clientY: point.y, ...opts }),
+    pointerEvent('pointerdown', {
+      clientX: point.x,
+      clientY: point.y,
+      ...opts,
+    }),
     s.canvas,
   );
   await s.handler.onPointerUp(
@@ -332,8 +337,8 @@ function worldXY(graph: SceneGraph, id: string): { x: number; y: number } {
 
 function cursorAfter(grab: Point, pivot: Point, deltaDeg: number): Point {
   const radius = Math.hypot(grab.x - pivot.x, grab.y - pivot.y);
-  const angle = Math.atan2(grab.y - pivot.y, grab.x - pivot.x) +
-    (deltaDeg * Math.PI) / 180;
+  const angle =
+    Math.atan2(grab.y - pivot.y, grab.x - pivot.x) + (deltaDeg * Math.PI) / 180;
   return {
     x: pivot.x + Math.cos(angle) * radius,
     y: pivot.y + Math.sin(angle) * radius,
