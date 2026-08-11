@@ -1,7 +1,4 @@
-import {
-  encodeNativeSceneSnapshot,
-  hashNativeSceneSnapshot,
-} from '@repo/engine/serialization';
+import * as NativeSceneSerialization from '@repo/engine/serialization';
 import {
   createNode,
   setPlainTextOnYFragment,
@@ -25,6 +22,7 @@ import {
 import type { PostInsertEditBatchV1 } from '../../../src/operations/candidate/postInsertEditContract';
 import type { WorkspaceDoc } from '../../../src/doc/WorkspaceDoc';
 import { candidateCommitLedgerFor } from '../../../src/operations/candidate/candidateCommitLedger';
+import { issuePostInsertEditCaptureBaselineAuthority } from '../../../src/operations/candidate/postInsertEditCaptureBaseline';
 import { projectPostInsertEditNode } from '../../../src/operations/candidate/postInsertEditPrivacyProjection';
 
 const DIGEST_A = `sha256:${'a'.repeat(64)}`;
@@ -58,8 +56,11 @@ function textNode(id: string, text: string): BaseNode {
 
 function committedSnapshotHash(workspace: WorkspaceDoc): string {
   const page = workspace.getPages()[0]!;
-  return hashNativeSceneSnapshot(
-    encodeNativeSceneSnapshot(page.sceneGraph, page.sceneGraph.getRootIds()),
+  return NativeSceneSerialization.hashNativeSceneSnapshot(
+    NativeSceneSerialization.encodeNativeSceneSnapshot(
+      page.sceneGraph,
+      page.sceneGraph.getRootIds(),
+    ),
   );
 }
 
@@ -144,6 +145,10 @@ async function fixture(
       nonceHash: DIGEST_A,
     });
   }, workspace);
+  const baselineAuthority = issuePostInsertEditCaptureBaselineAuthority(
+    workspace,
+    committedReceipt,
+  );
   workspace.undo.clear();
   const batches: PostInsertEditBatchV1[] = [];
   const sink: PostInsertEditSinkPort = {
@@ -158,6 +163,7 @@ async function fixture(
     sink,
     clock: clock(),
     receipt: committedReceipt,
+    baselineAuthority,
   };
 }
 
@@ -171,6 +177,7 @@ function captureInput(
     runId: 'run-1',
     decisionHash: DIGEST_B,
     receipt: input.receipt,
+    baselineAuthority: input.baselineAuthority,
     capturePolicyHash: DIGEST_A,
     sessionId: 'session-1',
     clock: input.clock,
@@ -225,6 +232,7 @@ describe('post-insert edit capture session', () => {
       runId: 'run-1',
       decisionHash: DIGEST_B,
       receipt: {} as CandidateCommitReceiptV1,
+      baselineAuthority: {} as never,
       capturePolicyHash: DIGEST_A,
       sessionId: 'session-1',
       clock: new Proxy({} as PostInsertEditClockPort, {
@@ -343,6 +351,66 @@ describe('post-insert edit capture session', () => {
       'afterTransaction',
       expect.any(Function),
     );
+    await input.workspace.destroy();
+  });
+
+  it('rejects an opaque baseline forged for no commit or issued by another workspace', async () => {
+    const first = await fixture();
+    const second = await fixture();
+    const on = vi.spyOn(second.workspace.ydoc, 'on');
+
+    expect(Object.isFrozen(first.baselineAuthority)).toBe(true);
+    expect(Reflect.ownKeys(first.baselineAuthority as object)).toEqual([]);
+    expect(() =>
+      start(second, { baselineAuthority: Object.freeze({}) }),
+    ).toThrow(/invalid post-insert edit capture authority/i);
+    expect(() =>
+      start(second, { baselineAuthority: first.baselineAuthority }),
+    ).toThrow(/invalid post-insert edit capture authority/i);
+    expect(on).not.toHaveBeenCalledWith(
+      'afterTransaction',
+      expect.any(Function),
+    );
+
+    await first.workspace.destroy();
+    await second.workspace.destroy();
+  });
+
+  it('fails closed on an intervening workspace transaction outside the committed roots', async () => {
+    const input = await fixture();
+    const on = vi.spyOn(input.workspace.ydoc, 'on');
+    await input.workspace.atomic('unrelated post-commit edit', () => {
+      input.graph.updateNode('outside-root', {
+        name: 'raw-unrelated-post-commit-sentinel',
+      });
+    });
+
+    expect(() => start(input)).toThrow(
+      /invalid post-insert edit capture authority/i,
+    );
+    expect(on).not.toHaveBeenCalledWith(
+      'afterTransaction',
+      expect.any(Function),
+    );
+    await input.workspace.destroy();
+  });
+
+  it('starts from a commit-issued content-free baseline without full-scene serialization or hashing', async () => {
+    const input = await fixture();
+    const encode = vi.spyOn(
+      NativeSceneSerialization,
+      'encodeNativeSceneSnapshot',
+    );
+    const hash = vi.spyOn(NativeSceneSerialization, 'hashNativeSceneSnapshot');
+
+    const session = start(input);
+
+    expect(encode).not.toHaveBeenCalled();
+    expect(hash).not.toHaveBeenCalled();
+    await expect(session.flush()).resolves.toMatchObject({ status: 'empty' });
+    await session.close();
+    encode.mockRestore();
+    hash.mockRestore();
     await input.workspace.destroy();
   });
 

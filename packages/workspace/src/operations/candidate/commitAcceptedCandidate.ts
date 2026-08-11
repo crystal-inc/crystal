@@ -59,6 +59,11 @@ import {
 } from './candidatePlacementContracts';
 import { hashCandidatePlacementOperations } from './candidatePlacementFingerprints';
 import { CandidatePlacementError } from './candidatePlacementExecution';
+import {
+  issuePostInsertEditCaptureBaselineAuthority,
+  postInsertEditCaptureBaselineAuthorityFor,
+  type PostInsertEditCaptureBaselineAuthority,
+} from './postInsertEditCaptureBaseline';
 
 export interface CandidateCommitDependencyAuthority {
   readonly readCurrent: (
@@ -111,6 +116,8 @@ export type CommitAcceptedCandidateResult =
       readonly ok: true;
       readonly receipt: CandidateCommitReceiptV1;
       readonly replayed: boolean;
+      /** Process-local only and non-enumerable; never part of a wire receipt. */
+      readonly captureBaselineAuthority: PostInsertEditCaptureBaselineAuthority | null;
     }
   | {
       readonly ok: false;
@@ -476,8 +483,19 @@ function staticParse(input: CommitAcceptedCandidateInput): ParsedCommitInput {
 function success(
   receipt: CandidateCommitReceiptV1,
   replayed: boolean,
+  captureBaselineAuthority: PostInsertEditCaptureBaselineAuthority | null = null,
 ): CommitAcceptedCandidateResult {
-  return Object.freeze({ ok: true, receipt, replayed });
+  const result = { ok: true as const, receipt, replayed } as Extract<
+    CommitAcceptedCandidateResult,
+    { readonly ok: true }
+  >;
+  Object.defineProperty(result, 'captureBaselineAuthority', {
+    configurable: false,
+    enumerable: false,
+    value: captureBaselineAuthority,
+    writable: false,
+  });
+  return Object.freeze(result);
 }
 
 function failureUnsafe(
@@ -866,7 +884,28 @@ function runCommitAction(
           result.error.message,
         );
       }
-      return result.value;
+      const committed = result.value;
+      if (!committed.ok) return committed;
+      try {
+        const captureBaselineAuthority = committed.replayed
+          ? postInsertEditCaptureBaselineAuthorityFor(
+              input.workspace,
+              committed.receipt,
+            )
+          : issuePostInsertEditCaptureBaselineAuthority(
+              input.workspace,
+              committed.receipt,
+            );
+        return success(
+          committed.receipt,
+          committed.replayed,
+          captureBaselineAuthority,
+        );
+      } catch {
+        // The candidate commit is already durable. A missing process-local
+        // capture authority may disable capture but must not rewrite success.
+        return success(committed.receipt, committed.replayed);
+      }
     });
 }
 
@@ -876,7 +915,13 @@ async function commitParsed(
 ): Promise<CommitAcceptedCandidateResult> {
   try {
     const replay = readReplay(input);
-    if (replay) return success(replay, true);
+    if (replay) {
+      return success(
+        replay,
+        true,
+        postInsertEditCaptureBaselineAuthorityFor(input.workspace, replay),
+      );
+    }
     if (
       input.workspace.getWorkspaceId() !==
       input.capability.contextRef.workspaceId

@@ -381,6 +381,10 @@ describe('commitAcceptedCandidate', () => {
       }
       expect(result.ok).toBe(true);
       expect(result.replayed).toBe(false);
+      expect(result.captureBaselineAuthority).not.toBeNull();
+      expect(Object.keys(result).sort()).toEqual(
+        ['ok', 'receipt', 'replayed'].sort(),
+      );
       expect(updates).toHaveLength(1);
       expect(fixture.workspace.undo.undoStackLength).toBe(beforeUndo + 1);
       expect(fixture.workspace.undo.peekUndoLabel()).toBe('Apply AI design');
@@ -428,6 +432,11 @@ describe('commitAcceptedCandidate', () => {
         receipt: result.receipt,
         replayed: true,
       });
+      if (replayWhileUndone.ok) {
+        expect(replayWhileUndone.captureBaselineAuthority).toBe(
+          result.captureBaselineAuthority,
+        );
+      }
       expect(
         fixture.page.sceneGraph.getNode(fixture.candidateRootId),
       ).toBeUndefined();
@@ -452,6 +461,11 @@ describe('commitAcceptedCandidate', () => {
         receipt: result.receipt,
         replayed: true,
       });
+      if (replay.ok) {
+        expect(replay.captureBaselineAuthority).toBe(
+          result.captureBaselineAuthority,
+        );
+      }
       expect(updates).toHaveLength(updateCount);
       expect(fixture.workspace.undo.undoStackLength).toBe(undoDepth);
       expect(fixture.dependencyAuthority.readCurrent).toHaveBeenCalledTimes(

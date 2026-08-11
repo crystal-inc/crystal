@@ -170,3 +170,4 @@ export {
   type PostInsertEditFlushStatusV1,
   type PostInsertEditSinkPort,
 } from './postInsertEditCapture';
+export type { PostInsertEditCaptureBaselineAuthority } from './postInsertEditCaptureBaseline';
