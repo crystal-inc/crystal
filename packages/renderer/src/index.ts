@@ -145,6 +145,7 @@ export {
   type LiveEditSessionOptions,
 } from './interactions/LiveEditSession';
 export { NodeLiveEditSession } from './interactions/NodeLiveEditSession';
+export { SceneLiveEditSession } from './interactions/SceneLiveEditSession';
 export {
   StagedPathCreation,
   type StagedPathCreationOptions,
