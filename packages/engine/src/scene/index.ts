@@ -102,3 +102,10 @@ export type {
   OverlayOwner,
   OwnedLocalScene,
 } from './LocalSceneView';
+export {
+  sceneTargetKey,
+  type ComponentLayerId,
+  type ComponentLayerPath,
+  type SceneTarget,
+  type SceneTargetKey,
+} from './targets';

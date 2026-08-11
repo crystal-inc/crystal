@@ -38,6 +38,8 @@ export type {
   AccessibilityConfig,
   AccessibleSceneRole,
   CleanupConfig,
+  ComponentConfig,
+  ComponentConfigMap,
   DisplayConfig,
   SelectionConfig,
   SelectionVisualState,
@@ -47,6 +49,8 @@ export type {
   DirectCreationInteraction,
   NodeTypeDefinition,
   NodeTypeDefinitionMap,
+  ValidatorContext,
+  ValidatorFn,
 } from './types';
 
 export type {
