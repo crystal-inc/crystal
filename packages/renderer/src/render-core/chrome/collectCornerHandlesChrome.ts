@@ -26,7 +26,7 @@ import type { PresenceProvider } from '../../core/PresenceProvider';
 import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import { CORNER_RADIUS_MIN_SIZE } from '../../config';
 import { toVisualCornerOrder } from '../../interactions/helpers/selectionHitGeometry';
-import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
+import { effectiveWorldBoxProjection } from '../../rendering/helpers/effectiveWorldBox';
 import { degToRad, type FlatCornerHandles } from './encodeChrome';
 
 export interface CollectCornerHandlesChromeInputs {
@@ -65,14 +65,15 @@ export function collectCornerHandlesChrome(
   const transformFrame = createEffectiveTransformFrame(
     presence.getLocalPresence(),
   );
-  const box = effectiveWorldBox(
+  const projection = effectiveWorldBoxProjection(
     graph,
     worldTransformCache,
     presence,
     id,
     transformFrame,
   );
-  if (!box) return null;
+  if (!projection) return null;
+  const { box, flipHorizontal } = projection;
   const { width, height } = box;
   if (
     width * scale < CORNER_RADIUS_MIN_SIZE ||
@@ -97,10 +98,7 @@ export function collectCornerHandlesChrome(
   // and stays in lockstep with the hit-test (`buildCornerRadiusHitHandles`). The
   // box corners themselves don't move under a flip; the complete projected box
   // preserves their affine placement while this remap preserves radius identity.
-  const radii = toVisualCornerOrder(
-    stored,
-    node.components.transform.flipHorizontal ?? false,
-  );
+  const radii = toVisualCornerOrder(stored, flipHorizontal);
 
   return {
     x: box.x,

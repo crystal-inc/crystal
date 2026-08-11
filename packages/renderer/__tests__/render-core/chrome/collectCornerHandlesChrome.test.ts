@@ -211,6 +211,78 @@ describe('collectCornerHandlesChrome', () => {
     expect(result!.radii).toEqual([4, 8, 12, 16]);
   });
 
+  it('permutes asymmetric radii through an effective ancestor mirror', () => {
+    const parent = makeNode('parent', {
+      width: 300,
+      height: 200,
+      flipHorizontal: true,
+    });
+    const child = {
+      ...makeNode(
+        'child',
+        { x: 40, y: 30, width: 120, height: 80 },
+        perCornerValue({
+          topLeft: 4,
+          topRight: 8,
+          bottomRight: 12,
+          bottomLeft: 16,
+        }),
+      ),
+      parentId: parent.id,
+    };
+    const graph = makeGraph({ parent, child });
+
+    const result = collectCornerHandlesChrome({
+      ...baseInputs(),
+      selectedIds: new Set([child.id]),
+      graph,
+    });
+
+    expect(result!.radii).toEqual([8, 4, 16, 12]);
+  });
+
+  it('permutes asymmetric radii through a live effective flip', () => {
+    const node = makeNode(
+      'a',
+      { width: 120, height: 80, flipHorizontal: false },
+      perCornerValue({
+        topLeft: 4,
+        topRight: 8,
+        bottomRight: 12,
+        bottomLeft: 16,
+      }),
+    );
+    const graph = makeGraph({ a: node });
+    const livePresence: PresenceProvider = {
+      ...noPresence,
+      getLocalPresence: () => ({
+        gestureId: 'live-flip',
+        kind: 'resize',
+        nodeIds: [node.id],
+        overrides: new Map([
+          [
+            node.id,
+            {
+              transform: {
+                ...node.components.transform,
+                flipHorizontal: true,
+              },
+            },
+          ],
+        ]),
+      }),
+    } as PresenceProvider;
+
+    const result = collectCornerHandlesChrome({
+      ...baseInputs(),
+      selectedIds: new Set([node.id]),
+      graph,
+      presence: livePresence,
+    });
+
+    expect(result!.radii).toEqual([8, 4, 16, 12]);
+  });
+
   it('converts world rotation from degrees to radians on the wire', () => {
     const graph = makeGraph({
       a: makeNode(

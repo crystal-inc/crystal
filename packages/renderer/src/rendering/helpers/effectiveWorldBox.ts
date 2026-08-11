@@ -23,6 +23,12 @@ import {
 } from '../../core/effectiveTransform';
 import type { ChromeWorldBox } from './selectionGeometry';
 
+export interface EffectiveWorldBoxProjection {
+  readonly box: ChromeWorldBox;
+  /** True when the complete effective local-to-world affine reverses parity. */
+  readonly flipHorizontal: boolean;
+}
+
 const UNIT_BOX: TransformComponent = {
   x: 0,
   y: 0,
@@ -78,14 +84,14 @@ function orientationFromCorners(
   return isFiniteAffine(orientation) ? orientation : null;
 }
 
-/** Project one node's complete effective affine corners into a chrome world box. */
-export function effectiveWorldBox(
+/** Project one node's complete effective affine corners and mirror parity. */
+export function effectiveWorldBoxProjection(
   graph: SceneGraphLike,
   cache: WorldTransformCache,
   presence: PresenceProvider,
   nodeId: string,
   frame = createEffectiveTransformFrame(presence.getLocalPresence()),
-): ChromeWorldBox | null {
+): EffectiveWorldBoxProjection | null {
   const corners = getEffectiveWorldCorners(
     graph,
     cache,
@@ -145,5 +151,27 @@ export function effectiveWorldBox(
     rotation: projectedOrientation.rotation,
     skew: projectedOrientation.skew ?? 0,
   };
-  return isFiniteAffineBox(box) ? box : null;
+  return isFiniteAffineBox(box)
+    ? {
+        box,
+        flipHorizontal: projectedOrientation.flipHorizontal ?? false,
+      }
+    : null;
+}
+
+/** Project one node's complete effective affine corners into a chrome world box. */
+export function effectiveWorldBox(
+  graph: SceneGraphLike,
+  cache: WorldTransformCache,
+  presence: PresenceProvider,
+  nodeId: string,
+  frame = createEffectiveTransformFrame(presence.getLocalPresence()),
+): ChromeWorldBox | null {
+  return effectiveWorldBoxProjection(
+    graph,
+    cache,
+    presence,
+    nodeId,
+    frame,
+  )?.box ?? null;
 }
