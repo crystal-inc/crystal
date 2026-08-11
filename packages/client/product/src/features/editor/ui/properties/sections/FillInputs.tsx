@@ -41,6 +41,8 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
   return (
     <Properties.Section
       label='Fill'
+      showDisclosure={showMixed || fills.length > 0}
+      empty={!showMixed && fills.length === 0}
       action={
         ids.length >= 1 ? (
           // A mixed selection's "+" collapses to one default fill ("click + to
@@ -89,9 +91,6 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
                 onRemove={() => removeFill(i)}
               />
             ))}
-            {fills.length === 0 && (
-              <Properties.EmptyState>No fills</Properties.EmptyState>
-            )}
           </>
         )}
       </Properties.Stack>

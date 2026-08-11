@@ -1,13 +1,10 @@
-import type { PageGroupColor } from '@repo/workspace';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { pageGroupColorVar } from './PageGroupCapsule';
 import { useSingleOrDoubleClick } from './useSingleOrDoubleClick';
 
 interface PageGroupChipProps {
   groupId: string;
   name: string;
-  color: PageGroupColor;
   activePageName: string | null;
   dropActive?: boolean;
   insertBefore?: boolean;
@@ -20,7 +17,6 @@ interface PageGroupChipProps {
 export function PageGroupChip({
   groupId,
   name,
-  color,
   activePageName,
   dropActive = false,
   insertBefore = false,
@@ -29,7 +25,6 @@ export function PageGroupChip({
   onExpand,
   onStartRename,
 }: PageGroupChipProps) {
-  const hue = pageGroupColorVar(color);
   const label = activePageName ? `${name} · ${activePageName}` : name;
   const { ref, isDragging } = useDraggable(groupId);
   const click = useSingleOrDoubleClick(onExpand, onStartRename, ignoreClick);
@@ -44,28 +39,20 @@ export function PageGroupChip({
       data-page-group-id={groupId}
       {...click}
       className={cn(
-        'relative flex h-[32px] max-w-[220px] shrink-0 items-center gap-1.5 rounded-[12px] px-3 py-0.5 text-label font-medium leading-[1.25] shadow-[inset_0_0_0_1px_var(--page-group-edge)] transition-[color,background-color,box-shadow,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+        'relative flex h-[32px] max-w-[220px] shrink-0 items-center gap-1.5 rounded-[12px] bg-[var(--page-group-bg)] px-3 py-0.5 text-label font-medium leading-[1.25] transition-[color,background-color,box-shadow,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]',
         activePageName
           ? 'text-foreground'
           : 'text-foreground-secondary hover:text-foreground',
-        dropActive && 'ring-2 ring-primary/40',
+        dropActive && 'ring-2 ring-[var(--page-strip-feedback)]',
         isDragging && 'opacity-40',
       )}
-      style={{
-        backgroundColor: `color-mix(in srgb, ${hue} 8%, transparent)`,
-      }}
     >
       {insertBefore ? (
         <span
           aria-hidden='true'
-          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
         />
       ) : null}
-      <span
-        aria-hidden='true'
-        className='size-1.5 shrink-0 rounded-full'
-        style={{ backgroundColor: hue }}
-      />
       <span className='truncate'>{name}</span>
       {activePageName ? (
         <>
@@ -83,7 +70,7 @@ export function PageGroupChip({
       {insertAfter ? (
         <span
           aria-hidden='true'
-          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
         />
       ) : null}
     </button>

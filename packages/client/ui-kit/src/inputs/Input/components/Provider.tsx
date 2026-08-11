@@ -57,9 +57,11 @@ export function Provider({
     [min, max, precision],
   );
 
-  const displayValue = precision > 0 ? value.toFixed(precision) : String(Math.round(value));
-
-  const { scrubbing, startScrub } = useScrub({
+  const {
+    scrubbing,
+    displayValue: scrubDisplayValue,
+    startScrub,
+  } = useScrub({
     value,
     onChange,
     clamp,
@@ -68,6 +70,10 @@ export function Provider({
     onScrubEnd,
     onScrubCancel,
   });
+  const displayValue =
+    precision > 0
+      ? scrubDisplayValue.toFixed(precision)
+      : String(Math.round(scrubDisplayValue));
 
   const commitEdit = useCallback(
     (raw: string) => {

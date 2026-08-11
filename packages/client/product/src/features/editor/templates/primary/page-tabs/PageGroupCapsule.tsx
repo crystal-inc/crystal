@@ -1,18 +1,12 @@
 import type { ReactNode } from 'react';
-import type { PageGroupColor } from '@repo/workspace';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useSingleOrDoubleClick } from './useSingleOrDoubleClick';
 
-export function pageGroupColorVar(color: PageGroupColor): string {
-  return `var(--page-group-${color})`;
-}
-
 interface PageGroupCapsuleProps {
   groupId: string;
   name: string;
-  color: PageGroupColor;
   editing: boolean;
   dropActive?: boolean;
   insertBefore?: boolean;
@@ -28,7 +22,6 @@ interface PageGroupCapsuleProps {
 export function PageGroupCapsule({
   groupId,
   name,
-  color,
   editing,
   dropActive = false,
   insertBefore = false,
@@ -40,7 +33,6 @@ export function PageGroupCapsule({
   onEditComplete,
   children,
 }: PageGroupCapsuleProps) {
-  const hue = pageGroupColorVar(color);
   const { ref, isDragging } = useDraggable(groupId);
   const click = useSingleOrDoubleClick(onCollapse, onStartRename, ignoreClick);
 
@@ -51,18 +43,15 @@ export function PageGroupCapsule({
       id={`page-group-${groupId}`}
       data-page-group-id={groupId}
       className={cn(
-        'relative flex h-[32px] shrink-0 items-center gap-0.5 rounded-[12px] p-0.5 shadow-[inset_0_0_0_1px_var(--page-group-edge)]',
-        dropActive && 'ring-2 ring-primary/40',
+        'relative flex h-[32px] shrink-0 items-center gap-0.5 rounded-[12px] bg-[var(--page-group-bg)] p-0.5',
+        dropActive && 'ring-2 ring-[var(--page-strip-feedback)]',
         isDragging && 'opacity-40',
       )}
-      style={{
-        backgroundColor: `color-mix(in srgb, ${hue} 8%, transparent)`,
-      }}
     >
       {insertBefore ? (
         <span
           aria-hidden='true'
-          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
         />
       ) : null}
       {editing ? (
@@ -77,13 +66,8 @@ export function PageGroupCapsule({
           type='button'
           aria-label={`Collapse ${name}`}
           {...click}
-          className='flex h-[28px] shrink-0 items-center gap-1.5 rounded-[10px] px-2.5 text-label font-medium leading-[1.25] text-foreground-secondary transition-colors hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+          className='flex h-[28px] shrink-0 items-center rounded-[10px] px-2.5 text-label font-medium leading-[1.25] text-foreground-secondary transition-colors hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]'
         >
-          <span
-            aria-hidden='true'
-            className='size-1.5 shrink-0 rounded-full'
-            style={{ backgroundColor: hue }}
-          />
           <span className='max-w-[120px] truncate'>{name}</span>
         </button>
       )}
@@ -91,7 +75,7 @@ export function PageGroupCapsule({
       {insertAfter ? (
         <span
           aria-hidden='true'
-          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
         />
       ) : null}
     </div>

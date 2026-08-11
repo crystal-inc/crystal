@@ -49,7 +49,7 @@ export function PageTab({
       {insertBefore ? (
         <span
           aria-hidden='true'
-          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+          className='absolute -left-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
         />
       ) : null}
       <button
@@ -64,9 +64,9 @@ export function PageTab({
         onContextMenu={onContextMenu}
         onDoubleClick={onStartRename}
         className={cn(
-          'flex h-[28px] max-w-[168px] shrink-0 items-center justify-center rounded-[10px] px-3 text-label font-medium leading-[1.25] transition-[color,background-color,box-shadow,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+          'flex h-[28px] max-w-[168px] shrink-0 items-center justify-center rounded-[10px] px-3 text-label font-medium leading-[1.25] transition-[color,background-color,box-shadow,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]',
           active
-            ? 'min-w-[72px] bg-[var(--page-tab-active-bg)] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-active-edge),0_1px_2px_var(--page-tab-active-shadow)]'
+            ? 'min-w-[72px] bg-[var(--page-tab-active-bg)] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]'
             : 'min-w-[52px] text-foreground-secondary hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground',
           selected &&
             !active &&
@@ -79,7 +79,7 @@ export function PageTab({
       {insertAfter ? (
         <span
           aria-hidden='true'
-          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-primary'
+          className='absolute -right-1 top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]'
         />
       ) : null}
     </span>
@@ -112,7 +112,7 @@ function PageTabNameInput({
           bindings.onBlur();
           onFinish();
         }}
-        className='h-full w-full appearance-none rounded-[10px] border-0 bg-[var(--page-tab-active-bg)] px-3 text-label font-medium leading-[1.25] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-active-edge),0_1px_2px_var(--page-tab-active-shadow)] outline-none'
+        className='h-full w-full appearance-none rounded-[10px] border-0 bg-[var(--page-tab-active-bg)] px-3 text-label font-medium leading-[1.25] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)] outline-none'
       />
     </div>
   );

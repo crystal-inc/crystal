@@ -37,11 +37,23 @@ export const MIXED_PAINT_PICKER: ColorPickerCapabilities = {
   advanced: false,
 };
 
-interface EditorColorPickerPopoverProps
-  extends Omit<
-    ColorPickerPopoverProps,
-    'advanced' | 'documentColors' | 'sidecarBoundaryElement' | 'surface'
-  > {
+export const CANVAS_COLOR_PICKER = {
+  paintTypes: ['solid'],
+  solidOpacity: 'none',
+  documentColors: false,
+  advanced: false,
+  placement: 'anchor',
+} satisfies ColorPickerCapabilities;
+
+export const RGBA_COLOR_PICKER = {
+  ...CANVAS_COLOR_PICKER,
+  solidOpacity: 'color-alpha',
+} satisfies ColorPickerCapabilities;
+
+interface EditorColorPickerPopoverProps extends Omit<
+  ColorPickerPopoverProps,
+  'advanced' | 'documentColors' | 'sidecarBoundaryElement' | 'surface'
+> {
   advanced?: ReactNode;
 }
 

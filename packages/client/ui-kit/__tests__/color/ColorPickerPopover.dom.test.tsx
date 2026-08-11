@@ -193,9 +193,7 @@ describe('<ColorPickerPopover> floating surface', () => {
       />,
     );
 
-    expect(
-      screen.queryByRole('combobox', { name: 'Paint type' }),
-    ).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Paint type' })).toBeNull();
     expect(screen.queryByRole('slider', { name: 'Opacity' })).toBeNull();
     expect(screen.queryByText('Document colors')).toBeNull();
     expect(screen.queryByText('Advanced')).toBeNull();
@@ -286,6 +284,98 @@ describe('<ColorPickerPopover> floating surface', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it('moves the hue handle before the controlled paint commits', () => {
+    let hueSeenByPreview = '';
+    const anchorElement = createAnchor();
+    const onChange = vi.fn(() => {
+      hueSeenByPreview =
+        screen
+          .getByRole('slider', { name: 'Hue' })
+          .getAttribute('aria-valuenow') ?? '';
+    });
+    const view = render(
+      <ColorPickerPopover
+        anchorElement={anchorElement}
+        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }}
+        opacity={1}
+        capabilities={SOLID_CAPABILITIES}
+        surface={SURFACE}
+        onChange={onChange}
+        onClose={noop}
+      />,
+    );
+    const hue = screen.getByRole('slider', { name: 'Hue' });
+    hue.getBoundingClientRect = () => new DOMRect(0, 0, 100, 12);
+
+    fireEvent.pointerDown(hue, { pointerId: 7, clientX: 0 });
+    fireEvent.pointerMove(hue, { pointerId: 7, clientX: 50 });
+
+    expect(hueSeenByPreview).toBe('180');
+    expect(hue.getAttribute('aria-valuenow')).toBe('180');
+
+    fireEvent.pointerUp(hue, { pointerId: 7, clientX: 50 });
+    expect(hue.getAttribute('aria-valuenow')).toBe('180');
+
+    // Once the controlled paint catches up, returning to the original color
+    // (for example via undo) must not revive the completed interaction draft.
+    view.rerender(
+      <ColorPickerPopover
+        anchorElement={anchorElement}
+        paint={{ type: 'solid', color: { r: 0, g: 1, b: 1, a: 1 } }}
+        opacity={1}
+        capabilities={SOLID_CAPABILITIES}
+        surface={SURFACE}
+        onChange={onChange}
+        onClose={noop}
+      />,
+    );
+    view.rerender(
+      <ColorPickerPopover
+        anchorElement={anchorElement}
+        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }}
+        opacity={1}
+        capabilities={SOLID_CAPABILITIES}
+        surface={SURFACE}
+        onChange={onChange}
+        onClose={noop}
+      />,
+    );
+    expect(hue.getAttribute('aria-valuenow')).toBe('0');
+  });
+
+  it('cancels an active drag on unmount without a flushSync lifecycle warning', () => {
+    const onInteractionCancel = vi.fn();
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    try {
+      const view = render(
+        <ColorPickerPopover
+          anchorElement={createAnchor()}
+          paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }}
+          opacity={1}
+          capabilities={SOLID_CAPABILITIES}
+          surface={SURFACE}
+          onChange={noop}
+          onClose={noop}
+          onInteractionCancel={onInteractionCancel}
+        />,
+      );
+      const hue = screen.getByRole('slider', { name: 'Hue' });
+      hue.getBoundingClientRect = () => new DOMRect(0, 0, 100, 12);
+
+      fireEvent.pointerDown(hue, { pointerId: 9, clientX: 0 });
+      view.unmount();
+
+      expect(onInteractionCancel).toHaveBeenCalledTimes(1);
+      expect(consoleError.mock.calls.flat().join(' ')).not.toContain(
+        'flushSync was called from inside a lifecycle method',
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
 });
 
 describe('<ColorPickerPopover> solid opacity dispatch', () => {
@@ -303,7 +393,9 @@ describe('<ColorPickerPopover> solid opacity dispatch', () => {
     );
 
     expect(
-      screen.getByRole('slider', { name: 'Opacity' }).getAttribute('aria-valuenow'),
+      screen
+        .getByRole('slider', { name: 'Opacity' })
+        .getAttribute('aria-valuenow'),
     ).toBe('40');
   });
 
@@ -400,9 +492,9 @@ describe('<ColorPickerPopover> single type selector preserves stops', () => {
       />,
     );
 
-    expect(screen.getAllByRole('combobox', { name: 'Paint type' })).toHaveLength(
-      1,
-    );
+    expect(
+      screen.getAllByRole('combobox', { name: 'Paint type' }),
+    ).toHaveLength(1);
     await user.click(screen.getByRole('combobox', { name: 'Paint type' }));
     await user.click(screen.getByRole('option', { name: 'Radial' }));
 
@@ -435,9 +527,7 @@ describe('<ColorPickerPopover> single type selector preserves stops', () => {
     );
 
     selectGradientStop('green');
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Use #33CC66' }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Use #33CC66' }));
     const editedStops = (latestPaint as GradientPaint).stops;
 
     expect(
@@ -451,9 +541,8 @@ describe('<ColorPickerPopover> single type selector preserves stops', () => {
     expect(latestPaint.type).toBe('radial-gradient');
     expect((latestPaint as GradientPaint).stops).toEqual(editedStops);
     expect(
-      (latestPaint as GradientPaint).stops.find(
-        (stop) => stop.id === 'green',
-      )?.color,
+      (latestPaint as GradientPaint).stops.find((stop) => stop.id === 'green')
+        ?.color,
     ).toEqual(chosen);
     expect(
       (latestPaint as GradientPaint).stops.find((stop) => stop.id === 'red')
@@ -485,9 +574,8 @@ describe('<ColorPickerPopover> single type selector preserves stops', () => {
     editOpacity(0.35);
 
     expect(
-      (latestPaint as GradientPaint).stops.find(
-        (stop) => stop.id === 'green',
-      )?.color.a,
+      (latestPaint as GradientPaint).stops.find((stop) => stop.id === 'green')
+        ?.color.a,
     ).toBeCloseTo(0.35);
     expect(
       (latestPaint as GradientPaint).stops.find((stop) => stop.id === 'red')

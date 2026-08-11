@@ -25,9 +25,16 @@ interface PaintRowProps {
 }
 
 export function PaintRow({
-  nodeId, paint, opacity, visible,
-  paintTarget, opacityTarget,
-  onPaintChange, onOpacityChange, onToggleVisibility, onRemove,
+  nodeId,
+  paint,
+  opacity,
+  visible,
+  paintTarget,
+  opacityTarget,
+  onPaintChange,
+  onOpacityChange,
+  onToggleVisibility,
+  onRemove,
 }: PaintRowProps) {
   const displayedOpacity =
     paint.type === 'solid'
@@ -42,10 +49,7 @@ export function PaintRow({
     }
 
     const normalized = normalizeSolidOpacity(paint.color, nextOpacity);
-    onPaintChange(
-      { ...paint, color: normalized.color },
-      normalized.opacity,
-    );
+    onPaintChange({ ...paint, color: normalized.color }, normalized.opacity);
   }
 
   // The show/hide + remove are per-fill actions → the gutter, so the input pill
@@ -54,34 +58,51 @@ export function PaintRow({
     <Properties.Field
       gutter={
         <>
-          <IconButton icon={visible ? Eye : EyeOff} variant="compact" onClick={onToggleVisibility} />
-          <IconButton icon={Minus} variant="compact" onClick={onRemove} />
+          <IconButton
+            icon={visible ? Eye : EyeOff}
+            variant='compact'
+            size={13}
+            ariaLabel={visible ? 'Hide paint' : 'Show paint'}
+            onClick={onToggleVisibility}
+          />
+          <IconButton
+            icon={Minus}
+            variant='compact'
+            ariaLabel='Remove paint'
+            onClick={onRemove}
+          />
         </>
       }
     >
-      <InputRow>
-        <ColorInput
-          paint={paint}
-          opacity={opacity}
-          onPaintChange={onPaintChange}
-          nodeId={nodeId}
-          target={paintTarget}
-          capabilities={FULL_PAINT_PICKER}
-        />
-        <div className="w-px h-4 bg-[var(--panel-separator)]" />
-        <PropertyInput
-          value={Math.round(displayedOpacity * 100)}
-          onChange={handleOpacityChange}
-          nodeId={nodeId}
-          target={opacityTarget}
-          ariaLabel="Opacity"
-          suffix="%"
-          min={0}
-          max={100}
-          variant="inline"
-          className="!w-[54px] !px-1"
-        />
-      </InputRow>
+      <div className='grid min-w-0 grid-cols-[minmax(0,1fr)_64px]'>
+        <div className='min-w-0 pr-2'>
+          <InputRow className='min-w-0'>
+            <ColorInput
+              paint={paint}
+              opacity={opacity}
+              onPaintChange={onPaintChange}
+              nodeId={nodeId}
+              target={paintTarget}
+              capabilities={FULL_PAINT_PICKER}
+              swatchSize={18}
+              swatchAppearance='flat'
+            />
+          </InputRow>
+        </div>
+        <div className='min-w-0 border-l border-[var(--panel-separator)] pl-2'>
+          <PropertyInput
+            value={Math.round(displayedOpacity * 100)}
+            onChange={handleOpacityChange}
+            nodeId={nodeId}
+            target={opacityTarget}
+            ariaLabel='Opacity'
+            suffix='%'
+            min={0}
+            max={100}
+            className='[&_input]:text-left'
+          />
+        </div>
+      </div>
     </Properties.Field>
   );
 }

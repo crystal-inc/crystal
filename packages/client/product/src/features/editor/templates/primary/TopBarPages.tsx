@@ -174,7 +174,6 @@ export function TopBarPages() {
                 <PageGroupChip
                   groupId={group.id}
                   name={group.name}
-                  color={group.color}
                   activePageName={activeMember?.name ?? null}
                   dropActive={dropActive}
                   insertBefore={
@@ -196,7 +195,6 @@ export function TopBarPages() {
               <PageGroupCapsule
                 groupId={group.id}
                 name={group.name}
-                color={group.color}
                 editing={editingGroupId === group.id}
                 dropActive={dropActive}
                 insertBefore={
@@ -229,7 +227,7 @@ export function TopBarPages() {
             .then(setEditingPageId)
             .catch((error) => console.error('Add page failed:', error));
         }}
-        className='flex size-[30px] shrink-0 items-center justify-center rounded-xl text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+        className='flex size-7 shrink-0 items-center justify-center rounded-[9px] text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]'
       >
         <Plus aria-hidden='true' size={14} />
       </button>

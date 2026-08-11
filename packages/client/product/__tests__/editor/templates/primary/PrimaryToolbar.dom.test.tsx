@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { useToolStore } from '@/features/editor/core/stores/tools';
@@ -61,10 +61,20 @@ describe('PrimaryToolbar', () => {
     expect(separators[0]?.getAttribute('aria-hidden')).toBe('true');
     expect(separators[0]?.classList.contains('mx-1.5')).toBe(true);
     expect(separators[0]?.classList.contains('h-8')).toBe(true);
-    expect(separators[0]?.previousElementSibling?.querySelector('[aria-label="Move"]')).not.toBeNull();
-    expect(separators[0]?.nextElementSibling?.querySelector('[aria-label="Frame"]')).not.toBeNull();
-    expect(separators[1]?.previousElementSibling?.getAttribute('aria-label')).toBe('Text');
-    expect(separators[1]?.nextElementSibling?.getAttribute('aria-label')).toBe('Comment');
+    expect(
+      separators[0]?.previousElementSibling?.querySelector(
+        '[aria-label="Move"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      separators[0]?.nextElementSibling?.querySelector('[aria-label="Frame"]'),
+    ).not.toBeNull();
+    expect(
+      separators[1]?.previousElementSibling?.getAttribute('aria-label'),
+    ).toBe('Text');
+    expect(separators[1]?.nextElementSibling?.getAttribute('aria-label')).toBe(
+      'Comment',
+    );
     expect(screen.queryByRole('button', { name: 'AI' })).toBeNull();
   });
 
@@ -72,7 +82,9 @@ describe('PrimaryToolbar', () => {
     render(<PrimaryToolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const surface = toolbar.querySelector<HTMLElement>('[data-floating-container]');
+    const surface = toolbar.querySelector<HTMLElement>(
+      '[data-floating-container]',
+    );
 
     expect(surface).not.toBeNull();
     expect(surface!.dataset.tone).toBe('light');
@@ -89,7 +101,9 @@ describe('PrimaryToolbar', () => {
     const textButton = screen.getByRole('button', { name: 'Text' });
     const moveButton = screen.getByRole('button', { name: 'Move' });
     const moveMenuButton = screen.getByRole('button', { name: 'Move menu' });
-    const selection = container.querySelector('[data-toolbar-selection-bubble]');
+    const selection = container.querySelector(
+      '[data-toolbar-selection-bubble]',
+    );
 
     expect(textButton.classList.contains('h-10')).toBe(true);
     expect(textButton.classList.contains('w-10')).toBe(true);
@@ -131,6 +145,32 @@ describe('PrimaryToolbar', () => {
     expect(
       menuGroup('Move')?.querySelector('[data-toolbar-selection-bubble]'),
     ).not.toBeNull();
+  });
+
+  it('closes an open menu whenever the active tool changes', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
+
+    await user.click(screen.getByRole('button', { name: 'Move menu' }));
+    expect(screen.getByRole('menu', { name: 'Move options' })).toBeTruthy();
+
+    act(() => useToolStore.getState().setTool('text'));
+
+    expect(screen.queryByRole('menu', { name: 'Move options' })).toBeNull();
+  });
+
+  it('keeps at most one toolbar menu open', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
+
+    await user.click(screen.getByRole('button', { name: 'Move menu' }));
+    expect(screen.getByRole('menu', { name: 'Move options' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Frame menu' }));
+
+    expect(screen.queryByRole('menu', { name: 'Move options' })).toBeNull();
+    expect(screen.getByRole('menu', { name: 'Frame options' })).toBeTruthy();
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
   });
 
   it('picks a sub-tool from a menu and keeps the selection on its group', async () => {
@@ -177,12 +217,14 @@ describe('PrimaryToolbar', () => {
     expect(toolbarSurface).not.toBeNull();
     expect(surface).not.toBeNull();
     expect(surface?.hasAttribute('data-floating-container')).toBe(true);
-    expect(surface?.style.borderRadius).toBe(toolbarSurface?.style.borderRadius);
+    expect(surface?.style.borderRadius).toBe(
+      toolbarSurface?.style.borderRadius,
+    );
     expect(surface?.classList.contains('min-w-40')).toBe(true);
     expect(surface?.classList.contains('px-1.5')).toBe(true);
     expect(surface?.classList.contains('py-1')).toBe(true);
     expect(menu.dataset.toolbarMenuAlign).toBe('surface-start');
-    expect(menu.dataset.toolbarMenuGap).toBe('12');
+    expect(menu.dataset.toolbarMenuGap).toBe('8');
     expect(moveOption?.getAttribute('aria-pressed')).toBe('true');
     expect(handOption?.getAttribute('aria-pressed')).toBe('false');
     expect(moveOption?.classList.contains('h-8')).toBe(true);

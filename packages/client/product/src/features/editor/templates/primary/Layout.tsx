@@ -264,7 +264,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     style={EDITOR_CHROME_SURFACE_STYLE}
                   >
                     <TopBarWorkspace collapsed={sidebarCollapsed} />
-                    <div className='ml-4 flex h-full min-w-0 max-w-[40vw] items-center'>
+                    <div className='ml-3 flex h-full min-w-0 max-w-[40vw] items-center'>
                       <TopBarPages />
                     </div>
                     <ModeSwitcher />

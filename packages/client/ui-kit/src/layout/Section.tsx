@@ -13,6 +13,10 @@ interface SectionProps {
   bodyClassName?: string;
   /** Override the header's horizontal padding while preserving its height. */
   headerClassName?: string;
+  /** Disables the header toggle while leaving a separate header action usable. */
+  toggleDisabled?: boolean;
+  /** Keeps the section collapsible while hiding its disclosure glyph. */
+  showDisclosure?: boolean;
   /**
    * Label typography tier. `'section'` (default) is a top-level section header;
    * `'label'` is a smaller sub-header for a section revealed under another (e.g.
@@ -30,6 +34,8 @@ export function Section({
   onOpenChange,
   bodyClassName = 'px-3 pb-2.5',
   headerClassName = 'px-3',
+  toggleDisabled = false,
+  showDisclosure = true,
   labelSize = 'section',
 }: SectionProps): JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -53,18 +59,21 @@ export function Section({
         <button
           type='button'
           onClick={handleToggle}
+          disabled={toggleDisabled}
           aria-expanded={open}
-          className='flex min-w-0 flex-1 cursor-pointer items-center gap-1'
+          className={`flex min-w-0 flex-1 items-center gap-1 ${toggleDisabled ? 'cursor-default' : 'cursor-pointer'}`}
         >
           <span
             className={`${labelSize === 'section' ? 'text-section-label' : 'text-label'} font-medium text-foreground-secondary`}
           >
             {label}
           </span>
-          <ChevronDown
-            size={10}
-            className={`text-editor-label-muted transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
-          />
+          {showDisclosure ? (
+            <ChevronDown
+              size={10}
+              className={`text-editor-label-muted transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
+            />
+          ) : null}
         </button>
         {action && (
           <div onClick={(event) => event.stopPropagation()}>{action}</div>

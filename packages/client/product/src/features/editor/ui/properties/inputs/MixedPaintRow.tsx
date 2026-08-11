@@ -16,7 +16,10 @@ import { Properties } from '../index';
  * has no single representative color, so the picker seeds from neutral and the
  * FIRST pick collapses the whole selection to that chosen paint.
  */
-const SEED_PAINT: Paint = { type: 'solid', color: { r: 0.5, g: 0.5, b: 0.5, a: 1 } };
+const SEED_PAINT: Paint = {
+  type: 'solid',
+  color: { r: 0.5, g: 0.5, b: 0.5, a: 1 },
+};
 
 /**
  * The single row the Fill / Stroke section shows when a multi-selection's paint
@@ -66,10 +69,20 @@ export function MixedPaintRow({
   };
 
   return (
-    <Properties.Field gutter={<IconButton icon={Minus} variant="compact" onClick={onClearAll} />}>
+    <Properties.Field
+      gutter={
+        <IconButton icon={Minus} variant='compact' onClick={onClearAll} />
+      }
+    >
       <InputRow>
-        <div className="flex items-center gap-1.5 flex-1 group min-w-0">
-          <ColorSwatch mixed paint={SEED_PAINT} size={18} onClick={openPicker} />
+        <div className='flex items-center gap-1.5 flex-1 group min-w-0'>
+          <ColorSwatch
+            mixed
+            paint={SEED_PAINT}
+            size={18}
+            appearance='flat'
+            onClick={openPicker}
+          />
           {anchorElement && (
             <EditorColorPickerPopover
               anchorElement={anchorElement}
@@ -83,7 +96,9 @@ export function MixedPaintRow({
               onInteractionCancel={cancel}
             />
           )}
-          <span className="flex-1 text-label text-foreground-muted truncate">Mixed</span>
+          <span className='flex-1 text-label text-foreground-muted truncate'>
+            Mixed
+          </span>
         </div>
       </InputRow>
     </Properties.Field>

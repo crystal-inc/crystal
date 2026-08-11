@@ -29,7 +29,7 @@ import { getNodePanelPosition } from '../utils/nodePanelPosition';
  * flipped along this axis". Standard design-tool flip UX: clicking flips, visual
  * feedback comes from the canvas + rotation field, not from the button.
  */
-function FlipButton({
+function TransformActionButton({
   onClick,
   title,
   icon,
@@ -44,8 +44,8 @@ function FlipButton({
       onClick={onClick}
       onContextMenu={(e) => e.preventDefault()}
       title={title}
-      className='flex-1 flex items-center justify-center h-7 rounded-md transition-colors cursor-pointer text-foreground-muted hover:text-foreground hover:bg-surface-hover'
-      style={{ background: 'var(--panel-input-bg)' }}
+      aria-label={title}
+      className='flex size-7 shrink-0 cursor-pointer items-center justify-center text-foreground-muted transition-colors hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]'
     >
       {icon}
     </button>
@@ -141,6 +141,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
     setWidth,
     setHeight,
     setRotation,
+    rotate90,
     toggleFlipHorizontal,
     toggleFlipVertical,
   } = useTransform(ids);
@@ -217,83 +218,62 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
   );
 
   return (
-    <>
-      <Properties.Section label='Position'>
-        <Properties.Stack gap='1.5'>
-          {/* X / Y share a row with the constraints toggle — clicking it reveals
-              the Constraints section right below (mature-tool affordance). */}
+    <div
+      data-transform-section=''
+      className='px-3 pb-2.5 pt-2.5'
+      style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
+    >
+      <Properties.Stack gap='1.5'>
+        {supportsAutoLayout && (
+          <div className='mb-0.5'>
+            <AutoLayoutModeSelector ids={layoutModeIds} />
+          </div>
+        )}
+        <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'>
+          {/* Constraints keep their existing conditional trigger beside the
+              Position controls; only the surrounding layout is compacted. */}
           <Properties.Field
+            className='min-w-0 pr-2'
             gutter={
               canConstrain ? (
                 <ConstraintsToggleButton
                   open={constraintsOpen}
-                  onToggle={() => setConstraintsOpen((o) => !o)}
+                  onToggle={() => setConstraintsOpen((open) => !open)}
                   horizontal={constraintH}
                   vertical={constraintV}
                 />
               ) : undefined
             }
           >
-            <Properties.Grid>
-              <PropertyInput
-                nodeId={firstId}
-                target={{ kind: 'transform', field: 'x' }}
-                label='X'
-                value={valueOrFallback<number>(x, 0)}
-                onChange={setX}
-                mixed={isMixed(x)}
-                mixedDetails={popover('x')}
-              />
-              <PropertyInput
-                nodeId={firstId}
-                target={{ kind: 'transform', field: 'y' }}
-                label='Y'
-                value={valueOrFallback<number>(y, 0)}
-                onChange={setY}
-                mixed={isMixed(y)}
-                mixedDetails={popover('y')}
-              />
-            </Properties.Grid>
-          </Properties.Field>
-          {/* Revealed by the toggle beside X / Y — sits directly under them, and
-              reserves the same gutter margin as every other row (Field). */}
-          {constraintsOpen && (
-            <Properties.Field>
-              <ConstraintsSection ids={ids} />
-            </Properties.Field>
-          )}
-          <Properties.Field>
-            <Properties.Grid>
-              <PropertyInput
-                label={<RotateCw size={12} />}
-                ariaLabel='Rotation'
-                value={valueOrFallback<number>(rotation, 0)}
-                onChange={setRotation}
-                suffix='°'
-                mixed={isMixed(rotation)}
-                mixedDetails={popover('rotation')}
-              />
-              <div className='flex items-center gap-0.5'>
-                <FlipButton
-                  onClick={toggleFlipHorizontal}
-                  title='Flip horizontal'
-                  icon={<FlipHorizontal2 size={14} />}
+            <div data-transform-column='position'>
+              <Properties.Stack gap='1.5'>
+                <PropertyInput
+                  nodeId={firstId}
+                  target={{ kind: 'transform', field: 'x' }}
+                  label='X'
+                  value={valueOrFallback<number>(x, 0)}
+                  onChange={setX}
+                  mixed={isMixed(x)}
+                  mixedDetails={popover('x')}
                 />
-                <FlipButton
-                  onClick={toggleFlipVertical}
-                  title='Flip vertical'
-                  icon={<FlipVertical2 size={14} />}
+                <PropertyInput
+                  nodeId={firstId}
+                  target={{ kind: 'transform', field: 'y' }}
+                  label='Y'
+                  value={valueOrFallback<number>(y, 0)}
+                  onChange={setY}
+                  mixed={isMixed(y)}
+                  mixedDetails={popover('y')}
                 />
-              </div>
-            </Properties.Grid>
+              </Properties.Stack>
+            </div>
           </Properties.Field>
-        </Properties.Stack>
-      </Properties.Section>
-      <Properties.Section label='Layout'>
-        <Properties.Stack gap='2'>
-          {supportsAutoLayout && <AutoLayoutModeSelector ids={layoutModeIds} />}
-          <Properties.Field>
-            <Properties.Grid>
+
+          <div
+            data-transform-column='layout'
+            className='min-w-0 border-l border-[var(--panel-separator)] pl-2'
+          >
+            <Properties.Stack gap='1.5'>
               <PropertyInput
                 nodeId={firstId}
                 target={{ kind: 'transform', field: 'width' }}
@@ -316,11 +296,51 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                 mixed={isMixed(height)}
                 mixedDetails={popover('height')}
               />
-            </Properties.Grid>
+            </Properties.Stack>
+          </div>
+        </div>
+
+        <div data-transform-actions className='mt-0.5 flex items-center gap-2'>
+          <div className='min-w-0 flex-1'>
+            <PropertyInput
+              label={<RotateCw size={12} />}
+              ariaLabel='Rotation'
+              value={valueOrFallback<number>(rotation, 0)}
+              onChange={setRotation}
+              suffix='°'
+              mixed={isMixed(rotation)}
+              mixedDetails={popover('rotation')}
+            />
+          </div>
+          <div
+            className='flex shrink-0 overflow-hidden rounded-md [&>button+button]:border-l [&>button+button]:border-[var(--panel-separator)]'
+            style={{ background: 'var(--panel-input-bg)' }}
+          >
+            <TransformActionButton
+              onClick={rotate90}
+              title='Rotate 90°'
+              icon={<RotateCw size={14} />}
+            />
+            <TransformActionButton
+              onClick={toggleFlipHorizontal}
+              title='Flip horizontal'
+              icon={<FlipHorizontal2 size={14} />}
+            />
+            <TransformActionButton
+              onClick={toggleFlipVertical}
+              title='Flip vertical'
+              icon={<FlipVertical2 size={14} />}
+            />
+          </div>
+        </div>
+
+        {constraintsOpen && (
+          <Properties.Field>
+            <ConstraintsSection ids={ids} />
           </Properties.Field>
-          {supportsAutoLayout && <AutoLayoutDetails ids={layoutModeIds} />}
-        </Properties.Stack>
-      </Properties.Section>
-    </>
+        )}
+        {supportsAutoLayout && <AutoLayoutDetails ids={layoutModeIds} />}
+      </Properties.Stack>
+    </div>
   );
 }

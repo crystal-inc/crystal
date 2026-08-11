@@ -47,7 +47,10 @@ async function renderNode(
 
 describe('inspector product spacing', () => {
   it('does not add top padding inside Effects', async () => {
-    await renderNode(<EffectsInputs ids={['node']} />);
+    const { user } = await renderNode(<EffectsInputs ids={['node']} />);
+    await user.click(screen.getByRole('button', { name: 'Add effect' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Drop Shadow' }));
+
     const header = screen.getByRole('button', {
       name: 'Effects',
     }).parentElement;
@@ -77,10 +80,16 @@ describe('inspector product spacing', () => {
   });
 
   it('uses stack gaps instead of margin wrappers in frame Layout', async () => {
-    await renderNode(<PrimaryPropertiesPanel />, 'frame', true);
+    const { container } = await renderNode(
+      <PrimaryPropertiesPanel />,
+      'frame',
+      true,
+    );
 
-    const layoutHeader = await screen.findByRole('button', { name: 'Layout' });
-    const body = layoutHeader.parentElement?.nextElementSibling;
-    expect(body?.querySelectorAll('.mb-2')).toHaveLength(0);
+    const transformSection = container.querySelector(
+      '[data-transform-section]',
+    );
+    expect(transformSection).not.toBeNull();
+    expect(transformSection?.querySelectorAll('.mb-2')).toHaveLength(0);
   });
 });

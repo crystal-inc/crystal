@@ -33,26 +33,29 @@ const solidFill = (r: number, g: number, b: number): Fill => ({
  * divergent fills to exercise the whole-section "Mixed" state instead.
  */
 async function setupGroupSelection(
-  childFills: { a: Fill; b: Fill } = { a: solidFill(1, 0, 0), b: solidFill(1, 0, 0) },
+  childFills: { a: Fill; b: Fill } = {
+    a: solidFill(1, 0, 0),
+    b: solidFill(1, 0, 0),
+  },
 ) {
   const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
     setup: (doc) => {
       const page = doc.getPages()[0]!;
       const group = createNode('group', {
-        transform: { x: 234, y: 0, width: 200, height: 200 , rotation: 0 },
+        transform: { x: 234, y: 0, width: 200, height: 200, rotation: 0 },
       });
       group.id = 'group-1';
       page.sceneGraph.addNode(group);
 
       const rectA = createNode('rect', {
-        transform: { x: 10, y: 10, width: 50, height: 50 , rotation: 0 },
+        transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
         fills: { fills: [childFills.a] },
       });
       rectA.id = 'rect-a';
       page.sceneGraph.addNode(rectA, group.id);
 
       const rectB = createNode('rect', {
-        transform: { x: 80, y: 80, width: 50, height: 50 , rotation: 0 },
+        transform: { x: 80, y: 80, width: 50, height: 50, rotation: 0 },
         fills: { fills: [childFills.b] },
       });
       rectB.id = 'rect-b';
@@ -92,16 +95,26 @@ describe('group paint forwarding — property panel', () => {
     await user.click(screen.getByRole('button', { name: 'Add fill' }));
 
     // Both paintable descendants gained the fill…
-    expect(page.sceneGraph.getNode('rect-a')?.components.fills?.fills).toHaveLength(2);
-    expect(page.sceneGraph.getNode('rect-b')?.components.fills?.fills).toHaveLength(2);
+    expect(
+      page.sceneGraph.getNode('rect-a')?.components.fills?.fills,
+    ).toHaveLength(2);
+    expect(
+      page.sceneGraph.getNode('rect-b')?.components.fills?.fills,
+    ).toHaveLength(2);
     // …the box-less group itself is never a paint target (no fills component)…
-    expect(page.sceneGraph.getNode('group-1')?.components.fills).toBeUndefined();
+    expect(
+      page.sceneGraph.getNode('group-1')?.components.fills,
+    ).toBeUndefined();
     // …and the fan-out is a single undo step.
     expect(doc.undo.undoStackLength).toBe(before + 1);
 
     doc.undo.undo();
-    expect(page.sceneGraph.getNode('rect-a')?.components.fills?.fills).toHaveLength(1);
-    expect(page.sceneGraph.getNode('rect-b')?.components.fills?.fills).toHaveLength(1);
+    expect(
+      page.sceneGraph.getNode('rect-a')?.components.fills?.fills,
+    ).toHaveLength(1);
+    expect(
+      page.sceneGraph.getNode('rect-b')?.components.fills?.fills,
+    ).toHaveLength(1);
   });
 
   it('adding an effect targets the group itself in one undo entry', async () => {
@@ -111,72 +124,114 @@ describe('group paint forwarding — property panel', () => {
     const before = doc.undo.undoStackLength;
     // "Add effect" opens the type picker; picking "Drop Shadow" applies it.
     await user.click(screen.getByRole('button', { name: 'Add effect' }));
-    await user.click(screen.getByRole('button', { name: 'Drop Shadow' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Drop Shadow' }));
 
-    expect(page.sceneGraph.getNode('group-1')?.components.effects?.effects).toHaveLength(1);
-    expect(page.sceneGraph.getNode('rect-a')?.components.effects?.effects).toHaveLength(0);
-    expect(page.sceneGraph.getNode('rect-b')?.components.effects?.effects).toHaveLength(0);
+    expect(
+      page.sceneGraph.getNode('group-1')?.components.effects?.effects,
+    ).toHaveLength(1);
+    expect(
+      page.sceneGraph.getNode('rect-a')?.components.effects?.effects,
+    ).toHaveLength(0);
+    expect(
+      page.sceneGraph.getNode('rect-b')?.components.effects?.effects,
+    ).toHaveLength(0);
     expect(doc.undo.undoStackLength).toBe(before + 1);
 
     doc.undo.undo();
-    expect(page.sceneGraph.getNode('group-1')?.components.effects?.effects).toHaveLength(0);
-    expect(page.sceneGraph.getNode('rect-a')?.components.effects?.effects).toHaveLength(0);
-    expect(page.sceneGraph.getNode('rect-b')?.components.effects?.effects).toHaveLength(0);
+    expect(
+      page.sceneGraph.getNode('group-1')?.components.effects?.effects,
+    ).toHaveLength(0);
+    expect(
+      page.sceneGraph.getNode('rect-a')?.components.effects?.effects,
+    ).toHaveLength(0);
+    expect(
+      page.sceneGraph.getNode('rect-b')?.components.effects?.effects,
+    ).toHaveLength(0);
   });
 
   it('editing corner radius targets compatible descendants and survives ungrouping', async () => {
     const { doc, user } = await setupGroupSelection();
     const page = doc.getPages()[0]!;
+    await user.click(screen.getByRole('button', { name: 'Add corner radius' }));
     await user.click(screen.getByRole('textbox', { name: 'Corner radius' }));
-    const input = screen.getByRole('textbox', { name: 'Corner radius' }) as HTMLInputElement;
+    const input = screen.getByRole('textbox', {
+      name: 'Corner radius',
+    }) as HTMLInputElement;
 
     await user.clear(input);
     await user.type(input, '12{Enter}');
 
-    expect(page.sceneGraph.getNode('rect-a')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
-    expect(page.sceneGraph.getNode('rect-b')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
-    expect(page.sceneGraph.getNode('group-1')?.components.cornerRadius).toBeUndefined();
+    expect(
+      page.sceneGraph.getNode('rect-a')?.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(12));
+    expect(
+      page.sceneGraph.getNode('rect-b')?.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(12));
+    expect(
+      page.sceneGraph.getNode('group-1')?.components.cornerRadius,
+    ).toBeUndefined();
 
     page.sceneGraph.moveNode('rect-a', null);
     page.sceneGraph.moveNode('rect-b', null);
     page.sceneGraph.removeNode('group-1');
-    expect(page.sceneGraph.getNode('rect-a')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
-    expect(page.sceneGraph.getNode('rect-b')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
+    expect(
+      page.sceneGraph.getNode('rect-a')?.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(12));
+    expect(
+      page.sceneGraph.getNode('rect-b')?.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(12));
   });
 });
 
 describe('group paint forwarding — mixed children', () => {
-  it('shows the whole-section Mixed state when the children\'s fills diverge', async () => {
+  it("shows the whole-section Mixed state when the children's fills diverge", async () => {
     await setupGroupSelection({ a: solidFill(1, 0, 0), b: solidFill(0, 0, 1) });
     // The section swaps its "Add fill" affordance for the mixed-collapse one.
-    expect(screen.getByRole('button', { name: 'Replace mixed fills' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Replace mixed fills' }),
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add fill' })).toBeNull();
     // Two "Mixed" labels — the ui-kit swatch's built-in mixed glyph + the row label.
     expect(screen.getAllByText('Mixed').length).toBeGreaterThan(0);
   });
 
   it('collapsing the mixed fill forwards ONE fill to BOTH children in one undo, group untouched', async () => {
-    const { doc, user } = await setupGroupSelection({ a: solidFill(1, 0, 0), b: solidFill(0, 0, 1) });
+    const { doc, user } = await setupGroupSelection({
+      a: solidFill(1, 0, 0),
+      b: solidFill(0, 0, 1),
+    });
     const page = doc.getPages()[0]!;
 
     const before = doc.undo.undoStackLength;
-    await user.click(screen.getByRole('button', { name: 'Replace mixed fills' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Replace mixed fills' }),
+    );
 
     // Both descendants collapse to exactly ONE fill (the divergence is gone)…
-    expect(page.sceneGraph.getNode('rect-a')?.components.fills?.fills).toHaveLength(1);
-    expect(page.sceneGraph.getNode('rect-b')?.components.fills?.fills).toHaveLength(1);
+    expect(
+      page.sceneGraph.getNode('rect-a')?.components.fills?.fills,
+    ).toHaveLength(1);
+    expect(
+      page.sceneGraph.getNode('rect-b')?.components.fills?.fills,
+    ).toHaveLength(1);
     // …the box-less group never becomes a paint target…
-    expect(page.sceneGraph.getNode('group-1')?.components.fills).toBeUndefined();
+    expect(
+      page.sceneGraph.getNode('group-1')?.components.fills,
+    ).toBeUndefined();
     // …and the collapse is a single undo step.
     expect(doc.undo.undoStackLength).toBe(before + 1);
 
     doc.undo.undo();
     // Undo restores the original divergent fills on both children.
-    expect(page.sceneGraph.getNode('rect-a')?.components.fills?.fills?.[0]?.paint).toEqual({
+    expect(
+      page.sceneGraph.getNode('rect-a')?.components.fills?.fills?.[0]?.paint,
+    ).toEqual({
       type: 'solid',
       color: { r: 1, g: 0, b: 0, a: 1 },
     });
-    expect(page.sceneGraph.getNode('rect-b')?.components.fills?.fills?.[0]?.paint).toEqual({
+    expect(
+      page.sceneGraph.getNode('rect-b')?.components.fills?.fills?.[0]?.paint,
+    ).toEqual({
       type: 'solid',
       color: { r: 0, g: 0, b: 1, a: 1 },
     });

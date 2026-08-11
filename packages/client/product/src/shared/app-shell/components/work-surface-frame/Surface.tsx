@@ -15,6 +15,10 @@ type WorkSurfaceFrameLayerProps = Pick<
   'leftInset' | 'topInset'
 >;
 
+interface WorkSurfaceFrameShadowProps extends WorkSurfaceFrameLayerProps {
+  inset: boolean;
+}
+
 function frameBounds({
   leftInset,
   topInset,
@@ -29,14 +33,19 @@ function frameBounds({
   };
 }
 
-export function WorkSurfaceFrameShadow(props: WorkSurfaceFrameLayerProps) {
+export function WorkSurfaceFrameShadow({
+  inset,
+  ...bounds
+}: WorkSurfaceFrameShadowProps) {
   return (
     <div
       aria-hidden='true'
       data-work-surface-frame-shadow=''
       style={{
-        ...frameBounds(props),
-        boxShadow: 'var(--app-surface-shadow)',
+        ...frameBounds(bounds),
+        boxShadow: inset
+          ? 'var(--app-work-surface-inset-shadow)'
+          : 'var(--app-surface-shadow)',
         pointerEvents: 'none',
         zIndex: 50,
       }}

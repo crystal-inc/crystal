@@ -9,9 +9,8 @@ import { renameComponentNode } from '@/features/editor/core/operations/component
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 
 /** Selected-node header — a compact panel header with a leading 24×24 icon,
- *  name, subtitle, and trailing action (gap-3 / px-3 / py-2.5 / bottom
- *  separator). Subtitle → the node's location (page › ancestor frames); right
- *  slot → a create-component action. */
+ *  name, subtitle, and trailing action. Subtitle → the node's location
+ *  (page › ancestor frames); right slot → a create-component action. */
 export function NodeNameInput({ nodeId }: { nodeId: string }) {
   const nodeName = useSceneStore((s) => s.getNode(nodeId)?.name);
   const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);
@@ -42,10 +41,7 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
   };
 
   return (
-    <div
-      className='group flex shrink-0 items-center gap-3 px-3 py-2.5'
-      style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
-    >
+    <div className='group flex shrink-0 items-center gap-3 px-3 py-2.5'>
       <ShapePreview type={nodeType} />
 
       <div className='flex min-w-0 flex-1 flex-col'>

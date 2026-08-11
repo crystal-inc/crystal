@@ -10,6 +10,7 @@ import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
 import { PropertyInput, PaintRow, MixedPaintRow } from '../inputs';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import {
@@ -20,6 +21,7 @@ import {
   PaddingRightIcon,
   PaddingBottomIcon,
   PaddingLeftIcon,
+  MoreHorizontal,
 } from '@repo/ui-kit/icons';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
@@ -93,10 +95,13 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
   // Keep the Mixed row mounted while its collapse picker is open (see FillInputs).
   const [collapsing, setCollapsing] = useState(false);
   const showMixed = mixed || collapsing;
+  const hasContent = showMixed || strokes.length > 0;
 
   return (
     <Properties.Section
       label='Stroke'
+      showDisclosure={hasContent}
+      empty={!hasContent}
       action={
         ids.length >= 1 ? (
           <SectionAddButton
@@ -108,7 +113,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
         ) : null
       }
     >
-      <Properties.Stack gap='1.5'>
+      <Properties.Stack gap='1'>
         {showMixed ? (
           <MixedPaintRow
             onCollapse={collapseTo}
@@ -149,9 +154,6 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
                 onPatch={(patch) => updateStroke(i, patch)}
               />
             ))}
-            {strokes.length === 0 && (
-              <Properties.EmptyState>No strokes</Properties.EmptyState>
-            )}
           </>
         )}
       </Properties.Stack>
@@ -199,6 +201,7 @@ function StrokeRow({
   onPatch: (patch: Partial<Stroke>) => void;
 }) {
   const strokeKey = useStableTargetKey(stroke.referenceId);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const paintTarget: BindingTarget = {
     kind: 'stroke',
     strokeKey,
@@ -232,8 +235,6 @@ function StrokeRow({
       value={strokeScalarWidth(stroke.weight)}
       onChange={onWidthChange}
       min={0}
-      variant='inline'
-      className='!w-14 !px-1'
     />
   );
   const positionSelect = (
@@ -242,7 +243,7 @@ function StrokeRow({
       value={stroke.position}
       onChange={(v) => onPositionChange(v as Stroke['position'])}
       options={POSITION_OPTIONS}
-      className='flex-1'
+      className='min-w-0 w-full'
     />
   );
   // The link/unlink toggle — reuses the per-corner icons (same "corner radius
@@ -292,8 +293,43 @@ function StrokeRow({
     }
   };
 
+  const styleSelect = (
+    <Select
+      aria-label='Stroke style'
+      value={dashStyle}
+      onChange={(v) => onDashStyleChange(v as DashStyle)}
+      options={DASH_STYLE_OPTIONS}
+      className='min-w-0 w-full'
+    />
+  );
+  const primaryControls = (
+    <Properties.Field
+      gutter={
+        <>
+          {perSideToggle ?? <span aria-hidden className='size-5' />}
+          <IconButton
+            icon={MoreHorizontal}
+            variant='compact'
+            size={14}
+            ariaLabel='More stroke options'
+            ariaPressed={advancedOpen}
+            onClick={() => setAdvancedOpen((open) => !open)}
+          />
+        </>
+      }
+    >
+      <div
+        data-stroke-primary-row=''
+        className='grid min-w-0 grid-cols-2 items-center gap-1.5'
+      >
+        {showPerSide ? <span aria-hidden /> : widthInput}
+        {positionSelect}
+      </div>
+    </Properties.Field>
+  );
+
   return (
-    <Properties.Stack>
+    <Properties.Stack gap='1.5'>
       <PaintRow
         nodeId={nodeId}
         paint={stroke.paint}
@@ -306,60 +342,25 @@ function StrokeRow({
         onToggleVisibility={onToggleVisibility}
         onRemove={onRemove}
       />
-      {supportsPerSide ? (
-        <>
-          <Properties.Field
-            className={showPerSide ? '!items-start' : undefined}
-            gutter={perSideToggle}
-          >
-            {showPerSide ? (
-              <Properties.Grid>
-                {STROKE_SIDES.map(({ side, Icon }) => (
-                  <PropertyInput
-                    key={side}
-                    nodeId={nodeId}
-                    target={{ kind: 'borderSide', side, aspect: 'width' }}
-                    label={<Icon />}
-                    ariaLabel={`Stroke width ${side}`}
-                    value={sideValueAt(stroke.weight, side)}
-                    onChange={(v) => onSideChange(side, v)}
-                    min={0}
-                  />
-                ))}
-              </Properties.Grid>
-            ) : (
-              <InputRow className='group'>
-                {widthInput}
-                {positionSelect}
-              </InputRow>
-            )}
-          </Properties.Field>
-          {showPerSide && (
-            <Properties.Field>
-              <InputRow className='group'>{positionSelect}</InputRow>
-            </Properties.Field>
-          )}
-        </>
-      ) : (
-        <Properties.Field>
-          <InputRow className='group'>
-            {widthInput}
-            {positionSelect}
-          </InputRow>
-        </Properties.Field>
+      {primaryControls}
+      {showPerSide && (
+        <Properties.Grid>
+          {STROKE_SIDES.map(({ side, Icon }) => (
+            <PropertyInput
+              key={side}
+              nodeId={nodeId}
+              target={{ kind: 'borderSide', side, aspect: 'width' }}
+              label={<Icon />}
+              ariaLabel={`Stroke width ${side}`}
+              value={sideValueAt(stroke.weight, side)}
+              onChange={(v) => onSideChange(side, v)}
+              min={0}
+            />
+          ))}
+        </Properties.Grid>
       )}
-      <Properties.Field>
-        <InputRow className='group'>
-          <Select
-            aria-label='Stroke style'
-            value={dashStyle}
-            onChange={(v) => onDashStyleChange(v as DashStyle)}
-            options={DASH_STYLE_OPTIONS}
-            className='flex-1'
-          />
-        </InputRow>
-      </Properties.Field>
-      {dashStyle === 'custom' && (
+      {advancedOpen && <Properties.Field>{styleSelect}</Properties.Field>}
+      {advancedOpen && dashStyle === 'custom' && (
         <Properties.Field>
           <InputRow className='group'>
             <PropertyInput
@@ -394,7 +395,7 @@ function StrokeRow({
           </InputRow>
         </Properties.Field>
       )}
-      {stroke.blendMode && stroke.blendMode !== 'normal' && (
+      {advancedOpen && stroke.blendMode && stroke.blendMode !== 'normal' && (
         <Properties.Field>
           <InputRow>
             <Select

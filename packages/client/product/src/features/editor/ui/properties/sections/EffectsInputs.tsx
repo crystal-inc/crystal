@@ -34,6 +34,8 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
   return (
     <Properties.Section
       label='Effects'
+      showDisclosure={effects.length > 0}
+      empty={effects.length === 0}
       action={
         ids.length >= 1 ? (
           <div className='relative' ref={setTriggerEl}>
@@ -46,23 +48,24 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
                 <div
                   ref={setFloating}
                   {...getFloatingProps()}
-                  className='z-50 rounded shadow-lg py-1 min-w-[140px]'
+                  className='z-50 w-40 max-w-[calc(100vw-1rem)] rounded-md p-1 outline-none'
                   style={{
                     ...floatingStyles,
                     background: 'var(--panel-bg)',
-                    border: '0.5px solid var(--panel-separator)',
+                    border: '0.5px solid var(--panel-border)',
+                    boxShadow: 'var(--panel-shadow)',
                   }}
                 >
                   {EFFECT_TYPES.map((type) => (
                     <button
                       key={type}
                       type='button'
+                      role='menuitem'
                       onClick={() => {
                         addEffect(type);
                         setShowPicker(false);
                       }}
-                      className='w-full text-left px-3 py-1.5 text-label text-foreground-secondary hover:text-foreground transition-colors cursor-pointer'
-                      style={{ background: 'transparent' }}
+                      className='flex h-7 w-full cursor-pointer items-center rounded-[5px] px-2 text-left text-label text-foreground-secondary outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus:bg-surface-hover focus:text-foreground'
                     >
                       {EFFECT_LABELS[type]}
                     </button>
@@ -84,9 +87,6 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
             onRemove={() => removeEffect(i)}
           />
         ))}
-        {effects.length === 0 && (
-          <Properties.EmptyState>No effects</Properties.EmptyState>
-        )}
       </Properties.Stack>
     </Properties.Section>
   );
