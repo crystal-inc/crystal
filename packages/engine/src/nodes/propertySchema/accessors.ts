@@ -1,5 +1,14 @@
 import { NODE_FIELD_SCHEMA, NODE_PROPERTY_SCHEMA } from './schema';
+import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
 import { canNodeTypeCarryComponent } from '../typeConfig/accessors';
+import {
+  applyMarkToYFragment,
+  applyParagraphAttrToYFragment,
+} from '../text/markOps';
+import { materializeTextOverrideOnYFragment } from '../text/plainText';
+import { cloneTextDocFragment } from '../text/textDocFragment';
+import type { BaseNode, NodeComponents, ValueSource } from '../types';
+import type { SerializedPropertyValue } from '../../scene/componentIdentity';
 import type {
   CollectionItemFieldTarget,
   ComponentFieldTarget,
@@ -7,6 +16,7 @@ import type {
   EditDecision,
   EditTargetContext,
   PropertyTarget,
+  PropertyValue,
   ResolveEditDecisionInput,
   TextDocumentDefinition,
   PropertySchemaDefinition,
@@ -80,6 +90,257 @@ export function getPropertyDefinition(
       return collectionItemDefinition(target);
     case 'text-field':
       return NODE_PROPERTY_SCHEMA.text.fields.doc as TextDocumentDefinition;
+  }
+}
+
+/** Canonical, collision-safe serialized identity of a property address. */
+export function propertyTargetKey(property: PropertyTarget): string {
+  switch (property.kind) {
+    case 'node-field':
+      return JSON.stringify([property.kind, property.field]);
+    case 'component-field':
+      return JSON.stringify([
+        property.kind,
+        property.component,
+        [...property.path],
+      ]);
+    case 'collection-item-field':
+      return JSON.stringify(
+        'subField' in property
+          ? [
+              property.kind,
+              property.component,
+              property.itemId,
+              property.field,
+              property.subField,
+            ]
+          : [
+              property.kind,
+              property.component,
+              property.itemId,
+              property.field,
+            ],
+      );
+    case 'text-field':
+      return JSON.stringify([property.kind, property.field]);
+  }
+}
+
+/**
+ * Domain identity used by reset-specific-change. Width and height deliberately
+ * share `size`; every other address stays exact unless its schema shape owns a
+ * more meaningful collection/component-property identity.
+ */
+export function propertyOverrideGroupKey(property: PropertyTarget): string {
+  if (
+    property.kind === 'component-field' &&
+    property.component === 'transform' &&
+    property.path.length === 1 &&
+    (property.path[0] === 'width' || property.path[0] === 'height')
+  ) {
+    return 'size';
+  }
+  if (
+    property.kind === 'component-field' &&
+    (property.component === 'fills' ||
+      property.component === 'strokes' ||
+      property.component === 'effects') &&
+    property.path.length === 1
+  ) {
+    return `collection:${property.component}`;
+  }
+  if (property.kind === 'collection-item-field') {
+    return `collection-item:${propertyTargetKey(property)}`;
+  }
+  if (
+    property.kind === 'component-field' &&
+    property.component === 'componentProperties' &&
+    property.path[0] === 'values' &&
+    property.path.length === 2
+  ) {
+    return `component-property:${property.path[1]}`;
+  }
+  return `property:${propertyTargetKey(property)}`;
+}
+
+function propertyIsBindable(property: PropertyTarget): boolean {
+  if (property.kind === 'text-field') return true;
+  const definition = getPropertyDefinition(property);
+  return (
+    (definition.kind === 'property' || definition.kind === 'dynamic-record') &&
+    definition.bindable
+  );
+}
+
+/**
+ * Capture a detached, JSON-safe current value through the canonical schema.
+ * This is the single persistence boundary for optional value-source ownership.
+ */
+export function serializePropertyOverrideValue<
+  Property extends PropertyTarget,
+>(
+  property: Property,
+  value: PropertyValue<Property>,
+  valueSource?: ValueSource,
+): SerializedPropertyValue<Property> {
+  const definition = getPropertyDefinition(property);
+  if (
+    definition.kind === 'internal' ||
+    definition.kind === 'structural' ||
+    definition.kind === 'nested'
+  ) {
+    throw new Error('Property is not an overrideable value');
+  }
+  if (valueSource !== undefined && !propertyIsBindable(property)) {
+    throw new Error('Property is not bindable');
+  }
+  if (value === undefined) {
+    if (valueSource !== undefined) {
+      throw new Error('An absent property cannot carry a value source');
+    }
+    return { kind: 'absent' } as SerializedPropertyValue<Property>;
+  }
+  return cloneCanonicalJson({
+    kind: 'value',
+    value,
+    ...(valueSource === undefined ? {} : { valueSource }),
+  }) as SerializedPropertyValue<Property>;
+}
+
+/** Semantic equality, independent of object key insertion order. */
+export function propertyOverrideValuesEqual<Property extends PropertyTarget>(
+  property: Property,
+  left: SerializedPropertyValue<Property>,
+  right: SerializedPropertyValue<Property>,
+): boolean {
+  getPropertyDefinition(property);
+  return (
+    canonicalJsonStringify(left) === canonicalJsonStringify(right)
+  );
+}
+
+function cloneComponentValue(value: object): object {
+  if ('doc' in value) {
+    const text = value as NonNullable<NodeComponents['text']>;
+    return { ...text, doc: cloneTextDocFragment(text.doc) };
+  }
+  return cloneCanonicalJson(value);
+}
+
+function writeRecordField(
+  record: object,
+  field: PropertyKey,
+  value: SerializedPropertyValue,
+): void {
+  if (value.kind === 'absent') Reflect.deleteProperty(record, field);
+  else Reflect.set(record, field, cloneCanonicalJson(value.value));
+}
+
+function materializeComponentField(
+  node: BaseNode,
+  property: ComponentFieldTarget,
+  value: SerializedPropertyValue,
+): BaseNode {
+  const current = node.components[property.component];
+  if (current === undefined) return node;
+  const component = cloneComponentValue(current);
+  const [field, nestedField] = property.path;
+  if (nestedField === undefined) {
+    if (property.component === 'text' && field === 'doc') {
+      throw new Error('Text documents use canonical text-field overrides');
+    }
+    writeRecordField(component, field, value);
+  } else {
+    const nestedCurrent = Reflect.get(component, field);
+    if (nestedCurrent === undefined || nestedCurrent === null) return node;
+    const nested = cloneCanonicalJson(nestedCurrent as object);
+    writeRecordField(nested, nestedField, value);
+    Reflect.set(component, field, nested);
+  }
+  return {
+    ...node,
+    components: { ...node.components, [property.component]: component },
+  } as BaseNode;
+}
+
+function materializeCollectionItemField(
+  node: BaseNode,
+  property: CollectionItemFieldTarget,
+  value: SerializedPropertyValue,
+): BaseNode {
+  const current = node.components[property.component];
+  if (current === undefined) return node;
+  const component = cloneCanonicalJson(current) as unknown as Record<
+    string,
+    readonly Record<string, unknown>[]
+  >;
+  const items = component[property.component];
+  if (!Array.isArray(items)) return node;
+  const index = items.findIndex(
+    (item) => item.referenceId === property.itemId,
+  );
+  if (index === -1) return node;
+  const nextItems = [...items];
+  const item = cloneCanonicalJson(items[index]!);
+  if ('subField' in property) {
+    const nestedCurrent = item[property.field];
+    if (nestedCurrent === undefined || nestedCurrent === null) return node;
+    const nested = cloneCanonicalJson(nestedCurrent as object);
+    writeRecordField(nested, property.subField, value);
+    Reflect.set(item, property.field, nested);
+  } else {
+    writeRecordField(item, property.field, value);
+  }
+  nextItems[index] = item;
+  component[property.component] = nextItems;
+  return {
+    ...node,
+    components: { ...node.components, [property.component]: component },
+  } as BaseNode;
+}
+
+function materializeTextField(
+  node: BaseNode,
+  property: Extract<PropertyTarget, { readonly kind: 'text-field' }>,
+  value: SerializedPropertyValue,
+): BaseNode {
+  const text = node.components.text;
+  if (text === undefined || value.kind === 'absent') return node;
+  const doc = cloneTextDocFragment(text.doc);
+  if (property.field === 'content') {
+    materializeTextOverrideOnYFragment(doc, value.value as string);
+  } else if (property.field === 'paragraphSpacing') {
+    applyParagraphAttrToYFragment(doc, property.field, value.value);
+  } else {
+    applyMarkToYFragment(doc, property.field, value.value);
+  }
+  return {
+    ...node,
+    components: {
+      ...node.components,
+      text: { ...text, doc },
+    },
+  };
+}
+
+/** Apply one current override to a detached effective node view. */
+export function materializePropertyOverrideOnNode(
+  node: BaseNode,
+  property: PropertyTarget,
+  value: SerializedPropertyValue,
+): BaseNode {
+  getPropertyDefinition(property);
+  switch (property.kind) {
+    case 'node-field':
+      return value.kind === 'value'
+        ? { ...node, name: value.value as string }
+        : node;
+    case 'component-field':
+      return materializeComponentField(node, property, value);
+    case 'collection-item-field':
+      return materializeCollectionItemField(node, property, value);
+    case 'text-field':
+      return materializeTextField(node, property, value);
   }
 }
 

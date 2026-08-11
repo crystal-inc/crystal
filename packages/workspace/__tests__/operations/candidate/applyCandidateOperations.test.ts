@@ -512,7 +512,7 @@ describe('applyCandidateOperations', () => {
       }),
     );
     const resources = createCandidateImmutableResourceContext({
-      snapshot: { schemaVersion: 2, nodes: [], rootIds: [] },
+      snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
       resources: resourceBundle,
     });
 
@@ -677,7 +677,7 @@ describe('applyCandidateOperations', () => {
       }),
     );
     const resources = createCandidateImmutableResourceContext({
-      snapshot: { schemaVersion: 2, nodes: [], rootIds: [] },
+      snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
       resources: createNativeSceneResourceBundle({
         schemaVersion: 1,
         fonts: [],

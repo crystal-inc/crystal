@@ -43,12 +43,12 @@ interface MutableMarkedTextDoc {
   ];
 }
 
-describe('NativeSceneSnapshotV2', () => {
+describe('NativeSceneSnapshotV3', () => {
   it('encodes and decodes an empty graph', () => {
     const graph = createStandaloneSceneGraph();
     const snapshot = encodeNativeSceneSnapshot(graph, []);
 
-    expect(snapshot).toEqual({ schemaVersion: 2, nodes: [], rootIds: [] });
+    expect(snapshot).toEqual({ schemaVersion: 3, nodes: [], rootIds: [] });
     expect(hashNativeSceneSnapshot(snapshot)).toMatch(/^sha256:[a-f0-9]{64}$/);
     expect([...decodeNativeSceneSnapshot(snapshot).getAllNodes()]).toEqual([]);
   });
@@ -936,7 +936,7 @@ describe('NativeSceneSnapshotV2', () => {
     [
       'duplicate id',
       {
-        schemaVersion: 2,
+        schemaVersion: 3,
         rootIds: ['a'],
         nodes: [
           {
@@ -959,7 +959,7 @@ describe('NativeSceneSnapshotV2', () => {
     [
       'missing parent',
       {
-        schemaVersion: 2,
+        schemaVersion: 3,
         rootIds: [],
         nodes: [
           {

@@ -24,7 +24,7 @@ import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneNodeSnapshot,
-  type NativeSceneSnapshotV2,
+  type NativeSceneSnapshotV3,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
 import {
@@ -38,7 +38,7 @@ export {
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneNodeSnapshot,
   type NativeSceneReadonly,
-  type NativeSceneSnapshotV2,
+  type NativeSceneSnapshotV3,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
 
@@ -51,7 +51,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV2 {
+function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV3 {
   canonicalJsonByteLength(
     input,
     NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes,
@@ -63,7 +63,7 @@ function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV2 {
     new Set(['schemaVersion', 'nodes', 'rootIds']),
     'snapshot',
   );
-  if (input.schemaVersion !== 2)
+  if (input.schemaVersion !== 3)
     throw new Error('Unsupported native scene snapshot schemaVersion');
   if (!Array.isArray(input.nodes) || !Array.isArray(input.rootIds))
     throw new Error('snapshot nodes/rootIds must be arrays');
@@ -247,7 +247,7 @@ function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV2 {
   }
 
   return deepFreeze(
-    cloneCanonicalJson(input) as unknown as NativeSceneSnapshotV2,
+    cloneCanonicalJson(input) as unknown as NativeSceneSnapshotV3,
   );
 }
 
@@ -259,7 +259,7 @@ function dependencyRoot(graph: SceneGraph, id: string): string {
 export function encodeNativeSceneSnapshot(
   graph: SceneGraph,
   rootIds: readonly string[],
-): NativeSceneSnapshotV2 {
+): NativeSceneSnapshotV3 {
   if (rootIds.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots)
     throw new Error('Too many snapshot roots');
   const selected = new Set<string>();
@@ -416,7 +416,7 @@ export function encodeNativeSceneSnapshot(
   for (const id of dependencies) emit(id, null);
 
   return validateAndCloneSnapshot({
-    schemaVersion: 2,
+    schemaVersion: 3,
     nodes,
     rootIds: [...rootIds],
   });
@@ -528,7 +528,7 @@ function paintItemWithoutStopIdentity(item: NativeScenePaintItem): unknown {
  * `referenceId`s, component ids and every other identifier reach the hash
  * untouched.
  */
-function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV2): unknown {
+function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV3): unknown {
   return {
     ...snapshot,
     nodes: snapshot.nodes.map((node) => {
@@ -603,6 +603,6 @@ export function hashNativeSceneSnapshot(input: unknown): string {
 
 export function parseNativeSceneSnapshot(
   input: unknown,
-): NativeSceneSnapshotV2 {
+): NativeSceneSnapshotV3 {
   return validateAndCloneSnapshot(input);
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
+import { cloneNode } from '../../src/nodes/clone';
 import { duplicateNodes } from '../../src/operations/duplicateNodes';
 import { componentLayerId } from '../../src/scene/componentIdentity';
 import { deepCloneSubtree } from '../../src/scene/componentHelpers';
@@ -51,6 +52,63 @@ function logicalLayerIds(nodes: ReturnType<typeof deepCloneSubtree>) {
 }
 
 describe('component-aware clone modes', () => {
+  it('deep-clones normalized override values and binding metadata', () => {
+    const source = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      instanceOverrides: {
+        properties: [
+          {
+            layerPath: [],
+            property: {
+              kind: 'component-field',
+              component: 'fills',
+              path: ['fills'],
+            },
+            value: { kind: 'value', value: [] },
+          },
+          {
+            layerPath: [],
+            property: {
+              kind: 'component-field',
+              component: 'transform',
+              path: ['width'],
+            },
+            value: {
+              kind: 'value',
+              value: 100,
+              valueSource: {
+                source: '{size.width}',
+                modifier: {
+                  type: 'alpha',
+                  value: '50%',
+                  space: 'srgb',
+                },
+              },
+            },
+          },
+        ],
+      },
+    });
+
+    const cloned = cloneNode(source, 'variant');
+    const sourceProperties = source.components.instanceOverrides!.properties;
+    const clonedProperties = cloned.components.instanceOverrides!.properties;
+
+    expect(clonedProperties).toEqual(sourceProperties);
+    expect(clonedProperties).not.toBe(sourceProperties);
+    expect(clonedProperties[0]!.value).not.toBe(sourceProperties[0]!.value);
+    expect(clonedProperties[1]!.value).not.toBe(sourceProperties[1]!.value);
+    expect(
+      clonedProperties[1]!.value.kind === 'value'
+        ? clonedProperties[1]!.value.valueSource
+        : undefined,
+    ).not.toBe(
+      sourceProperties[1]!.value.kind === 'value'
+        ? sourceProperties[1]!.value.valueSource
+        : undefined,
+    );
+  });
+
   it('variant cloning preserves every logical layer identity', () => {
     const { graph, set, containerId, labelId } = componentFamily();
 

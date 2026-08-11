@@ -7,7 +7,7 @@ import {
   translateAffine,
 } from '../../src/geometry';
 import { createTestNode, createStandaloneSceneGraph } from '../../src/testing';
-import type { BaseNode } from '../../src/nodes';
+import { readPlainText, setPlainTextOnYFragment, type BaseNode } from '../../src/nodes';
 import {
   componentLayerId,
   resolveInstanceTree,
@@ -458,6 +458,171 @@ describe('resolved instance tree', () => {
 
     expect(tree?.layers[0]?.node.components.appearance.visible).toBe(false);
     expect(graph.getNode(source.id)?.components.appearance.visible).toBe(true);
+  });
+
+  it('projects normalized scalar, collection-item, and explicit empty-collection overrides without mutating sources', () => {
+    const graph = createStandaloneSceneGraph();
+    const { set, variant } = setAndVariant(graph, 'styled-card');
+    const styledId = componentLayerId('styled');
+    const emptyId = componentLayerId('empty');
+    const styled = addNode(
+      graph,
+      createTestNode('rect', {
+        appearance: { opacity: 1 },
+        componentLayer: { id: styledId },
+        fills: {
+          fills: [
+            {
+              referenceId: 'primary-fill',
+              paint: {
+                type: 'solid',
+                color: { r: 1, g: 0, b: 0, a: 1 },
+              },
+              opacity: 1,
+              visible: true,
+            },
+          ],
+        },
+      }),
+      'styled-source',
+      variant.id,
+    );
+    const empty = addNode(
+      graph,
+      createTestNode('rect', {
+        componentLayer: { id: emptyId },
+        fills: {
+          fills: [
+            {
+              referenceId: 'base-fill',
+              paint: {
+                type: 'solid',
+                color: { r: 0, g: 0, b: 1, a: 1 },
+              },
+              opacity: 1,
+              visible: true,
+            },
+          ],
+        },
+      }),
+      'empty-source',
+      variant.id,
+    );
+    const root = instance(graph, 'styled-instance', set, variant, 0, 0);
+    graph.updateComponent(root.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [styledId],
+          property: {
+            kind: 'component-field',
+            component: 'appearance',
+            path: ['opacity'],
+          },
+          value: { kind: 'value', value: 0.35 },
+        },
+        {
+          layerPath: [styledId],
+          property: {
+            kind: 'collection-item-field',
+            component: 'fills',
+            itemId: 'primary-fill',
+            field: 'opacity',
+          },
+          value: { kind: 'value', value: 0.5 },
+        },
+        {
+          layerPath: [emptyId],
+          property: {
+            kind: 'component-field',
+            component: 'fills',
+            path: ['fills'],
+          },
+          value: { kind: 'value', value: [] },
+        },
+      ],
+    });
+    const components = testComponentIndex(graph, {
+      sets: [set],
+      variants: [{ setId: set.id, node: variant }],
+      layers: [
+        {
+          setId: set.id,
+          variantId: variant.id,
+          path: [styledId],
+          node: styled,
+        },
+        {
+          setId: set.id,
+          variantId: variant.id,
+          path: [emptyId],
+          node: empty,
+        },
+      ],
+    });
+
+    const tree = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: root.id,
+    })!;
+    const styledResolved = tree.layers.find(
+      ({ layerPath }) => layerPath[0] === styledId,
+    )!;
+    const emptyResolved = tree.layers.find(
+      ({ layerPath }) => layerPath[0] === emptyId,
+    )!;
+
+    expect(styledResolved.node.components.appearance.opacity).toBe(0.35);
+    expect(styledResolved.node.components.fills?.fills[0]?.opacity).toBe(0.5);
+    expect(emptyResolved.node.components.fills?.fills).toEqual([]);
+    expect(styled.components.appearance.opacity).toBe(1);
+    expect(styled.components.fills?.fills[0]?.opacity).toBe(1);
+    expect(empty.components.fills?.fills).toHaveLength(1);
+  });
+
+  it('projects a normalized text-content override through a detached text document', () => {
+    const graph = createStandaloneSceneGraph();
+    const { set, variant } = setAndVariant(graph, 'text-card');
+    const layerId = componentLayerId('label');
+    const sourceNode = createTestNode('text', {
+      componentLayer: { id: layerId },
+    });
+    setPlainTextOnYFragment(sourceNode.components.text!.doc, 'Base');
+    const source = addNode(
+      graph,
+      sourceNode,
+      'text-source',
+      variant.id,
+    );
+    const root = instance(graph, 'text-instance', set, variant, 0, 0);
+    graph.updateComponent(root.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [layerId],
+          property: { kind: 'text-field', field: 'content' },
+          value: { kind: 'value', value: 'Override' },
+        },
+      ],
+    });
+    const components = testComponentIndex(graph, {
+      sets: [set],
+      variants: [{ setId: set.id, node: variant }],
+      layers: [
+        { setId: set.id, variantId: variant.id, path: [layerId], node: source },
+      ],
+    });
+
+    const resolved = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: root.id,
+    })!.layers[0]!;
+
+    expect(readPlainText(resolved.node.components.text?.doc)).toBe('Override');
+    expect(readPlainText(source.components.text?.doc)).toBe('Base');
+    expect(resolved.node.components.text?.doc).not.toBe(source.components.text?.doc);
   });
 
   it('follows an instance-swap property while resolving a nested path', () => {

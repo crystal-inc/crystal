@@ -181,6 +181,6 @@ export const EMPTY_RESOURCE_BUNDLE = createNativeSceneResourceBundle({
 });
 
 export const EMPTY_CONTEXT = createCandidateImmutableResourceContext({
-  snapshot: { schemaVersion: 2, nodes: [], rootIds: [] },
+  snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
   resources: EMPTY_RESOURCE_BUNDLE,
 });

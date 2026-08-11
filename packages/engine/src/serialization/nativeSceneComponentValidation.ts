@@ -133,6 +133,57 @@ function validatePropertyTarget(value: unknown, label: string): void {
   }
 }
 
+function validateOverrideValueSource(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertExactKeys(
+    value,
+    new Set(['source', 'subField', 'modifier']),
+    label,
+  );
+  assertRequiredKeys(value, ['source'], label);
+  assertString(value.source, `${label}.source`);
+  if (value.subField !== undefined)
+    assertNonEmptyString(value.subField, `${label}.subField`);
+  if (value.modifier !== undefined) {
+    const modifierLabel = `${label}.modifier`;
+    assertPlainObject(value.modifier, modifierLabel);
+    assertString(value.modifier.type, `${modifierLabel}.type`);
+    const isMix = value.modifier.type === 'mix';
+    assertEnum(
+      value.modifier.type,
+      ['lighten', 'darken', 'alpha', 'mix'],
+      `${modifierLabel}.type`,
+    );
+    assertExactKeys(
+      value.modifier,
+      new Set(['type', 'value', 'space', ...(isMix ? ['color'] : [])]),
+      modifierLabel,
+    );
+    assertString(value.modifier.value, `${modifierLabel}.value`);
+    assertEnum(
+      value.modifier.space,
+      ['srgb', 'hsl', 'lch', 'p3'],
+      `${modifierLabel}.space`,
+    );
+    if (isMix) assertString(value.modifier.color, `${modifierLabel}.color`);
+  }
+}
+
+function validateInstanceOverrideValue(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertString(value.kind, `${label}.kind`);
+  if (value.kind === 'absent') {
+    assertExactKeys(value, new Set(['kind']), label);
+    return;
+  }
+  assertEnum(value.kind, ['value', 'absent'], `${label}.kind`);
+  assertExactKeys(value, new Set(['kind', 'value', 'valueSource']), label);
+  assertRequiredKeys(value, ['kind', 'value'], label);
+  if (value.valueSource !== undefined) {
+    validateOverrideValueSource(value.valueSource, `${label}.valueSource`);
+  }
+}
+
 const COMPONENT_FIELD_KEYS: Record<
   Exclude<keyof NativeSceneNodeComponentsSnapshot, 'text'>,
   ReadonlySet<string>
@@ -916,6 +967,10 @@ function validateComponentPayload(
           assertNonEmptyString(id, `${overrideLabel}.layerPath[${pathIndex}]`),
         );
         validatePropertyTarget(override.property, `${overrideLabel}.property`);
+        validateInstanceOverrideValue(
+          override.value,
+          `${overrideLabel}.value`,
+        );
       });
       return;
     case 'componentPropertyDefs':

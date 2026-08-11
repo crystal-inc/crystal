@@ -134,8 +134,29 @@ export {
   variantAxisId,
   type InstanceOverridesComponent,
   type InstancePropertyOverride,
+  type SerializedPropertyValue,
   type EstablishedVariantIdentity,
   type NamedVariantBoundaryValue,
   type VariantAxis,
   type VariantAxisId,
 } from './componentIdentity';
+export {
+  getInstancePropertyOverride,
+  clearInstancePropertyOverrideGroup,
+  instanceOverrideKey,
+  isComponentLayerPathPrefix,
+  listInstancePropertyOverridesAtPath,
+  materializeInstancePropertyOverrides,
+  normalizeInstancePropertyOverrides,
+  normalizedInstanceOverridesHash,
+  removeInstancePropertyOverride,
+  setInstancePropertyOverride,
+  type InstanceOverridePathScope,
+} from './instanceOverrideStorage';
+export {
+  propertyOverrideGroupKey,
+  propertyOverrideValuesEqual,
+  materializePropertyOverrideOnNode,
+  propertyTargetKey,
+  serializePropertyOverrideValue,
+} from '../nodes/propertySchema/accessors';

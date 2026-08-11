@@ -1,0 +1,278 @@
+import { describe, expect, it } from 'vitest';
+import type { InstancePropertyOverride } from '../../src/scene';
+import {
+  componentLayerId,
+  clearInstancePropertyOverrideGroup,
+  getInstancePropertyOverride,
+  instanceOverrideKey,
+  listInstancePropertyOverridesAtPath,
+  normalizeInstancePropertyOverrides,
+  normalizedInstanceOverridesHash,
+  propertyOverrideGroupKey,
+  propertyOverrideValuesEqual,
+  removeInstancePropertyOverride,
+  setInstancePropertyOverride,
+  serializePropertyOverrideValue,
+} from '../../src/scene';
+
+const label = componentLayerId('label');
+const icon = componentLayerId('icon');
+
+const ROOT_NAME = {
+  layerPath: [],
+  property: { kind: 'node-field', field: 'name' },
+  value: { kind: 'value', value: 'Custom instance' },
+} as const satisfies InstancePropertyOverride;
+
+const DESCENDANT_PADDING = {
+  layerPath: [label],
+  property: {
+    kind: 'component-field',
+    component: 'children',
+    path: ['layout', 'paddingTop'],
+  },
+  value: { kind: 'value', value: 24 },
+} as const satisfies InstancePropertyOverride;
+
+describe('normalized instance override storage', () => {
+  it('addresses the root by an empty path and descendants by their complete logical path', () => {
+    const overrides = normalizeInstancePropertyOverrides([
+      DESCENDANT_PADDING,
+      ROOT_NAME,
+    ]);
+
+    expect(
+      getInstancePropertyOverride(overrides, [], ROOT_NAME.property),
+    ).toEqual(ROOT_NAME);
+    expect(
+      getInstancePropertyOverride(
+        overrides,
+        [label],
+        DESCENDANT_PADDING.property,
+      ),
+    ).toEqual(DESCENDANT_PADDING);
+    expect(
+      getInstancePropertyOverride(
+        overrides,
+        [icon],
+        DESCENDANT_PADDING.property,
+      ),
+    ).toBeUndefined();
+  });
+
+  it('stores current canonical values for every specialized property shape', () => {
+    const overrides = normalizeInstancePropertyOverrides([
+      {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'fills',
+          path: ['fills'],
+        },
+        value: { kind: 'value', value: [] },
+      },
+      {
+        layerPath: [label],
+        property: {
+          kind: 'collection-item-field',
+          component: 'fills',
+          itemId: 'fill-primary',
+          field: 'opacity',
+        },
+        value: { kind: 'value', value: 0.5 },
+      },
+      {
+        layerPath: [label],
+        property: { kind: 'text-field', field: 'content' },
+        value: { kind: 'value', value: 'Continue' },
+      },
+      {
+        layerPath: [icon],
+        property: {
+          kind: 'component-field',
+          component: 'componentProperties',
+          path: ['values', 'show-icon'],
+        },
+        value: { kind: 'value', value: false },
+      },
+      {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['width'],
+        },
+        value: {
+          kind: 'value',
+          value: 240,
+          valueSource: { source: '{dimensions.buttonWidth}' },
+        },
+      },
+    ]);
+
+    expect(overrides).toHaveLength(5);
+    expect(
+      getInstancePropertyOverride(overrides, [], {
+        kind: 'component-field',
+        component: 'fills',
+        path: ['fills'],
+      })?.value.value,
+    ).toEqual([]);
+    expect(
+      getInstancePropertyOverride(overrides, [], {
+        kind: 'component-field',
+        component: 'transform',
+        path: ['width'],
+      })?.value,
+    ).toEqual({
+      kind: 'value',
+      value: 240,
+      valueSource: { source: '{dimensions.buttonWidth}' },
+    });
+  });
+
+  it('upserts by logical path plus canonical property identity and keeps normalized current state', () => {
+    const first = setInstancePropertyOverride([], ROOT_NAME);
+    const replaced = setInstancePropertyOverride(first, {
+      ...ROOT_NAME,
+      value: { kind: 'value', value: 'Renamed once' },
+    });
+
+    expect(replaced).toHaveLength(1);
+    expect(replaced[0]?.value).toEqual({
+      kind: 'value',
+      value: 'Renamed once',
+    });
+    expect(removeInstancePropertyOverride(replaced, [], ROOT_NAME.property)).toEqual(
+      [],
+    );
+  });
+
+  it('lists a direct path separately from its subtree', () => {
+    const nested = {
+      ...DESCENDANT_PADDING,
+      layerPath: [label, icon],
+    } as const satisfies InstancePropertyOverride;
+    const overrides = normalizeInstancePropertyOverrides([
+      ROOT_NAME,
+      DESCENDANT_PADDING,
+      nested,
+    ]);
+
+    expect(
+      listInstancePropertyOverridesAtPath(overrides, [label], 'direct'),
+    ).toEqual([DESCENDANT_PADDING]);
+    expect(
+      listInstancePropertyOverridesAtPath(overrides, [label], 'subtree'),
+    ).toEqual([DESCENDANT_PADDING, nested]);
+  });
+
+  it('produces one order-independent deterministic hash over normalized current state', () => {
+    const a = normalizeInstancePropertyOverrides([
+      ROOT_NAME,
+      DESCENDANT_PADDING,
+    ]);
+    const b = normalizeInstancePropertyOverrides([
+      DESCENDANT_PADDING,
+      ROOT_NAME,
+    ]);
+    const changed = setInstancePropertyOverride(a, {
+      ...ROOT_NAME,
+      value: { kind: 'value', value: 'Different' },
+    });
+
+    expect(normalizedInstanceOverridesHash(a)).toBe(
+      normalizedInstanceOverridesHash(b),
+    );
+    expect(normalizedInstanceOverridesHash(changed)).not.toBe(
+      normalizedInstanceOverridesHash(a),
+    );
+  });
+
+  it('uses collision-safe keys for ids containing separators', () => {
+    const first = instanceOverrideKey(
+      [componentLayerId('a/b'), componentLayerId('c')],
+      ROOT_NAME.property,
+    );
+    const second = instanceOverrideKey(
+      [componentLayerId('a'), componentLayerId('b/c')],
+      ROOT_NAME.property,
+    );
+
+    expect(first).not.toBe(second);
+  });
+
+  it('derives semantic size ownership from the canonical property schema', () => {
+    const width = {
+      kind: 'component-field',
+      component: 'transform',
+      path: ['width'],
+    } as const;
+    const height = {
+      kind: 'component-field',
+      component: 'transform',
+      path: ['height'],
+    } as const;
+    const overrides = normalizeInstancePropertyOverrides([
+      {
+        layerPath: [],
+        property: width,
+        value: { kind: 'value', value: 120 },
+      },
+      {
+        layerPath: [],
+        property: height,
+        value: { kind: 'value', value: 40 },
+      },
+      ROOT_NAME,
+    ]);
+
+    expect(propertyOverrideGroupKey(width)).toBe('size');
+    expect(propertyOverrideGroupKey(height)).toBe('size');
+    expect(clearInstancePropertyOverrideGroup(overrides, [], width)).toEqual([
+      ROOT_NAME,
+    ]);
+  });
+
+  it('serializes and compares values through schema-owned behavior', () => {
+    const property = { kind: 'text-field', field: 'lineHeight' } as const;
+    const first = serializePropertyOverrideValue(property, {
+      unit: 'px',
+      value: 20,
+    });
+    const second = serializePropertyOverrideValue(property, {
+      value: 20,
+      unit: 'px',
+    });
+
+    expect(first).not.toBe(second);
+    expect(propertyOverrideValuesEqual(property, first, second)).toBe(true);
+  });
+
+  it('rejects a value source for a property the schema does not mark bindable', () => {
+    expect(() =>
+      serializePropertyOverrideValue(
+        {
+          kind: 'component-field',
+          component: 'children',
+          path: ['clipContent'],
+        },
+        true,
+        { source: '{clip}' },
+      ),
+    ).toThrow(/not bindable/i);
+  });
+
+  it('represents an explicitly absent optional value without an undefined JSON field', () => {
+    expect(
+      serializePropertyOverrideValue(
+        {
+          kind: 'component-field',
+          component: 'image',
+          path: ['adjustments'],
+        },
+        undefined,
+      ),
+    ).toEqual({ kind: 'absent' });
+  });
+});

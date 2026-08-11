@@ -15,6 +15,7 @@ import type { ComponentIndexReader } from './ComponentIndexReader';
 import type { ComponentLayerPath } from './componentIdentity';
 import type { ResolvedSceneTarget } from './resolveSceneTarget';
 import type { SceneGraphLike } from './SceneGraphLike';
+import { materializeInstancePropertyOverrides } from './instanceOverrideStorage';
 import { nodeSceneTarget, type SceneTarget } from './targets';
 
 type InstanceNode = BaseNode & {
@@ -63,15 +64,27 @@ function instanceNode(node: BaseNode | undefined): InstanceNode | undefined {
   return node && hasComponent(node, 'instance') ? node : undefined;
 }
 
-function effectiveNode(source: BaseNode, visible: boolean): BaseNode {
-  if (source.components.appearance.visible === visible) return source;
-  return {
-    ...source,
-    components: {
-      ...source.components,
-      appearance: { ...source.components.appearance, visible },
-    },
-  };
+function effectiveNode(
+  context: ResolveContext,
+  source: BaseNode,
+  layerPath: ComponentLayerPath,
+  visible: boolean,
+): BaseNode {
+  const visibilityResolved =
+    source.components.appearance.visible === visible
+      ? source
+      : {
+          ...source,
+          components: {
+            ...source.components,
+            appearance: { ...source.components.appearance, visible },
+          },
+        };
+  return materializeInstancePropertyOverrides(
+    visibilityResolved,
+    layerPath,
+    context.rootInstance.components.instanceOverrides?.properties ?? [],
+  );
 }
 
 function clipRegion(
@@ -181,7 +194,7 @@ function resolvedLayer(
 ): ResolvedSceneTarget {
   return {
     target: layerTarget(context.rootInstance.id, layerPath),
-    node: effectiveNode(source, visible),
+    node: effectiveNode(context, source, layerPath, visible),
     sourceNode: source,
     rootInstance: context.rootInstance,
     layerPath,
@@ -243,13 +256,18 @@ export function resolveInstanceLayer(
   const rootInstance = instanceNode(input.graph.getNode(input.instanceId));
   if (!rootInstance) return undefined;
   const context: ResolveContext = { ...input, rootInstance };
+  const effectiveRoot = materializeInstancePropertyOverrides(
+    rootInstance,
+    [],
+    rootInstance.components.instanceOverrides?.properties ?? [],
+  );
   let scope: ComponentScope = {
     ownerInstance: rootInstance,
     componentSetId: rootInstance.components.instance.componentSetId,
     variantId: rootInstance.components.instance.variantId,
     instanceWorld: nodeWorldAffine(input.graph, rootInstance.id),
     pathPrefix: [],
-    visible: rootInstance.components.appearance.visible,
+    visible: effectiveRoot.components.appearance.visible,
     clipChain: [],
   };
   let remaining = input.layerPath;
@@ -360,7 +378,8 @@ function walkPhysicalChildren(
     );
     layers.push(resolved);
 
-    const childClips = appendClip(parentClips, source, world);
+    const effectiveVisible = resolved.node.components.appearance.visible;
+    const childClips = appendClip(parentClips, resolved.node, world);
     const nested = instanceNode(source);
     if (nested) {
       const nestedSource = nestedComponentScope(
@@ -377,7 +396,7 @@ function walkPhysicalChildren(
           variantId: nestedSource.variantId,
           instanceWorld: world,
           pathPrefix: layerPath,
-          visible,
+          visible: effectiveVisible,
           clipChain: childClips,
         },
         layers,
@@ -391,7 +410,7 @@ function walkPhysicalChildren(
       scope,
       source.id,
       world,
-      visible,
+      effectiveVisible,
       childClips,
       layers,
       activeVariants,
@@ -412,8 +431,14 @@ function walkComponentScope(
   const nextActive = new Set(activeVariants);
   nextActive.add(cycleKey);
   const world = variantWorld(scope.instanceWorld, variant);
-  const visible = scope.visible && variant.components.appearance.visible;
-  const clips = appendClip(scope.clipChain, variant, world);
+  const effectiveVariant = effectiveNode(
+    context,
+    variant,
+    scope.pathPrefix,
+    scope.visible && variant.components.appearance.visible,
+  );
+  const visible = effectiveVariant.components.appearance.visible;
+  const clips = appendClip(scope.clipChain, effectiveVariant, world);
   walkPhysicalChildren(
     context,
     scope,
@@ -433,9 +458,14 @@ export function resolveInstanceTree(
   const rootInstance = instanceNode(input.graph.getNode(input.instanceId));
   if (!rootInstance) return undefined;
   const rootWorld = nodeWorldAffine(input.graph, rootInstance.id);
+  const effectiveRoot = materializeInstancePropertyOverrides(
+    rootInstance,
+    [],
+    rootInstance.components.instanceOverrides?.properties ?? [],
+  );
   const root: ResolvedSceneTarget = {
     target: nodeSceneTarget(rootInstance.id),
-    node: rootInstance,
+    node: effectiveRoot,
     sourceNode: rootInstance,
     rootInstance,
     layerPath: [],
@@ -456,7 +486,7 @@ export function resolveInstanceTree(
       variantId: rootInstance.components.instance.variantId,
       instanceWorld: rootWorld,
       pathPrefix: [],
-      visible: rootInstance.components.appearance.visible,
+      visible: effectiveRoot.components.appearance.visible,
       clipChain: [],
     },
     layers,

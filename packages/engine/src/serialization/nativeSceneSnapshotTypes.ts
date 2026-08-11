@@ -113,11 +113,11 @@ export interface NativeSceneNodeSnapshot {
   readonly components: NativeSceneNodeComponentsSnapshot;
 }
 
-export interface NativeSceneSnapshotV2 {
-  readonly schemaVersion: 2;
+export interface NativeSceneSnapshotV3 {
+  readonly schemaVersion: 3;
   readonly nodes: readonly NativeSceneNodeSnapshot[];
   /** The roots to render. Detached dependency roots are intentionally omitted. */
   readonly rootIds: readonly string[];
 }
 
-export type NativeSceneSnapshot = NativeSceneSnapshotV2;
+export type NativeSceneSnapshot = NativeSceneSnapshotV3;
