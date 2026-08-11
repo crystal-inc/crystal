@@ -8,7 +8,7 @@ import {
   canAcceptChildInGraph,
   getParentingConfig,
 } from '../nodes/typeConfig/accessors';
-import { getWorldTransform } from '../geometry';
+import { localPositionUnderParent } from '../geometry';
 import { devTrace, devTraceObjectId } from '@repo/shared';
 
 export interface PreparedSiblingAbsorption {
@@ -41,7 +41,6 @@ export function prepareSiblingAbsorption(
 
   const absorberBounds = getNodeWorldBounds(graph, absorberId);
   if (absorberBounds.width <= 0 || absorberBounds.height <= 0) return null;
-  const absorberWorld = getWorldTransform(graph, absorberId);
   const siblingIds = [...graph.getChildIds(absorber.parentId)];
 
   const children: PreparedSiblingAbsorption['children'][number][] = [];
@@ -65,11 +64,15 @@ export function prepareSiblingAbsorption(
       continue;
 
     if (!canAcceptChildInGraph(graph, absorber, sibling)) continue;
-    const siblingWorld = getWorldTransform(graph, siblingId);
+    // Resolved against the absorber's own axes, NOT as a difference of world
+    // positions: the sibling becomes a child of the absorber, so its stored
+    // position is measured along the absorber's axes. Under a rotated ancestor
+    // the two differ by that rotation, which would jump the absorbed node.
+    const local = localPositionUnderParent(graph, siblingId, absorberId);
     children.push({
       id: siblingId,
-      localX: siblingWorld.x - absorberWorld.x,
-      localY: siblingWorld.y - absorberWorld.y,
+      localX: local.x,
+      localY: local.y,
     });
   }
 

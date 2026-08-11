@@ -15,10 +15,44 @@ import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
 import { MarqueeInteraction, type MarqueeState } from '../gestures/MarqueeInteraction';
 import { hitTestGrab } from '../helpers/hitTestGrab';
+import { hitTestSelectionScopeBoxes, selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
 import { DOUBLE_CLICK_THRESHOLD, MIN_DRAG_THRESHOLD } from '../../config';
+import { SelectionRotationSession } from '../SelectionRotationSession';
+
+/**
+ * What a press inside the selection box owes its release.
+ *
+ * The box is a DRAG surface, so the press selected nothing; if the pointer never
+ * travels, the release has to select whatever a press on that point WOULD have
+ * selected had the box not been there. That answer is resolved once, at the
+ * press, by the very steps a press outside the box takes — the selection cannot
+ * change in between, so re-resolving at the release would be the same read of
+ * the same graph, taken later.
+ */
+interface DeferredBoxClick {
+  /** The container label under the press, if any. Outranks the body hit, as at pointerdown. */
+  labelHitId: string | null;
+  /** The drilled body hit under the press, if any. */
+  hitNodeId: string | null;
+}
 
 /**
  * SelectionHandler — selection input dispatch.
+ *
+ * THE SELECTION BOX IS A DRAG SURFACE, NOT A SELECTION SURFACE. A pointerdown
+ * inside a drawn selection box changes no selection: it only opens the
+ * possibility of dragging the whole selection. A pointerup that never moved
+ * behaves exactly as if the box were not there — it selects whatever is under
+ * the cursor, or clears. Everything the user sees follows from that one rule
+ * with no case of its own: clicking a selected element collapses the selection
+ * onto it, clicking the empty space between two far-apart selected elements
+ * clears, clicking an unselected element inside the box selects that element,
+ * and a drag from anywhere inside moves all of them.
+ *
+ * WHY THE RELEASE AND NOT THE PRESS. At the press it is not yet known whether
+ * this is a click or a drag. Collapsing there would make grabbing one member of
+ * a multi-selection collapse the selection and drag that member alone —
+ * destroying the far commoner gesture to serve the rarer one.
  *
  * Shift / Alt state machine for hit-node interactions:
  * - alt-click   → select(rawHitId), drill past component-set wrappers
@@ -29,14 +63,34 @@ import { DOUBLE_CLICK_THRESHOLD, MIN_DRAG_THRESHOLD } from '../../config';
  *                                             modifier semantics
  * - shift-drag on an unselected hit → start MarqueeInteraction with current
  *                                      selection preserved as previousSelection
- * - pointercancel → clear pending state without firing toggle or marquee
+ * - pointercancel → clear pending state without firing toggle, marquee, or the
+ *                   deferred box click
  */
 export class SelectionHandler extends BaseInputHandler {
   readonly name = 'selection';
   readonly priority = 50;
-  private interactions: CanvasInteraction[] = [];
+  /**
+   * Controls painted ON TOP of the selection box — path vertices, corner-radius
+   * handles, resize/rotate handles. They are offered the press first, so a
+   * handle sitting on the box's own edge is a resize and not a drag of the box.
+   */
+  private controlInteractions: CanvasInteraction[] = [];
+  /**
+   * What the press means once no control claimed it and it fell outside every
+   * selection box: grab the element under it, or rubber-band from empty canvas.
+   */
+  private canvasInteractions: CanvasInteraction[] = [];
   private activeInteraction: CanvasInteraction | null = null;
+  /**
+   * One selection gesture may be persisting after its pointer stream ended.
+   * Keep that serialization local to this handler: navigation and other input
+   * handlers remain responsive, while no second selection gesture can replace
+   * the long-lived TransformInteraction's captured terminal state.
+   */
+  private terminalTask: Promise<void> | null = null;
   private transformInteraction!: TransformInteraction;
+  private rotationSession!: SelectionRotationSession;
+  private unsubscribeRotationSession: (() => void) | null = null;
   private marqueeInteraction!: MarqueeInteraction;
   private nodeDrag!: NodeDragInteraction;
   private lastPointerDownTime = 0;
@@ -49,20 +103,33 @@ export class SelectionHandler extends BaseInputHandler {
   /** The already-selected node to drag if a pending Shift-click becomes a gesture. */
   private pendingShiftDragTargetId: string | null = null;
 
+  /** Set on a press inside a selection box; consumed by a pointerup that never became a drag. */
+  private deferredBoxClick: DeferredBoxClick | null = null;
+
   isActiveInMode(mode: InteractionMode): boolean { return mode === 'select' || mode === 'pathEdit'; }
 
   init(context: SharedEngineContext): void {
     super.init(context);
+    this.rotationSession = new SelectionRotationSession();
+    const observeRotationSession = () => this.rotationSession.observeSelection(
+      context.state.getGraph(),
+      context.state.getSelection().selectedIds,
+    );
+    observeRotationSession();
+    this.unsubscribeRotationSession = context.state.subscribe(observeRotationSession);
     this.marqueeInteraction = new MarqueeInteraction(context);
-    this.transformInteraction = new TransformInteraction(context);
+    this.transformInteraction = new TransformInteraction(context, this.rotationSession);
     this.nodeDrag = new NodeDragInteraction(context);
-    this.interactions = [
+    this.controlInteractions = [
       new PathEditInteraction(context),
       new CornerRadiusInteraction(context),
       this.transformInteraction,
-      this.nodeDrag,
-      this.marqueeInteraction,
     ];
+    this.canvasInteractions = [this.nodeDrag, this.marqueeInteraction];
+  }
+
+  private get interactions(): CanvasInteraction[] {
+    return [...this.controlInteractions, ...this.canvasInteractions];
   }
 
   canHandle(event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
@@ -70,6 +137,7 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
+    if (this.terminalTask !== null) return;
     const canvasRect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
     const canvasX = event.clientX - canvasRect.left;
@@ -119,6 +187,16 @@ export class SelectionHandler extends BaseInputHandler {
         this.activeInteraction = this.nodeDrag;
       }
       return;
+    }
+
+    // Controls are painted above the selected body, so they own the press
+    // before body-level modifier semantics (Alt drill / Shift toggle). This is
+    // also what lets a resize begin with either modifier already held.
+    for (const interaction of this.controlInteractions) {
+      if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
+        this.activeInteraction = interaction;
+        return;
+      }
     }
 
     // 4. Step-by-step drill: walk up the body hit to the first ancestor whose
@@ -183,13 +261,77 @@ export class SelectionHandler extends BaseInputHandler {
       }
     }
 
-    // Default behavior: delegate to existing interactions
-    for (const interaction of this.interactions) {
+    // The selection box's interior: arm the move WITHOUT touching the selection
+    // and leave what the press means to the release.
+    if (this.tryGrabSelectionBox(event, worldPoint, { labelHitId, hitNodeId })) return;
+
+    // Neither a control nor the selection — grab the element under the pointer,
+    // or rubber-band from empty canvas.
+    for (const interaction of this.canvasInteractions) {
       if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
         this.activeInteraction = interaction;
         return;
       }
     }
+  }
+
+  /**
+   * Claim a press that landed inside one of the drawn selection boxes: begin a
+   * move of the WHOLE selection and record what the release should select if the
+   * pointer never travels. Returns false when the press was not on the box, and
+   * the ordinary canvas interactions take it.
+   *
+   * SHIFT IS NOT OFFERED THE BOX. Shift means "extend or toggle the selection",
+   * which is a selection operation and not a drag, so under Shift the box is not
+   * a surface at all: a shift-press keeps its deferred toggle over a hit element
+   * and its marquee-extend over empty space, both untouched by this path.
+   *
+   * WHICH ELEMENT LEADS THE MOVE. A drag needs one node as its primary — the one
+   * whose reparenting is previewed — and every other selected node follows by the
+   * same delta. The element under the pointer leads when it is itself selected,
+   * which keeps grabbing a member of a multi-selection exactly the gesture it has
+   * always been; otherwise the grabbed box's first member leads, because a press
+   * on empty space (or on an element that is NOT part of the selection) names no
+   * member of its own.
+   *
+   * A DRAG THAT STARTS ON AN UNSELECTED ELEMENT INSIDE THE BOX MOVES THE
+   * SELECTION, not that element. The rule is what makes the box predictable: its
+   * interior answers the same way everywhere, so what a press will do can be read
+   * off what is drawn rather than off what happens to lie underneath. The element
+   * is one click away from being the selection (that is the row above), and from
+   * there it drags like anything else.
+   */
+  private tryGrabSelectionBox(
+    event: PointerEvent,
+    worldPoint: Point,
+    hits: DeferredBoxClick,
+  ): boolean {
+    if (event.shiftKey) return false;
+    if (this.context.state.getActiveTool().activeTool !== 'move') return false;
+
+    const { selectedIds } = this.context.state.getSelection();
+    if (selectedIds.size === 0) return false;
+
+    // The very derivation the chrome draws and the handles ride, so the surface
+    // the user can grab is the box the user can see.
+    const scopes = selectionScopeBoxes({
+      selectedIds,
+      graph: this.context.state.getGraph(),
+      presence: this.context.presence,
+      worldTransformCache: this.context.worldTransformCache,
+    });
+    const scopeIndex = hitTestSelectionScopeBoxes(worldPoint, scopes);
+    if (scopeIndex === null) return false;
+
+    const grabbed = hits.hitNodeId !== null && selectedIds.has(hits.hitNodeId)
+      ? hits.hitNodeId
+      : scopes[scopeIndex]!.scope.members[0]?.id ?? null;
+    if (grabbed === null) return false;
+
+    this.deferredBoxClick = hits;
+    this.activeInteraction = this.nodeDrag;
+    this.nodeDrag.beginDragFor(event, grabbed, worldPoint);
+    return true;
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
@@ -280,6 +422,9 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void | Promise<void> {
+    // A pointer stream ignored by the terminal barrier owes no second wait or
+    // cleanup. The original task remains tracked by InteractionTaskScope.
+    if (this.terminalTask !== null) return;
     // Resolve any deferred shift-click. pointercancel always clears without
     // toggling; pointerup commits the toggle. Text-drag end is handled by
     // PM natively in the editor overlay; no isDraggingText branch here.
@@ -292,16 +437,63 @@ export class SelectionHandler extends BaseInputHandler {
       return;
     }
 
+    const deferred = this.deferredBoxClick;
+    this.deferredBoxClick = null;
+    // Read BEFORE the gesture terminates — its terminal path ends the tracker,
+    // and with it the record of whether the pointer ever travelled.
+    const becameDrag = this.nodeDrag.hasMovedPastThreshold;
+
     const interaction = this.activeInteraction;
     this.activeInteraction = null;
-    return interaction?.onPointerUp(event);
+    const task = interaction?.onPointerUp(event);
+
+    // A press on the selection box that never became a drag: settle it as the
+    // plain click it turned out to be. The gesture is released FIRST so the
+    // selection it was measured against only changes once nothing is reading it.
+    if (deferred !== null && !becameDrag && event.type !== 'pointercancel') {
+      this.applyDeferredBoxClick(deferred);
+    }
+    return this.trackTerminalTask(task);
+  }
+
+  private trackTerminalTask(
+    task: void | Promise<void>,
+  ): Promise<void> | undefined {
+    if (!task) return;
+    const terminalTask = Promise.resolve(task).finally(() => {
+      if (this.terminalTask === terminalTask) this.terminalTask = null;
+    });
+    this.terminalTask = terminalTask;
+    return terminalTask;
+  }
+
+  /**
+   * Select what the press was over — the container label outranking the body
+   * hit, exactly as at pointerdown — or clear when it was over nothing.
+   */
+  private applyDeferredBoxClick({ labelHitId, hitNodeId }: DeferredBoxClick): void {
+    const clicked = labelHitId ?? hitNodeId;
+    if (clicked === null) {
+      this.context.state.clearSelection();
+      return;
+    }
+    this.context.state.select([clicked]);
   }
 
   onEscape({ pointerEvent }: EscapeContext): EscapeResolution {
+    if (this.terminalTask !== null) {
+      return {
+        handled: true,
+        releasePointer: false,
+        task: this.terminalTask,
+      };
+    }
     if (this.pendingShiftToggleId !== null) {
       this.clearPendingShiftState();
       return { handled: true, releasePointer: true };
     }
+    // An aborted gesture is not a click: the selection it was armed on stays.
+    this.deferredBoxClick = null;
     if (this.activeInteraction === this.marqueeInteraction) {
       return { handled: true, releasePointer: false };
     }
@@ -311,7 +503,7 @@ export class SelectionHandler extends BaseInputHandler {
     return {
       handled: true,
       releasePointer: true,
-      task: Promise.resolve(interaction.onPointerUp(pointerEvent)),
+      task: this.trackTerminalTask(interaction.onPointerUp(pointerEvent)),
     };
   }
 
@@ -330,7 +522,11 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   destroy(): void {
+    this.unsubscribeRotationSession?.();
+    this.unsubscribeRotationSession = null;
+    this.rotationSession?.destroy();
     this.interactions.forEach((i) => i.destroy());
     this.activeInteraction = null;
+    super.destroy();
   }
 }

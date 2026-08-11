@@ -34,6 +34,15 @@ function serializeNode(node: BaseNode): unknown {
 }
 
 export function sceneFingerprint(graph: SceneGraphLike): string {
+  const publicNames = new Set<string>();
+  for (const node of graph.getAllNodes().values()) {
+    if (publicNames.has(node.name)) {
+      throw new Error(
+        `E2E scenarios require a unique public node name; duplicate ${JSON.stringify(node.name)}`,
+      );
+    }
+    publicNames.add(node.name);
+  }
   return JSON.stringify(
     [...graph.getAllNodes().values()]
       .map(serializeNode)

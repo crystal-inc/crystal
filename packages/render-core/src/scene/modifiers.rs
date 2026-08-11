@@ -4,7 +4,7 @@
 //
 //   * translation (`set_modifier`)  — drag: adds (tx, ty) to the effective x/y.
 //   * box (`set_box`)               — resize/rotate/scale: REPLACES the base
-//                                     x/y/w/h/rotation wholesale.
+//                                     x/y/w/h/rotation/skew/flip wholesale.
 //   * corner (`set_corner`)         — corner-radius gesture: REPLACES the
 //                                     per-corner radii.
 //
@@ -30,6 +30,16 @@ pub struct EffectiveLocal {
     pub w: f32,
     pub h: f32,
     pub rotation: f32,
+    /// Skew in degrees (see `Shape::skew`). A box override CARRIES it: resizing
+    /// a multi-selection stretches every member along the selection box's axes,
+    /// which turns a member sitting at an angle into a parallelogram, so the
+    /// live preview has to shear exactly as the committed result will.
+    pub skew: f32,
+    /// Reflection across the vertical axis (see `Shape::flip_horizontal`). A box
+    /// override CARRIES it too: dragging a handle past its anchor mirrors the
+    /// selection, and a preview without this bit would show the collapse but not
+    /// the reflection, which would then appear only on release.
+    pub flip_horizontal: bool,
     /// Corner order `[tl, tr, br, bl]` (engine model).
     pub corner_radius: [f32; 4],
 }
@@ -43,13 +53,15 @@ impl EffectiveLocal {
             w: s.w,
             h: s.h,
             rotation: s.rotation,
+            skew: s.skew,
+            flip_horizontal: s.flip_horizontal,
             corner_radius: s.corner_radius,
         }
     }
 }
 
-/// Full-box override: replaces x/y/w/h/rotation while a resize / rotate /
-/// scale gesture is in flight.
+/// Full-box override: replaces the whole local box — x/y/w/h/rotation/skew and
+/// the mirror bit — while a resize / rotate / scale gesture is in flight.
 #[derive(Clone, Copy)]
 struct BoxOverride {
     x: f32,
@@ -57,6 +69,8 @@ struct BoxOverride {
     w: f32,
     h: f32,
     rotation: f32,
+    skew: f32,
+    flip_horizontal: bool,
 }
 
 /// Maximum world-unit MAGNITUDE a box-override's `w`/`h` may carry (P0 #14).
@@ -100,6 +114,32 @@ fn clamp_span(v: f32) -> f32 {
     v.clamp(-MAX_MODIFIER_BOX_SPAN, MAX_MODIFIER_BOX_SPAN)
 }
 
+/// Maximum `|skew|` a box override may carry, in degrees.
+///
+/// The 2×2 determinant of the local matrix is `±cos(skew)`, so the parallelogram
+/// collapses to a zero-area segment at 90° and the matrix stops being
+/// invertible. The engine refuses to STORE anything at or past that bound
+/// (`isPersistableSkew`), but `set_box` sits directly behind the raw FFI entry
+/// point with no upstream validation — the same position `MAX_MODIFIER_BOX_SPAN`
+/// guards — so the bound is re-imposed here on the value that actually reaches
+/// the paint and tile-index matrices.
+///
+/// 89° leaves `|det| ≈ 0.0175`, far above f32 noise, while every value a real
+/// gesture produces is an order of magnitude inside it (the resize path floors
+/// its own scale factor for exactly this reason), so the clamp is a no-op for
+/// anything the product can generate.
+pub const MAX_MODIFIER_SKEW_DEG: f32 = 89.0;
+
+/// Clamp a box override's skew into the invertible band, sanitizing NaN to `0.0`
+/// first for the same reason {@link clamp_span} does: `f32::clamp` passes a NaN
+/// `self` straight through, which would leave a NaN in every matrix downstream.
+fn clamp_skew(v: f32) -> f32 {
+    if v.is_nan() {
+        return 0.0;
+    }
+    v.clamp(-MAX_MODIFIER_SKEW_DEG, MAX_MODIFIER_SKEW_DEG)
+}
+
 /// Gesture overlays keyed by shape id. All maps empty == no active gesture.
 ///
 /// `Clone` because a RESUMABLE offscreen export must own the overlay state it
@@ -124,14 +164,34 @@ impl Modifiers {
     }
 
     /// Record a full-box override for `id` (resize / rotate / scale gesture).
-    /// Replaces the shape's x/y/w/h/rotation in `effective_local`; an active
-    /// translation overlay still adds on top. Last-write-wins. `w`/`h` are
-    /// magnitude-clamped to `MAX_MODIFIER_BOX_SPAN` (P0 #14) — see its doc for
-    /// why this is a clamp, not a rejection.
-    pub fn set_box(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, rotation: f32) {
+    /// Replaces the shape's x/y/w/h/rotation/skew/flip in `effective_local`; an
+    /// active translation overlay still adds on top. Last-write-wins. `w`/`h`
+    /// are magnitude-clamped to `MAX_MODIFIER_BOX_SPAN` (P0 #14) and `skew` to
+    /// `MAX_MODIFIER_SKEW_DEG` — see their docs for why these are clamps, not
+    /// rejections.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_box(
+        &mut self,
+        id: u32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        rotation: f32,
+        skew: f32,
+        flip_horizontal: bool,
+    ) {
         self.boxes.insert(
             id,
-            BoxOverride { x, y, w: clamp_span(w), h: clamp_span(h), rotation },
+            BoxOverride {
+                x,
+                y,
+                w: clamp_span(w),
+                h: clamp_span(h),
+                rotation,
+                skew: clamp_skew(skew),
+                flip_horizontal,
+            },
         );
     }
 
@@ -147,9 +207,9 @@ impl Modifiers {
     }
 
     /// The shape's gesture-effective local values: base shape, with the box
-    /// override replacing x/y/w/h/rotation and the corner override replacing
-    /// the radii when set, then the translation added onto x/y (box first,
-    /// translation on top — the pinned composition order).
+    /// override replacing x/y/w/h/rotation/skew/flip and the corner override
+    /// replacing the radii when set, then the translation added onto x/y (box
+    /// first, translation on top — the pinned composition order).
     pub fn effective_local(&self, shape: &Shape) -> EffectiveLocal {
         let mut eff = EffectiveLocal::from_shape(shape);
         if let Some(b) = self.boxes.get(&shape.id) {
@@ -158,6 +218,8 @@ impl Modifiers {
             eff.w = b.w;
             eff.h = b.h;
             eff.rotation = b.rotation;
+            eff.skew = b.skew;
+            eff.flip_horizontal = b.flip_horizontal;
         }
         if let Some(&radii) = self.corners.get(&shape.id) {
             eff.corner_radius = radii;
@@ -256,7 +318,7 @@ mod tests {
     #[test]
     fn set_box_overrides_geometry_and_rotation() {
         let mut mods = Modifiers::new();
-        mods.set_box(7, 100.0, 110.0, 200.0, 220.0, 45.0);
+        mods.set_box(7, 100.0, 110.0, 200.0, 220.0, 45.0, 0.0, false);
         assert!(!mods.is_empty());
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!(
@@ -268,6 +330,86 @@ mod tests {
         // Another id is untouched.
         let other = mods.effective_local(&base_shape(8));
         assert_eq!((other.x, other.w, other.rotation), (10.0, 50.0, 5.0));
+    }
+
+    // ── The overlay carries the shear and the mirror bit ─────────────────
+
+    /// A resize of a multi-selection SHEARS a member that sits at an angle to
+    /// the selection box, and dragging a handle past its anchor MIRRORS it.
+    /// Both are fields of the local box, so an override that replaced only
+    /// x/y/w/h/rotation would preview a rectangle for a parallelogram and no
+    /// reflection at all — the shape would square up and flip on release.
+    ///
+    /// The base shape carries the OPPOSITE of each, so a `set_box` that dropped
+    /// either field would leave the committed value visible and this test would
+    /// read it back.
+    #[test]
+    fn set_box_overrides_the_shear_and_the_mirror_bit() {
+        let mut sheared = base_shape(7);
+        sheared.skew = 12.0;
+        sheared.flip_horizontal = false;
+
+        let mut mods = Modifiers::new();
+        mods.set_box(7, 100.0, 110.0, 200.0, 220.0, 45.0, -30.0, true);
+        let eff = mods.effective_local(&sheared);
+        assert_eq!(eff.skew, -30.0);
+        assert!(eff.flip_horizontal);
+
+        // …and the other direction: an override that mirrors nothing clears a
+        // committed mirror, because the box REPLACES rather than merges.
+        let mut mirrored = base_shape(7);
+        mirrored.flip_horizontal = true;
+        mods.set_box(7, 0.0, 0.0, 10.0, 10.0, 0.0, 0.0, false);
+        let eff = mods.effective_local(&mirrored);
+        assert_eq!(eff.skew, 0.0);
+        assert!(!eff.flip_horizontal);
+    }
+
+    #[test]
+    fn effective_local_without_an_override_keeps_the_shapes_own_shear_and_mirror() {
+        let mut s = base_shape(7);
+        s.skew = 12.0;
+        s.flip_horizontal = true;
+        let eff = Modifiers::new().effective_local(&s);
+        assert_eq!(eff.skew, 12.0);
+        assert!(eff.flip_horizontal);
+    }
+
+    #[test]
+    fn set_box_clamps_skew_into_the_invertible_band() {
+        // The determinant of the local matrix is `±cos(skew)`: at 90° it is zero
+        // and the parallelogram has collapsed. The FFI entry point has no
+        // upstream validation, so a corrupted value must land at the bound.
+        let mut mods = Modifiers::new();
+        mods.set_box(7, 0.0, 0.0, 10.0, 10.0, 0.0, 1_000.0, false);
+        assert_eq!(mods.effective_local(&base_shape(7)).skew, MAX_MODIFIER_SKEW_DEG);
+        mods.set_box(7, 0.0, 0.0, 10.0, 10.0, 0.0, -1_000.0, false);
+        assert_eq!(
+            mods.effective_local(&base_shape(7)).skew,
+            -MAX_MODIFIER_SKEW_DEG
+        );
+        // …and the bound itself is invertible, which is the point of clamping
+        // rather than passing the value through.
+        assert!(MAX_MODIFIER_SKEW_DEG.to_radians().cos().abs() > 1e-3);
+    }
+
+    #[test]
+    fn set_box_clamps_a_nan_skew_to_a_finite_angle() {
+        // Same reasoning as the NaN span guard: `f32::clamp` passes NaN through,
+        // and a NaN skew would poison every matrix built from this overlay.
+        let mut mods = Modifiers::new();
+        mods.set_box(7, 0.0, 0.0, 10.0, 10.0, 0.0, f32::NAN, false);
+        let eff = mods.effective_local(&base_shape(7));
+        assert!(eff.skew.is_finite(), "skew must not stay NaN, got {}", eff.skew);
+    }
+
+    #[test]
+    fn set_box_leaves_an_ordinary_skew_untouched() {
+        // Every value a real gesture produces is far inside the bound — the
+        // clamp must not perturb one.
+        let mut mods = Modifiers::new();
+        mods.set_box(7, 0.0, 0.0, 10.0, 10.0, 0.0, -17.25, false);
+        assert_eq!(mods.effective_local(&base_shape(7)).skew, -17.25);
     }
 
     #[test]
@@ -286,7 +428,7 @@ mod tests {
         // Composition order is pinned: box REPLACES the base x/y, then the
         // translation ADDS on top — not the other way around.
         let mut mods = Modifiers::new();
-        mods.set_box(7, 100.0, 110.0, 200.0, 220.0, 0.0);
+        mods.set_box(7, 100.0, 110.0, 200.0, 220.0, 0.0, 0.0, false);
         mods.set_modifier(7, 5.0, -5.0);
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!((eff.x, eff.y), (105.0, 105.0));
@@ -330,7 +472,7 @@ mod tests {
         // not pass through raw — this is what keeps `update_subtree_tiles`'s
         // derived `TileRange` bounded.
         let mut mods = Modifiers::new();
-        mods.set_box(7, 0.0, 0.0, 1_000_000_000.0, 1_000_000_000.0, 0.0);
+        mods.set_box(7, 0.0, 0.0, 1_000_000_000.0, 1_000_000_000.0, 0.0, 0.0, false);
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!(eff.w, MAX_MODIFIER_BOX_SPAN);
         assert_eq!(eff.h, MAX_MODIFIER_BOX_SPAN);
@@ -341,7 +483,7 @@ mod tests {
         // A negative w/h is a legitimate flip (mirrors the base shape's own
         // flip support) — the clamp must bound MAGNITUDE, not force a sign.
         let mut mods = Modifiers::new();
-        mods.set_box(7, 0.0, 0.0, -1_000_000_000.0, -1_000_000_000.0, 0.0);
+        mods.set_box(7, 0.0, 0.0, -1_000_000_000.0, -1_000_000_000.0, 0.0, 0.0, false);
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!(eff.w, -MAX_MODIFIER_BOX_SPAN);
         assert_eq!(eff.h, -MAX_MODIFIER_BOX_SPAN);
@@ -353,7 +495,7 @@ mod tests {
         // clamp must be a no-op for legitimate values (byte-identical to the
         // pre-guard behavior pinned by `set_box_overrides_geometry_and_rotation`).
         let mut mods = Modifiers::new();
-        mods.set_box(7, 100.0, 110.0, 200.0, 220.0, 45.0);
+        mods.set_box(7, 100.0, 110.0, 200.0, 220.0, 45.0, 0.0, false);
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!((eff.w, eff.h), (200.0, 220.0));
     }
@@ -364,7 +506,7 @@ mod tests {
         // panics exactly this way) — `clamp_span`'s max/min composition must
         // saturate NaN to a finite value instead of propagating it.
         let mut mods = Modifiers::new();
-        mods.set_box(7, 0.0, 0.0, f32::NAN, f32::NAN, 0.0);
+        mods.set_box(7, 0.0, 0.0, f32::NAN, f32::NAN, 0.0, 0.0, false);
         let eff = mods.effective_local(&base_shape(7));
         assert!(eff.w.is_finite(), "w must not stay NaN, got {}", eff.w);
         assert!(eff.h.is_finite(), "h must not stay NaN, got {}", eff.h);
@@ -374,7 +516,7 @@ mod tests {
     fn clean_covers_box_and_corner_ids_deduplicated() {
         let mut mods = Modifiers::new();
         mods.set_modifier(1, 1.0, 1.0);
-        mods.set_box(2, 0.0, 0.0, 10.0, 10.0, 0.0);
+        mods.set_box(2, 0.0, 0.0, 10.0, 10.0, 0.0, 0.0, false);
         mods.set_corner(3, [4.0; 4]);
         // Id 2 also gets a translation — must appear ONCE in the cleaned set.
         mods.set_modifier(2, 5.0, 5.0);

@@ -4,12 +4,20 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 3;
+pub const DELTA_V2_VERSION: u16 = 5;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
-pub const UPSERT_CORE_SIZE: usize = 64;
+pub const UPSERT_CORE_SIZE: usize = 68;
 pub const REMOVE_SIZE: usize = 4;
+
+// Fixed RADIAL section record — polygon/star parametric shape data.
+pub const RADIAL_RECORD_SIZE: usize = 8;
+pub const RADIAL_OFFSET_POINT_COUNT: usize = 0;
+pub const RADIAL_OFFSET_FLAGS: usize = 2;
+pub const RADIAL_OFFSET__PAD: usize = 3;
+pub const RADIAL_OFFSET_INNER_RATIO: usize = 4;
+pub const RADIAL_FLAG_HAS_INNER_RATIO: u8 = 0x01;
 
 pub const OP_UPSERT: u8 = 1;
 pub const OP_REMOVE: u8 = 2;
@@ -70,6 +78,7 @@ pub const SECTION_BIT_PATH: u16 = 16;
 pub const SECTION_BIT_IMAGE: u16 = 32;
 pub const SECTION_BIT_TEXT: u16 = 64;
 pub const SECTION_BIT_COMPONENT_PROPS: u16 = 128;
+pub const SECTION_BIT_RADIAL: u16 = 256;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
@@ -207,10 +216,10 @@ pub const SNAP_AXIS_Y: u8 = 1;
 // UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
 // after the cursors carries no blob content and sits before that trailing blob.
 pub const CHROME_HEADER_SIZE: usize = 34;
-pub const CHROME_SELECTION_RECORD_SIZE: usize = 24;
+pub const CHROME_SELECTION_RECORD_SIZE: usize = 28;
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 8;
 pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
-pub const CHROME_HOVER_RECT_SIZE: usize = 20;
+pub const CHROME_HOVER_RECT_SIZE: usize = 24;
 pub const CHROME_LABEL_RECORD_SIZE: usize = 32;
 pub const CHROME_CURSOR_RECORD_SIZE: usize = 16;
 pub const CHROME_CORNER_HANDLE_RECORD_SIZE: usize = 36;
@@ -243,9 +252,10 @@ pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
 pub const CHROME_SELECTION_OFFSET_W: usize = 8;
 pub const CHROME_SELECTION_OFFSET_H: usize = 12;
 pub const CHROME_SELECTION_OFFSET_ROTATION: usize = 16;
-pub const CHROME_SELECTION_OFFSET_FLAGS: usize = 20;
-pub const CHROME_SELECTION_OFFSET_HANDLEMASK: usize = 21;
-pub const CHROME_SELECTION_OFFSET__PAD: usize = 22;
+pub const CHROME_SELECTION_OFFSET_SKEW: usize = 20;
+pub const CHROME_SELECTION_OFFSET_FLAGS: usize = 24;
+pub const CHROME_SELECTION_OFFSET_HANDLEMASK: usize = 25;
+pub const CHROME_SELECTION_OFFSET__PAD: usize = 26;
 
 pub const CHROME_SNAP_LINE_OFFSET_AXIS: usize = 0;
 pub const CHROME_SNAP_LINE_OFFSET__PAD: usize = 1;
@@ -261,6 +271,7 @@ pub const CHROME_HOVER_OFFSET_Y: usize = 4;
 pub const CHROME_HOVER_OFFSET_W: usize = 8;
 pub const CHROME_HOVER_OFFSET_H: usize = 12;
 pub const CHROME_HOVER_OFFSET_ROTATION: usize = 16;
+pub const CHROME_HOVER_OFFSET_SKEW: usize = 20;
 
 pub const CHROME_LABEL_OFFSET_X: usize = 0;
 pub const CHROME_LABEL_OFFSET_Y: usize = 4;
@@ -371,12 +382,13 @@ pub const OFFSET_Y: usize = 16;
 pub const OFFSET_W: usize = 20;
 pub const OFFSET_H: usize = 24;
 pub const OFFSET_ROTATION: usize = 28;
-pub const OFFSET_OPACITY: usize = 32;
-pub const OFFSET_CORNERRADIUS: usize = 36;
-pub const OFFSET_CORNERSMOOTHING: usize = 52;
-pub const OFFSET_SECTIONMASK: usize = 56;
-pub const OFFSET__PAD2: usize = 58;
-pub const OFFSET__RESERVED: usize = 60;
+pub const OFFSET_SKEW: usize = 32;
+pub const OFFSET_OPACITY: usize = 36;
+pub const OFFSET_CORNERRADIUS: usize = 40;
+pub const OFFSET_CORNERSMOOTHING: usize = 56;
+pub const OFFSET_SECTIONMASK: usize = 60;
+pub const OFFSET__PAD2: usize = 62;
+pub const OFFSET__RESERVED: usize = 64;
 
 // View constants shared with the TS shell (zoom ladder + LOD thresholds).
 pub const ZOOM_LADDER: [f32; 7] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
@@ -392,18 +404,25 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 3);
+        assert_eq!(DELTA_V2_VERSION, 5);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
-        assert_eq!(UPSERT_CORE_SIZE, 64);
+        // The CORE record size is the TS↔Rust layout contract: the TS writer
+        // sizes every UPSERT body with its own copy of this number
+        // (deltaLayoutV2.test.ts pins the same 68), so a schema edit that lands
+        // on only one side turns this red instead of shifting every section
+        // read by a few bytes at runtime.
+        assert_eq!(UPSERT_CORE_SIZE, 68);
         assert_eq!(REMOVE_SIZE, 4);
         assert_eq!(OFFSET_ID, 0);
         assert_eq!(OFFSET_KIND, 8);
         assert_eq!(OFFSET_BLENDMODE, 10);
         assert_eq!(OFFSET_X, 12);
-        assert_eq!(OFFSET_CORNERRADIUS, 36);
-        assert_eq!(OFFSET_CORNERSMOOTHING, 52);
-        assert_eq!(OFFSET_SECTIONMASK, 56);
+        assert_eq!(OFFSET_ROTATION, 28);
+        assert_eq!(OFFSET_SKEW, 32);
+        assert_eq!(OFFSET_CORNERRADIUS, 40);
+        assert_eq!(OFFSET_CORNERSMOOTHING, 56);
+        assert_eq!(OFFSET_SECTIONMASK, 60);
         assert_eq!(OP_UPSERT, 1);
         assert_eq!(OP_REMOVE, 2);
         assert_eq!(OP_REORDER, 3);
@@ -420,6 +439,13 @@ mod tests {
         assert_eq!(SECTION_BIT_IMAGE, 32);
         assert_eq!(SECTION_BIT_TEXT, 64);
         assert_eq!(SECTION_BIT_COMPONENT_PROPS, 128);
+        assert_eq!(SECTION_BIT_RADIAL, 256);
+        assert_eq!(RADIAL_RECORD_SIZE, 8);
+        assert_eq!(RADIAL_OFFSET_POINT_COUNT, 0);
+        assert_eq!(RADIAL_OFFSET_FLAGS, 2);
+        assert_eq!(RADIAL_OFFSET__PAD, 3);
+        assert_eq!(RADIAL_OFFSET_INNER_RATIO, 4);
+        assert_eq!(RADIAL_FLAG_HAS_INNER_RATIO, 0x01);
         assert_eq!(TEXT_ALIGN_JUSTIFY, 3);
         assert_eq!(TEXT_CASE_SMALL_CAPS, 4);
         assert_eq!(TEXT_DECORATION_UNDERLINE_STRIKE, 3);
@@ -439,10 +465,10 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
         assert_eq!(CHROME_HEADER_SIZE, 34);
-        assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
+        assert_eq!(CHROME_SELECTION_RECORD_SIZE, 28);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
-        assert_eq!(CHROME_HOVER_RECT_SIZE, 20);
+        assert_eq!(CHROME_HOVER_RECT_SIZE, 24);
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 36);
@@ -483,8 +509,10 @@ mod tests {
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R0, 20);
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R3, 32);
         assert_eq!(CHROME_SELECTION_OFFSET_ROTATION, 16);
-        assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 20);
-        assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 21);
+        assert_eq!(CHROME_SELECTION_OFFSET_SKEW, 20);
+        assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 24);
+        assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 25);
+        assert_eq!(CHROME_HOVER_OFFSET_SKEW, 20);
         assert_eq!(CHROME_SNAP_LINE_OFFSET_VALUE, 4);
         assert_eq!(CHROME_LABEL_OFFSET_COLOR, 24);
         assert_eq!(CHROME_LABEL_OFFSET_TEXTBYTELEN, 30);

@@ -65,7 +65,9 @@ describe('PluginRegistry', () => {
 
   it('downloads HTTPS bytes through a bounded reader before installation', async () => {
     const bytes = await packageBytes();
-    const download = vi.fn(async () => new Response(bytes, { status: 200 }));
+    // `Response` only accepts a view over a plain `ArrayBuffer`; the zip helper
+    // returns the wider `ArrayBufferLike` form, so copy into a narrowed view.
+    const download = vi.fn(async () => new Response(new Uint8Array(bytes), { status: 200 }));
     const registry = new PluginRegistry(new IndexedDbPluginArtifactStore(), download);
     const result = await registry.installHttps('https://plugins.example/test.glaze-plugin', async () => true);
     expect(result).toMatchObject({ ok: true });

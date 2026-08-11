@@ -134,7 +134,7 @@ pub(super) fn paint_subtree(
     crate::metrics::bump_paint_walk_nodes();
 
     let eff = pass.modifiers.effective_local(s);
-    let local = local_matrix(&eff, s.flip_horizontal);
+    let local = local_matrix(&eff);
     let world_matrix = *parent_matrix * local;
     let next_opacity = world_opacity * s.opacity;
 

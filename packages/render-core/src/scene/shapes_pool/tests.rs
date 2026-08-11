@@ -1,4 +1,5 @@
 use super::*;
+use crate::scene::modifiers::EffectiveLocal;
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -482,6 +483,106 @@ fn world_aabb_flip_horizontal_keeps_rect_bounds() {
     s.flip_horizontal = true;
     pool.upsert(s);
     assert_aabb_close(pool.world_aabb(1, &no_drag()).unwrap(), 10.0, 20.0, 100.0, 50.0);
+}
+
+// ── skew: the local frame's axes (`Shape::skew` convention) ─────────────────
+
+/// Map ONE local point through an `Affine`. `map_point` is private; a
+/// degenerate rect's AABB origin IS the mapped point (same idiom as
+/// `tests/transform_equivalence.rs`), so the probe stays on the public surface.
+fn map_local_point(m: &Affine, x: f32, y: f32) -> (f32, f32) {
+    let p = m.map_rect_aabb_ltrb(x, y, x, y);
+    (p.x, p.y)
+}
+
+/// Direction of `(dx, dy)` in degrees, wrapped into `[-180, 180)`.
+fn direction_deg(dx: f32, dy: f32) -> f32 {
+    let deg = dy.atan2(dx).to_degrees();
+    ((deg + 180.0).rem_euclid(360.0)) - 180.0
+}
+
+fn assert_angle_close(got: f32, want: f32, ctx: &str) {
+    let delta = (((got - want) + 180.0).rem_euclid(360.0)) - 180.0;
+    assert!(delta.abs() < 1e-3, "{ctx}: got {got}°, want {want}°");
+}
+
+#[test]
+fn local_affine_axes_follow_the_skew_convention() {
+    // The convention itself (`Shape::skew`), asserted on the AXES rather than
+    // on a downstream AABB: the mapped X edge is `w · (cos θ, sin θ)` and the
+    // mapped Y edge is `h · (cos(θ + 90° − s), sin(θ + 90° − s))`.
+    //
+    // Length and direction are pinned SEPARATELY, and that is the whole point:
+    // a CSS-style `skewX`/`skewY` shear tilts an axis by STRETCHING it, so it
+    // would pass a direction-only check while making `w`/`h` stop being the
+    // parallelogram's side lengths. Here both axes stay exactly `w` / `h` long.
+    for &rotation in &[0.0f32, 30.0, 90.0, -125.0] {
+        for &skew in &[0.0f32, 25.0, -52.5, 80.0] {
+            let mut s = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
+            s.rotation = rotation;
+            s.skew = skew;
+            let eff = EffectiveLocal::from_shape(&s);
+            let m = local_affine(&eff);
+
+            let origin = map_local_point(&m, 0.0, 0.0);
+            let x_end = map_local_point(&m, s.w, 0.0);
+            let y_end = map_local_point(&m, 0.0, s.h);
+            let x_axis = (x_end.0 - origin.0, x_end.1 - origin.1);
+            let y_axis = (y_end.0 - origin.0, y_end.1 - origin.1);
+
+            let ctx = format!("rotation {rotation}° skew {skew}°");
+            assert_angle_close(direction_deg(x_axis.0, x_axis.1), rotation, &ctx);
+            assert_angle_close(
+                direction_deg(y_axis.0, y_axis.1),
+                rotation + 90.0 - skew,
+                &ctx,
+            );
+            let x_len = x_axis.0.hypot(x_axis.1);
+            let y_len = y_axis.0.hypot(y_axis.1);
+            assert!(
+                (x_len - s.w).abs() < 1e-3 && (y_len - s.h).abs() < 1e-3,
+                "{ctx}: side lengths must stay ({}, {}), got ({x_len}, {y_len})",
+                s.w,
+                s.h,
+            );
+        }
+    }
+}
+
+#[test]
+fn local_affine_flip_negates_the_x_axis_and_leaves_the_skewed_y_axis_alone() {
+    // The shear sits BETWEEN the rotation and the flip. That ordering is what
+    // makes a flip mirror the X axis while the Y axis — the one the skew tilts
+    // — is untouched, so flipping a skewed node preserves its shear instead of
+    // reflecting it. Composing the flip BEFORE the shear passes every
+    // unskewed test and fails exactly here.
+    let mut plain = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
+    plain.rotation = 30.0;
+    plain.skew = 40.0;
+    let mut flipped = plain.clone();
+    flipped.flip_horizontal = true;
+
+    let axes = |s: &Shape| {
+        let m = local_affine(&EffectiveLocal::from_shape(s));
+        let origin = map_local_point(&m, 0.0, 0.0);
+        let x_end = map_local_point(&m, s.w, 0.0);
+        let y_end = map_local_point(&m, 0.0, s.h);
+        (
+            (x_end.0 - origin.0, x_end.1 - origin.1),
+            (y_end.0 - origin.0, y_end.1 - origin.1),
+        )
+    };
+    let (plain_x, plain_y) = axes(&plain);
+    let (flipped_x, flipped_y) = axes(&flipped);
+
+    assert!(
+        (flipped_x.0 + plain_x.0).abs() < 1e-3 && (flipped_x.1 + plain_x.1).abs() < 1e-3,
+        "flip must NEGATE the X axis: {plain_x:?} → {flipped_x:?}"
+    );
+    assert!(
+        (flipped_y.0 - plain_y.0).abs() < 1e-3 && (flipped_y.1 - plain_y.1).abs() < 1e-3,
+        "flip must leave the skewed Y axis alone: {plain_y:?} → {flipped_y:?}"
+    );
 }
 
 // ── reverse variant→instances index (#2/#3) ────────────────────────────────

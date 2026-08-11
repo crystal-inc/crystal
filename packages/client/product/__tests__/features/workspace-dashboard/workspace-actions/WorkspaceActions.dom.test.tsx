@@ -116,8 +116,18 @@ function createStatefulCatalog(options: {
 
   const catalog: WorkspaceCatalog = {
     previews: {
+      // Only subscribe is exercised here; the rest reject so an unstubbed
+      // call fails loudly instead of silently returning a bogus preview.
+      getManifest: async () => null,
+      getManifests: async (workspaceIds) => workspaceIds.map(() => null),
+      readAsset: async () => null,
+      markStale: () =>
+        Promise.reject(new Error('previews.markStale is not stubbed')),
+      beginGeneration: async () => null,
+      commitGeneration: async () => null,
+      failGeneration: async () => null,
       subscribe: vi.fn(() => () => undefined),
-    } as WorkspaceCatalog['previews'],
+    },
     getLocalIdentity: vi.fn(async () => ({ userId: fakeUserId })),
     getCurrentTeam: vi.fn(async () => ({
       id: fakeTeamId,
@@ -371,10 +381,10 @@ describe('workspace collection actions', () => {
 
     await openOverflow('First workspace');
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
-    const input = await screen.findByRole('textbox', {
+    const input = await screen.findByRole<HTMLInputElement>('textbox', {
       name: 'Workspace name',
     });
-    expect((input as HTMLInputElement).value).toBe('First workspace');
+    expect(input.value).toBe('First workspace');
     expect(input.selectionStart).toBe(0);
     expect(input.selectionEnd).toBe('First workspace'.length);
 

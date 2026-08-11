@@ -35,6 +35,7 @@ import {
   CHROME_REMOTE_SELECTION_RECORD_SIZE,
   CHROME_SELECTION_FLAGS,
   CHROME_SELECTION_OFFSETS,
+  CHROME_HOVER_OFFSETS,
   CHROME_SELECTION_RECORD_SIZE,
   CHROME_SNAP_LINE_OFFSETS,
   CHROME_SNAP_LINE_RECORD_SIZE,
@@ -46,7 +47,7 @@ function fullState(): FlatChromeState {
   return {
     selection: [
       {
-        bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0.5 },
+        bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0.5, skew: -0.25 },
         usesComponentAccent: true,
         isPrimary: true,
         showHandles: true,
@@ -65,6 +66,7 @@ function fullState(): FlatChromeState {
       w: 3,
       h: 4,
       rotation: 0.25,
+      skew: 0.125,
       usesComponentAccent: true,
     },
     labels: [
@@ -177,6 +179,9 @@ describe('encodeChrome', () => {
     const sel = state.selection[0]!;
     expect(view.getFloat32(off + CHROME_SELECTION_OFFSETS.x, true)).toBe(sel.bbox.x);
     expect(view.getFloat32(off + CHROME_SELECTION_OFFSETS.rotation, true)).toBe(sel.bbox.rotation);
+    // The shear is its own field, distinct from the rotation in magnitude and
+    // sign, so a swapped pair of offsets cannot pass.
+    expect(view.getFloat32(off + CHROME_SELECTION_OFFSETS.skew, true)).toBe(sel.bbox.skew);
     const selFlags = view.getUint8(off + CHROME_SELECTION_OFFSETS.flags);
     expect(selFlags & CHROME_SELECTION_FLAGS.USES_COMPONENT_ACCENT).toBeTruthy();
     expect(selFlags & CHROME_SELECTION_FLAGS.IS_PRIMARY).toBeTruthy();
@@ -194,6 +199,8 @@ describe('encodeChrome', () => {
 
     // Marquee then hover (both flagged).
     off += CHROME_MARQUEE_RECT_SIZE;
+    expect(view.getFloat32(off + CHROME_HOVER_OFFSETS.rotation, true)).toBe(state.hover!.rotation);
+    expect(view.getFloat32(off + CHROME_HOVER_OFFSETS.skew, true)).toBe(state.hover!.skew);
     off += CHROME_HOVER_RECT_SIZE;
 
     // Label records — capture byteLens for the blob walk.

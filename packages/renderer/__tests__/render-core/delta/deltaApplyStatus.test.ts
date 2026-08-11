@@ -28,6 +28,7 @@ describe('deltaApplyStatus', () => {
     expect(DELTA_ERROR_CODE.BAD_REORDER).toBe(-6);
     expect(DELTA_ERROR_CODE.BODY_LEN_MISMATCH).toBe(-7);
     expect(DELTA_ERROR_CODE.PARENT_CYCLE).toBe(-8);
+    expect(DELTA_ERROR_CODE.INVALID_GEOMETRY).toBe(-10);
   });
 
   it('the uninitialized-core sentinel is reserved outside the DeltaError range', () => {
@@ -44,6 +45,7 @@ describe('deltaApplyStatus', () => {
     expect(deltaApplyStatusName(DELTA_ERROR_CODE.BAD_REORDER)).toBe('BadReorder');
     expect(deltaApplyStatusName(DELTA_ERROR_CODE.BODY_LEN_MISMATCH)).toBe('BodyLenMismatch');
     expect(deltaApplyStatusName(DELTA_ERROR_CODE.PARENT_CYCLE)).toBe('ParentCycle');
+    expect(deltaApplyStatusName(DELTA_ERROR_CODE.INVALID_GEOMETRY)).toBe('InvalidGeometry');
     expect(deltaApplyStatusName(DELTA_APPLY_UNINITIALIZED)).toBe('Uninitialized');
   });
 
@@ -61,6 +63,7 @@ describe('deltaApplyStatus', () => {
       DELTA_ERROR_CODE.BAD_REORDER,
       DELTA_ERROR_CODE.BODY_LEN_MISMATCH,
       DELTA_ERROR_CODE.PARENT_CYCLE,
+      DELTA_ERROR_CODE.INVALID_GEOMETRY,
       DELTA_APPLY_UNINITIALIZED,
       DELTA_APPLY_OK,
     ]) {

@@ -5,7 +5,7 @@ import {
   uniformValue,
   withCornerValue,
 } from '@repo/shared';
-import { visualToStoredCorner, type Point } from '@repo/engine/geometry';
+import { getRotatedCornersWorld, visualToStoredCorner, type Point } from '@repo/engine/geometry';
 import {
   type CornerRadius,
 } from '@repo/engine/nodes';
@@ -34,14 +34,6 @@ interface CornerRadiusState {
   /** Radius computed on the last pointermove — committed on pointerup. */
   lastRadius: CornerRadius;
 }
-
-/** Corner positions as fractions of (width, height): TL, TR, BR, BL */
-const CORNER_FRACS: [Point, Point, Point, Point] = [
-  { x: 0, y: 0 },
-  { x: 1, y: 0 },
-  { x: 1, y: 1 },
-  { x: 0, y: 1 },
-];
 
 export class CornerRadiusInteraction implements CanvasInteraction {
   private state: CornerRadiusState | null = null;
@@ -96,9 +88,6 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     const viewport = this.context.state.getViewport();
     const world = this.context.worldTransformCache.get(graph, nodeId);
-    const rad = (world.rotation * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
 
     const t = node.components.transform;
     // The box corners don't move under a flip — only WHICH stored radius paints at
@@ -107,11 +96,22 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const storedCornerIndex = visualToStoredCorner(hit.cornerIndex, t.flipHorizontal ?? false);
     const cx = (world.x + t.width / 2) * viewport.scale + viewport.x;
     const cy = (world.y + t.height / 2) * viewport.scale + viewport.y;
-    const frac = CORNER_FRACS[hit.cornerIndex];
-    const localX = (frac.x - 0.5) * t.width;
-    const localY = (frac.y - 0.5) * t.height;
-    const cornerScreenX = cx + (localX * cos - localY * sin) * viewport.scale;
-    const cornerScreenY = cy + (localX * sin + localY * cos) * viewport.scale;
+    // The grabbed corner comes from the canonical corner projection, with the
+    // shear stated as ZERO rather than dropped. `cornerHandleScreenPositions`
+    // placed the circle the user grabbed on the rotation-only box the chrome
+    // wire carries (see `CornerHandleGeometryInput`); a gesture anchored on a
+    // sheared corner would start measuring from a point that is not under the
+    // pointer. Both become `world.skew` on the day the wire carries it.
+    const corner = getRotatedCornersWorld(
+      world.x,
+      world.y,
+      t.width,
+      t.height,
+      world.rotation,
+      0,
+    )[hit.cornerIndex]!;
+    const cornerScreenX = corner.x * viewport.scale + viewport.x;
+    const cornerScreenY = corner.y * viewport.scale + viewport.y;
 
     // Diagonal direction (corner → center), normalized
     const dx = cx - cornerScreenX;

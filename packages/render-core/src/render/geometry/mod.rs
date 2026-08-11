@@ -35,15 +35,20 @@
 // (the continuous-curvature corner), `paths` (polyline + bezier), and `cache`
 // (the keyed silhouette memo + its thread-local).
 
-use skia_safe::Path;
+use skia_safe::{Matrix, Path};
 
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::shape::{Kind, Shape};
+use crate::scene::shape::Shape;
 
 mod boxes;
 mod cache;
 mod paths;
+mod radial;
+mod registry;
 mod squircle;
+
+#[cfg(test)]
+mod radial_benchmark;
 
 #[cfg(test)]
 mod tests;
@@ -51,11 +56,13 @@ mod tests;
 pub use boxes::{clamp_radii, ellipse_path, rounded_rect_path, rrect_with_radii};
 pub use cache::{SilhouetteCache, SilhouetteKey};
 pub use paths::{bezier_path, polyline_path};
+pub use radial::radial_path;
+pub use registry::{geometry_definition, GeometryBuilder, GeometryDefinition, GeometryOwnership};
 
 #[cfg(test)]
 pub use cache::clear_silhouette_cache_for_test;
 
-use cache::cached_rounded_rect;
+use cache::{cached_radial, cached_rounded_rect};
 
 /// Dispatching entry: the LOCAL silhouette for `shape` at the
 /// gesture-effective geometry, or `None` when the kind has no silhouette data
@@ -65,24 +72,33 @@ use cache::cached_rounded_rect;
 /// * Slice → its plain outline rect. A slice has NO fill — consumers only
 ///   ever stroke this path (the dashed marker outline IS the slice).
 /// * Ellipse → ellipse.
-/// * Line / Arrow → open polyline from `points`.
-/// * Path → bezier path from `path`.
+/// * Line / Arrow → open polyline from `points`, scaled to the effective box.
+/// * Polygon / Star → parametric radial path from `radial` and the effective box.
+/// * Path → bezier path from `path`, as authored.
+///
+/// BAKED CONTOURS AND THE GESTURE BOX: the analytic kinds above read `eff.w/h`
+/// directly, so a resize preview is free for them. The kinds that arrive as
+/// baked vertices do not — see [`box_scale`] for which of them the box owns and
+/// why.
 ///
 /// GEOMETRY LOD (8c.3): `path_area_threshold` is the zoom-band doubled-area
-/// cutoff for Visvalingam-Whyatt path simplification, consumed ONLY by the
-/// `Path` kind (every other kind is analytic / a fixed contour and ignores it).
+/// cutoff for Visvalingam-Whyatt path simplification, consumed by definitions
+/// that declare `supports_lod` (currently authored path, polygon, and star).
 /// `0.0` is the identity (no simplification → byte-identical full path), so
 /// normal/golden zoom is unchanged. Callers that don't simplify (strokes,
 /// effects, clips, snapshots) pass `0.0` via [`silhouette`]; the paint fill walk
 /// passes the held band threshold via [`silhouette_lod`].
-pub fn silhouette_lod(shape: &Shape, eff: &EffectiveLocal, path_area_threshold: f32) -> Option<Path> {
-    match shape.kind {
-        // Slice radii are always 0 on the wire, so this is its plain
-        // outline rect (see the doc note above). Instance (C.7) carries no own
-        // fills/strokes/effects — its body is the variant snapshot drawn as an
-        // image — but a rect silhouette is the harmless rounded-box outline its
-        // (empty) fill/stroke passes skip over anyway.
-        Kind::Rect | Kind::Frame | Kind::Section | Kind::Image | Kind::Slice | Kind::Instance => {
+pub fn silhouette_lod(
+    shape: &Shape,
+    eff: &EffectiveLocal,
+    path_area_threshold: f32,
+) -> Option<Path> {
+    let definition = geometry_definition(&shape.kind);
+    match definition.builder {
+        GeometryBuilder::RoundedBox => {
+            // Instance (C.7) carries no own fills/strokes/effects — its body is
+            // the variant snapshot drawn as an image — but preserving the
+            // harmless rounded-box silhouette keeps this extraction exact.
             // Memoized: the rounded-rect/squircle build is the dominant per-tile CPU
             // cost, and its LOCAL-space key is stable across zoom (see the cache).
             Some(cached_rounded_rect(
@@ -92,21 +108,123 @@ pub fn silhouette_lod(shape: &Shape, eff: &EffectiveLocal, path_area_threshold: 
                 shape.corner_smoothing,
             ))
         }
-        Kind::Ellipse => Some(ellipse_path(eff.w, eff.h)),
-        Kind::Line | Kind::Arrow => shape.points.as_ref().map(polyline_path),
-        // Polygon / star (task 4.3) carry their DERIVED radial contour in the
-        // SAME path section a `path` node uses — one path tessellation, no
-        // re-derivation of vertices/radii/smoothing in render-core.
-        Kind::Path | Kind::Polygon | Kind::Star => shape
-            .path
+        GeometryBuilder::Ellipse => Some(ellipse_path(eff.w, eff.h)),
+        // The engine rescales a polyline's points to the new box when the box
+        // changes, so the baked points follow it here too (see `box_scale`).
+        GeometryBuilder::Polyline => shape
+            .points
             .as_ref()
-            .map(|p| bezier_path(p, path_area_threshold)),
-        // Text (phase 5) has no box silhouette — its glyphs are painted by the
-        // text render pass, not as a fill/stroke body. Group is body-less by
-        // definition (a pass-through container with no fill/stroke/clip on the
-        // wire), so it likewise has no box silhouette — its children paint their
-        // own; any consumer (fills/strokes/clip/shadow) skips a group anyway.
-        Kind::Text | Kind::Group => None,
+            .map(|p| fit_for_ownership(polyline_path(p), definition.ownership, shape, eff)),
+        GeometryBuilder::Path => shape.path.as_ref().map(|p| {
+            let threshold = if definition.supports_lod {
+                path_area_threshold
+            } else {
+                0.0
+            };
+            fit_for_ownership(bezier_path(p, threshold), definition.ownership, shape, eff)
+        }),
+        GeometryBuilder::Radial => {
+            let radial = shape.radial.as_ref()?;
+            let radius = eff.corner_radius[0];
+            if !eff
+                .corner_radius
+                .iter()
+                .all(|candidate| *candidate == radius)
+            {
+                return None;
+            }
+            let threshold = if definition.supports_lod {
+                path_area_threshold
+            } else {
+                0.0
+            };
+            cached_radial(
+                radial,
+                eff.w,
+                eff.h,
+                radius,
+                shape.corner_smoothing,
+                threshold,
+            )
+        }
+        GeometryBuilder::Slice => {
+            // Slice radii are always 0 on the wire, so the generic silhouette
+            // stays its plain outline. The visible screen-stable marker remains
+            // owned by the dedicated slice paint pass.
+            Some(cached_rounded_rect(
+                eff.w,
+                eff.h,
+                eff.corner_radius,
+                shape.corner_smoothing,
+            ))
+        }
+        // Text glyph geometry, body-less groups, and other explicitly absent
+        // generic silhouettes remain outside this builder dispatch.
+        GeometryBuilder::None => None,
+    }
+}
+
+/// Apply effective-box refit only when the registry says the box owns the
+/// contour. This is the capability replacement for the old per-kind split.
+fn fit_for_ownership(
+    path: Path,
+    ownership: GeometryOwnership,
+    shape: &Shape,
+    eff: &EffectiveLocal,
+) -> Path {
+    match ownership {
+        GeometryOwnership::BoxDerived => fit_to_box(path, shape, eff),
+        GeometryOwnership::Authored
+        | GeometryOwnership::NonGeometric
+        | GeometryOwnership::Special => path,
+    }
+}
+
+/// The factor a BAKED local contour has to be scaled by to sit in the
+/// gesture-effective box, or `None` when it already does.
+///
+/// WHY A BAKED CONTOUR NEEDS THIS AT ALL. Line/arrow points are committed at
+/// the document box but a gesture previews through an effective box override.
+///
+/// WHICH KINDS ASK FOR IT is the caller's decision and it follows one rule: the
+/// box owns baked geometry iff the engine itself rescales it when the box
+/// changes. Line and arrow do; authored path does not. Polygon/star are no
+/// longer baked and derive directly from the live effective box above.
+///
+/// A zero committed extent carries no ratio (mirroring the engine's own
+/// commit-time guard), and a non-finite ratio is refused rather than allowed to
+/// poison the path: either leaves that axis alone.
+fn box_scale(shape: &Shape, eff: &EffectiveLocal) -> Option<(f32, f32)> {
+    let axis = |base: f32, effective: f32| {
+        if base == 0.0 {
+            return 1.0;
+        }
+        let ratio = effective / base;
+        if ratio.is_finite() {
+            ratio
+        } else {
+            1.0
+        }
+    };
+    let sx = axis(shape.w, eff.w);
+    let sy = axis(shape.h, eff.h);
+    // Exact `1.0` on both axes is the resting state (no gesture, or one that
+    // moved/turned the node without resizing it). Returning `None` keeps that
+    // path byte-identical to the pre-refit output rather than routing it
+    // through an identity matrix.
+    if sx == 1.0 && sy == 1.0 {
+        None
+    } else {
+        Some((sx, sy))
+    }
+}
+
+/// Scale a baked local contour into the gesture-effective box. Identity — and
+/// the same `Path` — when the box has not moved. See [`box_scale`].
+fn fit_to_box(path: Path, shape: &Shape, eff: &EffectiveLocal) -> Path {
+    match box_scale(shape, eff) {
+        Some((sx, sy)) => path.with_transform(&Matrix::scale((sx, sy))),
+        None => path,
     }
 }
 

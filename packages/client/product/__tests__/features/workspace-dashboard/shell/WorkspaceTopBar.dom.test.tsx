@@ -1,5 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectId } from '@repo/workspace';
 import type { DashboardRoute } from '@/navigation/routes';
 import { WorkspaceTopBar } from '@/features/workspace-dashboard';
 import { AppShell } from '@/shared/app-shell';
@@ -63,7 +64,7 @@ describe('WorkspaceTopBar', () => {
   });
 
   it('uses the real project name for a project detail route', () => {
-    renderTopBar({ screen: 'project', projectId: 'project-1' });
+    renderTopBar({ screen: 'project', projectId: 'project-1' as ProjectId });
 
     expect(
       screen.getByRole('heading', {

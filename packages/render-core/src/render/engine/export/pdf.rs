@@ -204,7 +204,7 @@ impl RenderState {
             // Resolved through an instance to its variant, so the island covers
             // what the component actually paints rather than an empty box.
             let reach = resolved_painted_outset_per_side(pool, shape);
-            let local = local_matrix(&eff, shape.flip_horizontal);
+            let local = local_matrix(&eff);
             let Some(geo) = effect_island_geometry(eff.w, eff.h, reach, &local, EFFECT_ISLAND_SCALE)
             else {
                 continue; // degenerate / over-cap — the emitter still records the effect

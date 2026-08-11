@@ -1,4 +1,16 @@
-/// A rotated world-space box (x/y top-left, w/h size, rotation in radians).
+/// A world-space parallelogram: x/y top-left, w/h SIDE LENGTHS, rotation and
+/// shear in radians.
+///
+/// The shear tilts the Y axis off perpendicular exactly as `Shape::skew` does
+/// for the body, so an outline follows a sheared node instead of boxing it: a
+/// multi-selection resize turns a member sitting at an angle into a
+/// parallelogram, and a rotation-only outline would sit off its corners.
+///
+/// Only the records that outline a NODE carry a shear on the wire (selection
+/// and hover). A marquee is axis-aligned by construction and the label, corner
+/// handle and remote-selection records have no `skew` field, so those default
+/// to `0.0` — the exact identity, which leaves their corners bit-for-bit what
+/// they were.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChromeBox {
     pub x: f32,
@@ -6,6 +18,7 @@ pub struct ChromeBox {
     pub w: f32,
     pub h: f32,
     pub rotation: f32,
+    pub skew: f32,
 }
 
 /// One selected node's chrome: its bounding box plus the decorations the chrome

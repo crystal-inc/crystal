@@ -60,7 +60,7 @@ impl Clock for InstantClock {
     }
 }
 
-/// The 64-byte CORE block for one node. `reserved` carries the interned variant id
+/// The schema-generated CORE block for one node. `reserved` carries the interned variant id
 /// for `KIND_INSTANCE` (0 otherwise).
 #[allow(clippy::too_many_arguments)]
 fn core_bytes(

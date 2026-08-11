@@ -1,5 +1,6 @@
 import type { NodeType } from '../nodes/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
+import { isPersistableSkew, MAX_ABS_SKEW_DEG } from '../geometry/affine';
 import {
   RADIAL_MAX_POINT_COUNT,
   RADIAL_MIN_POINT_COUNT,
@@ -81,6 +82,7 @@ const COMPONENT_FIELD_KEYS: Record<
     'width',
     'height',
     'rotation',
+    'skew',
     'flipHorizontal',
   ]),
   appearance: new Set(['opacity', 'visible', 'locked', 'blendMode']),
@@ -452,6 +454,14 @@ function validateComponentPayload(
   switch (key) {
     case 'transform':
       requiredNumbers(['x', 'y', 'width', 'height', 'rotation']);
+      if (value.skew !== undefined) {
+        assertNumber(value.skew, `${label}.skew`);
+        if (!isPersistableSkew(value.skew)) {
+          throw new Error(
+            `${label}.skew must be strictly between -${MAX_ABS_SKEW_DEG} and ${MAX_ABS_SKEW_DEG} degrees, clear of the singular boundary`,
+          );
+        }
+      }
       if (value.flipHorizontal !== undefined)
         assertBoolean(value.flipHorizontal, `${label}.flipHorizontal`);
       return;

@@ -21,12 +21,12 @@ import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { CornerRadiusInteraction } from '../../src/interactions/gestures/CornerRadiusInteraction';
 import { buildCornerRadiusHitHandles } from '../../src/interactions/helpers/selectionHitGeometry';
 
-function setup(flipHorizontal = false) {
+function setup({ flipHorizontal = false, rotation = 0 } = {}) {
   const graph = createStandaloneSceneGraph();
   // A 200×200 rect at world (0,0) — well above CORNER_RADIUS_MIN_SIZE at scale 1.
   graph.addNode({
     ...createNode('rect', {
-      transform: { x: 0, y: 0, width: 200, height: 200, flipHorizontal, rotation: 0 },
+      transform: { x: 0, y: 0, width: 200, height: 200, flipHorizontal, rotation },
     }),
     id: 'a',
   });
@@ -146,9 +146,56 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
   });
 });
 
+describe('CornerRadiusInteraction on a turned node', () => {
+  /**
+   * The gesture measures the drag along the diagonal from the GRABBED CORNER to
+   * the box centre, so where it thinks that corner is decides every radius it
+   * writes. Every other case in this file sits at rotation 0, where the corner
+   * projection is the identity and a wrong one is invisible.
+   *
+   * 200×200 rect at world (0, 0), turned a quarter clockwise about its centre
+   * (100, 100). R(90°) sends (u, v) to (-v, u), so box-corner 2 — local
+   * (200, 200), centre-relative (100, 100) — lands at world (0, 200). The inward
+   * diagonal is therefore (1, -1)/√2, and a pointer at (30, 170) sits 30√2 along
+   * it:
+   *
+   *   projected = (30, -30) · (1, -1)/√2 = 60/√2 = 30√2
+   *   radius    = projected / √2          = 30      (under the 100 clamp)
+   *
+   * Corner TWO, not corner zero, because the grabbed index is half of what is
+   * being pinned: an anchor that always takes corner 0 would put the reference
+   * at (200, 0), where the same pointer reads 170 and clamps to the 100 maximum.
+   * A corner projected with the wrong sign of `sin` lands there too. Both read
+   * 100; neither reads 30.
+   */
+  it('measures the drag from the corner the turn actually put under the pointer', async () => {
+    const { ctx, graph } = setup({ rotation: 90 });
+    const handles = buildCornerRadiusHitHandles({
+      selectedIds: new Set(['a']),
+      graph: ctx.state.getGraph(),
+      presence: ctx.presence,
+      worldTransformCache: ctx.worldTransformCache,
+      viewport: ctx.state.getViewport(),
+    });
+    const grabbed = handles.find((h) => h.cornerIndex === 2)!;
+
+    const interaction = new CornerRadiusInteraction(ctx);
+    expect(
+      interaction.onPointerDown(pe('pointerdown', grabbed.screenX, grabbed.screenY), { x: 0, y: 0 }, RECT),
+    ).toBe(true);
+    interaction.onPointerMove(pe('pointermove', 30, 170), { x: 30, y: 170 }, RECT);
+    await interaction.onPointerUp(pe('pointerup', 30, 170));
+
+    const committed = graph.getNode('a')!.components.cornerRadius?.cornerRadius;
+    expect(committed?.kind).toBe('uniform');
+    if (committed?.kind !== 'uniform') throw new Error('expected a uniform radius');
+    expect(committed.value).toBe(30);
+  });
+});
+
 describe('CornerRadiusInteraction flip mapping (BUG#4 end-to-end)', () => {
   it('grabbing the VISUAL top-right of a flipped node writes the STORED top-left radius', async () => {
-    const { ctx, graph } = setup(true);
+    const { ctx, graph } = setup({ flipHorizontal: true });
     // Start from per-corner mode so the write stays per-corner (not uniform).
     graph.updateComponent('a', 'cornerRadius', {
       cornerRadius: perCornerValue({ topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0 }),

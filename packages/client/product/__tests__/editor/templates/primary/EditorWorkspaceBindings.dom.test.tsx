@@ -2,11 +2,9 @@ import type { ComponentProps, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { WorkspaceCatalog } from '@repo/workspace';
-import type {
-  WorkspacePreviewRenderer,
-  WorkspacePreviewService,
-} from '@/composition';
+import type { WorkspaceCatalog, WorkspacePage } from '@repo/workspace';
+import type { WorkspacePreviewService } from '@/composition';
+import type { WorkspacePreviewRenderer } from '@/features/workspace-preview/generation/types';
 import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 import { WorkspacePreviewRuntimeProvider } from '@/features/workspace-preview';
 import type { WorkspacePreviewLifecycle } from '@/features/workspace-preview';
@@ -123,7 +121,11 @@ function fakeDocument() {
         update: new Uint8Array([1]),
         revision: 'revision-1',
       }),
-      getPages: () => [{ id: `${workspaceId}/first` }],
+      // The lifecycle reads `getPages()[0]?.id` and nothing else; a real
+      // `WorkspacePage` would need the live scene graph this stub avoids.
+      getPages: () => [
+        { id: `${workspaceId}/first` } as unknown as WorkspacePage,
+      ],
       getRevision: () => 'revision-1',
     } satisfies LifecycleWorkspace,
   };

@@ -152,6 +152,10 @@ export type {
 // `useLiveEditSession` for the discrete typed-edit path so preview and typed edits
 // share ONE write model.
 export { writeOverridesToGraph } from './interactions/writeOverrides';
+export {
+  publishedSelectionFlipPatches,
+  type PublishedSelectionFlipInput,
+} from './interactions/gestures/publishedSelectionFlipPatches';
 
 export { calculateActiveFontCap } from './shapes/text/harfbuzzjs/calculateActiveFontCap';
 export {

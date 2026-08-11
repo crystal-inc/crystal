@@ -222,7 +222,7 @@ describe('Project page', () => {
     });
     renderProject(fake.catalog);
 
-    const collection = await screen.findByRole('region', {
+    await screen.findByRole('region', {
       name: 'Project workspace collection',
     });
     const errorMessage = await screen.findByText("Couldn't load Project.");
@@ -430,7 +430,7 @@ describe('Project page', () => {
       renderProject(fake.catalog);
 
       const alert = await screen.findByRole('alert');
-      const collection = screen.getByRole('region', {
+      screen.getByRole('region', {
         name: 'Project workspace collection',
       });
       expect(

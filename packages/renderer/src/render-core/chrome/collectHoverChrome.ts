@@ -16,7 +16,7 @@ import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
-import { nodeUsesComponentAccent } from './componentAccent';
+import { nodeUsesComponentAccent } from '../../rendering/helpers/componentAccent';
 import { degToRad, type FlatChromeHover } from './encodeChrome';
 
 export interface CollectHoverChromeInputs {
@@ -52,6 +52,9 @@ export function collectHoverChrome(inputs: CollectHoverChromeInputs): FlatChrome
     w: size.width,
     h: size.height,
     rotation: degToRad(world.rotation),
+    // A node the model sheared is a parallelogram; an outline that carried only
+    // its rotation would box it instead of hugging it.
+    skew: degToRad(world.skew),
     usesComponentAccent: nodeUsesComponentAccent(graph, node),
   };
 }

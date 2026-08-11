@@ -21,7 +21,8 @@ pub(super) const MARQUEE_FILL_ALPHA: u8 = 0x1A; // ~0.1
 /// Drop-target outline stroke multiplier — reads thicker than a plain selection.
 pub(super) const DROP_TARGET_STROKE_MUL: f32 = 2.0;
 /// Per-node outline alpha in a MULTI-selection (the non-primary, handle-less
-/// boxes), so the primary combined bbox reads as the main chrome.
+/// boxes), so the primary, handle-bearing box (or boxes — the producer draws one
+/// per transform scope) reads as the main chrome.
 pub(super) const SECONDARY_BOX_ALPHA: u8 = 0x80; // ~0.5
 /// Persistent Component Set wrapper style in CSS px. These values belong to
 /// this call site; the shared rounded-dash primitive intentionally has none.

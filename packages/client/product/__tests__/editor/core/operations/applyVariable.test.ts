@@ -340,10 +340,9 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
         effects: [
           {
             referenceId: 'effect-A',
-            type: 'drop-shadow',
+            type: 'dropShadow',
             color: { r: 0, g: 0, b: 0, a: 0.25 },
             offset: { x: 0, y: 4 },
-            blur: 8,
             radius: 8,
             spread: 0,
             visible: true,

@@ -72,7 +72,7 @@ vi.mock('@repo/ui-kit/color', () => ({
     onInteractionEnd,
     onInteractionCancel,
   }: {
-    onChange: (paint: typeof paint, opacity: number) => void;
+    onChange: (next: typeof paint, opacity: number) => void;
     onClose: () => void;
     onInteractionStart: () => void;
     onInteractionEnd: () => void;

@@ -2,7 +2,11 @@ import { StrictMode, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useMountEffect } from '@repo/shared/react';
-import type { WorkspaceCatalog, WorkspacePreviewRepository } from '@repo/workspace';
+import type {
+  WorkspaceCatalog,
+  WorkspacePreviewAsset,
+  WorkspacePreviewRepository,
+} from '@repo/workspace';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspacePreviewService } from '@/composition';
 import {
@@ -167,7 +171,7 @@ describe('WorkspacePreviewRuntimeProvider', () => {
     // StrictMode runs setup twice; exactly one runtime may stay subscribed, and
     // the published one must still be usable rather than a torn-down leftover.
     expect(f.subscriptions()).toBe(1);
-    expect(publishedGenerator).not.toBeNull();
+    await waitFor(() => expect(publishedGenerator).not.toBeNull());
     expect(renderers.at(-1)?.destroy).not.toHaveBeenCalled();
 
     view.unmount();
@@ -255,7 +259,7 @@ describe('WorkspacePreviewRuntimeProvider', () => {
     let rejectActive!: (error: Error) => void;
     let renderCount = 0;
     const renderer: WorkspacePreviewRenderer = {
-      render: vi.fn(() => {
+      render: vi.fn((): Promise<WorkspacePreviewAsset> => {
         renderCount += 1;
         if (renderCount > 1) {
           return Promise.resolve({

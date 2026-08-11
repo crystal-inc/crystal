@@ -4,10 +4,11 @@
 // a truncated/garbage buffer returns `Err` instead of panicking.
 //
 // v2 record shape: 8 B tag (op u8 + pad + bodyLen u32) followed by `bodyLen`
-// body bytes. An UPSERT body is the fixed 64 B CORE block plus variable
+// body bytes. An UPSERT body is the fixed 68 B CORE block plus variable
 // sections in the FIXED order fills → strokes → effects → points → path →
-// image, gated by the CORE `sectionMask`. After parsing a record the cursor
-// must land exactly on `body_off + body_len` — drift is `BodyLenMismatch`.
+// image → text → component-props → radial, gated by the CORE `sectionMask`.
+// After parsing a record the cursor must land exactly on `body_off + body_len`
+// — drift is `BodyLenMismatch`.
 //
 // FORWARD-PARENT-REFERENCE CONTRACT: incremental UPSERTs may reference a
 // parent id BEFORE that parent's own UPSERT in the same buffer (only bulk is
@@ -128,7 +129,9 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 // 1 upserts A→B as a forward reference, buffer 2 later upserts
                 // B→A: by the time B's UPSERT is validated, A is already in the
                 // pool with parent B, so walking up from B reaches A's id).
-                if shape.parent != ROOT_PARENT && pool.would_create_parent_cycle(shape.id, shape.parent) {
+                if shape.parent != ROOT_PARENT
+                    && pool.would_create_parent_cycle(shape.id, shape.parent)
+                {
                     return Err(DeltaError::ParentCycle);
                 }
                 applied.upserted.push(shape.id);

@@ -204,7 +204,7 @@ pub(super) fn parent_world_matrix(pool: &dyn ShapeSource, modifiers: &Modifiers,
             continue;
         };
         let eff = modifiers.effective_local(shape);
-        world = world * local_matrix(&eff, shape.flip_horizontal);
+        world = world * local_matrix(&eff);
     }
     world
 }

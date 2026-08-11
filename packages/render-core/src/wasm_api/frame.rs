@@ -102,11 +102,24 @@ pub extern "C" fn set_modifier(id: u32, tx: f32, ty: f32) {
     });
 }
 
+/// `flip_horizontal` rides as `u32` because the C ABI has no bool: any non-zero
+/// value is a mirror, matching the `on ? 1 : 0` shape every other boolean export
+/// takes from JS.
 #[no_mangle]
-pub extern "C" fn set_modifier_box(id: u32, x: f32, y: f32, w: f32, h: f32, rotation: f32) {
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn set_modifier_box(
+    id: u32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    rotation: f32,
+    skew: f32,
+    flip_horizontal: u32,
+) {
     with_state_mut(|state| {
         if let Some(state) = state {
-            state.set_modifier_box(id, x, y, w, h, rotation);
+            state.set_modifier_box(id, x, y, w, h, rotation, skew, flip_horizontal != 0);
         }
     });
 }

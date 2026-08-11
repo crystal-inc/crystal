@@ -13,9 +13,7 @@
  */
 import { uniformValue } from '@repo/shared';
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { renderWithDoc } from '../../../../_test-utils';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph, useSceneNode } from '@/features/editor/core/stores/scene';

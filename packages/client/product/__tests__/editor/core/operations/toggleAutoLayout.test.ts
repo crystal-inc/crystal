@@ -28,9 +28,9 @@ describe('toggleAutoLayoutFromSelection', () => {
   });
 
   it('empty selection → no-op', async () => {
-    const before = useSceneStore.getState().graph.getVersion();
+    const before = useSceneStore.getState().graph!.getVersion();
     await toggleAutoLayoutFromSelection();
-    expect(useSceneStore.getState().graph.getVersion()).toBe(before);
+    expect(useSceneStore.getState().graph!.getVersion()).toBe(before);
   });
 
   it('single frame without layout → adds default layout in place (no wrap)', async () => {
@@ -41,12 +41,12 @@ describe('toggleAutoLayoutFromSelection', () => {
 
     await toggleAutoLayoutFromSelection();
 
-    const after = useSceneStore.getState().graph.getNode(frame.id)!;
+    const after = useSceneStore.getState().graph!.getNode(frame.id)!;
     expect(hasComponent(after, 'children')).toBe(true);
     expect(after.components.children!.layout).toBeTruthy();
     expect(after.components.children!.layout!.mode).toBe('vertical');
     expect(useSelectionStore.getState().selectedIds.has(frame.id)).toBe(true);
-    expect(useSceneStore.getState().graph.getRootIds()).toEqual([frame.id]);
+    expect(useSceneStore.getState().graph!.getRootIds()).toEqual([frame.id]);
   });
 
   it('single frame with layout → removes layout and child configs', async () => {
@@ -67,6 +67,8 @@ describe('toggleAutoLayoutFromSelection', () => {
         paddingLeft: 0,
         gap: 0,
         itemReverseZIndex: false,
+        widthSizing: 'fixed',
+        heightSizing: 'fixed',
       },
     });
     scene.updateComponent(rect.id, 'layoutChild', {
@@ -78,9 +80,9 @@ describe('toggleAutoLayoutFromSelection', () => {
 
     await toggleAutoLayoutFromSelection();
 
-    const after = useSceneStore.getState().graph.getNode(frame.id)!;
+    const after = useSceneStore.getState().graph!.getNode(frame.id)!;
     expect(after.components.children!.layout).toBeNull();
-    const afterRect = useSceneStore.getState().graph.getNode(rect.id)!;
+    const afterRect = useSceneStore.getState().graph!.getNode(rect.id)!;
     expect(afterRect.components.layoutChild).toBeUndefined();
   });
 
@@ -92,15 +94,15 @@ describe('toggleAutoLayoutFromSelection', () => {
 
     await toggleAutoLayoutFromSelection();
 
-    const rootIds = useSceneStore.getState().graph.getRootIds();
+    const rootIds = useSceneStore.getState().graph!.getRootIds();
     expect(rootIds).toHaveLength(1);
     const wrapperId = rootIds[0]!;
     expect(wrapperId).not.toBe(rect.id);
 
-    const wrapper = useSceneStore.getState().graph.getNode(wrapperId)!;
+    const wrapper = useSceneStore.getState().graph!.getNode(wrapperId)!;
     expect(wrapper.type).toBe('frame');
     expect(wrapper.components.children!.layout).toBeTruthy();
-    expect([...useSceneStore.getState().graph.getChildIds(wrapper.id)]).toEqual([rect.id]);
+    expect([...useSceneStore.getState().graph!.getChildIds(wrapper.id)]).toEqual([rect.id]);
     expect(wrapper.components.transform).toMatchObject({ x: 10, y: 20, width: 100, height: 50 });
 
     expect(useSelectionStore.getState().selectedIds.has(wrapperId)).toBe(true);
@@ -118,15 +120,15 @@ describe('toggleAutoLayoutFromSelection', () => {
 
     await toggleAutoLayoutFromSelection();
 
-    const rootIds = useSceneStore.getState().graph.getRootIds();
+    const rootIds = useSceneStore.getState().graph!.getRootIds();
     expect(rootIds).toHaveLength(1);
-    const wrapper = useSceneStore.getState().graph.getNode(rootIds[0]!)!;
+    const wrapper = useSceneStore.getState().graph!.getNode(rootIds[0]!)!;
     const layout = wrapper.components.children!.layout!;
 
     expect(layout.mode).toBe('horizontal');
     expect(layout.gap).toBe(20);
     expect(layout.crossAxisAlign).toBe('min');
-    expect([...useSceneStore.getState().graph.getChildIds(wrapper.id)]).toEqual([r2.id, r3.id, r1.id]);
+    expect([...useSceneStore.getState().graph!.getChildIds(wrapper.id)]).toEqual([r2.id, r3.id, r1.id]);
   });
 
   it('multi-selection of vertically-arranged rects → vertical layout', async () => {
@@ -141,7 +143,7 @@ describe('toggleAutoLayoutFromSelection', () => {
 
     const wrapper = useSceneStore
       .getState()
-      .graph.getNode(useSceneStore.getState().graph.getRootIds()[0]!)!;
+      .graph!.getNode(useSceneStore.getState().graph!.getRootIds()[0]!)!;
     const layout = wrapper.components.children!.layout!;
     expect(layout.mode).toBe('vertical');
     expect(layout.gap).toBe(20);
@@ -159,10 +161,10 @@ describe('toggleAutoLayoutFromSelection', () => {
 
     await toggleAutoLayoutFromSelection();
 
-    const rootIds = useSceneStore.getState().graph.getRootIds();
+    const rootIds = useSceneStore.getState().graph!.getRootIds();
     expect(rootIds).toHaveLength(1);
-    const wrapper = useSceneStore.getState().graph.getNode(rootIds[0]!)!;
-    expect(useSceneStore.getState().graph.getChildIds(wrapper.id)).toHaveLength(3);
+    const wrapper = useSceneStore.getState().graph!.getNode(rootIds[0]!)!;
+    expect(useSceneStore.getState().graph!.getChildIds(wrapper.id)).toHaveLength(3);
   });
 
   it('multi-selection with child of selected parent → only wraps top-level', async () => {
@@ -178,10 +180,10 @@ describe('toggleAutoLayoutFromSelection', () => {
 
     await toggleAutoLayoutFromSelection();
 
-    const rootIds = useSceneStore.getState().graph.getRootIds();
+    const rootIds = useSceneStore.getState().graph!.getRootIds();
     expect(rootIds).toHaveLength(1);
-    const wrapper = useSceneStore.getState().graph.getNode(rootIds[0]!)!;
-    const wrapperChildren = useSceneStore.getState().graph.getChildIds(wrapper.id);
+    const wrapper = useSceneStore.getState().graph!.getNode(rootIds[0]!)!;
+    const wrapperChildren = useSceneStore.getState().graph!.getChildIds(wrapper.id);
     expect(wrapperChildren).toHaveLength(2);
     expect(wrapperChildren).toContain(parent.id);
     expect(wrapperChildren).toContain(sibling.id);
@@ -199,7 +201,7 @@ describe('toggleAutoLayoutFromSelection', () => {
 
     const wrapper = useSceneStore
       .getState()
-      .graph.getNode(useSceneStore.getState().graph.getRootIds()[0]!)!;
+      .graph!.getNode(useSceneStore.getState().graph!.getRootIds()[0]!)!;
     expect(wrapper.components.children!.layout!.crossAxisAlign).toBe('center');
   });
 });
@@ -225,7 +227,7 @@ describe('applyAutoLayout (pure ADD)', () => {
     const r = await applyAutoLayout({ nodeIds: [frame.id] });
     expect(r.ok).toBe(true);
     expect(r.data!.frameIds).toEqual([frame.id]);
-    const after = useSceneStore.getState().graph.getNode(frame.id)!;
+    const after = useSceneStore.getState().graph!.getNode(frame.id)!;
     expect(after.components.children!.layout).toBeTruthy();
   });
 
@@ -234,13 +236,13 @@ describe('applyAutoLayout (pure ADD)', () => {
     const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 , rotation: 0 } });
     scene.addNode(frame);
     await applyAutoLayout({ nodeIds: [frame.id] });
-    const layoutBefore = useSceneStore.getState().graph.getNode(frame.id)!.components.children!.layout;
+    const layoutBefore = useSceneStore.getState().graph!.getNode(frame.id)!.components.children!.layout;
 
     const r = await applyAutoLayout({ nodeIds: [frame.id] });
     expect(r.ok).toBe(true);
     expect(r.data!.frameIds).toEqual([frame.id]);
 
-    const after = useSceneStore.getState().graph.getNode(frame.id)!;
+    const after = useSceneStore.getState().graph!.getNode(frame.id)!;
     expect(after.components.children!.layout).toEqual(layoutBefore);
   });
 
@@ -254,7 +256,7 @@ describe('applyAutoLayout (pure ADD)', () => {
     expect(r.data!.frameIds).toHaveLength(1);
     const wrapperId = r.data!.frameIds[0]!;
     expect(wrapperId).not.toBe(rect.id);
-    const wrapper = useSceneStore.getState().graph.getNode(wrapperId)!;
+    const wrapper = useSceneStore.getState().graph!.getNode(wrapperId)!;
     expect(wrapper.type).toBe('frame');
     expect(wrapper.components.children!.layout).toBeTruthy();
   });
@@ -269,8 +271,8 @@ describe('applyAutoLayout (pure ADD)', () => {
     const r = await applyAutoLayout({ nodeIds: [a.id, b.id] });
     expect(r.ok).toBe(true);
     expect(r.data!.frameIds).toHaveLength(1);
-    const wrapper = useSceneStore.getState().graph.getNode(r.data!.frameIds[0]!)!;
-    const childIds = useSceneStore.getState().graph.getChildIds(wrapper.id);
+    const wrapper = useSceneStore.getState().graph!.getNode(r.data!.frameIds[0]!)!;
+    const childIds = useSceneStore.getState().graph!.getChildIds(wrapper.id);
     expect(childIds).toHaveLength(2);
   });
 });
@@ -287,11 +289,11 @@ describe('toggleAutoLayout (dispatcher)', () => {
     const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 , rotation: 0 } });
     scene.addNode(frame);
     await applyAutoLayout({ nodeIds: [frame.id] });
-    expect(useSceneStore.getState().graph.getNode(frame.id)!.components.children!.layout).toBeTruthy();
+    expect(useSceneStore.getState().graph!.getNode(frame.id)!.components.children!.layout).toBeTruthy();
 
     const r = await toggleAutoLayout({ nodeIds: [frame.id] });
     expect(r.ok).toBe(true);
-    expect(useSceneStore.getState().graph.getNode(frame.id)!.components.children!.layout).toBeNull();
+    expect(useSceneStore.getState().graph!.getNode(frame.id)!.components.children!.layout).toBeNull();
   });
 
   it('frame WITHOUT layout → adds (toggle on, via applyAutoLayout)', async () => {
@@ -301,7 +303,7 @@ describe('toggleAutoLayout (dispatcher)', () => {
 
     const r = await toggleAutoLayout({ nodeIds: [frame.id] });
     expect(r.ok).toBe(true);
-    expect(useSceneStore.getState().graph.getNode(frame.id)!.components.children!.layout).toBeTruthy();
+    expect(useSceneStore.getState().graph!.getNode(frame.id)!.components.children!.layout).toBeTruthy();
   });
 
   it('mixed selection {frame_with_layout, primitive} → removes one, wraps other(s)', async () => {
@@ -315,11 +317,11 @@ describe('toggleAutoLayout (dispatcher)', () => {
     const r = await toggleAutoLayout({ nodeIds: [framedLayout.id, rect.id] });
     expect(r.ok).toBe(true);
     // framed frame had layout removed
-    expect(useSceneStore.getState().graph.getNode(framedLayout.id)!.components.children!.layout).toBeNull();
+    expect(useSceneStore.getState().graph!.getNode(framedLayout.id)!.components.children!.layout).toBeNull();
     // primitive was wrapped in a new auto-layout frame
     const newFrameId = r.data!.frameIds.find((id) => id !== framedLayout.id);
     expect(newFrameId).toBeDefined();
-    const newFrame = useSceneStore.getState().graph.getNode(newFrameId!)!;
+    const newFrame = useSceneStore.getState().graph!.getNode(newFrameId!)!;
     expect(newFrame.type).toBe('frame');
     expect(newFrame.components.children!.layout).toBeTruthy();
   });

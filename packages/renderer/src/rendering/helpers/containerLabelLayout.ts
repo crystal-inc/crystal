@@ -15,7 +15,7 @@ import { CONTAINER_LABEL_GAP_PX, CONTAINER_LABEL_MIN_WIDTH_PX } from '../../conf
 import {
   resolveNodeInteractionColor,
   type NodeInteractionColors,
-} from '../../render-core/chrome/componentAccent';
+} from './componentAccent';
 
 interface GraphShim {
   getParent(id: string): BaseNode | null;
@@ -29,8 +29,12 @@ export interface LabelAnchor {
 
 /**
  * Compute the screen-space anchor point for a container label.
- * Anchor is at the rotated top-left corner of the frame, projected to screen,
- * then lifted by `gapPx` in screen-space y.
+ * Anchor is at the transformed top-left corner of the frame, projected to
+ * screen, then lifted by `gapPx` in screen-space y.
+ *
+ * `skewDeg` has no default, mirroring `getRotatedCornersWorld`: the label has to
+ * sit on the corner the canvas actually draws, and a shear moves that corner
+ * without any other symptom.
  */
 export function computeContainerLabelLayout(
   worldX: number,
@@ -38,10 +42,11 @@ export function computeContainerLabelLayout(
   width: number,
   height: number,
   rotationDeg: number,
+  skewDeg: number,
   viewport: ViewportState,
   gapPx: number,
 ): LabelAnchor {
-  const corners = getRotatedCornersWorld(worldX, worldY, width, height, rotationDeg);
+  const corners = getRotatedCornersWorld(worldX, worldY, width, height, rotationDeg, skewDeg);
   const tl = corners[0]!;
   return {
     x: tl.x * viewport.scale + viewport.x,
@@ -195,6 +200,7 @@ export function layoutContainerLabels(
       size.width,
       size.height,
       world.rotation,
+      world.skew,
       viewport,
       CONTAINER_LABEL_GAP_PX,
     );

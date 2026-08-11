@@ -120,7 +120,7 @@ impl CoreSpec {
     }
 }
 
-/// Build the fixed 64-byte CORE block from a spec via the generated offsets.
+/// Build the fixed schema-generated CORE block via generated offsets.
 fn core_bytes(spec: &CoreSpec) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&spec.id.to_le_bytes());

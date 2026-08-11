@@ -16,7 +16,6 @@
  *    same workaround editorMount.cursor.dom.test.tsx uses for selection
  *    extension.
  */
-import React from 'react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as Y from 'yjs';
 import {

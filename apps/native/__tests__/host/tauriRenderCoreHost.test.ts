@@ -83,6 +83,26 @@ function idAndF32s(record: DecodedRecord): number[] {
   return [dv.getUint32(0, true), ...rest];
 }
 
+/**
+ * Read a SET_MODIFIER_BOX body: `u32 id | u32 flipHorizontal | f32 × 6`. The
+ * mirror bit rides in the u32 run because the wire has no bool, so this record
+ * needs its own reader rather than the generic `idAndF32s`.
+ */
+function modifierBox(record: DecodedRecord): {
+  id: number;
+  flip: number;
+  floats: number[];
+} {
+  const dv = new DataView(record.body.buffer, record.body.byteOffset, record.body.byteLength);
+  return {
+    id: dv.getUint32(0, true),
+    flip: dv.getUint32(4, true),
+    floats: Array.from({ length: (record.body.byteLength - 8) / 4 }, (_, i) =>
+      dv.getFloat32(8 + i * 4, true),
+    ),
+  };
+}
+
 /** Read a record body as u32s. */
 function u32s(record: DecodedRecord): number[] {
   const dv = new DataView(record.body.buffer, record.body.byteOffset, record.body.byteLength);
@@ -200,7 +220,7 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     host.setChrome(new Uint8Array([7]));
     host.cleanModifiers();
     host.setModifier(11, 4, 5);
-    host.setModifierBox(12, 1, 2, 3, 4, 90);
+    host.setModifierBox(12, 1, 2, 3, 4, 90, -24, true);
     host.setModifierCorner(13, 1, 2, 3, 4);
     host.setBackground(0x111111, 0x222222, 1);
     host.render(0, 16);
@@ -217,7 +237,15 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
       FRAME_RECORD.SET_BACKGROUND,
     ]);
     expect(idAndF32s(records[4]!)).toEqual([11, 4, 5]);
-    expect(idAndF32s(records[5]!)).toEqual([12, 1, 2, 3, 4, 90]);
+    // The Rust decoder reads these exact offsets
+    // (`native_api/frame_commit.rs::modifier_box_args`); every value is
+    // distinct so a swapped pair cannot pass.
+    expect(records[5]!.body.byteLength, 'id + flip + 6 floats').toBe(32);
+    expect(modifierBox(records[5]!)).toEqual({
+      id: 12,
+      flip: 1,
+      floats: [1, 2, 3, 4, 90, -24],
+    });
     expect(idAndF32s(records[6]!)).toEqual([13, 1, 2, 3, 4]);
     expect(u32s(records[7]!)).toEqual([0x111111, 0x222222, 1]);
     expect(records[3]!.body.byteLength, 'clean carries no payload').toBe(0);

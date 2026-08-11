@@ -61,7 +61,7 @@ describe('collectSelectionChrome', () => {
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
     });
-    expect(result).toEqual({ selection: [], sizeBadge: null });
+    expect(result).toEqual({ selection: [], sizeBadges: [] });
   });
 
   it('emits one selection record with handles + a size badge for a single node', () => {
@@ -75,13 +75,13 @@ describe('collectSelectionChrome', () => {
     });
     expect(result.selection).toHaveLength(1);
     const sel = result.selection[0]!;
-    expect(sel.bbox).toEqual({ x: 10, y: 20, w: 100, h: 50, rotation: 0 });
+    expect(sel.bbox).toEqual({ x: 10, y: 20, w: 100, h: 50, rotation: 0, skew: 0 });
     expect(sel.showHandles).toBe(true);
     expect(sel.isPrimary).toBe(true);
     expect(sel.handleMask).toBe(ALL_HANDLES_MASK);
-    // Size badge anchored below the box, text "100 × 50".
-    expect(result.sizeBadge).not.toBeNull();
-    expect(result.sizeBadge!.text).toBe('100 × 50');
+    // One box, one size badge, text "100 × 50".
+    expect(result.sizeBadges).toHaveLength(1);
+    expect(result.sizeBadges[0]!.text).toBe('100 × 50');
   });
 
   it('converts the selected node rotation from engine degrees to wire radians', () => {
@@ -107,10 +107,10 @@ describe('collectSelectionChrome', () => {
       worldTransformCache: new WorldTransformCache(),
     });
     expect(result.selection).toEqual([]);
-    expect(result.sizeBadge).toBeNull();
+    expect(result.sizeBadges).toEqual([]);
   });
 
-  it('emits per-node records + a handles-bearing combined bbox for multi-select', () => {
+  it('emits per-node records + one handles-bearing box for a single-parent multi-select', () => {
     const graph = makeGraph({
       a: makeNode('a', { x: 0, y: 0, width: 100, height: 50 }),
       b: makeNode('b', { x: 200, y: 100, width: 100, height: 50 }),
@@ -122,16 +122,52 @@ describe('collectSelectionChrome', () => {
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
     });
-    // Two per-node records (no handles) + one combined bbox (with handles).
+    // Two per-node records (no handles) + ONE scope box (with handles): both
+    // nodes share a parent, so they are one scope.
     expect(result.selection).toHaveLength(3);
     const perNode = result.selection.filter((s) => !s.showHandles);
-    const combined = result.selection.filter((s) => s.showHandles);
+    const scopeBoxes = result.selection.filter((s) => s.showHandles);
     expect(perNode).toHaveLength(2);
-    expect(combined).toHaveLength(1);
-    // Combined bbox spans both nodes: x 0..300, y 0..150.
-    expect(combined[0]!.bbox).toEqual({ x: 0, y: 0, w: 300, h: 150, rotation: 0 });
-    expect(combined[0]!.handleMask).toBe(ALL_HANDLES_MASK);
-    expect(result.sizeBadge!.text).toBe('300 × 150');
+    expect(scopeBoxes).toHaveLength(1);
+    // The scope's box spans both nodes: x 0..300, y 0..150.
+    expect(scopeBoxes[0]!.bbox).toEqual({ x: 0, y: 0, w: 300, h: 150, rotation: 0, skew: 0 });
+    expect(scopeBoxes[0]!.handleMask).toBe(ALL_HANDLES_MASK);
+    expect(result.sizeBadges.map((b) => b.text)).toEqual(['300 × 150']);
+  });
+
+  /**
+   * MEASURED (probe R5): the number of boxes equals the number of scopes. A
+   * selection reaching into two frames draws TWO handle-bearing boxes and two
+   * size badges — never one hull over both, whose rotate control would sit on a
+   * centre neither group turns about.
+   *
+   * The two frames are at different offsets and the members are different
+   * sizes, so a hull would be a single box wider than either of these.
+   */
+  it('draws one handle-bearing box and one badge per scope', () => {
+    const graph = makeGraph({
+      f1: makeNode('f1', { x: 500, y: 300, width: 2000, height: 2000 }, 'frame'),
+      f2: makeNode('f2', { x: 1000, y: 700, width: 2000, height: 2000 }, 'frame'),
+      a: { ...makeNode('a', { x: 100, y: 100, width: 100, height: 100 }), parentId: 'f1' },
+      d: { ...makeNode('d', { x: 150, y: 150, width: 200, height: 100 }), parentId: 'f2' },
+    });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['a', 'd']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+
+    const primary = result.selection.filter((s) => s.showHandles);
+    expect(primary).toHaveLength(2);
+    expect(primary.map((s) => ({ ...s.bbox }))).toEqual([
+      { x: 600, y: 400, w: 100, h: 100, rotation: 0, skew: 0 },
+      { x: 1150, y: 850, w: 200, h: 100, rotation: 0, skew: 0 },
+    ]);
+    for (const box of primary) expect(box.handleMask).toBe(ALL_HANDLES_MASK);
+    // One badge per box, each reporting its OWN size.
+    expect(result.sizeBadges.map((b) => b.text)).toEqual(['100 × 100', '200 × 100']);
   });
 
   it('uses the component accent for a selected instance', () => {
@@ -192,16 +228,15 @@ describe('collectSelectionChrome', () => {
     expect(result.selection.every((record) => record.usesComponentAccent)).toBe(true);
   });
 
-  it('keeps every selection record blue when a component descendant is selected with an ordinary node', () => {
+  it('keeps every selection record blue when a component node is selected with an ordinary sibling', () => {
     const component = makeNode('component');
     (component.components as unknown as Record<string, unknown>).component = {
       isComponent: true,
     };
-    const componentChild = { ...makeNode('component-child'), parentId: component.id };
     const ordinary = makeNode('ordinary', { x: 200 });
-    const graph = makeGraph({ component, [componentChild.id]: componentChild, ordinary });
+    const graph = makeGraph({ component, ordinary });
     const result = collectSelectionChrome({
-      selectedIds: new Set([componentChild.id, ordinary.id]),
+      selectedIds: new Set([component.id, ordinary.id]),
       dropTargetFrameId: null,
       graph,
       presence: noPresence,
@@ -211,6 +246,61 @@ describe('collectSelectionChrome', () => {
     expect(result.selection).toHaveLength(3);
     expect(result.selection.every((record) => !record.usesComponentAccent)).toBe(true);
   });
+
+  it.each([
+    ['component scope first', ['component-child', 'ordinary-child']],
+    ['ordinary scope first', ['ordinary-child', 'component-child']],
+  ] as const)(
+    'resolves the component accent independently per parent: %s',
+    (_order, selectedOrder) => {
+      const componentParent = makeNode(
+        'component-parent',
+        { x: 100, y: 100, width: 300, height: 300 },
+        'frame',
+      );
+      (componentParent.components as unknown as Record<string, unknown>).component = {
+        isComponent: true,
+      };
+      const ordinaryParent = makeNode(
+        'ordinary-parent',
+        { x: 1000, y: 100, width: 300, height: 300 },
+        'frame',
+      );
+      const componentChild = {
+        ...makeNode('component-child', { x: 10, y: 20 }),
+        parentId: componentParent.id,
+      };
+      const ordinaryChild = {
+        ...makeNode('ordinary-child', { x: 20, y: 30 }),
+        parentId: ordinaryParent.id,
+      };
+      const graph = makeGraph({
+        [componentParent.id]: componentParent,
+        [ordinaryParent.id]: ordinaryParent,
+        [componentChild.id]: componentChild,
+        [ordinaryChild.id]: ordinaryChild,
+      });
+
+      const result = collectSelectionChrome({
+        selectedIds: new Set(selectedOrder),
+        dropTargetFrameId: null,
+        graph,
+        presence: noPresence,
+        worldTransformCache: new WorldTransformCache(),
+      });
+
+      const componentScopeRecords = result.selection.filter(
+        (record) => !record.isDropTarget && record.bbox.x < 500,
+      );
+      const ordinaryScopeRecords = result.selection.filter(
+        (record) => !record.isDropTarget && record.bbox.x > 500,
+      );
+      expect(componentScopeRecords).toHaveLength(2);
+      expect(ordinaryScopeRecords).toHaveLength(2);
+      expect(componentScopeRecords.every((record) => record.usesComponentAccent)).toBe(true);
+      expect(ordinaryScopeRecords.every((record) => !record.usesComponentAccent)).toBe(true);
+    },
+  );
 
   it('emits a drop-target record (no handles) when dropTargetFrameId is set', () => {
     const graph = makeGraph({
@@ -228,6 +318,58 @@ describe('collectSelectionChrome', () => {
     expect(dropTarget).toBeDefined();
     expect(dropTarget!.showHandles).toBe(false);
     expect(dropTarget!.handleMask).toBe(0);
+  });
+
+  /**
+   * A multi-selection resize stretches its members along the selection box's
+   * axes, so a member sitting at an angle to that box becomes a PARALLELOGRAM.
+   * The outline has to follow it: the record carries the node's shear as well
+   * as its rotation, in radians like every other angle on this wire.
+   *
+   * The fixture shears AND rotates by different, non-multiple-of-45 angles, so
+   * a producer that sent the rotation twice — or swapped the two — reads back
+   * wrong.
+   */
+  it('sends the shear of a sheared node on its selection record', () => {
+    const ROTATION = 30;
+    const SKEW = -18;
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50, rotation: ROTATION, skew: SKEW }),
+    });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['a']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+    const bbox = result.selection[0]!.bbox;
+    expect(bbox.rotation).toBeCloseTo((ROTATION * Math.PI) / 180, 9);
+    expect(bbox.skew).toBeCloseTo((SKEW * Math.PI) / 180, 9);
+  });
+
+  /**
+   * The per-node outlines a MULTI-selection draws are each that node's own box,
+   * so a sheared member's outline is sheared too — even though the box drawn
+   * over the whole selection is not.
+   */
+  it('sends each members own shear on the per-node outlines', () => {
+    const SKEW = -18;
+    const graph = makeGraph({
+      a: makeNode('a', { x: 0, y: 0, width: 100, height: 50, rotation: 30, skew: SKEW }),
+      b: makeNode('b', { x: 200, y: 100, width: 100, height: 50 }),
+    });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['a', 'b']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+    const outlines = result.selection.filter((s) => !s.showHandles && !s.isDropTarget);
+    expect(outlines).toHaveLength(2);
+    expect(outlines[0]!.bbox.skew).toBeCloseTo((SKEW * Math.PI) / 180, 9);
+    expect(outlines[1]!.bbox.skew).toBe(0);
   });
 
   it('restricts the handle mask for an auto-width text node', () => {

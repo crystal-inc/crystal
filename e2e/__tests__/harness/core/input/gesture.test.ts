@@ -5,6 +5,7 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import {
+  beginDragGesture,
   clickGesture,
   doubleClickGesture,
   dragAndCancelGesture,
@@ -17,7 +18,10 @@ import {
   wheelGesture,
   type ClickOptions,
 } from "../../../../harness/core/input/gesture.ts";
-import { encodeW3cInputProgram } from "../../../../harness/core/input/encoding/w3c.ts";
+import {
+  encodeW3cHeldInputProgram,
+  encodeW3cInputProgram,
+} from "../../../../harness/core/input/encoding/w3c.ts";
 import { createInput } from "../../../../harness/core/input/input.ts";
 import {
   requiredCapabilities,
@@ -70,10 +74,11 @@ test("builds gestures from canonical program ticks and explicit wait ticks", () 
 function source(
   program: ReturnType<typeof clickGesture>,
   type: "key" | "pointer" | "wheel",
+  held = false,
 ) {
-  const result = encodeW3cInputProgram(program).find(
-    (candidate) => candidate.type === type,
-  );
+  const result = (
+    held ? encodeW3cHeldInputProgram(program) : encodeW3cInputProgram(program)
+  ).find((candidate) => candidate.type === type);
   assert.ok(result, `missing ${type} source`);
   return result;
 }
@@ -173,6 +178,29 @@ test("drag supports arbitrary viewport points, delta motion, and the middle butt
       { type: "pointerUp", button: 1 },
     ],
   );
+});
+
+test("beginDragGesture holds the pointer button and modifiers after the final move", () => {
+  const program = beginDragGesture(START, END, {
+    whileHolding: ["Shift", "Control"],
+  });
+
+  assert.equal(program.id, "held-drag");
+  assert.throws(() => encodeW3cInputProgram(program), /still down/);
+  assert.deepEqual(source(program, "pointer", true).actions, [
+    { type: "pause", duration: 0 },
+    { type: "pause", duration: 0 },
+    { type: "pointerMove", origin: "viewport", x: 140, y: 220, duration: 120 },
+    { type: "pointerDown", button: 0 },
+    { type: "pointerMove", origin: "viewport", x: 260, y: 300, duration: 288 },
+  ]);
+  assert.deepEqual(source(program, "key", true).actions, [
+    { type: "keyDown", value: W3C_KEY.Shift },
+    { type: "keyDown", value: W3C_KEY.Control },
+    { type: "pause", duration: 0 },
+    { type: "pause", duration: 0 },
+    { type: "pause", duration: 0 },
+  ]);
 });
 
 for (const heldKey of ["Shift", "Alt", "Meta", "Control", "Space"] as const) {

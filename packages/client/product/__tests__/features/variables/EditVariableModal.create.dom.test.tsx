@@ -7,7 +7,6 @@
  * Save until a child is chosen.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, cleanup } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { EditVariableModal } from '@/features/variables/shared/components/EditVariableModal';

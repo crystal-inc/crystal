@@ -11,7 +11,6 @@
  */
 import { uniformValue, perSideValue } from '@repo/shared';
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';

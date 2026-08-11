@@ -122,7 +122,7 @@ describe('Project collection parity', () => {
     },
   ])(
     'uses the same public collection/grid/card signature for $title',
-    async ({ path, title, region, grid, toolbar, actions }) => {
+    async ({ path, region, grid, toolbar, actions }) => {
       const fake = createFakeWorkspaceCatalog();
       fake.catalog.listProjects = vi.fn(async () => [launchProject]);
       fake.catalog.listWorkspaces = vi.fn(async () => [

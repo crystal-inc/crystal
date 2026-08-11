@@ -6,7 +6,8 @@
 export type E2EScenarioId =
   | "empty"
   | 'text-properties'
-  | 'component-instance-property-overrides';
+  | 'component-instance-property-overrides'
+  | 'selection-transforms';
 export type E2ESessionStorageMode = "clear" | "preserve";
 
 export interface E2EViewportPrecondition {

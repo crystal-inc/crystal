@@ -41,6 +41,7 @@ fn handle_size_is_zoom_invariant() {
         w: 200.0,
         h: 120.0,
         rotation: 0.0,
+        skew: 0.0,
     };
 
     // The handle half-extent the draw path uses (constant px).
@@ -117,7 +118,7 @@ fn drop_target_outline_is_solid() {
     let v = vp(1.0, 1.0);
     let chrome = ChromeState {
         selection: vec![ChromeSelection {
-            bbox: ChromeBox { x: 8.0, y: 8.0, w: 48.0, h: 48.0, rotation: 0.0 },
+            bbox: ChromeBox { x: 8.0, y: 8.0, w: 48.0, h: 48.0, rotation: 0.0, skew: 0.0 },
             uses_component_accent: false,
             is_primary: false,
             show_handles: false,
@@ -170,7 +171,7 @@ fn component_accent_selection_uses_the_transported_color_instead_of_the_ordinary
     surface.canvas().clear(Color::WHITE);
 
     let selection = |x: f32, uses_component_accent: bool| ChromeSelection {
-        bbox: ChromeBox { x, y: 5.0, w: 24.0, h: 24.0, rotation: 0.0 },
+        bbox: ChromeBox { x, y: 5.0, w: 24.0, h: 24.0, rotation: 0.0, skew: 0.0 },
         uses_component_accent,
         is_primary: true,
         show_handles: false,
@@ -225,7 +226,7 @@ fn component_accent_hover_uses_the_transported_color_instead_of_the_ordinary_sel
     surface.canvas().clear(Color::WHITE);
 
     let hover = |x: f32, hover_uses_component_accent: bool| ChromeState {
-        hover: Some(ChromeBox { x, y: 5.0, w: 24.0, h: 24.0, rotation: 0.0 }),
+        hover: Some(ChromeBox { x, y: 5.0, w: 24.0, h: 24.0, rotation: 0.0, skew: 0.0 }),
         hover_uses_component_accent,
         selection_color: 0xFF0000FF,
         component_selection_color: 0x00FF00FF,
@@ -278,6 +279,7 @@ fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
                 w: 12.0,
                 h: 12.0,
                 rotation: 0.0,
+                skew: 0.0,
             },
             uses_component_accent: false,
             is_primary: true,
@@ -291,6 +293,7 @@ fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
             w: 64.0,
             h: 48.0,
             rotation: 0.0,
+            skew: 0.0,
         }],
         selection_color: 0xFF0000FF,
         component_selection_color: 0x9747FFFF,
@@ -546,6 +549,7 @@ fn rotated_box_corners_form_a_quad() {
         w: 100.0,
         h: 40.0,
         rotation: std::f32::consts::FRAC_PI_2,
+        skew: 0.0,
     };
     let corners = device_corners(&b, &vp(1.0, 1.0));
     // All four corners distinct (a non-degenerate quad).
@@ -557,6 +561,102 @@ fn rotated_box_corners_form_a_quad() {
                 "corners {i} and {j} coincide"
             );
         }
+    }
+}
+
+/// A SHEARED selection box must project to the SAME parallelogram the body
+/// paints — the whole reason `skew` rides the chrome wire.
+///
+/// The oracle is the body's own local matrix (`local_affine`, the tile-indexing
+/// twin of the paint matrix), fed the identical box. Deriving the expected
+/// corners here by hand would just be a second copy of the shear convention,
+/// and a sign error would land in both.
+///
+/// The fixture is turned AND sheared, at an angle that is neither 0 (where a
+/// shear cannot be told from an unsheared box) nor 45° (where `sin` and `cos`
+/// coincide and a swapped pair passes), with `w != h` so a transposed axis
+/// cannot pass either.
+#[test]
+fn a_sheared_selection_box_projects_to_the_bodys_parallelogram() {
+    use crate::scene::modifiers::EffectiveLocal;
+    use crate::scene::shapes_pool::local_affine;
+
+    let b = ChromeBox {
+        x: 30.0,
+        y: 70.0,
+        w: 160.0,
+        h: 90.0,
+        rotation: 33.0f32.to_radians(),
+        skew: -21.0f32.to_radians(),
+    };
+    // Same geometry, the body's way: `local_affine` takes DEGREES.
+    let eff = EffectiveLocal {
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: b.h,
+        rotation: b.rotation.to_degrees(),
+        skew: b.skew.to_degrees(),
+        flip_horizontal: false,
+        corner_radius: [0.0; 4],
+    };
+    let body = local_affine(&eff);
+
+    // Identity viewport (scale 1, dpr 1, no pan) so device px ARE world units.
+    let got = device_corners(&b, &vp(1.0, 1.0));
+    for (i, (lx, ly)) in [(0.0, 0.0), (b.w, 0.0), (b.w, b.h), (0.0, b.h)]
+        .into_iter()
+        .enumerate()
+    {
+        let expected = body.map_point(lx, ly);
+        assert!(
+            (got[i].0 - expected.0).abs() < 1e-3 && (got[i].1 - expected.1).abs() < 1e-3,
+            "corner {i}: chrome {:?} vs body {:?}",
+            got[i],
+            expected
+        );
+    }
+
+    // …and the case is not vacuous: an unsheared box of the same size and
+    // rotation lands somewhere else entirely.
+    let unsheared = ChromeBox { skew: 0.0, ..b.clone() };
+    let plain = device_corners(&unsheared, &vp(1.0, 1.0));
+    assert!(
+        (plain[3].0 - got[3].0).abs() > 1.0 || (plain[3].1 - got[3].1).abs() > 1.0,
+        "the shear must move the bottom-left corner"
+    );
+}
+
+/// `skew == 0` must leave a box bit-for-bit where it was before the field
+/// existed — `sin 0` / `cos 0` are exactly `0` / `1`, so the shear factor is the
+/// exact identity and every unsheared outline is untouched.
+#[test]
+fn an_unsheared_box_is_unmoved_by_the_shear_factor() {
+    let b = ChromeBox {
+        x: 12.5,
+        y: -3.25,
+        w: 77.0,
+        h: 41.0,
+        rotation: 0.4,
+        skew: 0.0,
+    };
+    let cx = b.x + b.w * 0.5;
+    let cy = b.y + b.h * 0.5;
+    let (sin, cos) = b.rotation.sin_cos();
+    let rotate = |px: f32, py: f32| -> (f32, f32) {
+        let ox = px - cx;
+        let oy = py - cy;
+        (cx + ox * cos - oy * sin, cy + ox * sin + oy * cos)
+    };
+    let want = [
+        rotate(b.x, b.y),
+        rotate(b.x + b.w, b.y),
+        rotate(b.x + b.w, b.y + b.h),
+        rotate(b.x, b.y + b.h),
+    ];
+    let got = device_corners(&b, &vp(1.0, 1.0));
+    for i in 0..4 {
+        assert_eq!(got[i], want[i], "corner {i} moved");
     }
 }
 

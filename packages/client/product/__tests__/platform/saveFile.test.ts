@@ -21,6 +21,8 @@ describe('saveFile', () => {
         navigation: {
           currentPath: () => '/',
           push: () => {},
+          back: () => {},
+          forward: () => {},
           subscribe: () => () => {},
         },
         files: { save },
@@ -67,6 +69,8 @@ function hostWithSave(save: ClientHost['files']['save']): ClientHost {
     navigation: {
       currentPath: () => '/',
       push: () => {},
+      back: () => {},
+      forward: () => {},
       subscribe: () => () => {},
     },
     files: { save },

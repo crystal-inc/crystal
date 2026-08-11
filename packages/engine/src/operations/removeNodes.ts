@@ -5,6 +5,7 @@ import type {
   ComponentPropertyRefsComponent,
 } from '../nodes/types';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import { getVariantsOf } from '../scene/componentHelpers';
 import { detachInstanceInPlace } from './detachInstance';
 import { pruneEmptyAncestors } from './pruneEmptyAncestors';
 
@@ -19,12 +20,6 @@ function addSubtreeToRemoval(
   }
 }
 
-function componentVariants(graph: SceneGraphLike, set: BaseNode): BaseNode[] {
-  return graph
-    .getChildren(set.id)
-    .filter((child) => hasComponent(child, 'component'));
-}
-
 function buildRemovalSet(
   graph: SceneGraphLike,
   nodeIds: readonly string[],
@@ -37,7 +32,7 @@ function buildRemovalSet(
     expanded = false;
     for (const node of graph.getAllNodes().values()) {
       if (removal.has(node.id) || !hasComponent(node, 'componentSet')) continue;
-      const variants = componentVariants(graph, node);
+      const variants = getVariantsOf(node.id, (id) => graph.getChildren(id));
       const losesVariant = variants.some(({ id }) => removal.has(id));
       const hasSurvivingVariant = variants.some(({ id }) => !removal.has(id));
       if (!losesVariant || hasSurvivingVariant) continue;
@@ -55,7 +50,7 @@ function repairSurvivingDefaults(
   for (const node of graph.getAllNodes().values()) {
     if (removal.has(node.id) || !hasComponent(node, 'componentSet')) continue;
     if (!removal.has(node.components.componentSet.defaultVariantId)) continue;
-    const fallback = componentVariants(graph, node).find(
+    const fallback = getVariantsOf(node.id, (id) => graph.getChildren(id)).find(
       ({ id }) => !removal.has(id),
     );
     if (fallback) {

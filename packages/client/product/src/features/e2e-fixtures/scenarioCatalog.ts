@@ -37,8 +37,65 @@ export const TEXT_PROPERTIES_PROBE_REGION = {
 export type E2EScenarioId =
   | 'empty'
   | 'text-properties'
-  | 'component-instance-property-overrides';
+  | 'component-instance-property-overrides'
+  | 'selection-transforms';
 export type E2ESessionStorageMode = 'clear' | 'preserve';
+
+/**
+ * Stable case-name reservations for the resolved transform rows represented by
+ * the selection-transforms fixture. A derived reservation here is intentionally
+ * not protected-manifest provenance or authorization for a later executable
+ * E2E spec; those gates are evaluated separately when that spec is implemented.
+ */
+export const SELECTION_TRANSFORM_E2E_CASES = [
+  {
+    id: 'TRN-SCALE-001',
+    title: 'diagonal modifier scale uses the strongest axis',
+    classification: 'measured',
+  },
+  {
+    id: 'TRN-SCALE-002',
+    title:
+      'rotated group scale keeps the opposite published-frame handle fixed',
+    classification: 'measured',
+  },
+  {
+    id: 'TRN-RESIZE-001',
+    title:
+      'Shift and Alt resize recompute uniformity and anchor at the stationary pointer',
+    classification: 'owner-decided',
+  },
+  {
+    id: 'TRN-FLIP-002B',
+    title:
+      'panel flip keeps single selection in place and reflects multi-selection by scope',
+    classification: 'owner-decided',
+  },
+  {
+    id: 'TRN-CARRY-001',
+    title: 'a selected descendant is transformed exactly once by its own scope',
+    classification: 'derived',
+  },
+  {
+    id: 'TRN-SCALE-003',
+    title: 'a rotated-frame drag uses the published local axes',
+    classification: 'derived',
+  },
+] as const;
+
+function assertUniqueE2EPublicNodeNames(
+  nodes: Iterable<Pick<BaseNode, 'name'>>,
+): void {
+  const publicNames = new Set<string>();
+  for (const node of nodes) {
+    if (publicNames.has(node.name)) {
+      throw new Error(
+        `E2E scenarios require a unique public node name; duplicate ${JSON.stringify(node.name)}`,
+      );
+    }
+    publicNames.add(node.name);
+  }
+}
 
 export interface E2EViewportPrecondition {
   readonly x: number;
@@ -807,6 +864,80 @@ function buildComponentInstancePropertyOverridesScenario(
   });
 }
 
+const SELECTION_TRANSFORM_FIXTURES = [
+  {
+    type: 'rect',
+    id: 'e2e-transform-modifier-rect',
+    name: 'Modifier Resize Rect',
+    transform: { x: 300, y: 120, width: 300, height: 80, rotation: 0 },
+  },
+  {
+    type: 'frame',
+    id: 'e2e-transform-flip-parent-a',
+    name: 'Scoped Flip Parent A',
+    transform: { x: 500, y: 350, width: 180, height: 190, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-flip-a-small',
+    name: 'Scoped Flip A Small',
+    parentId: 'e2e-transform-flip-parent-a',
+    transform: { x: 10, y: 20, width: 20, height: 30, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-flip-a-large',
+    name: 'Scoped Flip A Large',
+    parentId: 'e2e-transform-flip-parent-a',
+    transform: { x: 90, y: 110, width: 40, height: 50, rotation: 0 },
+  },
+  {
+    type: 'frame',
+    id: 'e2e-transform-flip-parent-b',
+    name: 'Scoped Flip Parent B',
+    transform: { x: 800, y: 350, width: 220, height: 190, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-flip-b-small',
+    name: 'Scoped Flip B Small',
+    parentId: 'e2e-transform-flip-parent-b',
+    transform: { x: 20, y: 40, width: 30, height: 20, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-flip-b-large',
+    name: 'Scoped Flip B Large',
+    parentId: 'e2e-transform-flip-parent-b',
+    transform: { x: 120, y: 80, width: 50, height: 60, rotation: 0 },
+  },
+] as const;
+
+// Validate the public selector surface at module load, before a workspace can
+// be mutated by this fixture builder.
+assertUniqueE2EPublicNodeNames(SELECTION_TRANSFORM_FIXTURES);
+
+function buildSelectionTransformsScenario(
+  context: E2EScenarioBuildContext,
+): void {
+  const graph = requirePage(context, MAIN_PAGE.key);
+  addGlobalSet(context.variables);
+  for (const fixture of SELECTION_TRANSFORM_FIXTURES) {
+    const base = (() => {
+      switch (fixture.type) {
+        case 'frame':
+          return createNode('frame', { transform: fixture.transform });
+        case 'rect':
+          return createNode('rect', { transform: fixture.transform });
+      }
+    })();
+    graph.addNode(
+      { ...base, id: fixture.id, name: fixture.name },
+      'parentId' in fixture ? fixture.parentId : undefined,
+    );
+  }
+}
+
 export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
   empty: {
     id: 'empty',
@@ -828,6 +959,13 @@ export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 0, y: 0, scale: 1 },
     build: buildComponentInstancePropertyOverridesScenario,
+  },
+  'selection-transforms': {
+    id: 'selection-transforms',
+    pages: [MAIN_PAGE],
+    activePageKey: MAIN_PAGE.key,
+    viewport: { x: 20, y: 20, scale: 0.6 },
+    build: buildSelectionTransformsScenario,
   },
 };
 

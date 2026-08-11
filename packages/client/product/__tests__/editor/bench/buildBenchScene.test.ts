@@ -59,16 +59,19 @@ describe('buildBenchScene', () => {
     expect(all.filter((n) => n.type === 'text').length).toBe(1980);
     expect(all.filter((n) => n.type === 'image').length).toBe(1980);
     expect(all.filter((n) => n.components.instance).length).toBe(24);
-  }, 30_000);
-  it('S7 real-file is deterministic (same seed → same transforms AND fills)', () => {
+  }, 60_000);
+  it('S7 real-file is deterministic (same seed → same transforms AND fills)', async () => {
     const a = createStandaloneSceneGraph();
     const b = createStandaloneSceneGraph();
     buildBenchScene(a, 'real-file');
+    // Building this stress fixture is deliberately CPU-heavy. Let Vitest's
+    // worker service its RPC channel before starting the second full graph.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     buildBenchScene(b, 'real-file');
     const dump = (g: ReturnType<typeof createStandaloneSceneGraph>) =>
       [...g.getAllNodes().values()].map((n) => ({ t: n.components.transform, f: n.components.fills }));
     expect(dump(a)).toEqual(dump(b));
-  }, 60_000);
+  }, 120_000);
 
   describe('B#4 parity-surface (broadened drawing-surface coverage)', () => {
     it('covers radial/angular/diamond gradients, inside+outside strokes, smoothing, multi-fill, clip, image', () => {

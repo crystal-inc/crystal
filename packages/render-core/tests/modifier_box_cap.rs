@@ -74,7 +74,7 @@ fn giant_box_override_tile_range_does_not_hang_the_grid() {
         || {
             let mut mods = Modifiers::new();
             // The audit's worked example: a box on the order of 1e9 world units.
-            mods.set_box(1, 0.0, 0.0, 1_000_000_000.0, 1_000_000_000.0, 0.0);
+            mods.set_box(1, 0.0, 0.0, 1_000_000_000.0, 1_000_000_000.0, 0.0, 0.0, false);
             let eff = mods.effective_local(&root_shape(1));
             let range = world_to_tiles(
                 &Bounds { x: eff.x, y: eff.y, w: eff.w, h: eff.h },

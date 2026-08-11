@@ -18,7 +18,7 @@ Use this skill proactively during development when you encounter patterns where 
 - **Normalization**: `normalize`, `sanitize`, `canonicalize`, `format`
 - **Validators**: `canAcceptChild`, `canBindVariable`, `isInertContainer`, `hasComponent`
 - **Data structures**: `SceneGraph` CRUD, `VariableStore` mutations, observer pipelines
-- **Geometry / algorithms**: `computeResize`, `computeRotate`, `hitTest`, `findFrameAtPoint`, coordinate conversions
+- **Geometry / algorithms**: `resizeScope`, `rotateScope`, `hitTest`, `findFrameAtPoint`, coordinate conversions
 - **State machines**: any stateful object with invariants (`SceneGraph`, selection store, renderer shape map)
 
 **Priority by pattern:**

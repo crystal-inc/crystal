@@ -6,6 +6,7 @@ import type {
   ClickOptions,
   DragDestination,
   GestureOptions,
+  HeldPointerGesture,
   Input,
   Point,
   Rect,
@@ -45,9 +46,16 @@ type CommonKeys = AssertTrue<
     | 'longPress'
     | 'drag'
     | 'dragBy'
+    | 'beginDragBy'
     | 'dragThrough'
     | 'dragAndCancel'
     | 'wheel'
+  >
+>;
+type CommonBeginDragBy = AssertTrue<
+  Exact<
+    PointerTargetActions['beginDragBy'],
+    (delta: Point, options?: GestureOptions) => Promise<HeldPointerGesture>
   >
 >;
 type CommonMove = AssertTrue<
@@ -124,6 +132,13 @@ type HarnessKeys = AssertTrue<
   >
 >;
 type HarnessInput = AssertTrue<Exact<Harness['input'], Input>>;
+type PrepareScenarioAcceptsSelectionTransforms = AssertTrue<
+  'selection-transforms' extends Parameters<
+    Harness['app']['prepareScenario']
+  >[0]
+    ? true
+    : false
+>;
 type EditorKeys = AssertTrue<
   Exact<
     keyof EditorHarness,
@@ -240,6 +255,7 @@ type CanvasKeys = AssertTrue<
     | 'point'
     | 'matchVisual'
     | 'capturePng'
+    | 'captureRectPng'
     | 'captureNodePng'
     | 'nodePixel'
     | 'canvasPixel'
@@ -282,6 +298,7 @@ const PUBLIC_SURFACE_PROOF: readonly [
   CommonWheel,
   HarnessKeys,
   HarnessInput,
+  PrepareScenarioAcceptsSelectionTransforms,
   EditorKeys,
   CanvasSurface,
   TextSurface,
@@ -311,9 +328,9 @@ const PUBLIC_SURFACE_PROOF: readonly [
   CanvasActions,
   CanvasPoint,
   CanvasVisual,
-] = Array.from({ length: 42 }, () => true) as never;
+] = Array.from({ length: 43 }, () => true) as never;
 
 test('public editor API exposes one exact physical surface and typed actions', () => {
-  assert.equal(PUBLIC_SURFACE_PROOF.length, 42);
+  assert.equal(PUBLIC_SURFACE_PROOF.length, 43);
   assert.equal(PUBLIC_SURFACE_PROOF.every(Boolean), true);
 });

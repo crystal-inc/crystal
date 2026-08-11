@@ -20,7 +20,7 @@ use crate::delta::generated_layout_v2::{
     CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT, CHROME_LAYOUT_GRID_OFFSET_COLOR,
     CHROME_LAYOUT_GRID_OFFSET_H, CHROME_LAYOUT_GRID_OFFSET_W, CHROME_LAYOUT_GRID_OFFSET_X,
     CHROME_LAYOUT_GRID_OFFSET_Y, CHROME_LAYOUT_GRID_RECORD_SIZE,
-    CHROME_HOVER_OFFSET_H, CHROME_HOVER_OFFSET_ROTATION, CHROME_HOVER_OFFSET_W,
+    CHROME_HOVER_OFFSET_H, CHROME_HOVER_OFFSET_ROTATION, CHROME_HOVER_OFFSET_SKEW, CHROME_HOVER_OFFSET_W,
     CHROME_HEADER_OFFSET_MEASURELINECOUNT, CHROME_MEASURE_LINE_FLAG_END_TICK,
     CHROME_MEASURE_LINE_FLAG_EQUAL_MARK, CHROME_MEASURE_LINE_FLAG_START_TICK,
     CHROME_MEASURE_LINE_OFFSET_FLAGS,
@@ -44,7 +44,7 @@ use crate::delta::generated_layout_v2::{
     CHROME_SELECTION_FLAG_SHOW_HANDLES, CHROME_SELECTION_OFFSET_FLAGS,
     CHROME_SELECTION_OFFSET_H, CHROME_SELECTION_OFFSET_HANDLEMASK, CHROME_SELECTION_OFFSET_ROTATION,
     CHROME_SELECTION_OFFSET_W, CHROME_SELECTION_OFFSET_X, CHROME_SELECTION_OFFSET_Y,
-    CHROME_SELECTION_RECORD_SIZE, CHROME_SNAP_LINE_OFFSET_AXIS, CHROME_SNAP_LINE_OFFSET_VALUE,
+    CHROME_SELECTION_OFFSET_SKEW, CHROME_SELECTION_RECORD_SIZE, CHROME_SNAP_LINE_OFFSET_AXIS, CHROME_SNAP_LINE_OFFSET_VALUE,
     CHROME_SNAP_LINE_RECORD_SIZE,
 };
 use crate::delta::generated_layout_v2::{
@@ -56,10 +56,15 @@ use crate::delta::generated_layout_v2::{
 use super::super::apply_delta_v2::{Cursor, DeltaError};
 use super::types::*;
 
-/// Read a 5-field rotated box at fixed offsets relative to `base`. The offsets
-/// for x/y/w/h/rotation are identical across the selection / hover / label
-/// records (the first five f32s), so one helper covers them; pass the record's
-/// own offset consts so a future layout shuffle stays correct.
+/// Read a world box at fixed offsets relative to `base`. The offsets for
+/// x/y/w/h/rotation are identical across the selection / hover / label records
+/// (the first five f32s), so one helper covers them; pass the record's own
+/// offset consts so a future layout shuffle stays correct.
+///
+/// `off_skew` is `None` for the records whose layout has no shear field — the
+/// label, corner-handle and remote-selection records outline no node, so their
+/// box reads a shear of `0.0`, the exact identity.
+#[allow(clippy::too_many_arguments)]
 fn read_box(
     buf: &[u8],
     base: usize,
@@ -68,6 +73,7 @@ fn read_box(
     off_w: usize,
     off_h: usize,
     off_rotation: usize,
+    off_skew: Option<usize>,
 ) -> ChromeBox {
     ChromeBox {
         x: f32_at(buf, base + off_x),
@@ -91,6 +97,7 @@ fn read_box(
         w: f32_at(buf, base + off_w).max(0.0),
         h: f32_at(buf, base + off_h).max(0.0),
         rotation: f32_at(buf, base + off_rotation),
+        skew: off_skew.map_or(0.0, |off| f32_at(buf, base + off)),
     }
 }
 
@@ -170,6 +177,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
                 CHROME_SELECTION_OFFSET_W,
                 CHROME_SELECTION_OFFSET_H,
                 CHROME_SELECTION_OFFSET_ROTATION,
+                Some(CHROME_SELECTION_OFFSET_SKEW),
             ),
             uses_component_accent: rec_flags & CHROME_SELECTION_FLAG_USES_COMPONENT_ACCENT != 0,
             is_primary: rec_flags & CHROME_SELECTION_FLAG_IS_PRIMARY != 0,
@@ -189,7 +197,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
-    // -- marquee rect (gated on flag) — axis-aligned, no rotation field ----
+    // -- marquee rect (gated on flag) — axis-aligned, no rotation or shear ---
     // The ONE `ChromeBox` NOT built via `read_box` (no rotation field to read)
     // — `.max(0.0)` on w/h repeats that helper's P0 #16 guard by hand so the
     // "one boundary" claim holds for every box kind, not five of six.
@@ -201,6 +209,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             w: f32_at(rec, CHROME_MARQUEE_OFFSET_W).max(0.0),
             h: f32_at(rec, CHROME_MARQUEE_OFFSET_H).max(0.0),
             rotation: 0.0,
+            skew: 0.0,
         });
     }
 
@@ -215,6 +224,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             CHROME_HOVER_OFFSET_W,
             CHROME_HOVER_OFFSET_H,
             CHROME_HOVER_OFFSET_ROTATION,
+            Some(CHROME_HOVER_OFFSET_SKEW),
         ));
     }
 
@@ -234,6 +244,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
                 CHROME_LABEL_OFFSET_W,
                 CHROME_LABEL_OFFSET_H,
                 CHROME_LABEL_OFFSET_ROTATION,
+                None,
             ),
             font_size: f32_at(rec, CHROME_LABEL_OFFSET_FONTSIZEPX),
             color: u32_at(rec, CHROME_LABEL_OFFSET_COLOR),
@@ -270,6 +281,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
                 CHROME_CORNER_HANDLE_OFFSET_W,
                 CHROME_CORNER_HANDLE_OFFSET_H,
                 CHROME_CORNER_HANDLE_OFFSET_ROTATION,
+                None,
             ),
             radii: [
                 f32_at(rec, CHROME_CORNER_HANDLE_OFFSET_R0),
@@ -326,6 +338,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
                 CHROME_REMOTE_SELECTION_OFFSET_W,
                 CHROME_REMOTE_SELECTION_OFFSET_H,
                 CHROME_REMOTE_SELECTION_OFFSET_ROTATION,
+                None,
             ),
             color: u32_at(rec, CHROME_REMOTE_SELECTION_OFFSET_COLOR),
         });
@@ -375,6 +388,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             w: f32_at(rec, CHROME_COMPONENT_SET_OUTLINE_OFFSET_W).max(0.0),
             h: f32_at(rec, CHROME_COMPONENT_SET_OUTLINE_OFFSET_H).max(0.0),
             rotation: 0.0,
+            skew: 0.0,
         });
     }
 

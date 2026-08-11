@@ -10,9 +10,9 @@ import {
   type NodeComponents,
   type PathComponent,
   type PointsComponent,
+  type RadialShapeComponent,
   type SubPath,
 } from '@repo/engine/nodes';
-import { nodeToSubPaths } from '@repo/engine/paths';
 import { borderRegion, type RectCornerRadii } from '@repo/engine/geometry';
 import type { Effect, Fill, Stroke } from '@repo/paint';
 import { SECTION_BITS } from '../generated/deltaLayoutV2';
@@ -20,6 +20,7 @@ import {
   type FlatComponentProps,
   type FlatPropValue,
   type FlatTextDoc,
+  type RadialWireData,
   type StrokeWireItem,
 } from './encodeSections';
 import { flattenTextDoc } from '../readback/flattenTextDoc';
@@ -34,6 +35,7 @@ export interface NodeSections {
   points?: PointsComponent;
   arrowheads?: ArrowheadComponent;
   path?: PathComponent;
+  radial?: RadialWireData;
   image?: ImageComponent;
   text?: FlatTextDoc;
   /** B.1a — instance `componentProperties` values OR a child's ref def-ids. */
@@ -74,7 +76,7 @@ export function variantRef(graph: SceneGraph, registry: DeltaWireRegistry, varia
 
 /**
  * Collect the node's wire sections (fixed order: fills, strokes, effects,
- * points, path, image, text, componentProps — each present iff
+ * points, path, image, text, componentProps, radial — each present iff
  * non-empty/applicable) and their sectionMask.
  *
  * COMPONENT PROPS (B.1a): an INSTANCE serializes as bare CORE for its variant
@@ -144,22 +146,13 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
     sections.arrowheads = node.components.arrowheads;
     sections.mask |= SECTION_BITS.points;
   }
-  const path = node.components.path;
-  if (path !== undefined && path.subPaths.length > 0) {
-    sections.path = path;
+  const geometry = geometryWireSectionFor(node);
+  if (geometry?.kind === 'path') {
+    sections.path = geometry.path;
     sections.mask |= SECTION_BITS.path;
-  } else if (node.components.radialShape !== undefined) {
-    // Polygon / star: the contour is DERIVED (never stored) from the node's
-    // `radialShape` params + transform box + scalar corner radius/smoothing.
-    // Transport it through the SAME path section so the Rust reader tessellates
-    // the ONE engine-canonical contour — `nodeToSubPaths` is the exact function
-    // the engine's hit-test + SVG export use, so all three trace the same outline
-    // (no re-derivation on either side). Fill rule is nonzero (a simple contour).
-    const subPaths = nodeToSubPaths(node);
-    if (subPaths.length > 0) {
-      sections.path = { fillRule: 'nonzero', subPaths };
-      sections.mask |= SECTION_BITS.path;
-    }
+  } else if (geometry?.kind === 'radial') {
+    sections.radial = geometry.radial;
+    sections.mask |= SECTION_BITS.radial;
   }
   const image = node.components.image;
   if (image !== undefined) {
@@ -198,6 +191,35 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
     sections.mask |= SECTION_BITS.componentProps;
   }
   return sections;
+}
+
+/**
+ * The canonical node primitive owns its geometry section. This prevents stale
+ * component data from crossing the renderer boundary as both PATH and RADIAL:
+ * polygon/star own RADIAL, authored paths own PATH, and every other primitive
+ * owns neither of these sections.
+ */
+function geometryWireSectionFor(
+  node: BaseNode,
+):
+  | { kind: 'path'; path: PathComponent }
+  | { kind: 'radial'; radial: RadialWireData }
+  | undefined {
+  switch (getGeometryConfig(node).primitive) {
+    case 'path': {
+      const path = node.components.path;
+      return path !== undefined && path.subPaths.length > 0
+        ? { kind: 'path', path }
+        : undefined;
+    }
+    case 'radial': {
+      const radial: RadialShapeComponent | undefined =
+        node.components.radialShape;
+      return radial !== undefined ? { kind: 'radial', radial } : undefined;
+    }
+    default:
+      return undefined;
+  }
 }
 
 /**

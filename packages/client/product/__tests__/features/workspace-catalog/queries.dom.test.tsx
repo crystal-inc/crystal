@@ -308,7 +308,7 @@ describe('workspace catalog hooks', () => {
         return <p role='status'>Reading offline</p>;
       }
       return (
-        <p>{`${currentTeam.data.name}/${projects.data[0]?.name}/${recent.data[0]?.name}`}</p>
+        <p>{`${currentTeam.data!.name}/${projects.data![0]?.name}/${recent.data![0]?.name}`}</p>
       );
     }
 
@@ -373,7 +373,7 @@ describe('workspace catalog hooks', () => {
       }
       return (
         <>
-          <p>{`${currentTeam.data.name}/${projects.data[0]?.name}/${collection.data[0]?.name}`}</p>
+          <p>{`${currentTeam.data!.name}/${projects.data![0]?.name}/${collection.data![0]?.name}`}</p>
           {renameWorkspace.isSuccess && <p role='status'>Workspace renamed</p>}
           <button
             type='button'
@@ -425,7 +425,7 @@ describe('workspace catalog hooks', () => {
       }
       return (
         <>
-          <p>{`${currentTeam.data.name}/${projects.data[0]?.name}/${collection.data[0]?.name}`}</p>
+          <p>{`${currentTeam.data!.name}/${projects.data![0]?.name}/${collection.data![0]?.name}`}</p>
           {renameWorkspace.isError && (
             <p role='alert'>{renameWorkspace.error.message}</p>
           )}
