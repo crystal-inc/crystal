@@ -4,12 +4,20 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 4;
+pub const DELTA_V2_VERSION: u16 = 5;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
 pub const UPSERT_CORE_SIZE: usize = 68;
 pub const REMOVE_SIZE: usize = 4;
+
+// Fixed RADIAL section record — polygon/star parametric shape data.
+pub const RADIAL_RECORD_SIZE: usize = 8;
+pub const RADIAL_OFFSET_POINT_COUNT: usize = 0;
+pub const RADIAL_OFFSET_FLAGS: usize = 2;
+pub const RADIAL_OFFSET__PAD: usize = 3;
+pub const RADIAL_OFFSET_INNER_RATIO: usize = 4;
+pub const RADIAL_FLAG_HAS_INNER_RATIO: u8 = 0x01;
 
 pub const OP_UPSERT: u8 = 1;
 pub const OP_REMOVE: u8 = 2;
@@ -70,6 +78,7 @@ pub const SECTION_BIT_PATH: u16 = 16;
 pub const SECTION_BIT_IMAGE: u16 = 32;
 pub const SECTION_BIT_TEXT: u16 = 64;
 pub const SECTION_BIT_COMPONENT_PROPS: u16 = 128;
+pub const SECTION_BIT_RADIAL: u16 = 256;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
@@ -395,7 +404,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 4);
+        assert_eq!(DELTA_V2_VERSION, 5);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer
@@ -430,6 +439,13 @@ mod tests {
         assert_eq!(SECTION_BIT_IMAGE, 32);
         assert_eq!(SECTION_BIT_TEXT, 64);
         assert_eq!(SECTION_BIT_COMPONENT_PROPS, 128);
+        assert_eq!(SECTION_BIT_RADIAL, 256);
+        assert_eq!(RADIAL_RECORD_SIZE, 8);
+        assert_eq!(RADIAL_OFFSET_POINT_COUNT, 0);
+        assert_eq!(RADIAL_OFFSET_FLAGS, 2);
+        assert_eq!(RADIAL_OFFSET__PAD, 3);
+        assert_eq!(RADIAL_OFFSET_INNER_RATIO, 4);
+        assert_eq!(RADIAL_FLAG_HAS_INNER_RATIO, 0x01);
         assert_eq!(TEXT_ALIGN_JUSTIFY, 3);
         assert_eq!(TEXT_CASE_SMALL_CAPS, 4);
         assert_eq!(TEXT_DECORATION_UNDERLINE_STRIKE, 3);

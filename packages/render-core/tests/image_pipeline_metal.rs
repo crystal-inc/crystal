@@ -61,7 +61,7 @@ fn solid_png(color: Color) -> Vec<u8> {
         .to_vec()
 }
 
-/// The 64-byte CORE block for one image node.
+/// The schema-generated CORE block for one image node.
 fn image_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());

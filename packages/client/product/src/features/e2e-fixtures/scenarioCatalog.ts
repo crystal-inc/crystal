@@ -60,6 +60,18 @@ export const SELECTION_TRANSFORM_E2E_CASES = [
     classification: 'measured',
   },
   {
+    id: 'TRN-RESIZE-001',
+    title:
+      'Shift and Alt resize recompute uniformity and anchor at the stationary pointer',
+    classification: 'owner-decided',
+  },
+  {
+    id: 'TRN-FLIP-002B',
+    title:
+      'panel flip keeps single selection in place and reflects multi-selection by scope',
+    classification: 'owner-decided',
+  },
+  {
     id: 'TRN-CARRY-001',
     title: 'a selected descendant is transformed exactly once by its own scope',
     classification: 'derived',
@@ -855,81 +867,49 @@ function buildComponentInstancePropertyOverridesScenario(
 const SELECTION_TRANSFORM_FIXTURES = [
   {
     type: 'rect',
-    id: 'e2e-transform-asymmetric-wide',
-    name: 'Asymmetric Sibling Wide',
-    transform: { x: 40, y: 40, width: 300, height: 80, rotation: 0 },
-  },
-  {
-    type: 'rect',
-    id: 'e2e-transform-asymmetric-tall',
-    name: 'Asymmetric Sibling Tall',
-    transform: { x: 390, y: 75, width: 95, height: 170, rotation: 0 },
+    id: 'e2e-transform-modifier-rect',
+    name: 'Modifier Resize Rect',
+    transform: { x: 300, y: 120, width: 300, height: 80, rotation: 0 },
   },
   {
     type: 'frame',
-    id: 'e2e-transform-parent-a',
-    name: 'Two Parent Frame A',
-    transform: { x: 40, y: 290, width: 280, height: 230, rotation: 17 },
+    id: 'e2e-transform-flip-parent-a',
+    name: 'Scoped Flip Parent A',
+    transform: { x: 500, y: 350, width: 180, height: 190, rotation: 0 },
   },
   {
     type: 'rect',
-    id: 'e2e-transform-parent-a-member',
-    name: 'Two Parent Member A',
-    parentId: 'e2e-transform-parent-a',
-    transform: { x: 55, y: 65, width: 120, height: 70, rotation: 11 },
+    id: 'e2e-transform-flip-a-small',
+    name: 'Scoped Flip A Small',
+    parentId: 'e2e-transform-flip-parent-a',
+    transform: { x: 10, y: 20, width: 20, height: 30, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-flip-a-large',
+    name: 'Scoped Flip A Large',
+    parentId: 'e2e-transform-flip-parent-a',
+    transform: { x: 90, y: 110, width: 40, height: 50, rotation: 0 },
   },
   {
     type: 'frame',
-    id: 'e2e-transform-parent-b',
-    name: 'Two Parent Frame B',
-    transform: { x: 390, y: 275, width: 260, height: 250, rotation: -23 },
+    id: 'e2e-transform-flip-parent-b',
+    name: 'Scoped Flip Parent B',
+    transform: { x: 800, y: 350, width: 220, height: 190, rotation: 0 },
   },
   {
     type: 'rect',
-    id: 'e2e-transform-parent-b-member',
-    name: 'Two Parent Member B',
-    parentId: 'e2e-transform-parent-b',
-    transform: { x: 85, y: 45, width: 90, height: 140, rotation: -19 },
-  },
-  {
-    type: 'frame',
-    id: 'e2e-transform-rotated-parent',
-    name: 'Rotated Asymmetric Pair',
-    transform: { x: 760, y: 70, width: 380, height: 300, rotation: 37 },
+    id: 'e2e-transform-flip-b-small',
+    name: 'Scoped Flip B Small',
+    parentId: 'e2e-transform-flip-parent-b',
+    transform: { x: 20, y: 40, width: 30, height: 20, rotation: 0 },
   },
   {
     type: 'rect',
-    id: 'e2e-transform-rotated-small',
-    name: 'Rotated Asymmetric Small',
-    parentId: 'e2e-transform-rotated-parent',
-    transform: { x: 0, y: 0, width: 90, height: 50, rotation: 0 },
-  },
-  {
-    type: 'rect',
-    id: 'e2e-transform-rotated-large',
-    name: 'Rotated Asymmetric Large',
-    parentId: 'e2e-transform-rotated-parent',
-    transform: { x: 310, y: 170, width: 70, height: 130, rotation: 0 },
-  },
-  {
-    type: 'frame',
-    id: 'e2e-transform-carry-ancestor',
-    name: 'Carry Ancestor',
-    transform: { x: 790, y: 470, width: 320, height: 240, rotation: 13 },
-  },
-  {
-    type: 'frame',
-    id: 'e2e-transform-carry-descendant',
-    name: 'Carry Selected Descendant',
-    parentId: 'e2e-transform-carry-ancestor',
-    transform: { x: 60, y: 45, width: 150, height: 110, rotation: -17 },
-  },
-  {
-    type: 'rect',
-    id: 'e2e-transform-carry-grandchild',
-    name: 'Carry Grandchild',
-    parentId: 'e2e-transform-carry-descendant',
-    transform: { x: 20, y: 15, width: 45, height: 30, rotation: 7 },
+    id: 'e2e-transform-flip-b-large',
+    name: 'Scoped Flip B Large',
+    parentId: 'e2e-transform-flip-parent-b',
+    transform: { x: 120, y: 80, width: 50, height: 60, rotation: 0 },
   },
 ] as const;
 
@@ -943,10 +923,14 @@ function buildSelectionTransformsScenario(
   const graph = requirePage(context, MAIN_PAGE.key);
   addGlobalSet(context.variables);
   for (const fixture of SELECTION_TRANSFORM_FIXTURES) {
-    const base =
-      fixture.type === 'frame'
-        ? createNode('frame', { transform: fixture.transform })
-        : createNode('rect', { transform: fixture.transform });
+    const base = (() => {
+      switch (fixture.type) {
+        case 'frame':
+          return createNode('frame', { transform: fixture.transform });
+        case 'rect':
+          return createNode('rect', { transform: fixture.transform });
+      }
+    })();
     graph.addNode(
       { ...base, id: fixture.id, name: fixture.name },
       'parentId' in fixture ? fixture.parentId : undefined,

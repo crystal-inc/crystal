@@ -40,6 +40,9 @@ import {
   TEXT_TRUNCATIONS,
   VERTEX_TYPES,
   VERTICAL_ALIGNS,
+  RADIAL_RECORD_SIZE,
+  RADIAL_OFFSETS,
+  RADIAL_FLAG_HAS_INNER_RATIO,
 } from '../generated/deltaLayoutV2';
 
 /**
@@ -91,6 +94,12 @@ const IMAGE_TILE_BLOCK_SIZE = 4;
 const IMAGE_FLAG_ADJUST = 1;
 const IMAGE_FLAG_CROP = 2;
 const IMAGE_FLAG_TILE = 4;
+
+/** Validated polygon/star parameters carried by one fixed RADIAL record. */
+export interface RadialWireData {
+  readonly pointCount: number;
+  readonly innerRatio?: number;
+}
 
 function clampByte(normalized: number): number {
   return Math.max(0, Math.min(255, Math.round(normalized * 255)));
@@ -400,6 +409,23 @@ export function encodePath(view: DataView, off: number, path: PathComponent): nu
     }
   }
   return off;
+}
+
+// ---------------------------------------------------------------------------
+// RADIAL — one fixed schema-owned record
+// ---------------------------------------------------------------------------
+
+export function measureRadial(_radial: RadialWireData): number {
+  return RADIAL_RECORD_SIZE;
+}
+
+export function encodeRadial(view: DataView, off: number, radial: RadialWireData): number {
+  view.setUint16(off + RADIAL_OFFSETS.pointCount, radial.pointCount, true);
+  if (radial.innerRatio !== undefined) {
+    view.setUint8(off + RADIAL_OFFSETS.flags, RADIAL_FLAG_HAS_INNER_RATIO);
+    view.setFloat32(off + RADIAL_OFFSETS.innerRatio, radial.innerRatio, true);
+  }
+  return off + RADIAL_RECORD_SIZE;
 }
 
 // ---------------------------------------------------------------------------
