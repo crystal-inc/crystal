@@ -4,6 +4,7 @@ export {
   affineBoxTransform,
   affineBoxCenter,
   isFiniteAffineBox,
+  transformComponentFromAffine,
   type AffineBox,
 } from './affineBox';
 export {
