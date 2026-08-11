@@ -1,6 +1,7 @@
 // packages/renderer/__tests__/core/DirtyTracker.test.ts
 import { describe, it, expect, vi } from 'vitest';
 import { DEFAULT_TEXT_CREATION_PROPERTIES } from '@repo/engine/nodes';
+import { componentLayerId, type SceneTarget } from '@repo/engine/scene';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import type { CanvasStateProvider } from '../../src/types';
 import type {
@@ -8,7 +9,11 @@ import type {
   KeyedPresence,
   PresenceProvider,
 } from '../../src/core/PresenceProvider';
-import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
+import {
+  emptyComponentIndex,
+  nodeSelection,
+  targetSelection,
+} from '../_sceneSelection';
 
 /** Minimal presence whose keyed slots the test drives directly. */
 function makeKeyedPresence(): PresenceProvider & {
@@ -218,6 +223,44 @@ describe('DirtyTracker', () => {
     dt.poll();
     const flags = dt.flush();
     expect(flags.viewport).toBe(true);
+  });
+
+  it('detects selection and hover changes between virtual layers of one instance', () => {
+    const first: SceneTarget = {
+      kind: 'instance-layer',
+      instanceId: 'instance',
+      layerPath: [componentLayerId('first')],
+    };
+    const second: SceneTarget = {
+      kind: 'instance-layer',
+      instanceId: 'instance',
+      layerPath: [componentLayerId('second')],
+    };
+    let selection = targetSelection([first], first);
+    const dt = new DirtyTracker(
+      mockProvider({ getSelection: () => selection }),
+    );
+    dt.flush();
+
+    selection = targetSelection([second], second);
+    dt.poll();
+
+    expect(dt.flush().selection).toBe(true);
+  });
+
+  it('detects a primary-target change when the selected target set is unchanged', () => {
+    const first: SceneTarget = { kind: 'node', nodeId: 'first' };
+    const second: SceneTarget = { kind: 'node', nodeId: 'second' };
+    let selection = targetSelection([first, second]);
+    const dt = new DirtyTracker(
+      mockProvider({ getSelection: () => selection }),
+    );
+    dt.flush();
+
+    selection = targetSelection([second, first]);
+    dt.poll();
+
+    expect(dt.flush().selection).toBe(true);
   });
 
   it('detects editing cursor change via poll', () => {

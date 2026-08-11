@@ -25,6 +25,13 @@ export {
   type ResolveSceneTargetInput,
 } from './resolveSceneTarget';
 export {
+  resolveInstanceLayer,
+  resolveInstanceTree,
+  type ResolveInstanceTreeInput,
+  type ResolvedClipRegion,
+  type ResolvedInstanceTree,
+} from './resolvedInstanceTree';
+export {
   transact,
   type LocalOrigin,
   type LocalOriginKind,
