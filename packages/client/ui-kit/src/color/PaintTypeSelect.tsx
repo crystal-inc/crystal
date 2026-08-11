@@ -1,12 +1,12 @@
-import type { Paint } from '@repo/paint';
+import type { GradientPaint, Paint } from '@repo/paint';
 import { Select, type SelectOption } from '../inputs/Select';
 import type { ColorPickerCapabilities, EditablePaintType } from './types';
 
 interface PaintTypeSelectProps {
-  paint: Paint;
+  paint: GradientPaint;
   capabilities: ColorPickerCapabilities;
   menuZIndex?: number;
-  onChange: (type: EditablePaintType) => void;
+  onChange: (type: GradientPaint['type']) => void;
 }
 
 const PAINT_TYPE_LABELS: Record<EditablePaintType, string> = {
@@ -21,6 +21,12 @@ function typeToOption(type: EditablePaintType): SelectOption {
   return { value: type, label: PAINT_TYPE_LABELS[type] };
 }
 
+function isGradientType(
+  type: Paint['type'],
+): type is GradientPaint['type'] {
+  return type !== 'solid' && type !== 'image';
+}
+
 export function PaintTypeSelect({
   paint,
   capabilities,
@@ -29,10 +35,10 @@ export function PaintTypeSelect({
 }: PaintTypeSelectProps) {
   return (
     <Select
-      aria-label='Paint type'
-      value={paint.type === 'image' ? 'solid' : paint.type}
-      options={capabilities.paintTypes.map(typeToOption)}
-      onChange={(value) => onChange(value as EditablePaintType)}
+      aria-label='Gradient type'
+      value={paint.type}
+      options={capabilities.paintTypes.filter(isGradientType).map(typeToOption)}
+      onChange={(value) => onChange(value as GradientPaint['type'])}
       className='w-full'
       menuZIndex={menuZIndex}
     />

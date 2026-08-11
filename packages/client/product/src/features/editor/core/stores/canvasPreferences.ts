@@ -23,7 +23,7 @@ interface CanvasPreferencesStore extends CanvasPreferences {
 
 export const DEFAULT_CANVAS_PREFERENCES: CanvasPreferences = deepFreeze({
   background: {
-    pattern: 'dots',
+    pattern: 'plain',
     color: DEFAULT_WORK_SURFACE_COLOR,
   },
 });

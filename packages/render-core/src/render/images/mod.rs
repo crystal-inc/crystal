@@ -30,12 +30,13 @@
 
 use skia_safe::{
     canvas::SrcRectConstraint, sampling_options::FilterMode, Canvas, Image, MipmapMode, Paint,
-    Rect, SamplingOptions,
+    Path, Rect, SamplingOptions,
 };
 
 use crate::render::geometry::rounded_rect_path;
+use crate::render::paints::apply_user_blend;
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::paint_data::{ImageFit, ImageRef};
+use crate::scene::paint_data::{BlendMode, ImageFit, ImageRef};
 
 mod adjust;
 mod crop;
@@ -168,12 +169,57 @@ pub fn draw_image(
     smoothing: f32,
     world_opacity: f32,
 ) {
+    draw_image_impl(
+        canvas,
+        eff,
+        image,
+        image_ref,
+        smoothing,
+        world_opacity,
+        None,
+    );
+}
+
+pub(crate) fn draw_image_fill(
+    canvas: &Canvas,
+    eff: &EffectiveLocal,
+    image: Option<(&Image, bool, (u32, u32))>,
+    image_ref: &ImageRef,
+    smoothing: f32,
+    opacity: f32,
+    silhouette: &Path,
+    blend_mode: BlendMode,
+) {
+    canvas.save();
+    canvas.clip_path(silhouette, skia_safe::ClipOp::Intersect, true);
+    draw_image_impl(
+        canvas,
+        eff,
+        image,
+        image_ref,
+        smoothing,
+        opacity,
+        Some(blend_mode),
+    );
+    canvas.restore();
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_image_impl(
+    canvas: &Canvas,
+    eff: &EffectiveLocal,
+    image: Option<(&Image, bool, (u32, u32))>,
+    image_ref: &ImageRef,
+    smoothing: f32,
+    world_opacity: f32,
+    blend_mode: Option<BlendMode>,
+) {
     if eff.w <= 0.0 || eff.h <= 0.0 {
         return;
     }
 
     let Some((image, mipmapped, native_size)) = image else {
-        draw_placeholder(canvas, eff, smoothing, world_opacity);
+        draw_placeholder(canvas, eff, smoothing, world_opacity, blend_mode);
         return;
     };
 
@@ -194,6 +240,9 @@ pub fn draw_image(
     // World opacity multiplies the image through the same accumulated chain
     // used by fills and strokes.
     paint.set_alpha_f(world_opacity);
+    if let Some(blend_mode) = blend_mode {
+        apply_user_blend(&mut paint, blend_mode);
+    }
     // Tone adjustments (P2): a colour filter on the paint, so it applies whether
     // the image is drawn as a rect (fill/contain/cover/crop) OR a repeat shader
     // (tile). `None` for a neutral adjust ⇒ no filter ⇒ byte-identical output.

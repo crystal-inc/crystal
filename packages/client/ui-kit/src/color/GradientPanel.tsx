@@ -15,6 +15,8 @@ import { AlphaSlider } from './AlphaSlider';
 import { ColorInputs } from './ColorInputs';
 import { DocumentColorSwatches } from './DocumentColorSwatches';
 import { HUE_CYCLE_DEGREES } from './metrics';
+import { PaintTypeSelect } from './PaintTypeSelect';
+import type { ColorPickerCapabilities } from './types';
 
 /**
  * A rotation (degrees, about the normalized box centre) → the 2×3 gradient
@@ -59,6 +61,9 @@ export function rotationFromGradientTransform(
 
 interface GradientPanelProps {
   paint: GradientPaint;
+  capabilities: ColorPickerCapabilities;
+  menuZIndex?: number;
+  onTypeChange: (type: GradientPaint['type']) => void;
   onChange: (paint: GradientPaint) => void;
   documentColors?: readonly RGBA[];
   onSelectedStopChange?: (stopId: string) => void;
@@ -71,6 +76,9 @@ interface GradientPanelProps {
 
 export function GradientPanel({
   paint,
+  capabilities,
+  menuZIndex,
+  onTypeChange,
   onChange,
   documentColors = [],
   onSelectedStopChange,
@@ -137,8 +145,12 @@ export function GradientPanel({
 
   return (
     <div className='flex flex-col gap-2'>
-      {/* Gradient type is chosen by the popover's SegmentedControl (the single
-          type selector) — GradientPanel renders only the per-kind editors. */}
+      <PaintTypeSelect
+        paint={paint}
+        capabilities={capabilities}
+        menuZIndex={menuZIndex}
+        onChange={onTypeChange}
+      />
       <GradientStopBar
         stops={paint.stops}
         selectedId={currentStop.id}

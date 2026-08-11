@@ -41,6 +41,13 @@ const registrationListeners = new Set<(entry: RegisteredAsset) => void>();
  * calls (e.g. the same image used by two nodes) share ONE fetch/decode.
  */
 const inFlight = new Map<string, Promise<void>>();
+let assetByteResolver: ((key: string) => Uint8Array | null) | null = null;
+
+export function setAssetByteResolver(
+  resolver: ((key: string) => Uint8Array | null) | null,
+): void {
+  assetByteResolver = resolver;
+}
 
 /**
  * Register an asset's encoded bytes under `src`. Re-registering a src REPLACES
@@ -117,12 +124,15 @@ export async function ensureAssetLoaded(src: string): Promise<void> {
 export function clearAssetRegistry(): void {
   registry.clear();
   inFlight.clear();
+  assetByteResolver = null;
 }
 
 // ---------- internals ----------
 
 /** Decode a `data:` URL or fetch a remote/object URL into raw bytes. */
 async function loadBytes(src: string): Promise<Uint8Array | null> {
+  const resolved = assetByteResolver?.(src) ?? null;
+  if (resolved) return resolved;
   if (src.startsWith('data:')) {
     const r = decodeDataUrl(src);
     return r.ok ? r.bytes : null;

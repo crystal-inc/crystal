@@ -182,11 +182,8 @@ async function openAdvanced(s: Seeded) {
   );
 }
 
-/** Pick an Operation from the custom `Select`: open the trigger, click the
- *  option. (Replaces the native `<select>` + `selectOptions`.) */
-async function chooseOperation(s: Seeded, optionName: string) {
-  await s.user.click(screen.getByLabelText('Operation'));
-  await s.user.click(await screen.findByRole('option', { name: optionName }));
+async function chooseModifier(s: Seeded, type: string) {
+  await s.user.click(screen.getByRole('button', { name: type }));
 }
 
 describe('Fill row layout', () => {
@@ -307,12 +304,41 @@ describe('color picker — structured color modifier (bound + plain)', () => {
     cleanup();
   });
 
+  it('offers all modifier types immediately and creates the selected type', async () => {
+    const s = await setupPlainFill();
+
+    await openColorPicker(s);
+    await openAdvanced(s);
+
+    for (const name of ['Lighten', 'Darken', 'Alpha', 'Mix']) {
+      expect(
+        screen.getByRole('button', { name }).getAttribute('aria-pressed'),
+      ).toBe('false');
+    }
+
+    await s.user.click(screen.getByRole('button', { name: 'Darken' }));
+
+    await waitFor(() =>
+      expect(readFillEntry(s)?.modifier).toEqual<ColorModifier>({
+        type: 'darken',
+        value: '0.2',
+        space: 'srgb',
+      }),
+    );
+    expect(
+      screen
+        .getByRole('button', { name: 'Darken' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(screen.getByLabelText('Amount')).toBeTruthy();
+  });
+
   it('uses the compact panel design system for advanced modifier controls', async () => {
     const s = await setupPlainFill();
 
     await openColorPicker(s);
     await openAdvanced(s);
-    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
+    await s.user.click(screen.getByRole('button', { name: 'Lighten' }));
 
     const editor = screen.getByText('Modify').parentElement?.parentElement;
     expect(editor).toBeTruthy();
@@ -321,12 +347,12 @@ describe('color picker — structured color modifier (bound + plain)', () => {
     expect(editor?.getAttribute('style')).toContain('--panel-input-bg');
 
     for (const control of [
-      screen.getByLabelText('Operation'),
       screen.getByLabelText('Amount'),
       screen.getByLabelText('Space'),
     ]) {
       expect(control.classList.contains('w-full')).toBe(true);
     }
+    expect(screen.queryByLabelText('Operation')).toBeNull();
   });
 
   it('routes Document Colors through the canonical bound-color detach path', async () => {
@@ -348,9 +374,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
     await openColorPicker(s);
     await openAdvanced(s);
-    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
-
-    await chooseOperation(s, 'Darken');
+    await chooseModifier(s, 'Darken');
     const amount = screen.getByLabelText('Amount') as HTMLInputElement;
     await s.user.clear(amount);
     await s.user.type(amount, '0.3');
@@ -374,8 +398,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
     await openColorPicker(s);
     await openAdvanced(s);
-    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
-    await chooseOperation(s, 'Darken');
+    await chooseModifier(s, 'Darken');
     const amount = screen.getByLabelText('Amount') as HTMLInputElement;
     await s.user.clear(amount);
     await s.user.type(amount, '0.4');
@@ -394,8 +417,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
     await openColorPicker(s);
     await openAdvanced(s);
-    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
-    await chooseOperation(s, 'Darken');
+    await chooseModifier(s, 'Darken');
     const amount = screen.getByLabelText('Amount') as HTMLInputElement;
     await s.user.clear(amount);
     await s.user.type(amount, '0.3');
@@ -431,8 +453,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
     await openColorPicker(s);
     await openAdvanced(s);
-    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
-    await chooseOperation(s, 'Darken');
+    await chooseModifier(s, 'Darken');
     const amount = screen.getByLabelText('Amount') as HTMLInputElement;
     await s.user.clear(amount);
     await s.user.type(amount, '0.3');
@@ -471,8 +492,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
     await openColorPicker(s);
     await openAdvanced(s);
-    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
-    await chooseOperation(s, 'Darken');
+    await chooseModifier(s, 'Darken');
     const amount = screen.getByLabelText('Amount') as HTMLInputElement;
     await s.user.clear(amount);
     await s.user.type(amount, '0.3');
@@ -496,9 +516,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
     await openColorPicker(s);
     await openAdvanced(s);
-    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
-
-    await chooseOperation(s, 'Darken');
+    await chooseModifier(s, 'Darken');
     const amount = screen.getByLabelText('Amount') as HTMLInputElement;
     await s.user.clear(amount);
     await s.user.type(amount, '0.3');
@@ -520,8 +538,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
     await openColorPicker(s);
     await openAdvanced(s);
-    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
-    await chooseOperation(s, 'Darken');
+    await chooseModifier(s, 'Darken');
     const amount = screen.getByLabelText('Amount') as HTMLInputElement;
     await s.user.clear(amount);
     await s.user.type(amount, '0.3');
@@ -543,8 +560,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
     await openColorPicker(s);
     await openAdvanced(s);
-    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
-    await chooseOperation(s, 'Mix');
+    await chooseModifier(s, 'Mix');
 
     const amount = screen.getByLabelText('Amount') as HTMLInputElement;
     await s.user.clear(amount);
@@ -567,8 +583,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
     await openColorPicker(s);
     await openAdvanced(s);
-    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
-    await chooseOperation(s, 'Mix');
+    await chooseModifier(s, 'Mix');
 
     const withRow = screen
       .getByText('With')

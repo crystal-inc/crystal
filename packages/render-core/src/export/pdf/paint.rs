@@ -37,6 +37,11 @@ pub(super) fn build_fill(
             opacity: norm(opacity * alpha_of(*rgba)),
             rule,
         }),
+        ScenePaint::Image { .. } => Some(KFill {
+            paint: rgb_of(0xE8E8E8FF).into(),
+            opacity: norm(opacity),
+            rule,
+        }),
         ScenePaint::Linear {
             stops,
             angle,
@@ -125,6 +130,7 @@ pub(super) fn build_stroke(
     }
     let (paint, extra_alpha) = match &stroke.paint {
         ScenePaint::Solid { rgba } => (rgb_of(*rgba).into(), alpha_of(*rgba)),
+        ScenePaint::Image { .. } => (rgb_of(0xE8E8E8FF).into(), 1.0),
         ScenePaint::Linear { stops, .. }
         | ScenePaint::Radial { stops, .. }
         | ScenePaint::Angular { stops, .. }
