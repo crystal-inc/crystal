@@ -11,7 +11,7 @@ import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocal
 import { useFill } from '@/features/editor/ui/properties/hooks/useFill';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { createTestNode } from '@repo/engine/testing';
-import { createDefaultFill, type Fill } from '@repo/paint';
+import { createDefaultFill, equalFill, type Fill } from '@repo/paint';
 
 const solid = (r: number, g: number, b: number): Fill => ({
   paint: { type: 'solid', color: { r, g, b, a: 1 } },
@@ -148,21 +148,28 @@ describe('useFill', () => {
 
     const { result } = renderHook(() => useFill(['instance']), { wrapper });
     await act(async () => result.current.updateFill(0, { paint: BLUE.paint }));
-    expect(graph.getNode('instance')?.components.fills?.fills).toEqual([BLUE]);
+    const overridden = graph.getNode('instance')?.components.fills?.fills;
+    expect(overridden).toHaveLength(1);
+    expect(equalFill(overridden![0]!, BLUE)).toBe(true);
+    expect(overridden![0]!.referenceId).toEqual(expect.any(String));
 
     await act(async () => doc.undo.undoAsync());
     expect(graph.getNode('instance')?.components.fills).toBeUndefined();
     expect(result.current.fills).toEqual([GREEN]);
 
     await act(async () => doc.undo.redoAsync());
-    expect(graph.getNode('instance')?.components.fills?.fills).toEqual([BLUE]);
+    const restored = graph.getNode('instance')?.components.fills?.fills;
+    expect(restored).toHaveLength(1);
+    expect(equalFill(restored![0]!, BLUE)).toBe(true);
+    expect(restored![0]!.referenceId).toBe(overridden![0]!.referenceId);
 
     await act(async () =>
       doc.atomic('change main fill', () => {
         graph.replaceCollectionItems(variant.id, 'fills', [RED]);
       }),
     );
-    expect(result.current.fills).toEqual([BLUE]);
+    expect(result.current.fills).toHaveLength(1);
+    expect(equalFill(result.current.fills[0]!, BLUE)).toBe(true);
   });
 
   it('returns the first node fills list for 1-id selection', async () => {

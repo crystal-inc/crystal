@@ -135,7 +135,12 @@ export function createStateProvider(): AppCanvasStateProvider {
       if (!doc) return [];
       return doc.getPages().map((p) => ({ id: p.id, name: p.name }));
     },
-    getActivePageId: () => useActivePageStore.getState().activePageId ?? '',
+    getActivePageId: () => {
+      const selected = useActivePageStore.getState().activePageId;
+      const doc = getCurrentDoc();
+      if (!doc) return selected ?? '';
+      return findScenePage(doc, requireGraph())?.id ?? selected ?? '';
+    },
 
     // Scene mutations
     addNode: (node, parentId, index) =>

@@ -8,7 +8,7 @@ import {
   type VariableType,
   expectedTypeForTarget,
 } from '@repo/engine/variables';
-import type { NodeComponents } from '@repo/engine/nodes';
+import type { ClearBindingIntent } from '@repo/engine/operations';
 import { setValueSource } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
@@ -127,9 +127,10 @@ export function SourceablePropertyInput({
   const generatedInputId = useId();
   const inputId = suppliedInputId ?? generatedInputId;
   const stringLabel = typeof label === 'string' ? label : undefined;
-  const inputAriaLabel = ariaLabel !== undefined && ariaLabel !== stringLabel
-    ? ariaLabel
-    : undefined;
+  const inputAriaLabel =
+    ariaLabel !== undefined && ariaLabel !== stringLabel
+      ? ariaLabel
+      : undefined;
   const { begin, preview, end, cancel } = useOwnedLiveEditSession();
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
@@ -158,7 +159,8 @@ export function SourceablePropertyInput({
   // A non-trivial source entry (unit literal / expression) gets the quiet `=`
   // glyph. A pure reference belongs to the binding pill (parent), and a plain
   // number leaves no entry at all.
-  const hasNonTrivialSource = entrySource !== null && asPureReference(entrySource) === null;
+  const hasNonTrivialSource =
+    entrySource !== null && asPureReference(entrySource) === null;
 
   const pxText = formatPx(value, precision);
 
@@ -179,11 +181,7 @@ export function SourceablePropertyInput({
     setDraft('');
     const trimmed = committed.trim();
     const numericValue = Number(trimmed);
-    if (
-      editBinding &&
-      trimmed.length > 0 &&
-      Number.isFinite(numericValue)
-    ) {
+    if (editBinding && trimmed.length > 0 && Number.isFinite(numericValue)) {
       // A domain-owned binding must also own direct keyboard commits, not
       // only label scrubs. This matters for semantic values such as a text
       // cursor's stored font size: writing the node's generic value source
@@ -230,18 +228,14 @@ export function SourceablePropertyInput({
     setError(false);
   }
 
-  /**
-   * The `valueSources` component with this target's entry removed — the detach
-   * expressed as a component override, so it can ride the gesture and be reverted
-   * on cancel. `null` when there's no entry to drop (a plain-number field needs
-   * no detach). Reads the COMMITTED `sources` (untouched during the gesture), so
-   * it stays deterministic every tick.
-   */
-  function detachPatch(): Partial<NodeComponents> | null {
+  /** Semantic binding detach that rides the same gesture as the new value. */
+  function detachIntent(): ClearBindingIntent | null {
     if (!entry) return null;
-    const rest = { ...sources };
-    delete rest[bindingTargetKey(target)];
-    return { valueSources: { sources: rest } };
+    return {
+      kind: 'clear-binding',
+      target: { kind: 'node', nodeId },
+      binding: target,
+    };
   }
 
   function handleScrub(n: number) {
@@ -255,12 +249,12 @@ export function SourceablePropertyInput({
     // touches the committed graph — on release both land as ONE atomic; on Escape
     // both revert. Idempotent per tick (the patch is deterministic).
     onChange(n);
-    const patch = detachPatch();
-    if (patch) preview({ kind: 'node', id: nodeId, patch });
+    const intent = detachIntent();
+    if (intent) preview([intent]);
   }
 
   return (
-    <div className="relative">
+    <div className='relative'>
       <Input.Provider
         value={value}
         onChange={handleScrub}
@@ -275,7 +269,9 @@ export function SourceablePropertyInput({
       >
         <Input.Root variant={variant} className={className}>
           {label && (
-            <Input.DragLabel htmlFor={stringLabel === undefined ? undefined : inputId}>
+            <Input.DragLabel
+              htmlFor={stringLabel === undefined ? undefined : inputId}
+            >
               {label}
             </Input.DragLabel>
           )}
@@ -295,14 +291,14 @@ export function SourceablePropertyInput({
             // (`w-full min-w-0`). Putting `flex-1` on the input instead is inert
             // (its parent is the block `relative` wrapper) and the input overflows
             // the cell to the right.
-            containerClassName="flex-1 min-w-0"
-            className="w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums"
+            containerClassName='flex-1 min-w-0'
+            className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums'
           />
 
           {hasNonTrivialSource && !focused && (
             <span
               aria-hidden
-              className="shrink-0 text-[var(--foreground-muted)]/40 text-caption select-none"
+              className='shrink-0 text-[var(--foreground-muted)]/40 text-caption select-none'
             >
               =
             </span>
@@ -316,8 +312,8 @@ export function SourceablePropertyInput({
 
       {error && (
         <div
-          role="alert"
-          className="absolute -bottom-4 left-0 text-caption truncate max-w-full text-red-400/70"
+          role='alert'
+          className='absolute -bottom-4 left-0 text-caption truncate max-w-full text-red-400/70'
         >
           Invalid value
         </div>

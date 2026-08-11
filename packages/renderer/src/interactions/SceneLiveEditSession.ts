@@ -1,8 +1,9 @@
 import {
   EditIntentRejectedError,
+  editIntentKey,
   planEditIntents,
   type EditIntent,
-  type PlannedSetPropertyIntent,
+  type PlannedEditIntent,
 } from '@repo/engine/operations';
 import type {
   ComponentIndexReader,
@@ -21,11 +22,16 @@ interface SceneEditRead {
 
 type SceneEditCommit = (intents: readonly EditIntent[]) => Promise<void>;
 
+interface SceneEditCommitPlan {
+  readonly intents: readonly EditIntent[];
+  readonly plans: readonly PlannedEditIntent[];
+}
+
 class SceneLiveEditProjection implements LiveEditProjection<
   readonly EditIntent[],
   undefined,
   SceneEditRead,
-  readonly EditIntent[],
+  SceneEditCommitPlan,
   SceneEditCommit
 > {
   private readonly readLatest: () => SceneEditRead;
@@ -64,16 +70,19 @@ class SceneLiveEditProjection implements LiveEditProjection<
     intents: readonly EditIntent[],
     _snapshot: undefined,
     latest: SceneEditRead,
-  ): readonly EditIntent[] {
-    this.requirePlans(latest, intents);
-    return intents;
+  ): SceneEditCommitPlan {
+    return { intents, plans: this.requirePlans(latest, intents) };
+  }
+
+  shouldCommit(plan: SceneEditCommitPlan): boolean {
+    return plan.plans.length > 0;
   }
 
   applyCommit(
-    intents: readonly EditIntent[],
+    plan: SceneEditCommitPlan,
     commit: SceneEditCommit,
   ): Promise<void> {
-    return commit(intents);
+    return commit(plan.intents);
   }
 
   release(): void {
@@ -84,7 +93,7 @@ class SceneLiveEditProjection implements LiveEditProjection<
   private requirePlans(
     read: SceneEditRead,
     intents: readonly EditIntent[],
-  ): readonly PlannedSetPropertyIntent[] {
+  ): readonly PlannedEditIntent[] {
     const result = planEditIntents(read, intents);
     if (!result.ok) {
       throw new EditIntentRejectedError(result.intent, result.decision);
@@ -94,7 +103,7 @@ class SceneLiveEditProjection implements LiveEditProjection<
 }
 
 function projectionPatches(
-  plans: readonly PlannedSetPropertyIntent[],
+  plans: readonly PlannedEditIntent[],
 ): ReadonlyMap<string, Partial<NodeComponents>> {
   const patches = new Map<string, Partial<NodeComponents>>();
   for (const plan of plans) {
@@ -105,7 +114,14 @@ function projectionPatches(
       });
       continue;
     }
-    const property = plan.intent.property;
+    if (plan.write.kind === 'node-binding') {
+      patches.set(plan.write.nodeId, {
+        ...patches.get(plan.write.nodeId),
+        valueSources: { sources: plan.write.sources },
+      });
+      continue;
+    }
+    const property = plan.property;
     if (property.kind === 'node-field' || property.kind === 'text-field') {
       continue;
     }
@@ -126,9 +142,10 @@ export class SceneLiveEditSession {
     readonly EditIntent[],
     undefined,
     SceneEditRead,
-    readonly EditIntent[],
+    SceneEditCommitPlan,
     SceneEditCommit
   >;
+  private readonly intentsByKey = new Map<string, EditIntent>();
 
   constructor(options: {
     readonly state: Pick<
@@ -156,25 +173,34 @@ export class SceneLiveEditSession {
       readLatest,
       getCommitIdentity: () => options.state.getGraph(),
       runAction: (label, action) =>
-        Promise.resolve(
-          action((intents) => options.commit(label, intents)),
-        ),
+        Promise.resolve(action((intents) => options.commit(label, intents))),
     });
   }
 
   begin(): void {
+    this.intentsByKey.clear();
     this.session.begin();
   }
 
   preview(intents: readonly EditIntent[]): void {
-    this.session.preview(intents);
+    const next = new Map(this.intentsByKey);
+    for (const intent of intents) next.set(editIntentKey(intent), intent);
+    const batch = [...next.values()];
+    this.session.preview(batch);
+    this.intentsByKey.clear();
+    for (const [key, intent] of next) this.intentsByKey.set(key, intent);
   }
 
-  commit(label: string): Promise<void> {
-    return this.session.commit(label);
+  async commit(label: string): Promise<void> {
+    try {
+      await this.session.commit(label);
+    } finally {
+      this.intentsByKey.clear();
+    }
   }
 
   cancel(): void {
     this.session.cancel();
+    this.intentsByKey.clear();
   }
 }

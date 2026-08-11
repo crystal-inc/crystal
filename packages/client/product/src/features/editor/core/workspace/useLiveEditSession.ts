@@ -1,9 +1,10 @@
+import { SceneLiveEditSession } from '@repo/renderer';
 import {
-  NodeLiveEditSession,
-  writeOverridesToGraph,
-  type NodeLiveEditIntent,
-} from '@repo/renderer';
-import type { NodeComponents } from '@repo/engine/nodes';
+  EditIntentRejectedError,
+  planEditIntents,
+  type EditIntent,
+} from '@repo/engine/operations';
+import { applyEditIntents } from '@repo/workspace';
 import { useCallback, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
@@ -12,18 +13,22 @@ import {
   getCurrentLocalScene,
   subscribeCurrentLocalScene,
 } from '@/features/editor/core/engine/currentLocalScene';
-import {
-  CanvasBackgroundLiveEditSession,
-} from './projections/CanvasBackgroundLiveEditSession';
+import { CanvasBackgroundLiveEditSession } from './projections/CanvasBackgroundLiveEditSession';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import type { CanvasBackgroundState } from '@repo/renderer';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from './workspaceActions';
 
 export type LiveEditOwner = symbol;
 
 export interface LiveEditSessionBinding {
   begin(): LiveEditOwner;
-  preview(intent: NodeLiveEditIntent, owner?: LiveEditOwner): void;
-  write(label: string, intents: readonly NodeLiveEditIntent[], owner?: LiveEditOwner): void;
+  preview(intents: readonly EditIntent[], owner?: LiveEditOwner): void;
+  write(
+    label: string,
+    intents: readonly EditIntent[],
+    owner?: LiveEditOwner,
+  ): void;
   commit(label?: string, owner?: LiveEditOwner): Promise<void>;
   cancel(owner?: LiveEditOwner): void;
   end(owner?: LiveEditOwner): void;
@@ -31,8 +36,8 @@ export interface LiveEditSessionBinding {
 
 export interface OwnedLiveEditSessionBinding {
   begin(): void;
-  preview(intent: NodeLiveEditIntent): void;
-  write(label: string, intents: readonly NodeLiveEditIntent[]): void;
+  preview(intents: readonly EditIntent[]): void;
+  write(label: string, intents: readonly EditIntent[]): void;
   commit(label?: string): Promise<void>;
   cancel(): void;
   end(): void;
@@ -46,7 +51,7 @@ export interface OwnedCanvasBackgroundLiveEditSessionBinding {
 }
 
 const state = createStateProvider();
-let session: NodeLiveEditSession | null = null;
+let session: SceneLiveEditSession | null = null;
 let active = false;
 let activeOwner: LiveEditOwner | null = null;
 let lastLabel = 'Edit';
@@ -60,11 +65,10 @@ function begin(): LiveEditOwner {
   activeOwner = Symbol('node-live-edit-owner');
   const localScene = getCurrentLocalScene();
   session = localScene
-    ? new NodeLiveEditSession({
-        presence: presenceProvider,
+    ? new SceneLiveEditSession({
         state,
         localScene: localScene.forOwner(activeOwner),
-        owner: activeOwner,
+        commit: commitEditIntents,
       })
     : null;
   session?.begin();
@@ -72,27 +76,49 @@ function begin(): LiveEditOwner {
   return activeOwner;
 }
 
-function preview(intent: NodeLiveEditIntent, owner?: LiveEditOwner): void {
+function preview(intents: readonly EditIntent[], owner?: LiveEditOwner): void {
   if (!active || !ownsActiveSession(owner)) return;
-  session?.preview(intent);
+  session?.preview(intents);
 }
 
-function write(label: string, intents: readonly NodeLiveEditIntent[], owner?: LiveEditOwner): void {
+function write(
+  label: string,
+  intents: readonly EditIntent[],
+  owner?: LiveEditOwner,
+): void {
   if (!ownsActiveSession(owner)) return;
   if (active) {
     lastLabel = label;
-    for (const intent of intents) session?.preview(intent);
+    session?.preview(intents);
     return;
   }
+  if (intents.length === 0) return;
+  void commitEditIntents(label, intents);
+}
 
-  const overrides = new Map<string, Partial<NodeComponents>>();
-  for (const intent of intents) {
-    const previous = overrides.get(intent.id);
-    overrides.set(intent.id, previous ? { ...previous, ...intent.patch } : intent.patch);
+async function commitEditIntents(
+  label: string,
+  intents: readonly EditIntent[],
+): Promise<void> {
+  const doc = getCurrentDoc();
+  const pageId = state.getActivePageId();
+  if (!doc || pageId.length === 0) {
+    throw new Error('Cannot edit without an active workspace page');
   }
-  if (overrides.size === 0) return;
-  void state.commit(label, (scene) =>
-    writeOverridesToGraph(scene, overrides),
+  const planned = planEditIntents(
+    {
+      pageId,
+      graph: state.getGraph(),
+      components: state.getComponentIndex(),
+    },
+    intents,
+  );
+  if (!planned.ok) {
+    throw new EditIntentRejectedError(planned.intent, planned.decision);
+  }
+  if (planned.plans.length === 0) return;
+  await runWorkspaceAction(doc, label, (mutation) =>
+    applyEditIntents(doc, mutation, { pageId, intents }),
   );
 }
 
@@ -126,7 +152,14 @@ function end(owner?: LiveEditOwner): void {
 
 subscribeCurrentLocalScene(() => cancel());
 
-const binding: LiveEditSessionBinding = { begin, preview, write, commit, cancel, end };
+const binding: LiveEditSessionBinding = {
+  begin,
+  preview,
+  write,
+  commit,
+  cancel,
+  end,
+};
 
 export function useLiveEditSession(): LiveEditSessionBinding {
   return binding;
@@ -137,12 +170,15 @@ export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {
   const beginOwned = useCallback(() => {
     owner.current = binding.begin();
   }, []);
-  const previewOwned = useCallback((intent: NodeLiveEditIntent) => {
-    if (owner.current) binding.preview(intent, owner.current);
+  const previewOwned = useCallback((intents: readonly EditIntent[]) => {
+    if (owner.current) binding.preview(intents, owner.current);
   }, []);
-  const writeOwned = useCallback((label: string, intents: readonly NodeLiveEditIntent[]) => {
-    binding.write(label, intents, owner.current ?? undefined);
-  }, []);
+  const writeOwned = useCallback(
+    (label: string, intents: readonly EditIntent[]) => {
+      binding.write(label, intents, owner.current ?? undefined);
+    },
+    [],
+  );
   const commitOwned = useCallback(async (label?: string) => {
     const token = owner.current;
     if (!token) return;

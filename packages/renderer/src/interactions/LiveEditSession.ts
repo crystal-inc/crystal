@@ -19,6 +19,8 @@ export interface LiveEditProjection<
   begin(owner: OverlayOwner, snapshot: TSnapshot): void;
   preview(owner: OverlayOwner, intent: TIntent): void;
   prepareCommit(intent: TIntent, snapshot: TSnapshot, latest: TRead): TPlan;
+  /** Return false when planning proved the gesture has no document effect. */
+  shouldCommit?(plan: TPlan): boolean;
   applyCommit(plan: TPlan, mutation: TMutation): void | Promise<void>;
   afterCommit?(plan: TPlan): void;
   release(owner: OverlayOwner): void;
@@ -180,6 +182,16 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
         sessionId: this.debugId,
         label,
       }));
+      if (this.options.projection.shouldCommit?.(plan) === false) {
+        devTrace('live-edit.commit-skipped-noop', () => ({
+          sessionId: this.debugId,
+          label,
+        }));
+        this.terminalPromise = Promise.resolve()
+          .then(() => this.options.projection.afterCommit?.(plan))
+          .finally(() => this.finish());
+        return this.terminalPromise;
+      }
       this.terminalPromise = this.options
         .runAction(label, (mutation) => {
           devTrace('live-edit.action-entered', () => ({
