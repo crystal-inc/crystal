@@ -1,8 +1,4 @@
-import {
-  cornersToTuple,
-  expandCornerValue,
-  uniformValue,
-} from '@repo/shared';
+import { cornersToTuple, expandCornerValue, uniformValue } from '@repo/shared';
 /**
  * Walk the current selection + presence overrides into the WORLD-space
  * corner-radius drag handles the chrome pass consumes
@@ -17,7 +13,7 @@ import {
  *     axes (`width * scale`, `height * scale`).
  * Null in every other case.
  *
- * The wire record carries the node's PURE WORLD box (`x,y,w,h,rotation`) + the
+ * The wire record carries the node's PURE WORLD box (`x,y,w,h,rotation,skew`) + the
  * four effective corner radii — NOT the inset offsets. Render-core applies the
  * 16px screen-floor + the 3.5px circle + the 1px stroke at draw time
  * (constant-px belongs render-side), projecting with the SAME viewport the tile
@@ -27,9 +23,10 @@ import type { WorldTransformCache } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
-import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
+import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import { CORNER_RADIUS_MIN_SIZE } from '../../config';
 import { toVisualCornerOrder } from '../../interactions/helpers/selectionHitGeometry';
+import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
 import { degToRad, type FlatCornerHandles } from './encodeChrome';
 
 export interface CollectCornerHandlesChromeInputs {
@@ -50,7 +47,14 @@ export interface CollectCornerHandlesChromeInputs {
 export function collectCornerHandlesChrome(
   inputs: CollectCornerHandlesChromeInputs,
 ): FlatCornerHandles | null {
-  const { selectedIds, transformActive, scale, graph, presence, worldTransformCache } = inputs;
+  const {
+    selectedIds,
+    transformActive,
+    scale,
+    graph,
+    presence,
+    worldTransformCache,
+  } = inputs;
 
   if (transformActive || selectedIds.size !== 1) return null;
 
@@ -58,20 +62,32 @@ export function collectCornerHandlesChrome(
   const node = graph.getNode(id);
   if (!node || !hasComponent(node, 'cornerRadius')) return null;
 
-  const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
-  const { width, height } = size;
-  if (width * scale < CORNER_RADIUS_MIN_SIZE || height * scale < CORNER_RADIUS_MIN_SIZE) {
+  const transformFrame = createEffectiveTransformFrame(
+    presence.getLocalPresence(),
+  );
+  const box = effectiveWorldBox(
+    graph,
+    worldTransformCache,
+    presence,
+    id,
+    transformFrame,
+  );
+  if (!box) return null;
+  const { width, height } = box;
+  if (
+    width * scale < CORNER_RADIUS_MIN_SIZE ||
+    height * scale < CORNER_RADIUS_MIN_SIZE
+  ) {
     return null;
   }
 
-  const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
-
   // Effective radii are presence-aware: an active corner-radius gesture overrides
   // the committed component value. Scalar broadens to all four corners.
-  const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
-  const cr = presenceOverride?.cornerRadius?.cornerRadius
-    ?? node.components.cornerRadius?.cornerRadius
-    ?? uniformValue(0);
+  const presenceOverride = transformFrame.presence?.overrides.get(id);
+  const cr =
+    presenceOverride?.cornerRadius?.cornerRadius ??
+    node.components.cornerRadius?.cornerRadius ??
+    uniformValue(0);
   const stored = cornersToTuple(expandCornerValue(cr));
 
   // The Rust chrome pass places handle i at box-corner i (frac order, no flip),
@@ -79,16 +95,20 @@ export function collectCornerHandlesChrome(
   // at box-corner i is the STORED radius at `visualToStoredCorner(i)`, so remap to
   // visual order here — the handle inset then hugs the rounded corner the user sees
   // and stays in lockstep with the hit-test (`buildCornerRadiusHitHandles`). The
-  // box corners themselves don't move under a flip, so no wire/`render/chrome.rs`
-  // change is needed (BUG#4).
-  const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
+  // box corners themselves don't move under a flip; the complete projected box
+  // preserves their affine placement while this remap preserves radius identity.
+  const radii = toVisualCornerOrder(
+    stored,
+    node.components.transform.flipHorizontal ?? false,
+  );
 
   return {
-    x: world.x,
-    y: world.y,
+    x: box.x,
+    y: box.y,
     w: width,
     h: height,
-    rotation: degToRad(world.rotation),
+    rotation: degToRad(box.rotation),
+    skew: degToRad(box.skew),
     radii,
   };
 }

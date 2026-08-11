@@ -77,7 +77,10 @@ function reconcileBinary(file: string, bytes: Uint8Array): void {
   }
   assertCommitted(path, file);
   const committed = new Uint8Array(readFileSync(path));
-  expect(Buffer.from(committed).equals(Buffer.from(bytes)), `drift in ${file}`).toBe(true);
+  expect(
+    Buffer.from(committed).equals(Buffer.from(bytes)),
+    `drift in ${file}`,
+  ).toBe(true);
 }
 
 /** Write (UPDATE) or drift-check a single fixture's expected JSON. */
@@ -161,11 +164,21 @@ function buildMixedKinds(): Fixture {
     // only cross-language proof that the two are independent fields at
     // independent offsets (a swapped/aliased pair would still round-trip if
     // they matched).
-    transform: { x: 100, y: 50, width: 80, height: 60, rotation: 30.5, skew: -22.25 },
+    transform: {
+      x: 100,
+      y: 50,
+      width: 80,
+      height: 60,
+      rotation: 30.5,
+      skew: -22.25,
+    },
     appearance: { opacity: 0.9, blendMode: 'multiply' },
     fills: {
       fills: [
-        { ...solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 1 }), visible: false },
+        {
+          ...solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 1 }),
+          visible: false,
+        },
         {
           paint: {
             type: 'linear-gradient',
@@ -204,7 +217,14 @@ function buildMixedKinds(): Fixture {
         },
       ],
     },
-    cornerRadius: { cornerRadius: perCornerValue({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }) },
+    cornerRadius: {
+      cornerRadius: perCornerValue({
+        topLeft: 1,
+        topRight: 2,
+        bottomRight: 3,
+        bottomLeft: 4,
+      }),
+    },
     cornerSmoothing: { cornerSmoothing: 0.6 },
   });
   g.addNode(rect, null);
@@ -519,7 +539,9 @@ function buildRemoveCascadeWithSections(): Fixture {
 
   const survivor = createNode('rect', {
     transform: { x: 400, y: 0, width: 60, height: 60, rotation: 0 },
-    fills: { fills: [solidFill({ r: 0.5, g: 0.5, b: 0.5, a: 1 }, { opacity: 1 })] },
+    fills: {
+      fills: [solidFill({ r: 0.5, g: 0.5, b: 0.5, a: 1 }, { opacity: 1 })],
+    },
     cornerRadius: { cornerRadius: uniformValue(5) },
   });
   g.addNode(survivor, null);
@@ -570,7 +592,9 @@ function buildInstanceSnapshot(): Fixture {
 
   const variantChild = createNode('rect', {
     transform: { x: 10, y: 10, width: 40, height: 30, rotation: 0 },
-    fills: { fills: [solidFill({ r: 0, g: 0.8, b: 0.4, a: 1 }, { opacity: 1 })] },
+    fills: {
+      fills: [solidFill({ r: 0, g: 0.8, b: 0.4, a: 1 }, { opacity: 1 })],
+    },
   });
   g.addNode(variantChild, variant.id);
 
@@ -929,7 +953,8 @@ function buildChromeState(): FlatChromeState {
         x: 1,
         y: 2,
         w: 3,
-        h: 4, rotation: 0,
+        h: 4,
+        rotation: 0,
         fontSize: 11,
         color: 0xffffffff,
         selected: true,
@@ -939,16 +964,41 @@ function buildChromeState(): FlatChromeState {
     ],
     cursors: [{ x: 30, y: 40, color: 0xff00ffff, name: 'Ann' }],
     cornerHandles: [
-      { x: 10, y: 20, w: 100, h: 50, rotation: 0.5, radii: [4, 8, 12, 16] },
+      {
+        x: 10,
+        y: 20,
+        w: 100,
+        h: 50,
+        rotation: 0.5,
+        skew: -0.25,
+        radii: [4, 8, 12, 16],
+      },
     ],
     pathVertices: [
-      { ax: 200, ay: 210, inX: 190, inY: 205, outX: 215, outY: 218, hasIn: true, hasOut: true },
+      {
+        ax: 200,
+        ay: 210,
+        inX: 190,
+        inY: 205,
+        outX: 215,
+        outY: 218,
+        hasIn: true,
+        hasOut: true,
+      },
     ],
     measureLines: [
       { x1: 50, y1: 60, x2: 150, y2: 60, startTick: true, endTick: true },
       // An equal-spacing segment (7c.3): the equalMark flag bit set — pins the
       // TS-write ↔ Rust-decode of the new bit cross-language.
-      { x1: 50, y1: 80, x2: 150, y2: 80, startTick: true, endTick: false, equalMark: true },
+      {
+        x1: 50,
+        y1: 80,
+        x2: 150,
+        y2: 80,
+        startTick: true,
+        endTick: false,
+        equalMark: true,
+      },
     ],
     // Remote collaborators' selection boxes (7f.3), each in their own color — pins
     // the TS-write ↔ Rust-decode of the new remoteSelectionRecord cross-language.
@@ -959,8 +1009,24 @@ function buildChromeState(): FlatChromeState {
     // affordance — pins the TS-write ↔ Rust-decode of the new penGuideRecord
     // cross-language.
     penGuides: [
-      { x1: 300, y1: 310, x2: 330, y2: 340, isRubberBand: true, isHint: false, isConnect: false },
-      { x1: 300, y1: 310, x2: 0, y2: 0, isRubberBand: false, isHint: true, isConnect: true },
+      {
+        x1: 300,
+        y1: 310,
+        x2: 330,
+        y2: 340,
+        isRubberBand: true,
+        isHint: false,
+        isConnect: false,
+      },
+      {
+        x1: 300,
+        y1: 310,
+        x2: 0,
+        y2: 0,
+        isRubberBand: false,
+        isHint: true,
+        isConnect: true,
+      },
     ],
     // Layout-grid overlay bands (L2b): a 2-column grid's two vertical world bands —
     // pins the TS-write ↔ Rust-decode of the new APPENDED layoutGridRecord group

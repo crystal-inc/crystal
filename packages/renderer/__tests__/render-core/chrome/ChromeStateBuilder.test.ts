@@ -92,7 +92,15 @@ describe('buildChromeState', () => {
 
   it('forwards precomputed corner-radius handles onto the state', () => {
     const cornerHandles = [
-      { x: 10, y: 20, w: 100, h: 50, rotation: 0, radii: [4, 8, 12, 16] as [number, number, number, number] },
+      {
+        x: 10,
+        y: 20,
+        w: 100,
+        h: 50,
+        rotation: 0,
+        skew: 0,
+        radii: [4, 8, 12, 16] as [number, number, number, number],
+      },
     ];
     const state = buildChromeState({
       selection: null,
@@ -135,8 +143,24 @@ describe('buildChromeState', () => {
 
   it('forwards pen-creation guides (rubber band + hint/connect) onto the wire', () => {
     const penGuides = [
-      { x1: 10, y1: 10, x2: 50, y2: 50, isRubberBand: true, isHint: false, isConnect: false },
-      { x1: 50, y1: 50, x2: 0, y2: 0, isRubberBand: false, isHint: true, isConnect: true },
+      {
+        x1: 10,
+        y1: 10,
+        x2: 50,
+        y2: 50,
+        isRubberBand: true,
+        isHint: false,
+        isConnect: false,
+      },
+      {
+        x1: 50,
+        y1: 50,
+        x2: 0,
+        y2: 0,
+        isRubberBand: false,
+        isHint: true,
+        isConnect: true,
+      },
     ];
     const state = buildChromeState({
       selection: null,

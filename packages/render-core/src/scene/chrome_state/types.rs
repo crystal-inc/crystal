@@ -63,7 +63,7 @@ pub struct ChromeCursor {
 }
 
 /// The corner-radius drag handles for the single eligible selected node: its
-/// world box (x/y top-left, w/h, rotation in radians) plus the four effective
+/// world box (x/y top-left, w/h, rotation/skew in radians) plus the four effective
 /// corner radii (TL/TR/BR/BL). PURE WORLD — the chrome pass applies the screen-px
 /// 16px inset floor + the 3.5px circle + the 1px stroke render-side (constant-px).
 #[derive(Clone, Debug, PartialEq)]
