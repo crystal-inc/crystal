@@ -14,9 +14,12 @@ import {
   transformComponentFromAffine,
   type AffineBox,
   type Affine2D,
-  type Point,
 } from '../../src/geometry';
 import type { TransformComponent } from '../../src/nodes/types';
+import {
+  expectPointsClose,
+  localCorners,
+} from './invariants/_affineBoxChecks';
 
 function arbFiniteAffineBox(): fc.Arbitrary<AffineBox> {
   return fc.record({
@@ -27,63 +30,6 @@ function arbFiniteAffineBox(): fc.Arbitrary<AffineBox> {
     rotation: fc.integer({ min: -179, max: 179 }),
     skew: fc.integer({ min: -70, max: 70 }),
   });
-}
-
-function expectPointsClose(
-  got: readonly Point[],
-  want: readonly Point[],
-  digits: number,
-): void {
-  expect(got).toHaveLength(want.length);
-  for (let index = 0; index < got.length; index += 1) {
-    expect(got[index]!.x).toBeCloseTo(want[index]!.x, digits);
-    expect(got[index]!.y).toBeCloseTo(want[index]!.y, digits);
-  }
-}
-
-function localCorners(transform: Pick<TransformComponent, 'width' | 'height'>): Point[] {
-  return [
-    { x: 0, y: 0 },
-    { x: transform.width, y: 0 },
-    { x: transform.width, y: transform.height },
-    { x: 0, y: transform.height },
-  ];
-}
-
-function arbTransformComponent(): fc.Arbitrary<TransformComponent> {
-  return fc.record({
-    x: fc.integer({ min: -10_000, max: 10_000 }),
-    y: fc.integer({ min: -10_000, max: 10_000 }),
-    width: fc.integer({ min: 0, max: 4_000 }),
-    height: fc.integer({ min: 0, max: 4_000 }),
-    rotation: fc.integer({ min: -179, max: 179 }),
-    skew: fc.integer({ min: -70, max: 70 }),
-    flipHorizontal: fc.boolean(),
-  });
-}
-
-function arbInvertibleAffine(): fc.Arbitrary<Affine2D> {
-  return fc
-    .record({
-      x: fc.integer({ min: -10_000, max: 10_000 }),
-      y: fc.integer({ min: -10_000, max: 10_000 }),
-      rotation: fc.integer({ min: -179, max: 179 }),
-      skew: fc.integer({ min: -70, max: 70 }),
-      flipHorizontal: fc.boolean(),
-      scaleX: fc.constantFrom(-3, -2, -1, 1, 2, 3),
-      scaleY: fc.constantFrom(-3, -2, -1, 1, 2, 3),
-      tx: fc.integer({ min: -10_000, max: 10_000 }),
-      ty: fc.integer({ min: -10_000, max: 10_000 }),
-    })
-    .map(({ scaleX, scaleY, tx, ty, ...basis }) =>
-      concatAffine(
-        { a: 1, b: 0, c: 0, d: 1, tx, ty },
-        concatAffine(
-          transformAffine({ ...basis, width: 1, height: 1 }),
-          scaleAffine(scaleX, scaleY),
-        ),
-      ),
-    );
 }
 
 describe('affineBox', () => {
@@ -195,31 +141,6 @@ describe('affineBox', () => {
       8,
     );
     expect(result!.flipHorizontal).toBe(decomposeAffine(composed).scaleX < 0);
-  });
-
-  it('property: reconstruction preserves every mapped source corner in order', () => {
-    fc.assert(
-      fc.property(
-        arbTransformComponent(),
-        arbInvertibleAffine(),
-        (source, composed) => {
-          const result = transformComponentFromAffine(source, composed);
-
-          expect(result).not.toBeNull();
-          expectPointsClose(
-            localCorners(source).map((point) => mapAffinePoint(composed, point)),
-            localCorners(result!).map((point) =>
-              mapAffinePoint(transformAffine(result!), point),
-            ),
-            8,
-          );
-          expect(result!.flipHorizontal).toBe(
-            decomposeAffine(composed).scaleX < 0,
-          );
-        },
-      ),
-      { numRuns: 200 },
-    );
   });
 
   it('keeps a zero-size source valid', () => {
