@@ -7,10 +7,9 @@
 /// parallelogram, and a rotation-only outline would sit off its corners.
 ///
 /// Only the records that outline a NODE carry a shear on the wire (selection
-/// and hover). A marquee is axis-aligned by construction and the label, corner
-/// handle and remote-selection records have no `skew` field, so those default
-/// to `0.0` — the exact identity, which leaves their corners bit-for-bit what
-/// they were.
+/// and hover). A marquee is axis-aligned by construction and the label and
+/// remote-selection records have no `skew` field, so those default to `0.0` —
+/// the exact identity, which leaves their corners bit-for-bit what they were.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChromeBox {
     pub x: f32,
@@ -69,7 +68,7 @@ pub struct ChromeCursor {
 }
 
 /// The corner-radius drag handles for the single eligible selected node: its
-/// world box (x/y top-left, w/h, rotation in radians) plus the four effective
+/// world box (x/y top-left, w/h, rotation/skew in radians) plus the four effective
 /// corner radii (TL/TR/BR/BL). PURE WORLD — the chrome pass applies the screen-px
 /// 16px inset floor + the 3.5px circle + the 1px stroke render-side (constant-px).
 #[derive(Clone, Debug, PartialEq)]

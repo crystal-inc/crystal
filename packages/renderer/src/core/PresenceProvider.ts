@@ -13,6 +13,7 @@ import type { NodeComponents } from '@repo/engine/nodes';
 
 export type GestureKind =
   | 'drag'        // moving one or more nodes
+  | 'local-transform' // property-panel parent-local box edit
   | 'resize'      // width/height change via TransformInteraction handle
   | 'rotate'      // rotation via TransformInteraction handle
   | 'scale'       // scale via TransformInteraction handle
@@ -35,6 +36,8 @@ export type GestureKind =
  *   `committedLocal + wrap(overrideWorld - committedWorld)`. Width/height/skew/
  *   flipHorizontal are parent-local values. Consumers use the one decoder in
  *   `effectiveTransform` before applying the complete committed parent affine.
+ * - `local-transform`: every transform field is the target parent-local value.
+ *   This is the property panel's explicit preview/commit contract.
  * - other gesture kinds do not assign transform coordinate semantics.
  *
  * Every other component is verbatim its committed shape.

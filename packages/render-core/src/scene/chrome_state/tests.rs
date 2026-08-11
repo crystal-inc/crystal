@@ -39,7 +39,8 @@ fn build_chrome_buffer() -> Vec<u8> {
     buf[CHROME_HEADER_OFFSET_THEME] = 1; // dark
     buf[CHROME_HEADER_OFFSET_SELECTIONCOLOR..CHROME_HEADER_OFFSET_SELECTIONCOLOR + 4]
         .copy_from_slice(&0x0D99FFFFu32.to_le_bytes());
-    buf[CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR..CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR + 4]
+    buf[CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR
+        ..CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR + 4]
         .copy_from_slice(&0x7B61FFFFu32.to_le_bytes());
 
     // Selection record.
@@ -84,14 +85,10 @@ fn build_chrome_buffer() -> Vec<u8> {
     // Label record "Frame 1" (selected, not hovered).
     let label_text = "Frame 1";
     let mut label = vec![0u8; CHROME_LABEL_RECORD_SIZE];
-    label[CHROME_LABEL_OFFSET_X..CHROME_LABEL_OFFSET_X + 4]
-        .copy_from_slice(&1.0f32.to_le_bytes());
-    label[CHROME_LABEL_OFFSET_Y..CHROME_LABEL_OFFSET_Y + 4]
-        .copy_from_slice(&2.0f32.to_le_bytes());
-    label[CHROME_LABEL_OFFSET_W..CHROME_LABEL_OFFSET_W + 4]
-        .copy_from_slice(&3.0f32.to_le_bytes());
-    label[CHROME_LABEL_OFFSET_H..CHROME_LABEL_OFFSET_H + 4]
-        .copy_from_slice(&4.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_X..CHROME_LABEL_OFFSET_X + 4].copy_from_slice(&1.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_Y..CHROME_LABEL_OFFSET_Y + 4].copy_from_slice(&2.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_W..CHROME_LABEL_OFFSET_W + 4].copy_from_slice(&3.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_H..CHROME_LABEL_OFFSET_H + 4].copy_from_slice(&4.0f32.to_le_bytes());
     label[CHROME_LABEL_OFFSET_ROTATION..CHROME_LABEL_OFFSET_ROTATION + 4]
         .copy_from_slice(&0.0f32.to_le_bytes());
     label[CHROME_LABEL_OFFSET_FONTSIZEPX..CHROME_LABEL_OFFSET_FONTSIZEPX + 4]
@@ -116,7 +113,8 @@ fn build_chrome_buffer() -> Vec<u8> {
         .copy_from_slice(&(cursor_name.len() as u16).to_le_bytes());
     buf.extend_from_slice(&cursor);
 
-    // Corner-handle record (box 10,20 100×50 rot 0.5; radii 4/8/12/16). Sits
+    // Corner-handle record (box 10,20 100×50 rot 0.5, skew -0.25;
+    // radii 4/8/12/16). Sits
     // after the cursors, before the trailing blob.
     let mut corner = vec![0u8; CHROME_CORNER_HANDLE_RECORD_SIZE];
     corner[CHROME_CORNER_HANDLE_OFFSET_X..CHROME_CORNER_HANDLE_OFFSET_X + 4]
@@ -129,6 +127,8 @@ fn build_chrome_buffer() -> Vec<u8> {
         .copy_from_slice(&50.0f32.to_le_bytes());
     corner[CHROME_CORNER_HANDLE_OFFSET_ROTATION..CHROME_CORNER_HANDLE_OFFSET_ROTATION + 4]
         .copy_from_slice(&0.5f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_SKEW..CHROME_CORNER_HANDLE_OFFSET_SKEW + 4]
+        .copy_from_slice(&(-0.25f32).to_le_bytes());
     corner[CHROME_CORNER_HANDLE_OFFSET_R0..CHROME_CORNER_HANDLE_OFFSET_R0 + 4]
         .copy_from_slice(&4.0f32.to_le_bytes());
     corner[CHROME_CORNER_HANDLE_OFFSET_R1..CHROME_CORNER_HANDLE_OFFSET_R1 + 4]
@@ -284,7 +284,13 @@ fn decodes_full_chrome_buffer() {
 
     // Snap line.
     assert_eq!(chrome.snap_lines.len(), 1);
-    assert_eq!(chrome.snap_lines[0], SnapLine { axis: 1, value: 42.0 });
+    assert_eq!(
+        chrome.snap_lines[0],
+        SnapLine {
+            axis: 1,
+            value: 42.0
+        }
+    );
 
     // Marquee present (rotation forced to 0), hover absent.
     assert_eq!(
@@ -327,7 +333,7 @@ fn decodes_full_chrome_buffer() {
             w: 100.0,
             h: 50.0,
             rotation: 0.5,
-            skew: 0.0,
+            skew: -0.25,
         }
     );
     assert_eq!(ch.radii, [4.0, 8.0, 12.0, 16.0]);
@@ -405,11 +411,23 @@ fn decodes_full_chrome_buffer() {
     assert_eq!(chrome.layout_grids.len(), 2);
     assert_eq!(
         chrome.layout_grids[0],
-        ChromeLayoutGrid { x: 400.0, y: 410.0, w: 20.0, h: 200.0, color: 0xFF000033 }
+        ChromeLayoutGrid {
+            x: 400.0,
+            y: 410.0,
+            w: 20.0,
+            h: 200.0,
+            color: 0xFF000033
+        }
     );
     assert_eq!(
         chrome.layout_grids[1],
-        ChromeLayoutGrid { x: 400.0, y: 410.0, w: 300.0, h: 16.0, color: 0xFF000033 }
+        ChromeLayoutGrid {
+            x: 400.0,
+            y: 410.0,
+            w: 300.0,
+            h: 16.0,
+            color: 0xFF000033
+        }
     );
     assert_eq!(
         chrome.component_set_outlines,
@@ -432,14 +450,10 @@ fn decodes_component_accent_hover() {
         .copy_from_slice(&flags.to_le_bytes());
 
     let mut hover = vec![0u8; CHROME_HOVER_RECT_SIZE];
-    hover[CHROME_HOVER_OFFSET_X..CHROME_HOVER_OFFSET_X + 4]
-        .copy_from_slice(&10.0f32.to_le_bytes());
-    hover[CHROME_HOVER_OFFSET_Y..CHROME_HOVER_OFFSET_Y + 4]
-        .copy_from_slice(&20.0f32.to_le_bytes());
-    hover[CHROME_HOVER_OFFSET_W..CHROME_HOVER_OFFSET_W + 4]
-        .copy_from_slice(&80.0f32.to_le_bytes());
-    hover[CHROME_HOVER_OFFSET_H..CHROME_HOVER_OFFSET_H + 4]
-        .copy_from_slice(&40.0f32.to_le_bytes());
+    hover[CHROME_HOVER_OFFSET_X..CHROME_HOVER_OFFSET_X + 4].copy_from_slice(&10.0f32.to_le_bytes());
+    hover[CHROME_HOVER_OFFSET_Y..CHROME_HOVER_OFFSET_Y + 4].copy_from_slice(&20.0f32.to_le_bytes());
+    hover[CHROME_HOVER_OFFSET_W..CHROME_HOVER_OFFSET_W + 4].copy_from_slice(&80.0f32.to_le_bytes());
+    hover[CHROME_HOVER_OFFSET_H..CHROME_HOVER_OFFSET_H + 4].copy_from_slice(&40.0f32.to_le_bytes());
     hover[CHROME_HOVER_OFFSET_ROTATION..CHROME_HOVER_OFFSET_ROTATION + 4]
         .copy_from_slice(&0.5f32.to_le_bytes());
     buf.extend_from_slice(&hover);
@@ -449,7 +463,14 @@ fn decodes_component_accent_hover() {
     assert!(chrome.hover_uses_component_accent);
     assert_eq!(
         hover,
-        ChromeBox { x: 10.0, y: 20.0, w: 80.0, h: 40.0, rotation: 0.5, skew: 0.0 }
+        ChromeBox {
+            x: 10.0,
+            y: 20.0,
+            w: 80.0,
+            h: 40.0,
+            rotation: 0.5,
+            skew: 0.0
+        }
     );
 }
 
@@ -521,8 +542,14 @@ fn decode_clamps_negative_corner_handle_dimensions_to_zero() {
     let buf = build_corner_handle_only_buffer(-100.0, -50.0);
     let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
     let bbox = &chrome.corner_handles[0].bbox;
-    assert_eq!(bbox.w, 0.0, "negative w must clamp to 0.0, not pass through raw");
-    assert_eq!(bbox.h, 0.0, "negative h must clamp to 0.0, not pass through raw");
+    assert_eq!(
+        bbox.w, 0.0,
+        "negative w must clamp to 0.0, not pass through raw"
+    );
+    assert_eq!(
+        bbox.h, 0.0,
+        "negative h must clamp to 0.0, not pass through raw"
+    );
 }
 
 #[test]
@@ -530,8 +557,16 @@ fn decode_clamps_nan_corner_handle_dimensions_to_a_finite_value() {
     let buf = build_corner_handle_only_buffer(f32::NAN, f32::NAN);
     let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
     let bbox = &chrome.corner_handles[0].bbox;
-    assert!(bbox.w.is_finite(), "NaN w must not pass through raw, got {}", bbox.w);
-    assert!(bbox.h.is_finite(), "NaN h must not pass through raw, got {}", bbox.h);
+    assert!(
+        bbox.w.is_finite(),
+        "NaN w must not pass through raw, got {}",
+        bbox.w
+    );
+    assert!(
+        bbox.h.is_finite(),
+        "NaN h must not pass through raw, got {}",
+        bbox.h
+    );
 }
 
 #[test]

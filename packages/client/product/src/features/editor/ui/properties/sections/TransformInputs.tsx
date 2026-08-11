@@ -32,11 +32,11 @@ function roundPanelValue(value: number): number {
 }
 
 /**
- * One-shot flip action button. Intentionally has NO active/toggled state —
- * flipH and flipV share the same canonical bit (`flipHorizontal`) plus a
- * rotation delta, so neither button can stand-alone-represent "is currently
- * flipped along this axis". Standard design-tool flip UX: clicking flips, visual
- * feedback comes from the canvas + rotation field, not from the button.
+ * One-shot transform action button. Intentionally has NO active/toggled state.
+ * For flip actions, flipH and flipV share the same canonical bit
+ * (`flipHorizontal`) plus a rotation delta, so neither button can
+ * stand-alone-represent "is currently flipped along this axis". Visual feedback
+ * comes from the canvas + rotation field, not from the button.
  */
 function TransformActionButton({
   onClick,
@@ -259,6 +259,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
             <div data-transform-column='position'>
               <Properties.Stack gap='1.5'>
                 <PropertyInput
+                  liveEditKind='local-transform'
                   nodeId={firstId}
                   target={{ kind: 'transform', field: 'x' }}
                   label='X'
@@ -268,6 +269,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                   mixedDetails={popover('x')}
                 />
                 <PropertyInput
+                  liveEditKind='local-transform'
                   nodeId={firstId}
                   target={{ kind: 'transform', field: 'y' }}
                   label='Y'
@@ -286,6 +288,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
           >
             <Properties.Stack gap='1.5'>
               <PropertyInput
+                liveEditKind='local-transform'
                 nodeId={firstId}
                 target={{ kind: 'transform', field: 'width' }}
                 label={wLabel}
@@ -297,6 +300,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                 mixedDetails={popover('width')}
               />
               <PropertyInput
+                liveEditKind='local-transform'
                 nodeId={firstId}
                 target={{ kind: 'transform', field: 'height' }}
                 label={hLabel}
@@ -314,6 +318,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
         <div data-transform-actions className='mt-0.5 flex items-center gap-2'>
           <div className='min-w-0 flex-1'>
             <PropertyInput
+              liveEditKind='local-transform'
               label={<RotateCw size={12} />}
               ariaLabel='Rotation'
               value={valueOrFallback<number>(rotation, 0)}

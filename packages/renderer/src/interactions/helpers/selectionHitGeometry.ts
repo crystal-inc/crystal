@@ -28,7 +28,8 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { CORNER_RADIUS_MIN_SIZE } from '../../config';
-import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
+import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
+import { effectiveWorldBoxProjection } from '../../rendering/helpers/effectiveWorldBox';
 import {
   ALL_HANDLES_MASK,
   HANDLE_BIT,
@@ -181,17 +182,26 @@ export function buildCornerRadiusHitHandles(
   const node = graph.getNode(id);
   if (!node || !hasComponent(node, 'cornerRadius')) return [];
 
-  const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
-  const { width, height } = size;
+  const transformFrame = createEffectiveTransformFrame(
+    presence.getLocalPresence(),
+  );
+  const projection = effectiveWorldBoxProjection(
+    graph,
+    worldTransformCache,
+    presence,
+    id,
+    transformFrame,
+  );
+  if (!projection) return [];
+  const { box, flipHorizontal } = projection;
+  const { width, height } = box;
   const screenW = width * viewport.scale;
   const screenH = height * viewport.scale;
   if (screenW < CORNER_RADIUS_MIN_SIZE || screenH < CORNER_RADIUS_MIN_SIZE) return [];
 
-  const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
-
   // Prefer the live presence radii (mid-gesture preview) over the committed value,
   // matching the renderer so the handle inset tracks the live rounding.
-  const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
+  const presenceOverride = transformFrame.presence?.overrides.get(id);
   const cr = presenceOverride?.cornerRadius?.cornerRadius
     ?? node.components.cornerRadius?.cornerRadius
     ?? uniformValue(0);
@@ -201,15 +211,15 @@ export function buildCornerRadiusHitHandles(
   // For a flipped node the radius painted at box-corner i is the STORED radius at
   // `visualToStoredCorner(i)`, so the handle inset uses the radius actually drawn
   // there — keeping the handle hugging its rounded corner.
-  const flipHorizontal = node.components.transform.flipHorizontal ?? false;
   const radii = toVisualCornerOrder(stored, flipHorizontal);
 
   return cornerHandleScreenPositions({
-    x: world.x,
-    y: world.y,
+    x: box.x,
+    y: box.y,
     width,
     height,
-    rotation: world.rotation,
+    rotation: box.rotation,
+    skew: box.skew,
     radii,
     viewport,
   });

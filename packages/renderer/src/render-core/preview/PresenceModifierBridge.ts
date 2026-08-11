@@ -19,6 +19,8 @@
  *     offset, rotation is a reversible world-delta slot, and size/skew/flip are
  *     local. The shared decoder restores the committed parent-local box before
  *     `set_modifier_box`; no reparent semantics enter this branch.
+ *   - Local-transform overrides already are complete LOCAL boxes and pass
+ *     directly to `set_modifier_box`, with no offset or hybrid decoding.
  *   - `set_modifier(id, tx, ty)` is a LOCAL translation DELTA off the node's local
  *     position: `tx = override_world − bodyParentOffset − base` (base = the local
  *     box, same transform the serializer mirrored). Zero when the override has no x/y.
@@ -322,6 +324,23 @@ function resolveOne(
       const tx = t?.x === undefined ? 0 : t.x - off.x - base.x;
       const ty = t?.y === undefined ? 0 : t.y - off.y - base.y;
       return { kind: 'modifier', internedId, tx, ty };
+    }
+
+    case 'local-transform': {
+      const base = baseLocalBox(nodeId);
+      if (!base) return null;
+      const local = { ...base, ...override.transform };
+      return {
+        kind: 'box',
+        internedId,
+        x: local.x,
+        y: local.y,
+        w: local.width,
+        h: local.height,
+        rotation: local.rotation,
+        skew: local.skew,
+        flipHorizontal: local.flipHorizontal,
+      };
     }
 
     case 'resize':

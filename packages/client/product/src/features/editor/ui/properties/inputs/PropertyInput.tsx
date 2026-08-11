@@ -12,6 +12,7 @@ import { VariableBindingPill } from '@/features/editor/ui/values/binding/Variabl
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 import type { NumberEditBinding } from './NumberEditBinding';
+import type { GestureKind } from '@repo/renderer';
 
 interface PropertyInputProps {
   label?: ReactNode;
@@ -39,6 +40,8 @@ interface PropertyInputProps {
   ariaLabel?: string;
   /** Domain-owned lifecycle for fields whose preview is not a node patch. */
   editBinding?: NumberEditBinding;
+  /** Presence gesture used for this field's owned scrub session. */
+  liveEditKind?: GestureKind;
 }
 
 export function PropertyInput({
@@ -46,6 +49,7 @@ export function PropertyInput({
   readOnly, variant, className, nodeId, target, mixed, mixedDetails,
   ariaLabel,
   editBinding,
+  liveEditKind,
 }: PropertyInputProps) {
   const inputId = useId();
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
@@ -129,6 +133,7 @@ export function PropertyInput({
           ariaLabel={inputAriaLabel}
           affordance={affordance}
           editBinding={editBinding}
+          liveEditKind={liveEditKind}
         />
         {picker}
       </>
@@ -143,7 +148,7 @@ export function PropertyInput({
       <Input.Provider
         value={value}
         onChange={editBinding?.write ?? onChange}
-        onScrubStart={editBinding?.begin ?? begin}
+        onScrubStart={editBinding?.begin ?? (() => begin(liveEditKind))}
         onScrubEnd={editBinding?.end ?? end}
         onScrubCancel={editBinding?.cancel ?? cancel}
         min={min}
