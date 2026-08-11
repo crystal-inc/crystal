@@ -6,12 +6,14 @@ import { CHECKERBOARD_STYLE } from './checkerboard';
 
 interface ImagePaintEditorProps {
   hasImage: boolean;
+  imagePreviewSrc?: string;
   onUpload?: (file: File) => Promise<ImagePaint>;
   onChange: (paint: ImagePaint) => void;
 }
 
 export function ImagePaintEditor({
   hasImage,
+  imagePreviewSrc,
   onUpload,
   onChange,
 }: ImagePaintEditorProps) {
@@ -38,9 +40,16 @@ export function ImagePaintEditor({
 
   return (
     <div
-      className='flex min-h-36 flex-col items-center justify-center gap-2 rounded-md ring-1 ring-inset ring-[var(--panel-border)]'
+      className='relative flex min-h-36 flex-col items-center justify-center gap-2 overflow-hidden rounded-md ring-1 ring-inset ring-[var(--panel-border)]'
       style={CHECKERBOARD_STYLE}
     >
+      {imagePreviewSrc && (
+        <img
+          src={imagePreviewSrc}
+          alt='Image fill preview'
+          className='absolute inset-0 h-full w-full object-contain'
+        />
+      )}
       <input
         ref={inputRef}
         type='file'
@@ -51,6 +60,7 @@ export function ImagePaintEditor({
       />
       <Button
         variant='primary'
+        className='relative z-10'
         icon={<Upload aria-hidden size={16} />}
         disabled={uploading || onUpload === undefined}
         onClick={() => inputRef.current?.click()}
@@ -58,7 +68,7 @@ export function ImagePaintEditor({
         {uploading ? 'Uploading…' : hasImage ? 'Replace' : 'Upload'}
       </Button>
       {error && (
-        <p role='alert' className='text-caption text-danger'>
+        <p role='alert' className='relative z-10 text-caption text-danger'>
           {error}
         </p>
       )}
