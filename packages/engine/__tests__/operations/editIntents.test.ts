@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
+import { componentLayerId, type ComponentIndexReader } from '../../src/scene';
 import {
-  componentLayerId,
-  type ComponentIndexReader,
-} from '../../src/scene';
-import { planEditIntent } from '../../src/operations';
+  editIntentKey,
+  planEditIntent,
+  planEditIntents,
+} from '../../src/operations';
 
 const PAGE_ID = 'page';
 
@@ -37,7 +38,8 @@ describe('semantic edit intent planning', () => {
     );
 
     expect(result.decision).toEqual({ enabled: true });
-    if (!result.ok) throw new Error('expected an edit plan');
+    if (!result.ok || result.plan === null)
+      throw new Error('expected an edit plan');
     expect(result.plan.effectiveNode.components.appearance.opacity).toBe(0.4);
     expect(result.plan.write).toMatchObject({
       kind: 'node-property',
@@ -46,22 +48,44 @@ describe('semantic edit intent planning', () => {
     });
   });
 
+  it('produces no plan when an exact property already has the requested value', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect', { appearance: { opacity: 1 } });
+    node.id = 'rect';
+    graph.addNode(node);
+
+    const result = planEditIntents(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      [
+        {
+          kind: 'set-property',
+          target: { kind: 'node', nodeId: node.id },
+          property: {
+            kind: 'component-field',
+            component: 'appearance',
+            path: ['opacity'],
+          },
+          value: 1,
+        },
+      ],
+    );
+
+    expect(result).toEqual({ ok: true, plans: [] });
+  });
+
   it('rejects a restricted instance-layer property before producing a write', () => {
     const fixture = instanceLayerFixture();
 
-    const result = planEditIntent(
-      fixture.context,
-      {
-        kind: 'set-property',
-        target: fixture.target,
-        property: {
-          kind: 'component-field',
-          component: 'transform',
-          path: ['width'],
-        },
-        value: 240,
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-property',
+      target: fixture.target,
+      property: {
+        kind: 'component-field',
+        component: 'transform',
+        path: ['width'],
       },
-    );
+      value: 240,
+    });
 
     expect(result).toEqual({
       ok: false,
@@ -72,22 +96,20 @@ describe('semantic edit intent planning', () => {
   it('plans an allowed instance-layer property as one normalized override', () => {
     const fixture = instanceLayerFixture();
 
-    const result = planEditIntent(
-      fixture.context,
-      {
-        kind: 'set-property',
-        target: fixture.target,
-        property: {
-          kind: 'component-field',
-          component: 'appearance',
-          path: ['opacity'],
-        },
-        value: 0.25,
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-property',
+      target: fixture.target,
+      property: {
+        kind: 'component-field',
+        component: 'appearance',
+        path: ['opacity'],
       },
-    );
+      value: 0.25,
+    });
 
     expect(result.decision).toEqual({ enabled: true });
-    if (!result.ok) throw new Error('expected an edit plan');
+    if (!result.ok || result.plan === null)
+      throw new Error('expected an edit plan');
     expect(result.plan.effectiveNode.components.appearance.opacity).toBe(0.25);
     expect(result.plan.write).toMatchObject({
       kind: 'instance-property-override',
@@ -108,6 +130,115 @@ describe('semantic edit intent planning', () => {
         },
       ],
     });
+  });
+
+  it('plans a stable collection item update as one whole-collection value', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect', {
+      fills: {
+        fills: [
+          {
+            referenceId: 'fill-1',
+            paint: {
+              type: 'solid',
+              color: { r: 1, g: 0, b: 0, a: 1 },
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    node.id = 'rect';
+    graph.addNode(node);
+
+    const result = planEditIntents(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      [
+        {
+          kind: 'update-collection-item',
+          target: { kind: 'node', nodeId: node.id },
+          collection: 'fills',
+          itemId: 'fill-1',
+          itemIndex: 0,
+          changes: { opacity: 0.25 },
+        },
+      ],
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('expected an edit plan');
+    expect(result.plans).toHaveLength(1);
+    expect(result.plans[0]?.property).toEqual({
+      kind: 'component-field',
+      component: 'fills',
+      path: ['fills'],
+    });
+    expect(
+      result.plans[0]?.effectiveNode.components.fills?.fills[0]?.opacity,
+    ).toBe(0.25);
+  });
+
+  it('produces no plan when a collection update changes no semantic value', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect', {
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 1, g: 0, b: 0, a: 1 },
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    node.id = 'rect';
+    graph.addNode(node);
+
+    const result = planEditIntents(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      [
+        {
+          kind: 'update-collection-item',
+          target: { kind: 'node', nodeId: node.id },
+          collection: 'fills',
+          itemId: 'new-fill-id',
+          itemIndex: 0,
+          changes: { opacity: 1 },
+        },
+      ],
+    );
+
+    expect(result).toEqual({ ok: true, plans: [] });
+  });
+
+  it('keys property values and binding ownership independently', () => {
+    const target = { kind: 'node', nodeId: 'rect' } as const;
+    const propertyIntent = {
+      kind: 'set-property',
+      target,
+      property: {
+        kind: 'component-field',
+        component: 'transform',
+        path: ['width'],
+      },
+      value: 100,
+    } as const;
+    const bindingIntent = {
+      kind: 'clear-binding',
+      target,
+      binding: { kind: 'transform', field: 'width' },
+    } as const;
+
+    expect(editIntentKey(propertyIntent)).not.toBe(
+      editIntentKey(bindingIntent),
+    );
+    expect(editIntentKey({ ...propertyIntent, value: 200 })).toBe(
+      editIntentKey(propertyIntent),
+    );
   });
 });
 
@@ -145,12 +276,7 @@ function instanceLayerFixture() {
       variantId === variant.id
         ? variant
         : undefined,
-    getVariantLayer: ({
-      pageId,
-      componentSetId,
-      variantId,
-      layerPath,
-    }) =>
+    getVariantLayer: ({ pageId, componentSetId, variantId, layerPath }) =>
       pageId === PAGE_ID &&
       componentSetId === set.id &&
       variantId === variant.id &&

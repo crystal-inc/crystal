@@ -6,6 +6,7 @@ import {
   type CollectionKey,
 } from '@repo/engine/scene';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
+import { generateId } from '@repo/shared';
 
 /**
  * Subscribe to selected nodes and to every active variant that can supply an
@@ -19,6 +20,10 @@ export function useInstanceCollections<K extends CollectionKey>(
   /** The EFFECTIVE items each selected node displays — its own override when it
    *  has one, else the collection inherited from its active variant. */
   readonly itemsById: ReadonlyMap<string, readonly CollectionItem<K>[]>;
+  /** Stable intent identity for each rendered row. Missing persisted handles
+   *  are allocated once for the current effective collection and materialized
+   *  by the first semantic collection edit. */
+  readonly itemIdsById: ReadonlyMap<string, readonly string[]>;
 } {
   const nodes = useSceneNodes(ids);
   const variantIds = useMemo(
@@ -46,5 +51,16 @@ export function useInstanceCollections<K extends CollectionKey>(
     return resolved;
   }, [key, nodes, variants]);
 
-  return { nodes, itemsById };
+  const itemIdsById = useMemo(
+    () =>
+      new Map(
+        [...itemsById].map(([nodeId, items]) => [
+          nodeId,
+          items.map((item) => item.referenceId ?? generateId()),
+        ]),
+      ),
+    [itemsById],
+  );
+
+  return { nodes, itemsById, itemIdsById };
 }

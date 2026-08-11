@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EditIntentRejectedError, type EditIntent } from '@repo/engine/operations';
+import {
+  EditIntentRejectedError,
+  type EditIntent,
+} from '@repo/engine/operations';
 import {
   componentLayerId,
   LocalScene,
@@ -14,7 +17,9 @@ import { SceneLiveEditSession } from '../../src/interactions/SceneLiveEditSessio
 describe('SceneLiveEditSession', () => {
   it('projects an instance-layer intent without changing its component source', async () => {
     const fixture = setup();
-    const commit = vi.fn(async (_label: string, _intents: readonly EditIntent[]) => undefined);
+    const commit = vi.fn(
+      async (_label: string, _intents: readonly EditIntent[]) => undefined,
+    );
     const session = new SceneLiveEditSession({
       state: fixture.state,
       localScene: fixture.localScene.forOwner(Symbol('semantic-edit')),
@@ -25,7 +30,9 @@ describe('SceneLiveEditSession', () => {
     session.begin();
     session.preview(intents);
 
-    expect(fixture.graph.getNode(fixture.childId)?.components.appearance.opacity).toBe(1);
+    expect(
+      fixture.graph.getNode(fixture.childId)?.components.appearance.opacity,
+    ).toBe(1);
     expect(
       fixture.localScene.getEffectiveNode(fixture.instanceId)?.components
         .instanceOverrides?.properties,
@@ -58,6 +65,35 @@ describe('SceneLiveEditSession', () => {
     await session.commit('Width');
     expect(commit).not.toHaveBeenCalled();
   });
+
+  it('previews a descendant collection override on the owning instance', () => {
+    const fixture = setup();
+    const session = new SceneLiveEditSession({
+      state: fixture.state,
+      localScene: fixture.localScene.forOwner(Symbol('collection-edit')),
+      commit: vi.fn(async () => undefined),
+    });
+    session.begin();
+    session.preview([
+      {
+        kind: 'update-collection-item',
+        target: fixture.layerTarget,
+        collection: 'fills',
+        itemId: 'source-fill',
+        itemIndex: 0,
+        changes: { opacity: 0.4 },
+      },
+    ]);
+
+    expect(
+      fixture.graph.getNode(fixture.childId)?.components.fills?.fills[0]
+        ?.opacity,
+    ).toBe(1);
+    expect(
+      fixture.localScene.getEffectiveNode(fixture.instanceId)?.components
+        .instanceOverrides?.properties[0]?.value,
+    ).toMatchObject({ kind: 'value', value: [{ opacity: 0.4 }] });
+  });
 });
 
 function setup() {
@@ -76,6 +112,19 @@ function setup() {
   const child = createTestNode('rect', {
     componentLayer: { id: layerId },
     appearance: { opacity: 1 },
+    fills: {
+      fills: [
+        {
+          referenceId: 'source-fill',
+          paint: {
+            type: 'solid',
+            color: { r: 1, g: 0, b: 0, a: 1 },
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    },
   });
   child.id = 'child';
   graph.addNode(child, variant.id);
@@ -89,17 +138,10 @@ function setup() {
     getComponentSet: ({ pageId, nodeId }) =>
       pageId === 'page' && nodeId === set.id ? set : undefined,
     getVariant: ({ pageId, componentSetId, variantId }) =>
-      pageId === 'page' &&
-      componentSetId === set.id &&
-      variantId === variant.id
+      pageId === 'page' && componentSetId === set.id && variantId === variant.id
         ? variant
         : undefined,
-    getVariantLayer: ({
-      pageId,
-      componentSetId,
-      variantId,
-      layerPath,
-    }) =>
+    getVariantLayer: ({ pageId, componentSetId, variantId, layerPath }) =>
       pageId === 'page' &&
       componentSetId === set.id &&
       variantId === variant.id &&

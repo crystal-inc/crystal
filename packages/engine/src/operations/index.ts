@@ -17,15 +17,36 @@ export {
   prepareDuplicateNodes,
   type PreparedDuplicateNodes,
 } from './duplicateNodes';
-export { insertAtWorldPoint, type InsertAtWorldPointOptions } from './insertAtWorldPoint';
-export { alignNodes, type AlignDelta, type AlignAxis, type AlignAnchor } from './alignNodes';
+export {
+  insertAtWorldPoint,
+  type InsertAtWorldPointOptions,
+} from './insertAtWorldPoint';
+export {
+  alignNodes,
+  type AlignDelta,
+  type AlignAxis,
+  type AlignAnchor,
+} from './alignNodes';
 export { distributeNodes, type DistributeDelta } from './distributeNodes';
 export {
   detachInstanceInPlace,
   type DetachInstanceFailure,
 } from './detachInstance';
 export { removeNodesPreservingComponentInstances } from './removeNodes';
-export type { EditIntent, SetPropertyIntent } from './editIntents';
+export {
+  createSetPropertyIntent,
+  editIntentKey,
+  type BindingEditIntent,
+  type ClearBindingIntent,
+  type CollectionEditIntent,
+  type EditIntent,
+  type InsertCollectionItemIntent,
+  type RemoveCollectionItemIntent,
+  type ReplaceCollectionIntent,
+  type SetBindingSourceIntent,
+  type SetPropertyIntent,
+  type UpdateCollectionItemIntent,
+} from './editIntents';
 export {
   planEditIntent,
   planEditIntents,
@@ -34,5 +55,5 @@ export {
   type PlanEditIntentResult,
   type PlanEditIntentsResult,
   type PlannedPropertyWrite,
-  type PlannedSetPropertyIntent,
+  type PlannedEditIntent,
 } from './planEditIntent';

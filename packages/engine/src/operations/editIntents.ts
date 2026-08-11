@@ -2,7 +2,12 @@ import type {
   PropertyTarget,
   PropertyValue,
 } from '../nodes/propertySchema/types';
-import type { SceneTarget } from '../scene/targets';
+import { propertyTargetKey } from '../nodes/propertySchema/accessors';
+import type { CollectionItem, CollectionKey } from '../scene/SceneGraphLike';
+import { sceneTargetKey, type SceneTarget } from '../scene/targets';
+import type { BindingTarget } from '../variables/binding/targets';
+import { bindingTargetKey } from '../variables/binding/targets';
+import type { ValueSource } from '../nodes/types';
 
 export type SetPropertyIntent<
   Property extends PropertyTarget = PropertyTarget,
@@ -15,5 +20,143 @@ export type SetPropertyIntent<
     }
   : never;
 
-/** Initial semantic edit vocabulary; specialized intents extend this union. */
-export type EditIntent = SetPropertyIntent;
+/**
+ * Construct a semantic property edit without losing the compile-time
+ * correlation between the addressed property and its canonical value type.
+ */
+export function createSetPropertyIntent<const Property extends PropertyTarget>(
+  target: SceneTarget,
+  property: Property,
+  value: PropertyValue<Property>,
+): SetPropertyIntent<Property> {
+  return {
+    kind: 'set-property',
+    target,
+    property,
+    value,
+  } as SetPropertyIntent<Property>;
+}
+
+type CollectionChanges<Key extends CollectionKey> = Partial<
+  Omit<CollectionItem<Key>, 'referenceId'>
+>;
+
+export type UpdateCollectionItemIntent<
+  Key extends CollectionKey = CollectionKey,
+> = Key extends CollectionKey
+  ? {
+      readonly kind: 'update-collection-item';
+      readonly target: SceneTarget;
+      readonly collection: Key;
+      readonly itemId: string;
+      /** Transient lookup hint used only until the item owns `itemId`. */
+      readonly itemIndex?: number;
+      readonly changes: CollectionChanges<Key>;
+    }
+  : never;
+
+export type InsertCollectionItemIntent<
+  Key extends CollectionKey = CollectionKey,
+> = Key extends CollectionKey
+  ? {
+      readonly kind: 'insert-collection-item';
+      readonly target: SceneTarget;
+      readonly collection: Key;
+      readonly itemId: string;
+      readonly item: Omit<CollectionItem<Key>, 'referenceId'>;
+      readonly index?: number;
+    }
+  : never;
+
+export type RemoveCollectionItemIntent<
+  Key extends CollectionKey = CollectionKey,
+> = Key extends CollectionKey
+  ? {
+      readonly kind: 'remove-collection-item';
+      readonly target: SceneTarget;
+      readonly collection: Key;
+      readonly itemId: string;
+      /** Transient lookup hint used only for an unstamped source item. */
+      readonly itemIndex?: number;
+    }
+  : never;
+
+export type ReplaceCollectionIntent<Key extends CollectionKey = CollectionKey> =
+  Key extends CollectionKey
+    ? {
+        readonly kind: 'replace-collection';
+        readonly target: SceneTarget;
+        readonly collection: Key;
+        readonly items: readonly CollectionItem<Key>[];
+      }
+    : never;
+
+export type CollectionEditIntent =
+  | UpdateCollectionItemIntent
+  | InsertCollectionItemIntent
+  | RemoveCollectionItemIntent
+  | ReplaceCollectionIntent;
+
+export interface ClearBindingIntent {
+  readonly kind: 'clear-binding';
+  readonly target: SceneTarget;
+  readonly binding: BindingTarget;
+}
+
+export interface SetBindingSourceIntent {
+  readonly kind: 'set-binding-source';
+  readonly target: SceneTarget;
+  readonly binding: BindingTarget;
+  readonly source: ValueSource;
+}
+
+export type BindingEditIntent = ClearBindingIntent | SetBindingSourceIntent;
+
+/** Exact semantic editor vocabulary. */
+export type EditIntent =
+  | SetPropertyIntent
+  | CollectionEditIntent
+  | BindingEditIntent;
+
+/** Canonical logical slot replaced by the next preview of the same gesture. */
+export function editIntentKey(intent: EditIntent): string {
+  const target = sceneTargetKey(intent.target);
+  switch (intent.kind) {
+    case 'set-property':
+      return JSON.stringify([
+        'property',
+        target,
+        propertyTargetKey(intent.property),
+      ]);
+    case 'update-collection-item':
+      return JSON.stringify([
+        'collection-item',
+        target,
+        intent.collection,
+        intent.itemId,
+      ]);
+    case 'insert-collection-item':
+      return JSON.stringify([
+        'collection-insert',
+        target,
+        intent.collection,
+        intent.itemId,
+      ]);
+    case 'remove-collection-item':
+      return JSON.stringify([
+        'collection-remove',
+        target,
+        intent.collection,
+        intent.itemId,
+      ]);
+    case 'replace-collection':
+      return JSON.stringify(['collection-replace', target, intent.collection]);
+    case 'clear-binding':
+    case 'set-binding-source':
+      return JSON.stringify([
+        'binding',
+        target,
+        bindingTargetKey(intent.binding),
+      ]);
+  }
+}

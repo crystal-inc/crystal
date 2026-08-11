@@ -1,13 +1,15 @@
-import {
-  flipTransform,
-  getParentWorldOffset,
-  type FlipAxis,
-} from '@repo/engine/geometry';
+import { flipTransform, type FlipAxis } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { BaseNode, TransformComponent } from '@repo/engine/nodes';
-import type { NodeLiveEditIntent } from '@repo/renderer';
+import type { BaseNode } from '@repo/engine/nodes';
+import {
+  createSetPropertyIntent,
+  type EditIntent,
+} from '@repo/engine/operations';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneNodes,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
@@ -22,25 +24,32 @@ import { flipSelection } from '@/features/editor/core/operations/flipSelection';
  * checker saying a word.
  */
 type PerElementField = 'x' | 'y' | 'width' | 'height' | 'rotation';
+type NumericTransformField = PerElementField | 'skew';
+
+const NUMERIC_TRANSFORM_PROPERTIES = {
+  x: { kind: 'component-field', component: 'transform', path: ['x'] },
+  y: { kind: 'component-field', component: 'transform', path: ['y'] },
+  width: { kind: 'component-field', component: 'transform', path: ['width'] },
+  height: { kind: 'component-field', component: 'transform', path: ['height'] },
+  rotation: {
+    kind: 'component-field',
+    component: 'transform',
+    path: ['rotation'],
+  },
+  skew: { kind: 'component-field', component: 'transform', path: ['skew'] },
+} as const;
 
 /**
  * Reactive transform bindings for a selection.
  *
- * Every write — single or multi, scrub or typed — produces per-id FULL-transform
- * component PATCHES and hands them to the live-edit binding (`useLiveEditSession().write`):
- * a scrub-drag previews each patch on the presence overlay every frame and
+ * Every write — single or multi, scrub or typed — produces exact transform
+ * property intents and hands them to the live-edit binding: a scrub previews
+ * each batch on the LocalScene overlay every frame and
  * collapses to ONE labeled undo entry on release (pause-proof); a typed edit
- * writes a single atomic. The hook never mutates the graph itself — the gesture's
- * commit applies the patches.
- *
- * A transform patch's `x`/`y` are **WORLD-space** (the contract the presence
- * render path and `writeOverridesToGraph`'s world→local commit both assume). The
- * The panel edits LOCAL coordinates, so each patch converts local→world by
- * ADDING the parent's world offset (`getParentWorldOffset` — the SAME primitive
- * `writeOverridesToGraph` subtracts on commit, so the round-trip lands the exact
- * local value the panel intended, at any nesting depth). For a line/arrow, X/Y
- * are the minimum endpoint coordinates; changing either translates the stored
- * canonical transform without changing its length or rotation.
+ * writes a single atomic. Semantic values are canonical LOCAL component values;
+ * projection and commit share that contract. For a line/arrow, X/Y are the
+ * minimum endpoint coordinates; changing either translates the stored canonical
+ * transform without changing its length or rotation.
  *
  * EVERY FIELD WRITES PER ELEMENT, AND SO DOES A MULTI-SELECTION. Typing a number
  * sets it on each selected element independently: three elements at 10°, 45° and
@@ -89,49 +98,33 @@ export function useTransform(ids: readonly string[]) {
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 
-  const isLineOrArrow = nodes.length > 0 && nodes.every((n) => n.type === 'line' || n.type === 'arrow');
+  const isLineOrArrow =
+    nodes.length > 0 &&
+    nodes.every((n) => n.type === 'line' || n.type === 'arrow');
   const exists = nodes.length > 0;
 
   /**
-   * Build a per-id FULL-transform WORLD patch from a LOCAL partial: spread the
-   * node's current transform, apply the change, convert x/y local→world. Returns
-   * `null` when the node is gone.
-   *
-   * The partial arrives as a FUNCTION OF THE NODE, so this is the one place that
-   * looks the node up. Callers need it — the X/Y write reads the node's panel
-   * position, the flip reads its rotation and skew — and taking a plain object
-   * would make each of them repeat the lookup and the missing-node guard.
-   *
-   * The partial is typed against the transform COMPONENT — the one vocabulary
-   * for "some fields of a node's placement", shared with the canvas gestures.
-   * `flipTransform` produces `flipHorizontal` and `skew` as well as the box
-   * fields, and those have to be part of the checked contract rather than
-   * surviving on the spread alone.
+   * Build one exact transform property intent from a canonical local value.
    */
-  const transformTarget = (
-    graph: SceneGraphLike,
-    id: string,
-    localPartial: (node: BaseNode) => Partial<TransformComponent>,
-  ): NodeLiveEditIntent | null => {
-    const node = graph.getNode(id);
-    if (!node) return null;
-    const merged = { ...node.components.transform, ...localPartial(node) };
-    const off = getParentWorldOffset(graph, node.parentId);
-    return {
-      kind: 'node',
-      id,
-      patch: { transform: { ...merged, x: merged.x + off.x, y: merged.y + off.y } },
-    };
-  };
+  const transformIntent = (
+    nodeId: string,
+    field: NumericTransformField,
+    value: number,
+  ): EditIntent =>
+    createSetPropertyIntent(
+      { kind: 'node', nodeId },
+      NUMERIC_TRANSFORM_PROPERTIES[field],
+      value,
+    );
 
   /** Read the graph, build per-id targets, dispatch to the gesture (no-op if empty). */
   const emit = (
     label: string,
-    build: (graph: SceneGraphLike) => (NodeLiveEditIntent | null)[],
+    build: (graph: SceneGraphLike) => (EditIntent | null)[],
   ) => {
     if (ids.length === 0) return;
     const graph = requireGraph();
-    const targets = build(graph).filter((t): t is NodeLiveEditIntent => t !== null);
+    const targets = build(graph).filter((t): t is EditIntent => t !== null);
     if (targets.length === 0) return;
     write(label, targets);
   };
@@ -150,9 +143,12 @@ export function useTransform(ids: readonly string[]) {
     valueFor: (node: BaseNode) => number,
   ) =>
     emit(label, (g) =>
-      ids.map((id) =>
-        transformTarget(g, id, (node) => ({ [field]: valueFor(node) })),
-      ),
+      ids.map((id) => {
+        const node = g.getNode(id);
+        return node === undefined
+          ? null
+          : transformIntent(id, field, valueFor(node));
+      }),
     );
 
   /** The stored origin that puts this node's DISPLAYED coordinate on `v`. */
@@ -164,7 +160,8 @@ export function useTransform(ids: readonly string[]) {
   const setY = (v: number) =>
     setOnEach(EDIT_LABEL.y, 'y', (n) => panelOrigin(n, 'y', v));
   const setWidth = (v: number) => setOnEach(EDIT_LABEL.width, 'width', () => v);
-  const setHeight = (v: number) => setOnEach(EDIT_LABEL.height, 'height', () => v);
+  const setHeight = (v: number) =>
+    setOnEach(EDIT_LABEL.height, 'height', () => v);
   const setRotation = (v: number) =>
     setOnEach(EDIT_LABEL.rotation, 'rotation', () => v);
 
@@ -173,15 +170,32 @@ export function useTransform(ids: readonly string[]) {
       void flipSelection(ids, axis);
       return;
     }
-    emit(label, (g) =>
-      ids.map((id) =>
-        transformTarget(g, id, ({ components: { transform: t } }) =>
-          flipTransform(
-            { flipHorizontal: t.flipHorizontal ?? false, rotation: t.rotation, skew: t.skew },
-            axis,
+    emit(label, (graph) =>
+      ids.flatMap((id) => {
+        const node = graph.getNode(id);
+        if (!node) return [];
+        const next = flipTransform(
+          {
+            flipHorizontal: node.components.transform.flipHorizontal ?? false,
+            rotation: node.components.transform.rotation,
+            skew: node.components.transform.skew,
+          },
+          axis,
+        );
+        return [
+          createSetPropertyIntent(
+            { kind: 'node', nodeId: id },
+            {
+              kind: 'component-field',
+              component: 'transform',
+              path: ['flipHorizontal'],
+            },
+            next.flipHorizontal,
           ),
-        ),
-      ),
+          transformIntent(id, 'rotation', next.rotation),
+          transformIntent(id, 'skew', next.skew),
+        ];
+      }),
     );
   };
 
@@ -199,7 +213,8 @@ export function useTransform(ids: readonly string[]) {
     setWidth,
     setHeight,
     setRotation,
-    toggleFlipHorizontal: () => writeFlip(EDIT_LABEL.flipHorizontal, 'horizontal'),
+    toggleFlipHorizontal: () =>
+      writeFlip(EDIT_LABEL.flipHorizontal, 'horizontal'),
     toggleFlipVertical: () => writeFlip(EDIT_LABEL.flipVertical, 'vertical'),
   };
 }

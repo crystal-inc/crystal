@@ -1,6 +1,6 @@
 /**
- * `useEditSelection` is the PATCH-based multi-id property write fan-out. It
- * routes per-id component patches through `useLiveEditSession`:
+ * `useEditSelection` is the semantic multi-target property write fan-out. It
+ * routes per-id intents through `useLiveEditSession`:
  *
  * - **Typed edit** (no active gesture) — each call is one discrete `doc.atomic`:
  *   all per-id patches land in ONE Yjs transaction (one shadow rebuild, one undo
@@ -20,7 +20,6 @@ import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene } from '@repo/engine/scene';
-import  type { NodeComponents } from '@repo/engine/nodes';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -35,10 +34,18 @@ async function setup(): Promise<{
   localScene: LocalScene;
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `t-${crypto.randomUUID()}`,
+  });
   const page = doc.getPages()[0];
-  page.sceneGraph.addNode({ ...createTestNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
-  page.sceneGraph.addNode({ ...createTestNode('rect', { appearance: { opacity: 1 } }), id: 'b' });
+  page.sceneGraph.addNode({
+    ...createTestNode('rect', { appearance: { opacity: 1 } }),
+    id: 'a',
+  });
+  page.sceneGraph.addNode({
+    ...createTestNode('rect', { appearance: { opacity: 1 } }),
+    id: 'b',
+  });
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
   // The discrete write routes through `state.commit` → the active doc; a scrub's
@@ -54,13 +61,16 @@ async function setup(): Promise<{
   return { doc, localScene, wrapper };
 }
 
-/** A FULL appearance component patch (node overrides are replace-semantics) that
- *  varies only opacity. */
-const setOpacityPatch =
-  (value: number) =>
-  (): Partial<NodeComponents> => ({
-    appearance: { opacity: value, visible: true, locked: false, blendMode: 'normal' },
-  });
+const setOpacityIntent = (value: number) => (nodeId: string) => ({
+  kind: 'set-property' as const,
+  target: { kind: 'node' as const, nodeId },
+  property: {
+    kind: 'component-field' as const,
+    component: 'appearance' as const,
+    path: ['opacity'] as const,
+  },
+  value,
+});
 
 const opacity = (doc: WorkspaceDoc, id: string) =>
   doc.getPages()[0].sceneGraph.getNode(id)?.components.appearance.opacity;
@@ -78,7 +88,7 @@ describe('useEditSelection', () => {
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useHarness(['a', 'b']), { wrapper });
     await act(async () => {
-      result.current.edit('Set opacity', setOpacityPatch(0.4));
+      result.current.edit('Set opacity', setOpacityIntent(0.4));
     });
 
     expect(opacity(doc, 'a')).toBe(0.4);
@@ -100,10 +110,10 @@ describe('useEditSelection', () => {
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useHarness(['a', 'b']), { wrapper });
     await act(async () => {
-      result.current.edit('Set opacity', setOpacityPatch(0.4));
+      result.current.edit('Set opacity', setOpacityIntent(0.4));
     });
     await act(async () => {
-      result.current.edit('Set opacity', setOpacityPatch(0.2));
+      result.current.edit('Set opacity', setOpacityIntent(0.2));
     });
 
     // `doc.atomic` isolates (stopCapturing at open + commit), so back-to-back
@@ -117,7 +127,7 @@ describe('useEditSelection', () => {
 
     const { result } = renderHook(() => useHarness(['a']), { wrapper });
     await act(async () => {
-      result.current.edit('Set opacity', setOpacityPatch(0.2));
+      result.current.edit('Set opacity', setOpacityIntent(0.2));
     });
 
     expect(opacity(doc, 'a')).toBe(0.2);
@@ -129,9 +139,37 @@ describe('useEditSelection', () => {
 
     const { result } = renderHook(() => useHarness([]), { wrapper });
     await act(async () => {
-      result.current.edit('Set opacity', setOpacityPatch(0.4));
+      result.current.edit('Set opacity', setOpacityIntent(0.4));
     });
 
+    expect(doc.undo.undoStackLength).toBe(baseline);
+  });
+
+  it('creates no undo entry when the requested value already matches', async () => {
+    const { doc, wrapper } = await setup();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useHarness(['a', 'b']), { wrapper });
+
+    await act(async () => {
+      result.current.edit('Set opacity', setOpacityIntent(1));
+    });
+
+    expect(doc.undo.undoStackLength).toBe(baseline);
+  });
+
+  it('commits no action for a gesture whose final value matches the document', async () => {
+    const { doc, wrapper } = await setup();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useHarness(['a']), { wrapper });
+
+    await act(async () => {
+      result.current.gesture.begin();
+      result.current.edit('Set opacity', setOpacityIntent(0.5));
+      result.current.edit('Set opacity', setOpacityIntent(1));
+      await result.current.gesture.commit('Set opacity');
+    });
+
+    expect(opacity(doc, 'a')).toBe(1);
     expect(doc.undo.undoStackLength).toBe(baseline);
   });
 
@@ -144,7 +182,9 @@ describe('useEditSelection', () => {
 
     act(() => {
       result.current.gesture.begin();
-      for (const v of [0.9, 0.8, 0.7, 0.6]) result.current.edit('Set opacity', setOpacityPatch(v));
+      for (const v of [0.9, 0.8, 0.7, 0.6]) {
+        result.current.edit('Set opacity', setOpacityIntent(v));
+      }
     });
 
     // Every id previews on the overlay; the committed graph is pristine — no
@@ -153,8 +193,12 @@ describe('useEditSelection', () => {
     expect(opacity(doc, 'b')).toBe(1);
     expect(graph.getVersion()).toBe(version);
     expect(doc.undo.undoStackLength).toBe(baseline);
-    expect(localScene.getEffectiveNode('a')!.components.appearance.opacity).toBe(0.6);
-    expect(localScene.getEffectiveNode('b')!.components.appearance.opacity).toBe(0.6);
+    expect(
+      localScene.getEffectiveNode('a')!.components.appearance.opacity,
+    ).toBe(0.6);
+    expect(
+      localScene.getEffectiveNode('b')!.components.appearance.opacity,
+    ).toBe(0.6);
 
     await act(async () => {
       await result.current.gesture.commit('Set opacity');
@@ -179,13 +223,13 @@ describe('useEditSelection', () => {
 
     act(() => {
       result.current.gesture.begin();
-      result.current.edit('Set opacity', setOpacityPatch(0.8));
+      result.current.edit('Set opacity', setOpacityIntent(0.8));
     });
     // Hold longer than the UndoManager's 500ms capture window (REAL time — the
     // previews touch no graph state, so there is nothing to coalesce anyway).
     await new Promise((r) => setTimeout(r, 600));
     act(() => {
-      result.current.edit('Set opacity', setOpacityPatch(0.5));
+      result.current.edit('Set opacity', setOpacityIntent(0.5));
     });
     await act(async () => {
       await result.current.gesture.commit('Set opacity');
@@ -204,7 +248,7 @@ describe('useEditSelection', () => {
 
     act(() => {
       result.current.gesture.begin();
-      result.current.edit('Set opacity', setOpacityPatch(0.3));
+      result.current.edit('Set opacity', setOpacityIntent(0.3));
     });
     expect(localScene.isOverridden('a')).toBe(true);
 

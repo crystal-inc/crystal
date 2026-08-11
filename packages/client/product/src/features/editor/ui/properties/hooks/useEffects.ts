@@ -1,14 +1,9 @@
 import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import {
-  useSceneStore,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
-import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
-import { materializeInstanceCollectionOverride } from '@repo/engine/scene';
-import { BLACK, equalEffect, type Effect } from '@repo/paint';
+import { BLACK, type Effect } from '@repo/paint';
+import { generateId } from '@repo/shared';
 
 function makeDefaultEffect(type: Effect['type']): Effect {
   switch (type) {
@@ -39,72 +34,56 @@ function makeDefaultEffect(type: Effect['type']): Effect {
 
 /**
  * Reactive effect bindings for a selection. See `useFill` for the
- * single/multi-id branching semantics and the scrub-vs-discrete write split:
- * `updateEffect` (radius / spread / offset scrubs + the shadow-color drag) routes
- * through the gesture patch path (`useEditSelection` → LocalScene preview → one
- * undo entry on release), while `addEffect` / `removeEffect` (one-shot structural
- * collection changes) stay discrete (`useImperativeEdit`).
+ * single/multi-id behavior. Every item and structural change uses a semantic
+ * collection intent; scrubs preview and commit once on release.
  */
 export function useEffects(ids: readonly string[]) {
-  const insertItem = useSceneStore((s) => s.insertCollectionItem);
-  const removeItem = useSceneStore((s) => s.removeCollectionItem);
-  const editImperative = useImperativeEdit(ids);
-  const editPatch = useEditSelection(ids);
-  const { itemsById } = useInstanceCollections(ids, 'effects');
+  const edit = useEditSelection(ids);
+  const { itemsById, itemIdsById } = useInstanceCollections(ids, 'effects');
 
   const effects = useMemo(
     () => (ids[0] ? (itemsById.get(ids[0]) ?? []) : []),
     [itemsById, ids],
   );
 
-  /** Full `effects` component for `id` with item `index` patched (replace
-   *  semantics), or `undefined` to skip. Reads the COMMITTED node — see
-   *  `useFill.patchItem` for the pristine-base rationale. */
-  const patchItem = (
-    id: string,
-    index: number,
-    patch: Partial<Effect>,
-  ): { effects: { effects: Effect[] } } | undefined => {
-    const cur = itemsById.get(id);
-    if (!cur || !cur[index]) return undefined;
-    const current = cur[index];
-    const updated = { ...current, ...patch } as Effect;
-    if (equalEffect(current, updated)) return undefined;
-    const next = cur.map((e, i) => (i === index ? updated : e));
-    return { effects: { effects: next } };
-  };
-
   return {
     effects,
     addEffect: (type: Effect['type']) => {
       const effect = makeDefaultEffect(type);
-      editImperative('Add effect', (id) => {
-        const inherited = itemsById.get(id) ?? [];
-        if (
-          materializeInstanceCollectionOverride(requireGraph(), id, 'effects', [
-            ...inherited,
-            effect,
-          ])
-        )
-          return;
-        insertItem(id, 'effects', effect);
-      });
+      edit('Add effect', (id) => ({
+        kind: 'insert-collection-item',
+        target: { kind: 'node', nodeId: id },
+        collection: 'effects',
+        itemId: generateId(),
+        item: effect,
+      }));
     },
     removeEffect: (index: number) =>
-      editImperative('Remove effect', (id) => {
-        const inherited = itemsById.get(id) ?? [];
-        if (
-          materializeInstanceCollectionOverride(
-            requireGraph(),
-            id,
-            'effects',
-            inherited.filter((_, itemIndex) => itemIndex !== index),
-          )
-        )
-          return;
-        removeItem(id, 'effects', index);
+      edit('Remove effect', (id) => {
+        const itemId = itemIdsById.get(id)?.[index];
+        return itemId === undefined
+          ? undefined
+          : {
+              kind: 'remove-collection-item',
+              target: { kind: 'node', nodeId: id },
+              collection: 'effects',
+              itemId,
+              itemIndex: index,
+            };
       }),
     updateEffect: (index: number, patch: Partial<Effect>) =>
-      editPatch(EDIT_LABEL.effect, (id) => patchItem(id, index, patch)),
+      edit(EDIT_LABEL.effect, (id) => {
+        const itemId = itemIdsById.get(id)?.[index];
+        return itemId === undefined
+          ? undefined
+          : {
+              kind: 'update-collection-item',
+              target: { kind: 'node', nodeId: id },
+              collection: 'effects',
+              itemId,
+              itemIndex: index,
+              changes: patch,
+            };
+      }),
   };
 }

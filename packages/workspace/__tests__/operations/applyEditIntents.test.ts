@@ -37,8 +37,12 @@ describe('applyEditIntents', () => {
     );
 
     expect(result.ok).toBe(true);
-    expect(fixture.graph.getNode(fixture.rectId)?.components.appearance.opacity).toBe(0.6);
-    expect(fixture.graph.getNode(fixture.childId)?.components.appearance.opacity).toBe(1);
+    expect(
+      fixture.graph.getNode(fixture.rectId)?.components.appearance.opacity,
+    ).toBe(0.6);
+    expect(
+      fixture.graph.getNode(fixture.childId)?.components.appearance.opacity,
+    ).toBe(1);
     expect(
       fixture.graph.getNode(fixture.instanceId)?.components.instanceOverrides
         ?.properties,
@@ -86,7 +90,9 @@ describe('applyEditIntents', () => {
     );
 
     expect(result.ok).toBe(false);
-    expect(fixture.graph.getNode(fixture.rectId)?.components.appearance.opacity).toBe(1);
+    expect(
+      fixture.graph.getNode(fixture.rectId)?.components.appearance.opacity,
+    ).toBe(1);
     expect(
       fixture.graph.getNode(fixture.instanceId)?.components.instanceOverrides
         ?.properties,
@@ -129,6 +135,52 @@ describe('applyEditIntents', () => {
         ?.properties,
     ).toHaveLength(2);
   });
+
+  it('stores a descendant collection edit on the instance without changing its source', async () => {
+    const fixture = await workspaceFixture('edit-intents-collection');
+    const sourceFill = fixture.graph.getNode(fixture.childId)?.components.fills
+      ?.fills[0];
+    if (sourceFill === undefined) throw new Error('expected a source fill');
+
+    const result = await fixture.runner.run('Edit fill', (mutation) =>
+      applyEditIntents(fixture.doc, mutation, {
+        pageId: fixture.pageId,
+        intents: [
+          {
+            kind: 'update-collection-item',
+            target: fixture.layerTarget,
+            collection: 'fills',
+            itemId: sourceFill.referenceId!,
+            itemIndex: 0,
+            changes: { opacity: 0.25 },
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(
+      fixture.graph.getNode(fixture.childId)?.components.fills?.fills[0]
+        ?.opacity,
+    ).toBe(1);
+    expect(
+      fixture.graph.getNode(fixture.instanceId)?.components.instanceOverrides
+        ?.properties,
+    ).toMatchObject([
+      {
+        layerPath: fixture.layerTarget.layerPath,
+        property: {
+          kind: 'component-field',
+          component: 'fills',
+          path: ['fills'],
+        },
+        value: {
+          kind: 'value',
+          value: [{ referenceId: sourceFill.referenceId, opacity: 0.25 }],
+        },
+      },
+    ]);
+  });
 });
 
 async function workspaceFixture(workspaceId: string) {
@@ -149,6 +201,19 @@ async function workspaceFixture(workspaceId: string) {
   const child = createTestNode('rect', {
     componentLayer: { id: layerId },
     appearance: { opacity: 1 },
+    fills: {
+      fills: [
+        {
+          referenceId: 'source-fill',
+          paint: {
+            type: 'solid',
+            color: { r: 1, g: 0, b: 0, a: 1 },
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    },
   });
   child.id = 'child';
   const instance = createTestNode('frame', {

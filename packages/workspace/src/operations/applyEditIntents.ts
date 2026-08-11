@@ -2,7 +2,7 @@ import {
   EditIntentRejectedError,
   planEditIntents,
   type EditIntent,
-  type PlannedSetPropertyIntent,
+  type PlannedEditIntent,
 } from '@repo/engine/operations';
 import type {
   CollectionItem,
@@ -29,16 +29,14 @@ export function applyEditIntents(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   input: ApplyEditIntentsInput,
-): readonly PlannedSetPropertyIntent[] {
+): readonly PlannedEditIntent[] {
   const graph = mutation.scene(input.pageId);
   const result = planEditIntents(
     {
       pageId: input.pageId,
       graph,
       components: doc.componentIndex,
-      ...(input.readOnly === undefined
-        ? {}
-        : { readOnly: input.readOnly }),
+      ...(input.readOnly === undefined ? {} : { readOnly: input.readOnly }),
     },
     input.intents,
   );
@@ -53,12 +51,18 @@ export function applyEditIntents(
 
 function applyPlannedEditIntent(
   graph: SceneGraphLike,
-  plan: PlannedSetPropertyIntent,
+  plan: PlannedEditIntent,
 ): void {
   const write = plan.write;
   if (write.kind === 'instance-property-override') {
     graph.updateComponent(write.instanceId, 'instanceOverrides', {
       properties: write.properties,
+    });
+    return;
+  }
+  if (write.kind === 'node-binding') {
+    graph.updateComponent(write.nodeId, 'valueSources', {
+      sources: write.sources,
     });
     return;
   }
@@ -68,9 +72,9 @@ function applyPlannedEditIntent(
 function applyNodeProperty(
   graph: SceneGraphLike,
   nodeId: string,
-  plan: PlannedSetPropertyIntent,
+  plan: PlannedEditIntent,
 ): void {
-  const property = plan.intent.property;
+  const property = plan.property;
   switch (property.kind) {
     case 'node-field':
       graph.updateNode(nodeId, { name: plan.effectiveNode.name });
@@ -90,39 +94,73 @@ function applyComponentField(
   graph: SceneGraphLike,
   nodeId: string,
   property: Extract<PropertyTarget, { readonly kind: 'component-field' }>,
-  plan: PlannedSetPropertyIntent,
+  plan: PlannedEditIntent,
 ): void {
+  if (
+    (property.component === 'fills' && property.path[0] === 'fills') ||
+    (property.component === 'strokes' && property.path[0] === 'strokes') ||
+    (property.component === 'effects' && property.path[0] === 'effects')
+  ) {
+    replacePlannedCollection(graph, nodeId, property.component, plan);
+    return;
+  }
   const component = plan.effectiveNode.components[property.component];
   if (component === undefined) return;
   const [field, nestedField] = property.path as readonly [string, string?];
   if (nestedField === undefined) {
-    const serialized = plan.write.kind === 'node-property'
-      ? plan.write.value
-      : undefined;
-    const value = serialized?.kind === 'value'
-      ? serialized.value
-      : property.component === 'children' && field === 'clipContent'
-        ? false
-        : undefined;
-    graph.updateComponent(
-      nodeId,
-      property.component,
-      { [field]: value } as never,
-    );
+    const serialized =
+      plan.write.kind === 'node-property' ? plan.write.value : undefined;
+    const value =
+      serialized?.kind === 'value'
+        ? serialized.value
+        : property.component === 'children' && field === 'clipContent'
+          ? false
+          : undefined;
+    graph.updateComponent(nodeId, property.component, {
+      [field]: value,
+    } as never);
     return;
   }
-  graph.updateComponent(
-    nodeId,
-    property.component,
-    { [field]: Reflect.get(component, field) } as never,
-  );
+  graph.updateComponent(nodeId, property.component, {
+    [field]: Reflect.get(component, field),
+  } as never);
+}
+
+function replacePlannedCollection(
+  graph: SceneGraphLike,
+  nodeId: string,
+  collection: CollectionKey,
+  plan: PlannedEditIntent,
+): void {
+  switch (collection) {
+    case 'fills':
+      graph.replaceCollectionItems(
+        nodeId,
+        collection,
+        collectionItems(plan.effectiveNode.components.fills, collection),
+      );
+      return;
+    case 'strokes':
+      graph.replaceCollectionItems(
+        nodeId,
+        collection,
+        collectionItems(plan.effectiveNode.components.strokes, collection),
+      );
+      return;
+    case 'effects':
+      graph.replaceCollectionItems(
+        nodeId,
+        collection,
+        collectionItems(plan.effectiveNode.components.effects, collection),
+      );
+  }
 }
 
 function applyCollectionItemField(
   graph: SceneGraphLike,
   nodeId: string,
   property: Extract<PropertyTarget, { readonly kind: 'collection-item-field' }>,
-  plan: PlannedSetPropertyIntent,
+  plan: PlannedEditIntent,
 ): void {
   const collection = property.component;
   const index = graph.findCollectionItemIndex(
@@ -131,9 +169,8 @@ function applyCollectionItemField(
     property.itemId,
   );
   if (index < 0) return;
-  const serialized = plan.write.kind === 'node-property'
-    ? plan.write.value
-    : undefined;
+  const serialized =
+    plan.write.kind === 'node-property' ? plan.write.value : undefined;
   if (serialized?.kind === 'absent') {
     graph.clearCollectionItemField(
       nodeId,
@@ -153,12 +190,9 @@ function applyCollectionItemField(
   );
   if (effective === undefined) return;
   const value = Reflect.get(effective, property.field);
-  graph.updateCollectionItem(
-    nodeId,
-    collection,
-    index,
-    { [property.field]: value } as never,
-  );
+  graph.updateCollectionItem(nodeId, collection, index, {
+    [property.field]: value,
+  } as never);
 }
 
 function collectionItems<Key extends CollectionKey>(
@@ -166,5 +200,5 @@ function collectionItems<Key extends CollectionKey>(
   key: Key,
 ): readonly CollectionItem<Key>[] {
   const value = (component as Record<string, unknown> | undefined)?.[key];
-  return Array.isArray(value) ? value as readonly CollectionItem<Key>[] : [];
+  return Array.isArray(value) ? (value as readonly CollectionItem<Key>[]) : [];
 }

@@ -8,7 +8,10 @@ import type {
 import { NODE_PROPERTY_SCHEMA } from '../../src/nodes/propertySchema/schema';
 import { COMPONENT_CONFIG } from '../../src/nodes/typeConfig/componentRegistry';
 import type { ComponentConfig } from '../../src/nodes';
-import type { SetPropertyIntent } from '../../src/operations/editIntents';
+import {
+  createSetPropertyIntent,
+  type SetPropertyIntent,
+} from '../../src/operations/editIntents';
 import type { TextField } from '../../src/variables/binding/textFields';
 import type { TextFieldValues } from '../../src/nodes/propertySchema/types';
 
@@ -114,6 +117,32 @@ describe('canonical property targets', () => {
     };
 
     expectTypeOf(intent.value).toEqualTypeOf<number>();
-    expectTypeOf(invalidIntent).toEqualTypeOf<SetPropertyIntent<typeof property>>();
+    expectTypeOf(invalidIntent).toEqualTypeOf<
+      SetPropertyIntent<typeof property>
+    >();
+  });
+
+  it('constructs an intent while preserving property and value correlation', () => {
+    const intent = createSetPropertyIntent(
+      { kind: 'node', nodeId: 'rect-1' },
+      {
+        kind: 'component-field',
+        component: 'appearance',
+        path: ['opacity'],
+      },
+      0.5,
+    );
+
+    expectTypeOf(intent.value).toEqualTypeOf<number>();
+    createSetPropertyIntent(
+      { kind: 'node', nodeId: 'rect-1' },
+      {
+        kind: 'component-field',
+        component: 'appearance',
+        path: ['opacity'],
+      },
+      // @ts-expect-error appearance.opacity requires a number
+      '0.5',
+    );
   });
 });
