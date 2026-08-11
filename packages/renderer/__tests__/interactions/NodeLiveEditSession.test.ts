@@ -5,7 +5,18 @@ import {
   createStandaloneSceneGraph,
   createTestNode,
 } from '@repo/engine/testing';
+import {
+  concatAffine,
+  mapAffinePoint,
+  transformAffine,
+  WorldTransformCache,
+} from '@repo/engine/geometry';
 import type { GesturePresence, KeyedPresence, PresenceProvider } from '../../src/core/PresenceProvider';
+import {
+  createEffectiveTransformFrame,
+  getEffectiveWorldCorners,
+  resolveEffectiveWorldAffine,
+} from '../../src/core/effectiveTransform';
 import { NodeLiveEditSession } from '../../src/interactions/NodeLiveEditSession';
 import type { CanvasStateProvider } from '../../src/types';
 
@@ -152,5 +163,129 @@ describe('NodeLiveEditSession', () => {
     });
     session.cancel();
     expect(presence.getLocalPresence()).toBeNull();
+  });
+
+  it('previews and commits the exact parent-local transform under an affine parent', async () => {
+    const { graph, localScene, presence, state } = setup();
+    graph.addNode({
+      ...createTestNode('frame', {
+        transform: {
+          x: 240,
+          y: -75,
+          width: 400,
+          height: 300,
+          rotation: 31,
+          skew: -18,
+          flipHorizontal: true,
+        },
+      }),
+      id: 'parent',
+    });
+    graph.moveNode('rect', 'parent');
+    const target = {
+      x: 43,
+      y: -22,
+      width: 137,
+      height: 68,
+      rotation: 47,
+      skew: 13,
+      flipHorizontal: true,
+    };
+    const session = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('local-transform')),
+      overlay: 'presence',
+      gestureId: 'panel',
+      kind: 'local-transform',
+    });
+
+    session.begin(['rect']);
+    session.preview({
+      kind: 'node',
+      id: 'rect',
+      patch: { transform: target },
+      transformSpace: 'local',
+    });
+
+    expect(presence.getLocalPresence()).toMatchObject({
+      gestureId: 'panel',
+      kind: 'local-transform',
+      nodeIds: ['rect'],
+    });
+    const frame = createEffectiveTransformFrame(presence.getLocalPresence());
+    const effectiveWorld = resolveEffectiveWorldAffine(
+      graph,
+      new WorldTransformCache(),
+      'rect',
+      frame,
+    );
+    expect(effectiveWorld).toEqual(
+      concatAffine(
+        transformAffine(graph.getNode('parent')!.components.transform),
+        transformAffine(target),
+      ),
+    );
+    const expectedCorners = [
+      { x: 0, y: 0 },
+      { x: target.width, y: 0 },
+      { x: target.width, y: target.height },
+      { x: 0, y: target.height },
+    ].map((point) => mapAffinePoint(effectiveWorld, point));
+    expect(
+      getEffectiveWorldCorners(
+        graph,
+        new WorldTransformCache(),
+        presence,
+        'rect',
+        frame,
+      ),
+    ).toEqual(expectedCorners);
+
+    await session.commit('Panel transform');
+
+    expect(graph.getNode('rect')?.components.transform).toEqual(target);
+    expect(presence.getLocalPresence()).toBeNull();
+  });
+
+  it('rejects conflicting transform spaces before publishing or committing', async () => {
+    const { graph, localScene, presence, state } = setup();
+    const original = graph.getNode('rect')!.components.transform;
+    const localSession = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('local')),
+      overlay: 'presence',
+      kind: 'local-transform',
+    });
+    localSession.begin();
+
+    expect(() => localSession.preview({
+      kind: 'node',
+      id: 'rect',
+      patch: { transform: { ...original, x: 99 } },
+      transformSpace: 'world',
+    })).toThrow(/transform space/i);
+    expect(presence.getLocalPresence()).toBeNull();
+    await localSession.commit('Rejected local transform');
+    expect(graph.getNode('rect')?.components.transform).toEqual(original);
+    expect(state.commit).not.toHaveBeenCalled();
+
+    const worldSession = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('world')),
+      overlay: 'presence',
+      kind: 'drag',
+    });
+    worldSession.begin();
+    expect(() => worldSession.preview({
+      kind: 'node',
+      id: 'rect',
+      patch: { transform: { ...original, x: 99 } },
+      transformSpace: 'local',
+    })).toThrow(/transform space/i);
+    expect(presence.getLocalPresence()).toBeNull();
+    worldSession.cancel();
   });
 });

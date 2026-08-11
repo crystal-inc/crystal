@@ -15,6 +15,7 @@ import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNode
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
 import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
+import type { GestureKind } from '@repo/renderer';
 
 interface SourceablePropertyInputProps {
   nodeId: string;
@@ -60,6 +61,8 @@ interface SourceablePropertyInputProps {
   affordance?: ReactNode;
   /** Domain-owned lifecycle for semantic previews such as text marks. */
   editBinding?: NumberEditBinding;
+  /** Presence gesture used for this field's owned scrub session. */
+  liveEditKind?: GestureKind;
 }
 
 /** Round/format a px number the same way `Input.Provider` displays it. */
@@ -123,6 +126,7 @@ export function SourceablePropertyInput({
   inputId: suppliedInputId,
   affordance,
   editBinding,
+  liveEditKind,
 }: SourceablePropertyInputProps) {
   const generatedInputId = useId();
   const inputId = suppliedInputId ?? generatedInputId;
@@ -264,7 +268,7 @@ export function SourceablePropertyInput({
       <Input.Provider
         value={value}
         onChange={handleScrub}
-        onScrubStart={editBinding?.begin ?? begin}
+        onScrubStart={editBinding?.begin ?? (() => begin(liveEditKind))}
         onScrubEnd={editBinding?.end ?? end}
         onScrubCancel={editBinding?.cancel ?? cancel}
         min={min}

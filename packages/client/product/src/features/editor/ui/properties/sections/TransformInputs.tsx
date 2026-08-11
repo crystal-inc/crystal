@@ -197,6 +197,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
           >
             <Properties.Grid>
               <PropertyInput
+                liveEditKind='local-transform'
                 nodeId={firstId}
                 target={{ kind: 'transform', field: 'x' }}
                 label='X'
@@ -206,6 +207,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                 mixedDetails={popover('x')}
               />
               <PropertyInput
+                liveEditKind='local-transform'
                 nodeId={firstId}
                 target={{ kind: 'transform', field: 'y' }}
                 label='Y'
@@ -226,6 +228,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
           <Properties.Field>
             <Properties.Grid>
               <PropertyInput
+                liveEditKind='local-transform'
                 label={<RotateCw size={12} />}
                 ariaLabel='Rotation'
                 value={valueOrFallback<number>(rotation, 0)}
@@ -261,6 +264,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
             <Properties.Field>
               <Properties.Grid>
                 <PropertyInput
+                  liveEditKind='local-transform'
                   nodeId={firstId}
                   target={{ kind: 'transform', field: 'width' }}
                   label={wLabel}
@@ -272,6 +276,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                   mixedDetails={popover('width')}
                 />
                 <PropertyInput
+                  liveEditKind='local-transform'
                   nodeId={firstId}
                   target={{ kind: 'transform', field: 'height' }}
                   label={hLabel}

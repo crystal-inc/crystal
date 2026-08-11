@@ -1,6 +1,5 @@
 import {
   flipTransform,
-  getParentWorldOffset,
   type FlipAxis,
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
@@ -33,12 +32,9 @@ type PerElementField = 'x' | 'y' | 'width' | 'height' | 'rotation';
  * writes a single atomic. The hook never mutates the graph itself — the gesture's
  * commit applies the patches.
  *
- * A transform patch's `x`/`y` are **WORLD-space** (the contract the presence
- * render path and `writeOverridesToGraph`'s world→local commit both assume). The
- * The panel edits LOCAL coordinates, so each patch converts local→world by
- * ADDING the parent's world offset (`getParentWorldOffset` — the SAME primitive
- * `writeOverridesToGraph` subtracts on commit, so the round-trip lands the exact
- * local value the panel intended, at any nesting depth). For a line/arrow, X/Y
+ * A panel transform patch is explicitly parent-local. Preview and commit carry
+ * the same full local component, so an affine parent never needs to be reduced
+ * to an offset or reconstructed at the product boundary. For a line/arrow, X/Y
  * are the minimum endpoint coordinates; changing either translates the stored
  * canonical transform without changing its length or rotation.
  *
@@ -93,8 +89,8 @@ export function useTransform(ids: readonly string[]) {
   const exists = nodes.length > 0;
 
   /**
-   * Build a per-id FULL-transform WORLD patch from a LOCAL partial: spread the
-   * node's current transform, apply the change, convert x/y local→world. Returns
+   * Build a per-id FULL-transform LOCAL patch from a LOCAL partial: spread the
+   * node's current transform and apply the change. Returns
    * `null` when the node is gone.
    *
    * The partial arrives as a FUNCTION OF THE NODE, so this is the one place that
@@ -116,11 +112,11 @@ export function useTransform(ids: readonly string[]) {
     const node = graph.getNode(id);
     if (!node) return null;
     const merged = { ...node.components.transform, ...localPartial(node) };
-    const off = getParentWorldOffset(graph, node.parentId);
     return {
       kind: 'node',
       id,
-      patch: { transform: { ...merged, x: merged.x + off.x, y: merged.y + off.y } },
+      patch: { transform: merged },
+      transformSpace: 'local',
     };
   };
 

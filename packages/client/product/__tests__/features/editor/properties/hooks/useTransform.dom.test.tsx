@@ -175,7 +175,7 @@ describe('useTransform', () => {
       { wrapper },
     );
     act(() => {
-      result.current.g.begin();
+      result.current.g.begin('local-transform');
       result.current.t.setX(100);
     });
     expect(
@@ -533,7 +533,7 @@ describe('useTransform', () => {
     );
 
     act(() => {
-      result.current.g.begin();
+      result.current.g.begin('local-transform');
       for (const v of [20, 40, 60, 80]) result.current.t.setX(v);
     });
 
@@ -582,7 +582,7 @@ describe('useTransform', () => {
     // `properties/sections/TransformInputs.perElementFields.dom.test.tsx`,
     // driving the real field.)
     act(() => {
-      result.current.g.begin();
+      result.current.g.begin('local-transform');
       for (const v of [40, 50, 60]) result.current.t.setWidth(v);
     });
     // Nothing committed mid-scrub.
