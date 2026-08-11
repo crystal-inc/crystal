@@ -6,7 +6,7 @@ import { runExport } from '@/features/editor/core/operations/runExport';
 import { reportOpFailure } from '@/features/editor/core/operations/reportOpFailure';
 
 /** A fresh export row — PNG @1× with no suffix (the common design-tool default). */
-function makeDefaultExportSetting(): ExportSetting {
+export function makeDefaultExportSetting(): ExportSetting {
   return { format: 'png', scale: 1, suffix: '', contentsOnly: true };
 }
 
@@ -30,15 +30,22 @@ export function useExportSettings(ids: readonly string[]) {
 
   const write = (next: ExportSetting[]) => {
     if (!nodeId) return;
-    reportOpFailure(setExportSettings({ nodeId, settings: next }), 'Update export settings');
+    reportOpFailure(
+      setExportSettings({ nodeId, settings: next }),
+      'Update export settings',
+    );
   };
 
   return {
     settings,
     addExport: () => write([...settings, makeDefaultExportSetting()]),
-    updateExport: (index: number, patch: Partial<ExportSetting>) =>
-      write(settings.map((s, i) => (i === index ? { ...s, ...patch } : s))),
-    removeExport: (index: number) => write(settings.filter((_, i) => i !== index)),
+    updateExport: (index: number, patch: Partial<ExportSetting>) => {
+      const current =
+        settings.length > 0 ? settings : [makeDefaultExportSetting()];
+      write(current.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+    },
+    removeExport: (index: number) =>
+      write(settings.filter((_, i) => i !== index)),
     runExport: (setting: ExportSetting) => {
       if (nodeId) void runExport({ nodeId, setting });
     },

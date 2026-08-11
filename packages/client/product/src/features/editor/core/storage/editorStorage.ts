@@ -22,7 +22,13 @@ export const EDITOR_STORAGE_KEYS = {
   inspectorWidth: 'panel:inspector:width',
   inspectorCollapsed: 'panel:inspector:collapsed',
   variablesSurface: 'variablesSurface',
+  workSpaceWidth: 'panel:workSpace:width',
+  workSpaceCollapsed: 'panel:workSpace:collapsed',
   canvasPreferences: 'canvasPreferences',
+  /** User-defined frame sizes shown in the "Create Frame" inspector's Custom group. */
+  customFramePresets: 'customFramePresets',
+  /** Collapsed page groups, keyed by workspace id then group id. */
+  pageGroupCollapse: 'pageGroupCollapse',
 } as const;
 
 const PREFIX = 'editor:';

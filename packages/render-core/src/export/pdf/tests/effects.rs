@@ -44,7 +44,6 @@ fn emit_fx(
         &mut SkiaTypefaceEmbedder::new(),
     )
 }
-
 fn drop_shadow() -> Effect {
     Effect {
         kind: EffectKind::DropShadow,
@@ -316,4 +315,3 @@ fn effect_island_geometry_is_the_node_box_plus_outset_not_the_page() {
         "an over-cap island is rejected"
     );
 }
-

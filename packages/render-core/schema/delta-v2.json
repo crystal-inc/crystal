@@ -118,7 +118,7 @@
       { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
       { "name": "rotation", "type": "f32" }, { "name": "fontSizePx", "type": "f32" },
       { "name": "color", "type": "u32" },
-      { "name": "flags", "type": "u8", "bits": ["selected", "hovered"] },
+      { "name": "flags", "type": "u8", "bits": ["selected", "hovered", "sizeBadge"] },
       { "name": "_pad", "type": "u8" }, { "name": "textByteLen", "type": "u16" }
     ],
     "cursorRecord": [

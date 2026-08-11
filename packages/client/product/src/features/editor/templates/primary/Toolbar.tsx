@@ -1,6 +1,5 @@
-import type { CSSProperties } from "react";
-import { useToolShortcuts, useActiveTool } from "@/features/editor/core/hooks";
-import { Toolbar } from "@/features/editor/ui/toolbar";
+import { useToolShortcuts, useActiveTool } from '@/features/editor/core/hooks';
+import { Toolbar } from '@/features/editor/ui/toolbar';
 import {
   MoveTool,
   HandTool,
@@ -19,37 +18,26 @@ import {
   TextTool,
   CommentTool,
   ComponentsTool,
-} from "@/features/editor/ui/toolbar/tools";
+} from '@/features/editor/ui/toolbar/tools';
 import {
   MoveMenuTrigger,
   FrameMenuTrigger,
   ShapeMenuTrigger,
   PenMenuTrigger,
-} from "@/features/editor/ui/toolbar/triggers";
-
-const TOOLBAR_SURFACE_STYLE: CSSProperties = {
-  background: "#ffffff",
-  border: "none",
-  boxShadow: "var(--app-surface-shadow)",
-  backdropFilter: "none",
-  WebkitBackdropFilter: "none",
-};
+} from '@/features/editor/ui/toolbar/triggers';
 
 export function PrimaryToolbar() {
   useToolShortcuts();
   const { activeTool, setTool } = useActiveTool();
 
   return (
-    <Toolbar.Provider orientation="horizontal">
-      <div role="toolbar" aria-label="Editor tools">
-        <Toolbar.Bar
-          className="!px-2 !py-1 gap-0.5"
-          style={TOOLBAR_SURFACE_STYLE}
-        >
+    <Toolbar.Provider orientation='horizontal' menuResetKey={activeTool}>
+      <div role='toolbar' aria-label='Editor tools'>
+        <Toolbar.Bar className='gap-1'>
           <Toolbar.Menu
-            active={activeTool === "move"}
-            label="Move"
-            onPrimaryClick={() => setTool("move")}
+            active={activeTool === 'move'}
+            label='Move'
+            onPrimaryClick={() => setTool('move')}
           >
             <Toolbar.Menu.Trigger>
               <MoveMenuTrigger />
@@ -59,10 +47,11 @@ export function PrimaryToolbar() {
               <HandTool />
             </Toolbar.Menu.Items>
           </Toolbar.Menu>
+          <Toolbar.Separator />
           <Toolbar.Menu
-            active={activeTool === "frame" || activeTool === "section"}
-            label="Frame"
-            onPrimaryClick={() => setTool("frame")}
+            active={activeTool === 'frame' || activeTool === 'section'}
+            label='Frame'
+            onPrimaryClick={() => setTool('frame')}
           >
             <Toolbar.Menu.Trigger>
               <FrameMenuTrigger />
@@ -74,9 +63,9 @@ export function PrimaryToolbar() {
             </Toolbar.Menu.Items>
           </Toolbar.Menu>
           <Toolbar.Menu
-            active={activeTool === "shapes"}
-            label="Shapes"
-            onPrimaryClick={() => setTool("shapes")}
+            active={activeTool === 'shapes'}
+            label='Shapes'
+            onPrimaryClick={() => setTool('shapes')}
           >
             <Toolbar.Menu.Trigger>
               <ShapeMenuTrigger />
@@ -92,9 +81,9 @@ export function PrimaryToolbar() {
             </Toolbar.Menu.Items>
           </Toolbar.Menu>
           <Toolbar.Menu
-            active={activeTool === "pen"}
-            label="Pen"
-            onPrimaryClick={() => setTool("pen")}
+            active={activeTool === 'pen'}
+            label='Pen'
+            onPrimaryClick={() => setTool('pen')}
           >
             <Toolbar.Menu.Trigger>
               <PenMenuTrigger />
@@ -105,6 +94,7 @@ export function PrimaryToolbar() {
             </Toolbar.Menu.Items>
           </Toolbar.Menu>
           <TextTool />
+          <Toolbar.Separator />
           <CommentTool />
           <ComponentsTool />
         </Toolbar.Bar>

@@ -95,6 +95,9 @@ function flatBoxCorners(box: FlatChromeBox): Point[] {
   );
 }
 
+/** Non-opaque accent so the badge's opaque-alpha policy is observable. */
+const SELECTION_COLOR = 0x3b82f680;
+
 describe('collectSelectionChrome', () => {
   it('returns null when nothing is selected', () => {
     const graph = makeGraph({ a: makeNode('a') });
@@ -104,6 +107,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result).toEqual({ selection: [], sizeBadges: [] });
   });
@@ -118,6 +122,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection).toHaveLength(1);
     const sel = result.selection[0]!;
@@ -135,6 +140,8 @@ describe('collectSelectionChrome', () => {
     // One box, one size badge, text "100 × 50".
     expect(result.sizeBadges).toHaveLength(1);
     expect(result.sizeBadges[0]!.text).toBe('100 × 50');
+    expect(result.sizeBadges[0]!.sizeBadge).toBe(true);
+    expect(result.sizeBadges[0]!.color).toBe(0x3b82f6ff);
   });
 
   it('converts the selected node rotation from engine degrees to wire radians', () => {
@@ -147,6 +154,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     // The engine speaks degrees; the chrome wire + Rust paint pass consume radians.
     expect(result.selection[0]!.bbox.rotation).toBeCloseTo(Math.PI / 2, 6);
@@ -160,6 +168,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection).toEqual([]);
     expect(result.sizeBadges).toEqual([]);
@@ -176,6 +185,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     // Two per-node records (no handles) + ONE scope box (with handles): both
     // nodes share a parent, so they are one scope.
@@ -233,6 +243,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     const primary = result.selection.filter((s) => s.showHandles);
@@ -261,6 +272,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection[0]!.usesComponentAccent).toBe(true);
   });
@@ -280,6 +292,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     expect(result.selection[0]!.usesComponentAccent).toBe(true);
@@ -301,6 +314,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     expect(result.selection).toHaveLength(3);
@@ -322,6 +336,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     expect(result.selection).toHaveLength(3);
@@ -372,6 +387,7 @@ describe('collectSelectionChrome', () => {
         graph,
         presence: noPresence,
         worldTransformCache: new WorldTransformCache(),
+        selectionColor: SELECTION_COLOR,
       });
 
       const componentScopeRecords = result.selection.filter(
@@ -406,6 +422,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     const dropTarget = result.selection.find((s) => s.isDropTarget);
     expect(dropTarget).toBeDefined();
@@ -442,6 +459,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     const bbox = result.selection[0]!.bbox;
     expect(bbox.rotation).toBeCloseTo((ROTATION * Math.PI) / 180, 9);
@@ -472,6 +490,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     const outlines = result.selection.filter(
       (s) => !s.showHandles && !s.isDropTarget,
@@ -511,6 +530,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     const expected = getNodeWorldCorners(graph, child.id)!;
     const childOutline = result.selection.find(
@@ -553,6 +573,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection[0]!.handleMask).toBe(HANDLE_BIT.e | HANDLE_BIT.w);
   });

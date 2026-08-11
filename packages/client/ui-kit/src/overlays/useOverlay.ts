@@ -10,8 +10,13 @@ import {
 } from './floating';
 import { overlayMiddleware } from './overlayMiddleware';
 
-/** An overlay anchor: a live element, a static rect, or a raw point. */
-export type OverlayAnchor = HTMLElement | DOMRect | { x: number; y: number };
+export interface OverlayVirtualAnchor {
+  readonly contextElement?: HTMLElement;
+  getBoundingClientRect(): DOMRect;
+}
+
+/** An overlay anchor: a live element, a static rect, a raw point, or a virtual reference. */
+export type OverlayAnchor = HTMLElement | DOMRect | { x: number; y: number } | OverlayVirtualAnchor;
 
 type Interactions = ReturnType<typeof useInteractions>;
 
@@ -47,6 +52,7 @@ export interface UseOverlayOptions {
   placement?: Placement;
   role?: 'menu' | 'listbox' | 'dialog' | 'tooltip';
   gap?: number;
+  viewportPadding?: number;
   /** Defaults: escapeKey true, outsidePress true. */
   dismiss?: { escapeKey?: boolean; outsidePress?: boolean };
 }
@@ -65,9 +71,13 @@ export function useOverlay({
   placement,
   role = 'dialog',
   gap,
+  viewportPadding,
   dismiss,
 }: UseOverlayOptions): UseOverlayReturn {
-  const middleware = useMemo(() => overlayMiddleware({ gap }), [gap]);
+  const middleware = useMemo(
+    () => overlayMiddleware({ gap, viewportPadding }),
+    [gap, viewportPadding],
+  );
 
   const floating = useFloating({
     open,
@@ -79,14 +89,18 @@ export function useOverlay({
 
   const { refs } = floating;
 
-  // Element anchors use the live reference; rect/point anchors go through a
-  // virtual element (getBoundingClientRect) via setPositionReference. A null
-  // anchor (trigger not mounted yet) skips positioning — without this guard a
-  // `?? new DOMRect()` fallback in a caller would loop the effect.
+  // Element anchors use the live reference; virtual/rect/point anchors go
+  // through setPositionReference. A null anchor (trigger not mounted yet)
+  // skips positioning — without this guard a `?? new DOMRect()` fallback in a
+  // caller would loop the effect.
   useLayoutEffect(() => {
     if (!anchor) return;
     if (anchor instanceof HTMLElement) {
       refs.setReference(anchor);
+      return;
+    }
+    if ('getBoundingClientRect' in anchor) {
+      refs.setPositionReference(anchor);
       return;
     }
     const rect =

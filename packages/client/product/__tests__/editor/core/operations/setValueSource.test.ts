@@ -29,7 +29,6 @@ const cleanups: Array<() => void> = [];
 afterEach(() => {
   for (const fn of cleanups.splice(0)) fn();
 });
-
 async function setup() {
   const doc = await WorkspaceTesting.open({ workspaceId: `ws-${Math.random().toString(36).slice(2)}` });
   setCurrentDoc(doc);
@@ -505,4 +504,3 @@ describe('setValueSource — inherited instance collection target', () => {
     expect(graph.getNode(instance.id)!.components.valueSources).toBeUndefined();
   });
 });
-

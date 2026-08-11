@@ -9,10 +9,14 @@ interface SectionProps {
   /** Controlled open state. When provided, `onOpenChange` should be too. */
   open?: boolean;
   onOpenChange?: (next: boolean) => void;
-  /** Override body container classes (default: `px-3 pb-3`). */
+  /** Override body classes (default: 12px horizontal, 10px bottom). */
   bodyClassName?: string;
   /** Override the header's horizontal padding while preserving its height. */
   headerClassName?: string;
+  /** Disables the header toggle while leaving a separate header action usable. */
+  toggleDisabled?: boolean;
+  /** Keeps the section collapsible while hiding its disclosure glyph. */
+  showDisclosure?: boolean;
   /**
    * Label typography tier. `'section'` (default) is a top-level section header;
    * `'label'` is a smaller sub-header for a section revealed under another (e.g.
@@ -28,8 +32,10 @@ export function Section({
   action,
   open: controlledOpen,
   onOpenChange,
-  bodyClassName = 'px-3 pb-3',
-  headerClassName = 'pl-5 pr-3',
+  bodyClassName = 'px-3 pb-2.5',
+  headerClassName = 'px-3',
+  toggleDisabled = false,
+  showDisclosure = true,
   labelSize = 'section',
 }: SectionProps): JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -49,26 +55,29 @@ export function Section({
       className='last:border-b-0'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
-      {/* Header right inset (pr-3) matches the body's, so a header action (+, a
-          toggle) lands in the SAME right column as the rows' gutter buttons. */}
-      <div className={`flex items-center w-full py-3 ${headerClassName}`}>
+      <div className={`flex h-9 w-full items-center ${headerClassName}`}>
         <button
           type='button'
           onClick={handleToggle}
+          disabled={toggleDisabled}
           aria-expanded={open}
-          className='flex items-center gap-1 flex-1 cursor-pointer'
+          className={`flex min-w-0 flex-1 items-center gap-1 ${toggleDisabled ? 'cursor-default' : 'cursor-pointer'}`}
         >
           <span
             className={`${labelSize === 'section' ? 'text-section-label' : 'text-label'} font-medium text-foreground-secondary`}
           >
             {label}
           </span>
-          <ChevronDown
-            size={10}
-            className={`text-foreground-muted transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
-          />
+          {showDisclosure ? (
+            <ChevronDown
+              size={10}
+              className={`text-editor-label-muted transition-transform duration-200 ${open ? '' : '-rotate-90'}`}
+            />
+          ) : null}
         </button>
-        {action && <div onClick={(e) => e.stopPropagation()}>{action}</div>}
+        {action && (
+          <div onClick={(event) => event.stopPropagation()}>{action}</div>
+        )}
       </div>
       {open && <div className={bodyClassName}>{children}</div>}
     </div>

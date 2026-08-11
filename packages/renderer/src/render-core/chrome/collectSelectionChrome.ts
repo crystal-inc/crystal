@@ -40,6 +40,8 @@ export interface CollectSelectionChromeInputs {
   graph: SceneGraphLike;
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
+  /** Theme selection accent in 0xRRGGBBAA straight wire format. */
+  selectionColor: number;
 }
 
 export interface CollectedSelectionChrome {
@@ -53,12 +55,10 @@ function badgeText(width: number, height: number): string {
   return `${Math.round(width)} × ${Math.round(height)}`;
 }
 
-function sizeBadge(box: {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}): FlatChromeLabel {
+function sizeBadge(
+  box: { x: number; y: number; width: number; height: number },
+  selectionColor: number,
+): FlatChromeLabel {
   return {
     x: box.x,
     y: box.y,
@@ -66,9 +66,11 @@ function sizeBadge(box: {
     h: box.height,
     rotation: 0,
     fontSize: SIZE_BADGE_FONT_PX,
-    color: 0xffffffff,
+    // Keep the theme accent's RGB and force the badge itself fully opaque.
+    color: (((selectionColor >>> 8) << 8) | 0xff) >>> 0,
     selected: true,
     hovered: false,
+    sizeBadge: true,
     text: badgeText(box.width, box.height),
   };
 }
@@ -82,6 +84,7 @@ export function collectSelectionChrome(
     graph,
     presence,
     worldTransformCache,
+    selectionColor,
   } = inputs;
   const selection: FlatChromeSelection[] = [];
   const sizeBadges: FlatChromeLabel[] = [];
@@ -197,7 +200,7 @@ export function collectSelectionChrome(
       isDropTarget: false,
       handleMask: soleNode ? handleMaskForNode(soleNode) : ALL_HANDLES_MASK,
     });
-    sizeBadges.push(sizeBadge(box));
+    sizeBadges.push(sizeBadge(box, selectionColor));
   }
 
   return { selection, sizeBadges };
