@@ -184,6 +184,8 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|_window, _event| {
+            // Development and pre-macOS 26 releases use flattened fallbacks.
+            // macOS 26+ release bundles leave the layered asset untouched.
             #[cfg(target_os = "macos")]
             if let Some(theme) = platform::macos::app_icon::theme_change(_event) {
                 if let Err(error) = platform::macos::app_icon::apply(theme) {
@@ -245,8 +247,9 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             // Tauri applies its configured development icon during its own
-            // Ready handling. Run our appearance-aware override afterward so
-            // the initial icon is correct in both development and bundles.
+            // Ready handling. Reapply the appearance-aware fallback afterward
+            // in development and pre-macOS 26 releases. Newer release bundles
+            // use Assets.car and are left untouched.
             #[cfg(target_os = "macos")]
             if platform::macos::app_icon::initial_update(&event) {
                 if let Some(window) = app_handle.get_webview_window("main") {
