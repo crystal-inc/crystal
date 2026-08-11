@@ -28,7 +28,9 @@
 //! affects render-core's internal dirty space.
 
 use crate::render::arrows::ARROWHEAD_LENGTH;
-use crate::scene::paint_data::{ArrowheadKind, EffectKind, StrokePosition};
+use crate::scene::paint_data::{ArrowheadKind, StrokePosition};
+
+use super::registry::{reach_contribution, ReachContribution};
 use crate::scene::shape::{Kind, Shape};
 
 /// A Gaussian blur's write extent past the silhouette: 3σ at σ = radius/2 (see
@@ -53,8 +55,9 @@ fn blur_write_reach(radius: f32) -> f32 {
 /// * **layer blur** — symmetric `1.5·radius` on every side (it wraps the
 ///   node's whole scope).
 /// * **inner shadow / backgroundBlur** — 0 outward: an inner shadow is
-///   SrcIn-clipped to the silhouette; a backdrop node's frost paints in the
-///   screen-space backdrop pass, never into tiles.
+///   SrcIn-clipped to the silhouette, and a backdrop filter draws only inside
+///   it. A backdrop filter READS past the box, but reach is a WRITE-extent
+///   budget — its read is covered by the tile bleed margin instead.
 /// * **stroke + shadow SUM** (not max): a stroke-ring's shadow lands
 ///   `stroke_outset + shadow reach` past the box.
 /// * **text-stroke / arrowhead reach** — uniform, folded by max (see
@@ -82,8 +85,10 @@ pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
     // [left, top, right, bottom] effect write-extent, max over visible effects.
     let mut fx = [0.0_f32; 4];
     for effect in shape.effects.iter().filter(|e| e.visible) {
-        match effect.kind {
-            EffectKind::DropShadow => {
+        match reach_contribution(effect) {
+            // Displaced per side by the effect's local offset, so a shadow
+            // pushed right reaches further right and less far left.
+            ReachContribution::OffsetShadowTail => {
                 let grow = effect.spread + blur_write_reach(effect.radius);
                 let (dx, dy) = effect.offset;
                 fx[0] = fx[0].max((-dx + grow).max(0.0));
@@ -91,16 +96,17 @@ pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
                 fx[2] = fx[2].max((dx + grow).max(0.0));
                 fx[3] = fx[3].max((dy + grow).max(0.0));
             }
-            EffectKind::Blur => {
+            ReachContribution::UniformBlurTail => {
                 let reach = blur_write_reach(effect.radius);
                 for side in &mut fx {
                     *side = side.max(reach);
                 }
             }
-            // Inner shadow: SrcIn-clipped to the silhouette — never paints
-            // outside the box. BackgroundBlur: painted in the screen-space
-            // backdrop pass, not into tiles. Both are 0 outward.
-            EffectKind::InnerShadow | EffectKind::BackgroundBlur => {}
+            // Confined to the silhouette: an inner shadow is clipped into it and
+            // a backdrop filter draws only inside it. A backdrop filter READS
+            // past the box, but reach is a WRITE-extent budget — its read is
+            // covered by the tile bleed margin instead.
+            ReachContribution::None => {}
         }
     }
 

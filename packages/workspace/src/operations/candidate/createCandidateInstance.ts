@@ -1,5 +1,5 @@
-import { createNode, type BaseNode } from "@repo/engine/nodes";
-import type { SceneGraph } from "@repo/engine/scene";
+import { createInstanceNode, type BaseNode } from '@repo/engine/nodes';
+import type { SceneGraph } from '@repo/engine/scene';
 
 export interface PreparedCandidateInstance {
   readonly nodeId: string;
@@ -19,7 +19,7 @@ export interface PreparedCandidateInstance {
 export function buildCandidateInstanceNode(
   prepared: PreparedCandidateInstance,
 ): BaseNode {
-  const instance = createNode("frame", {
+  const instance = createInstanceNode({
     transform: {
       x: 0,
       y: 0,
@@ -27,11 +27,8 @@ export function buildCandidateInstanceNode(
       height: prepared.height,
       rotation: 0,
     },
-    fills: { fills: [] },
-    instance: {
-      mainComponentId: prepared.componentSetId,
-      activeVariantId: prepared.activeVariantId,
-    },
+    mainComponentId: prepared.componentSetId,
+    activeVariantId: prepared.activeVariantId,
   });
   instance.id = prepared.nodeId;
   instance.name = prepared.componentSetName;

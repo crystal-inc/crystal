@@ -128,6 +128,25 @@ describe('clearValueSourceEntries', () => {
     expect(node.components.valueSources!.sources['transform:height']).toEqual({ source: '{h}' });
   });
 
+  it('composes sequential clears inside one outer transaction', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addRect(graph);
+    writeValueSourceEntries(graph, id, [
+      { target: { kind: 'transform', field: 'width' }, source: '{w}' },
+      { target: { kind: 'transform', field: 'height' }, source: '{h}' },
+      { target: { kind: 'transform', field: 'x' }, source: '{x}' },
+    ]);
+
+    graph.batchUpdate(() => {
+      clearValueSourceEntry(graph, id, 'transform:width');
+      clearValueSourceEntry(graph, id, 'transform:height');
+    });
+
+    expect(graph.getNode(id)!.components.valueSources?.sources).toEqual({
+      'transform:x': { source: '{x}' },
+    });
+  });
+
   it('drops the valueSources component when the last entry is removed', () => {
     const graph = createStandaloneSceneGraph();
     const id = addRect(graph);

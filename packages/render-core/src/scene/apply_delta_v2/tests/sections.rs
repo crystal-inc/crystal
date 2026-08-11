@@ -6,8 +6,8 @@ use super::*;
 use crate::delta::generated_layout_v2::{
     ARROWHEAD_ARROW, ARROWHEAD_NONE, BLEND_LINEAR_DODGE, BLEND_MULTIPLY, BLEND_NORMAL,
     CORE_FLAG_CLIP_CONTENT, CORE_FLAG_FLIP_HORIZONTAL, CORE_FLAG_VISIBLE,
-    FILL_RULE_EVENODD, HANDLE_FLAG_OUT, IMAGE_FIT_COVER, KIND_GROUP, KIND_IMAGE, KIND_LINE,
-    KIND_PATH, KIND_RECT, KIND_TEXT, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE,
+    FILL_RULE_EVENODD, HANDLE_FLAG_OUT, IMAGE_FIT_COVER, KIND_GROUP, KIND_IMAGE, KIND_INSTANCE,
+    KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE,
     SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, VERTEX_MIRRORED, VERTEX_STRAIGHT,
 };
 use crate::scene::apply_delta_v2::apply_delta_v2;
@@ -17,6 +17,29 @@ use crate::scene::paint_data::{
 };
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
+
+#[test]
+fn instance_retains_appearance_section_presence_even_when_empty() {
+    let mut buf = Vec::new();
+    write_header(&mut buf, 1, true);
+    let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
+    spec.section_mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
+
+    let mut sections = fills_section(&[]);
+    sections.extend_from_slice(&0u16.to_le_bytes());
+    write_upsert(&mut buf, &spec, &sections);
+
+    let mut pool = ShapesPool::new();
+    apply_delta_v2(&mut pool, &buf).unwrap();
+    let instance = pool.get(1).unwrap();
+
+    assert_eq!(
+        instance.instance_appearance_overrides,
+        SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
+    );
+    assert!(instance.fills.is_empty());
+    assert!(instance.effects.is_empty());
+}
 
 #[test]
 fn group_decodes_as_body_less_container_with_effect_and_children() {

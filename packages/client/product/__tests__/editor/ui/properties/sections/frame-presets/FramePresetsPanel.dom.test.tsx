@@ -25,7 +25,9 @@ afterEach(() => {
 
 function renderPanel() {
   return renderWithDoc(<FramePresetsPanel />, {
-    setup: (doc) => attachSceneGraph(doc.getPages()[0].sceneGraph),
+    setup: (doc) => {
+      attachSceneGraph(doc.getPages()[0].sceneGraph);
+    },
   });
 }
 

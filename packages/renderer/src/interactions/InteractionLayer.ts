@@ -3,6 +3,23 @@ import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
 import { devTrace, devTraceObjectId } from '@repo/shared';
 
+export interface EscapeContext {
+  pointerEvent: PointerEvent;
+  canvas: HTMLCanvasElement;
+}
+
+export type EscapeResolution =
+  | {
+      handled: false;
+      releasePointer: false;
+      task?: undefined;
+    }
+  | {
+      handled: true;
+      releasePointer: boolean;
+      task?: Promise<void>;
+    };
+
 export interface InputHandler extends EnginePlugin {
   readonly priority: number;
   isActiveInMode(mode: InteractionMode): boolean;
@@ -10,12 +27,14 @@ export interface InputHandler extends EnginePlugin {
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
   onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
+  onEscape(context: EscapeContext): EscapeResolution;
   onCancel(
     reason: InteractionCancelReason,
     event?: PointerEvent,
     canvas?: HTMLCanvasElement,
   ): void;
   isInteractionActive(): boolean;
+  isEscapeActive(): boolean;
 }
 
 export type InteractionCancelReason =
@@ -41,7 +60,13 @@ export abstract class BaseInputHandler implements InputHandler {
   abstract canHandle(event: PointerEvent, canvas: HTMLCanvasElement): boolean;
   abstract onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void;
   abstract onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void;
-  abstract onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): void;
+  abstract onPointerUp(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void>;
+  onEscape(_context: EscapeContext): EscapeResolution {
+    return { handled: false, releasePointer: false };
+  }
   onCancel(
     _reason: InteractionCancelReason,
     event?: PointerEvent,
@@ -64,6 +89,9 @@ export abstract class BaseInputHandler implements InputHandler {
   isInteractionActive(): boolean {
     return false;
   }
+  isEscapeActive(): boolean {
+    return false;
+  }
   destroy(): void {}
 }
 
@@ -78,6 +106,8 @@ export class InteractionLayer extends EngineLayer {
   private activeGraph: unknown = null;
   private context: SharedEngineContext | null = null;
   private unsubscribeState: (() => void) | null = null;
+  private unsubscribeKeyboard: (() => void) | null = null;
+  private escapeTaskPending = false;
   private readonly handleWindowBlur = (): void => {
     this.cancelActive('window-blur');
   };
@@ -89,9 +119,53 @@ export class InteractionLayer extends EngineLayer {
       this.cancelActive('page-hidden');
     }
   };
+  private readonly handleKeydown = (event: KeyboardEvent): void => {
+    const context = this.context;
+    if (
+      !context ||
+      event.defaultPrevented ||
+      event.repeat ||
+      !isEscapeKey(event) ||
+      isEditableTarget(event.target)
+    ) {
+      return;
+    }
+    event.preventDefault();
+
+    if (this.escapeTaskPending) return;
+    const handler = this.escapeHandler();
+    if (handler) {
+      const resolution = handler.onEscape(this.escapeContext());
+      if (resolution.handled) {
+        if (resolution.releasePointer) this.clearActive();
+        this.trackEscapeTask(resolution.task);
+        return;
+      }
+      if (handler === this.activeHandler && !handler.isInteractionActive()) {
+        this.clearActive();
+      }
+    }
+
+    const state = context.state;
+    if (state.getEditingState().nodeId !== null) {
+      context.textEditing?.exitEditing();
+      return;
+    }
+    if (state.getEditingPathId() !== null) {
+      state.setEditingPathId(null);
+      return;
+    }
+    const tool = state.getActiveTool();
+    if (tool.activeTool !== 'move' || tool.activeSubTool !== 'move') {
+      state.setActiveSubTool('move', 'move');
+      return;
+    }
+    if (state.getSelection().selectedIds.size > 0) state.clearSelection();
+  };
 
   initAll(context: SharedEngineContext): void {
     this.context = context;
+    this.unsubscribeKeyboard = context.keyboard.onKeydown(this.handleKeydown);
     context.canvas.style.touchAction = 'none';
     this.plugins.sort(
       (a, b) => (b as InputHandler).priority - (a as InputHandler).priority,
@@ -264,6 +338,52 @@ export class InteractionLayer extends EngineLayer {
     });
   }
 
+  private trackEscapeTask(task: Promise<void> | undefined): void {
+    if (!task) return;
+    this.escapeTaskPending = true;
+    const tracked = this.context?.interactionTasks.track(task);
+    void tracked?.catch(() => {});
+    void task
+      .finally(() => {
+        this.escapeTaskPending = false;
+      })
+      .catch((error: unknown) => {
+        console.error('[InteractionLayer] Escape finalization failed', error);
+      })
+  }
+
+  private escapeContext(): EscapeContext {
+    const event = this.activeEvent;
+    return {
+      pointerEvent: new PointerEvent('pointerup', {
+        pointerId: event?.pointerId ?? 0,
+        pointerType: event?.pointerType ?? '',
+        isPrimary: event?.isPrimary ?? false,
+        clientX: event?.clientX ?? 0,
+        clientY: event?.clientY ?? 0,
+        screenX: event?.screenX ?? 0,
+        screenY: event?.screenY ?? 0,
+        ctrlKey: event?.ctrlKey ?? false,
+        altKey: event?.altKey ?? false,
+        shiftKey: event?.shiftKey ?? false,
+        metaKey: event?.metaKey ?? false,
+        button: 0,
+        buttons: 0,
+      }),
+      canvas: this.activeCanvas ?? this.context!.canvas,
+    };
+  }
+
+  private escapeHandler(): InputHandler | null {
+    if (this.activeHandler) return this.activeHandler;
+    return (
+      this.plugins.find((plugin) => {
+        const handler = plugin as InputHandler;
+        return handler.isActiveInMode(this.mode) && handler.isEscapeActive();
+      }) as InputHandler | undefined
+    ) ?? null;
+  }
+
   private captureContext(): void {
     const state = this.context?.state;
     this.activePageId = state?.getActivePageId() ?? null;
@@ -311,6 +431,8 @@ export class InteractionLayer extends EngineLayer {
 
   destroy(): void {
     this.cancelActive('destroy');
+    this.unsubscribeKeyboard?.();
+    this.unsubscribeKeyboard = null;
     window.removeEventListener('blur', this.handleWindowBlur);
     window.removeEventListener('pagehide', this.handlePageHide);
     document.removeEventListener(
@@ -322,4 +444,13 @@ export class InteractionLayer extends EngineLayer {
     this.context = null;
     super.destroy();
   }
+}
+
+function isEscapeKey(event: KeyboardEvent): boolean {
+  return event.key === 'Escape';
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return target.closest('input, textarea, select, [contenteditable]') !== null;
 }

@@ -17,7 +17,10 @@ class FakeResizeObserver {
   readonly observe = vi.fn();
   readonly unobserve = vi.fn();
 
-  constructor(readonly callback: ResizeObserverCallback) {
+  readonly callback: ResizeObserverCallback;
+
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback;
     FakeResizeObserver.instances.push(this);
   }
 

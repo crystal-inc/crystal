@@ -55,6 +55,9 @@ export function noopPointerInput(): PointerInput {
     async longPress() {},
     async dragBounds() {},
     async dragBoundsBy() {},
+    async beginDragBoundsBy() {
+      return { async release() {} };
+    },
     async dragBoundsThrough() {},
     async dragBoundsAndCancel() {},
     async wheel() {},
@@ -92,7 +95,7 @@ export type RecordedPointerCall =
       options: Omit<BoundsDragOptions, 'bounds'>;
     }>
   | Readonly<{
-      method: 'dragBoundsBy';
+      method: 'dragBoundsBy' | 'beginDragBoundsBy';
       bounds: Rect;
       delta: Point;
       options: GestureOptions | undefined;
@@ -158,6 +161,10 @@ export function recordingPointerInput(): RecordingPointerInput {
       async dragBoundsBy(bounds, delta, options) {
         record({ method: 'dragBoundsBy', bounds, delta, options });
       },
+      async beginDragBoundsBy(bounds, delta, options) {
+        record({ method: 'beginDragBoundsBy', bounds, delta, options });
+        return { async release() {} };
+      },
       async dragBoundsThrough(bounds, points, options) {
         record({
           method: 'dragBoundsThrough',
@@ -183,7 +190,7 @@ export function recordingPointerInput(): RecordingPointerInput {
   };
 }
 
-export const POINTER_TARGET_ACTION_COUNT = 10;
+export const POINTER_TARGET_ACTION_COUNT = 11;
 
 export async function exercisePointerTarget(
   target: PointerTargetActions,
@@ -199,6 +206,11 @@ export async function exercisePointerTarget(
     button: 'middle',
   });
   await target.dragBy({ x: 12, y: -4 }, { whileHolding: ['Meta'] });
+  const held = await target.beginDragBy(
+    { x: 18, y: 7 },
+    { whileHolding: ['Control'] },
+  );
+  await held.release();
   await target.dragThrough(
     [
       { x: 0.1, y: 0.1 },
@@ -269,8 +281,14 @@ export function expectedPointerTargetCalls(
       options: { whileHolding: ['Meta'] },
     },
     {
-      method: 'dragBoundsThrough',
+      method: 'beginDragBoundsBy',
       bounds: bounds[7] as Rect,
+      delta: { x: 18, y: 7 },
+      options: { whileHolding: ['Control'] },
+    },
+    {
+      method: 'dragBoundsThrough',
+      bounds: bounds[8] as Rect,
       points: [
         { x: 0.1, y: 0.1 },
         { x: 0.5, y: 0.6 },
@@ -280,13 +298,13 @@ export function expectedPointerTargetCalls(
     },
     {
       method: 'dragBoundsAndCancel',
-      bounds: bounds[8] as Rect,
+      bounds: bounds[9] as Rect,
       destination: { to: { x: 0.75, y: 0.25 } },
       options: { whileHolding: ['Control'] },
     },
     {
       method: 'wheel',
-      bounds: bounds[9] as Rect,
+      bounds: bounds[10] as Rect,
       options: {
         deltaX: 20,
         deltaY: -30,

@@ -57,12 +57,14 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
             }}
           />
         ) : (
-          <span
+          <button
+            type='button'
+            aria-label='Rename selected layer'
             onClick={handleStartEdit}
-            className='cursor-text truncate text-section-label font-medium text-foreground group-hover:border-b group-hover:border-foreground-muted/20'
+            className='max-w-full cursor-text truncate text-left text-section-label font-medium text-foreground group-hover:border-b group-hover:border-foreground-muted/20'
           >
             {nodeName}
-          </span>
+          </button>
         )}
         {location && (
           <span className='truncate text-caption font-[350] text-foreground-subtle'>
@@ -117,6 +119,7 @@ function NameInput({
     <input
       ref={inputRef}
       type='text'
+      aria-label='Node name'
       {...bindings}
       className='min-w-0 bg-transparent border-none text-section-label font-medium text-foreground focus:outline-none'
     />

@@ -50,6 +50,8 @@ import {
   TEXT_CONTAINER_HEADER_SIZE,
   TEXT_PARAGRAPH_HEADER_SIZE,
   TEXT_SPAN_RECORD_SIZE,
+  RADIAL_RECORD_SIZE,
+  RADIAL_FLAG_HAS_INNER_RATIO,
 } from '../../../src/render-core/generated/deltaLayoutV2';
 
 /** Reinterpret an f32 value as its unsigned 32-bit bit pattern. */
@@ -195,6 +197,11 @@ export interface DecodedPathV2 {
   subPaths: { closed: boolean; vertices: DecodedVertexV2[] }[];
 }
 
+export interface DecodedRadialV2 {
+  pointCount: number;
+  innerRatio: number | null;
+}
+
 export interface DecodedImageV2 {
   assetId: number;
   fit: number;
@@ -266,6 +273,7 @@ export interface DecodedShapeV2 {
   w: number;
   h: number;
   rotation: number;
+  skew: number;
   opacity: number;
   visible: boolean;
   clipContent: boolean;
@@ -278,6 +286,7 @@ export interface DecodedShapeV2 {
   effects: DecodedEffectV2[];
   points: DecodedPointsV2 | null;
   path: DecodedPathV2 | null;
+  radial?: DecodedRadialV2 | null;
   image: DecodedImageV2 | null;
   text: DecodedTextV2 | null;
   /** C.7 — interned variant id an instance snapshots (null for every other
@@ -615,6 +624,27 @@ function parsePath(c: Cursor): DecodedPathV2 {
   return { fillRule, subPaths };
 }
 
+function parseRadial(c: Cursor): DecodedRadialV2 {
+  const start = c.pos;
+  const pointCount = c.u16();
+  const flags = c.u8();
+  c.skip(1); // pad
+  const rawInnerRatio = c.f32();
+  if (c.pos - start !== RADIAL_RECORD_SIZE) throw new Error('invalid RADIAL record size');
+  if ((flags & ~RADIAL_FLAG_HAS_INNER_RATIO) !== 0) {
+    throw new Error(`unknown RADIAL flags ${flags}`);
+  }
+  if (pointCount < 3 || pointCount > 60 || !Number.isFinite(rawInnerRatio)) {
+    throw new Error('invalid radial geometry');
+  }
+  const innerRatio =
+    (flags & RADIAL_FLAG_HAS_INNER_RATIO) !== 0 ? rawInnerRatio : null;
+  if (innerRatio !== null && (innerRatio < 0 || innerRatio > 1)) {
+    throw new Error('invalid radial geometry');
+  }
+  return { pointCount, innerRatio };
+}
+
 function parseImage(c: Cursor): DecodedImageV2 {
   const assetId = c.u32();
   const fit = assertKnown(c.u8(), KNOWN_FIT_BYTES, 'image fit');
@@ -744,13 +774,14 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
   const path = (sectionMask & SECTION_BITS.path) !== 0 ? parsePath(c) : null;
   const image = (sectionMask & SECTION_BITS.image) !== 0 ? parseImage(c) : null;
   const text = (sectionMask & SECTION_BITS.text) !== 0 ? parseText(c, view, TEXT_BLOB_DECODER) : null;
-  // B.1a — COMPONENT-PROPS section (bit 128), parsed LAST (fixed wire order),
-  // dispatched on `kind`: an instance carries its values, a variant-child its
-  // three ref def-ids.
+  // B.1a — COMPONENT-PROPS section (bit 128), parsed after TEXT and before
+  // RADIAL in fixed wire order. Dispatch on `kind`: an instance carries its
+  // values, a variant-child its three ref def-ids.
   const componentPropsSection =
     (sectionMask & SECTION_BITS.componentProps) !== 0
       ? parseComponentProps(c, kind)
       : { refs: null, values: null };
+  const radial = (sectionMask & SECTION_BITS.radial) !== 0 ? parseRadial(c) : null;
   if (c.pos !== bodyEnd) {
     throw new Error(`bodyLen mismatch: parsed to ${c.pos}, declared end ${bodyEnd}`);
   }
@@ -761,6 +792,18 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
   const reserved = view.getUint32(bodyOff + CORE_OFFSETS._reserved, true);
   const instanceVariant = kind === 'instance' && reserved !== 0 ? reserved : null;
 
+  if (kind === 'polygon') {
+    if (radial === null || radial.innerRatio !== null || path !== null) {
+      throw new Error('invalid polygon geometry');
+    }
+  } else if (kind === 'star') {
+    if (radial === null || radial.innerRatio === null || path !== null) {
+      throw new Error('invalid star geometry');
+    }
+  } else if (radial !== null) {
+    throw new Error('RADIAL section is only valid for polygon/star');
+  }
+
   return {
     id: view.getUint32(bodyOff + CORE_OFFSETS.id, true),
     parent: view.getUint32(bodyOff + CORE_OFFSETS.parent, true),
@@ -770,6 +813,7 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
     w: view.getFloat32(bodyOff + CORE_OFFSETS.w, true),
     h: view.getFloat32(bodyOff + CORE_OFFSETS.h, true),
     rotation: view.getFloat32(bodyOff + CORE_OFFSETS.rotation, true),
+    skew: view.getFloat32(bodyOff + CORE_OFFSETS.skew, true),
     opacity: view.getFloat32(bodyOff + CORE_OFFSETS.opacity, true),
     visible: (flags & CORE_FLAGS.VISIBLE) !== 0,
     clipContent: (flags & CORE_FLAGS.CLIP_CONTENT) !== 0,
@@ -787,6 +831,7 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
     effects,
     points,
     path,
+    radial,
     image,
     text,
     instanceVariant,
@@ -937,6 +982,13 @@ function pathJson(path: DecodedPathV2): string {
   return `{"fill_rule":${path.fillRule},"sub_paths":[${subPaths}]}`;
 }
 
+function radialJson(radial: DecodedRadialV2): string {
+  return (
+    `{"point_count":${radial.pointCount}` +
+    `,"inner_ratio_bits":${radial.innerRatio === null ? 'null' : f32Bits(radial.innerRatio)}}`
+  );
+}
+
 function imageJson(image: DecodedImageV2): string {
   // Mirror the Rust dump's `write_image`: floats as f32 bit patterns, optional
   // blocks as `null` when absent, so the two dumps byte-match.
@@ -1025,6 +1077,7 @@ function shapeToCanonicalJsonV2(pool: DecodedPoolV2, s: DecodedShapeV2): string 
     `,"w_bits":${f32Bits(s.w)}` +
     `,"h_bits":${f32Bits(s.h)}` +
     `,"rotation_bits":${f32Bits(s.rotation)}` +
+    `,"skew_bits":${f32Bits(s.skew)}` +
     `,"opacity_bits":${f32Bits(s.opacity)}` +
     `,"visible":${s.visible}` +
     `,"clip_content":${s.clipContent}` +
@@ -1037,6 +1090,7 @@ function shapeToCanonicalJsonV2(pool: DecodedPoolV2, s: DecodedShapeV2): string 
     `,"effects":[${s.effects.map(effectJson).join(',')}]` +
     `,"points":${s.points !== null ? pointsJson(s.points) : 'null'}` +
     `,"path":${s.path !== null ? pathJson(s.path) : 'null'}` +
+    (s.radial != null ? `,"radial":${radialJson(s.radial)}` : '') +
     `,"image":${s.image !== null ? imageJson(s.image) : 'null'}` +
     `,"text":${s.text !== null ? textJson(s.text) : 'null'}` +
     `,"instance_variant":${s.instanceVariant !== null ? s.instanceVariant : 'null'}` +

@@ -63,3 +63,26 @@ export function parseLiteral(source: string, type: VariableType): ParsedLiteral 
   // string-like types (asset, other, fontFamily, textCase, textDecoration, string, ...)
   return { type: 'string', value: source };
 }
+
+/**
+ * A finite number written the way `parseLiteral` reads it back.
+ *
+ * `String(n)` switches to exponential notation below 1e-6 (`String(1e-7)` is
+ * `"1e-7"`), and the dimension grammar has no exponent — so a caller that
+ * stringifies a small number hands the parser something it must reject, and the
+ * edit that produced it is dropped. A percent field reaches that range as soon
+ * as someone types `0.00001`, since the field divides by a hundred.
+ *
+ * The inverse of the parser belongs beside it: the grammar owns both directions,
+ * or the next caller invents its own formatting and drifts.
+ */
+export function formatNumberLiteral(value: number): string {
+  const plain = String(value);
+  if (!plain.includes('e') && !plain.includes('E')) return plain;
+  // 20 fractional digits is past double precision, so nothing is lost that
+  // `String` would have kept; the trailing zeros it pads with are then dropped.
+  return value
+    .toFixed(20)
+    .replace(/(\.\d*?)0+$/, '$1')
+    .replace(/\.$/, '');
+}

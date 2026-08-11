@@ -29,6 +29,7 @@ The default selection is `full`. The current public suite tree is:
 ```text
 full
 └── editor
+    ├── components
     └── creation
         └── smoke
 ```
@@ -38,7 +39,9 @@ Select a suite, a spec, or a Mocha test name:
 ```sh
 pnpm e2e:web --suite smoke
 pnpm e2e:macos --suite smoke
+pnpm e2e:web --suite components
 pnpm e2e:web --suite creation
+pnpm e2e:web --spec specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts
 pnpm e2e:web --spec specs/editor/creation/create-frame.e2e.ts
 pnpm e2e:web --suite creation --grep "Rectangle"
 ```
@@ -83,6 +86,43 @@ pnpm e2e:macos --profile mac2
 pointer plugin. `mac2` drives the outer application through Appium Mac2. A spec
 is assigned to one or both profiles by the execution plan; profiles are run
 sequentially against the same built application.
+
+### Which macOS profile a spec belongs to
+
+The two are not two ways of doing the same thing. They differ in **what they can
+see** and in **what they can reach**, and those two facts decide everything:
+
+| | `macos-embedded` | `macos-mac2` |
+|---|---|---|
+| what it observes | the **DOM**, exactly as the web target does | the **native accessibility tree** |
+| how it points | the native pointer plugin — real events into the WebView | Appium `macos:` commands against the app |
+| can also do | — | native menus, window management, native dialogs, the system clipboard, deep links, permission prompts, file import, image comparison |
+
+So, in order:
+
+1. **The subject is macOS integration** — a native menu, a window, a save panel,
+   the system clipboard, a deep link, a permission prompt → **mac2**, because
+   nothing else can reach them.
+2. **The test compares images or imports a file** → **mac2**; `embedded`
+   registers no visual or file adapter, so those capabilities are absent there,
+   not merely untested.
+3. **Everything else** → **embedded**. Its observation is the document itself,
+   so an assertion means the same thing it means on web, while its input is
+   genuinely native — which is the combination that tells you the product works
+   under real macOS input without also testing the accessibility bridge.
+
+That last point is not theoretical. The bridge does not always report a web
+control's own geometry: measured on this app, a 32pt toolbar button reported
+174pt because an ancestor carried a CSS transform, and every control in that
+subtree was described at the untransformed position. A spec that depends on
+precise in-page geometry is on the wrong profile if it is on `mac2`.
+
+**Where the current assignment diverges.** The component-override and text specs
+run on `web-chromium` + `macos-mac2` and never on `embedded`, though by the rule
+above most of them belong on `embedded` — their subject is the document. They
+predate the rule. Moving them is a real change (a different input path, a
+different runtime), so it is a decision to take deliberately rather than a
+cleanup to slip in.
 
 At the workspace level:
 
@@ -139,12 +179,20 @@ catalog contains only:
 
 ```text
 empty
+text-properties
+component-instance-property-overrides
+selection-transforms
 ```
 
-This is intentional. Add a scenario only when a maintained test needs prepared
-scene data. Do not create a second workspace for every case, and do not add
-fixture UI that performs actions a user should perform through the real
-toolbar, canvas, properties panel, keyboard, or pointer.
+`component-instance-property-overrides` prepares a main component and three
+instances with distinct, observable appearance collections for the component
+override propagation contracts. The component also carries a caption, because
+which path paints an instance is decided by how many instances share it and only
+one of those paths used to draw text — it sits in the upper band of the card, so
+a new case sampling the centre is unaffected and one sampling the top is not. Add a scenario only when a maintained test
+needs prepared scene data. Do not create a second workspace for every case,
+and do not add fixture UI that performs actions a user should perform through
+the real toolbar, canvas, properties panel, keyboard, or pointer.
 
 To add a prepared scene:
 
@@ -156,6 +204,27 @@ To add a prepared scene:
 4. cover the positive catalog and reset behavior in framework/product tests.
 
 Builders add only scene data. The reset coordinator owns shared cleanup.
+
+### Opening a scenario by hand
+
+The same fixture the suite drives can be opened in a browser, which is how you
+see what a failing pixel assertion is actually looking at:
+
+```sh
+pnpm --filter web exec vite --mode e2e
+```
+
+Then `Open E2E workspace`, followed by the `Prepare E2E scenario: <id>` control.
+The controls are ordinary accessible buttons, so anything the harness can do is
+reachable by clicking.
+
+The mode matters and the flag has to reach Vite. `pnpm --filter web dev -- --mode
+e2e` does NOT pass it through — the app boots with `VITE_E2E` false and no
+scenario controls appear at all.
+
+Rendering behaviour additionally depends on a built WASM artifact, so a
+render-core change is invisible here until `pnpm --filter @repo/render-core
+build:wasm` has run.
 
 ## Exact viewport preconditions
 
@@ -177,6 +246,13 @@ Application dimensions come from the running browsing context's
 `innerWidth/innerHeight`. Requested outer window dimensions are never assumed
 to equal the usable application viewport.
 
+## Test catalogue
+
+Every test and the product rule it holds is listed in
+[`specs/README.md`](specs/README.md), in plain language. A new `it(...)` gets a
+line there — the list is what makes the suite reviewable as logic rather than as
+code.
+
 ## Authoring rules
 
 Product specs live under `e2e/specs`. Framework tests live under
@@ -187,6 +263,9 @@ Keep product files grouped by domain:
 ```text
 specs/
 └── editor/
+    ├── components/
+    │   └── instance-property-overrides/
+    │       └── instance-property-overrides.propagation.e2e.ts
     └── creation/
         ├── _runShapeCreationScenario.ts
         ├── creation.contracts.ts
@@ -218,6 +297,20 @@ expect(
 The harness provides physical input, accessible lookup, waits, lifecycle,
 window management, and failure evidence. It must not expose semantic commands
 such as “create node”, “select node”, or “set node bounds”.
+
+One exception is worth knowing when a spec reads oddly on macOS. On the Mac2
+profile a control that only needs ACTIVATING is clicked by NAME through the
+accessibility bridge rather than by a synthesized point, because the bridge does
+not always report a web control's own geometry. Two kinds of control cannot be
+reached that way, and the harness step says which it is: one that must hold
+KEYBOARD FOCUS afterwards, because naming activates a web input without focusing
+it; and a MENU ITEM, which the bridge does not activate by name at all — the menu
+stays open and nothing fires.
+
+The same rule governs scrolling: only a scroll container the caller NAMES is ever
+scrolled toward, because a wheel event is dispatched at a point, and one aimed
+anywhere else lands on the document and moves the scene the test is about to
+measure.
 
 Prefer:
 

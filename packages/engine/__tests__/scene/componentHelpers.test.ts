@@ -130,6 +130,78 @@ describe('isValidInstanceParent', () => {
 });
 
 describe('deepCloneSubtree', () => {
+  it('points a copied component set at its OWN variant, not the original', () => {
+    // A node's parent link is not its only reference. Copying a set while its
+    // `defaultVariantId` still names the source's variant produces a duplicate
+    // that renders — and follows every later edit to — the original component,
+    // which reads as a copy that ignores everything done to it.
+    const g = createStandaloneSceneGraph();
+    const set = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      component: { isComponent: true },
+      componentSet: { defaultVariantId: 'placeholder' },
+    });
+    g.addNode(set);
+    const variant = createNode('frame', {
+      transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+      component: { isComponent: true },
+    });
+    g.addNode(variant, set.id);
+    g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+
+    const clones = deepCloneSubtree(g, set.id);
+    const [clonedSet, clonedVariant] = clones;
+
+    expect(clonedSet!.components.componentSet?.defaultVariantId).toBe(clonedVariant!.id);
+    expect(clonedSet!.components.componentSet?.defaultVariantId).not.toBe(variant.id);
+  });
+
+  it('points a copied instance at the copied component when both are inside the subtree', () => {
+    const g = createStandaloneSceneGraph();
+    const wrapper = createNode('frame', {
+      transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+    });
+    g.addNode(wrapper);
+    const variant = createNode('frame', {
+      transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+      component: { isComponent: true },
+    });
+    g.addNode(variant, wrapper.id);
+    const instance = createNode('frame', {
+      transform: { x: 100, y: 0, width: 80, height: 80, rotation: 0 },
+      instance: { mainComponentId: variant.id, activeVariantId: variant.id },
+    });
+    g.addNode(instance, wrapper.id);
+
+    const clones = deepCloneSubtree(g, wrapper.id);
+    const clonedVariant = clones.find((c) => c.components.component !== undefined)!;
+    const clonedInstance = clones.find((c) => c.components.instance !== undefined)!;
+
+    expect(clonedInstance.components.instance?.mainComponentId).toBe(clonedVariant.id);
+    expect(clonedInstance.components.instance?.activeVariantId).toBe(clonedVariant.id);
+  });
+
+  it('keeps an instance pointing outside the subtree at the original component', () => {
+    // Duplicating a lone instance must keep it an instance of the SAME
+    // component — the reference is not part of what was copied.
+    const g = createStandaloneSceneGraph();
+    const variant = createNode('frame', {
+      transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+      component: { isComponent: true },
+    });
+    g.addNode(variant);
+    const instance = createNode('frame', {
+      transform: { x: 200, y: 0, width: 80, height: 80, rotation: 0 },
+      instance: { mainComponentId: variant.id, activeVariantId: variant.id },
+    });
+    g.addNode(instance);
+
+    const [clone] = deepCloneSubtree(g, instance.id);
+
+    expect(clone!.components.instance?.mainComponentId).toBe(variant.id);
+    expect(clone!.components.instance?.activeVariantId).toBe(variant.id);
+  });
+
   it('clones a single node with fresh ID', () => {
     const g = createStandaloneSceneGraph();
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });

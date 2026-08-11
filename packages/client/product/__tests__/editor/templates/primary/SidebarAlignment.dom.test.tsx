@@ -29,7 +29,9 @@ afterEach(() => {
 
 function renderSidebar() {
   return renderWithDoc(<Sidebar />, {
-    setup: (doc) => attachSceneGraph(doc.getPages()[0].sceneGraph),
+    setup: (doc) => {
+      attachSceneGraph(doc.getPages()[0].sceneGraph);
+    },
   });
 }
 

@@ -1,8 +1,11 @@
 import { browser } from '@wdio/globals';
+import { inspectorScrollContainer } from './inspector.ts';
 
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
+  readElementFocused,
+  waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
@@ -27,6 +30,11 @@ export interface PropertyControl {
   waitForValue(expected: string): Promise<void>;
   /** Activate a button-like property control as a user. */
   click(): Promise<void>;
+  /** Open a choice control and activate one visible option by name. */
+  chooseOption(
+    value: string,
+    options?: Readonly<{ filter?: boolean }>,
+  ): Promise<void>;
   /** Replace an editable value while preserving units and other syntax. */
   setValue(value: string): Promise<void>;
   /** Replace the numeric value using the same focus/edit/commit flow as a user. */
@@ -154,6 +162,55 @@ async function requireUniqueControl(
   return controls[0];
 }
 
+/**
+ * How a property control is clicked when the click must leave it HOLDING
+ * KEYBOARD FOCUS, because typing follows it.
+ */
+async function propertyActivationOptions(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Parameters<PropertyControlInput['clickControl']>[1]> {
+  return {
+    ...(await inspectorScrollContainer(target, automationProfile)),
+    mustBeAimed: 'takes-focus',
+  };
+}
+
+/** How a property control is clicked when it is only being activated. */
+async function propertyPressOptions(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Parameters<PropertyControlInput['clickControl']>[1]> {
+  return inspectorScrollContainer(target, automationProfile);
+}
+
+async function waitForControlFocused(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<void> {
+  await waitUntilValue(
+    async () => {
+      try {
+        return observedValue(
+          await readElementFocused(
+            target,
+            automationProfile,
+            await requireUniqueControl(target, automationProfile, name),
+          ),
+        );
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    (focused) => focused,
+    { description: `property control ${JSON.stringify(name)} to own keyboard focus` },
+  );
+}
+
 export async function createPropertyControl(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -171,7 +228,11 @@ export async function createPropertyControl(
     }
     await input.clickControl(
       await requireUniqueControl(target, automationProfile, name),
+      await propertyActivationOptions(target, automationProfile),
     );
+    if (automationProfile.id === 'macos-mac2') {
+      await waitForControlFocused(target, automationProfile, name);
+    }
     await input.keyboard.press('Meta+a');
     await input.keyboard.type(value);
     await input.keyboard.press('Enter');
@@ -189,8 +250,39 @@ export async function createPropertyControl(
       );
     },
     async click(): Promise<void> {
+      // Activation only — a button-like property control, with no typing after
+      // it. Asking for focus here would claim something this does not need.
       await input.clickControl(
         await requireUniqueControl(target, automationProfile, name),
+        await propertyPressOptions(target, automationProfile),
+      );
+    },
+    async chooseOption(
+      value: string,
+      options: Readonly<{ filter?: boolean }> = {},
+    ): Promise<void> {
+      if (value.trim().length === 0) {
+        throw new Error('Property option name cannot be empty');
+      }
+      // Opening a chooser only activates it. The trigger is a button, and a
+      // click never leaves a button holding focus on either route — what
+      // receives the filter text is the popup's own search field, which focuses
+      // itself on mount. Claiming otherwise would also make this click aim at a
+      // rect it does not need, and fail when that rect cannot be brought into
+      // view.
+      await input.clickControl(
+        await requireUniqueControl(target, automationProfile, name),
+        await propertyPressOptions(target, automationProfile),
+      );
+      if (options.filter === true) {
+        await input.keyboard.press('Meta+a');
+        await input.keyboard.type(value);
+      }
+      // The option list is portalled to the document body, so the Inspector is
+      // not its scroll container and naming it would fire wheels into a panel
+      // under an open popup — moving the anchor the popup is positioned against.
+      await input.clickControl(
+        await waitForUniqueByAccessibleName(target, automationProfile, value),
       );
     },
     setValue,

@@ -178,11 +178,11 @@ describe('PrimaryToolbar', () => {
     const { container } = render(<PrimaryToolbar />);
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
-    await user.click(screen.getByRole('button', { name: /Hand/ }));
+    await user.click(screen.getByRole('menuitemradio', { name: /Hand/ }));
     expect(useToolStore.getState().activeSubTools.move).toBe('hand');
 
     await user.click(screen.getByRole('button', { name: 'Frame menu' }));
-    await user.click(screen.getByRole('button', { name: /Section/ }));
+    await user.click(screen.getByRole('menuitemradio', { name: /Section/ }));
 
     expect(useToolStore.getState().activeTool).toBe('section');
     expect(selectionBubbles(container)).toHaveLength(1);
@@ -225,22 +225,23 @@ describe('PrimaryToolbar', () => {
     expect(surface?.classList.contains('py-1')).toBe(true);
     expect(menu.dataset.toolbarMenuAlign).toBe('surface-start');
     expect(menu.dataset.toolbarMenuGap).toBe('8');
-    expect(moveOption?.getAttribute('aria-pressed')).toBe('true');
-    expect(handOption?.getAttribute('aria-pressed')).toBe('false');
+    expect(moveOption?.getAttribute('role')).toBe('menuitemradio');
+    expect(moveOption?.getAttribute('aria-checked')).toBe('true');
+    expect(handOption?.getAttribute('aria-checked')).toBe('false');
     expect(moveOption?.classList.contains('h-8')).toBe(true);
     expect(moveOption?.classList.contains('h-7')).toBe(false);
     expect(moveOption?.classList.contains('px-3')).toBe(true);
     expect(
       moveOption?.classList.contains(
-        'aria-[pressed=true]:bg-[var(--app-toolbar-active-bg)]',
+        'aria-[checked=true]:bg-[var(--app-toolbar-active-bg)]',
       ),
     ).toBe(true);
     expect(
-      moveOption?.classList.contains('aria-[pressed=true]:text-foreground'),
+      moveOption?.classList.contains('aria-[checked=true]:text-foreground'),
     ).toBe(true);
     expect(
       moveOption?.classList.contains(
-        'aria-[pressed=true]:text-foreground-subtle',
+        'aria-[checked=true]:text-foreground-subtle',
       ),
     ).toBe(false);
     expect(moveOption?.classList.contains('rounded-[10px]')).toBe(true);

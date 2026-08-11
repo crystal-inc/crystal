@@ -9,7 +9,11 @@ export type {
   TextEditingEntrySelection,
 } from './types';
 export { createCreationPropertiesResolver } from './types';
-export type { Disposable, EnginePlugin, SharedEngineContext } from './core/EnginePlugin';
+export type {
+  Disposable,
+  EnginePlugin,
+  SharedEngineContext,
+} from './core/EnginePlugin';
 export type {
   PresenceProvider,
   GesturePresence,
@@ -18,10 +22,11 @@ export type {
   KeyedPresence,
 } from './core/PresenceProvider';
 // Local canvas-preference preview slot.
-export {
-  CANVAS_BACKGROUND_GESTURE_SLOT,
-} from './core/PresenceProvider';
-export type { InputHandler, InteractionCancelReason } from './interactions/InteractionLayer';
+export { CANVAS_BACKGROUND_GESTURE_SLOT } from './core/PresenceProvider';
+export type {
+  InputHandler,
+  InteractionCancelReason,
+} from './interactions/InteractionLayer';
 export type { EngineSystem } from './systems/SystemLayer';
 
 // Core
@@ -52,19 +57,26 @@ export type { RenderCoreHost } from './render-core/RenderCoreHost';
 // via `RenderCoreHandle.rasterExport`.
 export {
   createRenderCoreExportChannel,
-  createAsyncRenderCoreExportChannel,
   createStubExportChannel,
+  NativeExportTransport,
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
   type ExportChannel,
-  type ExportStep,
-  type ExportStepScheduler,
+  ExportStepScheduler,
   type ExportFormat,
   type ExportNodeOptions,
+  type PdfExportNodeOptions,
+  type PdfExportResourceLimits,
+  type RasterExportNodeOptions,
   type ExportRegionOptions,
   type ExportNodeIdResolver,
+  type ResolvedExportNode,
+  type ExportTransport,
+  type ExportTicket,
+  type ExportRequest,
   type RenderCoreExportExports,
-  type RenderCoreAsyncExport,
+  type NativeExportInvoke,
+  type NativeExportTransportOptions,
 } from './render-core/readback/ExportChannel';
 export {
   parseFrameMetrics,
@@ -79,7 +91,10 @@ export type { ViewportSink } from './systems/ViewportManager';
 
 // Layers
 export { SystemLayer } from './systems/SystemLayer';
-export { InteractionLayer, BaseInputHandler } from './interactions/InteractionLayer';
+export {
+  InteractionLayer,
+  BaseInputHandler,
+} from './interactions/InteractionLayer';
 
 // Systems
 export { ViewportManager } from './systems/ViewportManager';
@@ -98,7 +113,10 @@ export {
   type LayoutLiveEditUpdate,
   type SceneGeometryPlan,
 } from './systems/SceneGeometryProjection';
-export { SpatialIndexSystem, reconcileSpatialIndex } from './systems/SpatialIndexSystem';
+export {
+  SpatialIndexSystem,
+  reconcileSpatialIndex,
+} from './systems/SpatialIndexSystem';
 export { LodSystem } from './systems/LodSystem';
 
 // Handlers
@@ -120,7 +138,10 @@ export {
   type LiveEditSessionOptions,
 } from './interactions/LiveEditSession';
 export { NodeLiveEditSession } from './interactions/NodeLiveEditSession';
-export { StagedPathCreation, type StagedPathCreationOptions } from './interactions/StagedPathCreation';
+export {
+  StagedPathCreation,
+  type StagedPathCreationOptions,
+} from './interactions/StagedPathCreation';
 export type {
   NodeLiveEditFinalize,
   NodeLiveEditIntent,
@@ -130,12 +151,19 @@ export type {
 // (transform x/y world→local, collections item-wise). Reused by the product's
 // `useLiveEditSession` for the discrete typed-edit path so preview and typed edits
 // share ONE write model.
+export { writeOverridesToGraph } from './interactions/writeOverrides';
 export {
-  writeOverridesToGraph,
-} from './interactions/writeOverrides';
+  publishedSelectionFlipPatches,
+  type PublishedSelectionFlipInput,
+} from './interactions/gestures/publishedSelectionFlipPatches';
 
 export { calculateActiveFontCap } from './shapes/text/harfbuzzjs/calculateActiveFontCap';
-export { onFontRegistered, getAllRegistered } from './shapes/text/harfbuzzjs/fontRegistry';
+export {
+  onFontRegistered,
+  getAllRegistered,
+  isBundledFont,
+  isCodepointCovered,
+} from './shapes/text/harfbuzzjs/fontRegistry';
 export type { RegisteredFont } from './shapes/text/harfbuzzjs/fontRegistry';
 // CSS font-family string helper — quotes the family + appends the same
 // Inter / sans-serif fallback chain `buildCanvasFontString` uses. Surface

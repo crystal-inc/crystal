@@ -17,8 +17,10 @@ use crate::delta::generated_layout_v2::{
     PAINT_ANGULAR, PAINT_DIAMOND, PAINT_LINEAR, PAINT_RADIAL, PAINT_SOLID,
 };
 
-use super::paint_data::{Effect, Fill, GradientStop, ImageRef, Paint, PathData, PointsData, Stroke};
-use super::shape::{Kind, PropValue, Shape};
+use super::paint_data::{
+    Effect, Fill, GradientStop, ImageRef, Paint, PathData, PointsData, Stroke,
+};
+use super::shape::{Kind, PropValue, RadialShapeData, Shape};
 use super::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 
@@ -114,7 +116,11 @@ fn write_paint(out: &mut String, paint: &Paint) {
             out.push_str(",\"rgba\":");
             push_u32(out, *rgba);
         }
-        Paint::Linear { stops, angle, transform } => {
+        Paint::Linear {
+            stops,
+            angle,
+            transform,
+        } => {
             push_u32(out, PAINT_LINEAR as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
@@ -122,7 +128,12 @@ fn write_paint(out: &mut String, paint: &Paint) {
             push_bits(out, *angle);
             write_gradient_transform(out, transform);
         }
-        Paint::Radial { stops, center, radius, transform } => {
+        Paint::Radial {
+            stops,
+            center,
+            radius,
+            transform,
+        } => {
             push_u32(out, PAINT_RADIAL as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
@@ -132,7 +143,12 @@ fn write_paint(out: &mut String, paint: &Paint) {
             write_pair_bits(out, *radius);
             write_gradient_transform(out, transform);
         }
-        Paint::Angular { stops, center, angle, transform } => {
+        Paint::Angular {
+            stops,
+            center,
+            angle,
+            transform,
+        } => {
             push_u32(out, PAINT_ANGULAR as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
@@ -142,7 +158,12 @@ fn write_paint(out: &mut String, paint: &Paint) {
             push_bits(out, *angle);
             write_gradient_transform(out, transform);
         }
-        Paint::Diamond { stops, center, radius, transform } => {
+        Paint::Diamond {
+            stops,
+            center,
+            radius,
+            transform,
+        } => {
             push_u32(out, PAINT_DIAMOND as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
@@ -264,6 +285,17 @@ fn write_path(out: &mut String, path: &PathData) {
         out.push_str("]}");
     }
     out.push_str("]}");
+}
+
+fn write_radial(out: &mut String, radial: &RadialShapeData) {
+    out.push_str("{\"point_count\":");
+    out.push_str(&radial.point_count.to_string());
+    out.push_str(",\"inner_ratio_bits\":");
+    match radial.inner_ratio {
+        Some(inner_ratio) => push_bits(out, inner_ratio),
+        None => out.push_str("null"),
+    }
+    out.push('}');
 }
 
 fn write_image(out: &mut String, image: &ImageRef) {
@@ -452,6 +484,8 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
     push_bits(out, s.h);
     out.push_str(",\"rotation_bits\":");
     push_bits(out, s.rotation);
+    out.push_str(",\"skew_bits\":");
+    push_bits(out, s.skew);
     out.push_str(",\"opacity_bits\":");
     push_bits(out, s.opacity);
     out.push_str(",\"visible\":");
@@ -507,6 +541,10 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
     match &s.path {
         Some(path) => write_path(out, path),
         None => out.push_str("null"),
+    }
+    if let Some(radial) = &s.radial {
+        out.push_str(",\"radial\":");
+        write_radial(out, radial);
     }
     out.push_str(",\"image\":");
     match &s.image {
@@ -677,7 +715,10 @@ mod tests {
             blend_mode: BlendMode::Normal,
             opacity: 1.0,
             paint: Paint::Linear {
-                stops: vec![GradientStop { position: 0.0, rgba: 0xFF0000FF }],
+                stops: vec![GradientStop {
+                    position: 0.0,
+                    rgba: 0xFF0000FF,
+                }],
                 angle: 45.0,
                 transform: None,
             },
@@ -691,7 +732,9 @@ mod tests {
         let json = dump_json_v2(&pool);
         assert!(json.contains("\"flip_horizontal\":true"));
         assert!(json.contains("\"blend_mode\":2"));
-        assert!(json.contains("\"paint\":{\"type\":2,\"stops\":[{\"position_bits\":0,\"rgba\":4278190335}]"));
+        assert!(json.contains(
+            "\"paint\":{\"type\":2,\"stops\":[{\"position_bits\":0,\"rgba\":4278190335}]"
+        ));
         assert!(json.contains("\"start_arrowhead\":2,\"end_arrowhead\":1"));
         // Absent sections dump as empty arrays / nulls.
         assert!(json.contains("\"strokes\":[]"));

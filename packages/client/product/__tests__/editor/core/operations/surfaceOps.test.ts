@@ -188,8 +188,8 @@ describe('duplicateNodes (surface)', () => {
 
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.data.rootIds).toHaveLength(1);
-    const cloneId = res.data.rootIds[0]!;
+    expect(res.data!.rootIds).toHaveLength(1);
+    const cloneId = res.data!.rootIds[0]!;
     expect(cloneId).not.toBe('orig');
     // Both the original and the clone exist.
     expect(graph.getNode('orig')).toBeDefined();
@@ -220,7 +220,7 @@ describe('unwrapContainer (surface)', () => {
     expect(graph.getNode('F')).toBeUndefined();
     expect(graph.getNode('c1')!.parentId).toBeNull();
     expect(graph.getNode('c2')!.parentId).toBeNull();
-    expect(res.data.childIds.sort()).toEqual(['c1', 'c2']);
+    expect(res.data!.childIds.sort()).toEqual(['c1', 'c2']);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
   });
 
@@ -232,7 +232,7 @@ describe('unwrapContainer (surface)', () => {
 
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.data.childIds).toEqual([]);
+    expect(res.data!.childIds).toEqual([]);
     expect(graph.getNode('r')).toBeDefined(); // a rect is not unwrappable
   });
 });

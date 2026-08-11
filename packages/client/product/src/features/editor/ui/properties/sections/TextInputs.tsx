@@ -253,12 +253,12 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
             value={fontFamilyValue}
             mixed={isMixed(fontFamily)}
             onChange={(v) => {
+              const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
               detach(FONT_FAMILY_TARGET);
               mark('fontFamily', v);
               // Preload the (new family, current weight) tuple — MIXED weight
               // falls back to 400 because there's no single tuple to preload;
               // the per-weight load fires when the user touches that select.
-              const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
               ensureCanvasFont(v, weight);
             }}
           />

@@ -58,24 +58,3 @@ export function getNodePositionBoundsInWorld(
   if (!node) return { x: 0, y: 0, width: 0, height: 0 };
   return getPositionBounds(node, nodeWorldAffine(graph, id));
 }
-
-/**
- * World-space union used when a multi-selection's X/Y is edited.
- * Each member contributes its position geometry rather than an assumed box.
- */
-export function computeCombinedPositionBounds(
-  graph: SceneGraphLike,
-  ids: ReadonlySet<string>,
-): Bounds {
-  const points: Point[] = [];
-  for (const id of ids) {
-    const node = graph.getNode(id);
-    if (!node) continue;
-    const bounds = getPositionBounds(node, nodeWorldAffine(graph, id));
-    points.push(
-      { x: bounds.x, y: bounds.y },
-      { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
-    );
-  }
-  return boundsFromPoints(points);
-}

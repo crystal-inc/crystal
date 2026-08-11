@@ -31,7 +31,7 @@ export default defineConfig({
           include,
           exclude: [
             ...excludeVendor,
-            '**/*.dom.test.tsx',
+            '**/*.dom.test.{ts,tsx}',
             '**/*.browser.test.ts',
             '**/*.types.test.ts',
           ],
@@ -48,7 +48,10 @@ export default defineConfig({
         test: {
           name: 'dom',
           environment: 'jsdom',
-          include: ['__tests__/**/*.dom.test.tsx'],
+          // `.tsx` for component tests, `.ts` for a test that needs browser
+          // globals without rendering anything — the suffix says which
+          // ENVIRONMENT a file needs, and the extension says whether it has JSX.
+          include: ['__tests__/**/*.dom.test.{ts,tsx}'],
           exclude: [...excludeVendor, '**/*.browser.test.ts'],
           setupFiles: [
             'fake-indexeddb/auto',

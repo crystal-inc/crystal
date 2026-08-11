@@ -10,6 +10,8 @@ interface ColorSwatchProps {
   onClick?: (e: React.MouseEvent) => void;
   className?: string;
   appearance?: ColorSwatchAppearance;
+  ariaLabel?: string;
+  value?: string;
   /**
    * Multi-selection: paints diverge across the selection. Renders a brand-
    * gradient "M" on a neutral swatch instead of the paint preview — a compact
@@ -28,6 +30,8 @@ export function ColorSwatch({
   className,
   mixed,
   appearance = 'default',
+  ariaLabel,
+  value,
 }: ColorSwatchProps) {
   const classes =
     appearance === 'flat'
@@ -85,7 +89,14 @@ export function ColorSwatch({
     );
   }
   return (
-    <button type='button' onClick={onClick} className={classes} style={style}>
+    <button
+      type='button'
+      onClick={onClick}
+      aria-label={ariaLabel}
+      value={value}
+      className={classes}
+      style={style}
+    >
       {inner}
     </button>
   );

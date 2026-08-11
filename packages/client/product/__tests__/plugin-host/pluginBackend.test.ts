@@ -243,7 +243,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const pageId = doc.getPages()[0]!.id;
     useActivePageStore.setState({ activePageId: pageId });
     useSceneStore.setState({ graph: doc.getPage(pageId)!.sceneGraph });
-    useSelectionStore.setState({ selectedIds: [], hoveredId: null });
+    useSelectionStore.setState({ selectedIds: new Set(), hoveredId: null });
 
     selectionStream = pushable();
     const empty = pushable<never>();
@@ -272,7 +272,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const seed = createTestNode('frame');
     seed.name = 'Seed';
     graph.addNode(seed);
-    useSelectionStore.setState({ selectedIds: [seed.id], hoveredId: null });
+    useSelectionStore.setState({ selectedIds: new Set([seed.id]), hoveredId: null });
 
     const baseUndo = doc.undo.undoStackLength;
 
@@ -304,7 +304,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
 
     // a selection change fires the handler → a SECOND rect + a SECOND undo entry.
-    useSelectionStore.setState({ selectedIds: [], hoveredId: null });
+    useSelectionStore.setState({ selectedIds: new Set(), hoveredId: null });
     selectionStream.push({ kind: 'selectionChanged', selectedIds: [], hoveredId: null });
     await settle(() => doc.undo.undoStackLength === baseUndo + 2);
 
@@ -381,7 +381,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
     const node = createTestNode('rect');
     graph.addNode(node);
-    useSelectionStore.setState({ selectedIds: [node.id], hoveredId: null });
+    useSelectionStore.setState({ selectedIds: new Set([node.id]), hoveredId: null });
     const baseUndo = doc.undo.undoStackLength;
 
     await openPlugin(
@@ -523,7 +523,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     ]);
 
     const rect = [...graph.getAllNodes().values()].find((node) => node.type === 'rect')!;
-    const actual = rect.components.cornerRadius.cornerRadius;
+    const actual = rect.components.cornerRadius!.cornerRadius;
     expect(actual).toEqual(expected);
     expect(actual.kind).toBe(expected.kind);
   });
@@ -539,7 +539,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
       { kind: 'set-corner', ref: nodeId(rect.id), value },
     ]);
 
-    const actual = graph.getNode(rect.id)!.components.cornerRadius.cornerRadius;
+    const actual = graph.getNode(rect.id)!.components.cornerRadius!.cornerRadius;
     expect(actual).toEqual(expected);
     expect(actual.kind).toBe(expected.kind);
   });

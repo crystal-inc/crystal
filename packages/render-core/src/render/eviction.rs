@@ -40,7 +40,6 @@
 
 use std::collections::HashSet;
 
-use crate::render::effects::painted_outset;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
@@ -175,7 +174,10 @@ pub fn compute_warm_set(
         let Some(aabb) = pool.world_aabb(id, modifiers) else {
             continue;
         };
-        let reach = painted_outset(shape);
+        // Resolved through an instance to its variant, matching the bake gate:
+        // if the two disagree, the pre-pass bakes a group the eviction pass then
+        // sheds as cold, and the next frame bakes it again.
+        let reach = crate::render::instances::resolved_painted_outset(pool, shape);
         let aabb = aabb.outset(reach);
         let range = world_to_tiles(
             &Bounds {

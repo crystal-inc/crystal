@@ -14,7 +14,7 @@ import {
   SYS_PARENT_ID,
   SYS_TYPE,
   TRANSFORM_HEIGHT,
-  TRANSFORM_ROTATION,
+  TRANSFORM_BASIS,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
@@ -30,7 +30,7 @@ function makeNode(type = 'rect', parentId: string | null = null) {
   yNode.set(TRANSFORM_Y, 20);
   yNode.set(TRANSFORM_WIDTH, 100);
   yNode.set(TRANSFORM_HEIGHT, 50);
-  yNode.set(TRANSFORM_ROTATION, 0);
+  yNode.set(TRANSFORM_BASIS, { rotation: 0, skew: 0 });
   yNode.set(APPEARANCE_OPACITY, 1);
   yNode.set(APPEARANCE_VISIBLE, true);
   yNode.set(APPEARANCE_LOCKED, false);

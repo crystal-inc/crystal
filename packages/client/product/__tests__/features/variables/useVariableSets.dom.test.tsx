@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import React, { Profiler, useState } from 'react';
+import { Profiler, useState } from 'react';
 
 import {
   useVariableAtPath,

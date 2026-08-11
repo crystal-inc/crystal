@@ -10,9 +10,9 @@ import {
   type NodeComponents,
   type PathComponent,
   type PointsComponent,
+  type RadialShapeComponent,
   type SubPath,
 } from '@repo/engine/nodes';
-import { nodeToSubPaths } from '@repo/engine/paths';
 import { borderRegion, type RectCornerRadii } from '@repo/engine/geometry';
 import type { Effect, Fill, Stroke } from '@repo/paint';
 import { SECTION_BITS } from '../generated/deltaLayoutV2';
@@ -20,6 +20,7 @@ import {
   type FlatComponentProps,
   type FlatPropValue,
   type FlatTextDoc,
+  type RadialWireData,
   type StrokeWireItem,
 } from './encodeSections';
 import { flattenTextDoc } from '../readback/flattenTextDoc';
@@ -34,6 +35,7 @@ export interface NodeSections {
   points?: PointsComponent;
   arrowheads?: ArrowheadComponent;
   path?: PathComponent;
+  radial?: RadialWireData;
   image?: ImageComponent;
   text?: FlatTextDoc;
   /** B.1a — instance `componentProperties` values OR a child's ref def-ids. */
@@ -74,7 +76,7 @@ export function variantRef(graph: SceneGraph, registry: DeltaWireRegistry, varia
 
 /**
  * Collect the node's wire sections (fixed order: fills, strokes, effects,
- * points, path, image, text, componentProps — each present iff
+ * points, path, image, text, componentProps, radial — each present iff
  * non-empty/applicable) and their sectionMask.
  *
  * COMPONENT PROPS (B.1a): an INSTANCE serializes as bare CORE for its variant
@@ -86,7 +88,27 @@ export function variantRef(graph: SceneGraph, registry: DeltaWireRegistry, varia
  */
 export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWireRegistry): NodeSections {
   const sections: NodeSections = { mask: 0 };
-  if (node.components.instance !== undefined) {
+  const isInstance = node.components.instance !== undefined;
+  const fills = node.components.fills?.fills;
+  if (fills !== undefined && (isInstance || fills.length > 0)) {
+    sections.fills = fills;
+    sections.mask |= SECTION_BITS.fills;
+  }
+  const strokes = node.components.strokes?.strokes;
+  if (strokes !== undefined && (isInstance || strokes.length > 0)) {
+    sections.strokes = strokes.map((stroke) => ({
+      stroke,
+      borderContour: borderContourFor(node, stroke),
+    }));
+    sections.mask |= SECTION_BITS.strokes;
+  }
+  const effects = node.components.effects?.effects;
+  if (effects !== undefined && (isInstance || effects.length > 0)) {
+    sections.effects = effects;
+    sections.mask |= SECTION_BITS.effects;
+  }
+
+  if (isInstance) {
     // Instance: bare CORE (variant snapshot) + a componentProps section carrying
     // its `componentPropertyReferences` PREFIX (CP-E — a NESTED instance binds
     // its `mainComponent` to an outer's INSTANCE_SWAP def; an outer instance has
@@ -100,33 +122,23 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
     if (values.length > 0 || hasRefs) {
       sections.componentProps = {
         role: 'instance',
-        visible: refs?.visible !== undefined ? registry.componentPropDefIdFor(refs.visible) : 0,
-        characters: refs?.characters !== undefined ? registry.componentPropDefIdFor(refs.characters) : 0,
-        mainComponent: refs?.mainComponent !== undefined ? registry.componentPropDefIdFor(refs.mainComponent) : 0,
+        visible:
+          refs?.visible !== undefined
+            ? registry.componentPropDefIdFor(refs.visible)
+            : 0,
+        characters:
+          refs?.characters !== undefined
+            ? registry.componentPropDefIdFor(refs.characters)
+            : 0,
+        mainComponent:
+          refs?.mainComponent !== undefined
+            ? registry.componentPropDefIdFor(refs.mainComponent)
+            : 0,
         values,
       };
       sections.mask |= SECTION_BITS.componentProps;
     }
     return sections;
-  }
-
-  const fills = node.components.fills?.fills;
-  if (fills !== undefined && fills.length > 0) {
-    sections.fills = fills;
-    sections.mask |= SECTION_BITS.fills;
-  }
-  const strokes = node.components.strokes?.strokes;
-  if (strokes !== undefined && strokes.length > 0) {
-    sections.strokes = strokes.map((stroke) => ({
-      stroke,
-      borderContour: borderContourFor(node, stroke),
-    }));
-    sections.mask |= SECTION_BITS.strokes;
-  }
-  const effects = node.components.effects?.effects;
-  if (effects !== undefined && effects.length > 0) {
-    sections.effects = effects;
-    sections.mask |= SECTION_BITS.effects;
   }
   const points = node.components.points;
   if (points !== undefined && points.points.length > 0) {
@@ -134,22 +146,13 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
     sections.arrowheads = node.components.arrowheads;
     sections.mask |= SECTION_BITS.points;
   }
-  const path = node.components.path;
-  if (path !== undefined && path.subPaths.length > 0) {
-    sections.path = path;
+  const geometry = geometryWireSectionFor(node);
+  if (geometry?.kind === 'path') {
+    sections.path = geometry.path;
     sections.mask |= SECTION_BITS.path;
-  } else if (node.components.radialShape !== undefined) {
-    // Polygon / star: the contour is DERIVED (never stored) from the node's
-    // `radialShape` params + transform box + scalar corner radius/smoothing.
-    // Transport it through the SAME path section so the Rust reader tessellates
-    // the ONE engine-canonical contour — `nodeToSubPaths` is the exact function
-    // the engine's hit-test + SVG export use, so all three trace the same outline
-    // (no re-derivation on either side). Fill rule is nonzero (a simple contour).
-    const subPaths = nodeToSubPaths(node);
-    if (subPaths.length > 0) {
-      sections.path = { fillRule: 'nonzero', subPaths };
-      sections.mask |= SECTION_BITS.path;
-    }
+  } else if (geometry?.kind === 'radial') {
+    sections.radial = geometry.radial;
+    sections.mask |= SECTION_BITS.radial;
   }
   const image = node.components.image;
   if (image !== undefined) {
@@ -172,13 +175,51 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
   ) {
     sections.componentProps = {
       role: 'refs',
-      visible: refs.visible !== undefined ? registry.componentPropDefIdFor(refs.visible) : 0,
-      characters: refs.characters !== undefined ? registry.componentPropDefIdFor(refs.characters) : 0,
-      mainComponent: refs.mainComponent !== undefined ? registry.componentPropDefIdFor(refs.mainComponent) : 0,
+      visible:
+        refs.visible !== undefined
+          ? registry.componentPropDefIdFor(refs.visible)
+          : 0,
+      characters:
+        refs.characters !== undefined
+          ? registry.componentPropDefIdFor(refs.characters)
+          : 0,
+      mainComponent:
+        refs.mainComponent !== undefined
+          ? registry.componentPropDefIdFor(refs.mainComponent)
+          : 0,
     };
     sections.mask |= SECTION_BITS.componentProps;
   }
   return sections;
+}
+
+/**
+ * The canonical node primitive owns its geometry section. This prevents stale
+ * component data from crossing the renderer boundary as both PATH and RADIAL:
+ * polygon/star own RADIAL, authored paths own PATH, and every other primitive
+ * owns neither of these sections.
+ */
+function geometryWireSectionFor(
+  node: BaseNode,
+):
+  | { kind: 'path'; path: PathComponent }
+  | { kind: 'radial'; radial: RadialWireData }
+  | undefined {
+  switch (getGeometryConfig(node).primitive) {
+    case 'path': {
+      const path = node.components.path;
+      return path !== undefined && path.subPaths.length > 0
+        ? { kind: 'path', path }
+        : undefined;
+    }
+    case 'radial': {
+      const radial: RadialShapeComponent | undefined =
+        node.components.radialShape;
+      return radial !== undefined ? { kind: 'radial', radial } : undefined;
+    }
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -189,7 +230,10 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
  * hit-test + SVG export use, so render / selection / export can't drift. An
  * all-zero per-side weight paints nothing → `undefined` (scalar-width path).
  */
-function borderContourFor(node: BaseNode, stroke: Stroke): SubPath[] | undefined {
+function borderContourFor(
+  node: BaseNode,
+  stroke: Stroke,
+): SubPath[] | undefined {
   if (stroke.weight.kind !== 'per-side') return undefined;
   if (getGeometryConfig(node).primitive !== 'rect') return undefined;
   const t = node.components.transform;
@@ -232,7 +276,10 @@ function flattenInstanceComponentProps(
     if (typeof value === 'boolean') {
       flat = { kind: 'bool', value };
     } else if (defTypes.get(defId) === 'instanceSwap') {
-      flat = { kind: 'ref', target: swapTargetVariantRef(value, graph, registry) };
+      flat = {
+        kind: 'ref',
+        target: swapTargetVariantRef(value, graph, registry),
+      };
     } else {
       flat = { kind: 'text', text: value };
     }
@@ -269,7 +316,11 @@ function instanceDefs(instance: BaseNode, graph: SceneGraph): ComponentPropertyD
 function swapTargetVariantRef(targetSetId: string, graph: SceneGraph, registry: DeltaWireRegistry): number {
   const set = graph.getNode(targetSetId);
   if (set !== undefined && hasComponent(set, 'componentSet')) {
-    return variantRef(graph, registry, set.components.componentSet.defaultVariantId);
+    return variantRef(
+      graph,
+      registry,
+      set.components.componentSet.defaultVariantId,
+    );
   }
   return 0;
 }

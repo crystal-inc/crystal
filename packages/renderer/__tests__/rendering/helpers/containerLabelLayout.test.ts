@@ -10,12 +10,13 @@ import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
+import { COMPONENT_LABEL_COLOR, COMPONENT_SELECTION_COLOR } from '../../../src/config';
 
 const VIEWPORT_ID = { x: 0, y: 0, scale: 1 } as const;
 
 describe('computeContainerLabelLayout', () => {
   it('places anchor at the unrotated top-left lifted by GAP (identity viewport)', () => {
-    const layout = computeContainerLabelLayout(100, 200, 50, 30, 0, VIEWPORT_ID, 6);
+    const layout = computeContainerLabelLayout(100, 200, 50, 30, 0, 0, VIEWPORT_ID, 6);
     expect(layout.x).toBe(100);
     expect(layout.y).toBe(200 - 6);
     expect(layout.maxWidth).toBe(50);
@@ -23,7 +24,7 @@ describe('computeContainerLabelLayout', () => {
 
   it('applies viewport scale + translation', () => {
     const layout = computeContainerLabelLayout(
-      100, 200, 50, 30, 0,
+      100, 200, 50, 30, 0, 0,
       { x: 10, y: 20, scale: 2 },
       6,
     );
@@ -35,7 +36,7 @@ describe('computeContainerLabelLayout', () => {
   it('uses the rotated top-left corner for rotated frames', () => {
     // 90deg rotation: centre (125, 215). TL local offset (-25, -15) rotates
     // to (15, -25). World rotated TL = (140, 190).
-    const layout = computeContainerLabelLayout(100, 200, 50, 30, 90, VIEWPORT_ID, 0);
+    const layout = computeContainerLabelLayout(100, 200, 50, 30, 90, 0, VIEWPORT_ID, 0);
     expect(layout.x).toBeCloseTo(140);
     expect(layout.y).toBeCloseTo(190);
   });
@@ -229,17 +230,26 @@ function lframe(
 }
 
 function lgraph(nodes: Record<string, BaseNode>): SceneGraphLike {
+  const getParent = (id: string): BaseNode | null => {
+    const parentId = nodes[id]?.parentId;
+    return parentId ? (nodes[parentId] ?? null) : null;
+  };
   return {
     getNode: (id: string) => nodes[id],
-    getParent: (id: string) => {
-      const n = nodes[id];
-      return n?.parentId ? (nodes[n.parentId] ?? null) : null;
-    },
+    getParent,
     getChildIds: () => [],
     getRootIds: () => Object.keys(nodes),
     getAllNodes: () => new Map(Object.entries(nodes)),
     getVersion: () => 1,
-    getAncestors: () => [],
+    getAncestors: (id: string) => {
+      const ancestors: BaseNode[] = [];
+      let parent = getParent(id);
+      while (parent) {
+        ancestors.push(parent);
+        parent = getParent(parent.id);
+      }
+      return ancestors;
+    },
   } as unknown as SceneGraphLike;
 }
 
@@ -250,7 +260,13 @@ const lpresence: PresenceProvider = {
   subscribe: () => () => {},
 } as unknown as PresenceProvider;
 
-const COLORS: ContainerLabelColors = { default: 0x555555, selection: 0x0d99ff, component: 0x9747ff };
+const COLORS: ContainerLabelColors = {
+  ordinary: { idle: 0x555555, active: 0x0d99ff },
+  component: {
+    idle: COMPONENT_LABEL_COLOR >>> 8,
+    active: COMPONENT_SELECTION_COLOR >>> 8,
+  },
+};
 // 8px/char wide, height = fontSize.
 const lmeasure = (text: string, fontSize: number) => ({ width: text.length * 8, height: fontSize });
 
@@ -306,12 +322,39 @@ describe('layoutContainerLabels', () => {
     expect(out[0]!.hovered).toBe(true);
   });
 
-  it('resolves the component purple — overriding selection — for a component node', () => {
+  it('resolves the component selection accent for an active component node', () => {
     const graph = lgraph({
       c: lframe('c', 'Comp', {}, { component: { isComponent: true } as never }),
     });
     const out = layoutContainerLabels(layoutInputs({ graph, selectedIds: new Set(['c']) }));
-    expect(out[0]!.color).toBe(0x9747ff);
+    expect(out[0]!.color).toBe(COMPONENT_SELECTION_COLOR >>> 8);
+  });
+
+  it('resolves the component selection accent for an eligible container nested under a component', () => {
+    const component = lframe(
+      'component',
+      'Component',
+      { width: 800, height: 600 },
+      { component: { isComponent: true } as never },
+    );
+    const section = {
+      ...lframe('section', 'Section', { x: 300, y: 300, width: 300, height: 200 }),
+      type: 'section' as BaseNode['type'],
+      parentId: component.id,
+    };
+    const child = {
+      ...lframe('child', 'Child', { x: 10, y: 20 }),
+      parentId: section.id,
+    };
+    const graph = lgraph({ component, section, child });
+
+    const out = layoutContainerLabels(
+      layoutInputs({ graph, selectedIds: new Set([child.id]) }),
+    );
+
+    expect(out.find((label) => label.nodeId === child.id)?.color).toBe(
+      COMPONENT_SELECTION_COLOR >>> 8,
+    );
   });
 
   it('truncates a name wider than the box to fit with an ellipsis', () => {

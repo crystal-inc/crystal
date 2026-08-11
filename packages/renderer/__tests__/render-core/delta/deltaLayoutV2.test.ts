@@ -48,6 +48,7 @@ import {
   CHROME_PEN_GUIDE_RECORD_SIZE,
   CHROME_HEADER_OFFSETS,
   CHROME_SELECTION_OFFSETS,
+  CHROME_HOVER_OFFSETS,
   CHROME_SNAP_LINE_OFFSETS,
   CHROME_LABEL_OFFSETS,
   CHROME_CURSOR_OFFSETS,
@@ -67,6 +68,9 @@ import {
   LOD_SOLID_FILLS as GENERATED_LOD_SOLID_FILLS,
   LOD_HIDE_TEXT as GENERATED_LOD_HIDE_TEXT,
   LOD_MIN_LABEL as GENERATED_LOD_MIN_LABEL,
+  RADIAL_RECORD_SIZE,
+  RADIAL_OFFSETS,
+  RADIAL_FLAG_HAS_INNER_RATIO,
 } from '../../../src/render-core/generated/deltaLayoutV2';
 // Local alias: the live renderer module still names its ladder LOD_LADDER —
 // the drift guard compares it against the generated (Rust-symmetric) ZOOM_LADDER.
@@ -75,32 +79,49 @@ import { LOD_SHADOWS, LOD_SOLID_FILLS, LOD_HIDE_TEXT, LOD_MIN_LABEL } from '../.
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(3);
+    expect(DELTA_V2_VERSION).toBe(5);
     expect(HEADER_SIZE).toBe(12);
     expect(RECORD_TAG_V2_SIZE).toBe(8); // op u8 + pad3 + bodyLen u32
-    expect(UPSERT_CORE_SIZE).toBe(64);
+    // The CORE record size is the TS↔Rust layout contract: the Rust reader
+    // slices every UPSERT body with its own copy of this number
+    // (`generated_layout_v2.rs`'s `layout_constants_v2` pins the same 68), so a
+    // schema edit that lands on only one side turns this red instead of
+    // shifting every section read by a few bytes at runtime.
+    expect(UPSERT_CORE_SIZE).toBe(68);
     expect(CORE_OFFSETS.id).toBe(0);
     expect(CORE_OFFSETS.kind).toBe(8);
     expect(CORE_OFFSETS.blendMode).toBe(10);
     expect(CORE_OFFSETS.x).toBe(12);
-    expect(CORE_OFFSETS.cornerRadius).toBe(36);
-    expect(CORE_OFFSETS.cornerSmoothing).toBe(52);
-    expect(CORE_OFFSETS.sectionMask).toBe(56);
+    expect(CORE_OFFSETS.rotation).toBe(28);
+    expect(CORE_OFFSETS.skew).toBe(32);
+    expect(CORE_OFFSETS.cornerRadius).toBe(40);
+    expect(CORE_OFFSETS.cornerSmoothing).toBe(56);
+    expect(CORE_OFFSETS.sectionMask).toBe(60);
     expect(KINDS_V2.section).toBe(8);
     expect(KINDS_V2.text).toBe(10);
     expect(KINDS_V2.instance).toBe(11);
     // C.7: the instance's interned activeVariantId rides in the CORE _reserved
     // u32 slot — pinned so a CORE-layout reshuffle can't silently move it.
-    expect(CORE_OFFSETS._reserved).toBe(60);
+    expect(CORE_OFFSETS._reserved).toBe(64);
     expect(PAINT_TYPES.diamond).toBe(5);
     expect(EFFECT_TYPES.backgroundBlur).toBe(4);
     expect(SECTION_BITS.fills).toBe(1);
     expect(SECTION_BITS.image).toBe(32);
     expect(SECTION_BITS.text).toBe(64);
     expect(SECTION_BITS.componentProps).toBe(128);
+    expect(SECTION_BITS.radial).toBe(256);
     expect(CORE_FLAGS.FLIP_HORIZONTAL).toBe(4);
     expect(BLEND_MODES['pass-through']).toBe(0);
     expect(BLEND_MODES.normal).toBe(1);
+  });
+
+  it('pins the schema-generated RADIAL record layout shared with Rust', () => {
+    expect(RADIAL_RECORD_SIZE).toBe(8);
+    expect(RADIAL_OFFSETS.pointCount).toBe(0);
+    expect(RADIAL_OFFSETS.flags).toBe(2);
+    expect(RADIAL_OFFSETS._pad).toBe(3);
+    expect(RADIAL_OFFSETS.innerRatio).toBe(4);
+    expect(RADIAL_FLAG_HAS_INNER_RATIO).toBe(0x01);
   });
 
   it('pins the section sub-enums (schema-generated, mirrored by Rust)', () => {
@@ -168,11 +189,11 @@ describe('delta layout v2', () => {
     expect(SNAP_AXES).toEqual({ x: 0, y: 1 });
     // Fixed-record sizes — the trailing UTF-8 blob (label texts + cursor names)
     // is variable and hand-walked, indexed by each record's *ByteLen.
-    expect(CHROME_HEADER_SIZE).toBe(32);
-    expect(CHROME_SELECTION_RECORD_SIZE).toBe(24);
+    expect(CHROME_HEADER_SIZE).toBe(34);
+    expect(CHROME_SELECTION_RECORD_SIZE).toBe(28);
     expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(8);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);
-    expect(CHROME_HOVER_RECT_SIZE).toBe(20);
+    expect(CHROME_HOVER_RECT_SIZE).toBe(24);
     expect(CHROME_LABEL_RECORD_SIZE).toBe(32);
     expect(CHROME_CURSOR_RECORD_SIZE).toBe(16);
     expect(CHROME_CORNER_HANDLE_RECORD_SIZE).toBe(36);
@@ -182,7 +203,7 @@ describe('delta layout v2', () => {
     expect(CHROME_PEN_GUIDE_RECORD_SIZE).toBe(20);
     expect(CHROME_HEADER_OFFSETS.flags).toBe(8);
     expect(CHROME_HEADER_OFFSETS.selectionColor).toBe(12);
-    expect(CHROME_HEADER_OFFSETS.primaryColor).toBe(16);
+    expect(CHROME_HEADER_OFFSETS.componentSelectionColor).toBe(16);
     expect(CHROME_HEADER_OFFSETS.cornerHandleCount).toBe(20);
     expect(CHROME_HEADER_OFFSETS.pathVertexCount).toBe(22);
     expect(CHROME_HEADER_OFFSETS.measureLineCount).toBe(24);
@@ -210,17 +231,25 @@ describe('delta layout v2', () => {
     expect(CHROME_CORNER_HANDLE_OFFSETS.r0).toBe(20);
     expect(CHROME_CORNER_HANDLE_OFFSETS.r3).toBe(32);
     expect(CHROME_SELECTION_OFFSETS.rotation).toBe(16);
-    expect(CHROME_SELECTION_OFFSETS.flags).toBe(20);
-    expect(CHROME_SELECTION_OFFSETS.handleMask).toBe(21);
+    // The shear sits between the two angles and the flag byte — a node outline
+    // is a parallelogram, so the record carries both.
+    expect(CHROME_SELECTION_OFFSETS.skew).toBe(20);
+    expect(CHROME_SELECTION_OFFSETS.flags).toBe(24);
+    expect(CHROME_SELECTION_OFFSETS.handleMask).toBe(25);
+    expect(CHROME_HOVER_OFFSETS.skew).toBe(20);
     expect(CHROME_SNAP_LINE_OFFSETS.value).toBe(4);
     expect(CHROME_LABEL_OFFSETS.color).toBe(24);
     expect(CHROME_LABEL_OFFSETS.textByteLen).toBe(30);
     expect(CHROME_CURSOR_OFFSETS.color).toBe(8);
     expect(CHROME_CURSOR_OFFSETS.nameByteLen).toBe(12);
     // Flag-mask bits derived from each record's `bits` declaration.
-    expect(CHROME_HEADER_FLAGS).toEqual({ HAS_MARQUEE: 0x01, HAS_HOVER: 0x02 });
+    expect(CHROME_HEADER_FLAGS).toEqual({
+      HAS_MARQUEE: 0x01,
+      HAS_HOVER: 0x02,
+      HOVER_USES_COMPONENT_ACCENT: 0x04,
+    });
     expect(CHROME_SELECTION_FLAGS).toEqual({
-      IS_COMPONENT: 0x01,
+      USES_COMPONENT_ACCENT: 0x01,
       IS_PRIMARY: 0x02,
       SHOW_HANDLES: 0x04,
       IS_DROP_TARGET: 0x08,

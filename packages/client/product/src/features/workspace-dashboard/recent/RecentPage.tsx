@@ -2,7 +2,6 @@ import { useCurrentTeam } from '@/features/workspace-catalog';
 import { CollectionError } from '../workspace-collection/CollectionError';
 import { CollectionLoading } from '../workspace-collection/CollectionLoading';
 import { CollectionPage } from '../workspace-collection/collection-page';
-import { RecentFrame } from './components/RecentFrame';
 import { RecentWorkspaces } from './components/RecentWorkspaces';
 
 export function RecentPage() {
@@ -10,24 +9,26 @@ export function RecentPage() {
 
   if (currentTeam.isPending) {
     return (
-      <RecentFrame>
+      <CollectionPage.Frame aria-label='Recent workspace collection'>
+        <CollectionPage.Toolbar aria-label='Recent actions' />
         <CollectionPage.Content>
           <CollectionLoading name='Recent' />
         </CollectionPage.Content>
-      </RecentFrame>
+      </CollectionPage.Frame>
     );
   }
 
   if (currentTeam.isError || !currentTeam.data) {
     return (
-      <RecentFrame>
+      <CollectionPage.Frame aria-label='Recent workspace collection'>
+        <CollectionPage.Toolbar aria-label='Recent actions' />
         <CollectionPage.Content>
           <CollectionError
             title='Recent'
             onRetry={() => void currentTeam.refetch()}
           />
         </CollectionPage.Content>
-      </RecentFrame>
+      </CollectionPage.Frame>
     );
   }
 

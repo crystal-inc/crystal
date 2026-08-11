@@ -29,19 +29,28 @@
  * lookups too.
  *
  * No-op gates:
- *   - If the family is already registered in `fontRegistry` → skip (the
- *     existing pipeline handles it).
+ *   - If the family is already registered in `fontRegistry` → skip the
+ *     canonical load, but still request any missing unicode subset used by
+ *     the document.
  *   - If the family isn't in the loader's manifest → loader's own no-op
  *     branch fires; we just log once and move on.
  */
-import { fontTupleKey, scanDocFonts } from '@repo/engine/nodes';
-import { getRegistered } from '../harfbuzzjs/fontRegistry';
+import {
+  fontTupleKey,
+  scanDocFontUsages,
+  type UsedFontUsage,
+} from '@repo/engine/nodes';
+import {
+  getRegistered,
+  isBundledFont,
+  isCodepointCovered,
+} from '../harfbuzzjs/fontRegistry';
 import type { FontLoader } from './fontLoader';
 import { attachTextNodeProbe, type SceneLike } from './textNodeProbe';
 
 interface AttachFontLoadObserverOpts {
   scene: SceneLike;
-  loader: Pick<FontLoader, 'ensureFontLoaded'>;
+  loader: Pick<FontLoader, 'ensureFontLoaded' | 'ensureSubsetForCodepoint'>;
 }
 
 /**
@@ -58,44 +67,94 @@ export function attachFontLoadObserver(
   opts: AttachFontLoadObserverOpts,
 ): () => void {
   const { scene, loader } = opts;
+  let disposed = false;
 
   // Per-tuple attempt dedup. A settled rejection leaves the slot retryable in the
   // loader, but we don't want to retry-storm. Lives for the observer's
   // lifetime (= per-page); page switch attaches a fresh observer + fresh
   // dedup.
   const attempted = new Set<string>();
+  const latestPendingUsage = new Map<string, UsedFontUsage>();
+  const attemptedCodepoints = new Set<string>();
+
+  const ensureSubsets = (font: UsedFontUsage): void => {
+    if (disposed) return;
+    if (isBundledFont(font.family, font.weight, font.italic)) return;
+    const tupleKey = fontTupleKey(font.family, font.weight, font.italic);
+    for (const codepoint of font.codepoints) {
+      if (isCodepointCovered(font.family, font.weight, font.italic, codepoint))
+        continue;
+      const attemptKey = `${tupleKey}|${codepoint}`;
+      if (attemptedCodepoints.has(attemptKey)) continue;
+      attemptedCodepoints.add(attemptKey);
+      loader
+        .ensureSubsetForCodepoint(
+          font.family,
+          font.weight,
+          font.italic,
+          codepoint,
+        )
+        .catch((err) => {
+          // The loader clears its own in-flight entry on rejection. Mirror
+          // that here so a later document mutation can retry after a transient
+          // network failure without creating a retry loop in the same probe.
+          attemptedCodepoints.delete(attemptKey);
+          console.warn(
+            `[fontLoadObserver] subset load failed for ${font.family} ${font.weight}${font.italic ? ' italic' : ''} U+${codepoint.toString(16).toUpperCase()}`,
+            err,
+          );
+        });
+    }
+  };
 
   const probe = (): void => {
-    const tuples = scanDocFonts(scene);
-    for (const font of tuples) {
+    if (disposed) return;
+    const usages = scanDocFontUsages(scene);
+    for (const font of usages) {
       const key = fontTupleKey(font.family, font.weight, font.italic);
-      // The harfbuzzjs font handle is already registered (e.g. a picker-loaded
-      // font, or one the bootstrap already warmed) — the downstream pipeline
-      // is wired against that registration, so skip to avoid double-firing the
-      // loader. Clear the attempt dedup: if this slot is later LRU-evicted
+      // The canonical harfbuzzjs font handle is already registered (e.g. a
+      // picker-loaded font, or one the bootstrap already warmed), so avoid
+      // loading it again and only inspect the document's codepoints for deferred
+      // subsets. Clear the attempt dedup: if this slot is later LRU-evicted
       // (registry dropped under memory pressure on a heavy-font doc), the next
       // probe must re-fetch it rather than treat it as permanently attempted
       // and leave it stuck on fallback / blank.
       if (getRegistered(font.family, font.weight, font.italic)) {
         attempted.delete(key);
+        latestPendingUsage.delete(key);
+        ensureSubsets(font);
         continue;
       }
+      latestPendingUsage.set(key, font);
       if (attempted.has(key)) continue;
       attempted.add(key);
       // Fire-and-forget — registration wakes the layout/render pipeline. Errors
       // are non-fatal; log + move on so a
       // single bad family doesn't break the observer for all others.
-      loader.ensureFontLoaded(font.family, font.weight, font.italic).catch((err) => {
-        console.warn(
-          `[fontLoadObserver] font load failed for ${font.family} ${font.weight}${font.italic ? ' italic' : ''}`,
-          err,
-        );
-      });
+      loader.ensureFontLoaded(font.family, font.weight, font.italic).then(
+        () => {
+          if (disposed) return;
+          const latest = latestPendingUsage.get(key);
+          if (latest) ensureSubsets(latest);
+        },
+        (err) => {
+          console.warn(
+            `[fontLoadObserver] font load failed for ${font.family} ${font.weight}${font.italic ? ' italic' : ''}`,
+            err,
+          );
+        },
+      );
     }
   };
 
   // Initial probe (covers the "doc scanned at bootstrap-then-CRDT-sync added
   // more text before observer attach" race AND the "page switched to a doc
   // with previously-unseen fonts" case) + the text-node-gated subscription.
-  return attachTextNodeProbe(scene, probe);
+  const detachProbe = attachTextNodeProbe(scene, probe);
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    latestPendingUsage.clear();
+    detachProbe();
+  };
 }

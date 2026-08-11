@@ -6,12 +6,11 @@
 use skia_safe::{Canvas, Matrix, Paint, Rect};
 
 use crate::render::effects::{
-    draw_drop_shadows, draw_inner_shadows, fused_leaf_blur_sigma, is_backdrop_node,
-    painted_outset_per_side, push_layer_blurs,
+    draw_effects_at, fused_leaf_blur_sigma, push_effect_layers_at, EffectScope,
 };
 use crate::render::geometry::silhouette;
 use crate::render::images::draw_image;
-use crate::render::instances::draw_instance;
+use crate::render::instances::{draw_instance, resolved_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
 use crate::render::text::{override_text_hash, paint_text, paint_text_shadows, text_extent_height};
@@ -21,7 +20,7 @@ use crate::scene::shape::Kind;
 
 use super::cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch, shadow_perceptible};
 use super::fills::draw_shape_fills;
-use super::group::effective_drawables;
+use super::group::{effective_drawables, WithSubstitutedShape};
 use super::slice::draw_slice_marker;
 use super::telemetry::{bump_paint_kind, bump_save_layer_count, tracked_save_layer};
 use super::{OverrideContext, PaintPass};
@@ -60,8 +59,30 @@ pub(super) fn paint_subtree(
     world_opacity: f32,
     depth: usize,
 ) {
-    let Some(s) = pass.pool.get(id) else {
+    let Some(source) = pass.pool.get(id) else {
         return;
+    };
+    let overridden = pass.overrides.and_then(|ov| ov.apply_appearance(id, source));
+    let instance_body = if overridden.is_none()
+        && matches!(source.kind, Kind::Instance)
+        && source.instance_appearance_overrides != 0
+    {
+        // An instance's own appearance sections are override payload for its
+        // active variant root, not a second body painted on the outer instance.
+        let mut body = source.clone();
+        body.fills.clear();
+        body.strokes.clear();
+        body.effects.clear();
+        Some(body)
+    } else {
+        None
+    };
+    let s = if let Some(effective) = overridden.as_ref() {
+        effective
+    } else if let Some(body) = instance_body.as_ref() {
+        body
+    } else {
+        source
     };
 
     // Skip invisible subtrees entirely (children inherit invisibility).
@@ -113,7 +134,7 @@ pub(super) fn paint_subtree(
     crate::metrics::bump_paint_walk_nodes();
 
     let eff = pass.modifiers.effective_local(s);
-    let local = local_matrix(&eff, s.flip_horizontal);
+    let local = local_matrix(&eff);
     let world_matrix = *parent_matrix * local;
     let next_opacity = world_opacity * s.opacity;
 
@@ -168,7 +189,12 @@ pub(super) fn paint_subtree(
     // bug: a lone child that is itself a multi-drawable sub-group leaked (its
     // overlapping leaves each took the alpha independently → the overlap doubled).
     let needs_alpha_layer =
-        is_container && s.opacity < 1.0 && effective_drawables(pass.pool, id) > 1;
+        is_container
+            && s.opacity < 1.0
+            && effective_drawables(
+                &WithSubstitutedShape { inner: pass.pool, id, shape: s },
+                id,
+            ) > 1;
     // D4: PassThrough (container default) and Normal-on-a-LEAF need no blend
     // layer; any other blend (a real blend on any kind, or an explicit Normal
     // ISOLATION on a container — the deferred model-change follow-up) gets one.
@@ -200,7 +226,19 @@ pub(super) fn paint_subtree(
     // the node), so the LOCAL rect is inflated per side BEFORE mapping to the
     // world AABB — inflating the mapped AABB by local side reaches would be
     // wrong under rotation.
-    let [reach_l, reach_t, reach_r, reach_b] = painted_outset_per_side(s);
+    let cull_shape = if matches!(source.kind, Kind::Instance)
+        && source.instance_appearance_overrides != 0
+    {
+        source
+    } else {
+        s
+    };
+    // Resolved through an instance to its variant, matching the tile INDEXER's
+    // twin: an inheriting instance's own bag is empty while the snapshot it
+    // blits carries the variant's reach, and a cull narrower than the index
+    // would prune the node from a tile the index promised it to.
+    let [reach_l, reach_t, reach_r, reach_b] =
+        resolved_painted_outset_per_side(pass.pool, cull_shape);
     // Text can overflow its box DOWNWARD (content taller than the fixed height); cull
     // by the glyph extent (`total_height`) so an overflowing paragraph isn't pruned in
     // the tiles BELOW its box (→ the ragged bottom-cut). Non-text keeps the box height
@@ -298,24 +336,22 @@ pub(super) fn paint_subtree(
     let blur_layers = if fused_blur.is_some() {
         0
     } else {
-        push_layer_blurs(canvas, s, pass.blur_sigma_cap, blur_bounds)
+        push_effect_layers_at(
+            canvas,
+            s,
+            &eff,
+            EffectScope::AroundSubtree,
+            pass.blur_sigma_cap,
+            blur_bounds,
+        )
     };
     bump_save_layer_count(blur_layers as u32);
     crate::metrics::with_paint(|p| {
         p.blur_layers = p.blur_layers.saturating_add(blur_layers as u32)
     });
 
-    // BACKGROUND BLUR (C.6): a backdrop node's OWN body (fills/strokes/shadows)
-    // is NOT baked into any tile — it reads the composited backdrop beneath it,
-    // which a tile never holds, so it's painted in the SCREEN-SPACE
-    // `draw_backdrop_pass` after the blit (see effects.rs). Skipping the body here
-    // keeps the sharp (un-frosted) fill out of the tile texture. The node's clip +
-    // children walk still run below (a backdrop node may be a non-clipping frame
-    // with children — those are normal tile content). v1: backdrop nodes are
-    // typically leaf frosted panels, so the body is the whole node.
-    let is_backdrop = is_backdrop_node(s);
 
-    if intersects && !is_backdrop {
+    if intersects {
         // PAINT BREAKDOWN: this node paints its body into this tile — tally its kind.
         bump_paint_kind(&s.kind);
         if matches!(s.kind, Kind::Slice) {
@@ -338,8 +374,32 @@ pub(super) fn paint_subtree(
             // gates it: painted while the global flag is on OR this shadow's own cast
             // is still big on screen (a huge shadow on a dot stays far zoomed out).
             if shadows_visible {
-                draw_drop_shadows(canvas, s, &eff, body_opacity);
+                draw_effects_at(canvas, s, &eff, EffectScope::UnderBody, body_opacity);
             }
+            // BACKGROUND BLUR: frost what is ALREADY on this surface beneath the
+            // node, then paint the body into that layer. The walk reaches this
+            // node only after everything behind it is painted, so the blur input
+            // is simply the surface — no screen-space pass, no separate bucket,
+            // and identical in a tile, a variant snapshot and an export. Pushed
+            // AFTER the drop shadows (a shadow is cast ONTO the backdrop, so
+            // clipping it to the silhouette would erase it) and popped BEFORE the
+            // children (they sit sharp on top of the frost, not blurred by it).
+            // σ shares the layer-blur cap so it can never sample past the bleed
+            // margin this tile actually baked.
+            let frost_layers = push_effect_layers_at(
+                canvas,
+                s,
+                &eff,
+                EffectScope::BehindBody,
+                pass.blur_sigma_cap,
+                None,
+            );
+            // ONE layer, whatever the restore depth. `push_background_blur`
+            // returns 2 because the caller must restore a clip as well, but the
+            // budget this feeds measures heavy GPU filter passes — charging the
+            // clip as a second one would halve how many tiles a frame bakes for
+            // every frosted node.
+            bump_save_layer_count(u32::from(frost_layers > 0));
             // IMAGE (C.5): an image node paints its decoded asset (or the gray
             // placeholder when unregistered) UNDER its fills/strokes — TS
             // parity: ImageLoader adds the sprite, then `drawFillsAndStrokes`
@@ -393,11 +453,11 @@ pub(super) fn paint_subtree(
                 // effective variant is the instance's own `instance_variant` —
                 // UNCHANGED (the un-swapped path is byte-identical to before).
                 let swapped = pass.overrides.and_then(|ov| {
-                    s.component_prop_refs
+                    source.component_prop_refs
                         .and_then(|refs| refs[2])
                         .and_then(|swap_def| ov.resolve_swap(swap_def))
                 });
-                if let Some(variant) = swapped.or(s.instance_variant) {
+                if let Some(variant) = swapped.or(source.instance_variant) {
                     // B.1a — the RESOLVED-instance snapshot key: (variant, props_hash).
                     // The pre-pass computed `props_hash` (a stable digest of the
                     // REFERENCED value subset) and the walk reads it back so the
@@ -414,7 +474,7 @@ pub(super) fn paint_subtree(
                         // override lens, so a per-instance-hidden child is skipped.
                         // `component_props` present ⇒ build the lens; absent ⇒ None
                         // (renders the variant as-is, exactly as before B.1a).
-                        let overrides = s.component_props.as_deref().map(OverrideContext::new);
+                        let overrides = OverrideContext::for_instance(source, variant);
                         let (vx, vy) = (v.x, v.y);
                         canvas.save();
                         canvas.translate((-vx, -vy));
@@ -544,6 +604,14 @@ pub(super) fn paint_subtree(
             // halve it.
             // FAST-MODE (B1): stroke edge AA off while moving (matches the fill pass).
             draw_shape_strokes(canvas, s, &eff, body_opacity, flatten_gradient, !pass.fast_mode);
+            for _ in 0..frost_layers {
+                canvas.restore();
+            }
+            // The CSS position for an inset shadow: above the body, below the
+            // descendants. Unoccupied today — our inner shadow sits at
+            // `OverSubtree` — and present so that moving it is a change to the
+            // registry alone, never to this walk.
+            draw_effects_at(canvas, s, &eff, EffectScope::OverBody, body_opacity);
         }
     }
 
@@ -613,10 +681,9 @@ pub(super) fn paint_subtree(
     // Renders in fast-mode too — a cached tile must carry its inner shadow.
     if intersects
         && shadows_visible
-        && !is_backdrop
         && !matches!(s.kind, Kind::Slice)
     {
-        draw_inner_shadows(canvas, s, &eff, body_opacity);
+        draw_effects_at(canvas, s, &eff, EffectScope::OverSubtree, body_opacity);
     }
 
     // Pop the blur layers (each restore composites one blurred layer), then the

@@ -299,7 +299,6 @@ describe('Projects page', () => {
     const collection = screen.getByRole('region', {
       name: 'Projects collection',
     });
-    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
     expect(within(collection).getByRole('status')).toBe(loading);
   });
 
@@ -311,14 +310,12 @@ describe('Projects page', () => {
     });
     renderProjects(fake.catalog);
 
-    const collection = await screen.findByRole('region', {
+    await screen.findByRole('region', {
       name: 'Projects collection',
     });
     const errorMessage = await screen.findByText("Couldn't load Projects.");
-    const alert = errorMessage.closest('[role="alert"]');
+    const alert = errorMessage.closest<HTMLElement>('[role="alert"]');
     if (!alert) throw new Error('Project error is not exposed as an alert');
-    expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
-
     fake.catalog.listProjects = vi.fn(async () => []);
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
 

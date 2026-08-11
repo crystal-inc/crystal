@@ -22,6 +22,18 @@ interface MenuItemClassNameOptions {
   emphasis?: MenuItemEmphasis;
 }
 
+const INTERACTIVE_STATE_CLASS =
+  'hover:bg-app-control-hover hover:text-foreground active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 aria-[current=page]:hover:text-foreground aria-[pressed=true]:hover:text-foreground aria-[checked=true]:hover:text-foreground';
+
+const SELECTED_SURFACE_CLASS = {
+  toolbar:
+    'aria-[current=page]:bg-[var(--app-toolbar-active-bg)] aria-[current=page]:text-foreground aria-[pressed=true]:bg-[var(--app-toolbar-active-bg)] aria-[pressed=true]:text-foreground aria-[checked=true]:bg-[var(--app-toolbar-active-bg)] aria-[checked=true]:text-foreground',
+  content:
+    'aria-[current=page]:bg-[var(--panel-input-bg)] aria-[current=page]:text-foreground aria-[pressed=true]:bg-[var(--panel-input-bg)] aria-[pressed=true]:text-foreground aria-[checked=true]:bg-[var(--panel-input-bg)] aria-[checked=true]:text-foreground',
+  chrome:
+    'aria-[current=page]:bg-app-menu-selected aria-[current=page]:text-foreground-subtle aria-[pressed=true]:bg-app-menu-selected aria-[pressed=true]:text-foreground-subtle aria-[checked=true]:bg-app-menu-selected aria-[checked=true]:text-foreground-subtle',
+} as const;
+
 export function menuItemClassName(
   presentation: MenuItemPresentation,
   className?: string,
@@ -42,12 +54,12 @@ export function menuItemClassName(
     presentation === 'interactive'
       ? cn(
           content ? 'text-foreground' : 'text-app-menu',
-          'hover:bg-app-control-hover hover:text-foreground active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 aria-[current=page]:hover:text-foreground aria-[pressed=true]:hover:text-foreground',
+          INTERACTIVE_STATE_CLASS,
           selectionSurface === 'toolbar'
-            ? 'aria-[current=page]:bg-[var(--app-toolbar-active-bg)] aria-[current=page]:text-foreground aria-[pressed=true]:bg-[var(--app-toolbar-active-bg)] aria-[pressed=true]:text-foreground'
+            ? SELECTED_SURFACE_CLASS.toolbar
             : content
-              ? 'aria-[current=page]:bg-[var(--panel-input-bg)] aria-[current=page]:text-foreground aria-[pressed=true]:bg-[var(--panel-input-bg)] aria-[pressed=true]:text-foreground'
-              : 'aria-[current=page]:bg-app-menu-selected aria-[current=page]:text-foreground-subtle aria-[pressed=true]:bg-app-menu-selected aria-[pressed=true]:text-foreground-subtle',
+              ? SELECTED_SURFACE_CLASS.content
+              : SELECTED_SURFACE_CLASS.chrome,
         )
       : 'cursor-default text-app-label-muted',
     className,

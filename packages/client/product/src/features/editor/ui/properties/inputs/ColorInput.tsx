@@ -44,6 +44,7 @@ interface ColorInputProps {
   swatchAppearance?: ColorSwatchAppearance;
   showHexPrefix?: boolean;
   valueAlign?: 'left' | 'right';
+  ariaLabel?: string;
 }
 export function ColorInput({
   paint,
@@ -56,6 +57,7 @@ export function ColorInput({
   swatchAppearance,
   showHexPrefix = true,
   valueAlign = 'right',
+  ariaLabel,
 }: ColorInputProps) {
   const doc = useWorkspaceDoc();
   const node = useSceneNode(nodeId ?? '');
@@ -172,6 +174,8 @@ export function ColorInput({
         size={swatchSize}
         appearance={swatchAppearance}
         onClick={openColorPicker}
+        ariaLabel={ariaLabel}
+        value={paint.type === 'solid' ? rgbaToHex(paint.color) : undefined}
       />
       {colorAnchor && (
         <EditorColorPickerPopover

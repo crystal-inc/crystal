@@ -1,4 +1,4 @@
-import React, { type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
@@ -54,7 +54,7 @@ describe('additive property sections — empty state', () => {
     await waitFor(() => {
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
       expect(toggle.querySelector('svg')).toBeTruthy();
-      expect(screen.getByLabelText('Opacity')).toBeTruthy();
+      expect(screen.getByLabelText('Fill 1 opacity')).toBeTruthy();
     });
   });
 

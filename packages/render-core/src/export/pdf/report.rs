@@ -63,9 +63,9 @@ pub enum DegradationCode {
     EffectRasterized,
     /// A node carried a visible `backgroundBlur` (backdrop) effect. A backdrop
     /// samples the composited screen content BENEATH the node, which a minimal
-    /// subtree bake can't faithfully capture — so it is honestly OMITTED (the
-    /// node's own frost body is not painted), never faked. Status:
-    /// `Omitted`.
+    /// subtree bake can't faithfully capture. The node's body IS emitted as
+    /// ordinary vector content; only the frosting is lost, and it is reported
+    /// here rather than faked or dropped in silence. Status: `Omitted`.
     BackdropUnsupported,
 }
 
@@ -84,6 +84,18 @@ pub enum DegradationStatus {
     /// Could not be represented and was OMITTED from the PDF — recorded here, never
     /// silently dropped.
     Omitted,
+}
+
+impl DegradationStatus {
+    /// The stable wire form, so a consumer can tell a lossy-but-present
+    /// conversion from a dropped one without a table of every code.
+    pub fn code(self) -> &'static str {
+        match self {
+            DegradationStatus::Rasterized => "rasterized",
+            DegradationStatus::Approximated => "approximated",
+            DegradationStatus::Omitted => "omitted",
+        }
+    }
 }
 
 impl DegradationCode {
@@ -146,5 +158,36 @@ impl ExportReport {
     /// Whether any recorded degradation carries `code` (test/UI convenience).
     pub fn has(&self, code: DegradationCode) -> bool {
         self.degradations.iter().any(|d| d.code == code)
+    }
+
+    /// The report as a JSON array, in emit order, for the hosts to hand back to
+    /// the caller that asked for the export.
+    ///
+    /// JSON rather than a packed layout: an export is a rare, user-initiated
+    /// action, so there is nothing to win by making the reader hold a copy of
+    /// the code table — and a stable kebab-case string is the one thing both
+    /// sides already agree on. Written by hand for the same reason the scene
+    /// dump is: the crate carries no serializer, and this shape is four fields
+    /// wide.
+    ///
+    /// Never-silent only means something if the record LEAVES the renderer. A
+    /// degradation noted here and dropped at the host boundary is a silent
+    /// export with extra steps.
+    pub fn to_json(&self) -> String {
+        let mut out = String::from("[");
+        for (index, degradation) in self.degradations.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"code\":\"");
+            out.push_str(degradation.code.code());
+            out.push_str("\",\"status\":\"");
+            out.push_str(degradation.code.status().code());
+            out.push_str("\",\"node\":");
+            out.push_str(&degradation.node.to_string());
+            out.push('}');
+        }
+        out.push(']');
+        out
     }
 }

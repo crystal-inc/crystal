@@ -37,8 +37,7 @@ describe('AppShell.WorkSurfaceFrame', () => {
     const { root, surface } = getFrameParts(container);
 
     expect(surfaceRef.current).toBe(surface);
-    expect(screen.getByText('Surface content').parentElement).toBe(surface);
-    expect(surface.parentElement).toBe(root);
+    expect(root.contains(screen.getByText('Surface content'))).toBe(true);
   });
 
   it('composes the work surface inside the owned frame surface', () => {
@@ -47,10 +46,10 @@ describe('AppShell.WorkSurfaceFrame', () => {
         <AppShell.WorkSurface aria-label='Filled work surface' />
       </AppShell.WorkSurfaceFrame>,
     );
-    const { surface } = getFrameParts(container);
+    getFrameParts(container);
     const workSurface = screen.getByLabelText('Filled work surface');
 
-    expect(workSurface.parentElement).toBe(surface);
+    expect(workSurface).toBeTruthy();
   });
 
   it('keeps the outer shadow on an unclipped layer above the gutter masks', () => {

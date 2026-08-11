@@ -45,7 +45,7 @@ import { createTestNode } from '@repo/engine/testing';
 async function setup(): Promise<{
   doc: WorkspaceDoc;
   localScene: LocalScene;
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
   useCanvasPreferencesStore.setState(DEFAULT_CANVAS_PREFERENCES);
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });

@@ -10,6 +10,8 @@ function fakeHost(): ClientHost {
     navigation: {
       currentPath: () => '/',
       push: () => {},
+      back: () => {},
+      forward: () => {},
       subscribe: () => () => {},
     },
     files: { save: async () => 'saved' },

@@ -88,7 +88,7 @@ fn solid_png(color: Color) -> Vec<u8> {
         .to_vec()
 }
 
-/// The 64-byte CORE block for one image node (the fields the test sets).
+/// The schema-generated CORE block for one image node (the fields the test sets).
 fn image_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
@@ -375,7 +375,7 @@ fn snap_effects_section(rgba: u32, offset: (f32, f32), radius: f32, spread: f32)
     b
 }
 
-/// The 64-byte CORE block for one shadowed RECT leaf.
+/// The schema-generated CORE block for one shadowed RECT leaf.
 fn leaf_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
@@ -496,7 +496,7 @@ fn shadow_heavy_pan_holds_the_vram_line_under_a_small_cap() {
 
 // ââ RETAINED PREVIOUS-GENERATION (zoom-settle) layer â FIX #18 ââââââââââââââââ
 
-/// The 64-byte CORE block for one plain filled RECT (fills section only â no
+/// The schema-generated CORE block for one plain filled RECT (fills section only â no
 /// effects, so no snapshot pool in play; the retained tests isolate the tile +
 /// retain machinery).
 fn plain_rect_core(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {

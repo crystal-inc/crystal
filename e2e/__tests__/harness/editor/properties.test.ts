@@ -110,6 +110,119 @@ test('Mac2 reads the DOM control value through the native page side-channel', as
   assert.deepEqual(names, ['Font family', 'Font family']);
 });
 
+test('Mac2 activates property controls within the visible Inspector viewport', async () => {
+  const property = { elementId: 'property-control' } as WebdriverIO.Element;
+  const inspector = { elementId: 'inspector' } as WebdriverIO.Element;
+  const activations: unknown[] = [];
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector.includes("title == 'Opacity'")) return [property];
+        if (selector.includes("title == 'Inspector'")) return [inspector];
+        return [];
+      },
+      async glazeReadAccessibleControlValue(name: string) {
+        return {
+          status: 'success',
+          protocolVersion: 1,
+          command: 'read_accessible_control_value',
+          controlName: name,
+          value: '100',
+        };
+      },
+    },
+    false,
+  );
+
+  const opacity = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    {
+      async clickControl(element, options) {
+        activations.push({ element, options });
+      },
+      keyboard: recordingInput().keyboard,
+    },
+    'Opacity',
+  );
+
+  await opacity.click();
+
+  // `click()` only activates the control, so it asks for the Inspector as its
+  // scroll container and nothing more. Asking for focus would claim something a
+  // button-like control does not need — `setValue`, which types, asks for it.
+  assert.deepEqual(activations, [
+    { element: property, options: { scrollContainer: inspector } },
+  ]);
+});
+
+test('a property edit asks to hold focus; opening a chooser does not', async () => {
+  // Typing follows an edit, and naming a control activates a web input without
+  // focusing it — so the edit says why it must be aimed at. Opening a chooser
+  // says nothing, because a click never leaves a button holding focus and
+  // claiming otherwise would make it fail when the rect cannot be reached.
+  const activations: unknown[] = [];
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        const match = /title == '(.+)'/.exec(selector);
+        const name = match?.[1];
+        if (name === 'Inspector') return [{ elementId: 'inspector' }];
+        if (name === 'Opacity' || name === 'Solid') {
+          return [
+            {
+              elementId: `control:${name}`,
+              async getTagName() {
+                return name === 'Opacity' ? 'input' : 'button';
+              },
+              async getValue() {
+                return '100';
+              },
+            },
+          ];
+        }
+        return [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        while (!(await condition())) {}
+        return true;
+      },
+      async glazeReadAccessibleControlValue() {
+        return {
+          status: 'success',
+          protocolVersion: 1,
+          command: 'read_accessible_control_value',
+          controlName: 'Opacity',
+          value: '100',
+        };
+      },
+    },
+    false,
+  );
+
+  const input = recordingInput();
+  input.clickControl = async (_element, options) => {
+    activations.push(options);
+  };
+  const opacity = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    input,
+    'Opacity',
+  );
+
+  await opacity.chooseOption('Solid');
+
+  assert.deepEqual(activations, [
+    // opening the chooser: activation only, inside the Inspector
+    { scrollContainer: { elementId: 'inspector' } },
+    // the option itself: portalled out of the Inspector, so no container
+    undefined,
+  ]);
+});
+
 test('property rejects an ambiguous accessible name', async () => {
   _setGlobal(
     'browser',
@@ -307,6 +420,57 @@ test('setValue preserves unit-bearing text through ordinary input actions', asyn
   ]);
 });
 
+test('Mac2 waits for the editable control to own focus before replacing its value', async () => {
+  let focused = false;
+  _setGlobal(
+    'browser',
+    {
+      async $$() {
+        return [
+          {
+            async getAttribute(name: string) {
+              assert.equal(name, 'focused');
+              return focused ? 'true' : 'false';
+            },
+          },
+        ];
+      },
+      async glazeReadAccessibleControlValue(name: string) {
+        return {
+          status: 'success',
+          protocolVersion: 1,
+          command: 'read_accessible_control_value',
+          controlName: name,
+          value: '1',
+        };
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), false);
+        focused = true;
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const calls: string[] = [];
+  const width = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    recordingInput(calls),
+    'Stroke 1 width',
+  );
+
+  await width.setNumber(5);
+
+  assert.deepEqual(calls, [
+    'click',
+    'press:Meta+a',
+    'type:5',
+    'press:Enter',
+  ]);
+});
+
 test('click activates a button-like property without keyboard editing', async () => {
   _setGlobal(
     'browser',
@@ -334,6 +498,53 @@ test('click activates a button-like property without keyboard editing', async ()
   await alignment.click();
 
   assert.deepEqual(calls, ['click']);
+});
+
+test('chooseOption can filter a long picker before activating its visible option', async () => {
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector === 'aria/Font family') {
+          return [
+            {
+              async getTagName() {
+                return 'input';
+              },
+              async getValue() {
+                return 'Inter';
+              },
+            },
+          ];
+        }
+        if (selector === 'aria/Lobster') {
+          return [{}];
+        }
+        return [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const calls: string[] = [];
+  const fontFamily = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(calls),
+    'Font family',
+  );
+
+  await fontFamily.chooseOption('Lobster', { filter: true });
+
+  assert.deepEqual(calls, [
+    'click',
+    'press:Meta+a',
+    'type:Lobster',
+    'click',
+  ]);
 });
 
 test('setNumber rejects non-finite values before activating the control', async () => {

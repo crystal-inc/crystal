@@ -17,8 +17,8 @@
  * Each emitted label record carries the node's WORLD box (`x,y,w,h,rotation`);
  * render-core projects it to the same viewport the tile blit used and anchors
  * the text just above the box's top-left (no swim). The COLOR is resolved
- * TS-side (gray idle → selection accent when selected/hovered → component purple
- * when the node is a component/component-set) and baked straight into the record.
+ * TS-side (gray idle → selection accent when selected/hovered → component-family
+ * label accent for components/instances) and baked straight into the record.
  *
  * LOD: emits NOTHING when `lodFlags.showContainerLabels` is false (zoomed too
  * far out) — the whole layout pass is skipped, matching the renderer.
@@ -31,8 +31,9 @@ import type { ViewportState } from '@repo/engine/geometry';
 import {
   CONTAINER_LABEL_COLOR_DARK,
   CONTAINER_LABEL_COLOR_LIGHT,
-  CONTAINER_LABEL_COMPONENT_COLOR,
   CONTAINER_LABEL_HOVER_ALPHA,
+  COMPONENT_LABEL_COLOR,
+  COMPONENT_SELECTION_COLOR,
 } from '../../config';
 import {
   layoutContainerLabels,
@@ -109,11 +110,15 @@ export function laidOutContainerLabels(
   if (!inputs.lodFlags.showContainerLabels) return [];
 
   const colors: ContainerLabelColors = {
-    default: inputs.theme === 'dark' ? CONTAINER_LABEL_COLOR_DARK : CONTAINER_LABEL_COLOR_LIGHT,
-    // The accent arrives packed 0xRRGGBBAA; the label color model is 24-bit RGB
-    // (each label composes its own alpha below), so drop the accent's alpha byte.
-    selection: inputs.selectionColor >>> 8,
-    component: CONTAINER_LABEL_COMPONENT_COLOR,
+    ordinary: {
+      idle: inputs.theme === 'dark' ? CONTAINER_LABEL_COLOR_DARK : CONTAINER_LABEL_COLOR_LIGHT,
+      // The accent arrives packed 0xRRGGBBAA; the label color model is 24-bit RGB.
+      active: inputs.selectionColor >>> 8,
+    },
+    component: {
+      idle: COMPONENT_LABEL_COLOR >>> 8,
+      active: COMPONENT_SELECTION_COLOR >>> 8,
+    },
   };
 
   return layoutContainerLabels({

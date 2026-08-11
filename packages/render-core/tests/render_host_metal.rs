@@ -72,7 +72,11 @@ fn swap_screen_keeps_composition() {
     render_to_full(&mut state);
     let before = state.sample_pixels(128, 128, 1, 1);
     assert!(!before.is_empty(), "the first frame read back a pixel");
-    assert_ne!(before, vec![0, 0, 0, 0], "background composed (non-zero pixel)");
+    assert_ne!(
+        before,
+        vec![0, 0, 0, 0],
+        "background composed (non-zero pixel)"
+    );
 
     // Swap to a FRESH surface of the SAME size and re-render: the composition must
     // repaint fully onto the new target (tiles recompose every frame). A same-value
@@ -120,7 +124,7 @@ fn spawn_offscreen_host() -> Option<RenderHost> {
 
 #[test]
 fn host_spawns_renders_and_shuts_down() {
-    let Some(mut host) = spawn_offscreen_host() else {
+    let Some(host) = spawn_offscreen_host() else {
         eprintln!("host_spawns_renders_and_shuts_down: no Metal device; skipping");
         return;
     };
@@ -159,7 +163,7 @@ impl render_core::native_api::FrameTarget for FlakyOffscreenTarget {
 fn host_retries_first_frame_after_a_missing_drawable() {
     let attempts = Arc::new(AtomicUsize::new(0));
     let target_attempts = Arc::clone(&attempts);
-    let Ok(mut host) = RenderHost::spawn(
+    let Ok(host) = RenderHost::spawn(
         move || {
             let (ctx, screen) = metal::offscreen_pair(SIZE, SIZE)?;
             Some(BuiltTarget {
@@ -221,7 +225,7 @@ fn spawn_failure_reports_error() {
 
 #[test]
 fn host_export_parity_smoke() {
-    let Some(mut host) = spawn_offscreen_host() else {
+    let Some(host) = spawn_offscreen_host() else {
         eprintln!("host_export_parity_smoke: no Metal device; skipping");
         return;
     };
@@ -241,17 +245,22 @@ fn host_export_parity_smoke() {
     host.set_phantom_check(true).unwrap();
     host.set_phantom_check(false).unwrap();
     host.set_modifier(1, 5.0, 5.0).unwrap();
-    host.set_modifier_box(1, 0.0, 0.0, 40.0, 40.0, 0.0).unwrap();
+    host.set_modifier_box(1, 0.0, 0.0, 40.0, 40.0, 0.0, 0.0, false).unwrap();
     host.set_modifier_corner(1, [2.0, 2.0, 2.0, 2.0]).unwrap();
     host.clean_modifiers().unwrap();
 
     // ── font channel: garbage TTF bytes are TOLERATED (the decode fails and is
     // dropped — never a panic), mirroring the wasm path. The host must stay live. ─
-    host.register_font(7, vec![0xAB; 32], 400, 0, 0).unwrap();
-    assert!(host.is_alive(), "a bad-font register must not kill the host");
+    host.register_font(7, 7, vec![0xAB; 32], 400, 0, 0)
+        .unwrap();
+    assert!(
+        host.is_alive(),
+        "a bad-font register must not kill the host"
+    );
 
     // ── asset channel ────────────────────────────────────────────────────────
-    host.register_asset(1, vec![0x89, 0x50, 0x4E, 0x47]).unwrap(); // PNG-ish stub
+    host.register_asset(1, vec![0x89, 0x50, 0x4E, 0x47])
+        .unwrap(); // PNG-ish stub
     host.unregister_asset(1).unwrap();
     // 2×2 opaque-white RGBA raster (w*h*4 = 16 bytes).
     host.register_asset_rgba(2, vec![0xFF; 16], 2, 2).unwrap();
@@ -262,7 +271,11 @@ fn host_export_parity_smoke() {
     // ── telemetry read-backs ─────────────────────────────────────────────────
     let _layers = host.saved_layer_count().unwrap(); // any value; just exercises it
     let metrics = host.read_frame_metrics().unwrap();
-    assert_eq!(metrics.len(), 308, "frame-metrics buffer is the fixed 308-byte wire");
+    assert_eq!(
+        metrics.len(),
+        render_core::render::engine::FRAME_METRICS_BYTES,
+        "frame-metrics buffer is the fixed wire layout"
+    );
 
     // ── text read-backs on a MISSING id → documented wasm miss conventions ────
     let missing = 999u32;
@@ -284,14 +297,17 @@ fn host_export_parity_smoke() {
     // RenderState (FontStore::with_bundled), so a real single-line width comes
     // back > 0.0 (the container-label collision-avoidance read-back). ──────────
     let w = host.measure_label("Hi", 12.0).unwrap();
-    assert!(w > 0.0, "bundled Inter measures a non-zero label width, got {w}");
+    assert!(
+        w > 0.0,
+        "bundled Inter measures a non-zero label width, got {w}"
+    );
 
     host.shutdown();
 }
 
 #[test]
 fn apply_deltas_error_codes_match_wasm_contract() {
-    let Some(mut host) = spawn_offscreen_host() else {
+    let Some(host) = spawn_offscreen_host() else {
         eprintln!("apply_deltas_error_codes_match_wasm_contract: no Metal device; skipping");
         return;
     };
@@ -300,7 +316,11 @@ fn apply_deltas_error_codes_match_wasm_contract() {
     // but `apply_delta_v2` checks `buf.len() < HEADER_SIZE` (12) BEFORE the magic,
     // so a 2-byte buffer is TRUNCATED (-5), not MAGIC (-1). We pin both:
     //   * a too-short buffer → -5 (Truncated), documenting the length-first order.
-    assert_eq!(host.apply_deltas(vec![0xDE, 0xAD]).unwrap(), -5, "too short → Truncated");
+    assert_eq!(
+        host.apply_deltas(vec![0xDE, 0xAD]).unwrap(),
+        -5,
+        "too short → Truncated"
+    );
 
     //   * a full-length buffer with a corrupted magic byte → -1 (Magic).
     let mut bad_magic = tiny_scene_delta();
@@ -310,20 +330,32 @@ fn apply_deltas_error_codes_match_wasm_contract() {
     // Version error: corrupt the version field (u16 LE at header offset 4) → -2.
     let mut bad_version = tiny_scene_delta();
     bad_version[4] = 0xFF; // version becomes 255 ≠ DELTA_V2_VERSION (2)
-    assert_eq!(host.apply_deltas(bad_version).unwrap(), -2, "foreign version");
+    assert_eq!(
+        host.apply_deltas(bad_version).unwrap(),
+        -2,
+        "foreign version"
+    );
 
     // A null/empty buffer is a benign no-op (0), same as the wasm boundary.
-    assert_eq!(host.apply_deltas(Vec::new()).unwrap(), 0, "empty buffer no-ops");
+    assert_eq!(
+        host.apply_deltas(Vec::new()).unwrap(),
+        0,
+        "empty buffer no-ops"
+    );
 
     // After the errors, a BULK buffer must RECOVER the pool cleanly.
-    assert_eq!(host.apply_deltas(tiny_scene_delta()).unwrap(), 0, "BULK recovery");
+    assert_eq!(
+        host.apply_deltas(tiny_scene_delta()).unwrap(),
+        0,
+        "BULK recovery"
+    );
 
     host.shutdown();
 }
 
 #[test]
 fn dead_host_returns_host_dead() {
-    let Some(mut host) = spawn_offscreen_host() else {
+    let Some(host) = spawn_offscreen_host() else {
         eprintln!("dead_host_returns_host_dead: no Metal device; skipping");
         return;
     };

@@ -4,8 +4,14 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import { noopInput } from "../core/input/_fakeInput.ts";
-import { MACOS_MAC2_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
-import { MACOS_TARGET } from "../../../harness/core/runtime/target.ts";
+import {
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../harness/core/runtime/automationProfile.ts";
+import {
+  MACOS_TARGET,
+  WEB_TARGET,
+} from "../../../harness/core/runtime/target.ts";
 import { createLayerActions } from "../../../harness/editor/layers.ts";
 
 interface FakeLayer {
@@ -16,6 +22,7 @@ interface FakeLayer {
 
 function layerElement(layer: FakeLayer): WebdriverIO.Element {
   return {
+    elementId: `${layer.name}-${layer.y}`,
     async getAttribute(name: string) {
       assert.equal(name, "selected");
       return String(layer.selected);
@@ -64,22 +71,41 @@ test("Mac2 resolves a duplicate child name relative to its preceding layer path"
     "browser",
     {
       async $$(selector: string) {
-        return selector.includes("Layer tree") ? [tree] : [];
+        if (selector.includes("Layer tree")) return [tree];
+        // Clicking a row names the panel as its scroll container, so a stub of
+        // the layers panel has to contain one.
+        if (selector.includes("Sidebar")) return [{ elementId: "sidebar" }];
+        return [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         assert.equal(await condition(), true);
         return true;
       },
+      async getElementRect(elementId: string) {
+        const layer = [...elements].find(
+          ([, element]) => element.elementId === elementId,
+        )?.[0];
+        if (layer === undefined) throw new Error('unknown fake layer');
+        return { x: 100, y: layer.y, width: 200, height: 28 };
+      },
     },
     false,
   );
   const clicked: FakeLayer[] = [];
+  const boundsClicks: unknown[] = [];
+  const pressed: string[] = [];
   const input = noopInput();
   input.clickControl = async (element) => {
     const layer = [...elements].find(([, candidate]) => candidate === element)?.[0];
     if (layer === undefined) throw new Error("unknown fake layer");
     layer.selected = true;
     clicked.push(layer);
+  };
+  input.clickBounds = async (bounds, options) => {
+    boundsClicks.push({ bounds, options });
+  };
+  input.keyboard.press = async (chord) => {
+    pressed.push(chord);
   };
 
   await createLayerActions(
@@ -89,4 +115,220 @@ test("Mac2 resolves a duplicate child name relative to its preceding layer path"
   ).selectLayerPath([parent.name, instanceChild.name]);
 
   assert.deepEqual(clicked, [parent, instanceChild]);
+  assert.equal(boundsClicks.length, 0);
+  assert.deepEqual(pressed, []);
+});
+
+test("renames the uniquely selected layer through the Layers UI", async () => {
+  const selected = { name: "Instance C" };
+  const row = {
+    elementId: "selected-layer",
+    async getAttribute(name: string) {
+      assert.equal(name, "aria-label");
+      return selected.name;
+    },
+  } as WebdriverIO.Element;
+  const layerName = {
+    async getValue() {
+      return selected.name;
+    },
+  } as WebdriverIO.Element;
+  const tree = {
+    async $$(selector: string) {
+      assert.equal(selector, '[role="treeitem"][aria-selected="true"]');
+      return [row];
+    },
+  };
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        if (selector === "aria/Layer tree") return [tree];
+        if (selector === "aria/Layer name") return [layerName];
+        return [];
+      },
+      async getElementRect(elementId: string) {
+        assert.equal(elementId, "selected-layer");
+        return { x: 40, y: 80, width: 120, height: 24 };
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const calls: string[] = [];
+  const input = noopInput();
+  input.doubleClick = async (bounds) => {
+    calls.push(`doubleClick:${JSON.stringify(bounds)}`);
+  };
+  input.clickControl = async () => {
+    calls.push("click");
+  };
+  input.keyboard.press = async (chord) => {
+    calls.push(`press:${chord}`);
+    if (chord === "Enter") selected.name = "Instance D";
+  };
+  input.keyboard.type = async (value) => {
+    calls.push(`type:${value}`);
+  };
+
+  await createLayerActions(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+  ).renameSelectedLayer("Instance D");
+
+  assert.deepEqual(calls, [
+    'doubleClick:{"x":40,"y":80,"width":120,"height":24}',
+    "click",
+    "press:Meta+a",
+    "type:Instance D",
+    "press:Enter",
+  ]);
+});
+
+test('Mac2 renames the selected layer through the visible Inspector UI', async () => {
+  const selected = { name: 'Instance C' };
+  let editing = false;
+  const row = {
+    elementId: 'selected-layer',
+    async getAttribute(name: string) {
+      assert.equal(name, 'title');
+      return selected.name;
+    },
+  } as WebdriverIO.Element;
+  const rename = { elementId: 'rename-selected-layer' } as WebdriverIO.Element;
+  const inspector = { elementId: 'inspector' } as WebdriverIO.Element;
+  const nodeName = {
+    elementId: 'node-name',
+    async getAttribute(name: string) {
+      assert.equal(name, 'focused');
+      return 'true';
+    },
+  } as WebdriverIO.Element;
+  const tree = {
+    async $$(selector: string) {
+      assert.equal(selector, '-ios predicate string:selected == 1');
+      return [row];
+    },
+  };
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector.includes("title == 'Layer tree'")) return [tree];
+        if (selector.includes("title == 'Inspector'")) return [inspector];
+        if (selector.includes("title == 'Rename selected layer'")) return [rename];
+        if (selector.includes("title == 'Node name'")) return editing ? [nodeName] : [];
+        return [];
+      },
+      async glazeReadAccessibleControlValue(name: string) {
+        assert.equal(name, 'Node name');
+        return {
+          status: 'success',
+          protocolVersion: 1,
+          command: 'read_accessible_control_value',
+          controlName: name,
+          value: selected.name,
+        };
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const calls: string[] = [];
+  const input = noopInput();
+  input.clickControl = async (element, options) => {
+    calls.push(
+      `click:${element.elementId}@${options?.scrollContainer?.elementId ?? 'window'}`,
+    );
+    if (element === rename) editing = true;
+  };
+  input.keyboard.press = async (chord) => {
+    calls.push(`press:${chord}`);
+    if (chord === 'Enter') selected.name = 'Instance D';
+  };
+  input.keyboard.type = async (value) => {
+    calls.push(`type:${value}`);
+  };
+
+  await createLayerActions(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    input,
+  ).renameSelectedLayer('Instance D');
+
+  assert.deepEqual(calls, [
+    'click:rename-selected-layer@inspector',
+    'click:node-name@inspector',
+    'press:Meta+a',
+    'type:Instance D',
+    'press:Enter',
+  ]);
+});
+
+test("waits for the Layer name control to materialize after entering edit mode", async () => {
+  const selected = { name: "Instance C" };
+  let layerNameMaterialized = false;
+  let observedMissingLayerName = false;
+  const row = {
+    elementId: "selected-layer",
+    async getAttribute(name: string) {
+      assert.equal(name, "aria-label");
+      return selected.name;
+    },
+  } as WebdriverIO.Element;
+  const layerName = {
+    async getValue() {
+      return selected.name;
+    },
+  } as WebdriverIO.Element;
+  const tree = {
+    async $$(selector: string) {
+      assert.equal(selector, '[role="treeitem"][aria-selected="true"]');
+      return [row];
+    },
+  };
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        if (selector === "aria/Layer tree") return [tree];
+        if (selector !== "aria/Layer name") return [];
+        if (!layerNameMaterialized) {
+          observedMissingLayerName = true;
+          return [];
+        }
+        return [layerName];
+      },
+      async getElementRect() {
+        return { x: 40, y: 80, width: 120, height: 24 };
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        if (await condition()) return true;
+        assert.equal(observedMissingLayerName, true);
+        layerNameMaterialized = true;
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const input = noopInput();
+  input.keyboard.press = async (chord) => {
+    if (chord === "Enter") selected.name = "Instance D";
+  };
+
+  await createLayerActions(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+  ).renameSelectedLayer("Instance D");
+
+  assert.equal(observedMissingLayerName, true);
 });

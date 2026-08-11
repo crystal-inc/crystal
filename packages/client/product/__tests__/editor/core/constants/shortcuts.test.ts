@@ -43,6 +43,12 @@ describe('SHORTCUT_KEYS', () => {
     expect(SHORTCUT_KEYS['image']).toEqual(['ctrl', 'shift', 'K'])
   })
 
+  it('publishes the detach shortcut the instance menu reads its hint from', () => {
+    // The menu row and the keystroke have to come from one source, so this key
+    // and these modifiers are a contract, not an implementation detail.
+    expect(SHORTCUT_KEYS['detach-instance']).toEqual(['ctrl', 'alt', 'B'])
+  })
+
   it('returns undefined for unknown tool', () => {
     expect(SHORTCUT_KEYS['nonexistent']).toBeUndefined()
   })

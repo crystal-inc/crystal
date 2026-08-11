@@ -33,7 +33,7 @@
 //! The TS encoder lives in `apps/native/src/host/tauriRenderCoreHost.ts`; the
 //! `frame_commit_parity` guard test fails if the two sides' tags drift.
 
-use super::RenderState;
+use crate::render::RenderState;
 
 /// `'GLZF'` read as a little-endian u32 — the frame magic.
 pub(crate) const FRAME_MAGIC: u32 = 0x465a_4c47;
@@ -113,22 +113,16 @@ pub(crate) fn apply_frame(state: &mut RenderState, buf: &[u8]) -> i32 {
                 f32_at(body, 20),
             ),
             TAG_SET_CHROME => state.set_chrome(body),
-            TAG_SET_BACKGROUND => state.set_background(
-                u32_at(body, 0),
-                u32_at(body, 4),
-                u32_at(body, 8) as u8,
-            ),
+            TAG_SET_BACKGROUND => {
+                state.set_background(u32_at(body, 0), u32_at(body, 4), u32_at(body, 8) as u8)
+            }
             TAG_SET_MODIFIER => {
                 state.set_modifier(u32_at(body, 0), f32_at(body, 4), f32_at(body, 8))
             }
-            TAG_SET_MODIFIER_BOX => state.set_modifier_box(
-                u32_at(body, 0),
-                f32_at(body, 4),
-                f32_at(body, 8),
-                f32_at(body, 12),
-                f32_at(body, 16),
-                f32_at(body, 20),
-            ),
+            TAG_SET_MODIFIER_BOX => {
+                let a = modifier_box_args(body);
+                state.set_modifier_box(a.id, a.x, a.y, a.w, a.h, a.rotation, a.skew, a.flip)
+            }
             TAG_SET_MODIFIER_CORNER => state.set_modifier_corner(
                 u32_at(body, 0),
                 [
@@ -146,15 +140,52 @@ pub(crate) fn apply_frame(state: &mut RenderState, buf: &[u8]) -> i32 {
     first_delta_error
 }
 
+/// One `TAG_SET_MODIFIER_BOX` body, decoded.
+///
+/// WIRE: `u32 id | u32 flipHorizontal | f32 x, y, w, h, rotation, skew`. The
+/// mirror bit rides in the u32 run beside the id because the wire has no bool,
+/// which keeps the body two naturally-aligned scalar runs rather than a float
+/// standing in for a flag. The TS encoder is
+/// `apps/native/src/host/tauriRenderCoreHost.ts::setModifierBox`; both sides
+/// pin these offsets by test.
+///
+/// Extracted from the match arm so the byte layout is testable without a
+/// `RenderState` (which needs a live GPU surface).
+pub(crate) struct ModifierBoxArgs {
+    pub id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub rotation: f32,
+    pub skew: f32,
+    pub flip: bool,
+}
+
+/// Decode a `TAG_SET_MODIFIER_BOX` body. `body` is already length-validated by
+/// [`validate`] against `fixed_body_len`.
+pub(crate) fn modifier_box_args(body: &[u8]) -> ModifierBoxArgs {
+    ModifierBoxArgs {
+        id: u32_at(body, 0),
+        flip: u32_at(body, 4) != 0,
+        x: f32_at(body, 8),
+        y: f32_at(body, 12),
+        w: f32_at(body, 16),
+        h: f32_at(body, 20),
+        rotation: f32_at(body, 24),
+        skew: f32_at(body, 28),
+    }
+}
+
 /// The exact body length a fixed-size record must carry, or `None` when the tag
 /// takes a variable-length body (the delta and chrome blobs).
 fn fixed_body_len(tag: u8) -> Option<usize> {
     match tag {
-        TAG_SET_VIEWPORT => Some(24),          // 6 × f32
-        TAG_SET_BACKGROUND => Some(12),        // 3 × u32
-        TAG_SET_MODIFIER => Some(12),          // u32 id + 2 × f32
-        TAG_SET_MODIFIER_BOX => Some(24),      // u32 id + 5 × f32
-        TAG_SET_MODIFIER_CORNER => Some(20),   // u32 id + 4 × f32
+        TAG_SET_VIEWPORT => Some(24),        // 6 × f32
+        TAG_SET_BACKGROUND => Some(12),      // 3 × u32
+        TAG_SET_MODIFIER => Some(12),        // u32 id + 2 × f32
+        TAG_SET_MODIFIER_BOX => Some(32),    // u32 id + u32 flip + 6 × f32
+        TAG_SET_MODIFIER_CORNER => Some(20), // u32 id + 4 × f32
         TAG_CLEAN_MODIFIERS => Some(0),
         _ => None,
     }
@@ -281,8 +312,48 @@ mod tests {
         let seen: Vec<(u8, usize)> = Records::new(&buf).map(|(t, b)| (t, b.len())).collect();
         assert_eq!(
             seen,
-            vec![(TAG_APPLY_DELTAS, 3), (TAG_SET_VIEWPORT, 24), (TAG_CLEAN_MODIFIERS, 0)]
+            vec![
+                (TAG_APPLY_DELTAS, 3),
+                (TAG_SET_VIEWPORT, 24),
+                (TAG_CLEAN_MODIFIERS, 0)
+            ]
         );
+    }
+
+    /// The modifier-box body is the one record carrying a BOOL, and its layout
+    /// is the TS encoder's (`withHeader([id, flip], f32Body([x, y, w, h,
+    /// rotation, skew]))`). Every field is given a distinct value so a swapped
+    /// pair of offsets cannot pass, and the flip is read from the u32 slot
+    /// rather than from a float.
+    #[test]
+    fn a_modifier_box_body_decodes_the_documented_offsets() {
+        let mut body = Vec::new();
+        body.extend_from_slice(&42u32.to_le_bytes()); // id
+        body.extend_from_slice(&1u32.to_le_bytes()); // flipHorizontal
+        for v in [1.5f32, -2.5, 30.0, 40.0, 33.0, -24.0] {
+            body.extend_from_slice(&v.to_le_bytes());
+        }
+        assert_eq!(body.len(), fixed_body_len(TAG_SET_MODIFIER_BOX).unwrap());
+
+        let a = modifier_box_args(&body);
+        assert_eq!(
+            (a.id, a.x, a.y, a.w, a.h, a.rotation, a.skew, a.flip),
+            (42, 1.5, -2.5, 30.0, 40.0, 33.0, -24.0, true)
+        );
+
+        // A zero in the flip slot is no mirror — the bit is the only thing that
+        // slot means.
+        body[4..8].copy_from_slice(&0u32.to_le_bytes());
+        assert!(!modifier_box_args(&body).flip);
+    }
+
+    /// A body one field short must be rejected BEFORE anything is applied —
+    /// `modifier_box_args` reads a fixed 32 bytes and would otherwise walk into
+    /// the next record.
+    #[test]
+    fn rejects_a_modifier_box_body_missing_the_shear_and_mirror_fields() {
+        let buf = frame(&[(TAG_SET_MODIFIER_BOX, vec![0; 24])]);
+        assert_eq!(validate(&buf), Err(FRAME_ERR_BODY_LEN));
     }
 
     #[test]

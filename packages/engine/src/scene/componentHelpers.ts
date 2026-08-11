@@ -95,11 +95,45 @@ export function deepCloneSubtree(graph: SceneGraphLike, rootId: string): BaseNod
 
   for (const clone of clones) {
     clone.parentId = clone.parentId ? (idMap.get(clone.parentId) ?? null) : null;
+    remapComponentReferences(clone, idMap);
   }
 
   clones[0]!.parentId = null;
 
   return clones;
+}
+
+/**
+ * Point a clone's component references at the copies, not the originals.
+ *
+ * A node's parent link is not its only reference to another node: a ComponentSet
+ * names its default variant, and an instance names both its main component and
+ * its active variant. Copying a set while leaving those pointing at the source
+ * produces a duplicate whose instances silently render — and follow edits to —
+ * the ORIGINAL component, which looks like a copy that ignores every change made
+ * to it.
+ *
+ * A reference to something OUTSIDE the copied subtree stays as it is: duplicating
+ * a lone instance must keep it an instance of the same component. The page clone
+ * states the same rule for a whole page (`clonePageInto`).
+ */
+function remapComponentReferences(
+  clone: BaseNode,
+  idMap: ReadonlyMap<string, string>,
+): void {
+  const { componentSet, instance } = clone.components;
+  if (componentSet?.defaultVariantId !== undefined) {
+    componentSet.defaultVariantId =
+      idMap.get(componentSet.defaultVariantId) ?? componentSet.defaultVariantId;
+  }
+  if (instance !== undefined) {
+    instance.mainComponentId =
+      idMap.get(instance.mainComponentId) ?? instance.mainComponentId;
+    if (instance.activeVariantId !== undefined) {
+      instance.activeVariantId =
+        idMap.get(instance.activeVariantId) ?? instance.activeVariantId;
+    }
+  }
 }
 
 /**
@@ -117,6 +151,14 @@ export function getVariantsOf(
     if (hasComponent(child, 'component')) variants.push(child);
   }
   return variants;
+}
+
+/** Whether a ComponentSet has enough variants to expose its set-level frame. */
+export function hasMultipleVariants(
+  setId: string,
+  getChildren: (parentId: string) => Iterable<BaseNode>,
+): boolean {
+  return getVariantsOf(setId, getChildren).length >= 2;
 }
 
 /**

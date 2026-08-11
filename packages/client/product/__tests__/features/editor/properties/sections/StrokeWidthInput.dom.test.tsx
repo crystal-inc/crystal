@@ -13,7 +13,6 @@
  */
 import { uniformValue } from '@repo/shared';
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import {
   act,
   cleanup,
@@ -108,9 +107,9 @@ describe('StrokeInputs — width commit', () => {
   it('uses the same color and opacity surfaces as Fill', async () => {
     await setupStroke();
 
-    const visibility = screen.getByRole('button', { name: 'Hide paint' });
-    const remove = screen.getByRole('button', { name: 'Remove paint' });
-    const opacity = screen.getByLabelText('Opacity');
+    const visibility = screen.getByRole('button', { name: 'Hide stroke 1' });
+    const remove = screen.getByRole('button', { name: 'Remove stroke 1' });
+    const opacity = screen.getByLabelText('Stroke 1 opacity');
     const hex = screen.getByText('#000000');
     const colorSurface = hex.closest('[style*="--panel-input-bg"]');
     const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
@@ -141,8 +140,10 @@ describe('StrokeInputs — width commit', () => {
   it('keeps position and width primary while more reveals stroke style', async () => {
     const { user } = await setupStroke();
 
-    const position = screen.getByRole('combobox', { name: 'Stroke position' });
-    const width = screen.getByLabelText('Stroke width');
+    const position = screen.getByRole('combobox', {
+      name: 'Stroke 1 position',
+    });
+    const width = screen.getByLabelText('Stroke 1 width');
     const perSide = screen.getByRole('button', {
       name: 'Per-side stroke width',
     });
@@ -151,7 +152,7 @@ describe('StrokeInputs — width commit', () => {
     const primaryControls = primaryGutter?.previousElementSibling;
     const strokeStack = primaryGutter?.parentElement?.parentElement;
     const paintGutter = screen.getByRole('button', {
-      name: 'Hide paint',
+      name: 'Hide stroke 1',
     }).parentElement;
 
     expect(primaryControls?.contains(position)).toBe(true);
@@ -165,11 +166,15 @@ describe('StrokeInputs — width commit', () => {
       width.compareDocumentPosition(position) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(screen.queryByRole('combobox', { name: 'Stroke style' })).toBeNull();
+    expect(
+      screen.queryByRole('combobox', { name: 'Stroke 1 style' }),
+    ).toBeNull();
 
     await user.click(more);
 
-    expect(screen.getByRole('combobox', { name: 'Stroke style' })).toBeTruthy();
+    expect(
+      screen.getByRole('combobox', { name: 'Stroke 1 style' }),
+    ).toBeTruthy();
   });
 
   it('typing "8" then Enter persists strokes[0].width = 8 (was reverting to 1)', async () => {
@@ -177,7 +182,7 @@ describe('StrokeInputs — width commit', () => {
 
     expect(strokeWidth(doc, nodeId)).toBe(1);
 
-    const input = screen.getByLabelText('Stroke width') as HTMLInputElement;
+    const input = screen.getByLabelText('Stroke 1 width') as HTMLInputElement;
     await user.click(input);
     await user.clear(input);
     await user.type(input, '8');
@@ -193,7 +198,7 @@ describe('StrokeInputs — width commit', () => {
   it('typing "12" then blur persists strokes[0].width = 12', async () => {
     const { doc, user, nodeId } = await setupStroke();
 
-    const input = screen.getByLabelText('Stroke width') as HTMLInputElement;
+    const input = screen.getByLabelText('Stroke 1 width') as HTMLInputElement;
     await user.click(input);
     await user.clear(input);
     await user.type(input, '12');
@@ -207,14 +212,11 @@ describe('StrokeInputs — width commit', () => {
     expect(strokeWidthAt(doc, nodeId, 0)).toBe(1);
     expect(strokeWidthAt(doc, nodeId, 1)).toBe(3);
 
-    const inputs = screen.getAllByLabelText(
-      'Stroke width',
-    ) as HTMLInputElement[];
-    expect(inputs).toHaveLength(2);
+    const input = screen.getByLabelText('Stroke 2 width') as HTMLInputElement;
 
-    await user.click(inputs[1]!);
-    await user.clear(inputs[1]!);
-    await user.type(inputs[1]!, '9');
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '9');
     await user.keyboard('{Enter}');
 
     // The SECOND stroke got the value; the first (where the mis-target bug
@@ -227,19 +229,22 @@ describe('StrokeInputs — width commit', () => {
 
   it('typing into strokes[0] then strokes[1] lands each value on its own stroke', async () => {
     const { doc, user, nodeId } = await setupTwoStrokes();
-    const inputs = screen.getAllByLabelText(
-      'Stroke width',
-    ) as HTMLInputElement[];
+    const firstInput = screen.getByLabelText(
+      'Stroke 1 width',
+    ) as HTMLInputElement;
+    const secondInput = screen.getByLabelText(
+      'Stroke 2 width',
+    ) as HTMLInputElement;
 
-    await user.click(inputs[0]!);
-    await user.clear(inputs[0]!);
-    await user.type(inputs[0]!, '5');
+    await user.click(firstInput);
+    await user.clear(firstInput);
+    await user.type(firstInput, '5');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(strokeWidthAt(doc, nodeId, 0)).toBe(5));
 
-    await user.click(inputs[1]!);
-    await user.clear(inputs[1]!);
-    await user.type(inputs[1]!, '7');
+    await user.click(secondInput);
+    await user.clear(secondInput);
+    await user.type(secondInput, '7');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(strokeWidthAt(doc, nodeId, 1)).toBe(7));
 

@@ -6,7 +6,6 @@
  * time; out-of-range numbers and garbage are rejected by the parser.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, cleanup } from '@testing-library/react';
 import { parseVariableId, type ColorModifier } from '@repo/engine/variables';
 import { EditVariableModal } from '@/features/variables/shared/components/EditVariableModal';

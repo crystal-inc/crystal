@@ -338,6 +338,9 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
       w: t.width,
       h: t.height,
       rotation: t.rotation,
+      // Optional on the component; the wire always carries a number, so the
+      // independent expected value must apply the same absent-means-zero rule.
+      skew: t.skew ?? 0,
       opacity: a.opacity,
       visible: a.visible,
       clipContent: node.components.children?.clipContent ?? false,
@@ -409,6 +412,7 @@ describe('delta invariants (cross-language)', () => {
             shape.w,
             shape.h,
             shape.rotation,
+            shape.skew,
             shape.opacity,
             shape.cornerSmoothing,
             ...shape.cornerRadius,

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WorkspaceDoc, workspaceDbName } from '@repo/workspace';
 import { RouterProvider } from '@/navigation/RouterProvider';
@@ -11,7 +11,10 @@ import {
 } from '@/features/workspace-catalog';
 import { E2EWorkspaceLauncher } from '@/features/e2e-fixtures/E2EWorkspaceLauncher';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { E2E_WORKSPACE } from '@/features/e2e-fixtures/scenarioCatalog';
+import {
+  E2E_SCENARIO_ENTRIES,
+  E2E_WORKSPACE,
+} from '@/features/e2e-fixtures/scenarioCatalog';
 import { createTestNode } from '@repo/engine/testing';
 import { createFakeWorkspaceCatalog } from '../features/workspace-catalog/_fakeCatalog';
 
@@ -36,7 +39,14 @@ async function clearWorkspace(): Promise<void> {
 
 function renderLauncher() {
   const view = createFakeWorkspaceCatalog();
-  view.catalog.listWorkspaces = async () => view.workspaces;
+  // The fake stores plain `Workspace` records; `listWorkspaces` returns the
+  // catalog projection, which adds the two fields the fake never tracks.
+  view.catalog.listWorkspaces = async () =>
+    view.workspaces.map((workspace) => ({
+      ...workspace,
+      lastOpenedAt: null,
+      thumbnail: null,
+    }));
   const queryOptions: WorkspaceCatalogContextValue['queryOptions'] = {
     networkMode: 'always',
     staleTime: 0,
@@ -77,6 +87,7 @@ describe('E2EWorkspaceLauncher', () => {
   });
 
   afterEach(async () => {
+    cleanup();
     await clearWorkspace();
     window.history.replaceState({}, '', '/');
   });
@@ -101,6 +112,8 @@ describe('E2EWorkspaceLauncher', () => {
     await waitFor(() => {
       expect(window.location.pathname).toBe(`/editor/${E2E_WORKSPACE.id}`);
     });
+    expect(window.location.search).toBe('');
+    expect(window.location.hash).toBe('');
 
     const preparedDoc = await WorkspaceDoc.open({
       workspaceId: E2E_WORKSPACE.id,
@@ -123,5 +136,34 @@ describe('E2EWorkspaceLauncher', () => {
         location: expect.objectContaining({ kind: 'draft' }),
       }),
     ]);
+    expect(
+      E2E_SCENARIO_ENTRIES.some(
+        (scenario) => scenario.id === 'selection-transforms',
+      ),
+    ).toBe(true);
+  });
+
+  it('clears persisted application storage before reporting a cold-reset boundary ready', async () => {
+    localStorage.setItem('persisted-setting', 'value');
+    sessionStorage.setItem('editing-memory', 'value');
+    renderLauncher();
+
+    await userEvent.setup().click(
+      await screen.findByRole('button', {
+        name: 'Clear E2E application storage',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(
+        JSON.parse(
+          screen
+            .getByLabelText('E2E application storage reset status')
+            .getAttribute('value') ?? '{}',
+        ),
+      ).toMatchObject({ state: 'ready' });
+    });
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
   });
 });

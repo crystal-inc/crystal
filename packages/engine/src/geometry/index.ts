@@ -1,15 +1,35 @@
 export * from './types';
 export { DEFAULT_VIEWPORT } from './defaults';
 export {
+  affineBoxTransform,
+  affineBoxCenter,
+  isFiniteAffineBox,
+  type AffineBox,
+} from './affineBox';
+export {
   IDENTITY_AFFINE,
+  isFiniteAffine,
+  transformAffine,
+  translateAffine,
+  rotationAffine,
+  scaleAffine,
   nodeLocalAffine,
   nodeWorldAffine,
+  concatAffine,
+  decomposeAffine,
   mapAffinePoint,
   mapAffineVector,
   invertAffine,
+  wrapSignedDegrees,
   type Affine2D,
+  type AffineDecomposition,
 } from './affine';
-export { getWorldTransform, getParentWorldOffset } from './worldTransform';
+export {
+  getWorldTransform,
+  getParentWorldOffset,
+  localPositionUnderParent,
+} from './worldTransform';
+export { getNodeWorldCorners } from './worldCorners';
 export { WorldTransformCache } from './WorldTransformCache';
 export {
   DROP_OVERLAP_THRESHOLD,
@@ -32,12 +52,6 @@ export {
   boundsForTransformedBox,
   getNodeBoundsRelativeToAncestor,
   getRotatedCornersWorld,
-  computeResize,
-  computeResizeSingle,
-  computeScale,
-  computeScaleSingle,
-  computeRotate,
-  collectDescendantSnapshots,
 } from './transform';
 export {
   flipTransform,
@@ -67,7 +81,6 @@ export {
   type CanonicalLinearSegment,
 } from './linearSegment';
 export {
-  computeCombinedPositionBounds,
   getNodePositionBoundsInParent,
   getNodePositionBoundsInWorld,
 } from './positionBounds';

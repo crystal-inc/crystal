@@ -4,7 +4,6 @@ import { CollectionError } from '../../workspace-collection/CollectionError';
 import { CollectionLoading } from '../../workspace-collection/CollectionLoading';
 import { CollectionPage } from '../../workspace-collection/collection-page';
 import { ProjectNotFound } from './ProjectNotFound';
-import { ProjectStatusFrame } from './ProjectStatusFrame';
 import { ProjectWorkspaces } from './ProjectWorkspaces';
 
 export function CurrentTeamProject({
@@ -18,24 +17,26 @@ export function CurrentTeamProject({
 
   if (projects.isPending) {
     return (
-      <ProjectStatusFrame>
+      <CollectionPage.Frame aria-label='Project workspace collection'>
+        <CollectionPage.Toolbar aria-label='Project actions' />
         <CollectionPage.Content>
           <CollectionLoading name='Project' />
         </CollectionPage.Content>
-      </ProjectStatusFrame>
+      </CollectionPage.Frame>
     );
   }
 
   if (projects.isError) {
     return (
-      <ProjectStatusFrame>
+      <CollectionPage.Frame aria-label='Project workspace collection'>
+        <CollectionPage.Toolbar aria-label='Project actions' />
         <CollectionPage.Content>
           <CollectionError
             title='Project'
             onRetry={() => void projects.refetch()}
           />
         </CollectionPage.Content>
-      </ProjectStatusFrame>
+      </CollectionPage.Frame>
     );
   }
 

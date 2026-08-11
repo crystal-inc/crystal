@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import {
   WorkspaceDoc,
@@ -17,6 +17,10 @@ import {
   type E2EScenarioEntry,
 } from './scenarioCatalog';
 import { rebuildE2EScenario } from './scenarioWorkspace';
+import {
+  clearE2EApplicationStorage,
+  type E2EApplicationStorageResetResult,
+} from './appStorageReset';
 
 const OPERATION_CANCELLED = Symbol('E2E workspace operation cancelled');
 
@@ -282,6 +286,11 @@ export function E2EWorkspaceLauncher() {
     Symbol('E2E workspace launcher owner'),
   ).current;
   const launcher = useSyncExternalStore(subscribe, getSnapshot);
+  const [storageReset, setStorageReset] = useState<
+    | { readonly state: 'idle' | 'applying' }
+    | ({ readonly state: 'ready' } & E2EApplicationStorageResetResult)
+    | { readonly state: 'failed'; readonly reason: string }
+  >({ state: 'idle' });
 
   useMountEffect(() =>
     registerOwner(
@@ -303,6 +312,35 @@ export function E2EWorkspaceLauncher() {
       >
         Open E2E workspace
       </button>
+      <button
+        type='button'
+        disabled={storageReset.state === 'applying'}
+        onClick={() => {
+          setStorageReset({ state: 'applying' });
+          void catalog
+            .destroy()
+            .then(() => clearE2EApplicationStorage())
+            .then((result) => setStorageReset({ state: 'ready', ...result }))
+            .catch((error: unknown) => {
+              setStorageReset({
+                state: 'failed',
+                reason:
+                  error instanceof Error
+                    ? error.message
+                    : 'Failed to clear E2E application storage',
+              });
+            });
+        }}
+      >
+        Clear E2E application storage
+      </button>
+      <input
+        type='text'
+        readOnly
+        aria-label='E2E application storage reset status'
+        value={JSON.stringify(storageReset)}
+        className='sr-only'
+      />
       {launcher.blocked && (
         <p role='status'>
           Waiting for E2E workspace database deletion to finish…

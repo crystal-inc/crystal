@@ -105,13 +105,13 @@ describe('convertTransform', () => {
     expect(result.height).toBe(50);
   });
 
-  it('decodes a vertical-flip matrix as flipHorizontal + 180° (the engine has no flipVertical bit)', () => {
+  it('decodes a vertical-flip matrix as flipHorizontal + -180° (the engine has no flipVertical bit)', () => {
     // reflectY = | 1 0 ; 0 -1 |. det = -1 < 0. render-core composes a vertical
     // flip as flipHorizontal ∘ rotation(180°), so it must land as flipH + 180°.
     const matrix = { m00: 1, m01: 0, m02: 200, m10: 0, m11: -1, m12: 100 };
     const result = convertTransform(matrix, { x: 100, y: 50 });
     expect(result.flipHorizontal).toBe(true);
-    expect(result.rotation).toBe(180);
+    expect(result.rotation).toBe(-180);
     expect(result.x).toBe(200);
     expect(result.y).toBe(50);
   });

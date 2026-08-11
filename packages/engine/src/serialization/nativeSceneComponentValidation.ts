@@ -1,5 +1,6 @@
 import type { NodeType } from '../nodes/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
+import { isPersistableSkew, MAX_ABS_SKEW_DEG } from '../geometry/affine';
 import {
   RADIAL_MAX_POINT_COUNT,
   RADIAL_MIN_POINT_COUNT,
@@ -10,7 +11,7 @@ import {
   RADIAL_MAX_INNER_RATIO,
   RADIAL_MIN_INNER_RATIO,
 } from '../nodes/radialShape';
-import { BLEND_MODES, IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
+import { BLEND_MODES, EFFECT_TYPES, IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
 import { CORNER_KEYS, SIDE_KEYS } from '@repo/shared';
 import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
@@ -81,6 +82,7 @@ const COMPONENT_FIELD_KEYS: Record<
     'width',
     'height',
     'rotation',
+    'skew',
     'flipHorizontal',
   ]),
   appearance: new Set(['opacity', 'visible', 'locked', 'blendMode']),
@@ -424,11 +426,10 @@ function validateEffect(value: unknown, label: string): void {
     label,
   );
   assertRequiredKeys(value, ['type', 'visible', 'radius'], label);
-  assertEnum(
-    value.type,
-    ['dropShadow', 'innerShadow', 'blur', 'backgroundBlur'],
-    `${label}.type`,
-  );
+  // The canonical list, not a copy of it: a snapshot must accept exactly the
+  // effect types the model defines, and a hand-written duplicate here would
+  // reject a newly added one at serialization time with nothing to point at.
+  assertEnum(value.type, EFFECT_TYPES, `${label}.type`);
   assertBoolean(value.visible, `${label}.visible`);
   assertNumber(value.radius, `${label}.radius`);
   if (value.referenceId !== undefined)
@@ -453,6 +454,14 @@ function validateComponentPayload(
   switch (key) {
     case 'transform':
       requiredNumbers(['x', 'y', 'width', 'height', 'rotation']);
+      if (value.skew !== undefined) {
+        assertNumber(value.skew, `${label}.skew`);
+        if (!isPersistableSkew(value.skew)) {
+          throw new Error(
+            `${label}.skew must be strictly between -${MAX_ABS_SKEW_DEG} and ${MAX_ABS_SKEW_DEG} degrees, clear of the singular boundary`,
+          );
+        }
+      }
       if (value.flipHorizontal !== undefined)
         assertBoolean(value.flipHorizontal, `${label}.flipHorizontal`);
       return;

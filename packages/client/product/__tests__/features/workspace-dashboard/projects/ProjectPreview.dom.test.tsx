@@ -22,7 +22,9 @@ const secondId = 'workspace-2' as WorkspaceId;
 class FakeIntersectionObserver {
   readonly observe = vi.fn();
   readonly disconnect = vi.fn();
-  constructor(readonly callback: IntersectionObserverCallback) {
+  readonly callback: IntersectionObserverCallback;
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback;
     observers.push(this);
   }
 }
@@ -57,6 +59,7 @@ describe('ProjectPreview', () => {
       markSnapshotStale: vi.fn(async () => undefined),
       generateSnapshot: vi.fn(async () => ({ status: 'committed' as const })),
       repair: vi.fn(async () => undefined),
+      close: vi.fn(async () => undefined),
     };
     const value: WorkspacePreviewRuntime = {
       repository,

@@ -269,6 +269,21 @@ pub enum EffectKind {
 }
 
 impl EffectKind {
+    /// Every kind, for the passes that must ask each one a question.
+    ///
+    /// Kept next to the enum and pinned by `all_covers_every_kind_the_wire_can_produce`,
+    /// which derives the true set from `from_byte` — the one door a kind must
+    /// come through to exist in a scene at all. The compiler cannot check an
+    /// array against an enum, so a list living anywhere else would compile
+    /// happily while silently skipping a new kind in every pass that iterates
+    /// it: exactly the failure the effects registry exists to rule out.
+    pub const ALL: [EffectKind; 4] = [
+        EffectKind::DropShadow,
+        EffectKind::InnerShadow,
+        EffectKind::Blur,
+        EffectKind::BackgroundBlur,
+    ];
+
     pub fn from_byte(value: u8) -> Option<Self> {
         match value {
             EFFECT_DROP_SHADOW => Some(EffectKind::DropShadow),
@@ -805,6 +820,27 @@ impl ListStyle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_covers_every_kind_the_wire_can_produce() {
+        // The true set of kinds, derived rather than restated: a kind that no
+        // byte decodes to cannot reach a scene, and one that decodes but is
+        // missing from `ALL` would be skipped by every pass that iterates it —
+        // silently, since neither the compiler nor a length check can see it.
+        let mut from_wire: Vec<EffectKind> =
+            (0..=u8::MAX).filter_map(EffectKind::from_byte).collect();
+        from_wire.dedup();
+
+        assert_eq!(
+            from_wire.len(),
+            EffectKind::ALL.len(),
+            "ALL lists exactly the kinds the wire can produce: {from_wire:?} vs {:?}",
+            EffectKind::ALL,
+        );
+        for kind in from_wire {
+            assert!(EffectKind::ALL.contains(&kind), "{kind:?} is missing from ALL");
+        }
+    }
 
     #[test]
     fn blend_mode_round_trips_known_bytes() {

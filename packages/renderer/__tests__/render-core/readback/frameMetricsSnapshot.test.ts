@@ -14,7 +14,7 @@ import {
 
 /**
  * Build the exact little-endian buffer render-core's `read_frame_metrics` emits:
- * 15 leading u32, then 6 f64 (VRAM byte figures), then 10 u32 (per-pass timing µs),
+ * 15 leading u32, then 6 f64 (VRAM byte figures), then 9 u32 (per-pass timing µs),
  * then 3 trailing u32 (imageUploads / blankVisibleTiles / blitStretchMilli), then
  * the snapshot diagnostics — 2 u32 counts (variant / effect-node), then 5 u32
  * ghost / stale-tile counters + 2 u32 content-staleness counters + 2 u32
@@ -36,7 +36,7 @@ function buildBuffer(
 ): ArrayBuffer {
   expect(leadingU32.length).toBe(15);
   expect(f64.length).toBe(6);
-  expect(timingU32.length).toBe(10);
+  expect(timingU32.length).toBe(9);
   expect(trailingU32.length).toBe(3);
   expect(tailU32.length).toBe(2);
   // 5 ghost / stale-tile + 2 content-staleness + 2 phantom-pixel + 1 phantomUs.
@@ -71,8 +71,8 @@ describe('parseFrameMetrics', () => {
     const buf = buildBuffer(
       [1, 12, 3, 40, 5, 5, 2, 7, 4, 11, 9000, 1, 6, 1234, 88],
       [134_217_728, 67_108_864, 1_048_576, 524_288, 262_144, 130_000],
-      // 10 distinct timing µs so a transposed pair is caught.
-      [21, 22, 23, 24, 26, 27, 28, 29, 30, 310],
+      // 9 distinct timing µs so a transposed pair is caught.
+      [21, 22, 23, 24, 26, 27, 29, 30, 310],
       // imageUploads (8e.2) + blankVisibleTiles + blitStretchMilli — distinct trailing values.
       [13, 99, 1400],
       // snapshotVariantCount / effectNodeCount — distinct counts.
@@ -118,7 +118,6 @@ describe('parseFrameMetrics', () => {
       textLayoutUs: 24,
       tilePaintUs: 26,
       blitVisibleUs: 27,
-      blitBackdropUs: 28,
       blitChromeUs: 29,
       flushSubmitUs: 30,
       totalFrameUs: 310,
@@ -172,7 +171,7 @@ describe('parseFrameMetrics', () => {
     const buf = buildBuffer(
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       [fiveGiB, 0, 0, 0, 0, 0],
-      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0, 0, 0, 0],
       [0, 0, 0],
       [0, 0],
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -210,7 +209,7 @@ describe('parseFrameMetrics', () => {
     // A buffer that carries the ghost counters but NOT the content-staleness pair.
     const view = new DataView(new ArrayBuffer(FRAME_METRICS_GHOST_BYTES));
     // Stamp a ghost field (liveScaleMilli @184) to prove the ghost block still reads.
-    view.setUint32(184, 1500, true);
+    view.setUint32(180, 1500, true);
     const snap = parseFrameMetrics(view.buffer);
     expect(snap.liveScaleMilli).toBe(1500);
     expect(snap.staleContentTiles).toBe(0);
@@ -221,7 +220,7 @@ describe('parseFrameMetrics', () => {
     // Carries the content-staleness counters but NOT the phantom-pixel pair.
     const view = new DataView(new ArrayBuffer(FRAME_METRICS_CONTENT_BYTES));
     // Stamp a content field (visibleCachedTiles @192) to prove the content block reads.
-    view.setUint32(192, 28, true);
+    view.setUint32(188, 28, true);
     const snap = parseFrameMetrics(view.buffer);
     expect(snap.visibleCachedTiles).toBe(28);
     expect(snap.phantomPixels).toBe(0);
@@ -232,7 +231,7 @@ describe('parseFrameMetrics', () => {
   it('tolerates a phantom-length buffer (short read), defaulting phantomUs + paint to 0', () => {
     // Carries the phantom-pixel counters but NOT phantomUs (the probe-timing pass).
     const view = new DataView(new ArrayBuffer(FRAME_METRICS_PHANTOM_BYTES));
-    view.setUint32(200, 1, true); // phantomChecked — prove the phantom block reads
+    view.setUint32(196, 1, true); // phantomChecked — prove the phantom block reads
     const snap = parseFrameMetrics(view.buffer);
     expect(snap.phantomChecked).toBe(1);
     expect(snap.phantomUs).toBe(0);
@@ -240,9 +239,9 @@ describe('parseFrameMetrics', () => {
   });
 
   it('tolerates a phantomUs-length buffer (short read), defaulting paint to all-zero', () => {
-    // Carries phantomUs but NOT the paint-breakdown block (offsets ≥ 208).
+    // Carries phantomUs but NOT the paint-breakdown block (offsets ≥ 204).
     const view = new DataView(new ArrayBuffer(FRAME_METRICS_PHANTOM_US_BYTES));
-    view.setUint32(204, 777, true); // phantomUs — prove the phantomUs slot still reads
+    view.setUint32(200, 777, true); // phantomUs — prove the phantomUs slot still reads
     const snap = parseFrameMetrics(view.buffer);
     expect(snap.phantomUs).toBe(777);
     expect(snap.paint).toEqual(PAINT_BREAKDOWN_ZERO);
@@ -250,12 +249,12 @@ describe('parseFrameMetrics', () => {
 
   it('parses the paint-breakdown block when present (full-length wasm)', () => {
     // A full-length buffer with ONLY the paint block stamped — proves the 20 u32
-    // at offset 208 decode in order (rect first, blurLayers last).
+    // at offset 204 decode in order (rect first, blurLayers last).
     const view = new DataView(new ArrayBuffer(FRAME_METRICS_BYTES));
-    view.setUint32(208, 5, true); // paint.rect — first paint counter
-    view.setUint32(248, 9, true); // paint.text — 11th (last per-kind) @ 208 + 10*4
-    view.setUint32(252, 12, true); // paint.solidFills — first per-op
-    view.setUint32(284, 3, true); // paint.blurLayers — last counter @ 208 + 19*4
+    view.setUint32(204, 5, true); // paint.rect — first paint counter
+    view.setUint32(244, 9, true); // paint.text — 11th (last per-kind) @ 204 + 10*4
+    view.setUint32(248, 12, true); // paint.solidFills — first per-op
+    view.setUint32(280, 3, true); // paint.blurLayers — last counter @ 204 + 19*4
     const snap = parseFrameMetrics(view.buffer);
     const expected: PaintBreakdown = {
       ...PAINT_BREAKDOWN_ZERO,

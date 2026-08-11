@@ -5,7 +5,6 @@ import {
   currentScopeChildren,
   nextSibling,
   prevSibling,
-  uniqueParentOrClear,
 } from '@/features/editor/core/utils/selectionNavigation';
 
 function setup() {
@@ -75,28 +74,6 @@ describe('selectionNavigation', () => {
       const graph = setup();
       expect(nextSibling(graph, 'missing')).toEqual([]);
       expect(prevSibling(graph, 'missing')).toEqual([]);
-    });
-  });
-
-  describe('uniqueParentOrClear', () => {
-    it('returns the shared parent id when every node shares one', () => {
-      const graph = setup();
-      expect([...uniqueParentOrClear(graph, ['a', 'b'])]).toEqual(['f1']);
-    });
-
-    it('returns empty when the shared parent is root', () => {
-      const graph = setup();
-      expect(uniqueParentOrClear(graph, ['f1', 'root-r'])).toEqual([]);
-    });
-
-    it('returns empty when selection crosses parents', () => {
-      const graph = setup();
-      expect(uniqueParentOrClear(graph, ['a', 'root-r'])).toEqual([]);
-    });
-
-    it('returns empty for empty input', () => {
-      const graph = setup();
-      expect(uniqueParentOrClear(graph, [])).toEqual([]);
     });
   });
 });

@@ -2,12 +2,10 @@
 //! thing a slice paints. All constants are SCREEN (CSS) px, divided by the zoom
 //! factor before drawing in local space.
 
-use skia_safe::{Canvas, Color, Paint, PathBuilder, PathDirection, Rect};
+use skia_safe::{Canvas, Color, Rect};
 
-use crate::render::geometry::{clamp_radii, rrect_with_radii};
-use crate::render::strokes::{set_stroke_geometry, DashPattern};
+use crate::render::primitives::{draw_dashed_rounded_rect, DashedRoundedRect};
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::paint_data::StrokeCap;
 
 // ── Slice marker (B.6) — TS parity source: SliceShape.ts ─────────────────────
 // The dashed outline is an INTERNAL painting rule, not wire data: the wire
@@ -57,26 +55,19 @@ pub(super) fn draw_slice_marker(
         return;
     }
     let inv = 1.0 / screen_scale;
-    // The fixed 6-device-px radius still respects the per-edge clamp so
-    // a tiny slice degrades like every other rounded rect.
-    let radii = clamp_radii(eff.w, eff.h, [SLICE_CORNER_RADIUS_PX * inv; 4]);
-    let rrect = rrect_with_radii(Rect::from_wh(eff.w, eff.h), radii);
-    let path = PathBuilder::new()
-        .add_rrect(rrect, PathDirection::CW, Some(0))
-        .detach();
-
-    let mut paint = Paint::default();
-    paint.set_anti_alias(anti_alias);
-    paint.set_color(SLICE_OUTLINE_COLOR);
-    // Same accumulated-ancestor-opacity chain as fills/strokes; the marker
-    // itself is fully opaque (TS draws it at alpha 1).
-    paint.set_alpha_f(paint.alpha_f() * world_opacity);
-    let intervals = [SLICE_DASH_PX * inv, SLICE_GAP_PX * inv];
-    set_stroke_geometry(
-        &mut paint,
-        SLICE_THICKNESS_PX * inv,
-        StrokeCap::Butt,
-        Some(DashPattern { intervals: &intervals, phase: 0.0 }),
+    draw_dashed_rounded_rect(
+        canvas,
+        &DashedRoundedRect {
+            rect: Rect::from_wh(eff.w, eff.h),
+            corner_radius: SLICE_CORNER_RADIUS_PX * inv,
+            dash_length: SLICE_DASH_PX * inv,
+            gap_length: SLICE_GAP_PX * inv,
+            stroke_width: SLICE_THICKNESS_PX * inv,
+            color: SLICE_OUTLINE_COLOR,
+            // Same accumulated-ancestor-opacity chain as fills/strokes; the
+            // marker itself is fully opaque (TS draws it at alpha 1).
+            opacity: world_opacity,
+            anti_alias,
+        },
     );
-    canvas.draw_path(&path, &paint);
 }

@@ -39,6 +39,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
   private readonly now: () => number;
   private readonly background: string;
   private readonly repairs = new RepairQueue(WORKSPACE_PREVIEW_REPAIR_CONCURRENCY);
+  private closePromise: Promise<void> | null = null;
 
   constructor(options: DefaultWorkspacePreviewGeneratorOptions) {
     this.options = options;
@@ -59,6 +60,9 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
   async generateSnapshot(
     checkpoint: WorkspacePreviewCheckpoint,
   ): Promise<WorkspacePreviewGenerationResult> {
+    if (this.closePromise) {
+      throw new Error('Workspace preview generator is closed.');
+    }
     const workspaceId = checkpoint.snapshot.workspaceId as WorkspaceId;
     const observedAt = this.now();
     const manifest = await this.options.repository.markStale({
@@ -153,6 +157,15 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
     });
   }
 
+  close(): Promise<void> {
+    if (!this.closePromise) {
+      this.closePromise = this.repairs.close(
+        new Error('Workspace preview generator is closed.'),
+      );
+    }
+    return this.closePromise;
+  }
+
   private persistedResult(
     manifest: WorkspacePreviewManifest | null,
     checkpoint: WorkspacePreviewCheckpoint,
@@ -194,23 +207,38 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
 class RepairQueue {
   private readonly concurrency: number;
   private active = 0;
-  private readonly queued: (() => Promise<void>)[] = [];
+  private readonly queued: RepairJob[] = [];
+  private closeReason: Error | null = null;
+  private idleResolvers: (() => void)[] = [];
 
   constructor(concurrency: number) {
     this.concurrency = concurrency;
   }
 
   run<T>(job: () => Promise<T>): Promise<T> {
+    if (this.closeReason) return Promise.reject(this.closeReason);
     return new Promise<T>((resolve, reject) => {
-      this.queued.push(async () => {
-        try {
-          resolve(await job());
-        } catch (error) {
-          reject(error);
-        }
+      this.queued.push({
+        reject,
+        execute: async () => {
+          try {
+            resolve(await job());
+          } catch (error) {
+            reject(error);
+          }
+        },
       });
       this.drain();
     });
+  }
+
+  close(reason: Error): Promise<void> {
+    if (!this.closeReason) {
+      this.closeReason = reason;
+      for (const job of this.queued.splice(0)) job.reject(reason);
+    }
+    if (this.active === 0) return Promise.resolve();
+    return new Promise((resolve) => this.idleResolvers.push(resolve));
   }
 
   private drain(): void {
@@ -218,10 +246,18 @@ class RepairQueue {
       const next = this.queued.shift();
       if (!next) return;
       this.active += 1;
-      void next().finally(() => {
+      void next.execute().finally(() => {
         this.active -= 1;
         this.drain();
+        if (this.active === 0 && this.queued.length === 0) {
+          for (const resolve of this.idleResolvers.splice(0)) resolve();
+        }
       });
     }
   }
+}
+
+interface RepairJob {
+  execute(): Promise<void>;
+  reject(error: unknown): void;
 }

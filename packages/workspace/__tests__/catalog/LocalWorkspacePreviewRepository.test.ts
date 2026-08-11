@@ -175,7 +175,7 @@ describe('LocalWorkspacePreviewRepository', () => {
     });
     vi.resetModules();
     const isolatedModule =
-      await import('../../src/catalog/LocalWorkspaceCatalog');
+      await import('../../src/catalog/local/createLocalWorkspaceCatalog');
     const second = await isolatedModule.createLocalWorkspaceCatalog({
       dbName,
       generateId: vi.fn(() => 'collision'),

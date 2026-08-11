@@ -1,4 +1,7 @@
 use super::*;
+use crate::scene::modifiers::EffectiveLocal;
+use proptest::prelude::*;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn shape(id: u32, parent: u32) -> Shape {
     Shape {
@@ -482,6 +485,106 @@ fn world_aabb_flip_horizontal_keeps_rect_bounds() {
     assert_aabb_close(pool.world_aabb(1, &no_drag()).unwrap(), 10.0, 20.0, 100.0, 50.0);
 }
 
+// ── skew: the local frame's axes (`Shape::skew` convention) ─────────────────
+
+/// Map ONE local point through an `Affine`. `map_point` is private; a
+/// degenerate rect's AABB origin IS the mapped point (same idiom as
+/// `tests/transform_equivalence.rs`), so the probe stays on the public surface.
+fn map_local_point(m: &Affine, x: f32, y: f32) -> (f32, f32) {
+    let p = m.map_rect_aabb_ltrb(x, y, x, y);
+    (p.x, p.y)
+}
+
+/// Direction of `(dx, dy)` in degrees, wrapped into `[-180, 180)`.
+fn direction_deg(dx: f32, dy: f32) -> f32 {
+    let deg = dy.atan2(dx).to_degrees();
+    ((deg + 180.0).rem_euclid(360.0)) - 180.0
+}
+
+fn assert_angle_close(got: f32, want: f32, ctx: &str) {
+    let delta = (((got - want) + 180.0).rem_euclid(360.0)) - 180.0;
+    assert!(delta.abs() < 1e-3, "{ctx}: got {got}°, want {want}°");
+}
+
+#[test]
+fn local_affine_axes_follow_the_skew_convention() {
+    // The convention itself (`Shape::skew`), asserted on the AXES rather than
+    // on a downstream AABB: the mapped X edge is `w · (cos θ, sin θ)` and the
+    // mapped Y edge is `h · (cos(θ + 90° − s), sin(θ + 90° − s))`.
+    //
+    // Length and direction are pinned SEPARATELY, and that is the whole point:
+    // a CSS-style `skewX`/`skewY` shear tilts an axis by STRETCHING it, so it
+    // would pass a direction-only check while making `w`/`h` stop being the
+    // parallelogram's side lengths. Here both axes stay exactly `w` / `h` long.
+    for &rotation in &[0.0f32, 30.0, 90.0, -125.0] {
+        for &skew in &[0.0f32, 25.0, -52.5, 80.0] {
+            let mut s = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
+            s.rotation = rotation;
+            s.skew = skew;
+            let eff = EffectiveLocal::from_shape(&s);
+            let m = local_affine(&eff);
+
+            let origin = map_local_point(&m, 0.0, 0.0);
+            let x_end = map_local_point(&m, s.w, 0.0);
+            let y_end = map_local_point(&m, 0.0, s.h);
+            let x_axis = (x_end.0 - origin.0, x_end.1 - origin.1);
+            let y_axis = (y_end.0 - origin.0, y_end.1 - origin.1);
+
+            let ctx = format!("rotation {rotation}° skew {skew}°");
+            assert_angle_close(direction_deg(x_axis.0, x_axis.1), rotation, &ctx);
+            assert_angle_close(
+                direction_deg(y_axis.0, y_axis.1),
+                rotation + 90.0 - skew,
+                &ctx,
+            );
+            let x_len = x_axis.0.hypot(x_axis.1);
+            let y_len = y_axis.0.hypot(y_axis.1);
+            assert!(
+                (x_len - s.w).abs() < 1e-3 && (y_len - s.h).abs() < 1e-3,
+                "{ctx}: side lengths must stay ({}, {}), got ({x_len}, {y_len})",
+                s.w,
+                s.h,
+            );
+        }
+    }
+}
+
+#[test]
+fn local_affine_flip_negates_the_x_axis_and_leaves_the_skewed_y_axis_alone() {
+    // The shear sits BETWEEN the rotation and the flip. That ordering is what
+    // makes a flip mirror the X axis while the Y axis — the one the skew tilts
+    // — is untouched, so flipping a skewed node preserves its shear instead of
+    // reflecting it. Composing the flip BEFORE the shear passes every
+    // unskewed test and fails exactly here.
+    let mut plain = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
+    plain.rotation = 30.0;
+    plain.skew = 40.0;
+    let mut flipped = plain.clone();
+    flipped.flip_horizontal = true;
+
+    let axes = |s: &Shape| {
+        let m = local_affine(&EffectiveLocal::from_shape(s));
+        let origin = map_local_point(&m, 0.0, 0.0);
+        let x_end = map_local_point(&m, s.w, 0.0);
+        let y_end = map_local_point(&m, 0.0, s.h);
+        (
+            (x_end.0 - origin.0, x_end.1 - origin.1),
+            (y_end.0 - origin.0, y_end.1 - origin.1),
+        )
+    };
+    let (plain_x, plain_y) = axes(&plain);
+    let (flipped_x, flipped_y) = axes(&flipped);
+
+    assert!(
+        (flipped_x.0 + plain_x.0).abs() < 1e-3 && (flipped_x.1 + plain_x.1).abs() < 1e-3,
+        "flip must NEGATE the X axis: {plain_x:?} → {flipped_x:?}"
+    );
+    assert!(
+        (flipped_y.0 - plain_y.0).abs() < 1e-3 && (flipped_y.1 - plain_y.1).abs() < 1e-3,
+        "flip must leave the skewed Y axis alone: {plain_y:?} → {flipped_y:?}"
+    );
+}
+
 // ── reverse variant→instances index (#2/#3) ────────────────────────────────
 
 fn instance_shape(id: u32, parent: u32, variant: Option<u32>) -> Shape {
@@ -559,4 +662,375 @@ fn variant_index_follows_an_in_place_relink() {
     assert!(pool.instances_of(10).is_empty());
     assert!(!pool.is_variant_key(10));
     assert_eq!(pool.instances_of(20), vec![100]);
+}
+
+fn versioned_shape(id: u32, parent: u32, value: i16) -> Shape {
+    Shape {
+        id,
+        parent,
+        x: f32::from(value),
+        ..Shape::default()
+    }
+}
+
+#[test]
+fn pin_before_upsert_reads_the_pre_mutation_shape() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    let pin = pool.pin();
+
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 20));
+
+    assert_eq!(pool.pinned(&pin).get(1).map(|shape| shape.x), Some(10.0));
+    assert_eq!(pool.get(1).map(|shape| shape.x), Some(20.0));
+}
+
+#[test]
+fn pin_before_remove_keeps_the_removed_subtree_visible() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    pool.upsert(versioned_shape(2, 1, 20));
+    let pin = pool.pin();
+
+    pool.remove(1);
+
+    let pinned = pool.pinned(&pin);
+    assert_eq!(pinned.roots(), &[1]);
+    assert_eq!(pinned.children_of(1), &[2]);
+    assert!(pinned.get(1).is_some());
+    assert!(pinned.get(2).is_some());
+    assert!(pool.is_empty());
+}
+
+#[test]
+fn pin_before_reparent_reads_old_root_and_parent_lists() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    pool.upsert(versioned_shape(2, ROOT_PARENT, 20));
+    let pin = pool.pin();
+
+    pool.upsert(versioned_shape(2, 1, 20));
+
+    let pinned = pool.pinned(&pin);
+    assert_eq!(pinned.get(2).map(|shape| shape.parent), Some(ROOT_PARENT));
+    assert_eq!(pinned.roots(), &[1, 2]);
+    assert!(pinned.children_of(1).is_empty());
+    assert_eq!(pool.roots(), &[1]);
+    assert_eq!(pool.children_of(1), &[2]);
+}
+
+#[test]
+fn pin_before_root_and_nested_reorder_reads_both_old_orders() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(1, ROOT_PARENT));
+    pool.upsert(shape(2, ROOT_PARENT));
+    pool.upsert(shape(3, 1));
+    pool.upsert(shape(4, 1));
+    let pin = pool.pin();
+
+    assert!(pool.reorder_children(ROOT_PARENT, &[2, 1]).is_some());
+    assert!(pool.reorder_children(1, &[4, 3]).is_some());
+
+    let pinned = pool.pinned(&pin);
+    assert_eq!(pinned.roots(), &[1, 2]);
+    assert_eq!(pinned.children_of(1), &[3, 4]);
+}
+
+#[test]
+fn creation_after_pin_is_absent_from_shapes_and_hierarchy() {
+    let mut pool = ShapesPool::new();
+    let pin = pool.pin();
+
+    pool.upsert(versioned_shape(7, ROOT_PARENT, 70));
+
+    let pinned = pool.pinned(&pin);
+    assert!(pinned.get(7).is_none());
+    assert!(pinned.roots().is_empty());
+    assert_eq!(pool.roots(), &[7]);
+}
+
+#[test]
+fn clear_after_pin_keeps_the_complete_pinned_scene() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    pool.upsert(versioned_shape(2, 1, 20));
+    pool.upsert(versioned_shape(3, 1, 30));
+    let pin = pool.pin();
+
+    pool.clear();
+
+    let pinned = pool.pinned(&pin);
+    assert_eq!(pinned.roots(), &[1]);
+    assert_eq!(pinned.children_of(1), &[2, 3]);
+    assert_eq!(pinned.get(2).map(|shape| shape.x), Some(20.0));
+    assert!(pool.is_empty());
+}
+
+#[test]
+fn two_pins_across_mutations_keep_independent_revisions() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    let older = pool.pin();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 20));
+    let newer = pool.pin();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 30));
+
+    assert_eq!(pool.pinned(&older).get(1).map(|shape| shape.x), Some(10.0));
+    assert_eq!(pool.pinned(&newer).get(1).map(|shape| shape.x), Some(20.0));
+    assert_eq!(pool.get(1).map(|shape| shape.x), Some(30.0));
+}
+
+#[test]
+fn dropping_one_same_revision_pin_does_not_release_the_other() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    let first = pool.pin();
+    let second = pool.pin();
+    drop(first);
+
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 20));
+
+    assert_eq!(pool.pinned(&second).get(1).map(|shape| shape.x), Some(10.0));
+}
+
+#[test]
+fn history_collection_follows_the_oldest_live_pin() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 10));
+    let older = pool.pin();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 20));
+    let newer = pool.pin();
+    pool.upsert(versioned_shape(1, ROOT_PARENT, 30));
+    assert_eq!(pool.history_entry_count_for_test(), 2);
+
+    drop(older);
+    assert_eq!(pool.history_entry_count_for_test(), 1);
+    assert_eq!(pool.pinned(&newer).get(1).map(|shape| shape.x), Some(20.0));
+
+    drop(newer);
+    assert_eq!(pool.history_entry_count_for_test(), 0);
+}
+
+#[derive(Clone, Debug, Default)]
+struct ReferenceScene {
+    shapes: BTreeMap<u32, (u32, i16)>,
+    children: BTreeMap<u32, Vec<u32>>,
+}
+
+impl ReferenceScene {
+    fn upsert(&mut self, id: u32, parent: u32, value: i16) {
+        if let Some((old_parent, _)) = self.shapes.get(&id).copied() {
+            if old_parent != parent {
+                self.unlink(old_parent, id);
+                self.children.entry(parent).or_default().push(id);
+            }
+        } else {
+            self.children.entry(parent).or_default().push(id);
+        }
+        self.shapes.insert(id, (parent, value));
+    }
+
+    fn reparent(&mut self, id: u32, parent: u32) {
+        let Some((_, value)) = self.shapes.get(&id).copied() else {
+            return;
+        };
+        self.upsert(id, parent, value);
+    }
+
+    fn remove(&mut self, id: u32) {
+        let Some((parent, _)) = self.shapes.get(&id).copied() else {
+            return;
+        };
+        let mut victims = Vec::new();
+        let mut visited = BTreeSet::new();
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            if !visited.insert(current) {
+                continue;
+            }
+            victims.push(current);
+            if let Some(children) = self.children.get(&current) {
+                stack.extend(children.iter().copied());
+            }
+        }
+        self.unlink(parent, id);
+        for victim in victims {
+            self.children.remove(&victim);
+            self.shapes.remove(&victim);
+        }
+    }
+
+    fn unlink(&mut self, parent: u32, id: u32) {
+        if let Some(children) = self.children.get_mut(&parent) {
+            if let Some(index) = children.iter().position(|child| *child == id) {
+                children.remove(index);
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.shapes.clear();
+        self.children.clear();
+    }
+
+    fn reordered_children(&self, parent: u32, hint: u8) -> Vec<u32> {
+        let mut order = self.children.get(&parent).cloned().unwrap_or_default();
+        if order.len() > 1 {
+            let shift = usize::from(hint) % order.len();
+            order.rotate_left(shift);
+            if hint & 1 == 1 {
+                order.reverse();
+            }
+        }
+        order
+    }
+
+    fn nested_parent(&self, hint: u8) -> Option<u32> {
+        let parents: Vec<u32> = self
+            .children
+            .iter()
+            .filter(|(parent, children)| **parent != ROOT_PARENT && children.len() > 1)
+            .map(|(parent, _)| *parent)
+            .collect();
+        (!parents.is_empty()).then(|| parents[usize::from(hint) % parents.len()])
+    }
+
+    fn reorder(&mut self, parent: u32, order: Vec<u32>) {
+        if !order.is_empty() {
+            self.children.insert(parent, order);
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+enum VersionedOp {
+    Pin,
+    Release(u8),
+    Upsert {
+        id: u32,
+        parent_hint: u8,
+        value: i16,
+    },
+    Remove(u32),
+    Reparent {
+        id: u32,
+        parent_hint: u8,
+    },
+    ReorderRoot(u8),
+    ReorderNested {
+        parent_hint: u8,
+        order_hint: u8,
+    },
+    Clear,
+    Read,
+}
+
+fn parent_from_hint(id: u32, hint: u8) -> u32 {
+    if id <= 1 {
+        ROOT_PARENT
+    } else {
+        u32::from(hint) % id
+    }
+}
+
+fn versioned_op() -> impl Strategy<Value = VersionedOp> {
+    prop_oneof![
+        2 => Just(VersionedOp::Pin),
+        2 => any::<u8>().prop_map(VersionedOp::Release),
+        5 => (1u32..=6, any::<u8>(), -100i16..=100).prop_map(|(id, parent_hint, value)| VersionedOp::Upsert { id, parent_hint, value }),
+        3 => (1u32..=6).prop_map(VersionedOp::Remove),
+        4 => (1u32..=6, any::<u8>()).prop_map(|(id, parent_hint)| VersionedOp::Reparent { id, parent_hint }),
+        2 => any::<u8>().prop_map(VersionedOp::ReorderRoot),
+        2 => (any::<u8>(), any::<u8>()).prop_map(|(parent_hint, order_hint)| VersionedOp::ReorderNested { parent_hint, order_hint }),
+        1 => Just(VersionedOp::Clear),
+        1 => Just(VersionedOp::Read),
+    ]
+}
+
+fn assert_pinned_scene(pool: &ShapesPool, pin: &ScenePin, expected: &ReferenceScene) {
+    let pinned = pool.pinned(pin);
+    for id in 1..=6 {
+        let actual = pinned.get(id).map(|shape| (shape.parent, shape.x as i16));
+        assert_eq!(actual, expected.shapes.get(&id).copied(), "shape {id}");
+    }
+    for parent in ROOT_PARENT..=6 {
+        let expected_children = expected
+            .children
+            .get(&parent)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        assert_eq!(
+            pinned.children_of(parent),
+            expected_children,
+            "parent {parent}"
+        );
+    }
+    let expected_roots = expected
+        .children
+        .get(&ROOT_PARENT)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    assert_eq!(pinned.roots(), expected_roots);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn every_live_pin_matches_a_copied_reference_snapshot(
+        ops in prop::collection::vec(versioned_op(), 1..=40)
+    ) {
+        let mut pool = ShapesPool::new();
+        let mut reference = ReferenceScene::default();
+        let mut pins: Vec<(ScenePin, ReferenceScene)> = Vec::new();
+
+        for op in ops {
+            match op {
+                VersionedOp::Pin => pins.push((pool.pin(), reference.clone())),
+                VersionedOp::Release(hint) => {
+                    if !pins.is_empty() {
+                        let index = usize::from(hint) % pins.len();
+                        pins.remove(index);
+                    }
+                }
+                VersionedOp::Upsert { id, parent_hint, value } => {
+                    let parent = parent_from_hint(id, parent_hint);
+                    pool.upsert(versioned_shape(id, parent, value));
+                    reference.upsert(id, parent, value);
+                }
+                VersionedOp::Remove(id) => {
+                    pool.remove(id);
+                    reference.remove(id);
+                }
+                VersionedOp::Reparent { id, parent_hint } => {
+                    let parent = parent_from_hint(id, parent_hint);
+                    if let Some(shape) = pool.get(id).cloned() {
+                        pool.upsert(Shape { parent, ..shape });
+                    }
+                    reference.reparent(id, parent);
+                }
+                VersionedOp::ReorderRoot(order_hint) => {
+                    let order = reference.reordered_children(ROOT_PARENT, order_hint);
+                    assert!(pool.reorder_children(ROOT_PARENT, &order).is_some());
+                    reference.reorder(ROOT_PARENT, order);
+                }
+                VersionedOp::ReorderNested { parent_hint, order_hint } => {
+                    if let Some(parent) = reference.nested_parent(parent_hint) {
+                        let order = reference.reordered_children(parent, order_hint);
+                        assert!(pool.reorder_children(parent, &order).is_some());
+                        reference.reorder(parent, order);
+                    }
+                }
+                VersionedOp::Clear => {
+                    pool.clear();
+                    reference.clear();
+                }
+                VersionedOp::Read => {}
+            }
+
+            for (pin, snapshot) in &pins {
+                assert_pinned_scene(&pool, pin, snapshot);
+            }
+        }
+    }
 }

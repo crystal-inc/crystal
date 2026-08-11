@@ -17,7 +17,7 @@
 //! every later Part-B task builds on it.
 //!
 //! TWIN INVARIANT: the cached `Paragraph` is a Skia handle, so `CachedText`
-//! lives in the render-side cache (`wasm_api.rs` `RenderState.text_layout`),
+//! lives in the render-side cache (`RenderState.text_layout`),
 //! NEVER in `scene/` (the scene mirror stays Skia-free).
 
 use skia_safe::{textlayout::Paragraph, Color};
@@ -276,16 +276,16 @@ pub trait TextLayoutProvider {
     /// paint walk ONLY inside an instance's variant subtree, when a text node's
     /// `characters` ref resolves an override string (`OverrideContext::resolve_text`)
     /// whose `override_text_hash` keys this lookup. A miss falls back to `layout`
-    /// (the node's own base text) — so an un-overridden instance and the snapshot
-    /// path (which never bakes override text) are unaffected. Default `None` keeps
+    /// (the node's own base text) — so an un-overridden instance is unaffected,
+    /// on the tile walk and in the bake alike. Default `None` keeps
     /// `EmptyTextLayoutProvider` + every non-frame provider correct without change.
     fn layout_override(&self, _node_id: u32, _text_hash: u64) -> Option<&CachedText> {
         None
     }
 }
 
-/// A `TextLayoutProvider` that always misses — for tests / snapshots that don't
-/// drive a layout cache (text in an instance snapshot is deferred).
+/// A `TextLayoutProvider` that always misses — for callers with no layout cache
+/// to offer, which in production is a test surface rather than a paint path.
 pub struct EmptyTextLayoutProvider;
 
 impl TextLayoutProvider for EmptyTextLayoutProvider {
