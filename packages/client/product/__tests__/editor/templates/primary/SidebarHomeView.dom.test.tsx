@@ -1,4 +1,4 @@
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { renderWithDoc } from '../../../_test-utils';
@@ -10,15 +10,20 @@ import {
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
 
-const setView = vi.hoisted(() => vi.fn());
+const toggleWorkSpace = vi.hoisted(() => vi.fn());
+const workSpaceOpen = vi.hoisted(() => ({ value: false }));
 
-vi.mock('@/features/editor/templates/primary/PrimaryNavContext', () => ({
-  usePrimaryNav: () => ({ view: 'file', setView }),
+vi.mock('@/features/editor/templates/primary/WorkSpaceContext', () => ({
+  useWorkSpace: () => ({
+    open: workSpaceOpen.value,
+    toggle: toggleWorkSpace,
+  }),
 }));
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  workSpaceOpen.value = false;
   useSelectionStore.getState().clearSelection();
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
   vi.restoreAllMocks();
@@ -57,8 +62,128 @@ describe('SidebarHomeView', () => {
         .getAttribute('aria-pressed'),
     ).toBe('true');
 
-    await user.click(screen.getByRole('button', { name: 'Marketplace' }));
-    expect(setView).toHaveBeenCalledWith('assets');
+    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    expect(toggleWorkSpace).toHaveBeenCalledTimes(1);
+
+    // Marketplace, Assets and Plugins are gone — nothing ships behind them.
+    for (const name of ['Marketplace', 'Assets', 'Plugins']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+  });
+
+  it('offers the empty Tasks section a `+` instead of a placeholder sentence', async () => {
+    const { user } = await renderView();
+
+    expect(screen.queryByText('No tasks yet')).toBeNull();
+
+    const add = screen.getByRole('button', { name: 'New task' });
+    await user.click(add);
+
+    expect(screen.getByRole('button', { name: 'Untitled chat' })).toBeTruthy();
+    // The `+` stays put once the section has content — it is the section's
+    // create affordance, not an empty state that disappears.
+    expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
+  });
+
+  it('does not leave a hole under an empty Tasks section', async () => {
+    const { user } = await renderView();
+
+    const row = () =>
+      screen.getByRole('heading', { level: 2, name: 'Tasks' })
+        .parentElement as HTMLElement;
+
+    // Nothing renders under the label, so its bottom padding would only stack
+    // onto the Layers label's leading space.
+    expect(row().classList.contains('pb-2')).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    expect(row().classList.contains('pb-2')).toBe(true);
+  });
+
+  it('deletes a task through its context menu', async () => {
+    const { user } = await renderView();
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    const task = screen.getByRole('button', { name: 'Untitled chat' });
+
+    fireEvent.contextMenu(task);
+    await user.click(await screen.findByText('Delete'));
+
+    expect(screen.queryByRole('button', { name: 'Untitled chat' })).toBeNull();
+  });
+
+  it('renames a task through its context menu', async () => {
+    const { user } = await renderView();
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    fireEvent.contextMenu(
+      screen.getByRole('button', { name: 'Untitled chat' }),
+    );
+    await user.click(await screen.findByText('Rename'));
+
+    const input = screen.getByRole('textbox', { name: 'Task name' });
+    await user.clear(input);
+    await user.type(input, 'Refine hero{Enter}');
+
+    expect(screen.getByRole('button', { name: 'Refine hero' })).toBeTruthy();
+  });
+
+  it('runs actions, tasks and layer rows at one type scale and ink', async () => {
+    const { user } = await renderView();
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    const rows = [
+      screen.getByRole('button', { name: 'New chat' }),
+      screen.getByRole('button', { name: 'Untitled chat' }),
+      screen.getByRole('treeitem', { name: 'Rect A' }),
+    ];
+
+    for (const row of rows) {
+      expect(row.classList.contains('text-section-label')).toBe(true);
+      expect(row.classList.contains('text-menu-item')).toBe(false);
+      expect(row.classList.contains('text-app-menu')).toBe(false);
+    }
+  });
+
+  it('uses the layer selection surface for selected content rows', async () => {
+    workSpaceOpen.value = true;
+    const { user } = await renderView();
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    const rows = [
+      screen.getByRole('button', { name: 'New chat' }),
+      screen.getByRole('button', { name: 'Variables' }),
+      screen.getByRole('button', { name: 'Untitled chat' }),
+    ];
+
+    for (const row of rows) {
+      expect(
+        row.classList.contains(
+          'aria-[pressed=true]:bg-[var(--panel-input-bg)]',
+        ),
+      ).toBe(true);
+      expect(
+        row.classList.contains('aria-[pressed=true]:bg-app-menu-selected'),
+      ).toBe(false);
+    }
+  });
+
+  it('starts root layer rows at the same inset as the Layers heading', async () => {
+    await renderView();
+
+    const headingContainer = screen.getByRole('heading', {
+      level: 2,
+      name: 'Layers',
+    }).parentElement;
+    const rootRows = screen.getByRole('tree').firstElementChild;
+
+    expect(headingContainer?.classList.contains('px-2')).toBe(true);
+    expect(rootRows?.classList.contains('px-2')).toBe(true);
+    expect(rootRows?.classList.contains('px-5')).toBe(false);
   });
 
   it('scrolls the layer tree only — the actions and tasks stay put', async () => {

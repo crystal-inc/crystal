@@ -1,7 +1,6 @@
-//! Text overlays: container-name labels above their box + remote-collaborator
-//! cursors (pointer arrow + name). Both are extracted verbatim from the
-//! `paint_chrome` back-to-front pass and run LAST in it (on top of every other
-//! chrome element).
+//! Text overlays: container-name labels and selection size badges above their
+//! box + remote-collaborator cursors (pointer arrow + name). All run LAST in the
+//! `paint_chrome` back-to-front pass (on top of every other chrome element).
 
 use super::consts::{CONTAINER_LABEL_GAP_PX, CURSOR_ARROW_PX, HAIRLINE_PX, TEXT_GAP_PX};
 use super::project::{device_corners, world_to_device};
@@ -34,9 +33,18 @@ pub(super) fn draw_labels(
             let font_px = label.font_size * dpr;
             let font = Font::from_typeface(typeface.clone(), font_px);
             let (_, metrics) = font.metrics();
-            let (tl, ..) = (corners[0], corners[1], corners[2], corners[3]);
-            let baseline_x = tl.0;
-            let baseline_y = tl.1 - CONTAINER_LABEL_GAP_PX * dpr - metrics.descent;
+            let (tl, tr) = (corners[0], corners[1]);
+            // The size badge right-aligns to the top-RIGHT corner (its advance
+            // width pulled back from it), every other label left-aligns at the
+            // top-LEFT — so a selected container's name and its size badge sit
+            // at opposite ends of the same edge and never overlap.
+            let (anchor, baseline_x) = if label.size_badge {
+                let (advance, _) = font.measure_str(&label.text, None);
+                (tr, tr.0 - advance)
+            } else {
+                (tl, tl.0)
+            };
+            let baseline_y = anchor.1 - CONTAINER_LABEL_GAP_PX * dpr - metrics.descent;
             let mut paint = Paint::default();
             paint.set_anti_alias(true);
             paint.set_color(rgba_color(label.color));

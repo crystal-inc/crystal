@@ -10,7 +10,7 @@ export function SelectionBubble() {
       aria-hidden
       layoutId="primary-toolbar-selection"
       data-toolbar-selection-bubble
-      className="pointer-events-none absolute inset-0 z-0 rounded-[10px] bg-[var(--app-toolbar-active-bg)]"
+      className="pointer-events-none absolute inset-0 z-0 rounded-lg bg-[var(--app-toolbar-active-bg)]"
       transition={{ type: "spring", stiffness: 500, damping: 38 }}
     />
   );

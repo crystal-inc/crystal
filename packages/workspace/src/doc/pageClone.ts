@@ -7,7 +7,6 @@
  */
 
 import * as Y from 'yjs';
-import { indexAfter } from '@repo/engine/scene';
 import {
   COMPONENT_SET_DEFAULT_VARIANT_ID,
   INSTANCE_VARIANT_ID,
@@ -25,7 +24,8 @@ export interface ClonePageIntoParams {
   sourceId: string;
   newPageId: string;
   newName: string | undefined;
-  lastPageIndex: string | null;
+  index: string;
+  groupId: string | null;
 }
 
 /**
@@ -39,7 +39,7 @@ export interface ClonePageIntoParams {
  * `oldId → newId` map so the new page's hierarchy is self-contained.
  */
 export function clonePageInto(params: ClonePageIntoParams): void {
-  const { yPages, sourceId, newPageId, newName, lastPageIndex } = params;
+  const { yPages, sourceId, newPageId, newName, index, groupId } = params;
   const source = yPages.get(sourceId);
   if (!source) return;
 
@@ -58,7 +58,8 @@ export function clonePageInto(params: ClonePageIntoParams): void {
   const yPage = new Y.Map<unknown>();
   yPage.set(SYS_ID, newPageId);
   yPage.set(SYS_NAME, newName ?? `${sourceName} copy`);
-  yPage.set(SYS_INDEX, indexAfter(lastPageIndex));
+  yPage.set(SYS_INDEX, index);
+  yPage.set(SYS_PARENT_ID, groupId);
   yPage.set(SYS_VERSION, 1);
   yPage.set(NODES, newYNodes);
   // Attach to the doc first so subsequent nested sets have a live parent.

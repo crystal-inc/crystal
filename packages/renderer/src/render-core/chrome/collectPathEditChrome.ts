@@ -1,24 +1,28 @@
 /**
  * Walk the node being path-edited into the WORLD-space path-edit overlay records
  * the chrome pass consumes (`FlatPathVertex[]`). The collector uses the shared
- * local→world mapper `pathEditVerticesWorld`.
+ * local→world mapper `pathEditVerticesFromAffine`.
  *
  * Vertices are emitted only when
  * `getEditingPathId()` names a node that exists and carries a `path` component.
  * Empty array in every other case.
  *
- * Each vertex's world point is computed through `getEffectiveWorldTransform`
- * (presence-aware world origin +
- * rotation; ancestor offset folded in) + `getEffectiveLocalSize` (the rotation
- * pivot), so a rotated path, a path nested in a frame, and a live drag of the
- * path node all place the overlay correctly. The wire carries ABSOLUTE world
+ * Each vertex's world point is computed through one captured frame's complete
+ * effective local-to-world affine, so nested skew, mirroring, and live presence
+ * all place the overlay correctly. The wire carries ABSOLUTE world
  * points (anchor + handle ENDPOINTS, not offsets) — render-core just projects.
  */
-import { pathEditVerticesWorld, type WorldTransformCache } from '@repo/engine/geometry';
+import {
+  pathEditVerticesFromAffine,
+  type WorldTransformCache,
+} from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
-import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
+import {
+  createEffectiveTransformFrame,
+  resolveEffectiveWorldAffine,
+} from '../../core/effectiveTransform';
 import type { FlatPathVertex } from './encodeChrome';
 
 export interface CollectPathEditChromeInputs {
@@ -33,23 +37,25 @@ export interface CollectPathEditChromeInputs {
  * Build the path-edit overlay's world records, or an empty array when nothing is
  * being path-edited.
  */
-export function collectPathEditChrome(inputs: CollectPathEditChromeInputs): FlatPathVertex[] {
+export function collectPathEditChrome(
+  inputs: CollectPathEditChromeInputs,
+): FlatPathVertex[] {
   const { editingPathId, graph, presence, worldTransformCache } = inputs;
   if (!editingPathId) return [];
 
   const node = graph.getNode(editingPathId);
   if (!node || !hasComponent(node, 'path')) return [];
 
-  const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, editingPathId);
-  const size = getEffectiveLocalSize(graph, presence, editingPathId) ?? node.components.transform;
-
-  const verts = pathEditVerticesWorld(node.components.path, {
-    originX: world.x,
-    originY: world.y,
-    rotationDeg: world.rotation,
-    width: size.width,
-    height: size.height,
-  });
+  const transformFrame = createEffectiveTransformFrame(
+    presence.getLocalPresence(),
+  );
+  const localToWorld = resolveEffectiveWorldAffine(
+    graph,
+    worldTransformCache,
+    editingPathId,
+    transformFrame,
+  );
+  const verts = pathEditVerticesFromAffine(node.components.path, localToWorld);
 
   return verts.map((v) => ({
     ax: v.anchor.x,

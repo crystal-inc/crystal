@@ -39,6 +39,8 @@ const NUMERIC_TRANSFORM_PROPERTIES = {
   skew: { kind: 'component-field', component: 'transform', path: ['skew'] },
 } as const;
 
+const QUARTER_TURN_DEGREES = 90;
+
 /**
  * Reactive transform bindings for a selection.
  *
@@ -102,6 +104,7 @@ export function useTransform(ids: readonly string[]) {
     nodes.length > 0 &&
     nodes.every((n) => n.type === 'line' || n.type === 'arrow');
   const exists = nodes.length > 0;
+  const rotation = read((n) => n.components.transform.rotation);
 
   /**
    * Build one exact transform property intent from a canonical local value.
@@ -164,6 +167,13 @@ export function useTransform(ids: readonly string[]) {
     setOnEach(EDIT_LABEL.height, 'height', () => v);
   const setRotation = (v: number) =>
     setOnEach(EDIT_LABEL.rotation, 'rotation', () => v);
+  const rotate90 = () => {
+    const base =
+      typeof rotation === 'number'
+        ? rotation
+        : (nodes[0]?.components.transform.rotation ?? 0);
+    setRotation(base + QUARTER_TURN_DEGREES);
+  };
 
   const writeFlip = (label: string, axis: FlipAxis) => {
     if (ids.length >= 2) {
@@ -204,7 +214,7 @@ export function useTransform(ids: readonly string[]) {
     y: read((n) => getNodePanelPosition(n).y),
     width: read((n) => n.components.transform.width),
     height: read((n) => n.components.transform.height),
-    rotation: read((n) => n.components.transform.rotation),
+    rotation,
     flipHorizontal: read((n) => n.components.transform.flipHorizontal ?? false),
     isLineOrArrow,
     exists,
@@ -213,6 +223,7 @@ export function useTransform(ids: readonly string[]) {
     setWidth,
     setHeight,
     setRotation,
+    rotate90,
     toggleFlipHorizontal: () =>
       writeFlip(EDIT_LABEL.flipHorizontal, 'horizontal'),
     toggleFlipVertical: () => writeFlip(EDIT_LABEL.flipVertical, 'vertical'),

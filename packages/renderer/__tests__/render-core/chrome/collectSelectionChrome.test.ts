@@ -4,10 +4,16 @@ import {
   ALL_HANDLES_MASK,
   HANDLE_BIT,
 } from '../../../src/rendering/helpers/selectionGeometry';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import {
+  getNodeWorldCorners,
+  getRotatedCornersWorld,
+  WorldTransformCache,
+  type Point,
+} from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
+import type { FlatChromeBox } from '../../../src/render-core/chrome/encodeChrome';
 
 function makeNode(
   id: string,
@@ -63,6 +69,35 @@ const noPresence: PresenceProvider = {
   subscribe: () => () => {},
 } as unknown as PresenceProvider;
 
+function maxCornerDrift(
+  actual: readonly Point[],
+  expected: readonly Point[],
+): number {
+  return Math.max(
+    ...expected.map((point) =>
+      Math.min(
+        ...actual.map((candidate) =>
+          Math.hypot(candidate.x - point.x, candidate.y - point.y),
+        ),
+      ),
+    ),
+  );
+}
+
+function flatBoxCorners(box: FlatChromeBox): Point[] {
+  return getRotatedCornersWorld(
+    box.x,
+    box.y,
+    box.w,
+    box.h,
+    (box.rotation * 180) / Math.PI,
+    (box.skew * 180) / Math.PI,
+  );
+}
+
+/** Non-opaque accent so the badge's opaque-alpha policy is observable. */
+const SELECTION_COLOR = 0x3b82f680;
+
 describe('collectSelectionChrome', () => {
   it('returns null when nothing is selected', () => {
     const graph = makeGraph({ a: makeNode('a') });
@@ -72,6 +107,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result).toEqual({ selection: [], sizeBadges: [] });
   });
@@ -86,6 +122,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection).toHaveLength(1);
     const sel = result.selection[0]!;
@@ -103,6 +140,8 @@ describe('collectSelectionChrome', () => {
     // One box, one size badge, text "100 × 50".
     expect(result.sizeBadges).toHaveLength(1);
     expect(result.sizeBadges[0]!.text).toBe('100 × 50');
+    expect(result.sizeBadges[0]!.sizeBadge).toBe(true);
+    expect(result.sizeBadges[0]!.color).toBe(0x3b82f6ff);
   });
 
   it('converts the selected node rotation from engine degrees to wire radians', () => {
@@ -115,6 +154,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     // The engine speaks degrees; the chrome wire + Rust paint pass consume radians.
     expect(result.selection[0]!.bbox.rotation).toBeCloseTo(Math.PI / 2, 6);
@@ -128,6 +168,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection).toEqual([]);
     expect(result.sizeBadges).toEqual([]);
@@ -144,6 +185,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     // Two per-node records (no handles) + ONE scope box (with handles): both
     // nodes share a parent, so they are one scope.
@@ -201,6 +243,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     const primary = result.selection.filter((s) => s.showHandles);
@@ -229,6 +272,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection[0]!.usesComponentAccent).toBe(true);
   });
@@ -246,6 +290,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     expect(result.selection[0]!.usesComponentAccent).toBe(true);
@@ -266,6 +311,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     expect(result.selection).toHaveLength(3);
@@ -285,6 +331,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
 
     expect(result.selection).toHaveLength(3);
@@ -331,6 +378,7 @@ describe('collectSelectionChrome', () => {
         graph,
         presence: noPresence,
         worldTransformCache: new WorldTransformCache(),
+        selectionColor: SELECTION_COLOR,
       });
 
       const componentScopeRecords = result.selection.filter(
@@ -365,6 +413,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     const dropTarget = result.selection.find((s) => s.isDropTarget);
     expect(dropTarget).toBeDefined();
@@ -401,6 +450,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     const bbox = result.selection[0]!.bbox;
     expect(bbox.rotation).toBeCloseTo((ROTATION * Math.PI) / 180, 9);
@@ -431,6 +481,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     const outlines = result.selection.filter(
       (s) => !s.showHandles && !s.isDropTarget,
@@ -438,6 +489,54 @@ describe('collectSelectionChrome', () => {
     expect(outlines).toHaveLength(2);
     expect(outlines[0]!.bbox.skew).toBeCloseTo((SKEW * Math.PI) / 180, 9);
     expect(outlines[1]!.bbox.skew).toBe(0);
+  });
+
+  it('projects nested affine secondary outlines and drop targets onto their world corners', () => {
+    const parent = makeNode(
+      'parent',
+      { x: 100, y: 60, width: 300, height: 200, rotation: 20, skew: 35 },
+      'frame',
+    );
+    const child = {
+      ...makeNode('child', {
+        x: 40,
+        y: 30,
+        width: 120,
+        height: 80,
+        rotation: -15,
+        skew: -20,
+        flipHorizontal: true,
+      }),
+      parentId: parent.id,
+    };
+    const sibling = {
+      ...makeNode('sibling', { x: 220, y: 120, width: 60, height: 50 }),
+      parentId: parent.id,
+    };
+    const graph = makeGraph({ parent, child, sibling });
+
+    const result = collectSelectionChrome({
+      selectedIds: new Set([child.id, sibling.id]),
+      dropTargetFrameId: child.id,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+    });
+    const expected = getNodeWorldCorners(graph, child.id)!;
+    const childOutline = result.selection.find(
+      (record) => !record.isPrimary && !record.isDropTarget,
+    );
+    const dropTarget = result.selection.find((record) => record.isDropTarget);
+
+    expect(childOutline).toBeDefined();
+    expect(dropTarget).toBeDefined();
+    expect(
+      maxCornerDrift(flatBoxCorners(childOutline!.bbox), expected),
+    ).toBeLessThan(1e-9);
+    expect(
+      maxCornerDrift(flatBoxCorners(dropTarget!.bbox), expected),
+    ).toBeLessThan(1e-9);
   });
 
   it('restricts the handle mask for an auto-width text node', () => {
@@ -465,6 +564,7 @@ describe('collectSelectionChrome', () => {
       graph,
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
     });
     expect(result.selection[0]!.handleMask).toBe(HANDLE_BIT.e | HANDLE_BIT.w);
   });

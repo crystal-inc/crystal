@@ -38,7 +38,7 @@ export function EditorZoomControl() {
           'gap-2 px-2.5',
           zoomOpen
             ? 'bg-app-inverted text-app-inverted-foreground hover:bg-app-inverted'
-            : 'bg-app-control text-foreground-secondary hover:bg-app-control-hover',
+            : 'bg-app-surface text-foreground-secondary hover:bg-app-surface [box-shadow:var(--app-surface-shadow)]',
         )}
       >
         <span

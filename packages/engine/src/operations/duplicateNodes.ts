@@ -5,7 +5,14 @@ import {
   deepCloneSubtree,
   isComponentSetVariant,
 } from '../scene/componentHelpers';
-import { localPositionUnderParent } from '../geometry';
+import {
+  concatAffine,
+  IDENTITY_AFFINE,
+  invertAffine,
+  nodeWorldAffine,
+  transformComponentFromAffine,
+  type Affine2D,
+} from '../geometry';
 
 export interface PreparedDuplicateNodes {
   /** Root ids aligned with the requested source ids. */
@@ -89,30 +96,29 @@ function prepareVariantAsInstance(
   const setNode = graph.getNode(setId);
   const targetParentId = setNode?.parentId ?? null;
 
-  // The variant's local transform is relative to its ComponentSet, but the new
-  // instance is parented as a SIBLING of that set — one level up, a different
-  // coordinate space. Resolve the position against the target parent's axes so
-  // the instance lands at the same on-screen pose. Subtracting the two world
-  // positions instead would be a world-axis vector, wrong by the ancestors'
-  // rotation. Mirrors `moveNodePreservingWorldPosition` semantics.
-  const local = localPositionUnderParent(graph, variant.id, targetParentId);
+  // The variant is local to the Component Set, while its instance is a sibling
+  // of that set. Bring the complete world affine into the sibling parent's
+  // space, then reconstruct every stored model field from that one matrix.
+  const variantWorld = nodeWorldAffine(graph, variant.id);
+  const parentWorld = targetParentId
+    ? nodeWorldAffine(graph, targetParentId)
+    : IDENTITY_AFFINE;
+  let inTargetParent: Affine2D;
+  try {
+    inTargetParent = concatAffine(invertAffine(parentWorld), variantWorld);
+  } catch {
+    // A singular parent affine has no inverse, so there is no finite placement the
+    // sibling instance can use. Reject it before affine reconstruction.
+    return [];
+  }
+  const transform = transformComponentFromAffine(
+    variant.components.transform,
+    inTargetParent,
+  );
+  if (!transform) return [];
 
-  const t = variant.components.transform;
   const instance = createInstanceNode({
-    transform: {
-      x: local.x,
-      y: local.y,
-      width: t.width,
-      height: t.height,
-      // Composed from the two LOCAL rotations rather than differenced from two
-      // WORLD ones. Going up exactly one level absorbs the set's own rotation,
-      // so this is the same angle — but it never subtracts two independently
-      // wrapped values, which could land ±360 from the source and show up in
-      // the properties panel as a rotation the user never applied.
-      rotation:
-        t.rotation + (setNode?.components.transform.rotation ?? 0),
-      skew: t.skew ?? 0,
-    },
+    transform,
     componentSetId: setId,
     variantId: variant.id,
   });

@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { collectHoverChrome } from '../../../src/render-core/chrome/collectHoverChrome';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import {
+  getNodeWorldCorners,
+  getRotatedCornersWorld,
+  WorldTransformCache,
+  type Point,
+} from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
@@ -69,6 +74,34 @@ function inputs(over: Partial<Parameters<typeof collectHoverChrome>[0]>) {
     worldTransformCache: new WorldTransformCache(),
     ...over,
   };
+}
+
+function maxCornerDrift(
+  actual: readonly Point[],
+  expected: readonly Point[],
+): number {
+  return Math.max(
+    ...expected.map((point) =>
+      Math.min(
+        ...actual.map((candidate) =>
+          Math.hypot(candidate.x - point.x, candidate.y - point.y),
+        ),
+      ),
+    ),
+  );
+}
+
+function hoverCorners(
+  box: NonNullable<ReturnType<typeof collectHoverChrome>>,
+): Point[] {
+  return getRotatedCornersWorld(
+    box.x,
+    box.y,
+    box.w,
+    box.h,
+    (box.rotation * 180) / Math.PI,
+    (box.skew * 180) / Math.PI,
+  );
 }
 
 describe('collectHoverChrome', () => {
@@ -161,6 +194,52 @@ describe('collectHoverChrome', () => {
     const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }))!;
     expect(box.rotation).toBeCloseTo((30 * Math.PI) / 180, 9);
     expect(box.skew).toBeCloseTo((-18 * Math.PI) / 180, 9);
+  });
+
+  it('keeps a nested skewed and mirrored hover outline on all four world corners', () => {
+    const parent = makeNode('parent', {
+      x: 100,
+      y: 60,
+      width: 300,
+      height: 200,
+      rotation: 20,
+      skew: 35,
+    });
+    const child = {
+      ...makeNode('child', {
+        x: 40,
+        y: 30,
+        width: 120,
+        height: 80,
+        rotation: -15,
+        skew: -20,
+        flipHorizontal: true,
+      }),
+      parentId: parent.id,
+    };
+    const graph = makeGraph({ parent, child });
+    const worldTransformCache = new WorldTransformCache();
+
+    const box = collectHoverChrome(
+      inputs({ hoveredId: child.id, graph, worldTransformCache }),
+    );
+    const expected = getNodeWorldCorners(graph, child.id)!;
+
+    expect(box).not.toBeNull();
+    expect(maxCornerDrift(hoverCorners(box!), expected)).toBeLessThan(1e-9);
+
+    // The former projected-world-transform + local-size box missed these
+    // nested affine corners by more than 9 px on this fixture.
+    const projected = worldTransformCache.get(graph, child.id);
+    const legacyCorners = getRotatedCornersWorld(
+      projected.x,
+      projected.y,
+      child.components.transform.width,
+      child.components.transform.height,
+      projected.rotation,
+      projected.skew,
+    );
+    expect(maxCornerDrift(legacyCorners, expected)).toBeGreaterThan(9);
   });
 
   it('returns null when the hovered node is also selected (selection box wins)', () => {

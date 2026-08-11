@@ -138,7 +138,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
           toggleCollapse(nodeId);
         }
       }}
-      className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-label text-foreground ${
+      className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
           : isSelected
@@ -256,7 +256,7 @@ function RenameInput({
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       {...bindings}
-      className='flex-1 min-w-0 bg-transparent border-none outline-none text-label text-foreground'
+      className='flex-1 min-w-0 bg-transparent border-none outline-none text-section-label text-foreground'
     />
   );
 }

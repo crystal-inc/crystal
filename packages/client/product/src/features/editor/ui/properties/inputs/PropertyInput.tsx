@@ -42,19 +42,39 @@ interface PropertyInputProps {
 }
 
 export function PropertyInput({
-  label, value, onChange, suffix, min, max, step, precision,
-  readOnly, variant, className, nodeId, target, mixed, mixedDetails,
+  label,
+  value,
+  onChange,
+  suffix,
+  min,
+  max,
+  step,
+  precision,
+  readOnly,
+  variant,
+  className,
+  nodeId,
+  target,
+  mixed,
+  mixedDetails,
   ariaLabel,
   editBinding,
 }: PropertyInputProps) {
   const inputId = useId();
-  const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
-    useVariablePicker(nodeId, target);
+  const {
+    binding,
+    anchorRect,
+    openPicker,
+    closePicker,
+    bind,
+    detach: detachBinding,
+  } = useVariablePicker(nodeId, target);
   const { begin, end, cancel } = useOwnedLiveEditSession();
   const stringLabel = typeof label === 'string' ? label : undefined;
-  const inputAriaLabel = ariaLabel !== undefined && ariaLabel !== stringLabel
-    ? ariaLabel
-    : undefined;
+  const inputAriaLabel =
+    ariaLabel !== undefined && ariaLabel !== stringLabel
+      ? ariaLabel
+      : undefined;
 
   // A field is "sourceable" only when it carries both a node id and a binding
   // target — then advanced values (math, units, refs) + the variable picker
@@ -76,14 +96,14 @@ export function PropertyInput({
         aria-label={bindingAccessibleName}
         value={boundPath}
         onClick={openPicker}
-        className="max-w-[60px]"
+        className='max-w-[60px]'
       >
         <VariableBindingPill path={boundPath} />
       </Input.Action>
     ) : (
       <Input.HoverAction
         aria-label={bindingAccessibleName}
-        value="unbound"
+        value='unbound'
         onClick={openPicker}
       >
         <Braces size={10} />
@@ -156,7 +176,9 @@ export function PropertyInput({
       >
         <Input.Root variant={variant} className={className}>
           {label && (
-            <Input.DragLabel htmlFor={stringLabel === undefined ? undefined : inputId}>
+            <Input.DragLabel
+              htmlFor={stringLabel === undefined ? undefined : inputId}
+            >
               {label}
             </Input.DragLabel>
           )}

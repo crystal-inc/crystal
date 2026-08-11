@@ -37,7 +37,6 @@ import {
   affineBoxCenter,
   affineBoxTransform,
   boundsFromPoints,
-  decomposeAffine,
   invertAffine,
   isFiniteAffine,
   isFiniteAffineBox,
@@ -48,14 +47,18 @@ import {
   type WorldTransformCache,
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { isSingleElementSelection, resolveScopes, type Scope } from '@repo/engine/selection';
+import {
+  isSingleElementSelection,
+  resolveScopes,
+  type Scope,
+} from '@repo/engine/selection';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import {
   createEffectiveTransformFrame,
   getEffectiveWorldCorners,
-  getEffectiveWorldTransform,
 } from '../../core/effectiveTransform';
 import type { ChromeWorldBox } from './selectionGeometry';
+import { effectiveWorldBox } from './effectiveWorldBox';
 
 /** One scope together with the world box drawn around it. */
 export interface SelectionScopeBox {
@@ -70,6 +73,7 @@ export interface SelectionScopeBoxInputs {
   graph: SceneGraphLike;
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
+  transformFrame?: ReturnType<typeof createEffectiveTransformFrame>;
 }
 
 /**
@@ -85,14 +89,29 @@ export interface SelectionScopeBoxInputs {
 export function selectionScopeBoxes(
   inputs: SelectionScopeBoxInputs,
 ): readonly SelectionScopeBox[] {
-  const { selectedIds, graph, presence, worldTransformCache } = inputs;
+  const {
+    selectedIds,
+    graph,
+    presence,
+    worldTransformCache,
+    transformFrame = createEffectiveTransformFrame(presence.getLocalPresence()),
+  } = inputs;
   if (selectedIds.size === 0) return [];
 
   const scopes = resolveScopes([...selectedIds], graph);
   if (scopes.length === 0) return [];
-  const transformFrame = createEffectiveTransformFrame(
-    presence.getLocalPresence(),
-  );
+  if (isSingleElementSelection(scopes)) {
+    const scope = scopes[0]!;
+    if (!isFiniteAffine(scope.parentWorld)) return [];
+    const box = effectiveWorldBox(
+      graph,
+      worldTransformCache,
+      presence,
+      scope.members[0]!.id,
+      transformFrame,
+    );
+    return box ? [{ scope, box }] : [];
+  }
 
   type WorldCorners = readonly [Point, Point, Point, Point];
   const cornerCache = new Map<string, WorldCorners | null>();
@@ -110,62 +129,13 @@ export function selectionScopeBoxes(
     return corners;
   };
 
-  // A lone element's live corners own the frame as well as its extent. Reading
-  // the frame from the legacy projected WorldTransform would discard the axis
-  // stretch that nested skew composition can introduce. Decomposing the two
-  // corner edges preserves their exact world orientation; the lengths are then
-  // recovered as the bounds in that frame below.
-  let rotationDeg = 0;
-  let skewDeg = 0;
-  if (isSingleElementSelection(scopes)) {
-    const onlyId = scopes[0]!.members[0]!.id;
-    const corners = readCorners(onlyId);
-    if (!corners || !corners.every(isFinitePoint)) return [];
-    const [nw, ne, , sw] = corners;
-    let a = ne.x - nw.x;
-    let b = ne.y - nw.y;
-    let c = sw.x - nw.x;
-    let d = sw.y - nw.y;
-    const xDegenerate = a === 0 && b === 0;
-    const yDegenerate = c === 0 && d === 0;
-    if (xDegenerate && yDegenerate) {
-      // A point has no observable axes. Retain the compatibility projection so
-      // the existing finite/overflow publication policy stays unchanged.
-      const world = getEffectiveWorldTransform(
-        graph,
-        worldTransformCache,
-        presence,
-        onlyId,
-        transformFrame,
-      );
-      rotationDeg = world.rotation;
-      skewDeg = world.skew;
-    } else {
-      if (xDegenerate) {
-        // A zero-width box still has a meaningful Y direction. Add its
-        // perpendicular solely to let the canonical decomposition read it.
-        a = d;
-        b = -c;
-      } else if (yDegenerate) {
-        // Symmetric zero-height case.
-        c = -b;
-        d = a;
-      }
-      const orientation = { a, b, c, d, tx: 0, ty: 0 };
-      if (!isFiniteAffine(orientation)) return [];
-      const decomposed = decomposeAffine(orientation);
-      rotationDeg = decomposed.rotation;
-      skewDeg = decomposed.skew;
-    }
-  }
-
   const frame = {
     x: 0,
     y: 0,
     width: 0,
     height: 0,
-    rotation: rotationDeg,
-    skew: skewDeg,
+    rotation: 0,
+    skew: 0,
   };
   const fromFrame = affineBoxTransform(frame);
   if (!isFiniteAffineBox(frame) || !isFiniteAffine(fromFrame)) return [];
@@ -207,19 +177,22 @@ export function selectionScopeBoxes(
     // The box's centre is the frame-space centre carried back to world; its
     // origin is the UNROTATED top-left the wire and `getRotatedCornersWorld`
     // both speak, which is the centre less half the size.
-    const centre = mapAffinePoint(fromFrame, affineBoxCenter({
-      ...bounds,
-      rotation: 0,
-      skew: 0,
-    }));
+    const centre = mapAffinePoint(
+      fromFrame,
+      affineBoxCenter({
+        ...bounds,
+        rotation: 0,
+        skew: 0,
+      }),
+    );
     if (!isFinitePoint(centre)) continue;
     const box = {
       x: centre.x - bounds.width / 2,
       y: centre.y - bounds.height / 2,
       width: bounds.width,
       height: bounds.height,
-      rotation: rotationDeg,
-      skew: skewDeg,
+      rotation: 0,
+      skew: 0,
     };
     if (!isFiniteAffineBox(box)) continue;
     out.push({ scope, box });

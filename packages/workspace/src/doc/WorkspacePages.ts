@@ -94,13 +94,13 @@ export class WorkspacePages {
 
   // --- CRUD ---
 
-  addPage(name: string): string {
+  addPage(name: string, index?: string): string {
     const id = `page-${crypto.randomUUID()}`;
     transact(this.ydoc, this.host, () => {
       const yPage = new Y.Map<unknown>();
       yPage.set(SYS_ID, id);
       yPage.set(SYS_NAME, name);
-      yPage.set(SYS_INDEX, indexAfter(this.lastPageIndex()));
+      yPage.set(SYS_INDEX, index ?? indexAfter(this.lastPageIndex()));
       yPage.set(SYS_VERSION, 1);
       yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
       this.yPages.set(id, yPage);
@@ -153,7 +153,12 @@ export class WorkspacePages {
    *
    * Returns the new page id.
    */
-  duplicatePage(id: string, newName?: string): string {
+  duplicatePage(
+    id: string,
+    newName?: string,
+    index?: string,
+    groupId: string | null = null,
+  ): string {
     const newPageId = `page-${crypto.randomUUID()}`;
     transact(this.ydoc, this.host, () => {
       clonePageInto({
@@ -161,7 +166,8 @@ export class WorkspacePages {
         sourceId: id,
         newPageId,
         newName,
-        lastPageIndex: this.lastPageIndex(),
+        index: index ?? indexAfter(this.lastPageIndex()),
+        groupId,
       });
     });
     return newPageId;

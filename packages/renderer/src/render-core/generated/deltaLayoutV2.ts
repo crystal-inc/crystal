@@ -309,7 +309,7 @@ export const CHROME_MARQUEE_RECT_SIZE = 16;
 export const CHROME_HOVER_RECT_SIZE = 24;
 export const CHROME_LABEL_RECORD_SIZE = 32;
 export const CHROME_CURSOR_RECORD_SIZE = 16;
-export const CHROME_CORNER_HANDLE_RECORD_SIZE = 36;
+export const CHROME_CORNER_HANDLE_RECORD_SIZE = 40;
 export const CHROME_PATH_VERTEX_RECORD_SIZE = 28;
 export const CHROME_MEASURE_LINE_RECORD_SIZE = 20;
 export const CHROME_REMOTE_SELECTION_RECORD_SIZE = 24;
@@ -397,10 +397,11 @@ export const CHROME_CORNER_HANDLE_OFFSETS = {
   w: 8,
   h: 12,
   rotation: 16,
-  r0: 20,
-  r1: 24,
-  r2: 28,
-  r3: 32,
+  skew: 20,
+  r0: 24,
+  r1: 28,
+  r2: 32,
+  r3: 36,
 } as const;
 
 export const CHROME_PATH_VERTEX_OFFSETS = {
@@ -471,6 +472,7 @@ export const CHROME_SELECTION_FLAGS = {
 export const CHROME_LABEL_FLAGS = {
   SELECTED: 0x01,
   HOVERED: 0x02,
+  SIZE_BADGE: 0x04,
 } as const;
 export const CHROME_PATH_VERTEX_FLAGS = {
   HAS_IN: 0x01,

@@ -264,6 +264,7 @@ export class ChromeProducer {
             graph,
             presence,
             worldTransformCache: wtc,
+            selectionColor,
           })
         : null;
     const resolvedSelections: FlatChromeSelection[] = [];
