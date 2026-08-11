@@ -107,7 +107,7 @@ function prepareVariantAsInstance(
   try {
     inTargetParent = concatAffine(invertAffine(parentWorld), variantWorld);
   } catch {
-    // A zero-size ancestor has no inverse, so there is no finite placement the
+    // A singular parent affine has no inverse, so there is no finite placement the
     // sibling instance can use. Reject it before affine reconstruction.
     return [];
   }
