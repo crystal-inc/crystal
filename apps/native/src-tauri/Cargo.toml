@@ -19,6 +19,11 @@ resolver = "2"
 name = "glaze_native_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Tauri dev runs this unbundled; macOS uses its filename as the Dock label.
+[[bin]]
+name = "Crystal"
+path = "src/main.rs"
+
 [features]
 default = []
 e2e-webdriver = [
