@@ -48,6 +48,7 @@ export { setIdGenerator, generateId } from '@repo/shared';
 export { roundTransform } from './roundTransform';
 export { normalizeTransformForWrite } from './normalizeTransformForWrite';
 export { cloneNode, clonePaint } from './clone';
+export type { CloneMode } from './cloneMode';
 export {
   parseLineHeight,
   formatLineHeight,

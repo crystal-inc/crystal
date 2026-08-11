@@ -1,6 +1,7 @@
 import type { BaseNode, NodeComponents } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
-import { cloneNode } from '../nodes/clone';
+import { cloneNodes } from '../nodes/clone';
+import type { CloneMode } from '../nodes/cloneMode';
 import { generateId } from '@repo/shared';
 import type { SceneGraphLike } from './SceneGraphLike';
 
@@ -89,6 +90,7 @@ export function isComponentSetVariant(
 export function deepCloneSubtree(
   graph: SceneGraphLike,
   rootId: string,
+  mode: CloneMode,
 ): BaseNode[] {
   const root = graph.getNode(rootId);
   if (!root) return [];
@@ -98,8 +100,12 @@ export function deepCloneSubtree(
 
   const originals = [root, ...graph.getDescendants(rootId)];
 
-  for (const orig of originals) {
-    const clone = cloneNode(orig);
+  const snapshots = cloneNodes(originals, mode, (node) =>
+    componentLayerIdentityScope(graph, node),
+  );
+  for (let index = 0; index < originals.length; index++) {
+    const orig = originals[index]!;
+    const clone = snapshots[index]!;
     const newId = generateId();
     idMap.set(orig.id, newId);
     clone.id = newId;
@@ -116,6 +122,25 @@ export function deepCloneSubtree(
   clones[0]!.parentId = null;
 
   return clones;
+}
+
+function componentLayerIdentityScope(
+  graph: SceneGraphLike,
+  node: BaseNode,
+): string {
+  let current: BaseNode | undefined = node;
+  const visited = new Set<string>();
+  while (current?.parentId) {
+    if (visited.has(current.parentId)) break;
+    visited.add(current.parentId);
+    const parent = graph.getNode(current.parentId);
+    if (!parent) break;
+    if (hasComponent(parent, 'componentSet')) return parent.id;
+    current = parent;
+  }
+  // A layer outside a component family has no correspondence to preserve with
+  // another concrete node. Its own node id gives it a private namespace.
+  return node.id;
 }
 
 /**

@@ -181,7 +181,7 @@ describe('deepCloneSubtree', () => {
     g.addNode(variant, set.id);
     g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
 
-    const clones = deepCloneSubtree(g, set.id);
+    const clones = deepCloneSubtree(g, set.id, 'independent');
     const [clonedSet, clonedVariant] = clones;
 
     expect(clonedSet!.components.componentSet?.defaultVariantId).toBe(
@@ -209,7 +209,7 @@ describe('deepCloneSubtree', () => {
     });
     g.addNode(instance, wrapper.id);
 
-    const clones = deepCloneSubtree(g, wrapper.id);
+    const clones = deepCloneSubtree(g, wrapper.id, 'independent');
     const clonedVariant = clones.find(
       (c) => c.components.componentVariant !== undefined,
     )!;
@@ -240,7 +240,7 @@ describe('deepCloneSubtree', () => {
     });
     g.addNode(instance);
 
-    const [clone] = deepCloneSubtree(g, instance.id);
+    const [clone] = deepCloneSubtree(g, instance.id, 'independent');
 
     expect(clone!.components.instance?.componentSetId).toBe(variant.id);
     expect(clone!.components.instance?.variantId).toBe(variant.id);
@@ -252,7 +252,7 @@ describe('deepCloneSubtree', () => {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
     g.addNode(rect);
-    const clones = deepCloneSubtree(g, rect.id);
+    const clones = deepCloneSubtree(g, rect.id, 'independent');
     expect(clones).toHaveLength(1);
     expect(clones[0]!.id).not.toBe(rect.id);
     expect(clones[0]!.type).toBe('rect');
@@ -274,7 +274,7 @@ describe('deepCloneSubtree', () => {
     });
     g.addNode(child2, frame.id);
 
-    const clones = deepCloneSubtree(g, frame.id);
+    const clones = deepCloneSubtree(g, frame.id, 'independent');
     expect(clones).toHaveLength(3);
 
     const clonedFrame = clones[0]!;
@@ -292,7 +292,7 @@ describe('deepCloneSubtree', () => {
 
   it('returns empty array for missing node', () => {
     const g = createStandaloneSceneGraph();
-    expect(deepCloneSubtree(g, 'missing')).toEqual([]);
+    expect(deepCloneSubtree(g, 'missing', 'independent')).toEqual([]);
   });
 
   it('does not throw when cloning a text node (no DataCloneError)', () => {
@@ -301,7 +301,7 @@ describe('deepCloneSubtree', () => {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
     g.addNode(text);
-    expect(() => deepCloneSubtree(g, text.id)).not.toThrow();
+    expect(() => deepCloneSubtree(g, text.id, 'independent')).not.toThrow();
   });
 
   it('cloned text node has a different Y.XmlFragment instance from the original', () => {
@@ -312,7 +312,7 @@ describe('deepCloneSubtree', () => {
     g.addNode(text);
     const origNode = g.getNode(text.id)!;
 
-    const clones = deepCloneSubtree(g, text.id);
+    const clones = deepCloneSubtree(g, text.id, 'independent');
     expect(clones).toHaveLength(1);
 
     expect(clones[0]!.components.text).toBeDefined();
@@ -337,7 +337,7 @@ describe('deepCloneSubtree', () => {
     text.components.text!.doc = fragment;
     g.addNode(text);
 
-    const clones = deepCloneSubtree(g, text.id);
+    const clones = deepCloneSubtree(g, text.id, 'independent');
     expect(clones).toHaveLength(1);
 
     // addNode must not throw — the clone has its own Y.XmlFragment
@@ -365,7 +365,7 @@ describe('deepCloneSubtree', () => {
     text.components.text!.doc = fragment;
     g.addNode(text);
 
-    const clones = deepCloneSubtree(g, text.id);
+    const clones = deepCloneSubtree(g, text.id, 'independent');
     g.addNode(clones[0]!);
 
     const origInGraph = g.getNode(text.id)!;
@@ -395,7 +395,7 @@ describe('deepCloneSubtree', () => {
     text.components.text!.doc = fragment;
     g.addNode(text);
 
-    const clones = deepCloneSubtree(g, text.id);
+    const clones = deepCloneSubtree(g, text.id, 'independent');
     g.addNode(clones[0]!);
 
     const cloneInGraph = g.getNode(clones[0]!.id)!;

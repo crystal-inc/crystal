@@ -2,6 +2,12 @@ import type { BaseNode, NodeComponents } from './types';
 import type { Paint } from '@repo/paint';
 import { cloneCornerValue, cloneSideValue } from '@repo/shared';
 import { cloneTextDocFragment } from './text/textDocFragment';
+import {
+  createCloneIdentityContext,
+  type CloneIdentityContext,
+  type CloneMode,
+  type ComponentLayerIdentityScope,
+} from './cloneMode';
 
 export function clonePaint(paint: Paint): Paint {
   if (paint.type === 'solid') {
@@ -27,7 +33,34 @@ export function clonePaint(paint: Paint): Paint {
   } as Paint;
 }
 
-export function cloneNode(node: BaseNode): BaseNode {
+/** Clone one node with an explicit component-identity relationship. */
+export function cloneNode(node: BaseNode, mode: CloneMode): BaseNode {
+  return cloneNodes([node], mode, () => node.id)[0]!;
+}
+
+/**
+ * Clone a related node batch through one shared identity context.
+ *
+ * `componentLayerScope` identifies the owning component family for each node;
+ * ids from different families must never be conflated merely because their
+ * persisted string happens to match.
+ */
+export function cloneNodes(
+  nodes: readonly BaseNode[],
+  mode: CloneMode,
+  componentLayerScope: (node: BaseNode) => ComponentLayerIdentityScope,
+): BaseNode[] {
+  const identity = createCloneIdentityContext(mode);
+  return nodes.map((node) =>
+    cloneNodeWithIdentity(node, identity, componentLayerScope(node)),
+  );
+}
+
+function cloneNodeWithIdentity(
+  node: BaseNode,
+  identity: CloneIdentityContext,
+  componentLayerScope: ComponentLayerIdentityScope,
+): BaseNode {
   const c = node.components;
   const components: NodeComponents = {
     transform: { ...c.transform },
@@ -153,7 +186,9 @@ export function cloneNode(node: BaseNode): BaseNode {
     };
   }
   if (c.componentLayer) {
-    components.componentLayer = { ...c.componentLayer };
+    components.componentLayer = {
+      id: identity.componentLayerId(componentLayerScope, c.componentLayer.id),
+    };
   }
   if (c.instance) {
     components.instance = { ...c.instance };

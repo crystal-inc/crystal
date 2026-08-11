@@ -28,7 +28,7 @@ export const SAMPLES_PAGE_NAME = '__samples__';
  * improvement — for now replay onto the originating page is 1:1.
  */
 function cloneForSample(graph: SceneGraphLike, rootId: string) {
-  const clones = deepCloneSubtree(graph, rootId);
+  const clones = deepCloneSubtree(graph, rootId, 'independent');
   for (const c of clones) {
     delete c.components.componentSet;
     delete c.components.componentVariant;

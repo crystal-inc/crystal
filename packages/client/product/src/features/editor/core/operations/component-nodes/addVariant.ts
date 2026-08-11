@@ -27,7 +27,7 @@ async function _addVariant(
       return { ok: false, error: { code: 'no-variants', message: 'component set has no variants' } };
     }
 
-    const clones = deepCloneSubtree(graph, lastVariantId);
+    const clones = deepCloneSubtree(graph, lastVariantId, 'variant');
     if (clones.length === 0) {
       return { ok: false, error: { code: 'clone-failed', message: 'could not clone variant' } };
     }

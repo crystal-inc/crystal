@@ -198,7 +198,7 @@ export function pasteNodeIds(
     }
 
     // ComponentSet or regular node → deep clone
-    const clones = deepCloneSubtree(graph, id);
+    const clones = deepCloneSubtree(graph, id, 'independent');
     if (clones.length === 0) continue;
 
     clones[0]!.components.transform = {
@@ -254,7 +254,7 @@ export async function handleFlatten(
   if (subPaths.length === 0) return;
 
   const t = node.components.transform;
-  const cloned = cloneNode(node).components;
+  const cloned = cloneNode(node, 'variant').components;
   const parent = node.parentId
     ? context.state.getGraph().getNode(node.parentId)
     : undefined;

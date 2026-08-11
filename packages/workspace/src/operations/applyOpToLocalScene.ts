@@ -136,7 +136,7 @@ export function applyOpToLocalScene(
       if (!set?.components.componentSet) return;
       const defaultId = set.components.componentSet.defaultVariantId;
       if (!getEffectiveNode(localScene, mainScene, defaultId)) return;
-      const clones = deepCloneSubtree(mainScene, defaultId);
+      const clones = deepCloneSubtree(mainScene, defaultId, 'variant');
       const root = clones[0];
       if (!root) return;
       // Reparent root clone into the component set
@@ -510,7 +510,7 @@ export function applyOpToLocalScene(
       // preview shows a plain deep clone, which renders identically).
       for (const id of op.input.nodeIds) {
         if (!mainScene.getNode(id)) continue;
-        const clones = deepCloneSubtree(mainScene, id);
+        const clones = deepCloneSubtree(mainScene, id, 'independent');
         const root = clones[0];
         if (!root) continue;
         // deepCloneSubtree nulls the root's parentId — re-point it at the
@@ -603,7 +603,7 @@ export function applyOpToLocalScene(
       for (const id of op.input.nodeIds) {
         const node = mainScene.getNode(id);
         if (!node?.components.text) continue;
-        const clone = cloneNode(node);
+        const clone = cloneNode(node, 'variant');
         const fragment = clone.components.text!.doc;
         if (op.kind === 'applyTextMark') {
           applyMarkToYFragment(fragment, op.input.markName, op.input.value, {
