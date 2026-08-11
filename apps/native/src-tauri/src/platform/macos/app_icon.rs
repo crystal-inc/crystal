@@ -1,8 +1,9 @@
 use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::{NSApplication, NSImage};
-use objc2_foundation::NSData;
+use objc2_foundation::{NSData, NSProcessInfo};
 use tauri::{RunEvent, Theme, WindowEvent};
 
+const LAYERED_ICON_MINIMUM_MAJOR_VERSION: isize = 26;
 const LIGHT_APPEARANCE_ICON: &[u8] = include_bytes!("../../../icons/icon-light.icns");
 const DARK_APPEARANCE_ICON: &[u8] = include_bytes!("../../../icons/icon-dark.icns");
 
@@ -27,13 +28,29 @@ fn icon_bytes_for_theme(theme: Theme) -> &'static [u8] {
     }
 }
 
-/// Applies the icon selected for the current macOS system appearance.
+const fn should_use_runtime_override(debug_build: bool, macos_major_version: isize) -> bool {
+    debug_build || macos_major_version < LAYERED_ICON_MINIMUM_MAJOR_VERSION
+}
+
+fn runtime_override_enabled() -> bool {
+    let macos_major_version = NSProcessInfo::processInfo()
+        .operatingSystemVersion()
+        .majorVersion;
+    should_use_runtime_override(cfg!(debug_assertions), macos_major_version)
+}
+
+/// Applies the flattened fallback selected for the current system appearance.
 ///
-/// Tauri dispatches run-loop and window events on AppKit's main thread.
-/// Returning an error keeps a malformed icon from preventing the application
-/// from starting; the caller logs it and leaves the current bundle icon in
-/// place.
+/// macOS 26+ release bundles use the layered Icon Composer asset and leave the
+/// original application icon untouched. Development and older systems use the
+/// generated ICNS fallbacks. Tauri dispatches run-loop and window events on
+/// AppKit's main thread. Returning an error keeps a malformed fallback from
+/// preventing the application from starting.
 pub fn apply(theme: Theme) -> Result<(), &'static str> {
+    if !runtime_override_enabled() {
+        return Ok(());
+    }
+
     let mtm = MainThreadMarker::new().ok_or("application icon update ran off the main thread")?;
     let bytes = icon_bytes_for_theme(theme);
     // SAFETY: `dataWithBytes_length` copies `bytes` into an owned NSData. The
@@ -48,6 +65,10 @@ pub fn apply(theme: Theme) -> Result<(), &'static str> {
 }
 
 pub fn theme_change(event: &WindowEvent) -> Option<Theme> {
+    if !runtime_override_enabled() {
+        return None;
+    }
+
     match event {
         WindowEvent::ThemeChanged(theme) => Some(*theme),
         _ => None,
@@ -55,12 +76,20 @@ pub fn theme_change(event: &WindowEvent) -> Option<Theme> {
 }
 
 pub fn initial_update(event: &RunEvent) -> bool {
-    matches!(event, RunEvent::Ready)
+    runtime_override_enabled() && matches!(event, RunEvent::Ready)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_fallback_covers_development_and_pre_tahoe_releases() {
+        assert!(should_use_runtime_override(true, 26));
+        assert!(should_use_runtime_override(false, 25));
+        assert!(!should_use_runtime_override(false, 26));
+        assert!(!should_use_runtime_override(false, 27));
+    }
 
     #[test]
     fn system_appearance_selects_the_deliberately_contrasting_icon() {
@@ -83,6 +112,7 @@ mod tests {
         assert_eq!(dark, include_bytes!("../../../icons/icon-dark.icns"));
     }
 
+    #[cfg(debug_assertions)]
     #[test]
     fn only_theme_changed_window_events_request_an_icon_update() {
         assert_eq!(
@@ -96,9 +126,26 @@ mod tests {
         assert_eq!(theme_change(&WindowEvent::Focused(false)), None);
     }
 
+    #[cfg(debug_assertions)]
     #[test]
     fn ready_run_event_requests_the_initial_icon_update() {
         assert!(initial_update(&RunEvent::Ready));
         assert!(!initial_update(&RunEvent::Exit));
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn release_uses_the_runtime_policy_for_the_current_macos_version() {
+        if runtime_override_enabled() {
+            assert_eq!(
+                theme_change(&WindowEvent::ThemeChanged(Theme::Dark)),
+                Some(Theme::Dark)
+            );
+            assert!(initial_update(&RunEvent::Ready));
+        } else {
+            assert_eq!(theme_change(&WindowEvent::ThemeChanged(Theme::Dark)), None);
+            assert!(!initial_update(&RunEvent::Ready));
+            assert_eq!(apply(Theme::Dark), Ok(()));
+        }
     }
 }
