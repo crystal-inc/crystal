@@ -2,12 +2,12 @@
  * Integration test — grouped per-axis VARIANT dropdowns in the property panel's
  * ComponentSection (C1). Renders the section for a real instance backed by a
  * `Size × State` component set and drives the custom `Select` the way a user
- * does, asserting against `doc.scene` (the instance's resolved `activeVariantId`),
+ * does, asserting against `doc.scene` (the instance's resolved `variantId`),
  * never callback spies.
  *
  * Covers:
  *  - a `Size × State` set → an instance shows TWO labelled dropdowns.
- *  - changing `State` resolves `activeVariantId` to the matching variant.
+ *  - changing `State` resolves `variantId` to the matching variant.
  *  - an untouched instance takes the size of the variant an axis change lands on.
  *  - an OPAQUE set (=-free variant names) → the flat variant selector fallback.
  */
@@ -20,6 +20,7 @@ import { createComponent } from '@/features/editor/core/operations/component-nod
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { ComponentSection } from '@/features/editor/ui/properties/sections/ComponentSection';
+import { establishVariantIdentityFromNames } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
 
@@ -40,7 +41,9 @@ async function seedSet(
     parentId: null,
     node: {
       type: 'frame',
-      components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      },
     } as never,
   });
   const c = await createComponent({ nodeIds: [f.data!.nodeId] });
@@ -53,26 +56,43 @@ async function seedSet(
 
   if (names) {
     await doc.atomic('seed variant names', () => {
-      variantIds.forEach((id, i) => page.sceneGraph.updateNode(id, { name: names[i]! }));
+      variantIds.forEach((id, i) =>
+        page.sceneGraph.updateNode(id, { name: names[i]! }),
+      );
     });
-    await doc.atomic('seed default variant', () => {
-      page.sceneGraph.updateComponent(setId, 'componentSet', { defaultVariantId: variantIds[0]! });
+    const identity = establishVariantIdentityFromNames(
+      variantIds.map((id, index) => ({ id, name: names[index]! })),
+      variantIds[0]!,
+    );
+    await doc.atomic('seed explicit variant identity', () => {
+      page.sceneGraph.updateComponent(setId, 'componentSet', {
+        defaultVariantId: variantIds[0]!,
+        variantAxes: [...identity.axes],
+      });
+      for (const variantId of variantIds) {
+        page.sceneGraph.updateComponent(variantId, 'componentVariant', {
+          coordinates: identity.coordinatesByVariantId[variantId] ?? {},
+        });
+      }
     });
   }
 
-  const inst = await createInstance({ componentSetId: setId, position: { x: 300, y: 300 } });
+  const inst = await createInstance({
+    componentSetId: setId,
+    position: { x: 300, y: 300 },
+  });
   return { setId, variantIds, instanceId: inst.data!.instanceId as string };
 }
 
 const GRID = [
   'Size=Small, State=Default', // v0 (default)
   'Size=Large, State=Default', // v1
-  'Size=Small, State=Hover',   // v2
-  'Size=Large, State=Hover',   // v3
+  'Size=Small, State=Hover', // v2
+  'Size=Large, State=Hover', // v3
 ];
 
 describe('ComponentSection — grouped VARIANT axes', () => {
-  it('shows two labelled dropdowns and resolves activeVariantId when an axis changes', async () => {
+  it('shows two labelled dropdowns and resolves variantId when an axis changes', async () => {
     const rendered = await renderWithDoc(<div />);
     const { user, doc } = rendered;
     const seeded = await seedSet(doc, GRID);
@@ -94,7 +114,7 @@ describe('ComponentSection — grouped VARIANT axes', () => {
     const page = doc.getPages()[0]!;
     await waitFor(() => {
       const inst = page.sceneGraph.getNode(seeded.instanceId)!;
-      expect(inst.components.instance!.activeVariantId).toBe(seeded.variantIds[2]);
+      expect(inst.components.instance!.variantId).toBe(seeded.variantIds[2]);
     });
   });
 
@@ -125,7 +145,7 @@ describe('ComponentSection — grouped VARIANT axes', () => {
 
     await waitFor(() => {
       const inst = page.sceneGraph.getNode(seeded.instanceId)!;
-      expect(inst.components.instance!.activeVariantId).toBe(seeded.variantIds[2]);
+      expect(inst.components.instance!.variantId).toBe(seeded.variantIds[2]);
       const { width, height } = inst.components.transform;
       expect({ width, height }).toEqual({ width: 400, height: 200 });
     });
@@ -138,7 +158,9 @@ describe('ComponentSection — grouped VARIANT axes', () => {
     rendered.rerender(<ComponentSection nodeId={seeded.instanceId} />);
 
     // The flat variant selector is present; no per-axis dropdown exists.
-    expect(await screen.findByRole('combobox', { name: 'Variant' })).toBeTruthy();
+    expect(
+      await screen.findByRole('combobox', { name: 'Variant' }),
+    ).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Size' })).toBeNull();
   });
 });

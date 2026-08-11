@@ -104,12 +104,11 @@ describe('removeNode — atomic deletion', () => {
 
   it('detaches a used variant and restores the connected instance with one undo', async () => {
     const set = createTestNode('frame', {
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: 'placeholder' },
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
     });
     graph.addNode(set);
     const variant = createTestNode('frame', {
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
       children: { clipContent: false },
     });
     graph.addNode(variant, set.id);
@@ -119,8 +118,8 @@ describe('removeNode — atomic deletion', () => {
     graph.addNode(createTestNode('rect'), variant.id);
     const instance = createInstanceNode({
       transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
-      mainComponentId: set.id,
-      activeVariantId: variant.id,
+      componentSetId: set.id,
+      variantId: variant.id,
     });
     graph.addNode(instance);
     doc.undo.clear();
@@ -136,18 +135,17 @@ describe('removeNode — atomic deletion', () => {
     expect(graph.getNode(variant.id)).toBeDefined();
     const restored = graph.getNode(instance.id)!;
     expect(hasComponent(restored, 'instance')).toBe(true);
-    expect(restored.components.instance?.activeVariantId).toBe(variant.id);
+    expect(restored.components.instance?.variantId).toBe(variant.id);
   });
 
   it('deletes a used ComponentSet and detaches all of its instances in one undo step', async () => {
     const set = createTestNode('frame', {
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: 'placeholder' },
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
     });
     graph.addNode(set);
     const variants = Array.from({ length: 2 }, () => {
       const variant = createTestNode('frame', {
-        component: { isComponent: true },
+        componentVariant: { coordinates: {} },
         children: { clipContent: false },
       });
       graph.addNode(variant, set.id);
@@ -166,8 +164,8 @@ describe('removeNode — atomic deletion', () => {
           height: 100,
           rotation: 0,
         },
-        mainComponentId: set.id,
-        activeVariantId: variant.id,
+        componentSetId: set.id,
+        variantId: variant.id,
       });
       graph.addNode(instance);
       return instance;
@@ -188,21 +186,18 @@ describe('removeNode — atomic deletion', () => {
     for (const [index, instance] of instances.entries()) {
       const restored = graph.getNode(instance.id)!;
       expect(hasComponent(restored, 'instance')).toBe(true);
-      expect(restored.components.instance?.mainComponentId).toBe(set.id);
-      expect(restored.components.instance?.activeVariantId).toBe(
-        variants[index]!.id,
-      );
+      expect(restored.components.instance?.componentSetId).toBe(set.id);
+      expect(restored.components.instance?.variantId).toBe(variants[index]!.id);
     }
   });
 
   it('rolls the whole Delete back when a dependent instance cannot be preserved', async () => {
     const set = createTestNode('frame', {
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: 'placeholder' },
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
     });
     graph.addNode(set);
     const variant = createTestNode('frame', {
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
     });
     graph.addNode(variant, set.id);
     graph.updateComponent(set.id, 'componentSet', {
@@ -210,8 +205,8 @@ describe('removeNode — atomic deletion', () => {
     });
     const brokenInstance = createInstanceNode({
       transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
-      mainComponentId: set.id,
-      activeVariantId: 'missing-variant',
+      componentSetId: set.id,
+      variantId: 'missing-variant',
     });
     graph.addNode(brokenInstance);
     doc.undo.clear();

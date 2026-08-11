@@ -262,11 +262,10 @@ export interface WrapVariantInComponentSetInput {
 }
 
 /**
- * Set a single typed property value on a component instance. `defId` is a
- * `ComponentPropertyDef.id` (for VARIANT axes, the `variant:<axisName>` key
- * derived from the set's variant child names). For a variant def, the op also
- * recomputes the instance's `activeVariantId` via the combo→variant resolver so
- * the renderer swaps the snapshot.
+ * Set a single component property value on an instance. `defId` is either a
+ * stable `VariantAxis.id` or a typed `ComponentPropertyDef.id`. Axis writes
+ * resolve the explicit coordinates to a variant; typed writes update the
+ * instance's component-property values.
  */
 export interface SetInstancePropertyInput {
   instanceId: NodeId;
@@ -276,8 +275,8 @@ export interface SetInstancePropertyInput {
 
 /**
  * Author a NEW typed component property on a component set. `type` is a typed
- * kind (`'boolean'` today; `'text'`/`'instanceSwap'` ride CP-D/E) — `'variant'`
- * axes are derived from variant child names, never authored here. The op mints a
+ * kind (`'boolean'` today; `'text'`/`'instanceSwap'` ride CP-D/E). Variant axes
+ * use `componentSet.variantAxes` and are not authored through this operation. The op mints a
  * stable generated `def.id` (NOT a name suffix), so a later rename never re-keys
  * the refs that point at it.
  */

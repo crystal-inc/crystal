@@ -45,7 +45,11 @@ describe('hasComponent', () => {
     const node = makeNode({
       fills: {
         fills: [
-          { paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }, opacity: 1, visible: true },
+          {
+            paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+            opacity: 1,
+            visible: true,
+          },
         ],
       },
     });
@@ -57,23 +61,27 @@ describe('hasComponent', () => {
 
 describe('component guards', () => {
   it('detects ComponentComponent', () => {
-    const node = makeNode({ component: { isComponent: true } });
-    expect(hasComponent(node, 'component')).toBe(true);
+    const node = makeNode({ componentVariant: { coordinates: {} } });
+    expect(hasComponent(node, 'componentVariant')).toBe(true);
   });
 
   it('detects ComponentSetComponent', () => {
-    const node = makeNode({ componentSet: { defaultVariantId: 'v1' } });
+    const node = makeNode({
+      componentSet: { defaultVariantId: 'v1', variantAxes: [] },
+    });
     expect(hasComponent(node, 'componentSet')).toBe(true);
   });
 
   it('detects InstanceComponent', () => {
-    const node = makeNode({ instance: { mainComponentId: 'cs1', activeVariantId: 'v1' } });
+    const node = makeNode({
+      instance: { componentSetId: 'cs1', variantId: 'v1' },
+    });
     expect(hasComponent(node, 'instance')).toBe(true);
   });
 
   it('returns false when component flags absent', () => {
     const node = makeNode();
-    expect(hasComponent(node, 'component')).toBe(false);
+    expect(hasComponent(node, 'componentVariant')).toBe(false);
     expect(hasComponent(node, 'componentSet')).toBe(false);
     expect(hasComponent(node, 'instance')).toBe(false);
   });
@@ -87,7 +95,10 @@ describe('canAcceptChild — slice rules', () => {
   });
 
   it('slice cannot be parented to a frame (root-only)', () => {
-    const frame = makeNode({ children: { clipContent: true, layout: null } }, 'frame');
+    const frame = makeNode(
+      { children: { clipContent: true, layout: null } },
+      'frame',
+    );
     const slice = makeNode({}, 'slice');
     expect(canAcceptChild(frame, slice)).toBe(false);
   });
@@ -129,8 +140,8 @@ describe('canAcceptChild — component/variant rules', () => {
       ...makeNode(
         {
           children: { clipContent: true, layout: null },
-          component: { isComponent: true },
-          componentSet: { defaultVariantId: 'v1' },
+
+          componentSet: { defaultVariantId: 'v1', variantAxes: [] },
         },
         'frame',
       ),
@@ -141,7 +152,10 @@ describe('canAcceptChild — component/variant rules', () => {
   function makeVariant(id: string, parentId: string): BaseNode {
     return {
       ...makeNode(
-        { children: { clipContent: true, layout: null }, component: { isComponent: true } },
+        {
+          children: { clipContent: true, layout: null },
+          componentVariant: { coordinates: {} },
+        },
         'frame',
       ),
       id,
@@ -180,12 +194,9 @@ describe('canAcceptChild — instance rules', () => {
   }
 
   // Production: instances are frame-type nodes with the `instance` component.
-  function makeInstance(id: string, mainComponentId: string): BaseNode {
+  function makeInstance(id: string, componentSetId: string): BaseNode {
     return {
-      ...makeNode(
-        { instance: { mainComponentId, activeVariantId: 'v1' } },
-        'frame',
-      ),
+      ...makeNode({ instance: { componentSetId, variantId: 'v1' } }, 'frame'),
       id,
     };
   }
@@ -210,8 +221,8 @@ describe('canAcceptChild — instance rules', () => {
       ...makeNode(
         {
           children: { clipContent: true, layout: null },
-          component: { isComponent: true },
-          componentSet: { defaultVariantId: 'v1' },
+
+          componentSet: { defaultVariantId: 'v1', variantAxes: [] },
         },
         'frame',
       ),
@@ -228,8 +239,8 @@ describe('canAcceptChild — instance rules', () => {
       ...makeNode(
         {
           children: { clipContent: true, layout: null },
-          component: { isComponent: true },
-          componentSet: { defaultVariantId: 'v1' },
+
+          componentSet: { defaultVariantId: 'v1', variantAxes: [] },
         },
         'frame',
       ),

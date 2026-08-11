@@ -78,9 +78,10 @@ describe('node property schema', () => {
   });
 
   it('classifies component-system metadata as internal rather than editable', () => {
-    expect(NODE_PROPERTY_SCHEMA.component.fields.isComponent.kind).toBe(
+    expect(NODE_PROPERTY_SCHEMA.componentVariant.fields.coordinates.kind).toBe(
       'internal',
     );
+    expect(NODE_PROPERTY_SCHEMA.componentLayer.fields.id.kind).toBe('internal');
     expect(NODE_PROPERTY_SCHEMA.valueSources.fields.sources.kind).toBe(
       'internal',
     );

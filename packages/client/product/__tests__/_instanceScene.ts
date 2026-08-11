@@ -32,13 +32,23 @@ export async function sceneWithTwoInstances() {
   // VARIANT's name instead would make every instance here look untouched to a
   // comparison against either node, and hide which one is actually read.
   const makeComponent = (name: string, propertyId: string) => {
-    const set = { ...createTestNode('frame', { componentSet: { defaultVariantId: 'v' } }), name };
+    const set = {
+      ...createTestNode('frame', {
+        componentSet: { defaultVariantId: 'v', variantAxes: [] },
+      }),
+      name,
+    };
     graph.addNode(set);
     // Same display name across components, different id — see the note above.
     graph.updateComponent(set.id, 'componentPropertyDefs', {
-      definitions: [{ id: propertyId, name: 'Label', type: 'text', defaultValue: '' }],
+      definitions: [
+        { id: propertyId, name: 'Label', type: 'text', defaultValue: '' },
+      ],
     });
-    const variant = { ...createTestNode('frame', { transform: { ...BOX } }), name: 'Default' };
+    const variant = {
+      ...createTestNode('frame', { transform: { ...BOX } }),
+      name: 'Default',
+    };
     graph.addNode(variant, set.id);
     return { setId: set.id, variantId: variant.id, name, propertyId };
   };
@@ -47,8 +57,8 @@ export async function sceneWithTwoInstances() {
     const node = {
       ...createInstanceNode({
         transform: { ...BOX, x: 400 },
-        mainComponentId: component.setId,
-        activeVariantId: component.variantId,
+        componentSetId: component.setId,
+        variantId: component.variantId,
       }),
       name: component.name,
     };

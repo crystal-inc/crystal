@@ -32,8 +32,8 @@ export interface CreateNodeOptions<Type extends NodeType> {
 
 export interface CreateInstanceNodeInit {
   readonly transform: TransformComponent;
-  readonly mainComponentId: string;
-  readonly activeVariantId: string;
+  readonly componentSetId: string;
+  readonly variantId: string;
 }
 
 const DEFAULT_APPEARANCE: AppearanceComponent = {
@@ -96,9 +96,10 @@ export function createInstanceNode(init: CreateInstanceNodeInit): BaseNode {
   const base = createNode('frame', {
     transform: init.transform,
     instance: {
-      mainComponentId: init.mainComponentId,
-      activeVariantId: init.activeVariantId,
+      componentSetId: init.componentSetId,
+      variantId: init.variantId,
     },
+    instanceOverrides: { properties: [] },
   });
   const {
     fills: _fills,

@@ -17,7 +17,12 @@ function makeNode(
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0, ...over },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       ...components,
     },
   } as unknown as BaseNode;
@@ -72,7 +77,9 @@ describe('collectHoverChrome', () => {
   });
 
   it('returns the hovered node world box under the move tool', () => {
-    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 80, height: 40 }) });
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 80, height: 40 }),
+    });
     const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }));
     expect(box).toEqual({
       x: 10,
@@ -86,20 +93,28 @@ describe('collectHoverChrome', () => {
   });
 
   it.each([
-    ['component', { component: { isComponent: true } }],
-    ['component set', { componentSet: { defaultVariantId: 'variant' } }],
-    ['instance', { instance: { mainComponentId: 'component' } }],
-  ] as const)('marks a hovered %s for the component accent', (_family, components) => {
-    const graph = makeGraph({ a: makeNode('a', {}, components as never) });
+    ['componentVariant', { componentVariant: { coordinates: {} } }],
+    [
+      'component set',
+      { componentSet: { defaultVariantId: 'variant', variantAxes: [] } },
+    ],
+    ['instance', { instance: { componentSetId: 'componentVariant' } }],
+  ] as const)(
+    'marks a hovered %s for the component accent',
+    (_family, components) => {
+      const graph = makeGraph({ a: makeNode('a', {}, components as never) });
 
-    expect(collectHoverChrome(inputs({ hoveredId: 'a', graph }))).toMatchObject({
-      usesComponentAccent: true,
-    });
-  });
+      expect(
+        collectHoverChrome(inputs({ hoveredId: 'a', graph })),
+      ).toMatchObject({
+        usesComponentAccent: true,
+      });
+    },
+  );
 
   it.each([
-    ['component', { component: { isComponent: true } }],
-    ['instance', { instance: { mainComponentId: 'component' } }],
+    ['componentVariant', { componentVariant: { coordinates: {} } }],
+    ['instance', { instance: { componentSetId: 'componentVariant' } }],
   ] as const)(
     'marks a deeply nested child of a %s for the component accent',
     (_family, components) => {
@@ -108,14 +123,18 @@ describe('collectHoverChrome', () => {
       const leaf = { ...makeNode('leaf'), parentId: middle.id };
       const graph = makeGraph({ root, middle, leaf });
 
-      expect(collectHoverChrome(inputs({ hoveredId: leaf.id, graph }))).toMatchObject({
+      expect(
+        collectHoverChrome(inputs({ hoveredId: leaf.id, graph })),
+      ).toMatchObject({
         usesComponentAccent: true,
       });
     },
   );
 
   it('converts the hovered node rotation from engine degrees to wire radians', () => {
-    const graph = makeGraph({ a: makeNode('a', { x: 0, y: 0, width: 60, height: 30, rotation: 45 }) });
+    const graph = makeGraph({
+      a: makeNode('a', { x: 0, y: 0, width: 60, height: 30, rotation: 45 }),
+    });
     const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }));
     expect(box).not.toBeNull();
     // The engine speaks degrees; the chrome wire + Rust paint pass consume radians.
@@ -130,7 +149,14 @@ describe('collectHoverChrome', () => {
    */
   it('converts the hovered node shear to wire radians alongside its rotation', () => {
     const graph = makeGraph({
-      a: makeNode('a', { x: 0, y: 0, width: 60, height: 30, rotation: 30, skew: -18 }),
+      a: makeNode('a', {
+        x: 0,
+        y: 0,
+        width: 60,
+        height: 30,
+        rotation: 30,
+        skew: -18,
+      }),
     });
     const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }))!;
     expect(box.rotation).toBeCloseTo((30 * Math.PI) / 180, 9);
@@ -147,12 +173,16 @@ describe('collectHoverChrome', () => {
 
   it('returns null when the active tool is not move', () => {
     const graph = makeGraph({ a: makeNode('a') });
-    const box = collectHoverChrome(inputs({ hoveredId: 'a', tool: 'rectangle', graph }));
+    const box = collectHoverChrome(
+      inputs({ hoveredId: 'a', tool: 'rectangle', graph }),
+    );
     expect(box).toBeNull();
   });
 
   it('returns null when the hovered id has no node in the graph', () => {
-    const box = collectHoverChrome(inputs({ hoveredId: 'ghost', graph: makeGraph({}) }));
+    const box = collectHoverChrome(
+      inputs({ hoveredId: 'ghost', graph: makeGraph({}) }),
+    );
     expect(box).toBeNull();
   });
 });

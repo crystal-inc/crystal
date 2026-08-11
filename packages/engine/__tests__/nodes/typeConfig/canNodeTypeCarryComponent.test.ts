@@ -34,7 +34,11 @@ describe('canNodeTypeCarryComponent', () => {
   });
 
   it('limits the component-system markers to frame-typed hosts', () => {
-    for (const key of ['component', 'componentSet', 'instance'] as const) {
+    for (const key of [
+      'componentVariant',
+      'componentSet',
+      'instance',
+    ] as const) {
       expect(canNodeTypeCarryComponent('frame', key)).toBe(true);
       expect(canNodeTypeCarryComponent('rect', key)).toBe(false);
       expect(canNodeTypeCarryComponent('section', key)).toBe(false);

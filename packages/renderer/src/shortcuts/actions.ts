@@ -1,7 +1,18 @@
-import { cloneNode, createNode, hasComponent, isTextEditable, type SubPath } from '@repo/engine/nodes';
 import {
-  booleanUnion, booleanSubtract, booleanIntersect, booleanExclude,
-  nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
+  cloneNode,
+  createNode,
+  hasComponent,
+  isTextEditable,
+  type SubPath,
+} from '@repo/engine/nodes';
+import {
+  booleanUnion,
+  booleanSubtract,
+  booleanIntersect,
+  booleanExclude,
+  nodeToSubPaths,
+  computeSubPathsBounds,
+  normalizeSubPaths,
 } from '@repo/engine/paths';
 import { deepCloneSubtree } from '@repo/engine/scene';
 import {
@@ -46,7 +57,9 @@ export function handleEnterEditing(context: SharedEngineContext): void {
 }
 
 /** Remove all selected nodes and their descendants. */
-export async function handleDelete(context: SharedEngineContext): Promise<void> {
+export async function handleDelete(
+  context: SharedEngineContext,
+): Promise<void> {
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size === 0) return;
 
@@ -79,7 +92,10 @@ export async function handleDelete(context: SharedEngineContext): Promise<void> 
  * cutters. A dedicated behavior audit must define world/parent transforms,
  * operand ordering, multi-subpath inputs, and result appearance together.
  */
-export async function handleBooleanOp(context: SharedEngineContext, key: string): Promise<void> {
+export async function handleBooleanOp(
+  context: SharedEngineContext,
+  key: string,
+): Promise<void> {
   const op = key as 'u' | 's' | 'i' | 'e';
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size < 2) return;
@@ -96,10 +112,18 @@ export async function handleBooleanOp(context: SharedEngineContext, key: string)
 
   let result: SubPath[];
   switch (op) {
-    case 'u': result = booleanUnion(allSubPaths); break;
-    case 's': result = booleanSubtract(allSubPaths[0]!, allSubPaths[1]!); break;
-    case 'i': result = booleanIntersect(allSubPaths); break;
-    case 'e': result = booleanExclude(allSubPaths); break;
+    case 'u':
+      result = booleanUnion(allSubPaths);
+      break;
+    case 's':
+      result = booleanSubtract(allSubPaths[0]!, allSubPaths[1]!);
+      break;
+    case 'i':
+      result = booleanIntersect(allSubPaths);
+      break;
+    case 'e':
+      result = booleanExclude(allSubPaths);
+      break;
   }
   if (result.length === 0) return;
 
@@ -142,7 +166,10 @@ export async function handleBooleanOp(context: SharedEngineContext, key: string)
  * engine APIs (`deepCloneSubtree`, `hasComponent`, `maybeAbsorbAfterPlace`,
  * `createInstance`) that the interaction layer otherwise stays clear of.
  */
-export function pasteNodeIds(context: SharedEngineContext, nodeIds: readonly string[]): string[] {
+export function pasteNodeIds(
+  context: SharedEngineContext,
+  nodeIds: readonly string[],
+): string[] {
   if (nodeIds.length === 0) return [];
   const graph = context.state.getGraph();
   const newIds: string[] = [];
@@ -157,11 +184,15 @@ export function pasteNodeIds(context: SharedEngineContext, nodeIds: readonly str
     if (!node) continue;
 
     // Variant (component inside a set) → create instance with this variant active
-    if (hasComponent(node, 'component') && !hasComponent(node, 'componentSet')) {
+    if (hasComponent(node, 'componentVariant')) {
       const parent = graph.getParent(node.id);
       if (parent && hasComponent(parent, 'componentSet')) {
         const t = parent.components.transform;
-        context.state.createInstance(parent.id, { x: t.x + 20, y: t.y + 20 }, node.id);
+        context.state.createInstance(
+          parent.id,
+          { x: t.x + 20, y: t.y + 20 },
+          node.id,
+        );
         continue;
       }
     }
@@ -209,7 +240,9 @@ export function pasteNodeIds(context: SharedEngineContext, nodeIds: readonly str
  * invent those semantics here. The supported path appearance and complete
  * transform are preserved below.
  */
-export async function handleFlatten(context: SharedEngineContext): Promise<void> {
+export async function handleFlatten(
+  context: SharedEngineContext,
+): Promise<void> {
   const { selectedIds } = context.state.getSelection();
   if (selectedIds.size !== 1) return;
 
@@ -230,12 +263,12 @@ export async function handleFlatten(context: SharedEngineContext): Promise<void>
   // when removal of the last variant prunes the set), so this characterized
   // case remains root-level until the broader Flatten fidelity audit decides
   // its world-space placement. Ordinary parents are safe to preserve.
-  const replacementParentId = parent && hasComponent(parent, 'componentSet')
-    ? null
-    : node.parentId;
-  const replacementIndex = replacementParentId === node.parentId
-    ? context.state.getGraph().getChildIds(node.parentId).indexOf(node.id)
-    : undefined;
+  const replacementParentId =
+    parent && hasComponent(parent, 'componentSet') ? null : node.parentId;
+  const replacementIndex =
+    replacementParentId === node.parentId
+      ? context.state.getGraph().getChildIds(node.parentId).indexOf(node.id)
+      : undefined;
   const newNode = createNode('path', {
     transform: { ...t },
     appearance: { ...cloned.appearance },

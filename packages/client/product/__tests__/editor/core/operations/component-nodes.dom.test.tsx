@@ -81,6 +81,9 @@ describe('component-nodes (canonical)', () => {
     expect(variant.type).toBe('frame');
     // Children preserved: the original rect is still the variant's child.
     expect(page.sceneGraph.getChildIds(variantId)).toContain(rect.data!.nodeId);
+    expect(
+      page.sceneGraph.getNode(rect.data!.nodeId)!.components.componentLayer?.id,
+    ).toBeDefined();
     // The whole action is a single undo entry.
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
   });
@@ -113,7 +116,7 @@ describe('component-nodes (canonical)', () => {
     // componentSet/variant leaked into the scene.
     const groupNode = page.sceneGraph.getNode(groupId)!;
     expect(groupNode.type).toBe('group');
-    expect(hasComponent(groupNode, 'component')).toBe(false);
+    expect(hasComponent(groupNode, 'componentVariant')).toBe(false);
     expect(hasComponent(groupNode, 'componentSet')).toBe(false);
     expect([...page.sceneGraph.getRootIds()]).toEqual(rootBefore);
     for (const node of page.sceneGraph.getAllNodes().values()) {
@@ -238,7 +241,7 @@ describe('component-nodes (canonical)', () => {
     expect(rootIds).toContain(f.data!.nodeId);
     expect(rootIds).toContain(s.data!.nodeId);
     const fNode = page.sceneGraph.getNode(f.data!.nodeId)!;
-    expect(hasComponent(fNode, 'component')).toBe(false);
+    expect(hasComponent(fNode, 'componentVariant')).toBe(false);
     expect(hasComponent(fNode, 'componentSet')).toBe(false);
   });
 

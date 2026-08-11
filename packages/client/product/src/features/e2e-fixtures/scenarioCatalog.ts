@@ -564,8 +564,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
       // A one-variant set hugs its variant without set-level wrapper padding.
       // Seed canonical geometry so renderer settlement is a no-op.
       transform: { x: 80, y: 820, width: 220, height: 100, rotation: 0 },
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: componentVariantId },
+      componentSet: { defaultVariantId: componentVariantId, variantAxes: [] },
     }),
     id: componentSetId,
     name: 'E2E text component set',
@@ -574,7 +573,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   const componentVariant = {
     ...createNode('frame', {
       transform: { x: 0, y: 0, width: 220, height: 100, rotation: 0 },
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
     }),
     id: componentVariantId,
     name: 'E2E text component variant',
@@ -592,8 +591,8 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   const instance = {
     ...createInstanceNode({
       transform: { x: 360, y: 820, width: 220, height: 100, rotation: 0 },
-      mainComponentId: componentSetId,
-      activeVariantId: componentVariantId,
+      componentSetId: componentSetId,
+      variantId: componentVariantId,
     }),
     id: 'e2e-text-component-instance',
     name: 'E2E text component instance',
@@ -766,8 +765,10 @@ function buildComponentInstancePropertyOverridesScenario(
   const set = {
     ...createNode('frame', {
       transform: { x: 60, y: 60, width: 240, height: 140, rotation: 0 },
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: COMPONENT_OVERRIDE_VARIANT_ID },
+      componentSet: {
+        defaultVariantId: COMPONENT_OVERRIDE_VARIANT_ID,
+        variantAxes: [],
+      },
     }),
     id: COMPONENT_OVERRIDE_SET_ID,
     name: 'Main Component',
@@ -775,7 +776,7 @@ function buildComponentInstancePropertyOverridesScenario(
   const variant = {
     ...createNode('frame', {
       transform: { x: 0, y: 0, width: 240, height: 140, rotation: 0 },
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
       fills: { fills: [...COMPONENT_OVERRIDE_BASE_FILLS] },
       strokes: { strokes: [...COMPONENT_OVERRIDE_BASE_STROKES] },
       effects: { effects: [...COMPONENT_OVERRIDE_BASE_EFFECTS] },
@@ -829,8 +830,8 @@ function buildComponentInstancePropertyOverridesScenario(
   ): void => {
     const base = createInstanceNode({
       transform,
-      mainComponentId: COMPONENT_OVERRIDE_SET_ID,
-      activeVariantId: COMPONENT_OVERRIDE_VARIANT_ID,
+      componentSetId: COMPONENT_OVERRIDE_SET_ID,
+      variantId: COMPONENT_OVERRIDE_VARIANT_ID,
     });
     graph.addNode({ ...base, id, name });
   };

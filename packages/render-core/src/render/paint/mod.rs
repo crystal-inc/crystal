@@ -156,7 +156,10 @@ struct InstanceAppearanceOverride<'a> {
 impl<'a> OverrideContext<'a> {
     /// Wrap an instance's `componentProperties` values as an override lens.
     pub fn new(values: &'a [(u32, PropValue)]) -> Self {
-        Self { values, appearance: None }
+        Self {
+            values,
+            appearance: None,
+        }
     }
 
     /// Build the complete paint-time lens for one instance. Component-property
@@ -241,7 +244,7 @@ impl<'a> OverrideContext<'a> {
     /// wire carries an instanceSwap value as `Ref(target)` where `target` is the
     /// engine-resolved DEFAULT variant of the chosen componentSet — the serializer
     /// resolves set → defaultVariant exactly as it resolves an instance's own
-    /// `activeVariantId`, so render-core stays read-only and never has to
+    /// `variantId`, so render-core stays read-only and never has to
     /// understand "default variant of a set". Returns `None` when the instance
     /// didn't override this swap (keep the nested instance's own variant), the
     /// value isn't a ref, or the target is unresolvable (`0`) — so an un-swapped

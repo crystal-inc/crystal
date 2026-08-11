@@ -54,7 +54,7 @@ export function isSerializable(_node: BaseNode): boolean {
 }
 
 /**
- * The CORE `_reserved` value for an instance's `activeVariantId` (C.7). The
+ * The CORE `_reserved` value for an instance's `variantId` (C.7). The
  * variant frame lives elsewhere in the tree (inside its componentSet) and is
  * emitted as its own record; this returns its interned u32 so the Rust mirror
  * can find that subtree and snapshot it.
@@ -68,7 +68,11 @@ export function isSerializable(_node: BaseNode): boolean {
  * a text ancestor) returns 0 → the reader paints nothing (no phantom intern of
  * a node that never gets a record).
  */
-export function variantRef(graph: SceneGraph, registry: DeltaWireRegistry, variantId: string): number {
+export function variantRef(
+  graph: SceneGraph,
+  registry: DeltaWireRegistry,
+  variantId: string,
+): number {
   const node = graph.getNode(variantId);
   if (node === undefined || !isSerializable(node)) return 0;
   return registry.intern(variantId);
@@ -86,7 +90,11 @@ export function variantRef(graph: SceneGraph, registry: DeltaWireRegistry, varia
  * additionally emits a componentProps section carrying its 3 ref def-ids. The
  * reader dispatches the two on `Kind::Instance`.
  */
-export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWireRegistry): NodeSections {
+export function sectionsOf(
+  node: BaseNode,
+  graph: SceneGraph,
+  registry: DeltaWireRegistry,
+): NodeSections {
   const sections: NodeSections = { mask: 0 };
   const isInstance = node.components.instance !== undefined;
   const fills = node.components.fills?.fills;
@@ -115,10 +123,17 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
     // none) FOLLOWED BY its `componentProperties` values.
     const props = node.components.componentProperties;
     const refs = node.components.componentPropertyRefs;
-    const values = flattenInstanceComponentProps(node, props?.values ?? {}, graph, registry);
+    const values = flattenInstanceComponentProps(
+      node,
+      props?.values ?? {},
+      graph,
+      registry,
+    );
     const hasRefs =
       refs !== undefined &&
-      (refs.visible !== undefined || refs.characters !== undefined || refs.mainComponent !== undefined);
+      (refs.visible !== undefined ||
+        refs.characters !== undefined ||
+        refs.mainComponent !== undefined);
     if (values.length > 0 || hasRefs) {
       sections.componentProps = {
         role: 'instance',
@@ -161,7 +176,9 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
   }
   const text = node.components.text;
   if (text !== undefined) {
-    sections.text = flattenTextDoc(text, (family, weight, italic) => registry.fontIdFor(family, weight, italic));
+    sections.text = flattenTextDoc(text, (family, weight, italic) =>
+      registry.fontIdFor(family, weight, italic),
+    );
     sections.mask |= SECTION_BITS.text;
   }
   // B.1a — a variant-child that binds its visibility / text / nested-instance to
@@ -171,7 +188,9 @@ export function sectionsOf(node: BaseNode, graph: SceneGraph, registry: DeltaWir
   const refs = node.components.componentPropertyRefs;
   if (
     refs !== undefined &&
-    (refs.visible !== undefined || refs.characters !== undefined || refs.mainComponent !== undefined)
+    (refs.visible !== undefined ||
+      refs.characters !== undefined ||
+      refs.mainComponent !== undefined)
   ) {
     sections.componentProps = {
       role: 'refs',
@@ -237,14 +256,21 @@ function borderContourFor(
   if (stroke.weight.kind !== 'per-side') return undefined;
   if (getGeometryConfig(node).primitive !== 'rect') return undefined;
   const t = node.components.transform;
-  const [tl, tr, br, bl] = cornerRadiusToWireTuple(node.components.cornerRadius);
+  const [tl, tr, br, bl] = cornerRadiusToWireTuple(
+    node.components.cornerRadius,
+  );
   const radii: RectCornerRadii = {
     topLeft: tl,
     topRight: tr,
     bottomRight: br,
     bottomLeft: bl,
   };
-  const contour = borderRegion({ width: t.width, height: t.height }, radii, stroke.weight, stroke.position);
+  const contour = borderRegion(
+    { width: t.width, height: t.height },
+    radii,
+    stroke.weight,
+    stroke.position,
+  );
   return contour.length > 0 ? contour : undefined;
 }
 
@@ -257,7 +283,7 @@ function borderContourFor(
  * instance directly to a variant it can paint), everything else `→ text` (CP-D
  * character content; variant-axis values ride along harmlessly — no child
  * references them, so they're excluded from `props_hash` and never resolved).
- * The def type comes from the instance's source set (`mainComponentId`).
+ * The def type comes from the instance's source set (`componentSetId`).
  */
 function flattenInstanceComponentProps(
   instance: BaseNode,
@@ -294,8 +320,11 @@ function flattenInstanceComponentProps(
  * source set / its defs aren't resolvable (a dangling instance) — every value
  * then falls back to `bool`/`text` by JS type, never crashing the serialize path.
  */
-function instanceDefs(instance: BaseNode, graph: SceneGraph): ComponentPropertyDef[] {
-  const setId = instance.components.instance?.mainComponentId;
+function instanceDefs(
+  instance: BaseNode,
+  graph: SceneGraph,
+): ComponentPropertyDef[] {
+  const setId = instance.components.instance?.componentSetId;
   const set = setId !== undefined ? graph.getNode(setId) : undefined;
   const defs =
     set !== undefined && hasComponent(set, 'componentPropertyDefs')
@@ -308,12 +337,16 @@ function instanceDefs(instance: BaseNode, graph: SceneGraph): ComponentPropertyD
  * Resolve an instanceSwap value (a TARGET componentSet id) to the interned id
  * of that set's DEFAULT variant — the swap target the Rust lens repoints to.
  * The engine owns "default variant of a set", so it's resolved HERE (exactly as
- * an instance's own `activeVariantId` is), keeping render-core read-only.
+ * an instance's own `variantId` is), keeping render-core read-only.
  * Returns `0` for an unresolvable target (missing set / non-set / no
  * serializable default variant) → the lens keeps the nested instance's own
  * variant (never-silent, no crash).
  */
-function swapTargetVariantRef(targetSetId: string, graph: SceneGraph, registry: DeltaWireRegistry): number {
+function swapTargetVariantRef(
+  targetSetId: string,
+  graph: SceneGraph,
+  registry: DeltaWireRegistry,
+): number {
   const set = graph.getNode(targetSetId);
   if (set !== undefined && hasComponent(set, 'componentSet')) {
     return variantRef(

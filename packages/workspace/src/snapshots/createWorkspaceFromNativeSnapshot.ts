@@ -1,16 +1,16 @@
-import { scanDocFonts, textFragmentToPmJson } from "@repo/engine/nodes";
-import type { SceneGraph } from "@repo/engine/scene";
+import { scanDocFonts, textFragmentToPmJson } from '@repo/engine/nodes';
+import type { SceneGraph } from '@repo/engine/scene';
 import {
   decodeNativeSceneResourceBundle,
   decodeNativeSceneSnapshot,
   parseNativeSceneSnapshot,
   type NativeSceneResourceBundleV1,
-  type NativeSceneSnapshotV1,
-} from "@repo/engine/serialization";
-import { WorkspaceDoc } from "../doc/WorkspaceDoc";
-import type { WorkspacePage } from "../doc/WorkspacePage";
-import { findReferences, type Variable } from "@repo/engine/variables";
-import { identityKeyedVariableSet } from "./variableSetResourceShape";
+  type NativeSceneSnapshotV2,
+} from '@repo/engine/serialization';
+import { WorkspaceDoc } from '../doc/WorkspaceDoc';
+import type { WorkspacePage } from '../doc/WorkspacePage';
+import { findReferences, type Variable } from '@repo/engine/variables';
+import { identityKeyedVariableSet } from './variableSetResourceShape';
 
 export interface NativeSnapshotWorkspace {
   readonly workspace: WorkspaceDoc;
@@ -27,7 +27,7 @@ export async function createWorkspaceFromNativeSnapshot(
   snapshotInput: unknown,
   resourcesInput: unknown,
 ): Promise<NativeSnapshotWorkspace> {
-  const snapshot: NativeSceneSnapshotV1 =
+  const snapshot: NativeSceneSnapshotV2 =
     parseNativeSceneSnapshot(snapshotInput);
   const decodedGraph = decodeNativeSceneSnapshot(snapshot);
   let resources: NativeSceneResourceBundleV1;
@@ -41,7 +41,7 @@ export async function createWorkspaceFromNativeSnapshot(
 
   const workspace = await WorkspaceDoc.createEphemeral({
     workspaceId: `native-snapshot-${crypto.randomUUID()}`,
-    workspaceName: "Native snapshot",
+    workspaceName: 'Native snapshot',
   });
   const page = workspace.getPages()[0]!;
 
@@ -179,7 +179,7 @@ export function validateNativeSnapshotResourceClosure(
   ): void => {
     for (const mark of value.marks ?? []) {
       const reference = mark.attrs?.variableRef;
-      if (typeof reference === "string" && reference.length > 0)
+      if (typeof reference === 'string' && reference.length > 0)
         out.add(reference);
     }
     for (const child of value.content ?? [])
@@ -192,7 +192,7 @@ export function validateNativeSnapshotResourceClosure(
       ...(node.components.fills?.fills ?? []),
       ...(node.components.strokes?.strokes ?? []),
     ]) {
-      if (item.paint.type === "image")
+      if (item.paint.type === 'image')
         requireImage(item.paint.imageHash, node.id);
     }
 
@@ -231,14 +231,14 @@ export function validateNativeSnapshotResourceClosure(
   const availableFonts = new Set(
     resources.fonts.map(
       ({ family, weight, style }) =>
-        `${family}\u0000${weight}\u0000${style === "italic" ? "1" : "0"}`,
+        `${family}\u0000${weight}\u0000${style === 'italic' ? '1' : '0'}`,
     ),
   );
   for (const { family, weight, italic } of scanDocFonts(graph)) {
-    const key = `${family}\u0000${weight}\u0000${italic ? "1" : "0"}`;
+    const key = `${family}\u0000${weight}\u0000${italic ? '1' : '0'}`;
     if (!availableFonts.has(key)) {
       throw new Error(
-        `Snapshot references missing font "${family}" ${weight} ${italic ? "italic" : "normal"}`,
+        `Snapshot references missing font "${family}" ${weight} ${italic ? 'italic' : 'normal'}`,
       );
     }
   }

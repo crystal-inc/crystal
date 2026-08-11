@@ -1,12 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import { collectSelectionChrome } from '../../../src/render-core/chrome/collectSelectionChrome';
-import { ALL_HANDLES_MASK, HANDLE_BIT } from '../../../src/rendering/helpers/selectionGeometry';
+import {
+  ALL_HANDLES_MASK,
+  HANDLE_BIT,
+} from '../../../src/rendering/helpers/selectionGeometry';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 
-function makeNode(id: string, over: Partial<BaseNode['components']['transform']> = {}, type = 'rect'): BaseNode {
+function makeNode(
+  id: string,
+  over: Partial<BaseNode['components']['transform']> = {},
+  type = 'rect',
+): BaseNode {
   return {
     id,
     type: type as never,
@@ -14,7 +21,12 @@ function makeNode(id: string, over: Partial<BaseNode['components']['transform']>
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0, ...over },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   } as unknown as BaseNode;
 }
@@ -65,7 +77,9 @@ describe('collectSelectionChrome', () => {
   });
 
   it('emits one selection record with handles + a size badge for a single node', () => {
-    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }) });
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
+    });
     const result = collectSelectionChrome({
       selectedIds: new Set(['a']),
       dropTargetFrameId: null,
@@ -75,7 +89,14 @@ describe('collectSelectionChrome', () => {
     });
     expect(result.selection).toHaveLength(1);
     const sel = result.selection[0]!;
-    expect(sel.bbox).toEqual({ x: 10, y: 20, w: 100, h: 50, rotation: 0, skew: 0 });
+    expect(sel.bbox).toEqual({
+      x: 10,
+      y: 20,
+      w: 100,
+      h: 50,
+      rotation: 0,
+      skew: 0,
+    });
     expect(sel.showHandles).toBe(true);
     expect(sel.isPrimary).toBe(true);
     expect(sel.handleMask).toBe(ALL_HANDLES_MASK);
@@ -85,7 +106,9 @@ describe('collectSelectionChrome', () => {
   });
 
   it('converts the selected node rotation from engine degrees to wire radians', () => {
-    const graph = makeGraph({ a: makeNode('a', { x: 0, y: 0, width: 100, height: 50, rotation: 90 }) });
+    const graph = makeGraph({
+      a: makeNode('a', { x: 0, y: 0, width: 100, height: 50, rotation: 90 }),
+    });
     const result = collectSelectionChrome({
       selectedIds: new Set(['a']),
       dropTargetFrameId: null,
@@ -130,7 +153,14 @@ describe('collectSelectionChrome', () => {
     expect(perNode).toHaveLength(2);
     expect(scopeBoxes).toHaveLength(1);
     // The scope's box spans both nodes: x 0..300, y 0..150.
-    expect(scopeBoxes[0]!.bbox).toEqual({ x: 0, y: 0, w: 300, h: 150, rotation: 0, skew: 0 });
+    expect(scopeBoxes[0]!.bbox).toEqual({
+      x: 0,
+      y: 0,
+      w: 300,
+      h: 150,
+      rotation: 0,
+      skew: 0,
+    });
     expect(scopeBoxes[0]!.handleMask).toBe(ALL_HANDLES_MASK);
     expect(result.sizeBadges.map((b) => b.text)).toEqual(['300 × 150']);
   });
@@ -146,10 +176,24 @@ describe('collectSelectionChrome', () => {
    */
   it('draws one handle-bearing box and one badge per scope', () => {
     const graph = makeGraph({
-      f1: makeNode('f1', { x: 500, y: 300, width: 2000, height: 2000 }, 'frame'),
-      f2: makeNode('f2', { x: 1000, y: 700, width: 2000, height: 2000 }, 'frame'),
-      a: { ...makeNode('a', { x: 100, y: 100, width: 100, height: 100 }), parentId: 'f1' },
-      d: { ...makeNode('d', { x: 150, y: 150, width: 200, height: 100 }), parentId: 'f2' },
+      f1: makeNode(
+        'f1',
+        { x: 500, y: 300, width: 2000, height: 2000 },
+        'frame',
+      ),
+      f2: makeNode(
+        'f2',
+        { x: 1000, y: 700, width: 2000, height: 2000 },
+        'frame',
+      ),
+      a: {
+        ...makeNode('a', { x: 100, y: 100, width: 100, height: 100 }),
+        parentId: 'f1',
+      },
+      d: {
+        ...makeNode('d', { x: 150, y: 150, width: 200, height: 100 }),
+        parentId: 'f2',
+      },
     });
     const result = collectSelectionChrome({
       selectedIds: new Set(['a', 'd']),
@@ -167,13 +211,16 @@ describe('collectSelectionChrome', () => {
     ]);
     for (const box of primary) expect(box.handleMask).toBe(ALL_HANDLES_MASK);
     // One badge per box, each reporting its OWN size.
-    expect(result.sizeBadges.map((b) => b.text)).toEqual(['100 × 100', '200 × 100']);
+    expect(result.sizeBadges.map((b) => b.text)).toEqual([
+      '100 × 100',
+      '200 × 100',
+    ]);
   });
 
   it('uses the component accent for a selected instance', () => {
     const instance = makeNode('instance');
     (instance.components as unknown as Record<string, unknown>).instance = {
-      mainComponentId: 'component',
+      componentSetId: 'componentVariant',
     };
     const graph = makeGraph({ instance });
     const result = collectSelectionChrome({
@@ -187,10 +234,8 @@ describe('collectSelectionChrome', () => {
   });
 
   it('uses the component accent for a deeply nested child of a component', () => {
-    const component = makeNode('component');
-    (component.components as unknown as Record<string, unknown>).component = {
-      isComponent: true,
-    };
+    const component = makeNode('component', {}, 'frame');
+    component.components.componentVariant = { coordinates: {} };
     const middle = { ...makeNode('middle'), parentId: component.id };
     const leaf = { ...makeNode('leaf'), parentId: middle.id };
     const graph = makeGraph({ component, middle, leaf });
@@ -207,17 +252,16 @@ describe('collectSelectionChrome', () => {
   });
 
   it('uses the component accent for every record when the whole selection belongs to the component family', () => {
-    const component = makeNode('component');
-    (component.components as unknown as Record<string, unknown>).component = {
-      isComponent: true,
-    };
+    const component = makeNode('component', {}, 'frame');
+    component.components.componentVariant = { coordinates: {} };
     const instance = makeNode('instance', { x: 200 });
     (instance.components as unknown as Record<string, unknown>).instance = {
-      mainComponentId: 'component',
+      componentSetId: 'component-set',
+      variantId: component.id,
     };
     const graph = makeGraph({ component, instance });
     const result = collectSelectionChrome({
-      selectedIds: new Set(['component', 'instance']),
+      selectedIds: new Set([component.id, instance.id]),
       dropTargetFrameId: null,
       graph,
       presence: noPresence,
@@ -225,14 +269,14 @@ describe('collectSelectionChrome', () => {
     });
 
     expect(result.selection).toHaveLength(3);
-    expect(result.selection.every((record) => record.usesComponentAccent)).toBe(true);
+    expect(result.selection.every((record) => record.usesComponentAccent)).toBe(
+      true,
+    );
   });
 
   it('keeps every selection record blue when a component node is selected with an ordinary sibling', () => {
-    const component = makeNode('component');
-    (component.components as unknown as Record<string, unknown>).component = {
-      isComponent: true,
-    };
+    const component = makeNode('component', {}, 'frame');
+    component.components.componentVariant = { coordinates: {} };
     const ordinary = makeNode('ordinary', { x: 200 });
     const graph = makeGraph({ component, ordinary });
     const result = collectSelectionChrome({
@@ -244,7 +288,9 @@ describe('collectSelectionChrome', () => {
     });
 
     expect(result.selection).toHaveLength(3);
-    expect(result.selection.every((record) => !record.usesComponentAccent)).toBe(true);
+    expect(
+      result.selection.every((record) => !record.usesComponentAccent),
+    ).toBe(true);
   });
 
   it.each([
@@ -258,9 +304,7 @@ describe('collectSelectionChrome', () => {
         { x: 100, y: 100, width: 300, height: 300 },
         'frame',
       );
-      (componentParent.components as unknown as Record<string, unknown>).component = {
-        isComponent: true,
-      };
+      componentParent.components.componentVariant = { coordinates: {} };
       const ordinaryParent = makeNode(
         'ordinary-parent',
         { x: 1000, y: 100, width: 300, height: 300 },
@@ -297,15 +341,23 @@ describe('collectSelectionChrome', () => {
       );
       expect(componentScopeRecords).toHaveLength(2);
       expect(ordinaryScopeRecords).toHaveLength(2);
-      expect(componentScopeRecords.every((record) => record.usesComponentAccent)).toBe(true);
-      expect(ordinaryScopeRecords.every((record) => !record.usesComponentAccent)).toBe(true);
+      expect(
+        componentScopeRecords.every((record) => record.usesComponentAccent),
+      ).toBe(true);
+      expect(
+        ordinaryScopeRecords.every((record) => !record.usesComponentAccent),
+      ).toBe(true);
     },
   );
 
   it('emits a drop-target record (no handles) when dropTargetFrameId is set', () => {
     const graph = makeGraph({
       a: makeNode('a'),
-      frame: makeNode('frame', { x: 0, y: 0, width: 400, height: 400 }, 'frame'),
+      frame: makeNode(
+        'frame',
+        { x: 0, y: 0, width: 400, height: 400 },
+        'frame',
+      ),
     });
     const result = collectSelectionChrome({
       selectedIds: new Set(['a']),
@@ -334,7 +386,14 @@ describe('collectSelectionChrome', () => {
     const ROTATION = 30;
     const SKEW = -18;
     const graph = makeGraph({
-      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50, rotation: ROTATION, skew: SKEW }),
+      a: makeNode('a', {
+        x: 10,
+        y: 20,
+        width: 100,
+        height: 50,
+        rotation: ROTATION,
+        skew: SKEW,
+      }),
     });
     const result = collectSelectionChrome({
       selectedIds: new Set(['a']),
@@ -356,7 +415,14 @@ describe('collectSelectionChrome', () => {
   it('sends each members own shear on the per-node outlines', () => {
     const SKEW = -18;
     const graph = makeGraph({
-      a: makeNode('a', { x: 0, y: 0, width: 100, height: 50, rotation: 30, skew: SKEW }),
+      a: makeNode('a', {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 50,
+        rotation: 30,
+        skew: SKEW,
+      }),
       b: makeNode('b', { x: 200, y: 100, width: 100, height: 50 }),
     });
     const result = collectSelectionChrome({
@@ -366,7 +432,9 @@ describe('collectSelectionChrome', () => {
       presence: noPresence,
       worldTransformCache: new WorldTransformCache(),
     });
-    const outlines = result.selection.filter((s) => !s.showHandles && !s.isDropTarget);
+    const outlines = result.selection.filter(
+      (s) => !s.showHandles && !s.isDropTarget,
+    );
     expect(outlines).toHaveLength(2);
     expect(outlines[0]!.bbox.skew).toBeCloseTo((SKEW * Math.PI) / 180, 9);
     expect(outlines[1]!.bbox.skew).toBe(0);
@@ -381,7 +449,12 @@ describe('collectSelectionChrome', () => {
         parentId: null,
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           text: { autoResize: 'auto-width' },
         },
       } as unknown as BaseNode,

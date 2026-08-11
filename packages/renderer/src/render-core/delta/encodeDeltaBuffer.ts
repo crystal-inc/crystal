@@ -34,7 +34,12 @@ import {
   measureStroke,
   measureText,
 } from './encodeSections';
-import { sectionsOf, variantRef, cornerRadiusToWireTuple, type NodeSections } from './collectNodeSections';
+import {
+  sectionsOf,
+  variantRef,
+  cornerRadiusToWireTuple,
+  type NodeSections,
+} from './collectNodeSections';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 
 /** REORDER body header: parent u32 + child count u32. */
@@ -68,20 +73,29 @@ export interface EncodeContext {
 /** Exact byte size of a node's variable sections (two-pass sizing). */
 function measureSections(s: NodeSections): number {
   let size = 0;
-  if (s.fills !== undefined) size += 2 + s.fills.reduce((n, f) => n + measureFill(f), 0);
-  if (s.strokes !== undefined) size += 2 + s.strokes.reduce((n, st) => n + measureStroke(st), 0);
-  if (s.effects !== undefined) size += 2 + s.effects.reduce((n, e) => n + measureEffect(e), 0);
+  if (s.fills !== undefined)
+    size += 2 + s.fills.reduce((n, f) => n + measureFill(f), 0);
+  if (s.strokes !== undefined)
+    size += 2 + s.strokes.reduce((n, st) => n + measureStroke(st), 0);
+  if (s.effects !== undefined)
+    size += 2 + s.effects.reduce((n, e) => n + measureEffect(e), 0);
   if (s.points !== undefined) size += measurePoints(s.points);
   if (s.path !== undefined) size += measurePath(s.path);
   if (s.image !== undefined) size += measureImageRef(s.image);
   if (s.text !== undefined) size += measureText(s.text);
-  if (s.componentProps !== undefined) size += measureComponentProps(s.componentProps);
+  if (s.componentProps !== undefined)
+    size += measureComponentProps(s.componentProps);
   if (s.radial !== undefined) size += measureRadial(s.radial);
   return size;
 }
 
 /** Write the sections in the FIXED wire order; returns the new offset. */
-function writeSections(view: DataView, off: number, s: NodeSections, registry: DeltaWireRegistry): number {
+function writeSections(
+  view: DataView,
+  off: number,
+  s: NodeSections,
+  registry: DeltaWireRegistry,
+): number {
   if (s.fills !== undefined) {
     view.setUint16(off, assertU16Count(s.fills.length, 'fill'), true);
     off += 2;
@@ -97,13 +111,15 @@ function writeSections(view: DataView, off: number, s: NodeSections, registry: D
     off += 2;
     for (const effect of s.effects) off = encodeEffect(view, off, effect);
   }
-  if (s.points !== undefined) off = encodePoints(view, off, s.points, s.arrowheads);
+  if (s.points !== undefined)
+    off = encodePoints(view, off, s.points, s.arrowheads);
   if (s.path !== undefined) off = encodePath(view, off, s.path);
   if (s.image !== undefined) {
     off = encodeImageRef(view, off, registry.assetIdFor(s.image.src), s.image);
   }
   if (s.text !== undefined) off = encodeText(view, off, s.text);
-  if (s.componentProps !== undefined) off = encodeComponentProps(view, off, s.componentProps);
+  if (s.componentProps !== undefined)
+    off = encodeComponentProps(view, off, s.componentProps);
   if (s.radial !== undefined) off = encodeRadial(view, off, s.radial);
   return off;
 }
@@ -127,7 +143,7 @@ function writeCore(
   // C.7 — instance kind override. An instance is
   // a `frame`-typed node carrying the `instance` component; on the wire it is
   // its OWN kind (11), so the Rust mirror snapshots its variant subtree to an
-  // offscreen surface instead of painting the bare frame body. `activeVariantId`
+  // offscreen surface instead of painting the bare frame body. `variantId`
   // rides in the CORE `_reserved` u32 (interned like any node id; 0 when the
   // variant isn't in the serializable scene — the reader paints nothing).
   const instance = node.components.instance;
@@ -143,7 +159,11 @@ function writeCore(
   );
   view.setUint8(off + CORE_OFFSETS.kind, kind);
   if (instance !== undefined) {
-    view.setUint32(off + CORE_OFFSETS._reserved, variantRef(graph, registry, instance.activeVariantId), true);
+    view.setUint32(
+      off + CORE_OFFSETS._reserved,
+      variantRef(graph, registry, instance.variantId),
+      true,
+    );
   }
 
   let flags = 0;
@@ -168,7 +188,11 @@ function writeCore(
   view.setFloat32(off + CORE_OFFSETS.cornerRadius + 4, corner[1], true);
   view.setFloat32(off + CORE_OFFSETS.cornerRadius + 8, corner[2], true);
   view.setFloat32(off + CORE_OFFSETS.cornerRadius + 12, corner[3], true);
-  view.setFloat32(off + CORE_OFFSETS.cornerSmoothing, node.components.cornerSmoothing?.cornerSmoothing ?? 0, true);
+  view.setFloat32(
+    off + CORE_OFFSETS.cornerSmoothing,
+    node.components.cornerSmoothing?.cornerSmoothing ?? 0,
+    true,
+  );
   view.setUint16(off + CORE_OFFSETS.sectionMask, sectionMask, true);
 }
 
@@ -198,11 +222,16 @@ export function encodeRecords(
     if (record.op === OPS.REMOVE) return { record, bodyLen: REMOVE_SIZE };
     return {
       record,
-      bodyLen: REORDER_BODY_HEADER_SIZE + REORDER_CHILD_ID_SIZE * record.childIds.length,
+      bodyLen:
+        REORDER_BODY_HEADER_SIZE +
+        REORDER_CHILD_ID_SIZE * record.childIds.length,
     };
   });
 
-  const total = plans.reduce((n, p) => n + RECORD_TAG_V2_SIZE + p.bodyLen, HEADER_SIZE);
+  const total = plans.reduce(
+    (n, p) => n + RECORD_TAG_V2_SIZE + p.bodyLen,
+    HEADER_SIZE,
+  );
   const buf = new ArrayBuffer(total);
   const view = new DataView(buf);
   writeHeaderV2(view, records.length, headerFlags);
@@ -215,8 +244,20 @@ export function encodeRecords(
     const bodyOff = off + RECORD_TAG_V2_SIZE;
 
     if (plan.record.op === OPS.UPSERT && plan.sections !== undefined) {
-      writeCore(view, bodyOff, plan.record.node, plan.record.parentId, plan.sections.mask, ctx);
-      const end = writeSections(view, bodyOff + UPSERT_CORE_SIZE, plan.sections, ctx.registry);
+      writeCore(
+        view,
+        bodyOff,
+        plan.record.node,
+        plan.record.parentId,
+        plan.sections.mask,
+        ctx,
+      );
+      const end = writeSections(
+        view,
+        bodyOff + UPSERT_CORE_SIZE,
+        plan.sections,
+        ctx.registry,
+      );
       // Measure/write drift assertion (kept in production): a measure* twin
       // disagreeing with its encode* would silently desync every subsequent
       // record for the Rust reader — fail loudly at the source instead.
@@ -233,7 +274,11 @@ export function encodeRecords(
       view.setUint32(bodyOff, plan.record.parent, true);
       view.setUint32(bodyOff + 4, plan.record.childIds.length, true);
       plan.record.childIds.forEach((childId, i) => {
-        view.setUint32(bodyOff + REORDER_BODY_HEADER_SIZE + i * REORDER_CHILD_ID_SIZE, childId, true);
+        view.setUint32(
+          bodyOff + REORDER_BODY_HEADER_SIZE + i * REORDER_CHILD_ID_SIZE,
+          childId,
+          true,
+        );
       });
     }
     off = bodyOff + plan.bodyLen;

@@ -1,4 +1,5 @@
 export * from './types';
+export type { InstanceOverridesComponent } from '../scene/componentIdentity';
 export * from './aliases';
 export * from './radialShape';
 export * from './guards';

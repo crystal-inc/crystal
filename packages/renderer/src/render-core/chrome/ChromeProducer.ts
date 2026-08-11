@@ -25,7 +25,10 @@ import {
   createCanvasLabelMeasurer,
   type CollectContainerLabelsChromeInputs,
 } from './collectContainerLabelsChrome';
-import { hitTestLabel as pickLabelAt, type LabelHitInfo } from '../../interactions/helpers/chromeHitTest';
+import {
+  hitTestLabel as pickLabelAt,
+  type LabelHitInfo,
+} from '../../interactions/helpers/chromeHitTest';
 import type { LabelMeasure } from '../../rendering/helpers/containerLabelLayout';
 import type { MarqueeState } from '../../interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from './penChromeTypes';
@@ -49,7 +52,7 @@ interface PenPreviewSource {
 /**
  * Components whose change can move, hide, or recolor a container label. The label
  * layout reads a node's world transform (`transform`), visibility (`appearance`),
- * and component-system markers (`component` / `componentSet` / `instance` → the
+ * and component-system roles (`componentVariant` / `componentSet` / `instance` → the
  * component-family label color) — plus name + parent-eligibility, which arrive as a
  * STRUCTURAL change (absent `nodeTouches`, handled below). A `nodeTouches` set
  * limited to OTHER keys (`fills` / `strokes` / `effects` / `cornerRadius` / …) is
@@ -61,7 +64,7 @@ interface PenPreviewSource {
 const LABEL_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
   'transform',
   'appearance',
-  'component',
+  'componentVariant',
   'componentSet',
   'instance',
 ]);
@@ -106,9 +109,8 @@ const GRID_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
  * `layoutGrids` (the grid config / visibility). Grids carry NO scale-dependent
  * layout, so — unlike the labels — a scale change is NOT a grid input.
  */
-const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<
-  keyof NodeComponents
-> = new Set(['transform', 'component', 'componentSet']);
+const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
+  new Set(['transform', 'componentVariant', 'componentSet']);
 
 /**
  * Gathers the per-frame chrome from a render-AGNOSTIC engine context and encodes
@@ -224,7 +226,8 @@ export class ChromeProducer {
    */
   build(dirty?: DirtyFlags): FlatChromeState {
     const ctx = this.context;
-    const { selectedIds, hoveredId, dropTargetFrameId } = ctx.state.getSelection();
+    const { selectedIds, hoveredId, dropTargetFrameId } =
+      ctx.state.getSelection();
     const graph = ctx.state.getGraph();
     const presence = ctx.presence;
     const wtc = ctx.worldTransformCache;
@@ -236,7 +239,10 @@ export class ChromeProducer {
     // A live transform gesture hides the corner-radius handles.
     const local = presence.getLocalPresence();
     const transformActive =
-      local !== null && (local.kind === 'resize' || local.kind === 'rotate' || local.kind === 'scale');
+      local !== null &&
+      (local.kind === 'resize' ||
+        local.kind === 'rotate' ||
+        local.kind === 'scale');
 
     const selection =
       selectedIds.size > 0 || dropTargetFrameId !== null
@@ -291,7 +297,11 @@ export class ChromeProducer {
         nodeChangeTouches(dirty, GRID_RELEVANT_KEYS);
     }
     if (rebuildGrids) {
-      this.cachedGrids = collectLayoutGridsChrome({ graph, presence, worldTransformCache: wtc });
+      this.cachedGrids = collectLayoutGridsChrome({
+        graph,
+        presence,
+        worldTransformCache: wtc,
+      });
     }
     const layoutGrids = this.cachedGrids ?? [];
 
@@ -319,7 +329,8 @@ export class ChromeProducer {
     // ── Gesture-transient chrome (9b.13) ──────────────────────────────────────
     // Sourced from the shared backend-neutral plugins (see class doc). Each is
     // absent (null / empty) when its gesture isn't in flight.
-    const marqueeState = ctx.getPlugin<MarqueeSource>('selection')?.marquee ?? null;
+    const marqueeState =
+      ctx.getPlugin<MarqueeSource>('selection')?.marquee ?? null;
     const marquee: MarqueeDragWorld | null = marqueeState
       ? {
           startX: marqueeState.startX,
@@ -331,7 +342,9 @@ export class ChromeProducer {
 
     const snapLines = ctx.getPlugin<SnapGuideSource>('snap')?.getGuides() ?? [];
 
-    const penState = ctx.getPlugin<PenPreviewSource>('pen-creation')?.getPenPreviewState() ?? null;
+    const penState =
+      ctx.getPlugin<PenPreviewSource>('pen-creation')?.getPenPreviewState() ??
+      null;
     const penChrome = collectPenCreationChrome({ pen: penState, viewport });
 
     // Path-edit and pen-creation share the `pathVertices` slot (mutually exclusive

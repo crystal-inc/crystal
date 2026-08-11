@@ -9,14 +9,14 @@ export const SAMPLES_PAGE_NAME = '__samples__';
 /**
  * Clone a subtree for a saved sample. `instance` markers are KEPT: an instance's
  * content is a snapshot of its active variant, which lives on the page (under its
- * ComponentSet) — `deepCloneSubtree` copies the `activeVariantId` verbatim, so a
+ * ComponentSet) — `deepCloneSubtree` copies the `variantId` verbatim, so a
  * cloned instance still resolves against that live variant and renders it.
  * Stripping the instance marker (an earlier attempt to
  * fix a replay freeze that turned out to be an unrelated viewport-animation bug)
  * turned instances into empty frames and DROPPED their visible content (e.g. the
  * images inside avatar/logo components). So we no longer strip it.
  *
- * `component` / `componentSet` markers ARE stripped: a saved sample is a flat
+ * Component source roles ARE stripped: a saved sample is a flat
  * snapshot, not a live component set, and keeping those would register a duplicate
  * ComponentSet (with fresh ids) on commit. A plain screen design contains neither
  * (its variants live elsewhere), so this is defensive insurance with no effect on
@@ -30,8 +30,9 @@ export const SAMPLES_PAGE_NAME = '__samples__';
 function cloneForSample(graph: SceneGraphLike, rootId: string) {
   const clones = deepCloneSubtree(graph, rootId);
   for (const c of clones) {
-    delete c.components.component;
     delete c.components.componentSet;
+    delete c.components.componentVariant;
+    delete c.components.componentLayer;
   }
   return clones;
 }

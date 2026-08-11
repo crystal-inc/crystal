@@ -3,11 +3,12 @@ import type { LayoutConfig, LayoutChildConfig } from '../../layout/types';
 import type {
   AppearanceComponent,
   ChildrenComponent,
-  ComponentComponent,
+  ComponentLayerComponent,
   ComponentPropertiesComponent,
   ComponentPropertyDefsComponent,
   ComponentPropertyRefsComponent,
   ComponentSetComponent,
+  ComponentVariantComponent,
   ConstraintsComponent,
   CornerRadiusComponent,
   CornerSmoothingComponent,
@@ -27,6 +28,7 @@ import type {
   VariableModeOverridesComponent,
   ArrowheadComponent,
 } from '../types';
+import type { InstanceOverridesComponent } from '../../scene/componentIdentity';
 import type { RadialShapeComponent } from '../radialShape';
 import type {
   ComponentPropertySchemas,
@@ -234,15 +236,22 @@ export const NODE_PROPERTY_SCHEMA = {
   exportSettings: fields<ExportSettingsComponent>()({
     settings: property(['export']),
   }),
-  component: fields<ComponentComponent>()({
-    isComponent: internal(),
-  }),
   componentSet: fields<ComponentSetComponent>()({
     defaultVariantId: internal(),
+    variantAxes: internal(),
+  }),
+  componentVariant: fields<ComponentVariantComponent>()({
+    coordinates: internal(),
+  }),
+  componentLayer: fields<ComponentLayerComponent>()({
+    id: internal(),
   }),
   instance: fields<InstanceComponent>()({
-    mainComponentId: property(['component-swap']),
-    activeVariantId: property(['component-property']),
+    componentSetId: property(['component-swap']),
+    variantId: property(['component-property']),
+  }),
+  instanceOverrides: fields<InstanceOverridesComponent>()({
+    properties: internal(),
   }),
   componentPropertyDefs: fields<ComponentPropertyDefsComponent>()({
     definitions: internal(),

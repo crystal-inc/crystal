@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createInstanceNode } from '@repo/engine/nodes';
-import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import {
   clearInstanceOverride,
   mergeInstanceOverrides,
@@ -9,7 +12,13 @@ import {
 } from '@repo/engine/scene';
 import { solidFill } from '@repo/paint';
 
-const VARIANT_BOX = { x: 0, y: 0, width: 240, height: 140, rotation: 0 } as const;
+const VARIANT_BOX = {
+  x: 0,
+  y: 0,
+  width: 240,
+  height: 140,
+  rotation: 0,
+} as const;
 
 /**
  * A component named as the product names one, with an instance of it.
@@ -29,22 +38,32 @@ function sceneWithInstance(): {
 } {
   const graph = createStandaloneSceneGraph();
   const set = {
-    ...createTestNode('frame', { componentSet: { defaultVariantId: 'v' } }),
+    ...createTestNode('frame', {
+      componentSet: { defaultVariantId: 'v', variantAxes: [] },
+    }),
     name: 'Card',
   };
   graph.addNode(set);
-  const variant = { ...createTestNode('frame', { transform: { ...VARIANT_BOX } }), name: 'Default' };
+  const variant = {
+    ...createTestNode('frame', { transform: { ...VARIANT_BOX } }),
+    name: 'Default',
+  };
   graph.addNode(variant, set.id);
   const instance = {
     ...createInstanceNode({
       transform: { ...VARIANT_BOX, x: 400 },
-      mainComponentId: set.id,
-      activeVariantId: variant.id,
+      componentSetId: set.id,
+      variantId: variant.id,
     }),
     name: 'Card',
   };
   graph.addNode(instance);
-  return { graph, setId: set.id, variantId: variant.id, instanceId: instance.id };
+  return {
+    graph,
+    setId: set.id,
+    variantId: variant.id,
+    instanceId: instance.id,
+  };
 }
 
 describe('listInstanceOverrides', () => {
@@ -53,7 +72,9 @@ describe('listInstanceOverrides', () => {
     // instead of offering an action that does nothing.
     const { graph, instanceId } = sceneWithInstance();
 
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual(
+      [],
+    );
   });
 
   it('reports a collection the instance owns, empty or not', () => {
@@ -73,7 +94,9 @@ describe('listInstanceOverrides', () => {
     const { graph, instanceId } = sceneWithInstance();
     graph.updateComponent(instanceId, 'transform', { x: 900, y: 900 });
 
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual(
+      [],
+    );
 
     graph.updateComponent(instanceId, 'transform', { width: 300 });
 
@@ -136,7 +159,9 @@ describe('listInstanceOverrides', () => {
     const { graph, setId, variantId, instanceId } = sceneWithInstance();
 
     graph.updateNode(variantId, { name: 'Variant 2' });
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual(
+      [],
+    );
 
     graph.updateNode(setId, { name: 'Product card' });
     expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
@@ -147,7 +172,8 @@ describe('listInstanceOverrides', () => {
   it('names a property override the way the component names the property', () => {
     // The menu says the author's word for it, not a generated id.
     const { graph, instanceId } = sceneWithInstance();
-    const setId = graph.getNode(instanceId)!.components.instance!.mainComponentId;
+    const setId =
+      graph.getNode(instanceId)!.components.instance!.componentSetId;
     graph.updateComponent(setId, 'componentPropertyDefs', {
       definitions: [
         { id: 'def-1', name: 'Show icon', type: 'boolean', defaultValue: true },
@@ -170,63 +196,28 @@ describe('listInstanceOverrides', () => {
       values: { 'def-gone': 'x' },
     });
 
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual(
+      [],
+    );
   });
 
-  it('never reports the variant choice, which is configuration and not a change', () => {
-    // Variant axes are stored as component property defs by `syncVariantDefs`
-    // and their chosen value lands in `componentProperties.values` like any
-    // other property. Offering to reset one would delete the value while
-    // `activeVariantId` still points at the chosen variant.
+  it('never reports the explicit variant choice as an override', () => {
     const { graph, instanceId } = sceneWithInstance();
     const instance = graph.getNode(instanceId)!;
-    const setId = instance.components.instance!.mainComponentId;
+    const setId = instance.components.instance!.componentSetId;
 
     graph.updateComponent(setId, 'componentPropertyDefs', {
       definitions: [
-        {
-          id: 'variant:Size',
-          name: 'Size',
-          type: 'variant',
-          defaultValue: 'S',
-          variantOptions: ['S', 'L'],
-        },
         { id: 'p-label', name: 'Label', type: 'text', defaultValue: '' },
       ],
     });
     graph.updateComponent(instanceId, 'componentProperties', {
-      values: { 'variant:Size': 'L', 'p-label': 'Buy now' },
+      values: { 'p-label': 'Buy now' },
     });
 
     expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
       { kind: 'property', defId: 'p-label', label: 'Label' },
     ]);
-  });
-
-  it('reports nothing at all for an instance whose only value IS the variant axis', () => {
-    // The case a switched-but-otherwise-untouched instance is actually in: one
-    // value, and it is the axis. The test above proves the axis is filtered out
-    // of a LIST; this one proves the list it leaves behind is empty, which is
-    // what the menu reads to grey itself out.
-    const { graph, instanceId } = sceneWithInstance();
-    const setId = graph.getNode(instanceId)!.components.instance!.mainComponentId;
-
-    graph.updateComponent(setId, 'componentPropertyDefs', {
-      definitions: [
-        {
-          id: 'variant:Size',
-          name: 'Size',
-          type: 'variant',
-          defaultValue: 'S',
-          variantOptions: ['S', 'L'],
-        },
-      ],
-    });
-    graph.updateComponent(instanceId, 'componentProperties', {
-      values: { 'variant:Size': 'L' },
-    });
-
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
   });
 
   it('still reports overrides that do not depend on a missing active variant', () => {
@@ -237,7 +228,9 @@ describe('listInstanceOverrides', () => {
     graph.updateNode(instanceId, { name: 'Hero card' });
     graph.replaceCollectionItems(instanceId, 'fills', []);
     graph.updateComponent(setId, 'componentPropertyDefs', {
-      definitions: [{ id: 'p-label', name: 'Label', type: 'text', defaultValue: '' }],
+      definitions: [
+        { id: 'p-label', name: 'Label', type: 'text', defaultValue: '' },
+      ],
     });
     graph.updateComponent(instanceId, 'componentProperties', {
       values: { 'p-label': 'Buy now' },
@@ -253,7 +246,9 @@ describe('listInstanceOverrides', () => {
 
   it('reports nothing for a node that is not an instance', () => {
     const graph = createStandaloneSceneGraph();
-    const plain = createTestNode('frame', { fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] } });
+    const plain = createTestNode('frame', {
+      fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] },
+    });
     graph.addNode(plain);
 
     expect(listInstanceOverrides(graph, plain)).toEqual([]);
@@ -316,7 +311,9 @@ describe('clearInstanceOverride', () => {
 
   it('drops an owned collection so the variant is the source again', () => {
     const { graph, instanceId } = sceneWithInstance();
-    graph.replaceCollectionItems(instanceId, 'fills', [solidFill({ r: 1, g: 0, b: 0, a: 1 })]);
+    graph.replaceCollectionItems(instanceId, 'fills', [
+      solidFill({ r: 1, g: 0, b: 0, a: 1 }),
+    ]);
 
     const changed = clearInstanceOverride(graph, instanceId, {
       kind: 'collection',
@@ -397,9 +394,15 @@ describe('clearInstanceOverride', () => {
       values: { 'p-label': 'Buy now', 'p-icon': 'star' },
     });
 
-    clearInstanceOverride(graph, instanceId, { kind: 'property', defId: 'p-label', label: 'Label' });
+    clearInstanceOverride(graph, instanceId, {
+      kind: 'property',
+      defId: 'p-label',
+      label: 'Label',
+    });
 
-    expect(graph.getNode(instanceId)!.components.componentProperties!.values).toEqual({
+    expect(
+      graph.getNode(instanceId)!.components.componentProperties!.values,
+    ).toEqual({
       'p-icon': 'star',
     });
   });
@@ -435,7 +438,11 @@ describe('clearInstanceOverride', () => {
     const { graph, instanceId } = sceneWithInstance();
 
     expect(
-      clearInstanceOverride(graph, instanceId, { kind: 'collection', key: 'fills', label: 'Fill' }),
+      clearInstanceOverride(graph, instanceId, {
+        kind: 'collection',
+        key: 'fills',
+        label: 'Fill',
+      }),
     ).toBe(false);
   });
 

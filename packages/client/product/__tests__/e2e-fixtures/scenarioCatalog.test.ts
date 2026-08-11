@@ -264,6 +264,7 @@ describe('scenarioCatalog', () => {
         nodesByName.get('Main Component')?.components.componentSet,
       ).toEqual({
         defaultVariantId: 'e2e-component-override-variant',
+        variantAxes: [],
       });
       expect(
         nodesByName.get('Main Component')?.components.transform,
@@ -283,8 +284,8 @@ describe('scenarioCatalog', () => {
         height: 140,
       });
       expect(nodesByName.get('Instance A')?.components.instance).toEqual({
-        mainComponentId: 'e2e-component-override-set',
-        activeVariantId: 'e2e-component-override-variant',
+        componentSetId: 'e2e-component-override-set',
+        variantId: 'e2e-component-override-variant',
       });
       expect(
         nodesByName.get('History Sentinel')?.components.transform.width,

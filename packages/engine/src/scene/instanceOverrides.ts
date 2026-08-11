@@ -3,7 +3,11 @@ import {
   clearCollectionValueSourceEntries,
   clearValueSourceEntries,
 } from '../variables/binding/valueSourceEntries';
-import { COLLECTION_KEYS, type CollectionKey, type SceneGraphLike } from './SceneGraphLike';
+import {
+  COLLECTION_KEYS,
+  type CollectionKey,
+  type SceneGraphLike,
+} from './SceneGraphLike';
 import { TRANSFORM_HEIGHT, TRANSFORM_WIDTH } from './keys';
 
 /**
@@ -54,7 +58,10 @@ function hasExplicitSizeSource(node: BaseNode): boolean {
  * variant switch. Position is not part of it. Where an instance sits is
  * placement, chosen every time one is dropped on the canvas.
  */
-export function isInstanceSizedLike(instance: BaseNode, variant: BaseNode): boolean {
+export function isInstanceSizedLike(
+  instance: BaseNode,
+  variant: BaseNode,
+): boolean {
   if (hasExplicitSizeSource(instance)) return false;
   const own = instance.components.transform;
   const theirs = variant.components.transform;
@@ -84,7 +91,7 @@ export function listInstanceOverrides(
 ): readonly InstanceOverride[] {
   const instance = node.components.instance;
   if (instance === undefined) return [];
-  const variant = graph.getNode(instance.activeVariantId);
+  const variant = graph.getNode(instance.variantId);
 
   const overrides: InstanceOverride[] = [];
 
@@ -94,7 +101,7 @@ export function listInstanceOverrides(
   // rename anything — so comparing against a variant (called 'Default', or
   // 'Variant 2') would report a name override on every instance in the
   // document. Missing component: nothing to compare against, so no claim.
-  const mainComponent = graph.getNode(instance.mainComponentId);
+  const mainComponent = graph.getNode(instance.componentSetId);
   if (mainComponent !== undefined && node.name !== mainComponent.name) {
     overrides.push({ kind: 'name', label: 'Name' });
   }
@@ -102,7 +109,11 @@ export function listInstanceOverrides(
     // Presence IS the override — an explicitly empty collection still overrides
     // a variant that paints something.
     if (node.components[key] !== undefined) {
-      overrides.push({ kind: 'collection', key, label: COLLECTION_LABELS[key] });
+      overrides.push({
+        kind: 'collection',
+        key,
+        label: COLLECTION_LABELS[key],
+      });
     }
   }
   // A missing variant makes its intended size unknowable, but does not hide
@@ -110,7 +121,11 @@ export function listInstanceOverrides(
   if (variant !== undefined && !isInstanceSizedLike(node, variant)) {
     overrides.push({ kind: 'size', label: 'Size' });
   }
-  for (const [defId, label] of overriddenPropertyLabels(graph, node, instance.mainComponentId)) {
+  for (const [defId, label] of overriddenPropertyLabels(
+    graph,
+    node,
+    instance.componentSetId,
+  )) {
     overrides.push({ kind: 'property', defId, label });
   }
   return overrides;
@@ -126,18 +141,17 @@ export function listInstanceOverrides(
 function overriddenPropertyLabels(
   graph: Pick<SceneGraphLike, 'getNode'>,
   node: BaseNode,
-  mainComponentId: string,
+  componentSetId: string,
 ): readonly (readonly [string, string])[] {
   const values = node.components.componentProperties?.values;
   if (values === undefined) return [];
   const definitions =
-    graph.getNode(mainComponentId)?.components.componentPropertyDefs?.definitions ?? [];
+    graph.getNode(componentSetId)?.components.componentPropertyDefs
+      ?.definitions ?? [];
   // A VARIANT axis is not a change to undo — it is which variant this instance
   // shows. It has its own control in the panel, and resetting it would swap the
-  // visible design for a different one while `activeVariantId` disagreed.
-  const nameOf = new Map(
-    definitions.filter((def) => def.type !== 'variant').map((def) => [def.id, def.name]),
-  );
+  // visible design for a different one while `variantId` disagreed.
+  const nameOf = new Map(definitions.map((def) => [def.id, def.name]));
   return Object.keys(values)
     .filter((defId) => nameOf.has(defId))
     .map((defId) => [defId, nameOf.get(defId) as string] as const);
@@ -166,13 +180,21 @@ export interface InstanceOverrideRow {
 export function mergeInstanceOverrides(
   lists: readonly (readonly InstanceOverride[])[],
 ): readonly InstanceOverrideRow[] {
-  const rows = new Map<string, InstanceOverrideRow & { overrides: InstanceOverride[] }>();
+  const rows = new Map<
+    string,
+    InstanceOverrideRow & { overrides: InstanceOverride[] }
+  >();
   for (const list of lists) {
     for (const override of list) {
       const key = overrideRowKey(override);
       const existing = rows.get(key);
       if (existing === undefined) {
-        rows.set(key, { kind: override.kind, key, label: override.label, overrides: [override] });
+        rows.set(key, {
+          kind: override.kind,
+          key,
+          label: override.label,
+          overrides: [override],
+        });
       } else {
         existing.overrides.push(override);
       }
@@ -254,13 +276,14 @@ export function clearInstanceOverride(
       // The COMPONENT's name — the one a fresh instance is created with and the
       // one the panel header shows. Restoring the variant's would rename the
       // user's layer to 'Default'.
-      const mainComponent = graph.getNode(instance.mainComponentId);
-      if (mainComponent === undefined || node.name === mainComponent.name) return false;
+      const mainComponent = graph.getNode(instance.componentSetId);
+      if (mainComponent === undefined || node.name === mainComponent.name)
+        return false;
       graph.updateNode(instanceId, { name: mainComponent.name });
       return true;
     }
     case 'size': {
-      const variant = graph.getNode(instance.activeVariantId);
+      const variant = graph.getNode(instance.variantId);
       if (variant === undefined) return false;
       if (isInstanceSizedLike(node, variant)) return false;
       const { width, height } = variant.components.transform;

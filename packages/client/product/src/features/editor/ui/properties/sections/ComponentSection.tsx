@@ -22,11 +22,11 @@ function TextPropertyInput({
   const { bindings } = useDraftEditor<string>({ external: value, onCommit });
   return (
     <Properties.Row label={label}>
-      <InputRow className="w-32">
+      <InputRow className='w-32'>
         <input
           {...bindings}
           aria-label={label}
-          className="min-w-0 flex-1 border-none bg-transparent text-right text-label text-foreground outline-none"
+          className='min-w-0 flex-1 border-none bg-transparent text-right text-label text-foreground outline-none'
         />
       </InputRow>
     </Properties.Row>
@@ -46,30 +46,31 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
         action={<InstanceOptionsMenu instanceIds={[nodeId]} />}
       >
         <Properties.Stack>
-          {data.axes.length > 0 ? (
-            // Grouped per-axis dropdowns — one Select per VARIANT axis.
-            data.axes.map((axis) => (
-              <Select
-                key={axis.def.id}
-                aria-label={axis.def.name}
-                value={axis.value}
-                onChange={(value) => data.setAxis(axis.def.id, value)}
-                options={axis.options}
-                className="w-full"
-              />
-            ))
-          ) : (
-            // Opaque / imported set (no derivable axes) → flat variant selector.
-            data.variants.length > 0 && (
-              <Select
-                aria-label="Variant"
-                value={data.activeVariantId}
-                onChange={data.switchVariant}
-                options={data.variants.map((v) => ({ value: v.id, label: v.name }))}
-                className="w-full"
-              />
-            )
-          )}
+          {data.axes.length > 0
+            ? // Grouped per-axis dropdowns — one Select per VARIANT axis.
+              data.axes.map((axis) => (
+                <Select
+                  key={axis.def.id}
+                  aria-label={axis.def.name}
+                  value={axis.value}
+                  onChange={(value) => data.setAxis(axis.def.id, value)}
+                  options={axis.options}
+                  className='w-full'
+                />
+              ))
+            : // Opaque / imported set (no derivable axes) → flat variant selector.
+              data.variants.length > 0 && (
+                <Select
+                  aria-label='Variant'
+                  value={data.variantId}
+                  onChange={data.switchVariant}
+                  options={data.variants.map((v) => ({
+                    value: v.id,
+                    label: v.name,
+                  }))}
+                  className='w-full'
+                />
+              )}
           {/* Typed BOOLEAN properties → a toggle per prop, per-instance. */}
           {data.booleans.map((b) => (
             <Properties.Field key={b.def.id}>
@@ -102,7 +103,7 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
                   value={s.value}
                   onChange={(value) => data.setSwap(s.def.id, value)}
                   options={s.options}
-                  className="w-32"
+                  className='w-32'
                 />
               </Properties.Row>
             </Properties.Field>
@@ -111,16 +112,21 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
               inside a component definition, bind its identity to a swap def. */}
           {(data.applySwapDefs.length > 0 || data.mainComponentRef) && (
             <Properties.Field>
-              <Properties.Row label="Instance swap">
+              <Properties.Row label='Instance swap'>
                 <Select
-                  aria-label="Apply instance-swap property"
+                  aria-label='Apply instance-swap property'
                   value={data.mainComponentRef ?? ''}
-                  onChange={(value) => data.bindMainComponent(value === '' ? null : value)}
+                  onChange={(value) =>
+                    data.bindMainComponent(value === '' ? null : value)
+                  }
                   options={[
                     { value: '', label: 'None' },
-                    ...data.applySwapDefs.map((d) => ({ value: d.id, label: d.name })),
+                    ...data.applySwapDefs.map((d) => ({
+                      value: d.id,
+                      label: d.name,
+                    })),
                   ]}
-                  className="w-32"
+                  className='w-32'
                 />
               </Properties.Row>
             </Properties.Field>
@@ -128,8 +134,11 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
           {/* Override actions moved under the three dots; navigation stays in
               the row, within reach. */}
           {data.goToComponent && (
-            <div className="flex gap-1.5">
-              <Button variant="ghost" onClick={() => select(data.goToComponent!)}>
+            <div className='flex gap-1.5'>
+              <Button
+                variant='ghost'
+                onClick={() => select(data.goToComponent!)}
+              >
                 Go to Component
               </Button>
             </div>
@@ -142,12 +151,18 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
   if (data.type === 'componentSet') {
     return (
       <>
-        <Properties.Section label="Component Set">
+        <Properties.Section label='Component Set'>
           <Properties.Stack>
             {data.variants.map((v) => (
-              <span key={v.id} className="text-label text-foreground-muted">{v.name}</span>
+              <span key={v.id} className='text-label text-foreground-muted'>
+                {v.name}
+              </span>
             ))}
-            <Button variant="ghost" className="justify-start" onClick={data.addVariant}>
+            <Button
+              variant='ghost'
+              className='justify-start'
+              onClick={data.addVariant}
+            >
               + Add Variant
             </Button>
           </Properties.Stack>
@@ -165,30 +180,37 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
     const showText = data.textDefs.length > 0 || data.charactersRef !== null;
     if (!showBoolean && !showText) return null;
     return (
-      <Properties.Section label="Component Property">
+      <Properties.Section label='Component Property'>
         <Properties.Stack>
           {showBoolean && (
             <Select
-              aria-label="Apply boolean property"
+              aria-label='Apply boolean property'
               value={data.visibleRef ?? ''}
-              onChange={(value) => data.bindVisible(value === '' ? null : value)}
+              onChange={(value) =>
+                data.bindVisible(value === '' ? null : value)
+              }
               options={[
                 { value: '', label: 'None' },
-                ...data.booleanDefs.map((d) => ({ value: d.id, label: d.name })),
+                ...data.booleanDefs.map((d) => ({
+                  value: d.id,
+                  label: d.name,
+                })),
               ]}
-              className="w-full"
+              className='w-full'
             />
           )}
           {showText && (
             <Select
-              aria-label="Apply text property"
+              aria-label='Apply text property'
               value={data.charactersRef ?? ''}
-              onChange={(value) => data.bindCharacters(value === '' ? null : value)}
+              onChange={(value) =>
+                data.bindCharacters(value === '' ? null : value)
+              }
               options={[
                 { value: '', label: 'None' },
                 ...data.textDefs.map((d) => ({ value: d.id, label: d.name })),
               ]}
-              className="w-full"
+              className='w-full'
             />
           )}
         </Properties.Stack>
@@ -200,9 +222,13 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
   if (!data.addVariant) return null;
 
   return (
-    <Properties.Section label="Component">
+    <Properties.Section label='Component'>
       <Properties.Stack>
-        <Button variant="ghost" className="justify-start" onClick={data.addVariant}>
+        <Button
+          variant='ghost'
+          className='justify-start'
+          onClick={data.addVariant}
+        >
           + Add Variant
         </Button>
       </Properties.Stack>

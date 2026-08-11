@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { listInstanceOverrides } from '@repo/engine/scene';
+import { variantAxisId } from '@repo/engine/scene';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
@@ -10,7 +11,7 @@ import { openEditorDoc } from '../../../../_editorDoc';
 /**
  * The per-axis dropdown is how a designer switches variants: the property panel
  * writes the axis VALUE, and this operation resolves it to a variant and moves
- * `activeVariantId`. It is therefore a variant switch too, and owes the same
+ * `variantId`. It is therefore a variant switch too, and owes the same
  * answer about SIZE as the manual variant picker does — an instance left at the
  * outgoing variant's box against a differently-sized incoming one both misdraws
  * and reports a `size` override the user never made.
@@ -19,8 +20,7 @@ import { openEditorDoc } from '../../../../_editorDoc';
 const SMALL = { x: 0, y: 0, width: 240, height: 140, rotation: 0 } as const;
 const LARGE = { width: 400, height: 200 } as const;
 
-/** The axis def id `deriveVariantAxes` builds for an axis named `Size`. */
-const SIZE_AXIS = 'variant:Size';
+const SIZE_AXIS = variantAxisId('axis-size');
 
 const cleanups: Array<() => void> = [];
 
@@ -45,13 +45,27 @@ async function componentWithASizedAxis() {
   const added = await addVariant({ setId });
   const largeVariantId = added.data!.variantId;
 
-  // Grid names are what makes the set's axes derivable, and `addVariant` clones,
-  // so the size difference has to be drawn in by hand.
-  await doc.atomic('name and size the variants', () => {
+  await doc.atomic('define the size axis and draw the large variant', () => {
     graph.updateNode(smallVariantId, { name: 'Size=Small' });
     graph.updateNode(largeVariantId, { name: 'Size=Large' });
     graph.updateComponent(largeVariantId, 'transform', { ...LARGE });
-    graph.updateComponent(setId, 'componentSet', { defaultVariantId: smallVariantId });
+    graph.updateComponent(setId, 'componentSet', {
+      defaultVariantId: smallVariantId,
+      variantAxes: [
+        {
+          id: SIZE_AXIS,
+          name: 'Size',
+          values: ['Small', 'Large'],
+          defaultValue: 'Small',
+        },
+      ],
+    });
+    graph.updateComponent(smallVariantId, 'componentVariant', {
+      coordinates: { [SIZE_AXIS]: 'Small' },
+    });
+    graph.updateComponent(largeVariantId, 'componentVariant', {
+      coordinates: { [SIZE_AXIS]: 'Large' },
+    });
   });
 
   const instance = await createInstance({
@@ -67,7 +81,8 @@ async function componentWithASizedAxis() {
     smallVariantId,
     largeVariantId,
     instanceId,
-    activeVariantOf: (id: string) => graph.getNode(id)!.components.instance!.activeVariantId,
+    activeVariantOf: (id: string) =>
+      graph.getNode(id)!.components.instance!.variantId,
     boxOf: (id: string) => {
       const { width, height } = graph.getNode(id)!.components.transform;
       return { width, height };
@@ -84,10 +99,15 @@ describe('setInstanceProperty — a VARIANT axis', () => {
     await setInstanceProperty({ instanceId, defId: SIZE_AXIS, value: 'Large' });
 
     expect(activeVariantOf(instanceId)).toBe(largeVariantId);
-    expect(boxOf(instanceId)).toEqual({ width: LARGE.width, height: LARGE.height });
+    expect(boxOf(instanceId)).toEqual({
+      width: LARGE.width,
+      height: LARGE.height,
+    });
     // The point of adopting: the switch must not fabricate an override the menu
     // would then offer to reset.
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual(
+      [],
+    );
     // The resize rides in the switch's own transaction, so one dropdown change
     // is still one undo entry.
     expect(doc.undo.undoStackLength).toBe(before + 1);
@@ -101,8 +121,13 @@ describe('setInstanceProperty — a VARIANT axis', () => {
     await setInstanceProperty({ instanceId, defId: SIZE_AXIS, value: 'Small' });
 
     expect(activeVariantOf(instanceId)).toBe(smallVariantId);
-    expect(boxOf(instanceId)).toEqual({ width: SMALL.width, height: SMALL.height });
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(boxOf(instanceId)).toEqual({
+      width: SMALL.width,
+      height: SMALL.height,
+    });
+    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual(
+      [],
+    );
   });
 
   it('leaves a RESIZED instance at the size the user gave it', async () => {
@@ -111,7 +136,10 @@ describe('setInstanceProperty — a VARIANT axis', () => {
     const { doc, graph, largeVariantId, instanceId, activeVariantOf, boxOf } =
       await componentWithASizedAxis();
     await doc.atomic('resize instance', () => {
-      graph.updateComponent(instanceId, 'transform', { width: 300, height: 150 });
+      graph.updateComponent(instanceId, 'transform', {
+        width: 300,
+        height: 150,
+      });
     });
 
     await setInstanceProperty({ instanceId, defId: SIZE_AXIS, value: 'Large' });
@@ -125,22 +153,36 @@ describe('setInstanceProperty — a VARIANT axis', () => {
   });
 
   it('leaves the box alone for a property that is not a variant axis', async () => {
-    // Only a VARIANT axis moves `activeVariantId`; a typed property stores a
+    // Only a VARIANT axis moves `variantId`; a typed property stores a
     // value and nothing about the instance's box may move with it.
-    const { doc, graph, setId, smallVariantId, instanceId, activeVariantOf, boxOf } =
-      await componentWithASizedAxis();
+    const {
+      doc,
+      graph,
+      setId,
+      smallVariantId,
+      instanceId,
+      activeVariantOf,
+      boxOf,
+    } = await componentWithASizedAxis();
     await doc.atomic('add a text property', () => {
       const defs =
-        graph.getNode(setId)!.components.componentPropertyDefs?.definitions ?? [];
+        graph.getNode(setId)!.components.componentPropertyDefs?.definitions ??
+        [];
       graph.updateComponent(setId, 'componentPropertyDefs', {
-        definitions: [...defs, { id: 'label', name: 'Label', type: 'text', defaultValue: '' }],
+        definitions: [
+          ...defs,
+          { id: 'label', name: 'Label', type: 'text', defaultValue: '' },
+        ],
       });
     });
 
     await setInstanceProperty({ instanceId, defId: 'label', value: 'Buy now' });
 
     expect(activeVariantOf(instanceId)).toBe(smallVariantId);
-    expect(boxOf(instanceId)).toEqual({ width: SMALL.width, height: SMALL.height });
+    expect(boxOf(instanceId)).toEqual({
+      width: SMALL.width,
+      height: SMALL.height,
+    });
   });
 
   it('reports a node that is not an instance', async () => {

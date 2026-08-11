@@ -24,13 +24,12 @@ describe('detachInstanceInPlace', () => {
     const graph = createStandaloneSceneGraph();
     const inheritedFill = solidFill({ r: 1, g: 0.2, b: 0.27, a: 1 });
     const set = createTestNode('frame', {
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: 'placeholder' },
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
     });
     graph.addNode(set);
 
     const variant = createTestNode('frame', {
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
       children: { clipContent: false },
       fills: { fills: [inheritedFill] },
       cornerRadius: { cornerRadius: uniformValue(12) },
@@ -44,8 +43,8 @@ describe('detachInstanceInPlace', () => {
     graph.addNode(child, variant.id);
     const instance = createInstanceNode({
       transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
-      mainComponentId: set.id,
-      activeVariantId: variant.id,
+      componentSetId: set.id,
+      variantId: variant.id,
     });
     graph.addNode(instance);
 
@@ -67,8 +66,7 @@ describe('detachInstanceInPlace', () => {
   it('preserves the complete auto-layout configuration on the detached frame', () => {
     const graph = createStandaloneSceneGraph();
     const set = createTestNode('frame', {
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: 'placeholder' },
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
     });
     graph.addNode(set);
 
@@ -88,7 +86,7 @@ describe('detachInstanceInPlace', () => {
       wrap: true,
     };
     const variant = createTestNode('frame', {
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
       children: { clipContent: true, layout },
     });
     graph.addNode(variant, set.id);
@@ -100,8 +98,8 @@ describe('detachInstanceInPlace', () => {
     graph.addNode(child, variant.id);
     const instance = createInstanceNode({
       transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
-      mainComponentId: set.id,
-      activeVariantId: variant.id,
+      componentSetId: set.id,
+      variantId: variant.id,
     });
     graph.addNode(instance);
 
@@ -119,13 +117,12 @@ describe('detachInstanceInPlace', () => {
   it('clears instance auto-layout when the source variant has none', () => {
     const graph = createStandaloneSceneGraph();
     const set = createTestNode('frame', {
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: 'placeholder' },
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
     });
     graph.addNode(set);
 
     const variant = createTestNode('frame', {
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
       children: { clipContent: false },
     });
     graph.addNode(variant, set.id);
@@ -135,8 +132,8 @@ describe('detachInstanceInPlace', () => {
 
     const instance = createInstanceNode({
       transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
-      mainComponentId: set.id,
-      activeVariantId: variant.id,
+      componentSetId: set.id,
+      variantId: variant.id,
     });
     graph.addNode(instance);
     graph.updateComponent(instance.id, 'children', {
@@ -171,14 +168,13 @@ describe('detachInstanceInPlace', () => {
     const addTargetSet = (name: string) => {
       const set = {
         ...createTestNode('frame', {
-          component: { isComponent: true },
-          componentSet: { defaultVariantId: 'placeholder' },
+          componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
         }),
         name,
       };
       graph.addNode(set);
       const variant = createTestNode('frame', {
-        component: { isComponent: true },
+        componentVariant: { coordinates: {} },
         children: { clipContent: false },
       });
       graph.addNode(variant, set.id);
@@ -192,8 +188,7 @@ describe('detachInstanceInPlace', () => {
     const swappedTarget = addTargetSet('Swapped icon');
     const mainSet = {
       ...createTestNode('frame', {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: 'placeholder' },
+        componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
         componentPropertyDefs: {
           definitions: [
             {
@@ -221,7 +216,7 @@ describe('detachInstanceInPlace', () => {
     };
     graph.addNode(mainSet);
     const mainVariant = createTestNode('frame', {
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
       children: { clipContent: false },
     });
     graph.addNode(mainVariant, mainSet.id);
@@ -262,8 +257,8 @@ describe('detachInstanceInPlace', () => {
     const nested = {
       ...createInstanceNode({
         transform: { x: 0, y: 0, width: 24, height: 24, rotation: 0 },
-        mainComponentId: originalTarget.set.id,
-        activeVariantId: originalTarget.variant.id,
+        componentSetId: originalTarget.set.id,
+        variantId: originalTarget.variant.id,
       }),
       name: 'Nested icon',
     };
@@ -272,8 +267,8 @@ describe('detachInstanceInPlace', () => {
 
     const instance = createInstanceNode({
       transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
-      mainComponentId: mainSet.id,
-      activeVariantId: mainVariant.id,
+      componentSetId: mainSet.id,
+      variantId: mainVariant.id,
     });
     instance.components.componentProperties = {
       values: {
@@ -322,8 +317,8 @@ describe('detachInstanceInPlace', () => {
       ],
     });
     expect(detachedNested.components.instance).toEqual({
-      mainComponentId: swappedTarget.set.id,
-      activeVariantId: swappedTarget.variant.id,
+      componentSetId: swappedTarget.set.id,
+      variantId: swappedTarget.variant.id,
     });
     for (const child of detachedChildren) {
       expect(child.components.componentPropertyRefs).toBeUndefined();
@@ -341,8 +336,7 @@ describe('detachInstanceInPlace', () => {
   it('materializes a text override when the component label starts empty', () => {
     const graph = createStandaloneSceneGraph();
     const set = createTestNode('frame', {
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: 'placeholder' },
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
       componentPropertyDefs: {
         definitions: [
           {
@@ -356,7 +350,7 @@ describe('detachInstanceInPlace', () => {
     });
     graph.addNode(set);
     const variant = createTestNode('frame', {
-      component: { isComponent: true },
+      componentVariant: { coordinates: {} },
       children: { clipContent: false },
     });
     graph.addNode(variant, set.id);
@@ -372,8 +366,8 @@ describe('detachInstanceInPlace', () => {
 
     const instance = createInstanceNode({
       transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
-      mainComponentId: set.id,
-      activeVariantId: variant.id,
+      componentSetId: set.id,
+      variantId: variant.id,
     });
     instance.components.componentProperties = {
       values: { label: 'Detached label' },

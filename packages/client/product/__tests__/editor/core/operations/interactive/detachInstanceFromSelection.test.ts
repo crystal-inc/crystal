@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
+import {
+  clearAllToasts,
+  getToastsSnapshot,
+} from '@repo/ui-kit/feedback/notify';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
@@ -37,7 +40,9 @@ describe('detachInstanceFromSelection', () => {
     // Two instances of two DIFFERENT components, plus a node that is not one:
     // the loop over N is the only reason this module exists rather than the
     // single-instance op the panel button calls.
-    useSelectionStore.getState().setSelection([instanceA, plainFrame, instanceB]);
+    useSelectionStore
+      .getState()
+      .setSelection([instanceA, plainFrame, instanceB]);
     const before = doc.undo.undoStackLength;
 
     await detachInstanceFromSelection();
@@ -70,7 +75,8 @@ describe('detachInstanceFromSelection', () => {
     // would produce: the first instance gone, the rest still linked, and no
     // single undo that puts it back.
     const { doc, graph, instanceA, instanceB } = await scene();
-    const brokenVariantId = graph.getNode(instanceB)!.components.instance!.activeVariantId;
+    const brokenVariantId =
+      graph.getNode(instanceB)!.components.instance!.variantId;
     graph.removeNode(brokenVariantId);
     useSelectionStore.getState().setSelection([instanceA, instanceB]);
     const before = doc.undo.undoStackLength;

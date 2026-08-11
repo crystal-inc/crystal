@@ -49,8 +49,9 @@ export function createInstanceSync(
       };
     }
 
-    const activeVariantId = input.variantId ?? setNode.components.componentSet.defaultVariantId;
-    const variant = graph.getNode(activeVariantId);
+    const variantId =
+      input.variantId ?? setNode.components.componentSet.defaultVariantId;
+    const variant = graph.getNode(variantId);
     if (!variant) {
       return {
         ok: false,
@@ -68,8 +69,8 @@ export function createInstanceSync(
         height,
         rotation: 0,
       },
-      mainComponentId: input.componentSetId,
-      activeVariantId,
+      componentSetId: input.componentSetId,
+      variantId,
     });
 
     // Instances must not parent into component sets, components, or anything

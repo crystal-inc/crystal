@@ -8,15 +8,14 @@ type TestSceneGraph = ReturnType<typeof createStandaloneSceneGraph>;
 
 export function addSet(graph: TestSceneGraph, count = 2) {
   const set = createTestNode('frame', {
-    component: { isComponent: true },
-    componentSet: { defaultVariantId: 'placeholder' },
+    componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
   });
   graph.addNode(set);
 
   const variants = Array.from({ length: count }, (_, index) => {
     const variant = {
       ...createTestNode('frame', {
-        component: { isComponent: true },
+        componentVariant: { coordinates: {} },
         children: { clipContent: index % 2 === 0 },
       }),
       name: `Variant ${index + 1}`,
@@ -33,13 +32,13 @@ export function addSet(graph: TestSceneGraph, count = 2) {
 
 export function addInstance(
   graph: TestSceneGraph,
-  mainComponentId: string,
-  activeVariantId: string,
+  componentSetId: string,
+  variantId: string,
 ) {
   const instance = createInstanceNode({
     transform: { x: 300, y: 0, width: 100, height: 100, rotation: 0 },
-    mainComponentId,
-    activeVariantId,
+    componentSetId,
+    variantId,
   });
   graph.addNode(instance);
   return instance;

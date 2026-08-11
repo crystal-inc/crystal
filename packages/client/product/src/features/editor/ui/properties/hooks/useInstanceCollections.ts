@@ -7,7 +7,6 @@ import {
 } from '@repo/engine/scene';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
 
-
 /**
  * Subscribe to selected nodes and to every active variant that can supply an
  * inherited appearance collection for them.
@@ -26,7 +25,7 @@ export function useInstanceCollections<K extends CollectionKey>(
     () => [
       ...new Set(
         nodes.flatMap((node) =>
-          node.components.instance ? [node.components.instance.activeVariantId] : [],
+          node.components.instance ? [node.components.instance.variantId] : [],
         ),
       ),
     ],
@@ -35,7 +34,9 @@ export function useInstanceCollections<K extends CollectionKey>(
   const variants = useSceneNodes(variantIds);
 
   const itemsById = useMemo(() => {
-    const variantsById = new Map(variants.map((variant) => [variant.id, variant]));
+    const variantsById = new Map(
+      variants.map((variant) => [variant.id, variant]),
+    );
     const lookup = { getNode: (id: string) => variantsById.get(id) };
     const resolved = new Map<string, readonly CollectionItem<K>[]>();
     for (const node of nodes) {

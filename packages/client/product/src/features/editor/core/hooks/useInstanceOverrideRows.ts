@@ -9,7 +9,7 @@ import { useSceneNodes, useSceneStore } from '@/features/editor/core/stores/scen
 function relatedNodeIds(nodes: readonly BaseNode[]): readonly string[] {
   return nodes.flatMap((node) => {
     const instance = node.components.instance;
-    return instance ? [instance.activeVariantId, instance.mainComponentId] : [];
+    return instance ? [instance.variantId, instance.componentSetId] : [];
   });
 }
 
