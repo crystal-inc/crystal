@@ -45,7 +45,9 @@ export function menuItemClassName(
           'hover:bg-app-control-hover hover:text-foreground active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 aria-[current=page]:hover:text-foreground aria-[pressed=true]:hover:text-foreground',
           selectionSurface === 'toolbar'
             ? 'aria-[current=page]:bg-[var(--app-toolbar-active-bg)] aria-[current=page]:text-foreground aria-[pressed=true]:bg-[var(--app-toolbar-active-bg)] aria-[pressed=true]:text-foreground'
-            : 'aria-[current=page]:bg-app-menu-selected aria-[current=page]:text-foreground-subtle aria-[pressed=true]:bg-app-menu-selected aria-[pressed=true]:text-foreground-subtle',
+            : content
+              ? 'aria-[current=page]:bg-[var(--panel-input-bg)] aria-[current=page]:text-foreground aria-[pressed=true]:bg-[var(--panel-input-bg)] aria-[pressed=true]:text-foreground'
+              : 'aria-[current=page]:bg-app-menu-selected aria-[current=page]:text-foreground-subtle aria-[pressed=true]:bg-app-menu-selected aria-[pressed=true]:text-foreground-subtle',
         )
       : 'cursor-default text-app-label-muted',
     className,
