@@ -3,12 +3,22 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 3;
+export const DELTA_V2_VERSION = 5;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
-export const UPSERT_CORE_SIZE = 64;
+export const UPSERT_CORE_SIZE = 68;
 export const REMOVE_SIZE = 4;
+
+// Fixed RADIAL section record — polygon/star parametric shape data.
+export const RADIAL_RECORD_SIZE = 8;
+export const RADIAL_OFFSETS = {
+  pointCount: 0,
+  flags: 2,
+  _pad: 3,
+  innerRatio: 4,
+} as const;
+export const RADIAL_FLAG_HAS_INNER_RATIO = 0x01;
 
 export const OPS = {
   UPSERT: 1,
@@ -80,6 +90,7 @@ export const SECTION_BITS = {
   image: 32,
   text: 64,
   componentProps: 128,
+  radial: 256,
 } as const;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
@@ -258,10 +269,10 @@ export const SNAP_AXES = {
 // UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
 // after the cursors carries no blob content and sits before that trailing blob.
 export const CHROME_HEADER_SIZE = 34;
-export const CHROME_SELECTION_RECORD_SIZE = 24;
+export const CHROME_SELECTION_RECORD_SIZE = 28;
 export const CHROME_SNAP_LINE_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
-export const CHROME_HOVER_RECT_SIZE = 20;
+export const CHROME_HOVER_RECT_SIZE = 24;
 export const CHROME_LABEL_RECORD_SIZE = 32;
 export const CHROME_CURSOR_RECORD_SIZE = 16;
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = 36;
@@ -297,9 +308,10 @@ export const CHROME_SELECTION_OFFSETS = {
   w: 8,
   h: 12,
   rotation: 16,
-  flags: 20,
-  handleMask: 21,
-  _pad: 22,
+  skew: 20,
+  flags: 24,
+  handleMask: 25,
+  _pad: 26,
 } as const;
 
 export const CHROME_SNAP_LINE_OFFSETS = {
@@ -321,6 +333,7 @@ export const CHROME_HOVER_OFFSETS = {
   w: 8,
   h: 12,
   rotation: 16,
+  skew: 20,
 } as const;
 
 export const CHROME_LABEL_OFFSETS = {
@@ -467,12 +480,13 @@ export const CORE_OFFSETS = {
   w: 20,
   h: 24,
   rotation: 28,
-  opacity: 32,
-  cornerRadius: 36,
-  cornerSmoothing: 52,
-  sectionMask: 56,
-  _pad2: 58,
-  _reserved: 60,
+  skew: 32,
+  opacity: 36,
+  cornerRadius: 40,
+  cornerSmoothing: 56,
+  sectionMask: 60,
+  _pad2: 62,
+  _reserved: 64,
 } as const;
 
 // View constants shared with the Rust core (zoom ladder + LOD thresholds).

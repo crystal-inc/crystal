@@ -20,7 +20,8 @@ import { reportDeltaApplyError } from '../instrumentation/renderInstrumentation'
  * Synthetic status code for an IPC transport failure — a `Promise`-returning
  * `applyDeltas` that REJECTED (the round-trip errored, e.g. the native host died
  * mid-call) rather than resolving to a `DeltaError`. Out of the Rust
- * `DeltaError` range (-1..-9) on purpose. Recovered exactly like a decode error:
+ * `DeltaError` codes (-1..-8 and -10; -9 is the uninitialized-core sentinel)
+ * on purpose. Recovered exactly like a decode error:
  * arm a full re-BULK resync on the next frame.
  */
 export const DELTA_TRANSPORT_ERROR = -100;

@@ -8,7 +8,11 @@ import {
   recordAction,
   type PhysicalGestureName,
 } from "../actionTrace.ts";
-import { encodeW3cInputProgram } from "../encoding/w3c.ts";
+import {
+  encodeW3cHeldInputProgram,
+  encodeW3cInputProgram,
+  type W3cInputSource,
+} from "../encoding/w3c.ts";
 import { isNativePointerModifierProgram } from "../encoding/nativePointer.ts";
 import {
   requiredCapabilities,
@@ -17,6 +21,8 @@ import {
 } from "../program.ts";
 import {
   createInputReleaseFailureAttempt,
+  type HeldInputProgram,
+  type InputReleaseFailureAttempt,
   type InputProgramTransport,
 } from "./lifecycle.ts";
 import { createMacosEmbeddedInputTransport } from "./macosEmbedded.ts";
@@ -122,6 +128,28 @@ export function createInputProgramTransport(
   return PROGRAM_TRANSPORTS[key](driver);
 }
 
+export function beginInputProgram(
+  transport: InputProgramTransport,
+  program: InputProgram,
+): Promise<HeldInputProgram> {
+  const beginHeld = transport.beginHeld;
+  if (beginHeld === undefined) {
+    throw new Error(
+      `Input transport ${JSON.stringify(transport.key)} cannot hold input program ${JSON.stringify(program.id)}`,
+    );
+  }
+  const attempt = createInputReleaseFailureAttempt();
+  const trace = inputProgramTrace(
+    transport,
+    program,
+    encodeW3cHeldInputProgram(program),
+  );
+  return beginHeld(program, attempt).catch((error: unknown) => {
+    recordInputProgramFailure(trace, attempt, error);
+    throw error;
+  });
+}
+
 const PHYSICAL_GESTURES: Readonly<Record<string, PhysicalGestureName>> =
   Object.freeze({
     "move-pointer": "movePointer",
@@ -132,6 +160,7 @@ const PHYSICAL_GESTURES: Readonly<Record<string, PhysicalGestureName>> =
     drag: "drag",
     "drag-through": "drag",
     "drag-and-cancel": "drag",
+    "held-drag": "drag",
     wheel: "wheel",
   });
 
@@ -183,21 +212,55 @@ function programHeldKeys(program: InputProgram) {
   return heldKeys;
 }
 
+function inputProgramTrace(
+  transport: InputProgramTransport,
+  program: InputProgram,
+  sources: readonly W3cInputSource[],
+) {
+  return {
+    id: program.id,
+    gesture: physicalGesture(program.id),
+    transport: transport.key,
+    sources,
+    geometry: programGeometry(program),
+    durationMs: programDuration(program),
+    heldKeys: programHeldKeys(program),
+  } as const;
+}
+
+function recordInputProgramFailure(
+  trace: ReturnType<typeof inputProgramTrace>,
+  attempt: InputReleaseFailureAttempt,
+  error: unknown,
+): void {
+  try {
+    const nativeDispatchLog = attempt.consumeNativeDispatchLog();
+    const releaseEvidence = attempt.consume(error);
+    recordAction({
+      ...trace,
+      outcome: "failed",
+      ...(nativeDispatchLog === undefined ? {} : { nativeDispatchLog }),
+      error: actionFailure(releaseEvidence?.performFailure ?? error),
+      ...(releaseEvidence === undefined
+        ? {}
+        : { cleanupError: actionFailure(releaseEvidence.releaseFailure) }),
+    });
+  } catch {
+    // Failure diagnostics must never replace the primary driver error.
+  }
+}
+
 /** Trace exactly one semantic program at its whole-request execution boundary. */
 export async function performInputProgram(
   transport: InputProgramTransport,
   program: InputProgram,
 ): Promise<void> {
   const attempt = createInputReleaseFailureAttempt();
-  const trace = {
-    id: program.id,
-    gesture: physicalGesture(program.id),
-    transport: transport.key,
-    sources: encodeW3cInputProgram(program),
-    geometry: programGeometry(program),
-    durationMs: programDuration(program),
-    heldKeys: programHeldKeys(program),
-  } as const;
+  const trace = inputProgramTrace(
+    transport,
+    program,
+    encodeW3cInputProgram(program),
+  );
 
   try {
     await transport.perform(program, attempt);
@@ -208,21 +271,7 @@ export async function performInputProgram(
       ...(nativeDispatchLog === undefined ? {} : { nativeDispatchLog }),
     });
   } catch (error: unknown) {
-    try {
-      const nativeDispatchLog = attempt.consumeNativeDispatchLog();
-      const releaseEvidence = attempt.consume(error);
-      recordAction({
-        ...trace,
-        outcome: "failed",
-        ...(nativeDispatchLog === undefined ? {} : { nativeDispatchLog }),
-        error: actionFailure(releaseEvidence?.performFailure ?? error),
-        ...(releaseEvidence === undefined
-          ? {}
-          : { cleanupError: actionFailure(releaseEvidence.releaseFailure) }),
-      });
-    } catch {
-      // Failure diagnostics must never replace the primary driver error.
-    }
+    recordInputProgramFailure(trace, attempt, error);
     throw error;
   }
 }

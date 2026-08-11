@@ -369,7 +369,7 @@ describe('trace recorder', () => {
     const { recorder, source } = makeRecorder({ recordingCapacity: 2 });
     recorder.attach();
     recorder.start(['pointer']);
-    Array.prototype.splice = function (...args: unknown[]) {
+    Array.prototype.splice = function (this: unknown[], ...args: unknown[]) {
       spliceCalls += 1;
       return Reflect.apply(originalSplice, this, args);
     } as typeof Array.prototype.splice;

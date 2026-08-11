@@ -1,4 +1,3 @@
-import React from 'react';
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
@@ -138,6 +137,7 @@ describe('PluginPanel', () => {
     });
 
     resolveStart({
+      sessionId: 'test-session',
       post: vi.fn(async () => undefined),
       stop,
       closed: new Promise(() => undefined),

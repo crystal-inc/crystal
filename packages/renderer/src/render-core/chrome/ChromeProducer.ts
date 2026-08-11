@@ -73,12 +73,15 @@ const LABEL_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
  * (bias-safe: a missed input ships a stale label). A component edit is relevant
  * only when it touched `transform` (move / resize) or `appearance` (visibility).
  */
-function nodeChangeAffectsLabels(dirty: DirtyFlags): boolean {
+function nodeChangeTouches(
+  dirty: DirtyFlags,
+  relevantKeys: ReadonlySet<keyof NodeComponents>,
+): boolean {
   if (dirty.nodes.has(ALL_SENTINEL)) return true;
   for (const id of dirty.nodes) {
     const touched = dirty.nodeTouches.get(id);
     if (touched === undefined || touched.size === 0) return true;
-    for (const key of touched) if (LABEL_RELEVANT_KEYS.has(key)) return true;
+    for (const key of touched) if (relevantKeys.has(key)) return true;
   }
   return false;
 }
@@ -103,31 +106,9 @@ const GRID_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
  * `layoutGrids` (the grid config / visibility). Grids carry NO scale-dependent
  * layout, so — unlike the labels — a scale change is NOT a grid input.
  */
-function nodeChangeAffectsGrids(dirty: DirtyFlags): boolean {
-  if (dirty.nodes.has(ALL_SENTINEL)) return true;
-  for (const id of dirty.nodes) {
-    const touched = dirty.nodeTouches.get(id);
-    if (touched === undefined || touched.size === 0) return true;
-    for (const key of touched) if (GRID_RELEVANT_KEYS.has(key)) return true;
-  }
-  return false;
-}
-
 const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<
   keyof NodeComponents
 > = new Set(['transform', 'component', 'componentSet']);
-
-function nodeChangeAffectsComponentSetOutlines(dirty: DirtyFlags): boolean {
-  if (dirty.nodes.has(ALL_SENTINEL)) return true;
-  for (const id of dirty.nodes) {
-    const touched = dirty.nodeTouches.get(id);
-    if (touched === undefined || touched.size === 0) return true;
-    for (const key of touched) {
-      if (COMPONENT_SET_OUTLINE_RELEVANT_KEYS.has(key)) return true;
-    }
-  }
-  return false;
-}
 
 /**
  * Gathers the per-frame chrome from a render-AGNOSTIC engine context and encodes
@@ -305,7 +286,9 @@ export class ChromeProducer {
     let rebuildGrids = cachedGrids === null || dirty === undefined;
     if (!rebuildGrids && cachedGrids !== null && dirty !== undefined) {
       const gridsPresent = cachedGrids.length > 0;
-      rebuildGrids = (gridsPresent && dirty.presence) || nodeChangeAffectsGrids(dirty);
+      rebuildGrids =
+        (gridsPresent && dirty.presence) ||
+        nodeChangeTouches(dirty, GRID_RELEVANT_KEYS);
     }
     if (rebuildGrids) {
       this.cachedGrids = collectLayoutGridsChrome({ graph, presence, worldTransformCache: wtc });
@@ -322,11 +305,13 @@ export class ChromeProducer {
     ) {
       rebuildComponentSetOutlines =
         (cachedComponentSetOutlines.length > 0 && dirty.presence) ||
-        nodeChangeAffectsComponentSetOutlines(dirty);
+        nodeChangeTouches(dirty, COMPONENT_SET_OUTLINE_RELEVANT_KEYS);
     }
     if (rebuildComponentSetOutlines) {
       this.cachedComponentSetOutlines = collectComponentSetOutlinesChrome({
         graph,
+        presence,
+        worldTransformCache: wtc,
       });
     }
     const componentSetOutlines = this.cachedComponentSetOutlines ?? [];
@@ -366,7 +351,7 @@ export class ChromeProducer {
         dirty.selection ||
         dirty.presence ||
         dirty.background ||
-        nodeChangeAffectsLabels(dirty);
+        nodeChangeTouches(dirty, LABEL_RELEVANT_KEYS);
     }
     if (rebuildLabels) {
       this.cachedLabels = collectContainerLabelsChrome(this.labelInputs());

@@ -8,7 +8,6 @@
  * locks the contract: a keyed re-render reflects the new target.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import React from 'react';
 import { screen, cleanup } from '@testing-library/react';
 import { parseVariableId, type Variable, type VariableId } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';

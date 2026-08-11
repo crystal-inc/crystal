@@ -7,12 +7,12 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 import { attachSceneGraph, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { createTestNode } from '@repo/engine/testing';
 
-async function setup(): Promise<{ doc: WorkspaceDoc; wrapper: ({ children }: { children: ReactNode }) => JSX.Element }> {
+async function setup(): Promise<{ doc: WorkspaceDoc; wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <WorkspaceDocProvider doc={doc}>{children}</WorkspaceDocProvider>
+    <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
   return { doc, wrapper };
 }

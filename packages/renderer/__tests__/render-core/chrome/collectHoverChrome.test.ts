@@ -80,12 +80,14 @@ describe('collectHoverChrome', () => {
       w: 80,
       h: 40,
       rotation: 0,
+      skew: 0,
       usesComponentAccent: false,
     });
   });
 
   it.each([
     ['component', { component: { isComponent: true } }],
+    ['component set', { componentSet: { defaultVariantId: 'variant' } }],
     ['instance', { instance: { mainComponentId: 'component' } }],
   ] as const)('marks a hovered %s for the component accent', (_family, components) => {
     const graph = makeGraph({ a: makeNode('a', {}, components as never) });
@@ -118,6 +120,21 @@ describe('collectHoverChrome', () => {
     expect(box).not.toBeNull();
     // The engine speaks degrees; the chrome wire + Rust paint pass consume radians.
     expect(box!.rotation).toBeCloseTo(Math.PI / 4, 6);
+  });
+
+  /**
+   * A hovered node the model sheared is a parallelogram, and its outline has to
+   * hug it — the same reason the selection record carries a shear. Rotation and
+   * shear differ in magnitude and sign so a producer sending one twice reads
+   * back wrong.
+   */
+  it('converts the hovered node shear to wire radians alongside its rotation', () => {
+    const graph = makeGraph({
+      a: makeNode('a', { x: 0, y: 0, width: 60, height: 30, rotation: 30, skew: -18 }),
+    });
+    const box = collectHoverChrome(inputs({ hoveredId: 'a', graph }))!;
+    expect(box.rotation).toBeCloseTo((30 * Math.PI) / 180, 9);
+    expect(box.skew).toBeCloseTo((-18 * Math.PI) / 180, 9);
   });
 
   it('returns null when the hovered node is also selected (selection box wins)', () => {

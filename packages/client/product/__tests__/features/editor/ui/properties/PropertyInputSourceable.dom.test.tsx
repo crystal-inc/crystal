@@ -15,7 +15,6 @@
  * it like a user, assert against the node in `page.sceneGraph`.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';

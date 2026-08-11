@@ -16,6 +16,7 @@ import {
   type ExportResourceLimits,
   type ExportResult,
 } from '@repo/engine/export';
+import type { ExportNodeOptions } from '@repo/renderer';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import {
@@ -463,8 +464,9 @@ describe('runExport', () => {
 
   it('PDF carries only the byte ceiling supported by its synchronous contract', async () => {
     await setup();
-    const exportNode = vi.fn(() =>
-      okResult(new Uint8Array([0x25, 0x50, 0x44, 0x46])),
+    const exportNode = vi.fn(
+      (_nodeId: string, _opts: ExportNodeOptions): ExportResult =>
+        okResult(new Uint8Array([0x25, 0x50, 0x44, 0x46])),
     );
     publishChannel({ exportNode });
 
@@ -473,12 +475,8 @@ describe('runExport', () => {
       setting: { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
     });
 
-    const opts = (
-      exportNode.mock.calls[0]! as [
-        string,
-        { limits?: unknown; bounds?: unknown },
-      ]
-    )[1];
+    const opts: { limits?: unknown; bounds?: unknown } =
+      exportNode.mock.calls[0]![1];
     expect(opts.limits).toEqual({ maxBytes: DEFAULT_EXPORT_LIMITS.maxBytes });
     expect(opts.bounds).toBeUndefined();
   });

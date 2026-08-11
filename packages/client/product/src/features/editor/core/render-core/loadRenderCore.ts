@@ -76,6 +76,7 @@ export interface RenderCoreModule {
   /** DEV-TOOLS: toggle the phantom-pixel correctness probe (`on != 0`). */
   _set_phantom_check: (on: number) => void;
   _set_modifier: (id: number, tx: number, ty: number) => void;
+  /** `flip_horizontal` is `0`/`1` — the C ABI has no bool. */
   _set_modifier_box: (
     id: number,
     x: number,
@@ -83,6 +84,8 @@ export interface RenderCoreModule {
     w: number,
     h: number,
     rotation: number,
+    skew: number,
+    flipHorizontal: number,
   ) => void;
   _set_modifier_corner: (
     id: number,
@@ -220,9 +223,11 @@ export interface LoadedRenderCore {
   /** Set a per-node drag override (interned id, world-space translation). */
   setModifier: (internedId: number, tx: number, ty: number) => void;
   /**
-   * Set a per-node full-box override (interned id, LOCAL x/y/w/h + rotation in
-   * degrees) — the resize/rotate/scale gesture in flight. REPLACES the
-   * committed box until `cleanModifiers` drops it.
+   * Set a per-node full-box override (interned id, LOCAL x/y/w/h + rotation and
+   * shear in degrees + the mirror bit) — the resize/rotate/scale gesture in
+   * flight. REPLACES the committed local box until `cleanModifiers` drops it;
+   * a multi-selection resize shears members that sit at an angle to the
+   * selection box and mirrors them past the anchor, so the preview needs both.
    */
   setModifierBox: (
     internedId: number,
@@ -231,6 +236,8 @@ export interface LoadedRenderCore {
     w: number,
     h: number,
     rotation: number,
+    skew: number,
+    flipHorizontal: boolean,
   ) => void;
   /**
    * Set a per-node corner-radius override (interned id, `[tl, tr, br, bl]`) —
@@ -518,8 +525,17 @@ export async function loadRenderCore(
     resizeSurface: (width, height) => module._resize_surface(width, height),
     render: (nowMs, budgetMs) => module._render(nowMs, budgetMs),
     setModifier: (internedId, tx, ty) => module._set_modifier(internedId, tx, ty),
-    setModifierBox: (internedId, x, y, w, h, rotation) =>
-      module._set_modifier_box(internedId, x, y, w, h, rotation),
+    setModifierBox: (internedId, x, y, w, h, rotation, skew, flipHorizontal) =>
+      module._set_modifier_box(
+        internedId,
+        x,
+        y,
+        w,
+        h,
+        rotation,
+        skew,
+        flipHorizontal ? 1 : 0,
+      ),
     setModifierCorner: (internedId, r0, r1, r2, r3) =>
       module._set_modifier_corner(internedId, r0, r1, r2, r3),
     cleanModifiers: () => module._clean_modifiers(),

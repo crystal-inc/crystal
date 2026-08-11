@@ -1,4 +1,5 @@
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import { getParentWorldOffset, getWorldTransform } from '@repo/engine/geometry';
 import type { DirtyFlags } from '../../types';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { GesturePresence } from '../../core/PresenceProvider';
@@ -124,9 +125,17 @@ export class RenderCoreGraphBinding {
               width: transform.width,
               height: transform.height,
               rotation: transform.rotation,
+              // `skew` / `flipHorizontal` are optional on the component and
+              // absent on a node the model never sheared or mirrored; the
+              // override falls back to these, so they must be the neutral
+              // values rather than `undefined`.
+              skew: transform.skew ?? 0,
+              flipHorizontal: transform.flipHorizontal ?? false,
             };
           },
           (id) => effectiveBodyParentOffset(graph, localScene, id),
+          (id) => graph.getNode(id) ? getWorldTransform(graph, id) : undefined,
+          (id) => getParentWorldOffset(graph, graph.getNode(id)?.parentId ?? null),
         )
       : null;
   }

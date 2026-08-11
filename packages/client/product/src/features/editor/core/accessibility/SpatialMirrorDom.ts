@@ -1,16 +1,41 @@
 import type { AccessibleSceneNode } from '@repo/engine/accessibility';
 import type { AccessibleContextualControl } from '@repo/renderer/accessibility';
-import type { ViewportState } from '@repo/engine/geometry';
+import { transformAffine, type ViewportState } from '@repo/engine/geometry';
 
+/**
+ * Mirror one node's box as CSS. The matrix this resolves to must EQUAL
+ * `transformAffine(node.localTransform)` — the mirror is the geometry an E2E run
+ * measures, so one that merely looks right reports a falsehood the suite then
+ * certifies as true.
+ *
+ * So it IS that matrix, written out. `transform-origin: 0 0` removes the only
+ * remaining conversion: `transformAffine` has already folded the centre-pivot
+ * translate pair into `tx`/`ty`, so with no origin of its own the CSS matrix is
+ * the local matrix, cell for cell.
+ *
+ * This used to be a list of named operations, and the list could not be written
+ * naively. CSS `skewX(a)` sends the Y axis to `(tan a, 1)`, while this model's
+ * is the UNIT `(sin k, cos k)` — the same direction, `sec k` too long — so the
+ * faithful form needed a compensating `scaleY(cos k)` and its own `Math.cos`,
+ * plus an argument about why `scaleX` had to come last (the reflection sits to
+ * the RIGHT of the rotate-skew matrix, negating the X column alone). Every one
+ * of those was a second statement of something `transformAffine` already says,
+ * and a second statement is a thing that can drift.
+ *
+ * CSS Transforms Level 1 settles it rather than merely permitting it: a computed
+ * transform list serializes to exactly one `matrix()`. Named operations are an
+ * authoring notation; what is written here is a resolved transform.
+ */
 function applyNodeStyle(element: HTMLElement, node: AccessibleSceneNode): void {
-  const { x, y, width, height, rotation, flipHorizontal } = node.localTransform;
+  const { width, height } = node.localTransform;
+  const m = transformAffine(node.localTransform);
   element.style.position = 'absolute';
   element.style.left = '0';
   element.style.top = '0';
   element.style.width = `${width}px`;
   element.style.height = `${height}px`;
-  element.style.transformOrigin = 'center center';
-  element.style.transform = `translate(${x}px, ${y}px) rotate(${rotation}deg) scaleX(${flipHorizontal ? -1 : 1})`;
+  element.style.transformOrigin = '0 0';
+  element.style.transform = `matrix(${m.a}, ${m.b}, ${m.c}, ${m.d}, ${m.tx}, ${m.ty})`;
   element.style.pointerEvents = 'none';
   element.style.overflow = node.clipsChildren ? 'hidden' : 'visible';
 }

@@ -40,15 +40,11 @@ pub enum Kind {
     /// children paint THROUGH — the container decisions are structure-driven
     /// (`children_of`), so no per-kind body work runs for it.
     Group,
-    /// A parametric regular polygon (task 4.3). Its contour is DERIVED by the
-    /// engine (`buildRadialContour`) and transported through the path section —
-    /// render-core never re-derives the vertices/radii/smoothing. It renders
-    /// exactly like `Path` (its `Shape::path` carries the closed contour); the
-    /// distinct kind is kept only so the wire round-trips its identity.
+    /// A parametric regular polygon. Its validated parameters live in
+    /// `Shape::radial`; render-core derives the contour from the effective box.
     Polygon,
-    /// A parametric star (task 4.3). Same as `Polygon` — a derived contour in
-    /// the path section — but with interleaved inner vertices. Renders through
-    /// the path silhouette; the kind is preserved for round-trip fidelity.
+    /// A parametric star. Same as `Polygon`, with an inner-radius ratio that
+    /// interleaves one inner anchor between each outer anchor.
     Star,
 }
 
@@ -73,6 +69,18 @@ impl Kind {
             _ => None,
         }
     }
+}
+
+/// Validated parametric inputs for a polygon or star silhouette.
+///
+/// `inner_ratio == None` selects a regular polygon. `Some(ratio)` interleaves
+/// one inner anchor between each pair of outer anchors. The delta reader
+/// attaches this scene-owned model to `Shape`, and the radial geometry kernel
+/// consumes the same type so no render-local duplicate can drift from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RadialShapeData {
+    pub point_count: u16,
+    pub inner_ratio: Option<f32>,
 }
 
 /// One instance component-property VALUE (B.1a — CP component-properties). The
@@ -110,6 +118,14 @@ pub struct Shape {
     pub w: f32,
     pub h: f32,
     pub rotation: f32,
+    /// Deviation of the Y axis from perpendicular, in DEGREES (0 = a rectangle).
+    /// The X axis is `(cos θ, sin θ)` and the Y axis is
+    /// `(cos(θ + 90° − skew), sin(θ + 90° − skew))` — both UNIT vectors, so
+    /// `w`/`h` are the parallelogram's SIDE LENGTHS. The engine rejects
+    /// `|skew| >= 90°` at every persistence boundary, so this side may assume
+    /// the local matrix is invertible. Consumed ONLY through
+    /// `render::transform::local_matrix` / `scene::shapes_pool::local_affine`.
+    pub skew: f32,
     pub opacity: f32,
     pub visible: bool,
     pub clip_content: bool,
@@ -130,6 +146,9 @@ pub struct Shape {
     /// Polyline data — line/arrow kinds only.
     pub points: Option<PointsData>,
     pub path: Option<PathData>,
+    /// Validated polygon/star parameters. Present only for those two kinds;
+    /// authored paths remain exclusively in `path`.
+    pub radial: Option<RadialShapeData>,
     pub image: Option<ImageRef>,
     /// Decoded text container — `text` kind only; `None` for every other kind.
     pub text: Option<TextData>,
@@ -165,8 +184,8 @@ mod tests {
     #[test]
     fn polygon_and_star_kind_bytes_map_to_their_variants() {
         // Task 4.3 — the wire carries polygon=13 / star=14; the reader must map
-        // them (never fail-fast as UnknownKind) so their transported contour is
-        // decoded and rendered like a path.
+        // them (never fail-fast as UnknownKind) so their radial parameters can
+        // be decoded and rendered by the radial builder.
         assert_eq!(Kind::from_byte(KIND_POLYGON), Some(Kind::Polygon));
         assert_eq!(Kind::from_byte(KIND_STAR), Some(Kind::Star));
         // Sanity: the existing path kind is unchanged.
@@ -188,6 +207,7 @@ impl Default for Shape {
             w: 0.0,
             h: 0.0,
             rotation: 0.0,
+            skew: 0.0,
             opacity: 1.0,
             visible: true,
             clip_content: false,
@@ -201,6 +221,7 @@ impl Default for Shape {
             instance_appearance_overrides: 0,
             points: None,
             path: None,
+            radial: None,
             image: None,
             text: None,
             instance_variant: None,

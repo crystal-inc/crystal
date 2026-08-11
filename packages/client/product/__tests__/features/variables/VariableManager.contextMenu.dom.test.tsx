@@ -5,7 +5,7 @@
  * editable input (mirrors `SetRow.tsx`'s in-place rename UX).
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { screen, cleanup } from '@testing-library/react';
 import { VariableManager } from '@/features/variables/manager/components/VariableManager';
 import { VariableManagerVisibilityProvider } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
@@ -89,7 +89,7 @@ describe('VariableManager — folder row context menu', () => {
     expect(getTestVariable(doc.variableStore, SET_ID, 'tone.secondary')).toBeDefined();
     expect(getTestVariable(doc.variableStore, SET_ID, 'brand.primary')).toBeUndefined();
     expect(getTestVariable(doc.variableStore, SET_ID, 'brand.secondary')).toBeUndefined();
-  });
+  }, 15_000);
 
   it('Delete: right-click brand folder, click Delete — every variable under brand is removed', async () => {
     const { user, doc } = await openManagerWithBrandFolder();

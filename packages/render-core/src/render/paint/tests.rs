@@ -13,7 +13,7 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{
     BlendMode, Effect, EffectKind, Fill, GradientStop, ImageFit, ImageRef, Paint as PaintData,
 };
-use crate::scene::shape::{Kind, PropValue, Shape};
+use crate::scene::shape::{Kind, PropValue, RadialShapeData, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::testing::{assert_image_close, golden_update_requested};
 use crate::tiles::grid::TILE_SIZE;
@@ -917,47 +917,59 @@ use crate::tiles::grid::TILE_SIZE;
         // `Matrix::map_rect` over the SAME local-matrix chain (the paint
         // side) — same-code-output parity instead of hand-pinned numbers.
         // Both sides run f32 in the same order, so drift is identical and a
-        // 1e-3 tolerance holds. Combos: rot 0/37/90 × flip on/off on the
-        // parent, one nesting level, with the child itself also cycling
-        // rot × flip.
+        // 1e-3 tolerance holds. Combos: rot 0/37/90 × skew 0/±(non-zero) ×
+        // flip on/off on the parent, one nesting level, with the child itself
+        // also cycling rot × skew × flip. The skew values are signed and
+        // unequal so a twin that dropped the shear, mirrored it, or paired it
+        // with the wrong axis moves the AABB rather than cancelling out; both
+        // are well inside the engine's `|skew| < 90°` persistence bound.
         let rots = [0.0f32, 37.0, 90.0];
+        let skews = [0.0f32, 25.0, -52.5];
         let flips = [false, true];
         for &p_rot in &rots {
-            for &p_flip in &flips {
-                for &c_rot in &rots {
-                    for &c_flip in &flips {
-                        let mut parent = frame(1, 0, 12.5, 30.0, 200.0, 120.0, 0);
-                        parent.rotation = p_rot;
-                        parent.flip_horizontal = p_flip;
-                        let mut child = rect(2, 1, 25.0, 10.0, 80.0, 40.0, 0);
-                        child.rotation = c_rot;
-                        child.flip_horizontal = c_flip;
+            for &p_skew in &skews {
+                for &p_flip in &flips {
+                    for &c_rot in &rots {
+                        for &c_skew in &skews {
+                            for &c_flip in &flips {
+                                let mut parent = frame(1, 0, 12.5, 30.0, 200.0, 120.0, 0);
+                                parent.rotation = p_rot;
+                                parent.skew = p_skew;
+                                parent.flip_horizontal = p_flip;
+                                let mut child = rect(2, 1, 25.0, 10.0, 80.0, 40.0, 0);
+                                child.rotation = c_rot;
+                                child.skew = c_skew;
+                                child.flip_horizontal = c_flip;
 
-                        // Skia side: parent_local · child_local, map the
-                        // child's local rect.
-                        let no_mods = Modifiers::new();
-                        let skia_world =
-                            local_matrix(&no_mods.effective_local(&parent), parent.flip_horizontal)
-                                * local_matrix(&no_mods.effective_local(&child), child.flip_horizontal);
-                        let expected = skia_world.map_rect(Rect::from_wh(child.w, child.h)).0;
+                                // Skia side: parent_local · child_local, map the
+                                // child's local rect.
+                                let no_mods = Modifiers::new();
+                                let skia_world =
+                                    local_matrix(&no_mods.effective_local(&parent))
+                                        * local_matrix(&no_mods.effective_local(&child));
+                                let expected =
+                                    skia_world.map_rect(Rect::from_wh(child.w, child.h)).0;
 
-                        // Pool side: the same chain through the hand-rolled
-                        // Affine composition.
-                        let (cw, ch) = (child.w, child.h);
-                        let mut pool = ShapesPool::new();
-                        pool.upsert(parent);
-                        pool.upsert(child);
-                        let got = pool.world_aabb(2, &no_mods).unwrap();
+                                // Pool side: the same chain through the hand-rolled
+                                // Affine composition.
+                                let (cw, ch) = (child.w, child.h);
+                                let mut pool = ShapesPool::new();
+                                pool.upsert(parent);
+                                pool.upsert(child);
+                                let got = pool.world_aabb(2, &no_mods).unwrap();
 
-                        let eps = 1e-3;
-                        assert!(
-                            (got.x - expected.left).abs() < eps
-                                && (got.y - expected.top).abs() < eps
-                                && (got.w - expected.width()).abs() < eps
-                                && (got.h - expected.height()).abs() < eps,
-                            "rot ({p_rot}, {c_rot}) flip ({p_flip}, {c_flip}) size ({cw}, {ch}): \
-                             expected {expected:?}, got {got:?}"
-                        );
+                                let eps = 1e-3;
+                                assert!(
+                                    (got.x - expected.left).abs() < eps
+                                        && (got.y - expected.top).abs() < eps
+                                        && (got.w - expected.width()).abs() < eps
+                                        && (got.h - expected.height()).abs() < eps,
+                                    "rot ({p_rot}, {c_rot}) skew ({p_skew}, {c_skew}) \
+                                     flip ({p_flip}, {c_flip}) size ({cw}, {ch}): \
+                                     expected {expected:?}, got {got:?}"
+                                );
+                            }
+                        }
                     }
                 }
             }
@@ -966,18 +978,27 @@ use crate::tiles::grid::TILE_SIZE;
         // Box-override case: a rotated box + translation overlay on the child
         // must produce the SAME AABB on the indexing (Affine) side as on the
         // painting (Skia) side — the paint↔indexing twin for gesture overlays.
+        // The override REPLACES the shear and the mirror bit as well, and it is
+        // given the OPPOSITE of each on purpose: the child is committed sheared
+        // and mirrored, the override arrives sheared the other way and
+        // unmirrored, so a twin that read either field off the shape instead of
+        // off `EffectiveLocal` reports a different AABB here.
         let mut parent = frame(1, 0, 12.5, 30.0, 200.0, 120.0, 0);
         parent.rotation = 20.0;
+        parent.skew = -15.0;
         let mut child = rect(2, 1, 25.0, 10.0, 80.0, 40.0, 0);
+        child.skew = 30.0;
         child.flip_horizontal = true;
 
         let mut mods = Modifiers::new();
-        mods.set_box(2, 40.0, -5.0, 160.0, 90.0, 33.0);
+        mods.set_box(2, 40.0, -5.0, 160.0, 90.0, 33.0, -24.0, false);
         mods.set_modifier(2, 7.0, -3.0); // translation composes ON TOP of the box
 
         let eff_child = mods.effective_local(&child);
-        let skia_world = local_matrix(&mods.effective_local(&parent), parent.flip_horizontal)
-            * local_matrix(&eff_child, child.flip_horizontal);
+        assert_eq!(eff_child.skew, -24.0, "the override owns the shear");
+        assert!(!eff_child.flip_horizontal, "the override owns the mirror bit");
+        let skia_world =
+            local_matrix(&mods.effective_local(&parent)) * local_matrix(&eff_child);
         let expected = skia_world
             .map_rect(Rect::from_wh(eff_child.w, eff_child.h))
             .0;
@@ -995,6 +1016,56 @@ use crate::tiles::grid::TILE_SIZE;
                 && (got.h - expected.height()).abs() < eps,
             "box-override parity: expected {expected:?}, got {got:?}"
         );
+    }
+
+    #[test]
+    fn local_matrix_axes_follow_the_skew_convention() {
+        // Pins the SKIA builder straight against the model's convention
+        // (`Shape::skew`), independently of its Affine twin: the mapped X edge
+        // is `w · (cos θ, sin θ)` and the mapped Y edge is
+        // `h · (cos(θ + 90° − s), sin(θ + 90° − s))`.
+        //
+        // Direction AND length are asserted separately. A CSS-style
+        // `skewX`/`skewY` shear tilts an axis by STRETCHING it, so it would
+        // satisfy a direction-only check while making `w`/`h` stop being the
+        // parallelogram's side lengths; here both axes stay exactly `w`/`h`
+        // long. The Affine twin carries the mirror of this test
+        // (`local_affine_axes_follow_the_skew_convention`) and the parity test
+        // above pins the two to each other.
+        let wrap = |deg: f32| ((deg + 180.0).rem_euclid(360.0)) - 180.0;
+        let (w, h) = (100.0f32, 50.0);
+        for &rotation in &[0.0f32, 30.0, 90.0, -125.0] {
+            for &skew in &[0.0f32, 25.0, -52.5, 80.0] {
+                let mut s = rect(1, 0, 10.0, 20.0, w, h, 0);
+                s.rotation = rotation;
+                s.skew = skew;
+                let m = local_matrix(&Modifiers::new().effective_local(&s));
+                let origin = m.map_point((0.0, 0.0));
+                let x_end = m.map_point((w, 0.0));
+                let y_end = m.map_point((0.0, h));
+                let x_axis = (x_end.x - origin.x, x_end.y - origin.y);
+                let y_axis = (y_end.x - origin.x, y_end.y - origin.y);
+
+                let x_deg = wrap(x_axis.1.atan2(x_axis.0).to_degrees());
+                let y_deg = wrap(y_axis.1.atan2(y_axis.0).to_degrees());
+                let ctx = format!("rotation {rotation}° skew {skew}°");
+                assert!(
+                    wrap(x_deg - rotation).abs() < 1e-3,
+                    "{ctx}: X axis at {x_deg}°, want {rotation}°"
+                );
+                assert!(
+                    wrap(y_deg - (rotation + 90.0 - skew)).abs() < 1e-3,
+                    "{ctx}: Y axis at {y_deg}°, want {}°",
+                    wrap(rotation + 90.0 - skew)
+                );
+                let x_len = x_axis.0.hypot(x_axis.1);
+                let y_len = y_axis.0.hypot(y_axis.1);
+                assert!(
+                    (x_len - w).abs() < 1e-3 && (y_len - h).abs() < 1e-3,
+                    "{ctx}: side lengths must stay ({w}, {h}), got ({x_len}, {y_len})"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1053,7 +1124,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut pool = ShapesPool::new();
         pool.upsert(rect(1, 0, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF));
         let mut mods = Modifiers::new();
-        mods.set_box(1, 10.0, 10.0, 100.0, 100.0, 0.0);
+        mods.set_box(1, 10.0, 10.0, 100.0, 100.0, 0.0, 0.0, false);
 
         let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
         assert_eq!(read_px(&mut surface, 95, 95), [255, 0, 0, 255]);
@@ -1089,7 +1160,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut pool = ShapesPool::new();
         pool.upsert(rect(1, 0, 100.0, 100.0, 100.0, 20.0, 0xFF0000FF));
         let mut mods = Modifiers::new();
-        mods.set_box(1, 100.0, 100.0, 100.0, 20.0, 90.0);
+        mods.set_box(1, 100.0, 100.0, 100.0, 20.0, 90.0, 0.0, false);
 
         let mut surface = paint_to_surface(&pool, &mods, &test_viewport());
         // Inside the rotated body, outside the unrotated one.
@@ -2694,24 +2765,14 @@ fn explicit_empty_instance_fill_override_removes_the_inherited_root_fill() {
         assert_eq!(ctx.resolve_swap(9), None, "an unbound swap def keeps the instance's own variant");
     }
 
-    // ── task 4.3: polygon fills its transported contour ──────────────────
+    // ── task 4.3: polygon fills its radial contour ──────────────────
 
-    /// A polygon whose transported radial contour is an up-pointing triangle
-    /// paints its fill through the SAME path silhouette a `path` node uses — a
-    /// pixel proof that `Kind::Polygon` routes through the path tessellation
-    /// (render-core never re-derives the polygon vertices).
+    /// A three-point polygon paints its generated up-pointing triangle contour,
+    /// proving that `Kind::Polygon` consumes the radial record rather than PATH.
     #[test]
-    fn polygon_fills_its_transported_contour() {
-        use crate::scene::paint_data::{FillRule, PathData, PathVertex, SubPath, VertexType};
-
-        let straight = |x: f32, y: f32| PathVertex {
-            x,
-            y,
-            handle_in: None,
-            handle_out: None,
-            vertex_type: VertexType::Straight,
-        };
-        // World (100,100), 100×100 box; LOCAL contour = up-pointing triangle.
+    fn polygon_fills_its_radial_contour() {
+        // World (100,100), 100×100 box; generated LOCAL contour is an
+        // up-pointing triangle.
         let poly = Shape {
             id: 1,
             parent: 0,
@@ -2721,16 +2782,9 @@ fn explicit_empty_instance_fill_override_removes_the_inherited_root_fill() {
             w: 100.0,
             h: 100.0,
             fills: solid_fills(0xF5A623FF), // amber
-            path: Some(PathData {
-                fill_rule: FillRule::NonZero,
-                sub_paths: vec![SubPath::new(
-                    true,
-                    vec![
-                        straight(50.0, 0.0),
-                        straight(100.0, 100.0),
-                        straight(0.0, 100.0),
-                    ],
-                )],
+            radial: Some(RadialShapeData {
+                point_count: 3,
+                inner_ratio: None,
             }),
             ..Shape::default()
         };

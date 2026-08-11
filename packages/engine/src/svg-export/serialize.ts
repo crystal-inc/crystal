@@ -10,6 +10,13 @@ import {
   type ExportDegradation,
   type ExportReport,
 } from '../export';
+import {
+  concatAffine,
+  IDENTITY_AFFINE,
+  mapAffinePoint,
+  nodeLocalAffine,
+  type Affine2D,
+} from '../geometry/affine';
 import type { SerializeSvgOptions } from './types';
 import { createIdGen, type DegradationKind, type SerializeContext } from './context';
 import { nodeTransformAttr } from './svgTransform';
@@ -249,9 +256,15 @@ function emitTree(
 
 /**
  * Axis-aligned union of the subtree's transformed node boxes in root-local
- * coordinates. The export strips the root transform, so descendant world
- * positions/rotations are made relative to that root before their four corners
- * are projected through the shared transformed-box helper.
+ * coordinates. The export strips the root transform, so each descendant's local
+ * matrix is composed onto its parent's — one pass over the subtree, one matrix
+ * per node — before its four corners are projected.
+ *
+ * Every matrix here comes from `nodeLocalAffine`, the canonical converter. This
+ * file used to carry its own copy of that formula, built from `Math.cos`/`sin`
+ * and blind to `skew`; a sheared node therefore contributed the bounds of an
+ * unsheared box, silently and with no error. A private converter cannot be kept
+ * in step with the shared one, which is why there is now only the shared one.
  */
 function unionBounds(graph: SceneGraphLike, root: BaseNode): ViewBox {
   let minX = Infinity;
@@ -259,15 +272,15 @@ function unionBounds(graph: SceneGraphLike, root: BaseNode): ViewBox {
   let maxX = -Infinity;
   let maxY = -Infinity;
 
-  const identity: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
-  const stack: Array<{ node: BaseNode; matrix: Affine }> = [{ node: root, matrix: identity }];
+  const stack: Array<{ node: BaseNode; matrix: Affine2D }> = [
+    { node: root, matrix: IDENTITY_AFFINE },
+  ];
   while (stack.length > 0) {
     const { node, matrix } = stack.pop()!;
     if (!node.components.appearance.visible) continue;
     const t = node.components.transform;
     for (const point of [[0, 0], [t.width, 0], [t.width, t.height], [0, t.height]] as const) {
-      const x = matrix.a * point[0] + matrix.c * point[1] + matrix.e;
-      const y = matrix.b * point[0] + matrix.d * point[1] + matrix.f;
+      const { x, y } = mapAffinePoint(matrix, { x: point[0], y: point[1] });
       minX = Math.min(minX, x);
       minY = Math.min(minY, y);
       maxX = Math.max(maxX, x);
@@ -275,7 +288,7 @@ function unionBounds(graph: SceneGraphLike, root: BaseNode): ViewBox {
     }
     for (const id of graph.getChildIds(node.id)) {
       const child = graph.getNode(id);
-      if (child) stack.push({ node: child, matrix: multiplyAffine(matrix, nodeLocalAffine(child)) });
+      if (child) stack.push({ node: child, matrix: concatAffine(matrix, nodeLocalAffine(child)) });
     }
   }
 
@@ -283,44 +296,4 @@ function unionBounds(graph: SceneGraphLike, root: BaseNode): ViewBox {
     return { x: 0, y: 0, w: root.components.transform.width, h: root.components.transform.height };
   }
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
-}
-
-interface Affine { a: number; b: number; c: number; d: number; e: number; f: number }
-
-function nodeLocalAffine(node: BaseNode): Affine {
-  const t = node.components.transform;
-  const apply = (x: number, y: number) => {
-    const cx = t.width / 2;
-    const cy = t.height / 2;
-    const px = t.flipHorizontal ? t.width - x : x;
-    const rad = (t.rotation * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    return {
-      x: t.x + cx + (px - cx) * cos - (y - cy) * sin,
-      y: t.y + cy + (px - cx) * sin + (y - cy) * cos,
-    };
-  };
-  const origin = apply(0, 0);
-  const xBasis = apply(1, 0);
-  const yBasis = apply(0, 1);
-  return {
-    a: xBasis.x - origin.x,
-    b: xBasis.y - origin.y,
-    c: yBasis.x - origin.x,
-    d: yBasis.y - origin.y,
-    e: origin.x,
-    f: origin.y,
-  };
-}
-
-function multiplyAffine(parent: Affine, local: Affine): Affine {
-  return {
-    a: parent.a * local.a + parent.c * local.b,
-    b: parent.b * local.a + parent.d * local.b,
-    c: parent.a * local.c + parent.c * local.d,
-    d: parent.b * local.c + parent.d * local.d,
-    e: parent.a * local.e + parent.c * local.f + parent.e,
-    f: parent.b * local.e + parent.d * local.f + parent.f,
-  };
 }

@@ -223,6 +223,7 @@ describe('CanvasAccessibilityController', () => {
   }
 
   it('materializes the initial graph parent-first in child order and suppresses hidden branches', () => {
+    installSteppingClock();
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('frame', 'frame'));
     graph.addNode(sceneNode('first'), 'frame');
@@ -233,6 +234,7 @@ describe('CanvasAccessibilityController', () => {
     const { provider } = makeProvider(graph);
 
     new CanvasAccessibilityController(host, provider).start();
+    flushAllFrames();
 
     const frame = host.querySelector<HTMLElement>('[data-node-id="frame"]');
     expect(frame).not.toBeNull();
@@ -269,8 +271,11 @@ describe('CanvasAccessibilityController', () => {
     upsert.mockClear();
     graph.updateComponent('rect-1', 'transform', { x: 320, y: 280 });
     flushFrame();
-    expect((original as HTMLElement).style.transform).toContain(
-      'translate(320px, 280px)',
+    // The whole matrix, not a substring of it: an unrotated node's placement is
+    // the identity basis plus its position, so this says the move landed AND
+    // that nothing else did.
+    expect((original as HTMLElement).style.transform).toBe(
+      'matrix(1, 0, 0, 1, 320, 280)',
     );
     expect(host.querySelector('[data-node-id="child"]')).toBe(child);
     expect(upsert).toHaveBeenCalledTimes(1);
@@ -860,7 +865,7 @@ describe('CanvasAccessibilityController', () => {
     expect(upsert).toHaveBeenCalledTimes(1);
     expect(upsert.mock.calls[0]![0].id).toBe('child');
     const settledTransform = child.style.transform;
-    expect(settledTransform).toContain('translate(42px, 7px)');
+    expect(settledTransform).toBe('matrix(1, 0, 0, 1, 42, 7)');
 
     // A viewport change writes zero node styles — the node transform is untouched.
     upsert.mockClear();

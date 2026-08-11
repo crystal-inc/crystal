@@ -15,6 +15,8 @@
  *         contour stays finite and free of proper self-intersection for ANY
  *         requested radius, however large;
  *   I-R9: corner smoothing in [0, 1] keeps every anchor + handle coordinate finite.
+ *   I-R10: every finite signed/zero box keeps anchors inside that signed box
+ *          and handles finite; non-finite dimensions fail closed.
  */
 import { describe, expect } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
@@ -208,6 +210,10 @@ describe('radialShapePoints range validation', () => {
 // -- I-R8 / I-R9 : corner radius clamping + smoothing on the built contour ---
 
 const arbWH = fc.double({ min: 1, max: 4000, noNaN: true, noDefaultInfinity: true });
+const arbSignedDimension = fc.oneof(
+  fc.constant(0),
+  fc.double({ min: -4000, max: 4000, noNaN: true, noDefaultInfinity: true }),
+);
 
 describe('buildRadialContour corner radius + smoothing invariants', () => {
   it.prop([
@@ -269,4 +275,62 @@ describe('buildRadialContour corner radius + smoothing invariants', () => {
       });
     },
   );
+
+  it.prop([
+    arbCount,
+    fc.option(arbRatio, { nil: undefined }),
+    arbSignedDimension,
+    arbSignedDimension,
+    fc.double({ min: 0, max: 5000, noNaN: true, noDefaultInfinity: true }),
+    fc.double({ min: 0, max: 1, noNaN: true, noDefaultInfinity: true }),
+  ])(
+    'I-R10: finite signed and zero boxes preserve in-box anchors and finite handles',
+    (pointCount, innerRatio, width, height, cornerRadius, cornerSmoothing) => {
+      const sub = buildRadialContour({
+        pointCount,
+        innerRatio,
+        width,
+        height,
+        cornerRadius,
+        cornerSmoothing,
+      });
+      expect(sub).not.toBeNull();
+      expect(handlesFinite(sub!.vertices)).toBe(true);
+      for (const vertex of sub!.vertices) {
+        expect(vertex.x).toBeGreaterThanOrEqual(Math.min(0, width) - EPS);
+        expect(vertex.x).toBeLessThanOrEqual(Math.max(0, width) + EPS);
+        expect(vertex.y).toBeGreaterThanOrEqual(Math.min(0, height) - EPS);
+        expect(vertex.y).toBeLessThanOrEqual(Math.max(0, height) + EPS);
+      }
+    },
+  );
+
+  it('I-R10: smoothing may place finite Bézier controls outside the anchor box', () => {
+    const sub = buildRadialContour({
+      pointCount: 4,
+      width: 100,
+      height: 100,
+      cornerRadius: 10,
+      cornerSmoothing: 1,
+    });
+    expect(sub).not.toBeNull();
+    expect(handlesFinite(sub!.vertices)).toBe(true);
+    const first = sub!.vertices[0]!;
+    expect(first.handleOut).not.toBeNull();
+    expect(first.y + first.handleOut!.y).toBeCloseTo(-0.739418023, 8);
+  });
+
+  it('I-R10: non-finite dimensions fail closed', () => {
+    const invalidDimensions: ReadonlyArray<readonly [number, number]> = [
+      [Number.NaN, 100],
+      [Number.POSITIVE_INFINITY, 100],
+      [Number.NEGATIVE_INFINITY, 100],
+      [100, Number.NaN],
+      [100, Number.POSITIVE_INFINITY],
+      [100, Number.NEGATIVE_INFINITY],
+    ];
+    for (const [width, height] of invalidDimensions) {
+      expect(buildRadialContour({ pointCount: 5, width, height })).toBeNull();
+    }
+  });
 });

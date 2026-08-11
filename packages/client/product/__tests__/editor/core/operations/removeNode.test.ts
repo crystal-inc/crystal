@@ -33,6 +33,15 @@ describe('removeNode — atomic deletion', () => {
     return res.data!.nodeId;
   }
 
+  it('returns remove-failed instead of rejecting when the active graph is unavailable', async () => {
+    useSceneStore.setState({ graph: null } as never);
+
+    await expect(removeNode({ nodeIds: ['missing' as never] })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'remove-failed' },
+    });
+  });
+
   it('removes the group when its only child is deleted, and restores both on undo', async () => {
     const groupId = await insert('group', null);
     const childId = await insert('rect', groupId);

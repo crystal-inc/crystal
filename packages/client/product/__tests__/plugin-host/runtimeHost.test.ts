@@ -46,11 +46,14 @@ function storeWith(value: InstalledPluginArtifact | undefined): PluginArtifactSt
       }
     : undefined;
   return {
-    getActive: vi.fn(async () => ({ ok: true, value: installation })),
-    listActive: vi.fn(async () => ({ ok: true, value: installation ? [installation] : [] })),
-    activate: vi.fn(async () => ({ ok: true, value: undefined })),
-    updateGrants: vi.fn(async () => ({ ok: true, value: undefined })),
-    remove: vi.fn(async () => ({ ok: true, value: undefined })),
+    getActive: vi.fn<PluginArtifactStore['getActive']>(async () => ({ ok: true, value: installation })),
+    listActive: vi.fn<PluginArtifactStore['listActive']>(async () => ({
+      ok: true,
+      value: installation ? [installation] : [],
+    })),
+    activate: vi.fn<PluginArtifactStore['activate']>(async () => ({ ok: true, value: undefined })),
+    updateGrants: vi.fn<PluginArtifactStore['updateGrants']>(async () => ({ ok: true, value: undefined })),
+    remove: vi.fn<PluginArtifactStore['remove']>(async () => ({ ok: true, value: undefined })),
   };
 }
 
@@ -58,7 +61,7 @@ describe('web plugin runtime contract', () => {
   it('starts only the injected sandbox VM over an active immutable artifact and closes exactly once', async () => {
     const stop = vi.fn(async () => undefined);
     const vm: PluginVm = {
-      start: vi.fn(async (input) => ({
+      start: vi.fn<PluginVm['start']>(async (input) => ({
         sessionId: input.sessionId,
         closed: new Promise(() => {}),
         post: vi.fn(async () => undefined),

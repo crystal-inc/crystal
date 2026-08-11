@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';

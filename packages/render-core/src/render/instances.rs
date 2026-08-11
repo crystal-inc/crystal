@@ -231,8 +231,8 @@ pub fn snapshot_blit_rect(variant: &Shape, bake_bounds: Rect) -> Rect {
 
 /// The base matrix that renders a variant subtree into a snapshot surface so the
 /// variant's BODY lands at local `(0, 0, w, h)`. Cancels the variant's own
-/// stored `(x, y)` so its `local_matrix` (`T(x+w/2,…)·R·F·T(-w/2,…)`) composes
-/// down to a center-pivot placement at `(w/2, h/2)` — i.e. the variant fills the
+/// stored `(x, y)` so its center-pivot `local_matrix` (see `render/transform.rs`)
+/// composes down to a center-pivot placement at `(w/2, h/2)` — i.e. the variant fills the
 /// surface's top-left box, and its descendants ride along in their relative
 /// positions. The snapshot is baked at device factor `factor` (capped scale,
 /// see `snapshot_factor`).

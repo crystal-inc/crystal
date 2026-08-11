@@ -249,7 +249,7 @@ describe('exitEditing — empty-delete contract', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
     setCurrentDoc(doc);
     const pageA = doc.getPages()[0]!;
-    const pageBId = await doc.addPage();
+    const pageBId = doc.addPage('Page B');
     const pageB = doc.getPage(pageBId)!;
 
     // Active page = A. User edits an empty text node on A.

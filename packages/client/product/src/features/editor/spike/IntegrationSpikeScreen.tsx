@@ -249,6 +249,8 @@ export function IntegrationSpikeScreen() {
           width: t.width,
           height: t.height,
           rotation: t.rotation,
+          skew: t.skew ?? 0,
+          flipHorizontal: t.flipHorizontal ?? false,
         };
       };
     };

@@ -84,8 +84,12 @@
  *   setModifier         | SET_MODIFIER        | u32 id ++ f32 × 2: tx, ty
  *                       |                     |   tx,ty = WORLD-units LOCAL delta
  *                       |                     |   (PresenceModifierBridge)
- *   setModifierBox      | SET_MODIFIER_BOX    | u32 id ++ f32 × 5: x, y, w, h, rotation
- *                       |                     |   x,y,w,h = LOCAL world-units box; rotation = DEGREES
+ *   setModifierBox      | SET_MODIFIER_BOX    | u32 × 2: id, flipHorizontal (0/1)
+ *                       |                     |   ++ f32 × 6: x, y, w, h, rotation, skew
+ *                       |                     |   x,y,w,h = LOCAL world-units box; rotation,skew =
+ *                       |                     |   DEGREES. The mirror bit rides in the u32 run
+ *                       |                     |   because the wire has no bool, keeping the body
+ *                       |                     |   two aligned scalar runs.
  *                       |                     |   (engine passthrough; PresenceModifierBridge)
  *   setModifierCorner   | SET_MODIFIER_CORNER | u32 id ++ f32 × 4: world-units radii
  *                       |                     |   [tl,tr,br,bl] (PresenceModifierBridge)
@@ -350,8 +354,11 @@ export function createTauriRenderCoreHost(
     setModifier(id, tx, ty): void {
       bufferFrameRecord(FRAME_RECORD.SET_MODIFIER, idF32Body(id, [tx, ty]));
     },
-    setModifierBox(id, x, y, w, h, rotation): void {
-      bufferFrameRecord(FRAME_RECORD.SET_MODIFIER_BOX, idF32Body(id, [x, y, w, h, rotation]));
+    setModifierBox(id, x, y, w, h, rotation, skew, flipHorizontal): void {
+      bufferFrameRecord(
+        FRAME_RECORD.SET_MODIFIER_BOX,
+        withHeader([id, flipHorizontal ? 1 : 0], f32Body([x, y, w, h, rotation, skew])),
+      );
     },
     setModifierCorner(id, r0, r1, r2, r3): void {
       bufferFrameRecord(FRAME_RECORD.SET_MODIFIER_CORNER, idF32Body(id, [r0, r1, r2, r3]));

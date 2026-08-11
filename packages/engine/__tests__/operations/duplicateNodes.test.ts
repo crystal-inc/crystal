@@ -5,6 +5,11 @@ import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment'
 import { textFragmentToPmJson } from '../../src/nodes/text/textDocFragment';
 import { duplicateNodes } from '../../src/operations/duplicateNodes';
 import { canonicalLinearSegment, getWorldTransform } from '../../src/geometry';
+import {
+  expectSamePoints,
+  PIXEL_SNAP_TOLERANCE,
+  worldCorners,
+} from './_worldPlacement';
 
 const RICH_TEXT_DOC_JSON = {
   type: 'doc',
@@ -60,6 +65,22 @@ function createRichTextNode() {
 }
 
 describe('duplicateNodes', () => {
+  it.each([
+    ['rotation', 41, { rotation: 41, skew: -13 }],
+    ['skew', 22, { rotation: 17, skew: 22 }],
+  ] as const)('preserves both transform basis fields after a partial %s update', (field, value, expected) => {
+    const graph = createStandaloneSceneGraph();
+    const source = createNode('rect', {
+      transform: { x: 1, y: 2, width: 30, height: 40, rotation: 17, skew: -13 },
+    });
+    graph.addNode(source);
+    graph.updateComponent(source.id, 'transform', { [field]: value });
+
+    const [duplicateId] = duplicateNodes(graph, [source.id]);
+
+    expect(graph.getNode(duplicateId!)?.components.transform).toMatchObject(expected);
+  });
+
   it('duplicates a text node with an independent equivalent text document', () => {
     const graph = createStandaloneSceneGraph();
     const source = createRichTextNode();
@@ -197,6 +218,112 @@ describe('duplicateNodes', () => {
     expect(newNode.components.fills).toBeUndefined();
     expect(newNode.components.strokes).toBeUndefined();
     expect(newNode.components.effects).toBeUndefined();
+  });
+
+  it.each([
+    ['rotation', 31, { rotation: 31, skew: -13 }],
+    ['skew', -21, { rotation: 17, skew: -21 }],
+  ] as const)(
+    'variant instance preserves its transform basis and world corners after a partial %s update under a neutral ComponentSet',
+    (field, value, expected) => {
+      const graph = createStandaloneSceneGraph();
+      const set = createNode('frame', {
+        transform: { x: 100, y: 50, width: 200, height: 100, rotation: 0 },
+      });
+      graph.addNode(set);
+      graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+      graph.updateComponent(set.id, 'component', { isComponent: true });
+      graph.updateComponent(set.id, 'children', {});
+
+      const variant = createNode('frame', {
+        transform: {
+          x: 10,
+          y: 20,
+          width: 100,
+          height: 80,
+          rotation: 17,
+          skew: -13,
+        },
+      });
+      graph.addNode(variant, set.id);
+      graph.updateComponent(variant.id, 'component', { isComponent: true });
+      graph.updateComponent(set.id, 'componentSet', {
+        defaultVariantId: variant.id,
+      });
+      graph.updateComponent(variant.id, 'transform', { [field]: value });
+      const before = worldCorners(graph, variant.id);
+
+      const [instanceId] = duplicateNodes(graph, [variant.id]);
+
+      expectSamePoints(worldCorners(graph, instanceId!), before, PIXEL_SNAP_TOLERANCE);
+      expect(graph.getNode(instanceId!)?.components.transform).toMatchObject(expected);
+    },
+  );
+
+  it('variant instance preserves the source pose under a rotated ancestor', () => {
+    // The instance is parented one level UP from the variant, so its stored
+    // position is measured along the target parent's axes. Differencing the two
+    // world positions measures along WORLD axes instead — correct only while the
+    // chain is unrotated.
+    const graph = createStandaloneSceneGraph();
+
+    const rotated = createNode('frame', {
+      transform: { x: 10, y: 20, width: 600, height: 600, rotation: 40 },
+    });
+    graph.addNode(rotated);
+
+    const set = createNode('frame', {
+      transform: { x: 50, y: 60, width: 200, height: 100, rotation: 15 },
+    });
+    graph.addNode(set, rotated.id);
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+    graph.updateComponent(set.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'children', {});
+
+    const variant = createNode('frame', {
+      transform: { x: 10, y: 20, width: 100, height: 100, rotation: 25 },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+
+    const before = worldCorners(graph, variant.id);
+
+    const [newId] = duplicateNodes(graph, [variant.id]);
+    expect(graph.getNode(newId!)!.parentId).toBe(rotated.id);
+
+    // Same four corners on screen: position AND orientation carried across,
+    // to within the whole-unit snap the graph applies to the stored position.
+    expectSamePoints(worldCorners(graph, newId!), before, PIXEL_SNAP_TOLERANCE);
+  });
+
+  it('gives the instance a local rotation that is not wrapped away from the source', () => {
+    // The local rotation must not be built by subtracting two independently
+    // wrapped world angles: a variant at -30 under an unrotated set would come
+    // back as 330 and show in the properties panel as a rotation nobody applied.
+    const graph = createStandaloneSceneGraph();
+    const set = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0 },
+    });
+    graph.addNode(set);
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+    graph.updateComponent(set.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'children', {});
+
+    const variant = createNode('frame', {
+      transform: { x: 10, y: 20, width: 100, height: 100, rotation: -30 },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+
+    const [newId] = duplicateNodes(graph, [variant.id]);
+
+    expect(graph.getNode(newId!)!.components.transform.rotation).toBe(-30);
   });
 
   it('variant instance preserves the source variant world position', () => {

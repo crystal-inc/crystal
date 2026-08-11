@@ -174,6 +174,7 @@ catalog contains only:
 empty
 text-properties
 component-instance-property-overrides
+selection-transforms
 ```
 
 `component-instance-property-overrides` prepares a main component and three

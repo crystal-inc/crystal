@@ -17,7 +17,6 @@
  * verify the wiring: pointerdown → engine helper → PM selection.
  */
 /** @jest-environment jsdom */
-import React from 'react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';

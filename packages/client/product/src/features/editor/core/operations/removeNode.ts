@@ -29,19 +29,19 @@ export async function removeNode(input: RemoveNodeInput): Promise<OperationResul
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  const graph = requireGraph();
-  const page = findScenePage(doc, graph);
-  if (!page) {
-    return {
-      ok: false,
-      error: {
-        code: 'remove-failed',
-        message: 'Active scene graph does not belong to the current workspace document',
-      },
-    };
-  }
-
   try {
+    const graph = requireGraph();
+    const page = findScenePage(doc, graph);
+    if (!page) {
+      return {
+        ok: false,
+        error: {
+          code: 'remove-failed',
+          message: 'Active scene graph does not belong to the current workspace document',
+        },
+      };
+    }
+
     await runWorkspaceAction(doc, 'Delete', (mutation) =>
       _removeNode(mutation.scene(page.id), input),
     );

@@ -48,10 +48,14 @@ const NATIVE_GATES = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
   "specs/editor/creation/native-pointer.gate.e2e.ts",
 ] as const;
+const TRANSFORM_SPECS = [
+  'specs/editor/transforms/selection-transforms.e2e.ts',
+] as const;
 
 const ORDINARY_PRODUCT_SPECS = [
   ...ORDINARY_CREATION_SPECS,
   ...COMPONENT_OVERRIDE_SPECS,
+  ...TRANSFORM_SPECS,
 ].toSorted();
 
 test("components resolves the instance property override contracts", () => {
@@ -77,7 +81,7 @@ test("smoke resolves exactly the complete Frame creation contract", () => {
   );
 });
 
-test("full and editor resolve all ordinary component and creation contracts", () => {
+test("full and editor resolve all ordinary product contracts", () => {
   for (const name of ["full", "editor"] as const) {
     assert.deepEqual(
       resolveSpecSelection({ kind: "suites", names: [name] }, WEB_TARGET),

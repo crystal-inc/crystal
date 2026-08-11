@@ -76,6 +76,7 @@ interface WebRecording {
 
 function installWebBrowser(options?: {
   readonly performError?: Error;
+  readonly releaseError?: Error;
 }): WebRecording {
   const performCalls: WebRecording["performCalls"] = [];
   const releaseCalls: WebRecording["releaseCalls"] = [];
@@ -103,6 +104,7 @@ function installWebBrowser(options?: {
       },
       async inputReleaseActions(parameters: { context: string }) {
         releaseCalls.push(parameters);
+        if (options?.releaseError !== undefined) throw options.releaseError;
       },
       async getElementRect() {
         return BOUNDS;
@@ -349,6 +351,7 @@ test("public pointer input exposes only the approved physical day-zero surface",
     [
       "clickBounds",
       "clickControl",
+      "beginDragBoundsBy",
       "doubleClick",
       "dragBounds",
       "dragBoundsAndCancel",
@@ -566,6 +569,123 @@ test("web named gestures each submit exactly one complete compiled sequence", as
     );
   }
   assert.deepEqual(recording.classicCalls, []);
+  assert.deepEqual(recording.executeCalls, []);
+});
+
+test("web beginDragBoundsBy leaves the button and modifier held for a probe, then releases once", async () => {
+  const recording = installWebBrowser();
+  const input = createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+
+  const held = await input.beginDragBoundsBy(
+    BOUNDS,
+    { x: 60, y: 40 },
+    { whileHolding: ["Control"] },
+  );
+  assert.equal(recording.performCalls.length, 1);
+  assert.deepEqual(recording.releaseCalls, []);
+  const sources = recording.performCalls[0]?.actions;
+  assert.ok(sources);
+  const pointer = sources.find((source) => source.type === "pointer");
+  const key = sources.find((source) => source.type === "key");
+  assert.equal(pointer?.actions.at(-1)?.type, "pointerMove");
+  assert.equal(key?.actions[0]?.type, "keyDown");
+  assert.equal(key?.actions.some((action) => action.type === "keyUp"), false);
+
+  const probeFailure = new Error("live screenshot failed");
+  await assert.rejects(
+    async () => {
+      try {
+        throw probeFailure;
+      } finally {
+        await held.release();
+      }
+    },
+    (error) => error === probeFailure,
+  );
+  await held.release();
+  assert.deepEqual(recording.releaseCalls, [
+    { context: "top-level-context" },
+  ]);
+});
+
+test("held release failure is stable across duplicate public release calls", async () => {
+  const releaseFailure = new Error("release failed");
+  const recording = installWebBrowser({ releaseError: releaseFailure });
+  const held = await createInput(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+  ).beginDragBoundsBy(BOUNDS, { x: 20, y: 10 });
+
+  await assert.rejects(held.release(), (error) => error === releaseFailure);
+  await assert.rejects(held.release(), (error) => error === releaseFailure);
+  assert.deepEqual(recording.releaseCalls, [
+    { context: "top-level-context" },
+  ]);
+});
+
+test("web held dispatch preserves its protocol failure after cleanup", async () => {
+  const performFailure = new Error("held perform failed");
+  const recording = installWebBrowser({ performError: performFailure });
+  const input = createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+
+  await assert.rejects(
+    input.beginDragBoundsBy(BOUNDS, { x: 20, y: 10 }),
+    (error) => error === performFailure,
+  );
+  assert.equal(recording.performCalls.length, 1);
+  assert.deepEqual(recording.releaseCalls, [
+    { context: "top-level-context" },
+  ]);
+});
+
+test("web held dual failure keeps the perform error primary and records cleanup evidence", async () => {
+  clearActionTrace();
+  const performFailure = new Error("held perform failed");
+  const cleanupFailure = new Error("held cleanup failed");
+  const recording = installWebBrowser({
+    performError: performFailure,
+    releaseError: cleanupFailure,
+  });
+  const input = createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+
+  await assert.rejects(
+    input.beginDragBoundsBy(BOUNDS, { x: 20, y: 10 }),
+    (error) => error === performFailure,
+  );
+  assert.equal(recording.performCalls.length, 1);
+  assert.deepEqual(recording.releaseCalls, [
+    { context: "top-level-context" },
+  ]);
+  const [entry] = readActionTrace();
+  assert.ok(entry && "sources" in entry);
+  assert.equal(entry.id, "held-drag");
+  assert.equal(entry.outcome, "failed");
+  assert.deepEqual(entry.error, {
+    name: "Error",
+    message: "held perform failed",
+  });
+  assert.deepEqual(entry.cleanupError, {
+    name: "Error",
+    message: "held cleanup failed",
+  });
+});
+
+test("unsupported profiles reject held drag before any pointer dispatch", async () => {
+  const recording = installMacBrowser();
+  const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
+
+  await assert.rejects(
+    input.beginDragBoundsBy(BOUNDS, { x: 60, y: 40 }),
+    (error: unknown) => {
+      assert.ok(error instanceof InputUnavailableError);
+      assert.equal(error.adapterKey, "macos-w3c");
+      assert.equal(error.sequenceId, "held-drag");
+      return true;
+    },
+  );
+  assert.deepEqual(recording.performCalls, []);
+  assert.deepEqual(recording.releaseCalls, []);
+  assert.deepEqual(recording.nativeCalls, []);
   assert.deepEqual(recording.executeCalls, []);
 });
 

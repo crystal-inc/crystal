@@ -5,6 +5,13 @@ import { createNode } from '../../src/nodes/factory';
 
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
 import type { Fill } from '@repo/paint';
+import {
+  evaluateSvgTransform,
+  firstTransformAttr,
+  localCorners,
+  mapPoint,
+  parseViewBox,
+} from './_svgTransformList';
 
 const redFill: Fill = { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true };
 
@@ -99,7 +106,70 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     graph.addNode(child, frame.id);
 
     const { svg } = serializeNodeToSvg(graph, frame.id);
-    expect(svg).toContain('<g transform="translate(30 40) rotate(45 40 20)">');
+    expect(svg).toContain('<g transform="matrix(0.707107 0.707107 -0.707107 0.707107 55.858 17.574)">');
+  });
+
+  /**
+   * The viewBox and the drawn shape are ONE claim, and they used to be made by
+   * two different converters.
+   *
+   * `unionBounds` sizes the viewBox by mapping each node's corners through
+   * `nodeLocalAffine` — the canonical converter, shear included. The transform
+   * attribute was written separately, in SVG's named operations, and carried no
+   * shear at all. A sheared node therefore exported with a viewBox measured for
+   * the parallelogram and a rectangle drawn upright inside it: the document
+   * promised a box the content never reached, with no error anywhere.
+   *
+   * So this asserts the two agree, by evaluating the emitted attribute under
+   * SVG's own grammar and mapping the child's corners through it. The check is
+   * about GEOMETRY, not about notation — it says nothing about which functions
+   * the attribute uses, and would survive another change of text form.
+   *
+   * Two things about the fixture are load-bearing, because a viewBox the SHEAR
+   * does not decide would make this pass for the wrong reason:
+   *
+   *   - the sheared child STRICTLY CONTAINS the 10×10 root frame on all four
+   *     sides, and the union is taken over the subtree (`contentsOnly: false`),
+   *     so every edge of the viewBox is the child's and none is the frame's;
+   *   - the shear is 40°, which widens a 100-tall box by 100·sin 40° ≈ 64 units
+   *     — 54% of its own width, so an unsheared rect cannot be mistaken for a
+   *     rounding difference.
+   */
+  it('draws a sheared node across the whole viewBox its shear sized', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    graph.addNode(frame);
+    const sheared = createNode('rect', {
+      transform: { x: -50, y: -40, width: 120, height: 100, rotation: 0, skew: 40 },
+      fills: { fills: [redFill] },
+    });
+    graph.addNode(sheared, frame.id);
+
+    const { svg } = serializeNodeToSvg(graph, frame.id, { contentsOnly: false });
+
+    const drawn = localCorners(120, 100).map((corner) =>
+      mapPoint(evaluateSvgTransform(firstTransformAttr(svg)), corner),
+    );
+    const viewBox = parseViewBox(svg);
+    const xs = drawn.map((p) => p.x);
+    const ys = drawn.map((p) => p.y);
+
+    // The shear is what makes the box wider than the node, and by how much is
+    // the whole reason `skewX` is the wrong notation: this model's Y axis is the
+    // UNIT `(sin k, cos k)`, so the box widens by `h·sin k` and SHORTENS to
+    // `h·cos k`. SVG's `skewX(k)` would send it to `(tan k, 1)` — the same
+    // direction, `sec k` too long — widening by `h·tan k` and keeping the full
+    // height. At 40° those differ by 20 units of width and 23 of height.
+    const shear = (40 * Math.PI) / 180;
+    expect(viewBox.w).toBeCloseTo(120 + 100 * Math.sin(shear), 3);
+    expect(viewBox.h).toBeCloseTo(100 * Math.cos(shear), 3);
+
+    expect(Math.min(...xs)).toBeCloseTo(viewBox.x, 3);
+    expect(Math.min(...ys)).toBeCloseTo(viewBox.y, 3);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(viewBox.w, 3);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(viewBox.h, 3);
   });
 
   it('skips an invisible node', () => {
@@ -182,6 +252,30 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     // Root rotation is stripped. The 90° parent maps its own box to x=90..110
     // and the child to x=95..105; union with the root remains 0..110 × 0..100.
     expect(svg).toContain('viewBox="0 0 110 100"');
+  });
+
+  it('contentsOnly:false unions the SHEARED corners of a skewed descendant', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    graph.addNode(frame);
+    const child = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0, skew: 45 },
+      fills: { fills: [redFill] },
+    });
+    graph.addNode(child, frame.id);
+
+    const { svg } = serializeNodeToSvg(graph, frame.id, { contentsOnly: false });
+
+    // At skew 45 the Y axis tilts to (sin 45, cos 45), so the box shears about
+    // its own centre: the corners land at x = ∓35.355 and 64.645 / 135.355, and
+    // y shrinks to 14.645..85.355. Union with the frame's own 100×100 box gives
+    // x = -35.355..135.355 and y = 0..100.
+    //
+    // This is the assertion the deleted private converter could not satisfy: it
+    // rebuilt the matrix from `rotation` alone, so it reported this child as an
+    // upright 100×100 box and left the viewBox at "0 0 100 100" — no error, just
+    // an export cropped through the shape.
+    expect(svg).toContain('viewBox="-35.355 0 170.711 100"');
   });
 });
 

@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, type RenderResult } from '@testing-library/react';
 import { vi } from 'vitest';
 import type {
   WorkspaceCatalog,
@@ -49,10 +49,13 @@ export function workspace(
   };
 }
 
+// The return type is stated rather than inferred: the inferred one names
+// `@testing-library/dom`'s query types through a pnpm-internal path, which is
+// not portable across a `.d.ts` boundary.
 export function renderCollection(
   path: '/recent' | '/drafts',
   catalog: WorkspaceCatalog,
-) {
+): RenderResult {
   window.history.replaceState(null, '', path);
   const localServices = createLocalProductServices();
   return render(

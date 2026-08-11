@@ -16,7 +16,7 @@ const VIEWPORT_ID = { x: 0, y: 0, scale: 1 } as const;
 
 describe('computeContainerLabelLayout', () => {
   it('places anchor at the unrotated top-left lifted by GAP (identity viewport)', () => {
-    const layout = computeContainerLabelLayout(100, 200, 50, 30, 0, VIEWPORT_ID, 6);
+    const layout = computeContainerLabelLayout(100, 200, 50, 30, 0, 0, VIEWPORT_ID, 6);
     expect(layout.x).toBe(100);
     expect(layout.y).toBe(200 - 6);
     expect(layout.maxWidth).toBe(50);
@@ -24,7 +24,7 @@ describe('computeContainerLabelLayout', () => {
 
   it('applies viewport scale + translation', () => {
     const layout = computeContainerLabelLayout(
-      100, 200, 50, 30, 0,
+      100, 200, 50, 30, 0, 0,
       { x: 10, y: 20, scale: 2 },
       6,
     );
@@ -36,7 +36,7 @@ describe('computeContainerLabelLayout', () => {
   it('uses the rotated top-left corner for rotated frames', () => {
     // 90deg rotation: centre (125, 215). TL local offset (-25, -15) rotates
     // to (15, -25). World rotated TL = (140, 190).
-    const layout = computeContainerLabelLayout(100, 200, 50, 30, 90, VIEWPORT_ID, 0);
+    const layout = computeContainerLabelLayout(100, 200, 50, 30, 90, 0, VIEWPORT_ID, 0);
     expect(layout.x).toBeCloseTo(140);
     expect(layout.y).toBeCloseTo(190);
   });

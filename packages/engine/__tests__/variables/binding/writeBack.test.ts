@@ -54,6 +54,32 @@ function color(rgba: RGBA): ParsedLiteral {
 
 describe('writeResolvedValue', () => {
   describe('transform', () => {
+    it.each([
+      [17, 41, -13],
+      [-22, 9, 18],
+    ])(
+      'writes rotation %s -> %s through the real binding boundary without losing skew %s',
+      (rotation, nextRotation, skew) => {
+        const graph = createStandaloneSceneGraph();
+        const node = createNode('rect', {
+          transform: { x: 10, y: 20, width: 100, height: 50, rotation, skew },
+        });
+        graph.addNode(node);
+
+        writeResolvedValue(
+          graph,
+          node.id,
+          { kind: 'transform', field: 'rotation' },
+          dim(nextRotation),
+        );
+
+        expect(graph.getNode(node.id)?.components.transform).toMatchObject({
+          rotation: nextRotation,
+          skew,
+        });
+      },
+    );
+
     it('writes width', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);

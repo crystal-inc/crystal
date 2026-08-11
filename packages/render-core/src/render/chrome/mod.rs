@@ -181,8 +181,9 @@ pub fn paint_chrome(
             stroke.set_stroke_width(hairline * DROP_TARGET_STROKE_MUL);
         } else if !sel.is_primary && !sel.show_handles {
             // A non-primary, handle-less box is a per-node outline in a
-            // multi-selection — drawn lighter so the primary combined bbox reads
-            // as the main chrome. Preserves the accent RGB, drops the alpha.
+            // multi-selection — drawn lighter so the primary, handle-bearing
+            // box reads as the main chrome. Preserves the accent RGB, drops the
+            // alpha.
             stroke.set_alpha(SECONDARY_BOX_ALPHA);
         }
 

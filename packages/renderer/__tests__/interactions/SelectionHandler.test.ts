@@ -24,6 +24,7 @@ import {
   textFragmentToPmJson,
 } from '@repo/engine/nodes';
 import {
+  affineBoxCenter,
   getWorldTransform,
   WorldTransformCache,
   SpatialIndex,
@@ -32,6 +33,10 @@ import { LocalScene, SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
+import { SelectionRotationSession } from '../../src/interactions/SelectionRotationSession';
+import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
+import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
   InteractionLayer,
@@ -44,8 +49,17 @@ function makeProvider(
   graph: SceneGraph,
   selectedIds: Set<string>,
   getEditingPathId: () => string | null = () => null,
+  undo: Y.UndoManager | null = null,
 ) {
-  const noop = () => {};
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
+  // Production reaches CanvasStateProvider subscribers through
+  // attachSceneGraph's synchronous graph.subscribeAll -> scene-store update.
+  // Mirror that ordering so interaction commits, remote edits, topology, and
+  // undo/redo all exercise SelectionHandler's real continuous observer.
+  graph.subscribeAll(notify);
   const provider: CanvasStateProvider = {
     getScene: () => ({
       nodes: graph.getAllNodes(),
@@ -91,23 +105,41 @@ function makeProvider(
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: vi.fn((_label, fn) => {
-      graph.batchUpdate(() => fn(graph));
+      // WorkspaceActionRunner groups synchronous transactions into one undo
+      // action via the UndoManager capture window, but it does not batch graph
+      // notifications. Mirror both facts: keep the real per-write observer
+      // ordering while preserving one fake-provider action in undo history.
+      undo?.stopCapturing();
+      const captureTimeout = undo?.captureTimeout;
+      if (undo) undo.captureTimeout = Number.POSITIVE_INFINITY;
+      try {
+        fn(graph);
+      } finally {
+        if (undo && captureTimeout !== undefined) {
+          undo.captureTimeout = captureTimeout;
+          undo.stopCapturing();
+        }
+      }
       return Promise.resolve();
     }),
     commitEphemeral: (fn) => fn(),
     select: vi.fn((ids: string[]) => {
       selectedIds.clear();
       for (const id of ids) selectedIds.add(id);
+      notify();
     }),
     deselect: vi.fn((id: string) => {
       selectedIds.delete(id);
+      notify();
     }),
     toggleSelect: vi.fn((id: string) => {
       if (selectedIds.has(id)) selectedIds.delete(id);
       else selectedIds.add(id);
+      notify();
     }),
     clearSelection: vi.fn(() => {
       selectedIds.clear();
+      notify();
     }),
     setHovered: vi.fn(),
     setDropTargetFrame: vi.fn(),
@@ -133,9 +165,15 @@ function makeProvider(
     enterEditing: vi.fn(),
     exitEditing: vi.fn(),
     updateEditingCursor: vi.fn(),
-    subscribe: () => noop,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
   };
-  return provider;
+  return {
+    provider,
+    subscriberCount: () => listeners.size,
+  };
 }
 
 interface Setup {
@@ -144,10 +182,14 @@ interface Setup {
   state: CanvasStateProvider;
   selectedIds: Set<string>;
   canvas: HTMLCanvasElement;
-  presence: { setLocalPresence: ReturnType<typeof vi.fn> };
+  presence: {
+    getLocalPresence(): unknown;
+    setLocalPresence: ReturnType<typeof vi.fn>;
+  };
   ctx: SharedEngineContext;
   ydoc: Y.Doc | null;
   undo: Y.UndoManager | null;
+  stateSubscriberCount(): number;
   pressKeydown(event: KeyboardEvent): void;
 }
 
@@ -220,20 +262,25 @@ function setup(
   undo?.clear();
 
   const selectedIds = new Set<string>(initialSelection);
-  const state = makeProvider(
+  const providerHarness = makeProvider(
     graph,
     selectedIds,
     () => opts.editingPath ? 'path-1' : null,
+    undo,
   );
+  const state = providerHarness.provider;
 
   // Real spatial index populated from the graph, exactly as production does —
   // the handler's hit-test candidate filter searches it on every pointer event.
   const spatialIndex = new SpatialIndex();
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
 
+  let localPresence: unknown = null;
   const presence = {
-    getLocalPresence: () => null,
-    setLocalPresence: vi.fn(),
+    getLocalPresence: () => localPresence,
+    setLocalPresence: vi.fn((next: unknown) => {
+      localPresence = next;
+    }),
     getRemotePresences: () => new Map(),
     subscribe: () => () => {},
     setLocalKey: () => {},
@@ -302,6 +349,7 @@ function setup(
     ctx,
     ydoc,
     undo,
+    stateSubscriberCount: providerHarness.subscriberCount,
     pressKeydown: (event) => {
       for (const listener of keydownListeners) listener(event);
     },
@@ -316,6 +364,7 @@ function pointerEvent(
     shiftKey?: boolean;
     altKey?: boolean;
     metaKey?: boolean;
+    pointerId?: number;
   },
 ): PointerEvent {
   return new PointerEvent(type, {
@@ -325,7 +374,7 @@ function pointerEvent(
     altKey: opts.altKey ?? false,
     metaKey: opts.metaKey ?? false,
     button: 0,
-    pointerId: 1,
+    pointerId: opts.pointerId ?? 1,
     bubbles: true,
   });
 }
@@ -339,6 +388,75 @@ function escapeContext(
     canvas,
     pointerEvent: pointerEvent('pointerup', { clientX, clientY }),
   };
+}
+
+function rotationSessionOf(handler: SelectionHandler): SelectionRotationSession {
+  return (
+    handler as unknown as { rotationSession: SelectionRotationSession }
+  ).rotationSession;
+}
+
+function cursorAfterRotation(
+  grab: { readonly x: number; readonly y: number },
+  pivot: { readonly x: number; readonly y: number },
+  deltaDeg: number,
+): { readonly x: number; readonly y: number } {
+  const radius = Math.hypot(grab.x - pivot.x, grab.y - pivot.y);
+  const startAngle = Math.atan2(grab.y - pivot.y, grab.x - pivot.x);
+  const targetAngle = startAngle + (deltaDeg * Math.PI) / 180;
+  return {
+    x: pivot.x + Math.cos(targetAngle) * radius,
+    y: pivot.y + Math.sin(targetAngle) * radius,
+  };
+}
+
+async function rotateThroughHandler(
+  harness: Setup,
+  deltaDeg: number,
+): Promise<{ readonly x: number; readonly y: number }> {
+  const { handler, graph, selectedIds, ctx, canvas } = harness;
+  const geometry = buildSelectionHitGeometry({
+    selectedIds,
+    graph,
+    presence: ctx.presence,
+    worldTransformCache: ctx.worldTransformCache,
+    viewport: ctx.state.getViewport(),
+    editingNodeId: null,
+    hoveredId: null,
+  });
+  const own = geometry.corners.filter(({ scopeIndex }) => scopeIndex === 0);
+  const corner = own[0];
+  if (!corner) throw new Error('selection advertises no rotation control');
+  const grab = rotationControlScreenPoint(corner);
+  const start = rotationSessionOf(handler).beginRotation(geometry.scopes, 0);
+  if (!start) throw new Error('rotation session rejected current geometry');
+  const target = cursorAfterRotation(grab, start.anchorWorldPivot, deltaDeg);
+
+  handler.onPointerDown(
+    pointerEvent('pointerdown', { clientX: grab.x, clientY: grab.y }),
+    canvas,
+  );
+  handler.onPointerMove(
+    pointerEvent('pointermove', { clientX: target.x, clientY: target.y }),
+    canvas,
+  );
+  await handler.onPointerUp(
+    pointerEvent('pointerup', { clientX: target.x, clientY: target.y }),
+    canvas,
+  );
+  return start.anchorWorldPivot;
+}
+
+function currentRotationStart(harness: Setup) {
+  const boxes = selectionScopeBoxes({
+    selectedIds: harness.selectedIds,
+    graph: harness.graph,
+    presence: harness.ctx.presence,
+    worldTransformCache: harness.ctx.worldTransformCache,
+  });
+  const start = rotationSessionOf(harness.handler).beginRotation(boxes, 0);
+  if (!start || !boxes[0]) throw new Error('selection has no current rotation');
+  return { start, publishedCenter: affineBoxCenter(boxes[0].box) };
 }
 
 function snapshotGraph(graph: SceneGraph) {
@@ -369,6 +487,564 @@ async function drainInteractionTasks(ctx: SharedEngineContext): Promise<void> {
   await ctx.interactionTasks.beginReset();
   ctx.interactionTasks.endReset();
 }
+
+describe('SelectionHandler — rotation session ownership', () => {
+  it('subscribes once for its lifetime and releases the observer on destroy', () => {
+    const { handler, stateSubscriberCount } = setup(['a', 'b']);
+
+    expect(stateSubscriberCount()).toBe(1);
+    handler.destroy();
+    expect(stateSubscriberCount()).toBe(0);
+  });
+
+  it('does not resurrect a pivot after geometry moves out and back', async () => {
+    const harness = setup(['a', 'b']);
+    const storedPivot = await rotateThroughHandler(harness, 37);
+    const originalX = harness.graph.getNode('a')!.components.transform.x;
+
+    await harness.state.commit('External move out', (graph) => {
+      graph.updateComponent('a', 'transform', { x: originalX + 20 });
+    });
+    await harness.state.commit('External move back', (graph) => {
+      graph.updateComponent('a', 'transform', { x: originalX });
+    });
+
+    const { start, publishedCenter } = currentRotationStart(harness);
+    expect(
+      Math.hypot(
+        storedPivot.x - publishedCenter.x,
+        storedPivot.y - publishedCenter.y,
+      ),
+    ).toBeGreaterThan(5);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(publishedCenter.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(publishedCenter.y, 9);
+  });
+
+  it('does not resurrect through move undo redo history', async () => {
+    const harness = setup(['a', 'b'], { undoable: true });
+    await rotateThroughHandler(harness, 37);
+    harness.undo!.clear();
+    const originalX = harness.graph.getNode('a')!.components.transform.x;
+
+    harness.graph.updateComponent('a', 'transform', { x: originalX + 20 });
+    harness.undo!.undo();
+    const afterUndo = currentRotationStart(harness);
+    expect(afterUndo.start.anchorWorldPivot.x).toBeCloseTo(
+      afterUndo.publishedCenter.x,
+      9,
+    );
+    expect(afterUndo.start.anchorWorldPivot.y).toBeCloseTo(
+      afterUndo.publishedCenter.y,
+      9,
+    );
+
+    harness.undo!.redo();
+    harness.undo!.undo();
+    const afterRedoUndo = currentRotationStart(harness);
+    expect(afterRedoUndo.start.anchorWorldPivot.x).toBeCloseTo(
+      afterRedoUndo.publishedCenter.x,
+      9,
+    );
+    expect(afterRedoUndo.start.anchorWorldPivot.y).toBeCloseTo(
+      afterRedoUndo.publishedCenter.y,
+      9,
+    );
+
+    harness.undo?.destroy();
+    harness.ydoc?.destroy();
+  });
+
+  it('does not resurrect through topology out and back', async () => {
+    const harness = setup(['a', 'b']);
+    await rotateThroughHandler(harness, 37);
+
+    harness.graph.moveNode('b', 'f');
+    harness.graph.moveNode('b', null);
+
+    const { start, publishedCenter } = currentRotationStart(harness);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(publishedCenter.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(publishedCenter.y, 9);
+  });
+
+  it('does not resurrect after selected geometry is missing or non-finite', async () => {
+    for (const invalid of ['missing', 'non-finite'] as const) {
+      const harness = setup(['a', 'b']);
+      await rotateThroughHandler(harness, 37);
+      const original = structuredClone(harness.graph.getNode('b')!);
+
+      if (invalid === 'missing') {
+        harness.graph.removeNode('b');
+        harness.graph.addNode(original);
+      } else {
+        harness.graph.updateComponent('b', 'transform', { x: Number.NaN });
+        harness.graph.updateComponent('b', 'transform', {
+          x: original.components.transform.x,
+        });
+      }
+
+      const { start, publishedCenter } = currentRotationStart(harness);
+      expect(start.anchorWorldPivot.x, invalid).toBeCloseTo(
+        publishedCenter.x,
+        9,
+      );
+      expect(start.anchorWorldPivot.y, invalid).toBeCloseTo(
+        publishedCenter.y,
+        9,
+      );
+    }
+  });
+
+  it('does not resurrect after a remote ancestor transform returns', async () => {
+    const harness = setup(['a', 'b'], { initializeHandler: false });
+    harness.graph.moveNode('a', 'f');
+    harness.graph.moveNode('b', 'f');
+    harness.handler.init(harness.ctx);
+    await rotateThroughHandler(harness, 37);
+    const parentX = harness.graph.getNode('f')!.components.transform.x;
+
+    harness.graph.updateComponent('f', 'transform', { x: parentX + 31 });
+    harness.graph.updateComponent('f', 'transform', { x: parentX });
+
+    const { start, publishedCenter } = currentRotationStart(harness);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(publishedCenter.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(publishedCenter.y, 9);
+  });
+
+  it('accepts the synchronous graph notification from its own rotation', async () => {
+    const harness = setup(['a', 'b']);
+    const storedPivot = await rotateThroughHandler(harness, 37);
+    const { start, publishedCenter } = currentRotationStart(harness);
+
+    expect(
+      Math.hypot(
+        storedPivot.x - publishedCenter.x,
+        storedPivot.y - publishedCenter.y,
+      ),
+    ).toBeGreaterThan(5);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(storedPivot.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(storedPivot.y, 9);
+  });
+
+  it('batches a nested multi-scope rotation into one final observer snapshot', async () => {
+    const harness = setup(['f', 'a', 'b'], { initializeHandler: false });
+    harness.graph.moveNode('a', 'f');
+    harness.graph.moveNode('b', 'f');
+    harness.handler.init(harness.ctx);
+    const initial = new Map(
+      ['f', 'a', 'b'].map((id) => [
+        id,
+        structuredClone(harness.graph.getNode(id)!.components.transform),
+      ]),
+    );
+
+    await rotateThroughHandler(harness, 37);
+    await rotateThroughHandler(harness, -37);
+
+    for (const [id, before] of initial) {
+      const after = harness.graph.getNode(id)!.components.transform;
+      expect(after.x, id).toBeCloseTo(before.x, 0);
+      expect(after.y, id).toBeCloseTo(before.y, 0);
+      expect(after.rotation, id).toBeCloseTo(before.rotation, 9);
+    }
+  });
+
+  it('clears an armed receipt when a rotation write throws', async () => {
+    const harness = setup(['a', 'b']);
+    const updateComponent = harness.graph.updateComponent.bind(harness.graph);
+    let transformWrites = 0;
+    const updateSpy = vi
+      .spyOn(harness.graph, 'updateComponent')
+      .mockImplementation((id, key, partial) => {
+        if (key === 'transform' && ++transformWrites === 1) {
+          throw new Error('write failed after receipt');
+        }
+        updateComponent(id, key, partial);
+      });
+
+    await expect(rotateThroughHandler(harness, 37)).rejects.toThrow(
+      'write failed after receipt',
+    );
+    updateSpy.mockRestore();
+
+    const { start, publishedCenter } = currentRotationStart(harness);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(publishedCenter.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(publishedCenter.y, 9);
+  });
+
+  it('clears an armed receipt when the transaction rejects after writing', async () => {
+    const harness = setup(['a', 'b']);
+    harness.state.commit = async (_label, finalize) => {
+      finalize(harness.graph);
+      throw new Error('commit rejected after write');
+    };
+
+    await expect(rotateThroughHandler(harness, 37)).rejects.toThrow(
+      'commit rejected after write',
+    );
+
+    const { start, publishedCenter } = currentRotationStart(harness);
+    expect(start.anchorWorldPivot.x).toBeCloseTo(publishedCenter.x, 9);
+    expect(start.anchorWorldPivot.y).toBeCloseTo(publishedCenter.y, 9);
+  });
+});
+
+describe('SelectionHandler — async transform terminal serialization', () => {
+  it.each(['pointerup', 'pointercancel'] as const)(
+    'does not let a second %s stream replace a transform whose commit is pending',
+    async (secondTerminal) => {
+      const { graph, handler, state, canvas, presence, ctx } = setup(
+        ['a'],
+        { initializeHandler: false },
+      );
+      const layer = new InteractionLayer();
+      layer.register(handler);
+      layer.initAll(ctx);
+      let firstApplied!: () => void;
+      let releaseFirst!: () => void;
+      const applied = new Promise<void>((resolve) => {
+        firstApplied = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      let commitCount = 0;
+      const commit: CanvasStateProvider['commit'] = vi.fn(
+        async (_label, finalize) => {
+          commitCount += 1;
+          graph.batchUpdate(() => finalize(graph));
+          if (commitCount === 1) {
+            firstApplied();
+            await gate;
+          }
+        },
+      );
+      Object.assign(state, { commit });
+
+      try {
+        layer.route(
+          pointerEvent('pointerdown', {
+            clientX: 100,
+            clientY: 50,
+            pointerId: 1,
+          }),
+          canvas,
+        );
+        layer.route(
+          pointerEvent('pointermove', {
+            clientX: 150,
+            clientY: 50,
+            pointerId: 1,
+          }),
+          canvas,
+        );
+        layer.route(
+          pointerEvent('pointerup', {
+            clientX: 150,
+            clientY: 50,
+            pointerId: 1,
+          }),
+          canvas,
+        );
+        await applied;
+        expect(graph.getNode('a')!.components.transform.width).toBe(150);
+
+        layer.route(
+          pointerEvent('pointerdown', {
+            clientX: 150,
+            clientY: 50,
+            pointerId: 2,
+          }),
+          canvas,
+        );
+        layer.route(
+          pointerEvent('pointermove', {
+            clientX: 190,
+            clientY: 50,
+            pointerId: 2,
+          }),
+          canvas,
+        );
+
+        releaseFirst();
+        await vi.waitFor(() => expect(handler.isTransforming).toBe(false));
+        layer.route(
+          pointerEvent(secondTerminal, {
+            clientX: 190,
+            clientY: 50,
+            pointerId: 2,
+          }),
+          canvas,
+        );
+
+        expect(commit).toHaveBeenCalledTimes(1);
+        expect(graph.getNode('a')!.components.transform.width).toBe(150);
+        expect(presence.getLocalPresence()).toBeNull();
+
+        layer.route(
+          pointerEvent('pointerdown', {
+            clientX: 150,
+            clientY: 50,
+            pointerId: 3,
+          }),
+          canvas,
+        );
+        layer.route(
+          pointerEvent('pointermove', {
+            clientX: 180,
+            clientY: 50,
+            pointerId: 3,
+          }),
+          canvas,
+        );
+        layer.route(
+          pointerEvent('pointerup', {
+            clientX: 180,
+            clientY: 50,
+            pointerId: 3,
+          }),
+          canvas,
+        );
+        await drainInteractionTasks(ctx);
+
+        expect(commit).toHaveBeenCalledTimes(2);
+        expect(graph.getNode('a')!.components.transform.width).toBe(180);
+        expect(presence.getLocalPresence()).toBeNull();
+      } finally {
+        layer.destroy();
+      }
+    },
+  );
+
+  it('does not let a pointer stream overlap a delayed Escape terminal', async () => {
+    const {
+      graph,
+      handler,
+      state,
+      selectedIds,
+      canvas,
+      presence,
+      ctx,
+      pressKeydown,
+    } = setup(['a'], { initializeHandler: false });
+    const layer = new InteractionLayer();
+    layer.register(handler);
+    layer.initAll(ctx);
+    let firstApplied!: () => void;
+    let releaseFirst!: () => void;
+    const applied = new Promise<void>((resolve) => {
+      firstApplied = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let commitCount = 0;
+    const commit: CanvasStateProvider['commit'] = vi.fn(
+      async (_label, finalize) => {
+        commitCount += 1;
+        graph.batchUpdate(() => finalize(graph));
+        if (commitCount === 1) {
+          firstApplied();
+          await gate;
+        }
+      },
+    );
+    Object.assign(state, { commit });
+
+    try {
+      layer.route(
+        pointerEvent('pointerdown', {
+          clientX: 50,
+          clientY: 50,
+          pointerId: 1,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 100,
+          clientY: 50,
+          pointerId: 1,
+        }),
+        canvas,
+      );
+      pressKeydown(
+        new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
+      );
+      await applied;
+      expect(graph.getNode('a')!.components.transform.x).toBe(50);
+
+      // InteractionLayer has released pointer 1 for Escape. The handler's own
+      // terminal barrier must still reject pointer 2 while the async NodeDrag
+      // terminal owns its state; otherwise its eventual cleanup erases this
+      // new stream's moveState and preview.
+      layer.route(
+        pointerEvent('pointerdown', {
+          clientX: 220,
+          clientY: 220,
+          pointerId: 2,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 260,
+          clientY: 220,
+          pointerId: 2,
+        }),
+        canvas,
+      );
+      expect(selectedIds).toEqual(new Set(['a']));
+
+      releaseFirst();
+      await drainInteractionTasks(ctx);
+      layer.route(
+        pointerEvent('pointerup', {
+          clientX: 260,
+          clientY: 220,
+          pointerId: 2,
+        }),
+        canvas,
+      );
+
+      // Once the Escape terminal settles, a fresh stream must recover normally.
+      layer.route(
+        pointerEvent('pointerdown', {
+          clientX: 220,
+          clientY: 220,
+          pointerId: 3,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 260,
+          clientY: 220,
+          pointerId: 3,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointerup', {
+          clientX: 260,
+          clientY: 220,
+          pointerId: 3,
+        }),
+        canvas,
+      );
+      await drainInteractionTasks(ctx);
+
+      expect(commit).toHaveBeenCalledTimes(2);
+      expect(graph.getNode('b')!.components.transform.x).toBe(240);
+      expect(presence.getLocalPresence()).toBeNull();
+    } finally {
+      layer.destroy();
+    }
+  });
+
+  it('releases the terminal barrier after a transaction failure', async () => {
+    const { graph, handler, state, canvas, presence } = setup(['a']);
+    let releaseFailure!: () => void;
+    const failureGate = new Promise<void>((resolve) => {
+      releaseFailure = resolve;
+    });
+    const failedCommit: CanvasStateProvider['commit'] = async () => {
+      await failureGate;
+      throw new Error('transaction failed');
+    };
+    Object.assign(state, { commit: failedCommit });
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 100, clientY: 50 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 150, clientY: 50 }),
+      canvas,
+    );
+    const failedTerminal = handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 150, clientY: 50 }),
+      canvas,
+    );
+    releaseFailure();
+    await expect(failedTerminal).rejects.toThrow('transaction failed');
+
+    expect(graph.getNode('a')!.components.transform.width).toBe(100);
+    expect(presence.getLocalPresence()).toBeNull();
+
+    const successfulCommit: CanvasStateProvider['commit'] = async (
+      _label,
+      finalize,
+    ) => {
+      graph.batchUpdate(() => finalize(graph));
+    };
+    Object.assign(state, { commit: successfulCommit });
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 100, clientY: 50 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 130, clientY: 50 }),
+      canvas,
+    );
+    await handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 130, clientY: 50 }),
+      canvas,
+    );
+
+    expect(graph.getNode('a')!.components.transform.width).toBe(130);
+    expect(presence.getLocalPresence()).toBeNull();
+  });
+
+  it('dispose during a pending terminal releases presence and stays inert on late completion', async () => {
+    const {
+      graph,
+      handler,
+      state,
+      canvas,
+      presence,
+      stateSubscriberCount,
+    } = setup(['a']);
+    let commitApplied!: () => void;
+    let releaseCommit!: () => void;
+    const applied = new Promise<void>((resolve) => {
+      commitApplied = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseCommit = resolve;
+    });
+    const commit: CanvasStateProvider['commit'] = async (_label, finalize) => {
+      graph.batchUpdate(() => finalize(graph));
+      commitApplied();
+      await gate;
+    };
+    Object.assign(state, { commit });
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 100, clientY: 50 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 150, clientY: 50 }),
+      canvas,
+    );
+    const pendingTerminal = handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 150, clientY: 50 }),
+      canvas,
+    );
+    await applied;
+
+    handler.destroy();
+    expect(stateSubscriberCount()).toBe(0);
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(handler.isTransforming).toBe(false);
+
+    releaseCommit();
+    await pendingTerminal;
+
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(handler.isTransforming).toBe(false);
+  });
+});
 
 describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
   it('shift-click + pointerup (no movement) → toggleSelect', () => {

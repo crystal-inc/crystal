@@ -197,3 +197,15 @@ pixels, because a node can be entirely correct in the model and absent on screen
 | `CMP-OVR-R05 — a main-component effect change reaches the canvas` | an effect edit is visible outside the node's box, where its shadow falls |
 | `CMP-OVR-R06 — an inheriting instance renders the component effects that fall outside its box` | an instance casts the component's shadow, and not only the fills a centre sample would see |
 | `CMP-OVR-R07 — an instance renders the text inside the component` | a component's caption survives the path an instance takes once three of them share it |
+
+---
+
+## editor / transforms — public transform lifecycles
+
+`selection-transforms` owns two public lifecycle journeys: modifier resize from
+one exact baseline with undo/redo, and multi-parent horizontal flip with
+one-step undo/redo. Both use only public node names, published handle
+accessibility names, panel fields, and final document bounds.
+
+Exact radial live-vs-commit geometry belongs to render-core. Transform E2E owns
+only these two public lifecycle journeys.

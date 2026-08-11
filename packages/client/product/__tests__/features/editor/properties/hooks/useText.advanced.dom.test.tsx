@@ -45,7 +45,7 @@ import { createTestNode } from '@repo/engine/testing';
 async function setup(): Promise<{
   doc: WorkspaceDoc;
   graph: SceneGraph;
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
   const doc = await WorkspaceTesting.open({
     workspaceId: `t-${crypto.randomUUID()}`,

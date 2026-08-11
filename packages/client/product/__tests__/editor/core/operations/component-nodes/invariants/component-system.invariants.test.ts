@@ -19,15 +19,11 @@ import fc from 'fast-check'
 import type { SceneGraph } from '@repo/engine/scene'
 import { hasComponent, type NodeId } from '@repo/engine/nodes'
 import { uniformValue } from '@repo/shared'
-import { useSceneStore } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant'
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent'
-import {
-  createInstance,
-  createInstanceSync,
-} from '@/features/editor/core/operations/component-nodes/createInstance'
+import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance'
 import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance'
 
 import {

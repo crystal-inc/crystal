@@ -8,7 +8,7 @@ describe('.fig resource budgets', () => {
     const zip = new JSZip();
     zip.file('canvas.fig', new Uint8Array(64 * 1024));
     const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 9 } });
-    const file = new File([bytes], 'bomb.fig');
+    const file = new File([new Uint8Array(bytes)], 'bomb.fig');
     await expect(parseFigFile(file, { maxEntryExpandedBytes: 1024 })).rejects.toThrow(/too large|expanded-size/i);
   });
 
@@ -26,7 +26,7 @@ describe('.fig resource budgets', () => {
     zip.file('images/a', new Uint8Array(700));
     zip.file('canvas.fig', new Uint8Array(700));
     const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
-    await expect(parseFigFile(new File([bytes], 'sum.fig'), {
+    await expect(parseFigFile(new File([new Uint8Array(bytes)], 'sum.fig'), {
       maxEntryExpandedBytes: 1000,
       maxTotalExpandedBytes: 1200,
       maxCompressionRatio: 10_000,

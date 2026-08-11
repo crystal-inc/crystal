@@ -1,4 +1,4 @@
-import { useState, useCallback, type ReactNode } from 'react';
+import { useState, useCallback, type PointerEvent, type ReactNode } from 'react';
 import { InputContext, type InputContextValue } from '../context';
 import { useScrub } from '../hooks/useScrub';
 
@@ -59,7 +59,7 @@ export function Provider({
 
   const displayValue = precision > 0 ? value.toFixed(precision) : String(Math.round(value));
 
-  const { scrubbing, startScrub } = useScrub({
+  const { scrubbing, startScrub: beginScrub } = useScrub({
     value,
     onChange,
     clamp,
@@ -68,6 +68,28 @@ export function Provider({
     onScrubEnd,
     onScrubCancel,
   });
+
+  /**
+   * A MIXED field cannot be scrubbed, because there is nothing to scrub FROM.
+   *
+   * `useScrub` captures `value` at pointer-down and writes
+   * `captured + accumulatedDelta` on every move. A mixed field displays no
+   * value, so its consumer has no single number to pass and hands over a
+   * fallback — the properties panel passes 0. The first pointer move would
+   * therefore write `0 + delta` onto every selected element, teleporting the
+   * selection to the origin before sliding it. Refusing the gesture is the fix:
+   * commit a value, which un-mixes the field, and scrubbing works normally.
+   *
+   * The guard lives here rather than on `DragLabel` (which gates only on
+   * `readOnly`) so that every entry point to `actions.startScrub` inherits it.
+   */
+  const startScrub = useCallback(
+    (e: PointerEvent) => {
+      if (mixed) return;
+      beginScrub(e);
+    },
+    [mixed, beginScrub],
+  );
 
   const commitEdit = useCallback(
     (raw: string) => {

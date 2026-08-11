@@ -7,3 +7,4 @@ export * from './access';
 export * from './constraints';
 export * from './resolveConstraints';
 export * from './layoutGrid';
+export * from './parentOwnedTransformFields';

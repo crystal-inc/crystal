@@ -671,7 +671,7 @@ fn motion_leaves_no_phantom_smudge() {
     settle_assert(&mut state, "after node drag");
 
     // (2) RESIZE node 2 (grow then the box shrinks elsewhere → vacated region must clear).
-    state.set_modifier_box(2, 540.0, 200.0, 60.0, 60.0, 0.0);
+    state.set_modifier_box(2, 540.0, 200.0, 60.0, 60.0, 0.0, 0.0, false);
     settle_assert(&mut state, "after node resize");
 
     // (3) PAN the viewport (newly-visible tiles bake fresh; existing re-project).

@@ -20,9 +20,10 @@ import type { CollectedSelectionChrome } from './collectSelectionChrome';
  * calls this, then `serializeChrome` → `core.setChrome(bytes)`.
  *
  * 7a wired the trivial chrome (marquee rectangle + snap guide lines). 7b.1 adds
- * the SELECTION block: per-node + combined-bbox selection boxes (+ handles) and
- * the size badge, all precomputed by `collectSelectionChrome` (graph-walking,
- * presence-aware) and handed in so this function stays a pure transform. 7b.2
+ * the SELECTION block: per-node outlines + one handle-bearing box PER TRANSFORM
+ * SCOPE, each with its own size badge, all precomputed by
+ * `collectSelectionChrome` (graph-walking, presence-aware) and handed in so this
+ * function stays a pure transform. 7b.2
  * adds the HOVER outline (the world box precomputed by `collectHoverChrome`,
  * which owns the move-tool / not-selected gating). 7f.3 fills the REMOTE channel:
  * `remoteCursors` (the eased positions from `RemoteCursorInterpolator`) onto the
@@ -41,8 +42,8 @@ export interface MarqueeDragWorld {
 
 export interface ChromeStateInputs {
   /**
-   * Precomputed selection chrome (selection records + size badge) from
-   * `collectSelectionChrome`. `null` when nothing is selected.
+   * Precomputed selection chrome (selection records + one size badge per scope
+   * box) from `collectSelectionChrome`. `null` when nothing is selected.
    */
   selection: CollectedSelectionChrome | null;
   /**
@@ -132,12 +133,13 @@ export interface ChromeStateInputs {
 
 /** Build the per-frame chrome snapshot from the current imperative inputs. */
 export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
-  // The size badge rides the labels array (its own label record); container
-  // labels (7b.5) are APPENDED alongside it — both feed the one Rust label-draw
-  // path, but they're separate concerns (different anchor zones), so no
-  // collision check between them.
+  // The size badges ride the labels array (one label record each — a selection
+  // that spans two parents draws two boxes and therefore two badges); container
+  // labels (7b.5) are APPENDED alongside them — both feed the one Rust
+  // label-draw path, but they're separate concerns (different anchor zones), so
+  // no collision check between them.
   const labels: FlatChromeLabel[] = [];
-  if (inputs.selection?.sizeBadge != null) labels.push(inputs.selection.sizeBadge);
+  if (inputs.selection) labels.push(...inputs.selection.sizeBadges);
   if (inputs.containerLabels) labels.push(...inputs.containerLabels);
   // Measurement distance numbers (7c.2) ride the same label-draw path (red color).
   if (inputs.measureLabels) labels.push(...inputs.measureLabels);

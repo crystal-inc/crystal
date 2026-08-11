@@ -11,7 +11,6 @@
  *  - Mixed multi-selection surfaces the "Mixed" placeholder.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { renderWithDoc } from '../../../../_test-utils';

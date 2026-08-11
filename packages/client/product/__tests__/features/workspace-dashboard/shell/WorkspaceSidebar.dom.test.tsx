@@ -7,6 +7,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectId } from '@repo/workspace';
 import type { Route } from '@/navigation/routes';
 import { WorkspaceSidebar } from '@/features/workspace-dashboard';
 import { AppShell } from '@/shared/app-shell';
@@ -151,7 +152,7 @@ describe('WorkspaceSidebar', () => {
   });
 
   it('maps project detail routes to Projects navigation', () => {
-    renderSidebar({ screen: 'project', projectId: 'project-1' });
+    renderSidebar({ screen: 'project', projectId: 'project-1' as ProjectId });
 
     expect(
       screen
