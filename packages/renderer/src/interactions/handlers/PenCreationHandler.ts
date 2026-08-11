@@ -210,7 +210,7 @@ export class PenCreationHandler extends BaseInputHandler {
     const allVertices = subPaths.flatMap((subPath) => subPath.vertices);
     if (allVertices.length === 0) return null;
     const bounds = computeVertexBounds(allVertices);
-    const node = cloneNode(this.draftNode);
+    const node = cloneNode(this.draftNode, 'variant');
     node.components.transform = {
       x: bounds.minX,
       y: bounds.minY,

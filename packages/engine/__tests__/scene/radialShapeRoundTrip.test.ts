@@ -54,7 +54,7 @@ describe('radial shape — native doc + clipboard round-trip', () => {
 
   it('preserves radialShape through cloneNode (clipboard / duplicate) as a distinct object', () => {
     const star = createNode('star', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 6, innerRatio: 0.45 } });
-    const clone = cloneNode(star);
+    const clone = cloneNode(star, 'variant');
 
     expect(clone.components.radialShape).toEqual({ pointCount: 6, innerRatio: 0.45 });
     // Deep copy — mutating the clone must not touch the source (no shared ref).

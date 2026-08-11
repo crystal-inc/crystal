@@ -120,7 +120,7 @@ export class PencilCreationHandler extends BaseInputHandler {
       vertexType: 'straight',
     }));
     const bounds = computeVertexBounds(vertices);
-    const node = cloneNode(this.draftNode);
+    const node = cloneNode(this.draftNode, 'variant');
     node.components.transform = {
       x: bounds.minX,
       y: bounds.minY,

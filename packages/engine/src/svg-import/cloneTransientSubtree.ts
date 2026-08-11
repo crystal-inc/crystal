@@ -19,7 +19,7 @@ import { generateId } from '@repo/shared';
  * cloned parent's id down so child pointers stay correct.
  */
 export function cloneTransientSubtree(node: BaseNode, parentId: string | null = null): BaseNode {
-  const cloned = cloneNode(node);
+  const cloned = cloneNode(node, 'independent');
   cloned.id = generateId();
   cloned.parentId = parentId;
 

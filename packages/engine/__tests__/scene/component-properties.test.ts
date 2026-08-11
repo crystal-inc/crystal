@@ -211,7 +211,7 @@ describe('componentPropertyDefs (independently mergeable entries on the componen
     const node = makeFrame('set', {
       componentPropertyDefs: { definitions: DEFS },
     });
-    const clone = cloneNode(node);
+    const clone = cloneNode(node, 'variant');
     expect(clone.components.componentPropertyDefs).toEqual(
       node.components.componentPropertyDefs,
     );
@@ -293,7 +293,7 @@ describe('componentPropertyRefs (scalars on a child node)', () => {
     const node = makeFrame('child', {
       componentPropertyRefs: { visible: 'p2' },
     });
-    const clone = cloneNode(node);
+    const clone = cloneNode(node, 'variant');
     expect(clone.components.componentPropertyRefs).toEqual(
       node.components.componentPropertyRefs,
     );
@@ -420,7 +420,7 @@ describe('componentProperties (nested Y.Map on the instance)', () => {
     const node = makeFrame('inst', {
       componentProperties: { values: { p1: 'Large' } },
     });
-    const clone = cloneNode(node);
+    const clone = cloneNode(node, 'variant');
     expect(clone.components.componentProperties).toEqual(
       node.components.componentProperties,
     );

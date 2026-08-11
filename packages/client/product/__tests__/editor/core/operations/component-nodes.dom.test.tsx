@@ -257,13 +257,29 @@ describe('component-nodes (canonical)', () => {
         components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
       } as never,
     });
+    await insertNode({
+      parentId: f.data!.nodeId,
+      node: {
+        type: 'rect',
+        components: {
+          transform: { x: 8, y: 8, width: 40, height: 24, rotation: 0 },
+        },
+      } as never,
+    });
     const c = await createComponent({ nodeIds: [f.data!.nodeId] });
     expect(c.ok).toBe(true);
+    const sourceLayerId = page.sceneGraph.getDescendants(
+      c.data!.variantIds[0]!,
+    )[0]!.components.componentLayer!.id;
 
     const v = await addVariant({ setId: c.data!.setId });
     expect(v.ok).toBe(true);
     expect(v.data?.variantId).toBeDefined();
     expect(page.sceneGraph.getChildIds(c.data!.setId).length).toBe(2);
+    expect(
+      page.sceneGraph.getDescendants(v.data!.variantId)[0]!.components
+        .componentLayer!.id,
+    ).toBe(sourceLayerId);
   });
 
   it('createInstance places a new instance node on the canvas', async () => {

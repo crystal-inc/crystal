@@ -102,7 +102,7 @@ export function detachInstanceInPlace(
         .componentPropertyDefs?.definitions ?? [];
     const materializedChildren = [...graph.getChildIds(variantId)].map(
       (childId) => {
-        const clones = deepCloneSubtree(graph, childId);
+        const clones = deepCloneSubtree(graph, childId, 'independent');
         for (const clone of clones) {
           materializeComponentPropertyRefs(graph, instance, definitions, clone);
         }
