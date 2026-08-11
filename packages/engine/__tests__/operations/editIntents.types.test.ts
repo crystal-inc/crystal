@@ -19,7 +19,7 @@ describe('semantic edit intent types', () => {
       },
       20,
     );
-    const appearanceIntent = createSetPropertyIntent(
+    const _appearanceIntent = createSetPropertyIntent(
       { kind: 'node', nodeId: 'frame-1' },
       {
         kind: 'component-field',
@@ -31,7 +31,7 @@ describe('semantic edit intent types', () => {
 
     expectTypeOf(layoutIntent).toMatchTypeOf<LayoutEditIntent>();
     // @ts-expect-error Layout projections cannot accept unrelated properties.
-    expectTypeOf<LayoutEditIntent>().toEqualTypeOf<typeof appearanceIntent>();
+    expectTypeOf<LayoutEditIntent>().toEqualTypeOf<typeof _appearanceIntent>();
   });
 
   it('keeps authored structure out of ordinary property intents', () => {

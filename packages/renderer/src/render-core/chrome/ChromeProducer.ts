@@ -1,7 +1,11 @@
 // packages/renderer/src/render-core/chrome/ChromeProducer.ts
 import type { SnapLine } from '@repo/engine/snapping';
 import type { NodeComponents } from '@repo/engine/nodes';
-import { resolveSceneTarget, sceneTargetKey } from '@repo/engine/scene';
+import {
+  resolveSceneTarget,
+  sceneTargetKey,
+  type ResolvedSceneTarget,
+} from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { DirtyFlags } from '../../types';
 import { ALL_SENTINEL } from '../../core/DirtyTracker';
@@ -9,7 +13,6 @@ import type {
   FlatChromeState,
   FlatChromeLabel,
   FlatChromeRect,
-  FlatChromeSelection,
   FlatLayoutGrid,
 } from './encodeChrome';
 import { serializeChrome } from './encodeChrome';
@@ -18,6 +21,7 @@ import { collectSelectionChrome } from './collectSelectionChrome';
 import { collectHoverChrome } from './collectHoverChrome';
 import {
   resolvedTargetHoverChrome,
+  resolvedTargetCornerHandlesChrome,
   resolvedTargetSelectionChrome,
 } from './collectResolvedTargetChrome';
 import { collectCornerHandlesChrome } from './collectCornerHandlesChrome';
@@ -41,8 +45,12 @@ import type { PenPreviewState } from './penChromeTypes';
 import { COMPONENT_SELECTION_COLOR } from '../../config';
 import {
   hoveredNodeId,
+  resolvedTargetContexts,
+  resolveSelectedTargets,
+  selectionHasInstanceLayers,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
@@ -241,6 +249,7 @@ export class ChromeProducer {
     const hoveredId = hoveredNodeId(sceneSelection);
     const { dropTargetFrameId } = sceneSelection;
     const graph = ctx.state.getGraph();
+    const resolvedGraph = effectiveSceneGraph(graph, ctx.localScene);
     const presence = ctx.presence;
     const wtc = ctx.worldTransformCache;
     const viewport = ctx.state.getViewport();
@@ -255,6 +264,17 @@ export class ChromeProducer {
       (local.kind === 'resize' ||
         local.kind === 'rotate' ||
         local.kind === 'scale');
+    const resolvedTargets = selectionHasInstanceLayers(sceneSelection)
+      ? resolveSelectedTargets(sceneSelection, {
+          pageId: ctx.state.getActivePageId(),
+          graph: resolvedGraph,
+          components: ctx.state.getComponentIndex(),
+        })
+      : [];
+    const targetContexts =
+      resolvedTargets.length > 0
+        ? resolvedTargetContexts(resolvedTargets)
+        : undefined;
 
     const concreteSelection =
       selectedIds.size > 0 || dropTargetFrameId !== null
@@ -265,26 +285,24 @@ export class ChromeProducer {
             presence,
             worldTransformCache: wtc,
             selectionColor,
+            editingNodeId: ctx.state.getEditingState().nodeId,
+            hoveredId,
+            targetContexts,
           })
         : null;
-    const resolvedSelections: FlatChromeSelection[] = [];
-    for (const target of sceneSelection.targets.values()) {
-      if (target.kind !== 'instance-layer') continue;
-      const resolved = resolveSceneTarget({
-        pageId: ctx.state.getActivePageId(),
-        graph,
-        components: ctx.state.getComponentIndex(),
-        target,
-      });
-      if (resolved) {
-        resolvedSelections.push(
-          resolvedTargetSelectionChrome(
-            resolved,
-            sceneSelection.primaryKey === sceneTargetKey(target),
-          ),
-        );
-      }
-    }
+    const resolvedSelectionTargets = resolvedTargets.filter(
+      (
+        resolved,
+      ): resolved is ResolvedSceneTarget & {
+        readonly target: { readonly kind: 'instance-layer' };
+      } => resolved.target.kind === 'instance-layer',
+    );
+    const resolvedSelections = resolvedSelectionTargets.map((resolved) =>
+      resolvedTargetSelectionChrome(
+        resolved,
+        sceneSelection.primaryKey === sceneTargetKey(resolved.target),
+      ),
+    );
     const selection =
       concreteSelection !== null || resolvedSelections.length > 0
         ? {
@@ -301,7 +319,7 @@ export class ChromeProducer {
       hoveredTarget?.kind === 'instance-layer'
         ? resolveSceneTarget({
             pageId: ctx.state.getActivePageId(),
-            graph,
+            graph: resolvedGraph,
             components: ctx.state.getComponentIndex(),
             target: hoveredTarget,
           })
@@ -311,10 +329,7 @@ export class ChromeProducer {
       sceneSelection.targets.has(sceneTargetKey(hoveredTarget));
     const hover =
       resolvedHover !== undefined && activeTool === 'move'
-        ? resolvedTargetHoverChrome(
-            resolvedHover,
-            resolvedHoverSelected,
-          )
+        ? resolvedTargetHoverChrome(resolvedHover, resolvedHoverSelected)
         : collectHoverChrome({
             hoveredId,
             selectedIds,
@@ -324,14 +339,24 @@ export class ChromeProducer {
             worldTransformCache: wtc,
           });
 
-    const cornerHandle = collectCornerHandlesChrome({
-      selectedIds,
-      transformActive,
-      scale: viewport.scale,
-      graph,
-      presence,
-      worldTransformCache: wtc,
-    });
+    const cornerHandle =
+      !transformActive &&
+      sceneSelection.targets.size === 1 &&
+      resolvedSelectionTargets.length === 1
+        ? resolvedTargetCornerHandlesChrome(
+            resolvedSelectionTargets[0]!,
+            viewport.scale,
+          )
+        : sceneSelection.targets.size === 1
+          ? collectCornerHandlesChrome({
+              selectedIds,
+              transformActive,
+              scale: viewport.scale,
+              graph,
+              presence,
+              worldTransformCache: wtc,
+            })
+          : null;
 
     const pathEditVertices = collectPathEditChrome({
       editingPathId,

@@ -1,6 +1,6 @@
 import { describeAccessibleNode } from '@repo/engine/accessibility';
 import type { BaseNode } from '@repo/engine/nodes';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { sceneTargetKey, type SceneGraphLike } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
 import { selectedNodeIds } from '@repo/renderer/selection';
 import { AccessibilityBuildScheduler } from './AccessibilityBuildScheduler';
@@ -9,7 +9,13 @@ import { SpatialMirrorDom } from './SpatialMirrorDom';
 
 export type AccessibilityStateProvider = Pick<
   CanvasStateProvider,
-  'getViewport' | 'getSelection' | 'getEditingState' | 'getEditingPathId' | 'subscribe'
+  | 'getViewport'
+  | 'getSelection'
+  | 'getEditingState'
+  | 'getEditingPathId'
+  | 'getComponentIndex'
+  | 'getActivePageId'
+  | 'subscribe'
 > & {
   /**
    * The active page's scene graph. Typed as `ObservableGraph` — not the renderer
@@ -52,9 +58,14 @@ export class CanvasAccessibilityController {
   private pendingDirtyIds = new Set<string>();
   private scheduledFrame: ScheduledFrame | null = null;
   private frameGeneration = 0;
-  private viewport: ReturnType<AccessibilityStateProvider['getViewport']> | null = null;
+  private viewport: ReturnType<
+    AccessibilityStateProvider['getViewport']
+  > | null = null;
   private selectedIds: ReadonlySet<string> = new Set();
-  private selectionTargets: ReturnType<AccessibilityStateProvider['getSelection']>['targets'] = new Map();
+  private selectionTargets: ReturnType<
+    AccessibilityStateProvider['getSelection']
+  >['targets'] = new Map();
+  private hoveredTargetKey: string | null = null;
   private editingId: string | null = null;
   private editingPathId: string | null = null;
   private started = false;
@@ -64,10 +75,7 @@ export class CanvasAccessibilityController {
     scheduleChunk: (run) => requestAnimationFrame(() => run()),
   });
 
-  constructor(
-    host: HTMLElement,
-    provider: AccessibilityStateProvider,
-  ) {
+  constructor(host: HTMLElement, provider: AccessibilityStateProvider) {
     this.host = host;
     this.provider = provider;
   }
@@ -81,7 +89,9 @@ export class CanvasAccessibilityController {
     this.captureRuntimeState();
     this.connectGraph(this.provider.getGraph());
     this.reprojectContextualControls();
-    this.unsubscribeProvider = this.provider.subscribe(this.handleProviderChange);
+    this.unsubscribeProvider = this.provider.subscribe(
+      this.handleProviderChange,
+    );
   }
 
   destroy(): void {
@@ -128,12 +138,22 @@ export class CanvasAccessibilityController {
     }
 
     const nextSceneSelection = this.provider.getSelection();
-    const selectionChanged = this.selectionTargets !== nextSceneSelection.targets;
+    const selectionChanged =
+      this.selectionTargets !== nextSceneSelection.targets;
+    const nextHoveredTargetKey = nextSceneSelection.hoveredTarget
+      ? sceneTargetKey(nextSceneSelection.hoveredTarget)
+      : null;
+    const hoverChanged = this.hoveredTargetKey !== nextHoveredTargetKey;
+    if (hoverChanged) {
+      this.hoveredTargetKey = nextHoveredTargetKey;
+      shouldReproject = true;
+    }
     const nextSelection = selectionChanged
       ? selectedNodeIds(nextSceneSelection)
       : this.selectedIds;
     const nextEditingId = this.provider.getEditingState().nodeId;
-    if (this.selectedIds !== nextSelection || this.editingId !== nextEditingId) {
+    const editingChanged = this.editingId !== nextEditingId;
+    if (this.selectedIds !== nextSelection || editingChanged) {
       const runtimeDirtyIds = new Set<string>(this.selectedIds);
       for (const id of nextSelection) runtimeDirtyIds.add(id);
       if (this.editingId) runtimeDirtyIds.add(this.editingId);
@@ -142,8 +162,9 @@ export class CanvasAccessibilityController {
       this.selectionTargets = nextSceneSelection.targets;
       this.editingId = nextEditingId;
       this.queueDirty(runtimeDirtyIds);
-      // Selection drives which contextual controls exist.
-      if (selectionChanged) shouldReproject = true;
+      // Selection and inline-edit presentation both drive which contextual
+      // controls exist (text editing hides resize while keeping rotation).
+      if (selectionChanged || editingChanged) shouldReproject = true;
     }
 
     const nextEditingPathId = this.provider.getEditingPathId();
@@ -210,7 +231,8 @@ export class CanvasAccessibilityController {
   private queueDirty(dirtyIds: ReadonlySet<string>): void {
     if (!this.started || this.destroyed) return;
     for (const id of dirtyIds) this.pendingDirtyIds.add(id);
-    if (this.pendingDirtyIds.size === 0 || this.scheduledFrame || !this.graph) return;
+    if (this.pendingDirtyIds.size === 0 || this.scheduledFrame || !this.graph)
+      return;
     const generation = ++this.frameGeneration;
     const graph = this.graph;
     const id = requestAnimationFrame(() => this.flushDirty(generation, graph));
@@ -219,9 +241,15 @@ export class CanvasAccessibilityController {
 
   private flushDirty(generation: number, graph: ObservableGraph): void {
     const scheduled = this.scheduledFrame;
-    if (!scheduled || scheduled.generation !== generation || scheduled.graph !== graph) return;
+    if (
+      !scheduled ||
+      scheduled.generation !== generation ||
+      scheduled.graph !== graph
+    )
+      return;
     this.scheduledFrame = null;
-    if (!this.started || this.destroyed || this.graph !== graph || !this.mirror) return;
+    if (!this.started || this.destroyed || this.graph !== graph || !this.mirror)
+      return;
     const dirtyIds = this.pendingDirtyIds;
     this.pendingDirtyIds = new Set();
 
@@ -312,7 +340,10 @@ export class CanvasAccessibilityController {
     }
   }
 
-  private visibleAncestry(id: string, runtime: RuntimeState): BaseNode[] | null {
+  private visibleAncestry(
+    id: string,
+    runtime: RuntimeState,
+  ): BaseNode[] | null {
     if (!this.graph) return null;
     const ancestry: BaseNode[] = [];
     let node = this.graph.getNode(id);
@@ -356,6 +387,9 @@ export class CanvasAccessibilityController {
   private captureRuntimeState(): void {
     const selection = this.provider.getSelection();
     this.selectionTargets = selection.targets;
+    this.hoveredTargetKey = selection.hoveredTarget
+      ? sceneTargetKey(selection.hoveredTarget)
+      : null;
     this.selectedIds = selectedNodeIds(selection);
     this.editingId = this.provider.getEditingState().nodeId;
     this.editingPathId = this.provider.getEditingPathId();

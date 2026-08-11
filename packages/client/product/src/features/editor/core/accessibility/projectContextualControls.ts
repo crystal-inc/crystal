@@ -2,6 +2,7 @@ import {
   projectScopeSelectionHandleControls,
   projectConnectorEndpointControls,
   projectCornerRadiusControls,
+  projectResolvedCornerRadiusControls,
   projectPathVertexControls,
   projectSelectionHandleControls,
   type AccessibleContextualControl,
@@ -9,7 +10,13 @@ import {
 import { hasComponent } from '@repo/engine/nodes';
 import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
 import type { AccessibilityStateProvider } from './CanvasAccessibilityController';
-import { selectedNodeIds } from '@repo/renderer/selection';
+import {
+  hoveredNodeId,
+  resolvedTargetContexts,
+  resolveSelectedTargets,
+  selectionHasInstanceLayers,
+  selectedNodeIds,
+} from '@repo/renderer/selection';
 
 /**
  * Project the visible on-canvas CONTROLS into a flat list of screen-space
@@ -39,15 +46,48 @@ export function projectContextualControls(
 ): AccessibleContextualControl[] {
   const graph = provider.getGraph();
   const viewport = provider.getViewport();
-  const selectedIds = new Set(selectedNodeIds(provider.getSelection()));
+  const selection = provider.getSelection();
+  const selectedIds = new Set(selectedNodeIds(selection));
+  const editingNodeId = provider.getEditingState().nodeId;
+  const hoveredId = hoveredNodeId(selection);
+  const resolvedTargets = selectionHasInstanceLayers(selection)
+    ? resolveSelectedTargets(selection, {
+        pageId: provider.getActivePageId(),
+        graph,
+        components: provider.getComponentIndex(),
+      })
+    : [];
+  const targetContexts =
+    resolvedTargets.length > 0
+      ? resolvedTargetContexts(resolvedTargets)
+      : undefined;
 
   const controls: AccessibleContextualControl[] = [];
 
+  if (selection.targets.size === 1) {
+    const resolved = resolvedTargets[0];
+    if (resolved?.target.kind === 'instance-layer') {
+      controls.push(
+        ...projectResolvedCornerRadiusControls(
+          resolved,
+          viewport,
+          SELECTION_HANDLE_SIZE,
+        ),
+      );
+    }
+  }
+
   // Resize + rotation boxes: per-node for a single selection, one set per
   // transform scope for a multi-selection (mirrors the renderer's drawing).
-  if (selectedIds.size > 1) {
+  if (selection.targets.size > 1 && selectedIds.size > 0) {
     controls.push(
-      ...projectScopeSelectionHandleControls(graph, selectedIds, viewport, SELECTION_HANDLE_SIZE),
+      ...projectScopeSelectionHandleControls(
+        graph,
+        selectedIds,
+        viewport,
+        SELECTION_HANDLE_SIZE,
+        targetContexts,
+      ),
     );
   }
 
@@ -55,16 +95,43 @@ export function projectContextualControls(
     const node = graph.getNode(id);
     if (!node) continue;
 
-    if (selectedIds.size === 1) {
-      controls.push(...projectSelectionHandleControls(graph, id, viewport, SELECTION_HANDLE_SIZE));
+    if (selection.targets.size === 1) {
+      controls.push(
+        ...projectSelectionHandleControls(
+          graph,
+          id,
+          viewport,
+          SELECTION_HANDLE_SIZE,
+          {
+            isSelected: true,
+            isHovered: hoveredId === id,
+            isEditing: editingNodeId === id,
+          },
+          targetContexts,
+        ),
+      );
     }
     if (hasComponent(node, 'points')) {
-      controls.push(...projectConnectorEndpointControls(graph, id, viewport, SELECTION_HANDLE_SIZE));
+      controls.push(
+        ...projectConnectorEndpointControls(
+          graph,
+          id,
+          viewport,
+          SELECTION_HANDLE_SIZE,
+        ),
+      );
     }
     // Corner-radius handles are single-selection only (matches the collector's
     // `selectedIds.size === 1` gate); the ≥on-screen-size gate lives in the projector.
-    if (selectedIds.size === 1 && hasComponent(node, 'cornerRadius')) {
-      controls.push(...projectCornerRadiusControls(graph, id, viewport, SELECTION_HANDLE_SIZE));
+    if (selection.targets.size === 1 && hasComponent(node, 'cornerRadius')) {
+      controls.push(
+        ...projectCornerRadiusControls(
+          graph,
+          id,
+          viewport,
+          SELECTION_HANDLE_SIZE,
+        ),
+      );
     }
   }
 
@@ -74,7 +141,12 @@ export function projectContextualControls(
   const editingPathId = provider.getEditingPathId();
   if (editingPathId) {
     controls.push(
-      ...projectPathVertexControls(graph, editingPathId, viewport, SELECTION_HANDLE_SIZE),
+      ...projectPathVertexControls(
+        graph,
+        editingPathId,
+        viewport,
+        SELECTION_HANDLE_SIZE,
+      ),
     );
   }
 

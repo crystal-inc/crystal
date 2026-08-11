@@ -1,30 +1,36 @@
-import { mapAffinePoint } from '@repo/engine/geometry';
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import { resolvedTargetCornerGeometry } from '../../selection/cornerGeometry';
+import { resolvedTargetSelectionBox } from '../../selection/resolvedSelectionGeometry';
+import { cornerGeometryToChrome } from './collectCornerHandlesChrome';
 import {
   type FlatChromeBox,
+  type FlatCornerHandles,
   type FlatChromeHover,
   type FlatChromeSelection,
 } from './encodeChrome';
 
 function resolvedTargetBox(target: ResolvedSceneTarget): FlatChromeBox {
-  const { width, height } = target.node.components.transform;
-  const { a, b, c, d } = target.worldAffine;
-  const rotation = Math.atan2(b, a);
-  const yAxis = Math.atan2(d, c);
-  const w = width * Math.hypot(a, b);
-  const h = height * Math.hypot(c, d);
-  const center = mapAffinePoint(target.worldAffine, {
-    x: width / 2,
-    y: height / 2,
-  });
+  const projection = resolvedTargetSelectionBox(target);
+  if (projection === null) {
+    return { x: 0, y: 0, w: 0, h: 0, rotation: 0, skew: 0 };
+  }
+  const { box } = projection;
   return {
-    x: center.x - w / 2,
-    y: center.y - h / 2,
-    w,
-    h,
-    rotation,
-    skew: rotation + Math.PI / 2 - yAxis,
+    x: box.x,
+    y: box.y,
+    w: box.width,
+    h: box.height,
+    rotation: (box.rotation * Math.PI) / 180,
+    skew: (box.skew * Math.PI) / 180,
   };
+}
+
+export function resolvedTargetCornerHandlesChrome(
+  target: ResolvedSceneTarget,
+  scale: number,
+): FlatCornerHandles | null {
+  const geometry = resolvedTargetCornerGeometry(target, scale);
+  return geometry === null ? null : cornerGeometryToChrome(geometry);
 }
 
 export function resolvedTargetSelectionChrome(

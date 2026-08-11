@@ -9,16 +9,37 @@ import {
   type Point,
   type ViewportState,
 } from '@repo/engine/geometry';
-import { cornersToTuple, expandCornerValue } from '@repo/shared';
-import { hasComponent } from '@repo/engine/nodes';
-import type { SceneGraphLike } from '@repo/engine/scene';
-import { CORNER_RADIUS_MIN_SIZE } from '../config';
-import { cornerHandleScreenPositions, rotationControlScreenPoint } from '../interactions/helpers/chromeHitTest';
-import { toVisualCornerOrder } from '../interactions/helpers/selectionHitGeometry';
-import { ALL_HANDLES_MASK, HANDLE_BIT, handleMaskForNode } from '../rendering/helpers/selectionGeometry';
+import {
+  getSelectionCapabilityVisibility,
+  hasComponent,
+  type EditTargetContext,
+  type SelectionVisualState,
+} from '@repo/engine/nodes';
+import {
+  sceneTargetKey,
+  type ResolvedSceneTarget,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
+import {
+  cornerHandleScreenPositions,
+  rotationControlScreenPoint,
+} from '../interactions/helpers/chromeHitTest';
+import { HANDLE_BIT } from '../rendering/helpers/selectionGeometry';
 import { selectionScopeBoxes } from '../rendering/helpers/selectionScopeBoxes';
+import {
+  resolveNodeSelectionAffordances,
+  selectionVisibilityFromCapabilities,
+} from '../selection/selectionAffordances';
+import {
+  effectiveNodeCornerGeometry,
+  resolvedTargetCornerGeometry,
+  type SelectionCornerGeometry,
+} from '../selection/cornerGeometry';
 import type { PresenceProvider } from '../core/PresenceProvider';
-import type { AccessibleContextualControl, ContextualControlKind } from './types';
+import type {
+  AccessibleContextualControl,
+  ContextualControlKind,
+} from './types';
 
 /**
  * Synthetic owner-id PREFIX for the per-scope handle boxes of a MULTI-node
@@ -128,7 +149,14 @@ function centeredControl(
   viewport: ViewportState,
   size: number,
 ): AccessibleContextualControl {
-  return centeredControlScreen(ownerId, key, kind, name, worldToScreen(worldPoint, viewport), size);
+  return centeredControlScreen(
+    ownerId,
+    key,
+    kind,
+    name,
+    worldToScreen(worldPoint, viewport),
+    size,
+  );
 }
 
 /**
@@ -153,11 +181,13 @@ function emitBoxHandleControls(
   viewport: ViewportState,
   handleSize: number,
   handleMask: number,
+  visibility: { readonly resize: boolean; readonly rotation: boolean },
 ): AccessibleContextualControl[] {
   const controls: AccessibleContextualControl[] = [];
 
   // Resize — 4 corners, each emitted only when its handle-mask bit is set.
   for (let i = 0; i < CORNERS.length; i++) {
+    if (!visibility.resize) break;
     const spec = CORNERS[i]!;
     if ((handleMask & spec.bit) === 0) continue;
     controls.push(
@@ -175,6 +205,7 @@ function emitBoxHandleControls(
 
   // Resize — 4 edge midpoints, same per-bit gating.
   for (const edge of EDGES) {
+    if (!visibility.resize) break;
     if ((handleMask & edge.bit) === 0) continue;
     controls.push(
       centeredControl(
@@ -195,9 +226,12 @@ function emitBoxHandleControls(
   // Do NOT gate them — masking would hide a reachable rotation affordance that the
   // canvas still accepts. Their AX centers sit at the radial midpoint of the real
   // off-corner rotate band, distinct from the resize handles at the corners.
-  const screenCorners = corners.map((corner) => worldToScreen(corner, viewport));
+  const screenCorners = corners.map((corner) =>
+    worldToScreen(corner, viewport),
+  );
   const center = midpoint(screenCorners[0]!, screenCorners[2]!);
   for (let i = 0; i < CORNERS.length; i++) {
+    if (!visibility.rotation) break;
     const spec = CORNERS[i]!;
     const corner = screenCorners[i]!;
     const dx = corner.x - center.x;
@@ -209,7 +243,10 @@ function emitBoxHandleControls(
         `${ownerId}:rotation:${spec.slug}`,
         'rotation-handle',
         `${ownerName} — ${spec.label} rotation`,
-        rotationControlScreenPoint({ pos: corner, outX: dx / length, outY: dy / length }, handleSize),
+        rotationControlScreenPoint(
+          { pos: corner, outX: dx / length, outY: dy / length },
+          handleSize,
+        ),
         handleSize,
       ),
     );
@@ -232,6 +269,12 @@ export function projectSelectionHandleControls(
   nodeId: string,
   viewport: ViewportState,
   handleSize: number,
+  visualState: Omit<SelectionVisualState, 'node'> = {
+    isSelected: true,
+    isHovered: false,
+    isEditing: false,
+  },
+  targetContexts?: readonly EditTargetContext[],
 ): AccessibleContextualControl[] {
   const node = graph.getNode(nodeId);
   if (!node) return [];
@@ -247,6 +290,14 @@ export function projectSelectionHandleControls(
     world.rotation,
     world.skew,
   );
+  const affordances = resolveNodeSelectionAffordances(
+    graph,
+    [nodeId],
+    selectionVisibilityFromCapabilities(
+      getSelectionCapabilityVisibility({ node, ...visualState }),
+    ),
+    targetContexts,
+  );
   // Faithful to render-core in BOTH the handle set and the handle positions.
   // `handleMaskForNode` is the same helper the chrome path calls, and the
   // corners above are projected through `world.skew` — which the chrome wire now
@@ -255,7 +306,18 @@ export function projectSelectionHandleControls(
   // as well as in this mirror. That agreement is what makes the mirror usable as
   // the E2E oracle: while the wire could not express a shear, an E2E could
   // certify handle positions the canvas never drew.
-  return emitBoxHandleControls(nodeId, node.name, corners, viewport, handleSize, handleMaskForNode(node));
+  return emitBoxHandleControls(
+    nodeId,
+    node.name,
+    corners,
+    viewport,
+    handleSize,
+    affordances.resize.handleMask,
+    {
+      resize: affordances.resize.visible,
+      rotation: affordances.rotation.visible,
+    },
+  );
 }
 
 /**
@@ -282,6 +344,7 @@ export function projectScopeSelectionHandleControls(
   selectedIds: Set<string>,
   viewport: ViewportState,
   handleSize: number,
+  targetContexts?: readonly EditTargetContext[],
 ): AccessibleContextualControl[] {
   const scopeBoxes = selectionScopeBoxes({
     selectedIds,
@@ -290,7 +353,7 @@ export function projectScopeSelectionHandleControls(
     worldTransformCache: new WorldTransformCache(),
   });
 
-  return scopeBoxes.flatMap(({ box }, index) => {
+  return scopeBoxes.flatMap(({ scope, box }, index) => {
     const corners = getRotatedCornersWorld(
       box.x,
       box.y,
@@ -298,6 +361,12 @@ export function projectScopeSelectionHandleControls(
       box.height,
       box.rotation,
       box.skew,
+    );
+    const affordances = resolveNodeSelectionAffordances(
+      graph,
+      scope.members.map(({ id }) => id),
+      undefined,
+      targetContexts,
     );
     return emitBoxHandleControls(
       `${COMBINED_SELECTION_OWNER_ID}:${index}`,
@@ -307,7 +376,11 @@ export function projectScopeSelectionHandleControls(
       corners,
       viewport,
       handleSize,
-      ALL_HANDLES_MASK,
+      affordances.resize.handleMask,
+      {
+        resize: affordances.resize.visible,
+        rotation: affordances.rotation.visible,
+      },
     );
   });
 }
@@ -345,47 +418,62 @@ export function projectCornerRadiusControls(
   viewport: ViewportState,
   handleSize: number,
 ): AccessibleContextualControl[] {
+  const geometry = effectiveNodeCornerGeometry({
+    graph,
+    presence: NO_GESTURE,
+    worldTransformCache: new WorldTransformCache(),
+    nodeId,
+    scale: viewport.scale,
+  });
   const node = graph.getNode(nodeId);
-  if (!node || !hasComponent(node, 'cornerRadius')) return [];
-  const { width, height } = node.components.transform;
-  if (width === 0 || height === 0) return [];
+  return geometry === null || node === undefined
+    ? []
+    : projectCornerGeometryControls(
+        nodeId,
+        node.name,
+        geometry,
+        viewport,
+        handleSize,
+      );
+}
 
-  // On-screen size gate — mirrors `collectCornerHandlesChrome` exactly.
-  const scale = viewport.scale;
-  if (width * scale < CORNER_RADIUS_MIN_SIZE || height * scale < CORNER_RADIUS_MIN_SIZE) {
-    return [];
-  }
-
-  const stored = cornersToTuple(
-    expandCornerValue(node.components.cornerRadius.cornerRadius),
+export function projectResolvedCornerRadiusControls(
+  target: ResolvedSceneTarget,
+  viewport: ViewportState,
+  handleSize: number,
+): AccessibleContextualControl[] {
+  const geometry = resolvedTargetCornerGeometry(target, viewport.scale);
+  if (geometry === null) return [];
+  const ownerId = sceneTargetKey(target.target);
+  return projectCornerGeometryControls(
+    ownerId,
+    target.node.name,
+    geometry,
+    viewport,
+    handleSize,
   );
-  // Visual-corner order: a flipped node reads the radius painted at each box corner.
-  const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
+}
 
-  const world = getWorldTransform(graph, nodeId);
-  // All four handles' screen positions in visual-corner order (TL, TR, BR, BL) —
-  // the same order `CORNERS` enumerates. Reusing the shared formula keeps every
-  // accessible box locked onto its drawn handle.
+function projectCornerGeometryControls(
+  ownerId: string,
+  ownerName: string,
+  geometry: SelectionCornerGeometry,
+  viewport: ViewportState,
+  handleSize: number,
+): AccessibleContextualControl[] {
   const positions = cornerHandleScreenPositions({
-    x: world.x,
-    y: world.y,
-    width,
-    height,
-    rotation: world.rotation,
-    radii,
+    ...geometry.box,
+    radii: geometry.radii,
     viewport,
   });
-
-  // One control per visual corner — same slug/label vocabulary as the resize
-  // corners (`CORNERS`), so the accessible names read consistently.
-  return CORNERS.map((spec, i) => {
-    const pos = positions[i]!;
+  return CORNERS.map((spec, index) => {
+    const position = positions[index]!;
     return centeredControlScreen(
-      nodeId,
-      `${nodeId}:corner-radius:${spec.slug}`,
+      ownerId,
+      `${ownerId}:corner-radius:${spec.slug}`,
       'corner-radius-handle',
-      `${node.name} — ${spec.label} corner radius handle`,
-      { x: pos.screenX, y: pos.screenY },
+      `${ownerName} — ${spec.label} corner radius handle`,
+      { x: position.screenX, y: position.screenY },
       handleSize,
     );
   });
