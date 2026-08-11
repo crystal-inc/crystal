@@ -1,4 +1,8 @@
 import type { BaseNode } from '@repo/engine/nodes';
+import {
+  encodeNativeSceneSnapshot,
+  hashNativeSceneSnapshot,
+} from '@repo/engine/serialization';
 import type { SceneGraph, SceneGraphLike } from '@repo/engine/scene';
 import { deepFreeze, hashCanonicalJsonValue } from '@repo/shared';
 import type * as Y from 'yjs';
@@ -509,6 +513,12 @@ function verifyAuthority(input: CreatePostInsertEditCaptureSessionInput): {
     if (authorityPageId === null) throw captureAuthorityError();
     const page = input.workspace.getPage(authorityPageId);
     if (!page) throw captureAuthorityError();
+    const liveCommittedSnapshotHash = hashNativeSceneSnapshot(
+      encodeNativeSceneSnapshot(page.sceneGraph, page.sceneGraph.getRootIds()),
+    );
+    if (liveCommittedSnapshotHash !== receipt.committedSnapshotHash) {
+      throw captureAuthorityError();
+    }
     const attribution = snapshotPostInsertEditAttributedNodes(
       page.sceneGraph,
       roots,
@@ -601,7 +611,7 @@ class EnabledCaptureSession implements PostInsertEditCaptureSession {
       let source: PostInsertEditSourceV1 | null = null;
       try {
         source = this.classifySource(transaction);
-        this.afterTransaction(source);
+        this.afterTransaction(source, transaction);
       } catch {
         if (source !== null) this.droppedTransactionCount += 1;
         this.stop('internal-error', true);
@@ -678,11 +688,20 @@ class EnabledCaptureSession implements PostInsertEditCaptureSession {
     return null;
   }
 
-  private afterTransaction(source: PostInsertEditSourceV1 | null): void {
+  private afterTransaction(
+    source: PostInsertEditSourceV1 | null,
+    transaction: Y.Transaction,
+  ): void {
     if (this.stopReason !== null) return;
     const history = this.workspace.undo.activeHistoryAction;
     const dirtyIds = new Set(this.dirtyIds);
     this.dirtyIds.clear();
+    const textContentChangedIds = this.textContentChangedIds(
+      transaction,
+      this.baseline,
+      this.baseline,
+    );
+    for (const id of textContentChangedIds) dirtyIds.add(id);
     if (dirtyIds.size === 0) return;
 
     const before = this.baseline;
@@ -749,6 +768,7 @@ class EnabledCaptureSession implements PostInsertEditCaptureSession {
       this.attributedIds,
       privacyBefore,
       privacyAfter,
+      textContentChangedIds,
     );
     const changedCount =
       summary.nodeCounts.added +
@@ -766,6 +786,33 @@ class EnabledCaptureSession implements PostInsertEditCaptureSession {
     };
     if (atomicScope) this.stageAtomicObservation(atomicScope, observation);
     else this.commitObservation(observation);
+  }
+
+  /**
+   * Compare only Yjs type identities from the current transaction. This records that an
+   * attributed text component changed without reading, hashing, or emitting its text.
+   */
+  private textContentChangedIds(
+    transaction: Y.Transaction,
+    before: ReadonlyMap<string, BaseNode>,
+    after: ReadonlyMap<string, BaseNode>,
+  ): ReadonlySet<string> {
+    const ids = new Set<string>();
+    const changedTypes = new Set<unknown>();
+    for (const type of transaction.changed.keys()) changedTypes.add(type);
+    for (const type of transaction.changedParentTypes.keys())
+      changedTypes.add(type);
+    for (const id of this.attributedIds) {
+      const beforeText = before.get(id)?.components.text?.doc;
+      const afterText = after.get(id)?.components.text?.doc;
+      if (
+        (beforeText && changedTypes.has(beforeText)) ||
+        (afterText && afterText !== beforeText && changedTypes.has(afterText))
+      ) {
+        ids.add(id);
+      }
+    }
+    return ids;
   }
 
   private readElapsed(): number | null {

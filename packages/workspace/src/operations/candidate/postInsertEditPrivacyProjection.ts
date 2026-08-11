@@ -194,6 +194,7 @@ function changedCategories(
   after: BaseNode,
   beforeProjection?: PostInsertEditNodeProjectionV1,
   afterProjection?: PostInsertEditNodeProjectionV1,
+  textContentChanged = false,
 ): Set<PostInsertEditCategoryV1> {
   const categories = new Set<PostInsertEditCategoryV1>();
   if (before.name !== after.name || before.type !== after.type)
@@ -218,6 +219,7 @@ function changedCategories(
   ) {
     categories.add('content');
   }
+  if (textContentChanged) categories.add('content');
   return categories;
 }
 
@@ -227,6 +229,7 @@ export function summarizePostInsertEditNodeChanges(
   attributedIds: ReadonlySet<string>,
   beforePrivacy?: ReadonlyMap<string, PostInsertEditNodeProjectionV1>,
   afterPrivacy?: ReadonlyMap<string, PostInsertEditNodeProjectionV1>,
+  textContentChangedIds: ReadonlySet<string> = new Set(),
 ): PostInsertEditNodeChangeSummaryV1 {
   const nodeCounts = { added: 0, removed: 0, movedOrReparented: 0, changed: 0 };
   const categoryCounts = Object.fromEntries(
@@ -249,6 +252,7 @@ export function summarizePostInsertEditNodeChanges(
       current,
       beforePrivacy?.get(id),
       afterPrivacy?.get(id),
+      textContentChangedIds.has(id),
     );
     const moved = previous.parentId !== current.parentId;
     if (moved) nodeCounts.movedOrReparented += 1;

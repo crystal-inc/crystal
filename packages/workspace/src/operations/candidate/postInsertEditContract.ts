@@ -132,6 +132,24 @@ export class PostInsertEditContractError extends Error {
 type UnknownRecord = Record<string, unknown>;
 const SHA256_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
+const INTERNAL_CONTRACT_FAILURES = new WeakMap<object, string>();
+
+function failContract(message: string): never {
+  const failure = new Error();
+  INTERNAL_CONTRACT_FAILURES.set(failure, message);
+  throw failure;
+}
+
+function remintContractError(cause: unknown): PostInsertEditContractError {
+  let message = 'Invalid post-insert edit batch';
+  if (
+    cause !== null &&
+    (typeof cause === 'object' || typeof cause === 'function')
+  ) {
+    message = INTERNAL_CONTRACT_FAILURES.get(cause as object) ?? message;
+  }
+  return new PostInsertEditContractError(message);
+}
 
 function record(value: unknown): UnknownRecord {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
@@ -190,9 +208,7 @@ function parseBody(
 ): Omit<PostInsertEditBatchV1, 'batchHash'> {
   if (value.schemaVersion !== 1) throw new Error();
   if (value.captureContractHash !== POST_INSERT_EDIT_BATCH_CONTRACT_HASH) {
-    throw new PostInsertEditContractError(
-      'Post-insert edit contract hash mismatch',
-    );
+    failContract('Post-insert edit contract hash mismatch');
   }
   const transactionCount = safeCount(
     value.transactionCount,
@@ -293,8 +309,7 @@ export function hashPostInsertEditBatch(input: unknown): string {
     const body = parseBody(value);
     return hashCanonicalJsonValue({ domain: BATCH_DOMAIN, value: body });
   } catch (cause) {
-    if (cause instanceof PostInsertEditContractError) throw cause;
-    throw new PostInsertEditContractError();
+    throw remintContractError(cause);
   }
 }
 
@@ -320,17 +335,10 @@ export function parsePostInsertEditBatch(
       value: body,
     });
     if (claimedHash !== actualHash) {
-      throw new PostInsertEditContractError(
-        'Post-insert edit batch hash mismatch',
-      );
+      failContract('Post-insert edit batch hash mismatch');
     }
     return deepFreeze({ ...body, batchHash: actualHash });
   } catch (cause) {
-    if (cause instanceof PostInsertEditContractError) throw cause;
-    const message =
-      cause instanceof Error && /byte bound exceeds limit/.test(cause.message)
-        ? 'Invalid post-insert edit batch: byte limit exceeded'
-        : 'Invalid post-insert edit batch';
-    throw new PostInsertEditContractError(message);
+    throw remintContractError(cause);
   }
 }
