@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { Editor } from '@/features/editor/ui/editor';
 import { Panel } from '@/features/editor/ui/panel';
@@ -39,6 +40,14 @@ import {
   INSPECTOR_OFFSET,
   INSPECTOR_TOP_OFFSET,
 } from './shell/metrics';
+
+const DevPromptToDesignHarness = import.meta.env.DEV
+  ? lazy(() =>
+      import('@/features/frontier-dev/DevPromptToDesignHarness').then(
+        (module) => ({ default: module.DevPromptToDesignHarness }),
+      ),
+    )
+  : null;
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -187,6 +196,16 @@ function PrimaryEditorBody() {
         >
           <PrimaryToolbar />
         </div>
+        {DevPromptToDesignHarness ? (
+          <div
+            className='fixed left-1/2 z-50 -translate-x-1/2'
+            style={{ bottom: 'calc(72px + var(--safe-bottom))' }}
+          >
+            <Suspense fallback={null}>
+              <DevPromptToDesignHarness />
+            </Suspense>
+          </div>
+        ) : null}
       </Editor.Shell>
     </Editor.Provider>
   );
