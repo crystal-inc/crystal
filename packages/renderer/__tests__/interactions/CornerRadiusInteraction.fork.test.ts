@@ -12,8 +12,9 @@ import { perCornerValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, type CornerRadius } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
+import type { EditIntent } from '@repo/engine/operations';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
@@ -27,26 +28,60 @@ function setup({ flipHorizontal = false, rotation = 0 } = {}) {
   // A 200×200 rect at world (0,0) — well above CORNER_RADIUS_MIN_SIZE at scale 1.
   graph.addNode({
     ...createNode('rect', {
-      transform: { x: 0, y: 0, width: 200, height: 200, flipHorizontal, rotation },
+      transform: {
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 200,
+        flipHorizontal,
+        rotation,
+      },
     }),
     id: 'a',
   });
   const selectedIds = new Set<string>(['a']);
   let localPresence: GesturePresence | null = null;
-  const commits: { label: string }[] = [];
+  const commits: { label: string; intents: readonly EditIntent[] }[] = [];
 
   const state = {
     getGraph: () => graph,
+    getActivePageId: () => 'page',
+    getComponentIndex: () => ({
+      getComponentSet: () => undefined,
+      getVariant: () => undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    }),
     getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
     commit: (label: string, fn: (scene: typeof graph) => void) => {
-      commits.push({ label });
+      commits.push({ label, intents: [] });
       fn(graph);
       return Promise.resolve();
     },
-    updateComponent: (id: string, key: string, patch: Record<string, unknown>) =>
-      graph.updateComponent(id, key as never, patch as never),
+    commitEditIntents: (label: string, intents: readonly EditIntent[]) => {
+      commits.push({ label, intents });
+      for (const intent of intents) {
+        if (
+          intent.kind === 'set-property' &&
+          intent.target.kind === 'node' &&
+          intent.property.kind === 'component-field' &&
+          intent.property.component === 'cornerRadius' &&
+          intent.property.path[0] === 'cornerRadius'
+        ) {
+          graph.updateComponent(intent.target.nodeId, 'cornerRadius', {
+            cornerRadius: intent.value as CornerRadius,
+          });
+        }
+      }
+      return Promise.resolve();
+    },
+    updateComponent: (
+      id: string,
+      key: string,
+      patch: Record<string, unknown>,
+    ) => graph.updateComponent(id, key as never, patch as never),
   } as unknown as CanvasStateProvider;
 
   const ctx = {
@@ -98,13 +133,21 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     const tl = handles.find((h) => h.cornerIndex === 0)!;
 
     const interaction = new CornerRadiusInteraction(ctx);
-    const started = interaction.onPointerDown(pe('pointerdown', tl.screenX, tl.screenY), { x: 0, y: 0 }, RECT);
+    const started = interaction.onPointerDown(
+      pe('pointerdown', tl.screenX, tl.screenY),
+      { x: 0, y: 0 },
+      RECT,
+    );
     expect(started).toBe(true);
     expect(interaction.isActive).toBe(true);
     // The live preview carries the 'corner-radius' kind — written on the first
     // pointermove, when the node live-edit projection pushes the override to presence
     // (the render-core bridge dispatches set_modifier_corner off this kind).
-    interaction.onPointerMove(pe('pointermove', 40, 40), { x: 40, y: 40 }, RECT);
+    interaction.onPointerMove(
+      pe('pointermove', 40, 40),
+      { x: 40, y: 40 },
+      RECT,
+    );
     expect(ctx.presence.getLocalPresence()?.kind).toBe('corner-radius');
   });
 
@@ -112,7 +155,11 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     const { ctx } = setup();
     const interaction = new CornerRadiusInteraction(ctx);
     // Box center — far from any corner handle.
-    const started = interaction.onPointerDown(pe('pointerdown', 100, 100), { x: 0, y: 0 }, RECT);
+    const started = interaction.onPointerDown(
+      pe('pointerdown', 100, 100),
+      { x: 0, y: 0 },
+      RECT,
+    );
     expect(started).toBe(false);
     expect(interaction.isActive).toBe(false);
   });
@@ -129,16 +176,36 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     const tl = handles.find((h) => h.cornerIndex === 0)!;
 
     const interaction = new CornerRadiusInteraction(ctx);
-    interaction.onPointerDown(pe('pointerdown', tl.screenX, tl.screenY), { x: 0, y: 0 }, RECT);
+    interaction.onPointerDown(
+      pe('pointerdown', tl.screenX, tl.screenY),
+      { x: 0, y: 0 },
+      RECT,
+    );
     // Drag inward toward the center (40,40 world ≈ screen at scale 1).
-    interaction.onPointerMove(pe('pointermove', 40, 40), { x: 40, y: 40 }, RECT);
+    interaction.onPointerMove(
+      pe('pointermove', 40, 40),
+      { x: 40, y: 40 },
+      RECT,
+    );
     await interaction.onPointerUp(pe('pointerup', 40, 40));
 
     expect(commits.some((c) => c.label === 'Corner radius')).toBe(true);
+    expect(commits[0]?.intents).toEqual([
+      expect.objectContaining({
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: 'a' },
+        property: {
+          kind: 'component-field',
+          component: 'cornerRadius',
+          path: ['cornerRadius'],
+        },
+      }),
+    ]);
     const committed = graph.getNode('a')!.components.cornerRadius?.cornerRadius;
     // A non-zero radius was written; presence cleared on commit.
     expect(committed?.kind).toBe('uniform');
-    if (committed?.kind === 'uniform') expect(committed.value).toBeGreaterThan(0);
+    if (committed?.kind === 'uniform')
+      expect(committed.value).toBeGreaterThan(0);
     expect(ctx.presence.getLocalPresence()).toBeNull();
   });
 });
@@ -178,14 +245,23 @@ describe('CornerRadiusInteraction on a turned node', () => {
 
     const interaction = new CornerRadiusInteraction(ctx);
     expect(
-      interaction.onPointerDown(pe('pointerdown', grabbed.screenX, grabbed.screenY), { x: 0, y: 0 }, RECT),
+      interaction.onPointerDown(
+        pe('pointerdown', grabbed.screenX, grabbed.screenY),
+        { x: 0, y: 0 },
+        RECT,
+      ),
     ).toBe(true);
-    interaction.onPointerMove(pe('pointermove', 30, 170), { x: 30, y: 170 }, RECT);
+    interaction.onPointerMove(
+      pe('pointermove', 30, 170),
+      { x: 30, y: 170 },
+      RECT,
+    );
     await interaction.onPointerUp(pe('pointerup', 30, 170));
 
     const committed = graph.getNode('a')!.components.cornerRadius?.cornerRadius;
     expect(committed?.kind).toBe('uniform');
-    if (committed?.kind !== 'uniform') throw new Error('expected a uniform radius');
+    if (committed?.kind !== 'uniform')
+      throw new Error('expected a uniform radius');
     expect(committed.value).toBe(30);
   });
 });
@@ -195,7 +271,12 @@ describe('CornerRadiusInteraction flip mapping (BUG#4 end-to-end)', () => {
     const { ctx, graph } = setup({ flipHorizontal: true });
     // Start from per-corner mode so the write stays per-corner (not uniform).
     graph.updateComponent('a', 'cornerRadius', {
-      cornerRadius: perCornerValue({ topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0 }),
+      cornerRadius: perCornerValue({
+        topLeft: 0,
+        topRight: 0,
+        bottomRight: 0,
+        bottomLeft: 0,
+      }),
     });
 
     const handles = buildCornerRadiusHitHandles({
@@ -210,15 +291,24 @@ describe('CornerRadiusInteraction flip mapping (BUG#4 end-to-end)', () => {
     expect(visualTR.screenX).toBeGreaterThan(100);
 
     const interaction = new CornerRadiusInteraction(ctx);
-    interaction.onPointerDown(pe('pointerdown', visualTR.screenX, visualTR.screenY), { x: 0, y: 0 }, RECT);
-    interaction.onPointerMove(pe('pointermove', 160, 40), { x: 160, y: 40 }, RECT);
+    interaction.onPointerDown(
+      pe('pointerdown', visualTR.screenX, visualTR.screenY),
+      { x: 0, y: 0 },
+      RECT,
+    );
+    interaction.onPointerMove(
+      pe('pointermove', 160, 40),
+      { x: 160, y: 40 },
+      RECT,
+    );
     await interaction.onPointerUp(pe('pointerup', 160, 40));
 
     const committed = graph.getNode('a')!.components.cornerRadius?.cornerRadius;
     expect(committed?.kind).toBe('per-corner');
     // Flipped: the visual TR maps to the STORED top-left — that's the radius
     // the fill paints at the visual top-right.
-    if (committed?.kind !== 'per-corner') throw new Error('expected per-corner radius');
+    if (committed?.kind !== 'per-corner')
+      throw new Error('expected per-corner radius');
     expect(committed.values.topLeft).toBeGreaterThan(0);
     // The stored top-right value stays untouched.
     expect(committed.values.topRight).toBe(0);

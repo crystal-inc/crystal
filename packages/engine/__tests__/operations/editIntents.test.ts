@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import { componentLayerId, type ComponentIndexReader } from '../../src/scene';
+import type { SubPath } from '../../src/nodes';
 import {
   editIntentKey,
   planEditIntent,
@@ -88,6 +89,71 @@ describe('semantic edit intent planning', () => {
     });
 
     expect(result).toEqual({
+      ok: false,
+      decision: { enabled: false, reason: 'restricted-by-instance' },
+    });
+  });
+
+  it('plans path structure for a node and rejects it for an instance layer', () => {
+    const graph = createStandaloneSceneGraph();
+    const path = createTestNode('path', {
+      path: { subPaths: [], fillRule: 'nonzero' },
+    });
+    path.id = 'path';
+    graph.addNode(path);
+    const subPaths: SubPath[] = [
+      {
+        closed: false,
+        vertices: [
+          {
+            x: 10,
+            y: 20,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight',
+          },
+        ],
+      },
+    ];
+
+    const nodeResult = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-structure',
+        target: { kind: 'node', nodeId: path.id },
+        property: {
+          kind: 'component-field',
+          component: 'path',
+          path: ['subPaths'],
+        },
+        value: subPaths,
+      },
+    );
+
+    expect(nodeResult.decision).toEqual({ enabled: true });
+    if (!nodeResult.ok || nodeResult.plan === null) {
+      throw new Error('expected a structure edit plan');
+    }
+    expect(nodeResult.plan.effectiveNode.components.path?.subPaths).toEqual(
+      subPaths,
+    );
+    expect(nodeResult.plan.write).toEqual({
+      kind: 'node-structure',
+      nodeId: path.id,
+    });
+
+    const fixture = instanceLayerFixture('path');
+    const instanceResult = planEditIntent(fixture.context, {
+      kind: 'set-structure',
+      target: fixture.target,
+      property: {
+        kind: 'component-field',
+        component: 'path',
+        path: ['subPaths'],
+      },
+      value: subPaths,
+    });
+    expect(instanceResult).toEqual({
       ok: false,
       decision: { enabled: false, reason: 'restricted-by-instance' },
     });
@@ -242,7 +308,7 @@ describe('semantic edit intent planning', () => {
   });
 });
 
-function instanceLayerFixture() {
+function instanceLayerFixture(childType: 'rect' | 'path' = 'rect') {
   const graph = createStandaloneSceneGraph();
   const layerId = componentLayerId('label');
   const set = createTestNode('frame', {
@@ -255,10 +321,16 @@ function instanceLayerFixture() {
   });
   variant.id = 'variant';
   graph.addNode(variant, set.id);
-  const child = createTestNode('rect', {
-    componentLayer: { id: layerId },
-    appearance: { opacity: 1 },
-  });
+  const child =
+    childType === 'path'
+      ? createTestNode('path', {
+          componentLayer: { id: layerId },
+          path: { subPaths: [], fillRule: 'nonzero' },
+        })
+      : createTestNode('rect', {
+          componentLayer: { id: layerId },
+          appearance: { opacity: 1 },
+        });
   child.id = 'child';
   graph.addNode(child, variant.id);
   const instance = createTestNode('frame', {

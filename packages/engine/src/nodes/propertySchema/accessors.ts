@@ -53,7 +53,9 @@ function collectionItemDefinition(
   target: CollectionItemFieldTarget,
 ): PropertySchemaDefinition {
   const component = NODE_PROPERTY_SCHEMA[target.component];
-  const definitions = Object.values(component.fields) as RuntimeFieldDefinition[];
+  const definitions = Object.values(
+    component.fields,
+  ) as RuntimeFieldDefinition[];
   const collection = definitions.find(
     (definition) => definition.kind === 'stable-collection',
   );
@@ -176,9 +178,7 @@ function propertyIsBindable(property: PropertyTarget): boolean {
  * Capture a detached, JSON-safe current value through the canonical schema.
  * This is the single persistence boundary for optional value-source ownership.
  */
-export function serializePropertyOverrideValue<
-  Property extends PropertyTarget,
->(
+export function serializePropertyOverrideValue<Property extends PropertyTarget>(
   property: Property,
   value: PropertyValue<Property>,
   valueSource?: ValueSource,
@@ -214,9 +214,7 @@ export function propertyOverrideValuesEqual<Property extends PropertyTarget>(
   right: SerializedPropertyValue<Property>,
 ): boolean {
   getPropertyDefinition(property);
-  return (
-    canonicalJsonStringify(left) === canonicalJsonStringify(right)
-  );
+  return canonicalJsonStringify(left) === canonicalJsonStringify(right);
 }
 
 function cloneComponentValue(value: object): object {
@@ -276,9 +274,7 @@ function materializeCollectionItemField(
   >;
   const items = component[property.component];
   if (!Array.isArray(items)) return node;
-  const index = items.findIndex(
-    (item) => item.referenceId === property.itemId,
-  );
+  const index = items.findIndex((item) => item.referenceId === property.itemId);
   if (index === -1) return node;
   const nextItems = [...items];
   const item = cloneCanonicalJson(items[index]!);
@@ -342,6 +338,19 @@ export function materializePropertyOverrideOnNode(
     case 'text-field':
       return materializeTextField(node, property, value);
   }
+}
+
+/** Apply one authored property value to a detached effective node view. */
+export function materializePropertyValueOnNode<Property extends PropertyTarget>(
+  node: BaseNode,
+  property: Property,
+  value: PropertyValue<Property>,
+): BaseNode {
+  return materializePropertyOverrideOnNode(
+    node,
+    property,
+    cloneCanonicalJson({ kind: 'value', value }) as SerializedPropertyValue,
+  );
 }
 
 export const INSTANCE_LAYER_CAPABILITIES = [

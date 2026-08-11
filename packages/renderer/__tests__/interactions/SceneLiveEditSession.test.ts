@@ -13,17 +13,20 @@ import {
   createTestNode,
 } from '@repo/engine/testing';
 import { SceneLiveEditSession } from '../../src/interactions/SceneLiveEditSession';
+import type {
+  GesturePresence,
+  PresenceProvider,
+} from '../../src/core/PresenceProvider';
 
 describe('SceneLiveEditSession', () => {
   it('projects an instance-layer intent without changing its component source', async () => {
     const fixture = setup();
-    const commit = vi.fn(
-      async (_label: string, _intents: readonly EditIntent[]) => undefined,
-    );
     const session = new SceneLiveEditSession({
       state: fixture.state,
-      localScene: fixture.localScene.forOwner(Symbol('semantic-edit')),
-      commit,
+      preview: {
+        kind: 'local-scene',
+        scene: fixture.localScene.forOwner(Symbol('semantic-edit')),
+      },
     });
     const intents = [fixture.opacityIntent] as const;
 
@@ -44,17 +47,18 @@ describe('SceneLiveEditSession', () => {
     ]);
 
     await session.commit('Opacity');
-    expect(commit).toHaveBeenCalledWith('Opacity', intents);
+    expect(fixture.commitEditIntents).toHaveBeenCalledWith('Opacity', intents);
     expect(fixture.localScene.isOverridden(fixture.instanceId)).toBe(false);
   });
 
   it('rejects the same restricted intent before preview or commit', async () => {
     const fixture = setup();
-    const commit = vi.fn(async () => undefined);
     const session = new SceneLiveEditSession({
       state: fixture.state,
-      localScene: fixture.localScene.forOwner(Symbol('restricted-edit')),
-      commit,
+      preview: {
+        kind: 'local-scene',
+        scene: fixture.localScene.forOwner(Symbol('restricted-edit')),
+      },
     });
     session.begin();
 
@@ -63,15 +67,17 @@ describe('SceneLiveEditSession', () => {
     );
     expect(fixture.localScene.isEmpty()).toBe(true);
     await session.commit('Width');
-    expect(commit).not.toHaveBeenCalled();
+    expect(fixture.commitEditIntents).not.toHaveBeenCalled();
   });
 
   it('previews a descendant collection override on the owning instance', () => {
     const fixture = setup();
     const session = new SceneLiveEditSession({
       state: fixture.state,
-      localScene: fixture.localScene.forOwner(Symbol('collection-edit')),
-      commit: vi.fn(async () => undefined),
+      preview: {
+        kind: 'local-scene',
+        scene: fixture.localScene.forOwner(Symbol('collection-edit')),
+      },
     });
     session.begin();
     session.preview([
@@ -94,7 +100,67 @@ describe('SceneLiveEditSession', () => {
         .instanceOverrides?.properties[0]?.value,
     ).toMatchObject({ kind: 'value', value: [{ opacity: 0.4 }] });
   });
+
+  it('projects semantic canvas previews through the configured presence gesture', () => {
+    const fixture = setup();
+    const presence = createPresence();
+    const options = {
+      state: fixture.state,
+      preview: {
+        kind: 'presence' as const,
+        presence,
+        gestureKind: 'corner-radius' as const,
+        gestureId: 'corner-gesture',
+        seedNodeIds: [fixture.childId],
+      },
+    };
+    const session = new SceneLiveEditSession(options);
+
+    session.begin();
+    session.preview([
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: fixture.childId },
+        property: {
+          kind: 'component-field',
+          component: 'cornerRadius',
+          path: ['cornerRadius'],
+        },
+        value: { kind: 'uniform', value: 12 },
+      },
+    ]);
+
+    expect(presence.getLocalPresence()).toMatchObject({
+      gestureId: 'corner-gesture',
+      kind: 'corner-radius',
+      nodeIds: [fixture.childId],
+    });
+    expect(
+      presence.getLocalPresence()?.overrides.get(fixture.childId)?.cornerRadius
+        ?.cornerRadius,
+    ).toEqual({ kind: 'uniform', value: 12 });
+    expect(fixture.localScene.isEmpty()).toBe(true);
+
+    session.cancel();
+    expect(presence.getLocalPresence()).toBeNull();
+  });
 });
+
+function createPresence(): PresenceProvider {
+  let local: GesturePresence | null = null;
+  return {
+    getLocalPresence: () => local,
+    setLocalPresence: (next) => {
+      local = next;
+    },
+    getRemotePresences: () => new Map(),
+    subscribe: () => () => {},
+    setLocalKey: () => {},
+    setSharedKey: () => {},
+    getKeyedPresences: () => new Map(),
+    subscribeKeyed: () => () => {},
+  };
+}
 
 function setup() {
   const graph = createStandaloneSceneGraph();
@@ -176,6 +242,9 @@ function setup() {
     },
     value: 240,
   } as const satisfies EditIntent;
+  const commitEditIntents = vi.fn(
+    async (_label: string, _intents: readonly EditIntent[]) => undefined,
+  );
   return {
     graph,
     localScene: new LocalScene(graph),
@@ -183,7 +252,9 @@ function setup() {
       getGraph: () => graph,
       getActivePageId: () => 'page',
       getComponentIndex: () => components,
+      commitEditIntents,
     },
+    commitEditIntents,
     instanceId: instance.id,
     childId: child.id,
     layerTarget,

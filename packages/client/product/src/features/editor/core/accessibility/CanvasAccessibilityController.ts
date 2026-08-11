@@ -2,7 +2,7 @@ import { describeAccessibleNode } from '@repo/engine/accessibility';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
-import { selectedNodeIds } from '@repo/renderer';
+import { selectedNodeIds } from '@repo/renderer/selection';
 import { AccessibilityBuildScheduler } from './AccessibilityBuildScheduler';
 import { projectContextualControls } from './projectContextualControls';
 import { SpatialMirrorDom } from './SpatialMirrorDom';

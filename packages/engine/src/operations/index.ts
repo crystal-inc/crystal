@@ -35,6 +35,7 @@ export {
 export { removeNodesPreservingComponentInstances } from './removeNodes';
 export {
   createSetPropertyIntent,
+  createSetStructureIntent,
   editIntentKey,
   type BindingEditIntent,
   type ClearBindingIntent,
@@ -45,6 +46,8 @@ export {
   type ReplaceCollectionIntent,
   type SetBindingSourceIntent,
   type SetPropertyIntent,
+  type SetStructureIntent,
+  type StructurePropertyTarget,
   type UpdateCollectionItemIntent,
 } from './editIntents';
 export {

@@ -88,9 +88,7 @@ import {
   type LoadedRenderCore,
 } from '@/features/editor/core/render-core/loadRenderCore';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
-import {
-  createSceneSelection,
-} from '@/features/editor/core/selection/sceneSelection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 const getDefaultCreationProperties = createCreationPropertiesResolver({
   text: () => DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -252,6 +250,7 @@ export function FlipGateSpikeScreen() {
       removeCollectionItem: () => {},
       commit: (_label, fn) =>
         Promise.resolve(fn(doc!.getPage(activePageId)!.sceneGraph)),
+      commitEditIntents: async () => undefined,
       commitEphemeral: (fn) => fn(),
       select: (targets) => {
         sceneSelection = createSceneSelection(targets);

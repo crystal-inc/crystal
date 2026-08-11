@@ -9,7 +9,7 @@ import {
 import { hasComponent } from '@repo/engine/nodes';
 import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
 import type { AccessibilityStateProvider } from './CanvasAccessibilityController';
-import { selectedNodeIds } from '@repo/renderer';
+import { selectedNodeIds } from '@repo/renderer/selection';
 
 /**
  * Project the visible on-canvas CONTROLS into a flat list of screen-space

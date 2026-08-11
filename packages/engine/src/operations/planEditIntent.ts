@@ -2,6 +2,7 @@ import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
 import {
   getPropertyDefinition,
   materializePropertyOverrideOnNode,
+  materializePropertyValueOnNode,
   propertyOverrideValuesEqual,
   resolveEditDecision,
   serializePropertyOverrideValue,
@@ -30,6 +31,7 @@ import type {
   BindingEditIntent,
   EditIntent,
   SetPropertyIntent,
+  SetStructureIntent,
 } from './editIntents';
 import { sceneTargetKey } from '../scene/targets';
 import {
@@ -50,6 +52,10 @@ export type PlannedPropertyWrite =
       readonly nodeId: string;
       readonly property: PropertyTarget;
       readonly value: SerializedPropertyValue;
+    }
+  | {
+      readonly kind: 'node-structure';
+      readonly nodeId: string;
     }
   | {
       readonly kind: 'instance-property-override';
@@ -150,10 +156,58 @@ function planResolvedIntent(
   if (intent.kind === 'set-property') {
     return planSetPropertyIntent(context, intent, resolved, effectiveNode);
   }
+  if (intent.kind === 'set-structure') {
+    return planSetStructureIntent(context, intent, effectiveNode);
+  }
   if (intent.kind === 'clear-binding' || intent.kind === 'set-binding-source') {
     return planBindingIntent(context, intent, resolved, effectiveNode);
   }
   return planCollectionIntent(context, intent, resolved, effectiveNode);
+}
+
+function planSetStructureIntent(
+  context: EditIntentPlanningContext,
+  intent: SetStructureIntent,
+  effectiveNode: BaseNode,
+): PlanEditIntentResult {
+  const definition = getPropertyDefinition(intent.property);
+  if (definition.kind !== 'structural') return unsupported();
+  const decision = resolveEditDecision({
+    property: intent.property,
+    targets: [
+      {
+        target: intent.target,
+        node: effectiveNode,
+        ...(context.readOnly === undefined
+          ? {}
+          : { readOnly: context.readOnly }),
+      },
+    ],
+  });
+  if (!decision.enabled) return { ok: false, decision };
+  if (intent.target.kind !== 'node') return unsupported();
+  const value = cloneCanonicalJson(intent.value);
+  const current = readPropertyValue(effectiveNode, intent.property);
+  if (canonicalJsonStringify(current) === canonicalJsonStringify(value)) {
+    return { ok: true, decision, plan: null };
+  }
+  return {
+    ok: true,
+    decision,
+    plan: {
+      intent,
+      property: intent.property,
+      effectiveNode: materializePropertyValueOnNode(
+        effectiveNode,
+        intent.property,
+        value,
+      ),
+      write: {
+        kind: 'node-structure',
+        nodeId: intent.target.nodeId,
+      },
+    },
+  };
 }
 
 function planBindingIntent(

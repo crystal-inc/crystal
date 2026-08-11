@@ -1,10 +1,5 @@
 import { SceneLiveEditSession } from '@repo/renderer';
-import {
-  EditIntentRejectedError,
-  planEditIntents,
-  type EditIntent,
-} from '@repo/engine/operations';
-import { applyEditIntents } from '@repo/workspace';
+import type { EditIntent } from '@repo/engine/operations';
 import { useCallback, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
@@ -16,8 +11,7 @@ import {
 import { CanvasBackgroundLiveEditSession } from './projections/CanvasBackgroundLiveEditSession';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import type { CanvasBackgroundState } from '@repo/renderer';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from './workspaceActions';
+import { commitEditIntents } from './semanticEdits';
 
 export type LiveEditOwner = symbol;
 
@@ -67,8 +61,10 @@ function begin(): LiveEditOwner {
   session = localScene
     ? new SceneLiveEditSession({
         state,
-        localScene: localScene.forOwner(activeOwner),
-        commit: commitEditIntents,
+        preview: {
+          kind: 'local-scene',
+          scene: localScene.forOwner(activeOwner),
+        },
       })
     : null;
   session?.begin();
@@ -94,32 +90,6 @@ function write(
   }
   if (intents.length === 0) return;
   void commitEditIntents(label, intents);
-}
-
-async function commitEditIntents(
-  label: string,
-  intents: readonly EditIntent[],
-): Promise<void> {
-  const doc = getCurrentDoc();
-  const pageId = state.getActivePageId();
-  if (!doc || pageId.length === 0) {
-    throw new Error('Cannot edit without an active workspace page');
-  }
-  const planned = planEditIntents(
-    {
-      pageId,
-      graph: state.getGraph(),
-      components: state.getComponentIndex(),
-    },
-    intents,
-  );
-  if (!planned.ok) {
-    throw new EditIntentRejectedError(planned.intent, planned.decision);
-  }
-  if (planned.plans.length === 0) return;
-  await runWorkspaceAction(doc, label, (mutation) =>
-    applyEditIntents(doc, mutation, { pageId, intents }),
-  );
 }
 
 async function commit(label?: string, owner?: LiveEditOwner): Promise<void> {

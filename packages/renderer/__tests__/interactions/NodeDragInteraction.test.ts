@@ -90,6 +90,7 @@ function makeProvider(
       fn(graph);
       return Promise.resolve();
     },
+    commitEditIntents: async () => undefined,
     commitEphemeral: (fn) => {
       rec.commitEphemeralCount++;
       fn();
@@ -803,20 +804,10 @@ describe('NodeDragInteraction — alt-duplicate', () => {
   });
 
   it('discards an Alt-drag copy returned to its staged start without a commit', async () => {
-    const {
-      drag,
-      graph,
-      localScene,
-      presence,
-      selectedIds,
-      rec,
-      canvasRect,
-    } = setup({ select: ['r1'] });
+    const { drag, graph, localScene, presence, selectedIds, rec, canvasRect } =
+      setup({ select: ['r1'] });
     const before = new Map(
-      [...graph.getAllNodes()].map(([id, node]) => [
-        id,
-        structuredClone(node),
-      ]),
+      [...graph.getAllNodes()].map(([id, node]) => [id, structuredClone(node)]),
     );
 
     drag.onPointerDown(
@@ -841,7 +832,9 @@ describe('NodeDragInteraction — alt-duplicate', () => {
   });
 
   it('alt-drag previews a transient copy and materializes it on pointerup', async () => {
-    const { drag, graph, localScene, presence, rec, canvasRect } = setup({ select: ['r1'] });
+    const { drag, graph, localScene, presence, rec, canvasRect } = setup({
+      select: ['r1'],
+    });
     const before = graph.getRootIds().length;
 
     drag.onPointerDown(

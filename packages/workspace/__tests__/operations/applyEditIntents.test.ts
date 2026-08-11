@@ -1,11 +1,58 @@
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
+import type { SubPath } from '@repo/engine/nodes';
 import { componentLayerId } from '@repo/engine/scene';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { applyEditIntents } from '../../src/operations/applyEditIntents';
 
 describe('applyEditIntents', () => {
+  it('writes authored path structure through the same page-scoped transaction', async () => {
+    const fixture = await workspaceFixture('edit-intents-structure');
+    const path = createTestNode('path', {
+      path: { subPaths: [], fillRule: 'nonzero' },
+    });
+    path.id = 'path';
+    await fixture.doc.atomic('Add path', () => fixture.graph.addNode(path));
+    const subPaths: SubPath[] = [
+      {
+        closed: false,
+        vertices: [
+          {
+            x: 10,
+            y: 20,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight',
+          },
+        ],
+      },
+    ];
+
+    const result = await fixture.runner.run('Edit path', (mutation) =>
+      applyEditIntents(fixture.doc, mutation, {
+        pageId: fixture.pageId,
+        intents: [
+          {
+            kind: 'set-structure',
+            target: { kind: 'node', nodeId: path.id },
+            property: {
+              kind: 'component-field',
+              component: 'path',
+              path: ['subPaths'],
+            },
+            value: subPaths,
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(fixture.graph.getNode(path.id)?.components.path?.subPaths).toEqual(
+      subPaths,
+    );
+  });
+
   it('writes real nodes and instance layers through their canonical storage', async () => {
     const fixture = await workspaceFixture('edit-intents-storage');
     const result = await fixture.runner.run('Edit opacity', (mutation) =>

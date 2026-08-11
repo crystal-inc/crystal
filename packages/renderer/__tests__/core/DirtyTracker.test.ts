@@ -81,6 +81,7 @@ function mockProvider(
     removeCollectionItem: vi.fn(),
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: async () => undefined,
+    commitEditIntents: async () => undefined,
     commitEphemeral: (fn: () => void) => fn(),
     select: vi.fn(),
     deselect: vi.fn(),
