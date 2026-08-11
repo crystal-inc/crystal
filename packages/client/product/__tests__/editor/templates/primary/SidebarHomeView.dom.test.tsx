@@ -8,6 +8,7 @@ import {
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
 
 const setView = vi.hoisted(() => vi.fn());
 
@@ -135,7 +136,7 @@ describe('SidebarHomeView', () => {
     });
 
     act(() => {
-      useSelectionStore.getState().select(selectedId!);
+      useSelectionStore.getState().select(nodeSceneTarget(selectedId!));
     });
 
     expect(scrollArea.scrollTop).toBe(225);

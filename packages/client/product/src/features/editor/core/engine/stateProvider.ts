@@ -1,4 +1,5 @@
 import type { CanvasStateProvider } from '@repo/renderer';
+import type { ComponentIndexReader } from '@repo/engine/scene';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import {
   useSceneStore,
@@ -31,6 +32,13 @@ const getCreationProperties: CanvasStateProvider['getCreationProperties'] = (
   type,
 ) => creationPropertyMemory.get(type);
 
+const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  getComponentSet: () => undefined,
+  getVariant: () => undefined,
+  getVariantLayer: () => undefined,
+  getInstances: () => [],
+};
+
 /**
  * The application owns an observable workspace SceneGraph even though the
  * renderer only requires the narrower SceneGraphLike contract. Keep that
@@ -51,13 +59,16 @@ export function createStateProvider(): AppCanvasStateProvider {
       return { nodes: graph.getAllNodes(), rootIds: graph.getRootIds() };
     },
     getGraph: () => requireGraph(),
+    getComponentIndex: () =>
+      getCurrentDoc()?.componentIndex ?? EMPTY_COMPONENT_INDEX,
 
     // Selection reads
     getSelection: () => {
       const s = useSelectionStore.getState();
       return {
-        selectedIds: s.selectedIds,
-        hoveredId: s.hoveredId,
+        targets: s.selection.targets,
+        primaryKey: s.selection.primaryKey,
+        hoveredTarget: s.hoveredTarget,
         dropTargetFrameId: s.dropTargetFrameId,
       };
     },
@@ -218,11 +229,11 @@ export function createStateProvider(): AppCanvasStateProvider {
     },
 
     // Selection mutations
-    select: (ids) => useSelectionStore.getState().setSelection(ids),
-    deselect: (id) => useSelectionStore.getState().deselect(id),
-    toggleSelect: (id) => useSelectionStore.getState().toggleSelect(id),
+    select: (targets) => useSelectionStore.getState().setSelection(targets),
+    deselect: (target) => useSelectionStore.getState().deselect(target),
+    toggleSelect: (target) => useSelectionStore.getState().toggleSelect(target),
     clearSelection: () => useSelectionStore.getState().clearSelection(),
-    setHovered: (id) => useSelectionStore.getState().setHovered(id),
+    setHovered: (target) => useSelectionStore.getState().setHovered(target),
     setDropTargetFrame: (id) =>
       useSelectionStore.getState().setDropTargetFrame(id),
 

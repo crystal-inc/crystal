@@ -13,6 +13,7 @@ import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes
 import { unwrapContainer } from '@/features/editor/core/operations/unwrapContainer';
 
 import { createTestNode } from '@repo/engine/testing';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * First-principles integration tests for the product surface operations
@@ -195,7 +196,9 @@ describe('duplicateNodes (surface)', () => {
     expect(graph.getNode('orig')).toBeDefined();
     expect(graph.getNode(cloneId)).toBeDefined();
     // Selection follows the clone (canonical duplicate UX).
-    expect([...useSelectionStore.getState().selectedIds]).toEqual([cloneId]);
+    expect([
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ]).toEqual([cloneId]);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
   });
 });

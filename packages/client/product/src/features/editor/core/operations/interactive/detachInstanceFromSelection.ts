@@ -5,6 +5,7 @@ import {
   DETACH_FAILED_MESSAGE,
   detachInstances,
 } from '@/features/editor/core/operations/component-nodes/detachInstance';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Interactive ⌥⌘B behavior — detach whatever instances the selection holds.
@@ -18,7 +19,7 @@ import {
  * dispatcher does not await this call, so a rejection would go unhandled.
  */
 export async function detachInstanceFromSelection(): Promise<void> {
-  const { selectedIds } = useSelectionStore.getState();
+  const selectedIds = sceneSelectionNodeIds(useSelectionStore.getState().selection);
   if (selectedIds.size === 0) return;
 
   const result = await detachInstances({ instanceIds: [...selectedIds] as NodeId[] });

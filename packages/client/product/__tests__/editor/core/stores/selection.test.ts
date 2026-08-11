@@ -10,12 +10,18 @@ vi.mock(
 );
 
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import {
+  createSceneSelection,
+  sceneSelectionTargets,
+} from '@/features/editor/core/selection/sceneSelection';
+
+const nodeTarget = (nodeId: string) => ({ kind: 'node', nodeId }) as const;
 
 describe('selection text-property capture ownership', () => {
   beforeEach(() => {
     useSelectionStore.setState({
-      selectedIds: new Set(),
-      hoveredId: null,
+      selection: createSceneSelection(),
+      hoveredTarget: null,
       dropTargetFrameId: null,
       editingPathId: null,
     });
@@ -23,7 +29,7 @@ describe('selection text-property capture ownership', () => {
   });
 
   it('captures a user-owned selection change', () => {
-    useSelectionStore.getState().setSelection(['text-a']);
+    useSelectionStore.getState().setSelection([nodeTarget('text-a')]);
 
     expect(captureCanvasTextCreationProperties).toHaveBeenCalledOnce();
     expect([
@@ -32,9 +38,26 @@ describe('selection text-property capture ownership', () => {
   });
 
   it('restores history-owned selection without sampling text properties', () => {
-    useSelectionStore.getState().restoreSelection(['text-a']);
+    const snapshot = {
+      targets: [nodeTarget('text-a'), nodeTarget('text-b')],
+      primaryKey: '["node","text-a"]' as never,
+    };
+    useSelectionStore.getState().restoreSelection(snapshot);
 
-    expect([...useSelectionStore.getState().selectedIds]).toEqual(['text-a']);
+    expect(
+      sceneSelectionTargets(useSelectionStore.getState().selection),
+    ).toEqual(snapshot.targets);
+    expect(useSelectionStore.getState().selection.primaryKey).toBe(
+      snapshot.primaryKey,
+    );
     expect(captureCanvasTextCreationProperties).not.toHaveBeenCalled();
+  });
+
+  it('stores hover as a scene target', () => {
+    const target = nodeTarget('text-a');
+
+    useSelectionStore.getState().setHovered(target);
+
+    expect(useSelectionStore.getState().hoveredTarget).toEqual(target);
   });
 });

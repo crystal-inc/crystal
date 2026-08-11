@@ -36,6 +36,10 @@ import {
   type LoadedRenderCore,
 } from '@/features/editor/core/render-core/loadRenderCore';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
+import {
+  createSceneSelection,
+  nodeSceneTarget,
+} from '@/features/editor/core/selection/sceneSelection';
 
 const getDefaultCreationProperties = createCreationPropertiesResolver({
   text: () => DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -87,7 +91,7 @@ export function RenderCoreEngineSpikeScreen() {
     let activeGraph: SceneGraph | null = null;
     let activePageId = '';
     let viewport: ViewportState = { x: 0, y: 0, scale: 0.25 };
-    const selectedIds = new Set<string>();
+    let sceneSelection = createSceneSelection();
     const subs = new Set<() => void>();
     const fire = (): void => subs.forEach((c) => c());
 
@@ -101,9 +105,11 @@ export function RenderCoreEngineSpikeScreen() {
         rootIds: activeGraph?.getRootIds() ?? [],
       }),
       getGraph: () => activeGraph!,
+      getComponentIndex: () => doc!.componentIndex,
       getSelection: () => ({
-        selectedIds,
-        hoveredId: null,
+        targets: sceneSelection.targets,
+        primaryKey: sceneSelection.primaryKey,
+        hoveredTarget: null,
         dropTargetFrameId: null,
       }),
       getViewport: () => viewport,
@@ -136,15 +142,14 @@ export function RenderCoreEngineSpikeScreen() {
       commit: (_label, fn) =>
         Promise.resolve(fn(doc!.getPage(activePageId)!.sceneGraph)),
       commitEphemeral: (fn) => fn(),
-      select: (ids) => {
-        selectedIds.clear();
-        ids.forEach((id) => selectedIds.add(id));
+      select: (targets) => {
+        sceneSelection = createSceneSelection(targets);
         fire();
       },
       deselect: () => {},
       toggleSelect: () => {},
       clearSelection: () => {
-        selectedIds.clear();
+        sceneSelection = createSceneSelection();
         fire();
       },
       setHovered: () => {},
@@ -235,7 +240,7 @@ export function RenderCoreEngineSpikeScreen() {
         global.panZoom = (v) => provider.setViewport(v);
         global.selectFirst = () => {
           const first = activeGraph?.getRootIds()[0];
-          if (first) provider.select([first]);
+          if (first) provider.select([nodeSceneTarget(first)]);
         };
         global.switchPage = () => {
           const next = opened.getPage(page2Id!);

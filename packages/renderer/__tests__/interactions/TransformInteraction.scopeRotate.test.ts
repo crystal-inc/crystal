@@ -36,6 +36,7 @@ import {
   type RotationStart,
 } from '../../src/interactions/SelectionRotationSession';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import { nodeSelection } from '../_sceneSelection';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
 
 // ── Frozen audit values ─────────────────────────────────────────────────────
@@ -121,7 +122,7 @@ function makeCtx(
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => VIEWPORT,
     getEditingState: () => ({ nodeId: null }),
     commit: async (label: string, fn: (scene: typeof graph) => void): Promise<void> => {

@@ -3,6 +3,8 @@ import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
 import { handleBooleanOp, handleDelete, handleFlatten } from '../../src/shortcuts/actions';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
+import { selectedNodeIds } from '../../src/selection/projectSceneSelection';
+import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
 
 function sceneWithUsedVariant() {
   const graph = createStandaloneSceneGraph();
@@ -36,15 +38,12 @@ function deleteContext(
   const commitLabels: string[] = [];
   const clearedLocks: string[] = [];
   const state = {
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(selectedIds),
     getGraph: () => graph,
     removeNode: (id: string) => graph.removeNode(id),
     clearLock: (id: string) => clearedLocks.push(id),
-    deselect: (id: string) => selectedIds.delete(id),
+    deselect: (target: Parameters<SharedEngineContext['state']['deselect']>[0]) =>
+      target.kind === 'node' && selectedIds.delete(target.nodeId),
     clearSelection: () => selectedIds.clear(),
     commit: async (
       label: string,
@@ -70,11 +69,7 @@ function replacementContext(
 ) {
   const commitLabels: string[] = [];
   const state = {
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(selectedIds),
     getScene: () => ({
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
@@ -84,9 +79,9 @@ function replacementContext(
     updateComponent: (...args: Parameters<typeof graph.updateComponent>) =>
       graph.updateComponent(...args),
     removeNode: (id: string) => graph.removeNode(id),
-    select: (ids: string[]) => {
+    select: (targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
       selectedIds.clear();
-      for (const id of ids) selectedIds.add(id);
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
     },
     commit: async (
       label: string,
@@ -114,7 +109,7 @@ describe('handleDelete', () => {
     expect(graph.getNode(variant.id)).toBeUndefined();
     expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(false);
     expect(fixture.clearedLocks).toEqual([child.id, variant.id]);
-    expect(fixture.context.state.getSelection().selectedIds.size).toBe(0);
+    expect(selectedNodeIds(fixture.context.state.getSelection()).size).toBe(0);
   });
 
   it('keeps the selection and graph intact when the Delete commit fails', async () => {

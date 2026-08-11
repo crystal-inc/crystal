@@ -2,6 +2,7 @@ import type { NodeId } from '@repo/engine/nodes';
 import type { AlignAxis } from '@repo/engine/operations';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { distributeSelection } from '@/features/editor/core/operations/distributeSelection';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Interactive "Distribute …" behavior — reads the current selection from the
@@ -11,7 +12,7 @@ import { distributeSelection } from '@/features/editor/core/operations/distribut
  * at least three points to compute a gap).
  */
 export async function distributeFromSelection(axis: AlignAxis): Promise<void> {
-  const { selectedIds } = useSelectionStore.getState();
+  const selectedIds = sceneSelectionNodeIds(useSelectionStore.getState().selection);
   if (selectedIds.size < 3) return;
   await distributeSelection({ nodeIds: [...selectedIds] as NodeId[], axis });
 }

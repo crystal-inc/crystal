@@ -31,6 +31,7 @@ import type { CanvasStateProvider } from '../../../src/types';
 import type { MarqueeState } from '../../../src/interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from '../../../src/render-core/chrome/penChromeTypes';
 import { ChromeProducer } from '../../../src/render-core/chrome/ChromeProducer';
+import { nodeSelection } from '../../_sceneSelection';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_COLOR_LIGHT,
@@ -70,11 +71,8 @@ function makeContext(
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds: opts.selectedIds ?? new Set<string>(),
-      hoveredId: opts.hoveredId ?? null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () =>
+      nodeSelection(opts.selectedIds, opts.hoveredId ?? null),
     getViewport: opts.getViewport ?? (() => ({ x: 0, y: 0, scale: 1 })),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),

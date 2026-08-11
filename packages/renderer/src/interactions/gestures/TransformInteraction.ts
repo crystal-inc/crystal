@@ -42,6 +42,10 @@ import {
   type RotationCommitToken,
   type RotationScopePlacement,
 } from '../SelectionRotationSession';
+import {
+  hoveredNodeId,
+  selectedNodeIds,
+} from '../../selection/projectSceneSelection';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
@@ -254,7 +258,9 @@ export class TransformInteraction implements CanvasInteraction {
     screenX: number,
     screenY: number,
   ): { hit: SelectionHit; geometry: SelectionHitGeometry } {
-    const { selectedIds, hoveredId } = this.context.state.getSelection();
+    const selection = this.context.state.getSelection();
+    const selectedIds = new Set(selectedNodeIds(selection));
+    const hoveredId = hoveredNodeId(selection);
     if (selectedIds.size === 0) return { hit: null, geometry: EMPTY_HIT_GEOMETRY };
     const geometry = buildSelectionHitGeometry({
       selectedIds,
@@ -279,7 +285,9 @@ export class TransformInteraction implements CanvasInteraction {
 
   onPointerDown(e: PointerEvent, worldPoint: Point, canvasRect: DOMRect): boolean {
     if (this.state !== null) return false;
-    const { selectedIds } = this.context.state.getSelection();
+    const selectedIds = new Set(
+      selectedNodeIds(this.context.state.getSelection()),
+    );
     if (selectedIds.size === 0) return false;
 
     const screenX = e.clientX - canvasRect.left;
@@ -894,7 +902,7 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   onHover(e: PointerEvent, canvasRect: DOMRect): void {
-    const { selectedIds } = this.context.state.getSelection();
+    const selectedIds = selectedNodeIds(this.context.state.getSelection());
     const cursorManager = this.getCursorManager();
     if (selectedIds.size === 0) {
       if (this.cursorSet) {

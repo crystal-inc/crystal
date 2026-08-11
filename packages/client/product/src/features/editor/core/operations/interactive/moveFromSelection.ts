@@ -1,6 +1,7 @@
 import type { NodeId } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { moveSelection } from '@/features/editor/core/operations/moveSelection';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Interactive layer-drag reparent behavior — reads the current selection
@@ -13,7 +14,7 @@ export async function moveFromSelection(
   targetParentId: NodeId | null,
   dropIndex: number,
 ): Promise<void> {
-  const { selectedIds } = useSelectionStore.getState();
+  const selectedIds = sceneSelectionNodeIds(useSelectionStore.getState().selection);
   if (selectedIds.size === 0) return;
   await moveSelection({
     nodeIds: [...selectedIds] as NodeId[],

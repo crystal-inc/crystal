@@ -36,6 +36,7 @@ import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache, type HandlePosition, type Point } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
+import { nodeSelection } from '../_sceneSelection';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
@@ -81,7 +82,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => VIEWPORT,
     getEditingState: () => ({ nodeId: null }),
     commit: async (_label: string, fn: (scene: Graph) => void): Promise<void> => {

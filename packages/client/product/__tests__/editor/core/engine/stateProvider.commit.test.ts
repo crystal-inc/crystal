@@ -12,6 +12,7 @@ import { creationPropertyMemory } from '@/features/editor/core/creation-property
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTargets } from '@/features/editor/core/selection/sceneSelection';
 
 import { createTestNode } from '@repo/engine/testing';
 import { DEFAULT_TEXT_CREATION_PROPERTIES } from '@repo/engine/nodes';
@@ -167,7 +168,9 @@ describe('CanvasStateProvider', () => {
     const detachGraph = attachSceneGraph(page.sceneGraph);
     setCurrentDoc(doc);
     useActivePageStore.getState().setActivePageId(page.id);
-    useSelectionStore.getState().setSelection(['left', 'lower-right']);
+    useSelectionStore
+      .getState()
+      .setSelection(nodeSceneTargets(['left', 'lower-right']));
     const state = createStateProvider();
     const cache = new WorldTransformCache();
     const context = interactionContext(state, page.sceneGraph, cache);

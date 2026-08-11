@@ -27,6 +27,11 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
+import {
+  emptyComponentIndex,
+  nodeIdsFromTargets,
+  nodeSelection,
+} from '../_sceneSelection';
 
 interface Recording {
   commits: { label: string }[];
@@ -45,11 +50,8 @@ function makeProvider(
       rootIds: graph.getRootIds(),
     }),
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getComponentIndex: () => emptyComponentIndex,
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
@@ -92,16 +94,17 @@ function makeProvider(
       rec.commitEphemeralCount++;
       fn();
     },
-    select: vi.fn((ids: string[]) => {
+    select: vi.fn((targets) => {
       selectedIds.clear();
-      for (const id of ids) selectedIds.add(id);
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
     }),
-    deselect: vi.fn((id: string) => {
-      selectedIds.delete(id);
+    deselect: vi.fn((target) => {
+      if (target.kind === 'node') selectedIds.delete(target.nodeId);
     }),
-    toggleSelect: vi.fn((id: string) => {
-      if (selectedIds.has(id)) selectedIds.delete(id);
-      else selectedIds.add(id);
+    toggleSelect: vi.fn((target) => {
+      if (target.kind !== 'node') return;
+      if (selectedIds.has(target.nodeId)) selectedIds.delete(target.nodeId);
+      else selectedIds.add(target.nodeId);
     }),
     clearSelection: vi.fn(() => {
       selectedIds.clear();

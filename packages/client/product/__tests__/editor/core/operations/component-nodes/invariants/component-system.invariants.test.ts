@@ -20,6 +20,7 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { hasComponent, type NodeId } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
 
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
@@ -136,7 +137,7 @@ describe('Component-system invariants (I-CS*)', () => {
 
   it('I-CS1 + I-CS5: createComponent from a single frame produces a variant inside a componentSet', async () => {
     graph.addNode(makeFrame('f'));
-    useSelectionStore.getState().select('f');
+    useSelectionStore.getState().select(nodeSceneTarget('f'));
 
     await createComponent({ nodeIds: ['f'] as NodeId[] });
 
@@ -155,7 +156,7 @@ describe('Component-system invariants (I-CS*)', () => {
 
   it('I-CS1: createComponent from a primitive wraps it in a frame that becomes the variant', async () => {
     graph.addNode(makeRect('r'));
-    useSelectionStore.getState().select('r');
+    useSelectionStore.getState().select(nodeSceneTarget('r'));
 
     await createComponent({ nodeIds: ['r'] as NodeId[] });
 
@@ -500,7 +501,7 @@ describe('Regression tests', () => {
     const { graph } = await installFreshDoc();
     resetSelection();
     graph.addNode(makeFrame('f'));
-    useSelectionStore.getState().select('f');
+    useSelectionStore.getState().select(nodeSceneTarget('f'));
 
     await createComponent({ nodeIds: ['f'] as NodeId[] });
 

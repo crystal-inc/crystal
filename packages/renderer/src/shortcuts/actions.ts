@@ -22,6 +22,10 @@ import {
 } from '@repo/engine/operations';
 
 import type { SharedEngineContext } from '../core/EnginePlugin';
+import {
+  nodeSceneTarget,
+  selectedNodeIds,
+} from '../selection/projectSceneSelection';
 
 /**
  * In-memory clipboard for canvas-node copy. The system clipboard is
@@ -47,7 +51,7 @@ export function getInternalClipboard(): readonly string[] {
 
 /** Enter text editing mode on selected text node. */
 export function handleEnterEditing(context: SharedEngineContext): void {
-  const { selectedIds } = context.state.getSelection();
+  const selectedIds = selectedNodeIds(context.state.getSelection());
   if (selectedIds.size !== 1) return;
   const nodeId = selectedIds.values().next().value as string;
   const node = context.state.getGraph().getNode(nodeId);
@@ -60,7 +64,7 @@ export function handleEnterEditing(context: SharedEngineContext): void {
 export async function handleDelete(
   context: SharedEngineContext,
 ): Promise<void> {
-  const { selectedIds } = context.state.getSelection();
+  const selectedIds = selectedNodeIds(context.state.getSelection());
   if (selectedIds.size === 0) return;
 
   const graph = context.state.getGraph();
@@ -78,7 +82,7 @@ export async function handleDelete(
   });
 
   for (const id of locksToClear) context.state.clearLock(id);
-  for (const id of deletionIds) context.state.deselect(id);
+  for (const id of deletionIds) context.state.deselect(nodeSceneTarget(id));
 }
 
 /**
@@ -97,7 +101,7 @@ export async function handleBooleanOp(
   key: string,
 ): Promise<void> {
   const op = key as 'u' | 's' | 'i' | 'e';
-  const { selectedIds } = context.state.getSelection();
+  const selectedIds = selectedNodeIds(context.state.getSelection());
   if (selectedIds.size < 2) return;
 
   const { nodes } = context.state.getScene();
@@ -150,7 +154,7 @@ export async function handleBooleanOp(
     scene.addNode(newNode);
     removeNodesPreservingComponentInstances(scene, ids);
   });
-  context.state.select([newNode.id]);
+  context.state.select([nodeSceneTarget(newNode.id)]);
 }
 
 /**
@@ -243,7 +247,7 @@ export function pasteNodeIds(
 export async function handleFlatten(
   context: SharedEngineContext,
 ): Promise<void> {
-  const { selectedIds } = context.state.getSelection();
+  const selectedIds = selectedNodeIds(context.state.getSelection());
   if (selectedIds.size !== 1) return;
 
   const nodeId = [...selectedIds][0]!;
@@ -281,5 +285,5 @@ export async function handleFlatten(
     scene.addNode(newNode, replacementParentId, replacementIndex);
     removeNodesPreservingComponentInstances(scene, [nodeId]);
   });
-  context.state.select([newNode.id]);
+  context.state.select([nodeSceneTarget(newNode.id)]);
 }

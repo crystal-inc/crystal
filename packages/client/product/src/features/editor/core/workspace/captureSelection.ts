@@ -1,5 +1,6 @@
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import type { SelectionSnapshot } from '@/features/editor/core/workspace/selectionSnapshot';
+import { captureSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Read canvas selection state into a snapshot for the undo sidecar.
@@ -22,8 +23,8 @@ import type { SelectionSnapshot } from '@/features/editor/core/workspace/selecti
 export function captureSelectionSnapshot(): SelectionSnapshot {
   const sel = useSelectionStore.getState();
   return {
-    selectedIds: [...sel.selectedIds],
-    hoveredId: sel.hoveredId,
+    ...captureSceneSelection(sel.selection),
+    hoveredTarget: sel.hoveredTarget,
     editingPathId: sel.editingPathId,
   };
 }

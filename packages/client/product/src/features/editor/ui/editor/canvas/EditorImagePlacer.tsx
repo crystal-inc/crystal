@@ -8,6 +8,7 @@ import { registerImagePickerInput } from '@/features/editor/core/utils/imagePick
 import { readFileAsDataURL, getImageDimensions } from '@repo/shared';
 import { toWorldPoint, buildImageNode } from './imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
+import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
 
 const LOCAL_ESCAPE_OWNER_SELECTOR = [
   'input',
@@ -89,7 +90,7 @@ export function EditorImagePlacer() {
       }
 
       const result = await insertNodeAtPoint({ worldX: x, worldY: y, node });
-      if (result.ok) select(result.data!.nodeId);
+      if (result.ok) select(nodeSceneTarget(result.data!.nodeId));
     } catch (error) {
       console.error('[EditorImagePlacer] placement failed', error);
     } finally {

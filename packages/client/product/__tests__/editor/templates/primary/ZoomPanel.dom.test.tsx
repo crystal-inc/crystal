@@ -18,6 +18,7 @@ import {
   zoomTo100,
 } from '@/features/editor/core/operations/viewport/zoomActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
 
 vi.mock('@/features/editor/core/operations/viewport/zoomActions', () => ({
   fitCanvas: vi.fn(),
@@ -139,7 +140,7 @@ describe('ZoomPanel', () => {
     ).toBe(true);
 
     act(() => {
-      useSelectionStore.getState().setSelection(['node-1']);
+      useSelectionStore.getState().setSelection([nodeSceneTarget('node-1')]);
     });
 
     expect(fitSelectionButton.disabled).toBe(false);

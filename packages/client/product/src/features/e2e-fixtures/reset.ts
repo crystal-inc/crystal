@@ -25,6 +25,7 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import {
@@ -153,8 +154,8 @@ async function resetTransientState(
 
 function resetSelectionState(): void {
   useSelectionStore.setState({
-    selectedIds: new Set(),
-    hoveredId: null,
+    selection: createSceneSelection(),
+    hoveredTarget: null,
     dropTargetFrameId: null,
     editingPathId: null,
   });
@@ -263,7 +264,7 @@ function validateBaseline(
   }
   const selection = useSelectionStore.getState();
   if (
-    selection.selectedIds.size !== 0 ||
+    selection.selection.targets.size !== 0 ||
     selection.dropTargetFrameId !== null ||
     selection.editingPathId !== null
   ) {
@@ -275,10 +276,15 @@ function validateBaseline(
   // canvas), so the renderer legitimately re-derives a hover on the fresh scene
   // and the reset cannot make it null. What WOULD be leftover is a hover naming
   // a node the rebuilt scenario does not contain.
-  const hovered = selection.hoveredId;
-  if (hovered !== null && !pages.some((page) => page.sceneGraph.getNode(hovered))) {
+  const hovered = selection.hoveredTarget;
+  const hoveredRootId =
+    hovered?.kind === 'node' ? hovered.nodeId : hovered?.instanceId;
+  if (
+    hoveredRootId !== undefined &&
+    !pages.some((page) => page.sceneGraph.getNode(hoveredRootId))
+  ) {
     throw new Error(
-      `E2E reset left a hover on ${JSON.stringify(hovered)}, which the rebuilt scenario does not contain`,
+      `E2E reset left a hover on ${JSON.stringify(hoveredRootId)}, which the rebuilt scenario does not contain`,
     );
   }
   const tool = useToolStore.getState();

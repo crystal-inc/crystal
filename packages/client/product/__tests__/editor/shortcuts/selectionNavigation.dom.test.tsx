@@ -6,6 +6,18 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts';
 import { createTestNode } from '@repo/engine/testing';
+import {
+  createSceneSelection,
+  nodeSceneTargets,
+  sceneSelectionNodeIds,
+} from '@/features/editor/core/selection/sceneSelection';
+
+const selectionState = (ids: Iterable<string> = []) => ({
+  selection: createSceneSelection(nodeSceneTargets(ids)),
+});
+
+const selectedNodeIds = () =>
+  sceneSelectionNodeIds(useSelectionStore.getState().selection);
 
 function ShortcutHost() {
   useSelectionShortcuts();
@@ -17,7 +29,7 @@ const META = navigator.platform.startsWith('Mac') ? 'Meta' : 'Control';
 
 afterEach(() => {
   cleanup();
-  useSelectionStore.setState({ selectedIds: new Set() });
+  useSelectionStore.setState(selectionState());
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
@@ -35,7 +47,7 @@ describe('keyboard shortcuts: selection navigation', () => {
     const user = userEvent.setup();
     await user.keyboard(`{${META}>}a{/${META}}`);
 
-    const selected = useSelectionStore.getState().selectedIds;
+    const selected = selectedNodeIds();
     expect([...selected].sort()).toEqual(['r1', 'r2']);
   });
 
@@ -48,14 +60,14 @@ describe('keyboard shortcuts: selection navigation', () => {
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' }, 'f1');
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' }, 'f1');
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'root-r' });
-        useSelectionStore.setState({ selectedIds: new Set(['a']) });
+        useSelectionStore.setState(selectionState(['a']));
       },
     });
 
     const user = userEvent.setup();
     await user.keyboard(`{${META}>}a{/${META}}`);
 
-    const selected = useSelectionStore.getState().selectedIds;
+    const selected = selectedNodeIds();
     expect([...selected].sort()).toEqual(['a', 'b']);
   });
 
@@ -67,14 +79,14 @@ describe('keyboard shortcuts: selection navigation', () => {
         page.sceneGraph.addNode({ ...createTestNode('frame'), id: 'f1' });
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' }, 'f1');
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'root-r' });
-        useSelectionStore.setState({ selectedIds: new Set(['a', 'root-r']) });
+        useSelectionStore.setState(selectionState(['a', 'root-r']));
       },
     });
 
     const user = userEvent.setup();
     await user.keyboard(`{${META}>}a{/${META}}`);
 
-    const selected = useSelectionStore.getState().selectedIds;
+    const selected = selectedNodeIds();
     expect([...selected].sort()).toEqual(['f1', 'root-r']);
   });
 
@@ -86,20 +98,20 @@ describe('keyboard shortcuts: selection navigation', () => {
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' });
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' });
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'c' });
-        useSelectionStore.setState({ selectedIds: new Set(['a']) });
+        useSelectionStore.setState(selectionState(['a']));
       },
     });
 
     const user = userEvent.setup();
     await user.keyboard('{Tab}');
-    expect([...useSelectionStore.getState().selectedIds]).toEqual(['b']);
+    expect([...selectedNodeIds()]).toEqual(['b']);
 
     await user.keyboard('{Tab}');
-    expect([...useSelectionStore.getState().selectedIds]).toEqual(['c']);
+    expect([...selectedNodeIds()]).toEqual(['c']);
 
     await user.keyboard('{Tab}');
     // Wraps.
-    expect([...useSelectionStore.getState().selectedIds]).toEqual(['a']);
+    expect([...selectedNodeIds()]).toEqual(['a']);
   });
 
   it('Shift+Tab cycles to previous sibling', async () => {
@@ -110,13 +122,13 @@ describe('keyboard shortcuts: selection navigation', () => {
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' });
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' });
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'c' });
-        useSelectionStore.setState({ selectedIds: new Set(['b']) });
+        useSelectionStore.setState(selectionState(['b']));
       },
     });
 
     const user = userEvent.setup();
     await user.keyboard('{Shift>}{Tab}{/Shift}');
-    expect([...useSelectionStore.getState().selectedIds]).toEqual(['a']);
+    expect([...selectedNodeIds()]).toEqual(['a']);
   });
 
   it('Tab is ignored when multiple nodes are selected', async () => {
@@ -126,13 +138,13 @@ describe('keyboard shortcuts: selection navigation', () => {
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' });
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' });
-        useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
+        useSelectionStore.setState(selectionState(['a', 'b']));
       },
     });
 
     const user = userEvent.setup();
     await user.keyboard('{Tab}');
-    expect([...useSelectionStore.getState().selectedIds].sort()).toEqual(['a', 'b']);
+    expect([...selectedNodeIds()].sort()).toEqual(['a', 'b']);
   });
 
   it('Escape leaves selection ownership to the canvas interaction layer', async () => {
@@ -143,13 +155,13 @@ describe('keyboard shortcuts: selection navigation', () => {
         page.sceneGraph.addNode({ ...createTestNode('frame'), id: 'f1' });
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a' }, 'f1');
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' }, 'f1');
-        useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
+        useSelectionStore.setState(selectionState(['a', 'b']));
       },
     });
 
     const user = userEvent.setup();
     await user.keyboard('{Escape}');
-    expect([...useSelectionStore.getState().selectedIds].sort()).toEqual(['a', 'b']);
+    expect([...selectedNodeIds()].sort()).toEqual(['a', 'b']);
   });
 
   it('Cmd+A is ignored while focus is in an input', async () => {
@@ -167,6 +179,6 @@ describe('keyboard shortcuts: selection navigation', () => {
     await user.click(input);
     await user.keyboard(`{${META}>}a{/${META}}`);
 
-    expect(useSelectionStore.getState().selectedIds.size).toBe(0);
+    expect(selectedNodeIds().size).toBe(0);
   });
 });

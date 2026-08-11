@@ -33,6 +33,10 @@ import type { LabelMeasure } from '../../rendering/helpers/containerLabelLayout'
 import type { MarqueeState } from '../../interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from './penChromeTypes';
 import { COMPONENT_SELECTION_COLOR } from '../../config';
+import {
+  hoveredNodeId,
+  selectedNodeIds,
+} from '../../selection/projectSceneSelection';
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
@@ -226,8 +230,10 @@ export class ChromeProducer {
    */
   build(dirty?: DirtyFlags): FlatChromeState {
     const ctx = this.context;
-    const { selectedIds, hoveredId, dropTargetFrameId } =
-      ctx.state.getSelection();
+    const sceneSelection = ctx.state.getSelection();
+    const selectedIds = new Set(selectedNodeIds(sceneSelection));
+    const hoveredId = hoveredNodeId(sceneSelection);
+    const { dropTargetFrameId } = sceneSelection;
     const graph = ctx.state.getGraph();
     const presence = ctx.presence;
     const wtc = ctx.worldTransformCache;
@@ -395,7 +401,9 @@ export class ChromeProducer {
    */
   private labelInputs(): CollectContainerLabelsChromeInputs {
     const ctx = this.context;
-    const { selectedIds, hoveredId } = ctx.state.getSelection();
+    const selection = ctx.state.getSelection();
+    const selectedIds = new Set(selectedNodeIds(selection));
+    const hoveredId = hoveredNodeId(selection);
     const { theme, selectionColor } = ctx.state.getTheme();
     return {
       graph: ctx.state.getGraph(),

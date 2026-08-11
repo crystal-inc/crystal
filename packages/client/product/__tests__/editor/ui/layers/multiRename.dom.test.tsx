@@ -17,6 +17,10 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 
 import { createTestNode } from '@repo/engine/testing';
+import {
+  createSceneSelection,
+  nodeSceneTargets,
+} from '@/features/editor/core/selection/sceneSelection';
 
 function LayersHarness() {
   return (
@@ -29,8 +33,8 @@ function LayersHarness() {
 afterEach(() => {
   cleanup();
   useSelectionStore.setState({
-    selectedIds: new Set(),
-    hoveredId: null,
+    selection: createSceneSelection(),
+    hoveredTarget: null,
     dropTargetFrameId: null,
     editingPathId: null,
   });
@@ -50,7 +54,9 @@ async function setupLastInteracted(
   const row = screen.getByRole('treeitem', { name });
   await user.click(row);
   act(() => {
-    useSelectionStore.setState({ selectedIds: new Set(selectedIds) });
+    useSelectionStore.setState({
+      selection: createSceneSelection(nodeSceneTargets(selectedIds)),
+    });
   });
 }
 
@@ -168,7 +174,9 @@ describe('layers multi-rename', () => {
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a', name: 'A' });
         page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b', name: 'B' });
-        useSelectionStore.setState({ selectedIds: new Set(['b', 'a']) });
+        useSelectionStore.setState({
+          selection: createSceneSelection(nodeSceneTargets(['b', 'a'])),
+        });
       },
     });
 

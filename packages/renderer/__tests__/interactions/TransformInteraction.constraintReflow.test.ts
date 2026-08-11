@@ -32,6 +32,7 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
+import { nodeSelection } from '../_sceneSelection';
 
 interface TransformOverride {
   x: number;
@@ -55,11 +56,7 @@ function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedI
   const commitEphemeral = vi.fn((fn: () => void) => fn());
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
     commit,

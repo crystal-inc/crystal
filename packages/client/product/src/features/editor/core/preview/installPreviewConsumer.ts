@@ -56,10 +56,10 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
   });
 
   // A selection change dismisses only this producer's projection.
-  let prevSelection = useSelectionStore.getState().selectedIds;
+  let prevSelection = useSelectionStore.getState().selection;
   const offSelection = useSelectionStore.subscribe((state) => {
-    if (state.selectedIds === prevSelection) return;
-    prevSelection = state.selectedIds;
+    if (state.selection === prevSelection) return;
+    prevSelection = state.selection;
     projection.clear();
     projection = opts.localScene.forOwner(owner);
     opts.onPreviewActiveChange?.(false);

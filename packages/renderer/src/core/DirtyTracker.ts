@@ -2,6 +2,10 @@
 import type { NodeComponents } from '@repo/engine/nodes';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import {
+  hoveredNodeId,
+  selectedNodeIds,
+} from '../selection/projectSceneSelection';
+import {
   CANVAS_BACKGROUND_GESTURE_SLOT,
   readKeyedPresenceSlot,
   type GesturePresence,
@@ -128,12 +132,14 @@ export class DirtyTracker {
     }
 
     const sel = this.state.getSelection();
-    if (!setsEqual(sel.selectedIds, this.lastSelectedIds) ||
-        sel.hoveredId !== this.lastHoveredId ||
+    const selectedIds = selectedNodeIds(sel);
+    const hoveredId = hoveredNodeId(sel);
+    if (!setsEqual(new Set(selectedIds), this.lastSelectedIds) ||
+        hoveredId !== this.lastHoveredId ||
         sel.dropTargetFrameId !== this.lastDropTargetId) {
       this._selection = true;
-      this.lastSelectedIds = new Set(sel.selectedIds);
-      this.lastHoveredId = sel.hoveredId;
+      this.lastSelectedIds = new Set(selectedIds);
+      this.lastHoveredId = hoveredId;
       this.lastDropTargetId = sel.dropTargetFrameId;
     }
 
@@ -291,8 +297,8 @@ export class DirtyTracker {
     this.lastViewportY = vp.y;
     this.lastViewportScale = vp.scale;
     const sel = this.state.getSelection();
-    this.lastSelectedIds = new Set(sel.selectedIds);
-    this.lastHoveredId = sel.hoveredId;
+    this.lastSelectedIds = new Set(selectedNodeIds(sel));
+    this.lastHoveredId = hoveredNodeId(sel);
     this.lastDropTargetId = sel.dropTargetFrameId;
     const theme = this.state.getTheme();
     this.lastTheme = theme.theme;

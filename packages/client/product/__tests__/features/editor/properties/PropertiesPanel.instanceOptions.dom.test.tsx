@@ -10,10 +10,15 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { renderWithDoc } from '../../../_test-utils';
+import {
+  createSceneSelection,
+  nodeSceneTargets,
+  sceneSelectionNodeIds,
+} from '@/features/editor/core/selection/sceneSelection';
 
 afterEach(() => {
   cleanup();
-  useSelectionStore.setState({ selectedIds: new Set() });
+  useSelectionStore.setState({ selection: createSceneSelection() });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
@@ -59,7 +64,9 @@ async function renderPanelFor(selection: 'one' | 'two' | 'node' | 'mixed') {
         node: ['plain-node'],
         mixed: ['instance-a', 'plain-node'],
       }[selection];
-      useSelectionStore.setState({ selectedIds: new Set(ids) });
+      useSelectionStore.setState({
+        selection: createSceneSelection(nodeSceneTargets(ids)),
+      });
     },
   });
 }
@@ -101,7 +108,9 @@ describe('PropertiesPanel — instance options', () => {
         screen.queryByRole('button', { name: 'Instance options' }),
       ).toBeNull();
     });
-    expect([...useSelectionStore.getState().selectedIds]).toEqual([
+    expect([
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ]).toEqual([
       'instance-a',
       'instance-b',
     ]);

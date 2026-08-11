@@ -21,6 +21,11 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { attachSelectionPruning } from '@/features/editor/core/workspace/selectionPruning';
+import {
+  createSceneSelection,
+  nodeSceneTarget,
+  nodeSceneTargets,
+} from '@/features/editor/core/selection/sceneSelection';
 
 // ---------------------------------------------------------------------------
 // Store wiring
@@ -74,8 +79,8 @@ export async function installFreshDoc(): Promise<{ doc: WorkspaceDoc; graph: Sce
 
 export function resetSelection(): void {
   useSelectionStore.setState({
-    selectedIds: new Set(),
-    hoveredId: null,
+    selection: createSceneSelection(),
+    hoveredTarget: null,
     dropTargetFrameId: null,
     editingPathId: null,
   });
@@ -252,26 +257,26 @@ export function applyAppOps(graph: SceneGraph, ops: AppOp[]): void {
         case 'select': {
           const id = pickLive(graph, op.targetHint);
           if (!id) break;
-          selection.getState().select(id);
+          selection.getState().select(nodeSceneTarget(id));
           break;
         }
         case 'setSelection': {
           const ids = op.targetHints
             .map((h) => pickLive(graph, h))
             .filter((id): id is string => id !== undefined);
-          selection.getState().setSelection(ids);
+          selection.getState().setSelection(nodeSceneTargets(ids));
           break;
         }
         case 'toggleSelect': {
           const id = pickLive(graph, op.targetHint);
           if (!id) break;
-          selection.getState().toggleSelect(id);
+          selection.getState().toggleSelect(nodeSceneTarget(id));
           break;
         }
         case 'deselect': {
           const id = pickLive(graph, op.targetHint);
           if (!id) break;
-          selection.getState().deselect(id);
+          selection.getState().deselect(nodeSceneTarget(id));
           break;
         }
         case 'clearSelection': {
@@ -280,7 +285,9 @@ export function applyAppOps(graph: SceneGraph, ops: AppOp[]): void {
         }
         case 'setHovered': {
           const id = op.targetHint !== null ? pickLive(graph, op.targetHint) ?? null : null;
-          selection.getState().setHovered(id);
+          selection
+            .getState()
+            .setHovered(id === null ? null : nodeSceneTarget(id));
           break;
         }
         case 'setEditingPathId': {

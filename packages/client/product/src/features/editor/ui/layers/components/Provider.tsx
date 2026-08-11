@@ -7,7 +7,7 @@ import {
 import { LayersContext, type LayersContextValue } from '../context/LayersContext'
 import { useLayerCollapse } from '../hooks/useLayerCollapse'
 import { useRenameShortcut } from '../hooks/useRenameShortcut'
-import { useSelectionStore } from '@/features/editor/core/stores/selection'
+import { useSelectedIds } from '@/features/editor/core/hooks/useSelection'
 
 interface LayersProviderProps {
   children: ReactNode
@@ -33,7 +33,7 @@ export function LayersProvider({
   // When nothing is selected, the "last interacted row" is meaningless (it would
   // only confuse F2 / rename-from-double-click resolution) — DERIVE it as null
   // rather than syncing state in an effect.
-  const selectionSize = useSelectionStore((s) => s.selectedIds.size)
+  const selectionSize = useSelectedIds().size
   const effectiveLastInteractedRowId = selectionSize === 0 ? null : lastInteractedRowId
 
   useRenameShortcut(setRenamingNodeId, effectiveLastInteractedRowId)

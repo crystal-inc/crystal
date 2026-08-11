@@ -29,12 +29,14 @@ import { DEFAULT_TEXT_CREATION_PROPERTIES } from '@repo/engine/nodes';
 import { RenderScheduler } from '../../src/core/RenderScheduler';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import type { CanvasStateProvider } from '../../src/types';
+import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 
 function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasStateProvider {
   return {
     getScene: () => ({ nodes: new Map(), rootIds: [] }),
     getGraph: () => ({ getVersion: () => 0, getRecentChangedNodeIds: () => new Set<string>(), getRecentTouchedComponents: () => new Map() }) as any,
-    getSelection: () => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null }),
+    getComponentIndex: () => emptyComponentIndex,
+    getSelection: () => nodeSelection(),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({ theme: 'light' as const, dotColor: 0, background: 0, selectionColor: 0, backgroundPattern: 'dots' as const, canvasColor: '#fff' }),

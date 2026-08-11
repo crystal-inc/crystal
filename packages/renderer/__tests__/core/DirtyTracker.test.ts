@@ -8,6 +8,7 @@ import type {
   KeyedPresence,
   PresenceProvider,
 } from '../../src/core/PresenceProvider';
+import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 
 /** Minimal presence whose keyed slots the test drives directly. */
 function makeKeyedPresence(): PresenceProvider & {
@@ -42,11 +43,8 @@ function mockProvider(
         getRecentChangedNodeIds: () => new Set<string>(),
         getRecentTouchedComponents: () => new Map(),
       }) as any,
-    getSelection: () => ({
-      selectedIds: new Set(),
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getComponentIndex: () => emptyComponentIndex,
+    getSelection: () => nodeSelection(),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () =>
       ({ activeTool: 'move', activeSubTool: 'move' }) satisfies ReturnType<

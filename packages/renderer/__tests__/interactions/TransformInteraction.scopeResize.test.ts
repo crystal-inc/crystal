@@ -56,6 +56,7 @@ import {
   getEffectiveWorldTransform,
 } from '../../src/core/effectiveTransform';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import { nodeSelection } from '../_sceneSelection';
 import { selectionBoxPlacement } from '../../src/interactions/selectionBoxPlacement';
 import { createPresenceModifierBridge } from '../../src/render-core/preview/PresenceModifierBridge';
 import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
@@ -98,7 +99,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => VIEWPORT,
     getEditingState: () => ({ nodeId: null }),
     commit: async (label: string, fn: (scene: Graph) => void): Promise<void> => {

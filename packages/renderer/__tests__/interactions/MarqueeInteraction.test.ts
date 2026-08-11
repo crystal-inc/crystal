@@ -27,6 +27,7 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInteraction';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
+import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
 
 /** Brute-force reference: the O(n) scan the index-backed path replaced. */
 function bruteForceSelection(graph: SceneGraph, marquee: Bounds): Set<string> {
@@ -56,9 +57,12 @@ function setup() {
   const state = {
     getGraph: () => graph,
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => nodeSelection(selectedIds),
     clearSelection: vi.fn(() => selectedIds.clear()),
-    select: vi.fn((ids: string[]) => { selectedIds.clear(); for (const id of ids) selectedIds.add(id); }),
+    select: vi.fn((targets: Parameters<CanvasStateProvider['select']>[0]) => {
+      selectedIds.clear();
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
+    }),
   } as unknown as CanvasStateProvider;
 
   const ctx = {

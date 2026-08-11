@@ -4,6 +4,7 @@ import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewpo
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 function zoomTo(targetScale: number): void {
   const viewport = useViewportStore.getState();
@@ -40,5 +41,7 @@ export function fitCanvas(): void {
 }
 
 export function fitSelection(): void {
-  focusNodes([...useSelectionStore.getState().selectedIds]);
+  focusNodes([
+    ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+  ]);
 }

@@ -26,6 +26,10 @@ import {
   nextSibling,
   prevSibling,
 } from '@/features/editor/core/utils/selectionNavigation';
+import {
+  nodeSceneTargets,
+  sceneSelectionNodeIds,
+} from '@/features/editor/core/selection/sceneSelection';
 
 interface AlignCombo {
   key: string;
@@ -64,7 +68,8 @@ export function useSelectionShortcuts(): void {
       const graph = useSceneStore.getState().graph;
       if (!graph) return;
 
-      const { selectedIds, setSelection } = useSelectionStore.getState();
+      const { selection, setSelection } = useSelectionStore.getState();
+      const selectedIds = sceneSelectionNodeIds(selection);
       const ids = [...selectedIds];
 
       // --- Distribute (Alt+Cmd+H/V) — checked BEFORE align so it wins on H/V.
@@ -91,7 +96,7 @@ export function useSelectionShortcuts(): void {
       if (matchesShortcut(e, { key: 'a', modifiers: ['ctrl'] })) {
         e.preventDefault();
         const scope = currentScopeChildren(graph, selectedIds);
-        setSelection(scope);
+        setSelection(nodeSceneTargets(scope));
         return;
       }
 
@@ -101,7 +106,7 @@ export function useSelectionShortcuts(): void {
         e.preventDefault();
         const [only] = ids;
         const next = e.shiftKey ? prevSibling(graph, only) : nextSibling(graph, only);
-        if (next.length > 0) setSelection(next);
+        if (next.length > 0) setSelection(nodeSceneTargets(next));
         return;
       }
 

@@ -14,6 +14,7 @@ import { useSelectionStore } from '../stores/selection';
 import { useViewportStore } from '../stores/viewport';
 import { useToolStore } from '../stores/tools';
 import { insertNode } from '../operations/insertNode';
+import { sceneSelectionNodeIds } from '../selection/sceneSelection';
 
 /**
  * Device-pixel reader off the active renderer's surface, set by `useCanvasEngine`
@@ -134,7 +135,9 @@ function project(node: BaseNode): DebugNode {
 export function installDevDebug(doc: WorkspaceDoc): void {
   window.__designerDebug = {
     nodeCount: () => activeGraph(doc)?.getAllNodes().size ?? 0,
-    selectedIds: () => [...useSelectionStore.getState().selectedIds],
+    selectedIds: () => [
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ],
     nodes: () => {
       const graph = activeGraph(doc);
       if (!graph) return [];

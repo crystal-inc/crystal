@@ -8,6 +8,18 @@ import { getImageDimensions, readFileAsDataURL } from '@repo/shared';
 import { parseSvg } from '@repo/engine/svg-import';
 import { createTestNode } from '@repo/engine/testing';
 import { InteractionLayer } from '@repo/renderer';
+import {
+  captureSceneSelection,
+  createSceneSelection,
+  nodeSceneTargets,
+  sceneSelectionNodeIds,
+} from '@/features/editor/core/selection/sceneSelection';
+
+const selectedNodeIds = () =>
+  sceneSelectionNodeIds(useSelectionStore.getState().selection);
+
+const nodeSelectionSnapshot = (ids: Iterable<string>) =>
+  captureSceneSelection(createSceneSelection(nodeSceneTargets(ids)));
 
 vi.mock('@/features/editor/core/operations/insertNodeAtPoint', () => ({
   insertNodeAtPoint: vi.fn(),
@@ -83,8 +95,9 @@ function attachEscapeCoordinator(): InteractionLayer {
       getEditingPathId: () => null,
       setEditingPathId: () => {},
       getSelection: () => ({
-        selectedIds: useSelectionStore.getState().selectedIds,
-        hoveredId: null,
+        targets: useSelectionStore.getState().selection.targets,
+        primaryKey: useSelectionStore.getState().selection.primaryKey,
+        hoveredTarget: null,
         dropTargetFrameId: null,
       }),
       clearSelection: () => useSelectionStore.getState().clearSelection(),
@@ -117,7 +130,7 @@ afterEach(() => {
     },
     pendingDrop: null,
   });
-  useSelectionStore.setState({ selectedIds: new Set() });
+  useSelectionStore.setState({ selection: createSceneSelection() });
 });
 
 describe('EditorImagePlacer', () => {
@@ -160,7 +173,7 @@ describe('EditorImagePlacer', () => {
 
     insertion.resolve({ ok: true, data: { nodeId: 'image-1' } });
     await waitFor(() => {
-      expect([...useSelectionStore.getState().selectedIds]).toEqual(['image-1']);
+      expect([...selectedNodeIds()]).toEqual(['image-1']);
     });
   });
 
@@ -237,7 +250,7 @@ describe('EditorImagePlacer', () => {
     insertion.resolve({ ok: true, data: { nodeId: 'image-1' } });
 
     await waitFor(() => {
-      expect([...useSelectionStore.getState().selectedIds]).toEqual(['image-1']);
+      expect([...selectedNodeIds()]).toEqual(['image-1']);
     });
   });
 
@@ -253,7 +266,9 @@ describe('EditorImagePlacer', () => {
         activeTool: 'shapes',
         activeSubTools: { ...state.activeSubTools, shapes: 'rect' },
       }));
-      useSelectionStore.getState().restoreSelection(['existing']);
+      useSelectionStore
+        .getState()
+        .restoreSelection(nodeSelectionSnapshot(['existing']));
       useToolStore.getState().setPendingDrop(makeDrop());
       const layer = attachEscapeCoordinator();
       const { container } = render(<EditorImagePlacer />);
@@ -279,13 +294,13 @@ describe('EditorImagePlacer', () => {
           activeTool: tools.activeTool,
           activeSubTool: tools.activeSubTools[tools.activeTool],
         }).toEqual({ activeTool: 'move', activeSubTool: 'move' });
-        expect(useSelectionStore.getState().selectedIds).toEqual(
+        expect(selectedNodeIds()).toEqual(
           new Set(['existing']),
         );
 
         insertion.resolve({ ok: true, data: { nodeId: 'inserted-1' } });
         await waitFor(() =>
-          expect(useSelectionStore.getState().selectedIds).toEqual(
+          expect(selectedNodeIds()).toEqual(
             new Set(['inserted-1']),
           ),
         );
@@ -319,7 +334,7 @@ describe('EditorImagePlacer', () => {
     fireEvent.click(container.querySelector('.absolute.inset-0')!, { clientX: 40, clientY: 60 });
 
     await waitFor(() => {
-      expect([...useSelectionStore.getState().selectedIds]).toEqual(['image-2']);
+      expect([...selectedNodeIds()]).toEqual(['image-2']);
     });
   });
 });

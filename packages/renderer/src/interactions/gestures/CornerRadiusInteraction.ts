@@ -15,6 +15,7 @@ import type { CornerIndex, CornerRadiusHit } from '../helpers/chromeHitTest';
 import { hitTestCornerHandles } from '../helpers/chromeHitTest';
 import { buildCornerRadiusHitHandles } from '../helpers/selectionHitGeometry';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
+import { selectedNodeIds } from '../../selection/projectSceneSelection';
 
 interface CornerRadiusState {
   /** The live-edit session owns presence previews and the single atomic commit. */
@@ -54,7 +55,9 @@ export class CornerRadiusInteraction implements CanvasInteraction {
    * gesture independent from renderer-owned draw state.
    */
   private hitTestCorner(screenX: number, screenY: number): CornerRadiusHit | null {
-    const { selectedIds } = this.context.state.getSelection();
+    const selectedIds = new Set(
+      selectedNodeIds(this.context.state.getSelection()),
+    );
     if (selectedIds.size === 0) return null;
     const handles = buildCornerRadiusHitHandles({
       selectedIds,
@@ -79,7 +82,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const hit = this.hitTestCorner(screenX, screenY);
     if (!hit) return false;
 
-    const { selectedIds } = this.context.state.getSelection();
+    const selectedIds = selectedNodeIds(this.context.state.getSelection());
     const nodeId = selectedIds.values().next().value;
     if (!nodeId) return false;
     const graph = this.context.state.getGraph();
