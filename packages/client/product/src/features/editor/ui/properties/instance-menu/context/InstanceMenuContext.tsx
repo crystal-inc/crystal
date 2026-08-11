@@ -1,11 +1,14 @@
 import { createContext, use, type ReactNode } from 'react';
-import type { InstanceOverrideRow } from '@repo/engine/scene';
+import type { SceneTarget } from '@repo/engine/scene';
 import type { OperationResult } from '@repo/workspace/operations';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { useInstanceOverrideRows } from '@/features/editor/core/hooks';
+import {
+  useInstanceOverrideRows,
+  type InstanceOverrideRow,
+} from '@/features/editor/core/hooks';
 import {
   resetInstance,
-  resetInstanceOverrides,
+  resetInstanceOverrideGroup,
 } from '@/features/editor/core/operations/component-nodes/resetInstance';
 import {
   DETACH_FAILED_MESSAGE,
@@ -27,7 +30,7 @@ interface InstanceMenuValue {
   };
   // The ids stay OUT of here. Every action is already scoped to them, so
   // publishing them would only invite an item to re-derive what it was handed.
-  meta: { hasOverrides: boolean };
+  meta: { hasOverrides: boolean; resetLabel: 'Reset instance' | 'Reset layer' };
 }
 
 /**
@@ -55,7 +58,10 @@ const InstanceMenuCtx = createContext<InstanceMenuValue | null>(null);
  * total: a REJECTED one would otherwise be silent on screen and an unhandled
  * rejection in the console, which is the defect this reporting exists to fix.
  */
-function fireAndReportFailure(operation: Promise<OperationResult>, failureMessage: string): void {
+function fireAndReportFailure(
+  operation: Promise<OperationResult>,
+  failureMessage: string,
+): void {
   void operation
     .then((result) => {
       if (!result.ok) notify(failureMessage, { error: true });
@@ -66,34 +72,58 @@ function fireAndReportFailure(operation: Promise<OperationResult>, failureMessag
 export function useInstanceMenu(): InstanceMenuValue {
   const value = use(InstanceMenuCtx);
   if (!value) {
-    throw new Error('InstanceMenu parts must be used within <InstanceMenu.Root>');
+    throw new Error(
+      'InstanceMenu parts must be used within <InstanceMenu.Root>',
+    );
   }
   return value;
 }
 
 export function InstanceMenuProvider({
-  instanceIds,
+  targets,
   children,
 }: {
-  instanceIds: readonly string[];
+  targets: readonly SceneTarget[];
   children: ReactNode;
 }) {
-  const rows = useInstanceOverrideRows(instanceIds);
+  const rows = useInstanceOverrideRows(targets);
+  const instanceIds = [
+    ...new Set(
+      targets.map((target) =>
+        target.kind === 'node' ? target.nodeId : target.instanceId,
+      ),
+    ),
+  ];
+  const resetLabel = targets.some((target) => target.kind === 'instance-layer')
+    ? 'Reset layer'
+    : 'Reset instance';
 
   const value: InstanceMenuValue = {
     state: { rows },
     actions: {
       // Scoped to the ids this menu was handed, NOT to the live selection — the
       // menu names one instance in its header and must act on that one.
-      detach: () => fireAndReportFailure(detachInstances({ instanceIds }), DETACH_FAILED_MESSAGE),
-      resetAll: () => fireAndReportFailure(resetInstance({ instanceIds }), RESET_FAILED_MESSAGE),
+      detach: () =>
+        fireAndReportFailure(
+          detachInstances({ instanceIds }),
+          DETACH_FAILED_MESSAGE,
+        ),
+      resetAll: () =>
+        fireAndReportFailure(
+          resetInstance({ targets, label: resetLabel }),
+          RESET_FAILED_MESSAGE,
+        ),
       resetRow: (row) =>
         fireAndReportFailure(
-          resetInstanceOverrides({ instanceIds, overrides: row.overrides }),
+          resetInstanceOverrideGroup({
+            targets,
+            group: row.group,
+            label: `Reset ${row.label.toLowerCase()}`,
+          }),
           RESET_FAILED_MESSAGE,
         ),
     },
-    meta: { hasOverrides: rows.length > 0 },
+    meta: { hasOverrides: rows.length > 0, resetLabel },
   };
 
   return <InstanceMenuCtx value={value}>{children}</InstanceMenuCtx>;

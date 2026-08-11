@@ -7,7 +7,11 @@ import {
   translateAffine,
 } from '../../src/geometry';
 import { createTestNode, createStandaloneSceneGraph } from '../../src/testing';
-import { readPlainText, setPlainTextOnYFragment, type BaseNode } from '../../src/nodes';
+import {
+  readPlainText,
+  setPlainTextOnYFragment,
+  type BaseNode,
+} from '../../src/nodes';
 import {
   componentLayerId,
   resolveInstanceTree,
@@ -43,7 +47,10 @@ function testComponentIndex(
 ): ComponentIndexReader {
   const sets = new Set(entries.sets.map((node) => node.id));
   const variants = new Map(
-    entries.variants.map(({ setId, node }) => [node.id, { setId, nodeId: node.id }]),
+    entries.variants.map(({ setId, node }) => [
+      node.id,
+      { setId, nodeId: node.id },
+    ]),
   );
   const layers = new Map(
     entries.layers.map(({ setId, variantId, path, node }) => [
@@ -53,19 +60,16 @@ function testComponentIndex(
   );
   return {
     getComponentSet: ({ pageId, nodeId }) =>
-      pageId === PAGE_ID && sets.has(nodeId) ? graph.getNode(nodeId) : undefined,
+      pageId === PAGE_ID && sets.has(nodeId)
+        ? graph.getNode(nodeId)
+        : undefined,
     getVariant: ({ pageId, componentSetId, variantId }) => {
       const entry = pageId === PAGE_ID ? variants.get(variantId) : undefined;
       return entry?.setId === componentSetId
         ? graph.getNode(entry.nodeId)
         : undefined;
     },
-    getVariantLayer: ({
-      pageId,
-      componentSetId,
-      variantId,
-      layerPath,
-    }) =>
+    getVariantLayer: ({ pageId, componentSetId, variantId, layerPath }) =>
       pageId === PAGE_ID
         ? graph.getNode(
             layers.get(
@@ -228,7 +232,9 @@ describe('resolved instance tree', () => {
       },
     ]);
     expect([...graph.getAllNodes().keys()]).toEqual(beforeIds);
-    expect(graph.getNode(sceneTargetKey(tree!.layers[0]!.target))).toBeUndefined();
+    expect(
+      graph.getNode(sceneTargetKey(tree!.layers[0]!.target)),
+    ).toBeUndefined();
   });
 
   it('resolves a complete logical path through a nested instance', () => {
@@ -438,8 +444,18 @@ describe('resolved instance tree', () => {
       variant.id,
     );
     const root = instance(graph, 'toggle-instance', set, variant, 0, 0);
-    graph.updateComponent(root.id, 'componentProperties', {
-      values: { 'show-label': false },
+    graph.updateComponent(root.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'componentProperties',
+            path: ['values', 'show-label'],
+          },
+          value: { kind: 'value', value: false },
+        },
+      ],
     });
     const components = testComponentIndex(graph, {
       sets: [set],
@@ -458,6 +474,101 @@ describe('resolved instance tree', () => {
 
     expect(tree?.layers[0]?.node.components.appearance.visible).toBe(false);
     expect(graph.getNode(source.id)?.components.appearance.visible).toBe(true);
+  });
+
+  it('uses the effective nested instance as the owner of nested component properties', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = setAndVariant(graph, 'outer-toggle');
+    const inner = setAndVariant(graph, 'inner-toggle');
+    graph.updateComponent(inner.set.id, 'componentPropertyDefs', {
+      definitions: [
+        {
+          id: 'show-content',
+          name: 'Show content',
+          type: 'boolean',
+          defaultValue: true,
+        },
+      ],
+    });
+    const nestedId = componentLayerId('nested-toggle');
+    const contentId = componentLayerId('conditional-content');
+    const nested = addNode(
+      graph,
+      createTestNode('frame', {
+        componentLayer: { id: nestedId },
+        instance: {
+          componentSetId: inner.set.id,
+          variantId: inner.variant.id,
+        },
+        instanceOverrides: { properties: [] },
+      }),
+      'nested-toggle-source',
+      outer.variant.id,
+    );
+    const content = addNode(
+      graph,
+      createTestNode('rect', {
+        componentLayer: { id: contentId },
+        componentPropertyRefs: { visible: 'show-content' },
+      }),
+      'conditional-content-source',
+      inner.variant.id,
+    );
+    const root = instance(
+      graph,
+      'outer-toggle-instance',
+      outer.set,
+      outer.variant,
+      0,
+      0,
+    );
+    graph.updateComponent(root.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [nestedId],
+          property: {
+            kind: 'component-field',
+            component: 'componentProperties',
+            path: ['values', 'show-content'],
+          },
+          value: { kind: 'value', value: false },
+        },
+      ],
+    });
+    const components = testComponentIndex(graph, {
+      sets: [outer.set, inner.set],
+      variants: [
+        { setId: outer.set.id, node: outer.variant },
+        { setId: inner.set.id, node: inner.variant },
+      ],
+      layers: [
+        {
+          setId: outer.set.id,
+          variantId: outer.variant.id,
+          path: [nestedId],
+          node: nested,
+        },
+        {
+          setId: inner.set.id,
+          variantId: inner.variant.id,
+          path: [contentId],
+          node: content,
+        },
+      ],
+    });
+
+    const tree = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: root.id,
+    });
+    const resolvedContent = tree?.layers.find(
+      ({ sourceNode }) => sourceNode.id === content.id,
+    );
+
+    expect(resolvedContent?.node.components.appearance.visible).toBe(false);
+    expect(content.components.appearance.visible).toBe(true);
   });
 
   it('projects normalized scalar, collection-item, and explicit empty-collection overrides without mutating sources', () => {
@@ -589,12 +700,7 @@ describe('resolved instance tree', () => {
       componentLayer: { id: layerId },
     });
     setPlainTextOnYFragment(sourceNode.components.text!.doc, 'Base');
-    const source = addNode(
-      graph,
-      sourceNode,
-      'text-source',
-      variant.id,
-    );
+    const source = addNode(graph, sourceNode, 'text-source', variant.id);
     const root = instance(graph, 'text-instance', set, variant, 0, 0);
     graph.updateComponent(root.id, 'instanceOverrides', {
       properties: [
@@ -622,7 +728,9 @@ describe('resolved instance tree', () => {
 
     expect(readPlainText(resolved.node.components.text?.doc)).toBe('Override');
     expect(readPlainText(source.components.text?.doc)).toBe('Base');
-    expect(resolved.node.components.text?.doc).not.toBe(source.components.text?.doc);
+    expect(resolved.node.components.text?.doc).not.toBe(
+      source.components.text?.doc,
+    );
   });
 
   it('uses normalized ancestor clip overrides in direct descendant resolution', () => {

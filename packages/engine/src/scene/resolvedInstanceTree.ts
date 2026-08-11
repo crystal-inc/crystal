@@ -215,10 +215,7 @@ function variantNode(
   });
 }
 
-function variantWorld(
-  instanceWorld: Affine2D,
-  variant: BaseNode,
-): Affine2D {
+function variantWorld(instanceWorld: Affine2D, variant: BaseNode): Affine2D {
   return concatAffine(
     concatAffine(
       instanceWorld,
@@ -262,7 +259,7 @@ export function resolveInstanceLayer(
     rootInstance.components.instanceOverrides?.properties ?? [],
   );
   let scope: ComponentScope = {
-    ownerInstance: rootInstance,
+    ownerInstance: instanceNode(effectiveRoot)!,
     componentSetId: rootInstance.components.instance.componentSetId,
     variantId: rootInstance.components.instance.variantId,
     instanceWorld: nodeWorldAffine(input.graph, rootInstance.id),
@@ -311,11 +308,7 @@ export function resolveInstanceLayer(
         visible &&
         (source.id === variant.id
           ? source.components.appearance.visible
-          : isChildVisibleInInstance(
-              source,
-              scope.ownerInstance,
-              definitions,
-            ));
+          : isChildVisibleInInstance(source, scope.ownerInstance, definitions));
       const effective = effectiveNode(
         context,
         source,
@@ -394,7 +387,7 @@ function walkPhysicalChildren(
 
     const effectiveVisible = resolved.node.components.appearance.visible;
     const childClips = appendClip(parentClips, resolved.node, world);
-    const nested = instanceNode(source);
+    const nested = instanceNode(resolved.node);
     if (nested) {
       const nestedSource = nestedComponentScope(
         context,
@@ -495,7 +488,7 @@ export function resolveInstanceTree(
   walkComponentScope(
     context,
     {
-      ownerInstance: rootInstance,
+      ownerInstance: instanceNode(effectiveRoot)!,
       componentSetId: rootInstance.components.instance.componentSetId,
       variantId: rootInstance.components.instance.variantId,
       instanceWorld: rootWorld,

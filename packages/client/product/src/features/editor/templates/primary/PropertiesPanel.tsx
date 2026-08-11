@@ -175,7 +175,9 @@ function SelectionInspector() {
             ids={selection.nodeIds}
             action={
               isMultiInstanceSelection ? (
-                <InstanceOptionsMenu instanceIds={selection.nodeIds} />
+                <InstanceOptionsMenu
+                  targets={targets.map(({ target }) => target)}
+                />
               ) : undefined
             }
           />

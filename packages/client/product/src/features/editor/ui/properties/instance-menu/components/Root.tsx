@@ -1,5 +1,6 @@
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import type { ReactNode } from 'react';
+import type { SceneTarget } from '@repo/engine/scene';
 import { InstanceMenuProvider } from '../context/InstanceMenuContext';
 
 /**
@@ -9,15 +10,15 @@ import { InstanceMenuProvider } from '../context/InstanceMenuContext';
  * children.
  */
 export function Root({
-  instanceIds,
+  targets,
   children,
 }: {
-  instanceIds: readonly string[];
+  targets: readonly SceneTarget[];
   children: ReactNode;
 }) {
   return (
     <ContextMenu>
-      <InstanceMenuProvider instanceIds={instanceIds}>{children}</InstanceMenuProvider>
+      <InstanceMenuProvider targets={targets}>{children}</InstanceMenuProvider>
     </ContextMenu>
   );
 }

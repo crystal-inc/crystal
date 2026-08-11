@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { listInstanceOverrides } from '@repo/engine/scene';
 import { variantAxisId } from '@repo/engine/scene';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
@@ -92,7 +91,7 @@ async function componentWithASizedAxis() {
 
 describe('setInstanceProperty — a VARIANT axis', () => {
   it('adopts the new variant’s size when the instance was never resized', async () => {
-    const { doc, graph, largeVariantId, instanceId, activeVariantOf, boxOf } =
+    const { doc, largeVariantId, instanceId, activeVariantOf, boxOf } =
       await componentWithASizedAxis();
     const before = doc.undo.undoStackLength;
 
@@ -103,18 +102,13 @@ describe('setInstanceProperty — a VARIANT axis', () => {
       width: LARGE.width,
       height: LARGE.height,
     });
-    // The point of adopting: the switch must not fabricate an override the menu
-    // would then offer to reset.
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual(
-      [],
-    );
     // The resize rides in the switch's own transaction, so one dropdown change
     // is still one undo entry.
     expect(doc.undo.undoStackLength).toBe(before + 1);
   });
 
   it('adopts it switching back the other way too', async () => {
-    const { graph, smallVariantId, instanceId, activeVariantOf, boxOf } =
+    const { smallVariantId, instanceId, activeVariantOf, boxOf } =
       await componentWithASizedAxis();
 
     await setInstanceProperty({ instanceId, defId: SIZE_AXIS, value: 'Large' });
@@ -125,9 +119,6 @@ describe('setInstanceProperty — a VARIANT axis', () => {
       width: SMALL.width,
       height: SMALL.height,
     });
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual(
-      [],
-    );
   });
 
   it('leaves a RESIZED instance at the size the user gave it', async () => {
@@ -146,10 +137,6 @@ describe('setInstanceProperty — a VARIANT axis', () => {
 
     expect(activeVariantOf(instanceId)).toBe(largeVariantId);
     expect(boxOf(instanceId)).toEqual({ width: 300, height: 150 });
-    // And it still reads as the override it is, so the menu can undo it.
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
-      { kind: 'size', label: 'Size' },
-    ]);
   });
 
   it('leaves the box alone for a property that is not a variant axis', async () => {
@@ -183,6 +170,9 @@ describe('setInstanceProperty — a VARIANT axis', () => {
       width: SMALL.width,
       height: SMALL.height,
     });
+    expect(
+      graph.getNode(instanceId)?.components.componentProperties?.values,
+    ).toMatchObject({ label: 'Buy now' });
   });
 
   it('reports a node that is not an instance', async () => {

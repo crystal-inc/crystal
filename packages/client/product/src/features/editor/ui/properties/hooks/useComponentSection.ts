@@ -242,7 +242,6 @@ export function useComponentSection(selection: PropertyPanelSelection) {
 
     return {
       type: 'instance' as const,
-      instanceNodeId: nodeId,
       componentName: setNode?.name ?? 'Unknown',
       sourceOptions: virtualInstance
         ? componentSets.map(({ id, name }) => ({ value: id, label: name }))

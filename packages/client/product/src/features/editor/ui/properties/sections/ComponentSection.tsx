@@ -6,7 +6,6 @@ import { Toggle } from '@repo/ui-kit/inputs/Toggle';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Properties } from '../index';
-import { InstanceOptionsMenu } from '../instance-menu';
 import { ComponentPropertiesEditor } from './ComponentPropertiesEditor';
 import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
@@ -49,14 +48,7 @@ export function ComponentSection({
 
   if (data.type === 'instance') {
     return (
-      <Properties.Section
-        label={data.componentName}
-        action={
-          data.instanceNodeId ? (
-            <InstanceOptionsMenu instanceIds={[data.instanceNodeId]} />
-          ) : undefined
-        }
-      >
+      <Properties.Section label={data.componentName}>
         <Properties.Stack>
           {data.sourceOptions.length > 0 && (
             <PropertyDecisionBoundary

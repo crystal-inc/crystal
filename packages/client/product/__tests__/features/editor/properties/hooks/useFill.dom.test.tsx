@@ -1,10 +1,13 @@
-import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
+import {
+  resolveTestSceneTarget,
+  useResolvedNodeTargets,
+} from '@test/_sceneTargetTestUtils';
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -131,7 +134,8 @@ describe('useFill', () => {
     );
     await act(async () => result.current.addFill());
 
-    const overridden = graph.getNode('instance')?.components.fills?.fills;
+    const overridden = resolveTestSceneTarget(doc, nodeSceneTarget('instance'))
+      .node.components.fills?.fills;
     expect(overridden?.slice(0, 2)).toEqual([RED, BLUE]);
     expect(overridden).toHaveLength(3);
   });
@@ -161,17 +165,22 @@ describe('useFill', () => {
       { wrapper },
     );
     await act(async () => result.current.updateFill(0, { paint: BLUE.paint }));
-    const overridden = graph.getNode('instance')?.components.fills?.fills;
+    const overridden = resolveTestSceneTarget(doc, nodeSceneTarget('instance'))
+      .node.components.fills?.fills;
     expect(overridden).toHaveLength(1);
     expect(equalFill(overridden![0]!, BLUE)).toBe(true);
     expect(overridden![0]!.referenceId).toEqual(expect.any(String));
 
     await act(async () => doc.undo.undoAsync());
-    expect(graph.getNode('instance')?.components.fills).toBeUndefined();
+    expect(
+      resolveTestSceneTarget(doc, nodeSceneTarget('instance')).node.components
+        .fills,
+    ).toBeUndefined();
     expect(result.current.fills).toEqual([GREEN]);
 
     await act(async () => doc.undo.redoAsync());
-    const restored = graph.getNode('instance')?.components.fills?.fills;
+    const restored = resolveTestSceneTarget(doc, nodeSceneTarget('instance'))
+      .node.components.fills?.fills;
     expect(restored).toHaveLength(1);
     expect(equalFill(restored![0]!, BLUE)).toBe(true);
     expect(restored![0]!.referenceId).toBe(overridden![0]!.referenceId);

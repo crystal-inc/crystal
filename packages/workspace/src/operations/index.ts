@@ -53,6 +53,14 @@ export type {
 export { applyOpToLocalScene } from './applyOpToLocalScene';
 export { insertNodeForest } from './insertNodeForest';
 export {
+  planResetInstanceTargets,
+  resetInstanceTargets,
+  type PlanResetInstanceTargetsInput,
+  type ResetInstanceTargetRequest,
+  type ResetInstanceTargetUpdate,
+  type ResetInstanceTargetsPlan,
+} from './resetInstanceTargets';
+export {
   finalizeSourceImport,
   SourceImportValidationError,
   type FinalizeSourceImportOptions,

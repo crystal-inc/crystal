@@ -2,7 +2,33 @@ import { createElement, type ComponentType } from 'react';
 import { useResolvedSceneTargets } from '@/features/editor/core/hooks';
 import { createPropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import type { PropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
-import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  nodeSceneTarget,
+  resolveSceneTarget,
+  type ResolvedSceneTarget,
+  type SceneTarget,
+} from '@repo/engine/scene';
+import type { WorkspaceDoc } from '@repo/workspace';
+
+/** Resolve a target through the same effective Engine projection used by Product. */
+export function resolveTestSceneTarget(
+  doc: WorkspaceDoc,
+  target: SceneTarget,
+): ResolvedSceneTarget {
+  const page = doc.getPages()[0];
+  const resolved = resolveSceneTarget({
+    pageId: page.id,
+    graph: page.sceneGraph,
+    components: doc.componentIndex,
+    target,
+  });
+  if (resolved === undefined) {
+    throw new Error(
+      `Unable to resolve test scene target: ${JSON.stringify(target)}`,
+    );
+  }
+  return resolved;
+}
 
 /** Reactive test equivalent of the selected-scene hook used by production. */
 export function useResolvedNodeTargets(ids: readonly string[]) {
