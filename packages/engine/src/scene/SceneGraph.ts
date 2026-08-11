@@ -838,5 +838,12 @@ export class SceneGraph {
         );
       }
     }
+    for (const [id, { previousParentId, parentId }] of batch.reparented) {
+      const op = batch.nodeOps.get(id);
+      if (op === 'recreated' || op === 'added') continue;
+      safeCall(`[SceneGraph] onNodeReparented hook failed for ${id}`, () =>
+        hooks.onNodeReparented?.(id, previousParentId, parentId),
+      );
+    }
   }
 }

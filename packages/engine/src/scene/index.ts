@@ -13,6 +13,12 @@ export {
   type CollectionItem,
 } from './SceneGraphLike';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
+export type {
+  ComponentIndexReader,
+  ComponentLayerAddress,
+  ComponentNodeAddress,
+  ComponentVariantAddress,
+} from './ComponentIndexReader';
 export {
   transact,
   type LocalOrigin,

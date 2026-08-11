@@ -187,8 +187,14 @@ export class WorkspacePages {
    */
   bootstrapInitial(): void {
     this.yPages.forEach((yPage, id) => {
-      this.bootstrapPage(id, yPage);
+      this.bootstrapPage(id, yPage, false);
     });
+    this.host.componentRegistry.rebuildPages(
+      [...this.pages.values()].map((page) => ({
+        pageId: page.id,
+        graph: page.sceneGraph,
+      })),
+    );
 
     // Observe page add/remove at the registry level ONLY. Per-page name/index
     // changes are observed via shallow `observe` on each individual yPage.
@@ -246,7 +252,11 @@ export class WorkspacePages {
 
   // --- Internals ---
 
-  private bootstrapPage(id: string, yPage: Y.Map<unknown>): void {
+  private bootstrapPage(
+    id: string,
+    yPage: Y.Map<unknown>,
+    rebuildComponentRegistry = true,
+  ): void {
     const page = new WorkspacePage(this.ydoc, yPage, this.host);
     this.pages.set(id, page);
     // Register the page's yNodes as an undo scope before any hooks run. For
@@ -271,7 +281,9 @@ export class WorkspacePages {
     page.setHooks(mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks));
     // Rebuild indexes against any pre-existing content (cold-loaded pages).
     this.host.valueSourceIndex.rebuildPage(id, page.sceneGraph);
-    this.host.componentRegistry.rebuildPage(id, page.sceneGraph);
+    if (rebuildComponentRegistry) {
+      this.host.componentRegistry.rebuildPage(id, page.sceneGraph);
+    }
   }
 
   private notifyPageListListeners(): void {
@@ -322,6 +334,10 @@ function mergeHooks(a: NodeLifecycleHooks, b: NodeLifecycleHooks): NodeLifecycle
     onComponentChanged: (id, key) => {
       a.onComponentChanged?.(id, key);
       b.onComponentChanged?.(id, key);
+    },
+    onNodeReparented: (id, previousParentId, parentId) => {
+      a.onNodeReparented?.(id, previousParentId, parentId);
+      b.onNodeReparented?.(id, previousParentId, parentId);
     },
   };
 }

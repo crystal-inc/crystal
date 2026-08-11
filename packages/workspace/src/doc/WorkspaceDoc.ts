@@ -28,7 +28,11 @@ import { WorkspacePage } from './WorkspacePage';
 import { WorkspacePages } from './WorkspacePages';
 import { PluginDataStore, assertPluginDataRoot } from '../plugin-data/PluginDataStore';
 import { createRefCountedPool, sha256 } from '@repo/shared';
-import { transact, type LocalOrigin } from '@repo/engine/scene';
+import {
+  transact,
+  type ComponentIndexReader,
+  type LocalOrigin,
+} from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import {
   assertCurrentWorkspaceSchemaVersion,
@@ -113,6 +117,10 @@ export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
   readonly valueSourceIndex: ValueSourceIndex;
   readonly componentRegistry: ComponentRegistry;
+  /** Engine-facing read-only component lookup capability. */
+  get componentIndex(): ComponentIndexReader {
+    return this.componentRegistry;
+  }
   private _variableStore: VariableStore | null = null;
   private _pluginData: PluginDataStore | null = null;
   /** Canonical runtime store is unavailable until hydration + schema gating finish. */
