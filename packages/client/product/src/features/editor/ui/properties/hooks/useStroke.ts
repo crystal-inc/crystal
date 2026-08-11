@@ -8,16 +8,16 @@ import {
 } from '@repo/shared';
 import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useSceneStore, useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneStore,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
 import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
-import {
-  BLACK,
-  equalStroke,
-  type Paint,
-  type Stroke,
-} from '@repo/paint';
+import { materializeInstanceCollectionOverride } from '@repo/engine/scene';
+import { BLACK, equalStroke, type Paint, type Stroke } from '@repo/paint';
 import { supportsPerSideStroke } from '@repo/engine/scene';
 
 const EMPTY_STROKES: readonly Stroke[] = [];
@@ -48,17 +48,16 @@ export function useStroke(ids: readonly string[]) {
   const updateItem = useSceneStore((s) => s.updateCollectionItem);
   const editImperative = useImperativeEdit(ids);
   const editPatch = useEditSelection(ids);
-  const nodes = useSceneNodes(ids);
-  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const { nodes, itemsById } = useInstanceCollections(ids, 'strokes');
 
   const strokesOrMixed = useMemo(
     () =>
       reduceToMixed<readonly Stroke[]>(
-        nodes.map((n) => n.components.strokes?.strokes ?? EMPTY_STROKES),
+        nodes.map((n) => itemsById.get(n.id) ?? EMPTY_STROKES),
         EMPTY_STROKES,
         sameStrokeList,
       ),
-    [nodes],
+    [itemsById, nodes],
   );
   const mixed = isMixed(strokesOrMixed);
   const strokes = mixed ? EMPTY_STROKES : strokesOrMixed;
@@ -76,9 +75,12 @@ export function useStroke(ids: readonly string[]) {
     index: number,
     patch: Partial<Stroke>,
   ): { strokes: { strokes: Stroke[] } } | undefined => {
-    const cur = nodeById.get(id)?.components.strokes?.strokes;
+    const cur = itemsById.get(id);
     if (!cur || !cur[index]) return undefined;
-    const next = cur.map((s, i) => (i === index ? { ...s, ...patch } : s));
+    const current = cur[index];
+    const updated = { ...current, ...patch };
+    if (equalStroke(current, updated)) return undefined;
+    const next = cur.map((s, i) => (i === index ? updated : s));
     return { strokes: { strokes: next } };
   };
 
@@ -87,15 +89,23 @@ export function useStroke(ids: readonly string[]) {
 
   /** Remove every stroke on `id` (high→low so indices stay valid mid-loop). */
   const clearStrokesOn = (id: string) => {
-    const count = requireGraph().getNode(id)?.components.strokes?.strokes.length ?? 0;
+    if (
+      materializeInstanceCollectionOverride(requireGraph(), id, 'strokes', [])
+    )
+      return;
+    const count =
+      requireGraph().getNode(id)?.components.strokes?.strokes.length ?? 0;
     for (let i = count - 1; i >= 0; i--) removeItem(id, 'strokes', i);
   };
 
   // Seed the collapsed stroke's geometry from the first existing stroke across
   // the selection, so collapsing a mixed selection swaps only paint + opacity.
   const seedStroke = useMemo(
-    () => nodes.find((n) => n.components.strokes?.strokes.length)?.components.strokes?.strokes[0],
-    [nodes],
+    () =>
+      nodes
+        .map((n) => itemsById.get(n.id)?.[0])
+        .find((stroke) => stroke !== undefined),
+    [itemsById, nodes],
   );
 
   const newStroke: Stroke = {
@@ -113,9 +123,32 @@ export function useStroke(ids: readonly string[]) {
      *  width. Rect-only — `false` for any non-rect or mixed selection, so the
      *  panel hides the per-side toggle + grid. */
     supportsPerSide,
-    addStroke: () => editImperative('Add stroke', (id) => insertItem(id, 'strokes', newStroke)),
+    addStroke: () =>
+      editImperative('Add stroke', (id) => {
+        const inherited = itemsById.get(id) ?? EMPTY_STROKES;
+        if (
+          materializeInstanceCollectionOverride(requireGraph(), id, 'strokes', [
+            ...inherited,
+            newStroke,
+          ])
+        )
+          return;
+        insertItem(id, 'strokes', newStroke);
+      }),
     removeStroke: (index: number) =>
-      editImperative('Remove stroke', (id) => removeItem(id, 'strokes', index)),
+      editImperative('Remove stroke', (id) => {
+        const inherited = itemsById.get(id) ?? EMPTY_STROKES;
+        if (
+          materializeInstanceCollectionOverride(
+            requireGraph(),
+            id,
+            'strokes',
+            inherited.filter((_, itemIndex) => itemIndex !== index),
+          )
+        )
+          return;
+        removeItem(id, 'strokes', index);
+      }),
     updateStroke: (index: number, patch: Partial<Stroke>) => {
       writeUpdate(EDIT_LABEL.stroke, index, patch);
     },
@@ -138,11 +171,27 @@ export function useStroke(ids: readonly string[]) {
     toggleStrokeWeightMode: (index: number) => {
       const cur = strokes[index];
       if (!cur) return;
-      const next =
-        cur.weight.kind === 'per-side'
-          ? uniformValue(sideValueAt(cur.weight, 'top'))
-          : perSideValue(expandSideValue(cur.weight));
-      editImperative(EDIT_LABEL.strokeWeightMode, (id) => updateItem(id, 'strokes', index, { weight: next }));
+      editImperative(EDIT_LABEL.strokeWeightMode, (id) => {
+        const inherited = itemsById.get(id);
+        const current = inherited?.[index];
+        if (!inherited || !current) return;
+        const weight =
+          current.weight.kind === 'per-side'
+            ? uniformValue(sideValueAt(current.weight, 'top'))
+            : perSideValue(expandSideValue(current.weight));
+        if (
+          materializeInstanceCollectionOverride(
+            requireGraph(),
+            id,
+            'strokes',
+            inherited.map((stroke, itemIndex) =>
+              itemIndex === index ? { ...stroke, weight } : stroke,
+            ),
+          )
+        )
+          return;
+        updateItem(id, 'strokes', index, { weight });
+      });
     },
     toggleStrokeVisibility: (index: number) => {
       const current = strokes[index];

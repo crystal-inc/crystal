@@ -336,8 +336,11 @@ describe('product test ownership architecture', () => {
   it('collects DOM tests only from the root test tree', () => {
     const config = readFileSync(VITEST_CONFIG, 'utf8');
 
-    expect(config).toContain("include: ['__tests__/**/*.dom.test.tsx']");
-    expect(config).not.toContain("'src/**/*.dom.test.tsx'");
+    // The rule is WHERE they come from, not which extensions the glob spells:
+    // `.tsx` for component tests and `.ts` for one that needs browser globals
+    // without rendering. Both must be rooted in the test tree.
+    expect(config).toContain("include: ['__tests__/**/*.dom.test.{ts,tsx}']");
+    expect(config).not.toMatch(/'src\/\*\*\/\*\.dom\.test/);
   });
 
 });

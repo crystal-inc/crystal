@@ -1,8 +1,18 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
-import { createNode } from '../nodes/factory';
-import { deepCloneSubtree, isComponentSetVariant } from '../scene/componentHelpers';
-import { getWorldTransform } from '../geometry';
+import { createInstanceNode } from '../nodes/factory';
+import {
+  deepCloneSubtree,
+  isComponentSetVariant,
+} from '../scene/componentHelpers';
+import { localPositionUnderParent } from '../geometry';
+
+export interface PreparedDuplicateNodes {
+  /** Root ids aligned with the requested source ids. */
+  readonly newIds: readonly (string | null)[];
+  /** Detached roots and descendants in parent-before-child insertion order. */
+  readonly nodes: readonly BaseNode[];
+}
 
 /**
  * Duplicate one or more nodes in the scene.
@@ -25,61 +35,94 @@ export function duplicateNodes(
   graph: SceneGraphLike,
   nodeIds: readonly string[],
 ): (string | null)[] {
+  const prepared = prepareDuplicateNodes(graph, nodeIds);
+  addPreparedDuplicateNodes(graph, prepared);
+  return [...prepared.newIds];
+}
+
+/**
+ * Build duplicate snapshots without mutating the document graph. This is used
+ * by interactions that need to preview copies before one terminal atomic
+ * action materializes them.
+ */
+export function prepareDuplicateNodes(
+  graph: SceneGraphLike,
+  nodeIds: readonly string[],
+): PreparedDuplicateNodes {
   const result: (string | null)[] = [];
+  const nodes: BaseNode[] = [];
   for (const id of nodeIds) {
     const source = graph.getNode(id);
     if (!source) {
       result.push(null);
       continue;
     }
-    const newRootId = isComponentSetVariant(graph, source)
-      ? duplicateVariantAsInstance(graph, source)
-      : duplicateGeneric(graph, source);
-    result.push(newRootId);
+    const duplicate = isComponentSetVariant(graph, source)
+      ? prepareVariantAsInstance(graph, source)
+      : prepareGeneric(graph, source);
+    result.push(duplicate[0]?.id ?? null);
+    nodes.push(...duplicate);
   }
-  return result;
+  return { newIds: result, nodes };
 }
 
-function duplicateVariantAsInstance(graph: SceneGraphLike, variant: BaseNode): string | null {
+/**
+ * Insert a previously prepared snapshot set into the supplied graph.
+ * Prepared nodes are already independent snapshots; addNode serializes them
+ * into fresh Yjs structures.
+ */
+export function addPreparedDuplicateNodes(
+  graph: SceneGraphLike,
+  prepared: PreparedDuplicateNodes,
+): void {
+  for (const node of prepared.nodes) {
+    graph.addNode(node, node.parentId);
+  }
+}
+
+function prepareVariantAsInstance(
+  graph: SceneGraphLike,
+  variant: BaseNode,
+): BaseNode[] {
   const setId = variant.parentId;
-  if (!setId) return null;
+  if (!setId) return [];
   const setNode = graph.getNode(setId);
   const targetParentId = setNode?.parentId ?? null;
 
-  // Variant's local transform is relative to its ComponentSet, but the new
-  // instance is parented as a sibling of the ComponentSet — a different
-  // coordinate space. Use the variant's world transform end-to-end (position
-  // AND rotation), then subtract the target parent's world offset / rotation
-  // so the instance lands at the same on-screen pose as the source variant.
-  // Mirrors `moveNodePreservingWorldPosition` semantics.
-  const variantWorld = getWorldTransform(graph, variant.id);
-  const targetParentWorld = targetParentId
-    ? getWorldTransform(graph, targetParentId)
-    : { x: 0, y: 0, rotation: 0 };
+  // The variant's local transform is relative to its ComponentSet, but the new
+  // instance is parented as a SIBLING of that set — one level up, a different
+  // coordinate space. Resolve the position against the target parent's axes so
+  // the instance lands at the same on-screen pose. Subtracting the two world
+  // positions instead would be a world-axis vector, wrong by the ancestors'
+  // rotation. Mirrors `moveNodePreservingWorldPosition` semantics.
+  const local = localPositionUnderParent(graph, variant.id, targetParentId);
 
   const t = variant.components.transform;
-  const instance = createNode('frame', {
+  const instance = createInstanceNode({
     transform: {
-      x: variantWorld.x - targetParentWorld.x,
-      y: variantWorld.y - targetParentWorld.y,
+      x: local.x,
+      y: local.y,
       width: t.width,
       height: t.height,
-      rotation: variantWorld.rotation - targetParentWorld.rotation,
+      // Composed from the two LOCAL rotations rather than differenced from two
+      // WORLD ones. Going up exactly one level absorbs the set's own rotation,
+      // so this is the same angle — but it never subtracts two independently
+      // wrapped values, which could land ±360 from the source and show up in
+      // the properties panel as a rotation the user never applied.
+      rotation:
+        t.rotation + (setNode?.components.transform.rotation ?? 0),
+      skew: t.skew ?? 0,
     },
-    instance: { mainComponentId: setId, activeVariantId: variant.id },
+    mainComponentId: setId,
+    activeVariantId: variant.id,
   });
-  graph.addNode({ ...instance, parentId: targetParentId }, targetParentId);
-  return instance.id;
+  return [{ ...instance, parentId: targetParentId }];
 }
 
-function duplicateGeneric(graph: SceneGraphLike, source: BaseNode): string | null {
+function prepareGeneric(graph: SceneGraphLike, source: BaseNode): BaseNode[] {
   const clones = deepCloneSubtree(graph, source.id);
-  if (clones.length === 0) return null;
+  if (clones.length === 0) return [];
   // deepCloneSubtree returns root at index 0 with parentId=null; reparent to source's parent.
   const root: BaseNode = { ...clones[0]!, parentId: source.parentId };
-  graph.addNode(root, root.parentId);
-  for (let i = 1; i < clones.length; i++) {
-    graph.addNode(clones[i]!, clones[i]!.parentId);
-  }
-  return root.id;
+  return [root, ...clones.slice(1)];
 }

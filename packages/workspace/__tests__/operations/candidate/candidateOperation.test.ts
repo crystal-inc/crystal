@@ -117,7 +117,104 @@ function validOperations(): CandidateOperation[] {
   ];
 }
 
+const collectionCases = [
+  {
+    collection: "fills",
+    id: "fill-case",
+    value: {
+      referenceId: "fill-case",
+      paint: { type: "solid", color: { r: 1, g: 0, b: 0, a: 1 } },
+      opacity: 0.75,
+      visible: true,
+    },
+    expectedSpecificValue: { opacity: 0.75 },
+  },
+  {
+    collection: "strokes",
+    id: "stroke-case",
+    value: {
+      referenceId: "stroke-case",
+      paint: { type: "solid", color: { r: 0, g: 1, b: 0, a: 1 } },
+      weight: { kind: "uniform", value: 2 },
+      opacity: 0.5,
+      position: "center",
+      visible: true,
+    },
+    expectedSpecificValue: { weight: { kind: "uniform", value: 2 } },
+  },
+  {
+    collection: "effects",
+    id: "effect-case",
+    value: {
+      referenceId: "effect-case",
+      type: "dropShadow",
+      visible: true,
+      radius: 6,
+      spread: 1,
+    },
+    expectedSpecificValue: { radius: 6 },
+  },
+] as const;
+
 describe("CandidateOperation parser", () => {
+  it.each(collectionCases)(
+    "accepts correlated $collection insert and update values",
+    ({ collection, id, value, expectedSpecificValue }) => {
+      const parsed = parseCandidateOperations([
+        {
+          kind: "insertCollectionItem",
+          nodeId: "node-1",
+          item: { id, collection, value },
+        },
+        {
+          kind: "updateCollectionItem",
+          nodeId: "node-1",
+          itemId: id,
+          patch: { collection, value: structuredClone(value) },
+        },
+      ]);
+
+      expect(parsed[0]).toMatchObject({
+        kind: "insertCollectionItem",
+        item: {
+          id,
+          collection,
+          value: { referenceId: id, ...expectedSpecificValue },
+        },
+      });
+      expect(parsed[1]).toMatchObject({
+        kind: "updateCollectionItem",
+        patch: {
+          collection,
+          value: { referenceId: id, ...expectedSpecificValue },
+        },
+      });
+    },
+  );
+
+  it.each([
+    ["strokes", collectionCases[0]],
+    ["effects", collectionCases[1]],
+    ["fills", collectionCases[2]],
+  ] as const)(
+    "rejects a %s key paired with another collection's value shape",
+    (collection, source) => {
+      expect(() =>
+        parseCandidateOperations([
+          {
+            kind: "insertCollectionItem",
+            nodeId: "node-1",
+            item: {
+              id: source.id,
+              collection,
+              value: source.value,
+            },
+          },
+        ]),
+      ).toThrow();
+    },
+  );
+
   it("rejects sparse, cyclic, accessor-backed, and non-plain input at the trust boundary", () => {
     const sparse = new Array(1);
     expect(() => parseCandidateOperations(sparse)).toThrow(/dense|sparse/i);

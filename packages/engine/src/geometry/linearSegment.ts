@@ -1,10 +1,20 @@
 import type { BaseNode } from '../nodes';
-import { mapAffinePoint, nodeLocalAffine } from './affine';
+import type { TransformComponent } from '../nodes/types';
+import { mapAffinePoint, nodeLocalAffine, wrapSignedDegrees } from './affine';
 import { boundsFromPoints } from './transform';
-import type { Bounds, Point, TransformSnapshot } from './types';
+import type { Bounds, Point } from './types';
 
 export interface CanonicalLinearSegment {
-  transform: TransformSnapshot;
+  /**
+   * The box fields a segment determines, named as what they are: FIVE FIELDS OF
+   * THE TRANSFORM COMPONENT, not a parallel type. A segment fixes its box and
+   * its angle and says nothing about shear or reflection, so the remaining
+   * fields keep whatever the node already carries.
+   */
+  transform: Pick<
+    TransformComponent,
+    'x' | 'y' | 'width' | 'height' | 'rotation'
+  >;
   points: [[number, number], [number, number]];
 }
 
@@ -31,7 +41,7 @@ export function canonicalLinearSegment(
       y: center.y - height / 2,
       width,
       height,
-      rotation: (Math.atan2(dy, dx) * 180) / Math.PI,
+      rotation: wrapSignedDegrees((Math.atan2(dy, dx) * 180) / Math.PI),
     },
     points: [
       [0, height / 2],

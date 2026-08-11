@@ -6,6 +6,7 @@ import { Toggle } from '@repo/ui-kit/inputs/Toggle';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Properties } from '../index';
+import { InstanceOptionsMenu } from '../instance-menu';
 import { ComponentPropertiesEditor } from './ComponentPropertiesEditor';
 
 /** Per-instance TEXT property input — draft + commit-on-Enter/blur (CP-D). */
@@ -40,7 +41,10 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
 
   if (data.type === 'instance') {
     return (
-      <Properties.Section label={data.componentName}>
+      <Properties.Section
+        label={data.componentName}
+        action={<InstanceOptionsMenu instanceIds={[nodeId]} />}
+      >
         <Properties.Stack>
           {data.axes.length > 0 ? (
             // Grouped per-axis dropdowns — one Select per VARIANT axis.
@@ -121,16 +125,15 @@ export function ComponentSection({ nodeId }: { nodeId: string }) {
               </Properties.Row>
             </Properties.Field>
           )}
-          <div className="flex gap-1.5">
-            <Button variant="ghost" onClick={data.detach}>
-              Detach Instance
-            </Button>
-            {data.goToComponent && (
+          {/* Override actions moved under the three dots; navigation stays in
+              the row, within reach. */}
+          {data.goToComponent && (
+            <div className="flex gap-1.5">
               <Button variant="ghost" onClick={() => select(data.goToComponent!)}>
                 Go to Component
               </Button>
-            )}
-          </div>
+            </div>
+          )}
         </Properties.Stack>
       </Properties.Section>
     );

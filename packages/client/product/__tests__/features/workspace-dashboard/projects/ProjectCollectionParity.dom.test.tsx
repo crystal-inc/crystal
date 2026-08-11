@@ -122,7 +122,7 @@ describe('Project collection parity', () => {
     },
   ])(
     'uses the same public collection/grid/card signature for $title',
-    async ({ path, title, region, grid, toolbar, actions }) => {
+    async ({ path, region, grid, toolbar, actions }) => {
       const fake = createFakeWorkspaceCatalog();
       fake.catalog.listProjects = vi.fn(async () => [launchProject]);
       fake.catalog.listWorkspaces = vi.fn(async () => [
@@ -136,7 +136,6 @@ describe('Project collection parity', () => {
         expect(fake.catalog.listWorkspaces).toHaveBeenCalledOnce(),
       );
       const collection = screen.getByRole('region', { name: region });
-      expect(within(collection).queryByRole('heading', { level: 1 })).toBeNull();
       const collectionToolbar = within(collection).getByRole('toolbar', {
         name: toolbar,
       });

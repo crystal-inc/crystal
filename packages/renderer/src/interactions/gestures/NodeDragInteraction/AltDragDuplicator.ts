@@ -10,14 +10,26 @@
  * so the caller can swap the drag target.
  */
 import type { Point } from '@repo/engine/geometry';
+import type { OwnedLocalScene, SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
-import { duplicateAllForDrag } from './DuplicateOnDrag';
+import {
+  duplicateAllForDrag,
+  type StagedDragDuplicate,
+} from './DuplicateOnDrag';
 import { DragTracker } from '../../helpers/DragTracker';
+
+export interface AltDragTerminalPlacement {
+  readonly finalPrimaryParentId: string | null;
+  readonly rootTransforms: ReadonlyMap<string, { x: number; y: number }>;
+  readonly primaryIndex?: number;
+}
 
 export class AltDragDuplicator {
   private readonly tracker = new DragTracker();
   private sourceNodeIds: string[] = [];
   private primaryId: string | null = null;
+  private staged: StagedDragDuplicate | null = null;
+  private committed = false;
   private readonly context: SharedEngineContext;
 
   constructor(context: SharedEngineContext) {
@@ -26,6 +38,7 @@ export class AltDragDuplicator {
 
   /** Remember the source nodes and begin tracking. Call on pointerdown. */
   arm(sourceNodeIds: string[], primaryId: string, point: Point): void {
+    this.clear();
     this.sourceNodeIds = sourceNodeIds;
     this.primaryId = primaryId;
     this.tracker.begin(point);
@@ -46,16 +59,100 @@ export class AltDragDuplicator {
     const info = this.tracker.update(point);
     if (!info || !info.pastThreshold) return null;
 
-    const newPrimaryId = duplicateAllForDrag(
+    const staged = duplicateAllForDrag(
       this.context,
       this.sourceNodeIds,
       this.primaryId,
     );
-    this.clear();
-    return newPrimaryId;
+    this.clearPending();
+    if (!staged) return null;
+    this.staged = staged;
+    this.committed = false;
+    return staged.primaryId;
+  }
+
+  get stagedRootIds(): readonly string[] {
+    return this.staged?.rootIds ?? [];
+  }
+
+  get stagedSourceNodeIds(): readonly string[] {
+    return this.staged?.sourceNodeIds ?? [];
+  }
+
+  overlayFor(nodeId: string): OwnedLocalScene | null {
+    return this.staged?.prepared.nodes.some((node) => node.id === nodeId)
+      ? this.staged.overlay
+      : null;
+  }
+
+  getDescendantIds(rootId: string): string[] {
+    const nodes = this.staged?.prepared.nodes ?? [];
+    const children = new Map<string, string[]>();
+    for (const node of nodes) {
+      if (!node.parentId) continue;
+      const ids = children.get(node.parentId) ?? [];
+      ids.push(node.id);
+      children.set(node.parentId, ids);
+    }
+    const descendants: string[] = [];
+    const visit = (parentId: string): void => {
+      for (const id of children.get(parentId) ?? []) {
+        descendants.push(id);
+        visit(id);
+      }
+    };
+    visit(rootId);
+    return descendants;
+  }
+
+  materialize(
+    graph: SceneGraphLike,
+    placement: AltDragTerminalPlacement,
+  ): void {
+    const staged = this.staged;
+    if (!staged) return;
+    for (const preparedNode of staged.prepared.nodes) {
+      let node = preparedNode;
+      const transform = placement.rootTransforms.get(node.id);
+      if (transform) {
+        node = {
+          ...node,
+          components: {
+            ...node.components,
+            transform: { ...node.components.transform, ...transform },
+          },
+        };
+      }
+      if (node.id === staged.primaryId) {
+        node = { ...node, parentId: placement.finalPrimaryParentId };
+      }
+      graph.addNode(
+        node,
+        node.parentId,
+        node.id === staged.primaryId ? placement.primaryIndex : undefined,
+      );
+    }
+  }
+
+  markCommitted(): void {
+    this.committed = true;
   }
 
   clear(): void {
+    this.clearPending();
+    const staged = this.staged;
+    if (staged && !this.committed) {
+      const sources = staged.sourceNodeIds.filter((id) =>
+        this.context.state.getGraph().getNode(id),
+      );
+      this.context.state.select(sources);
+    }
+    staged?.overlay.clear();
+    this.staged = null;
+    this.committed = false;
+  }
+
+  private clearPending(): void {
     this.sourceNodeIds = [];
     this.primaryId = null;
     this.tracker.end();

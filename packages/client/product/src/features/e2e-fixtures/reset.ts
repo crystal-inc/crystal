@@ -264,11 +264,22 @@ function validateBaseline(
   const selection = useSelectionStore.getState();
   if (
     selection.selectedIds.size !== 0 ||
-    selection.hoveredId !== null ||
     selection.dropTargetFrameId !== null ||
     selection.editingPathId !== null
   ) {
     throw new Error('E2E reset left selection or pointer state');
+  }
+  // Hover is not state the reset carries — it is what the pointer is over RIGHT
+  // NOW. The pointer does not move when a scenario is rebuilt (it is wherever
+  // the last gesture left it, which for the reset control is the corner of the
+  // canvas), so the renderer legitimately re-derives a hover on the fresh scene
+  // and the reset cannot make it null. What WOULD be leftover is a hover naming
+  // a node the rebuilt scenario does not contain.
+  const hovered = selection.hoveredId;
+  if (hovered !== null && !pages.some((page) => page.sceneGraph.getNode(hovered))) {
+    throw new Error(
+      `E2E reset left a hover on ${JSON.stringify(hovered)}, which the rebuilt scenario does not contain`,
+    );
   }
   const tool = useToolStore.getState();
   if (

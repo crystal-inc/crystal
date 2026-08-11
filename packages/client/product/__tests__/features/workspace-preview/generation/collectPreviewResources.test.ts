@@ -11,7 +11,9 @@ const ROBOTO = { family: 'Roboto', weight: 700, italic: true };
  * A page whose text actually carries the given typeface marks, so the font scan
  * runs for real rather than against a stubbed module.
  */
-function pageWithText(...fonts: { family: string; weight: number; italic: boolean }[]) {
+function pageWithText(
+  ...fonts: { family: string; weight: number; italic: boolean }[]
+) {
   const sceneGraph = createStandaloneSceneGraph();
   for (const [index, font] of fonts.entries()) {
     sceneGraph.addNode(
@@ -24,11 +26,20 @@ function pageWithText(...fonts: { family: string; weight: number; italic: boolea
                 {
                   text: 'Ag',
                   marks: [
-                    { type: 'fontFamily', attrs: { value: font.family, variableRef: null } },
-                    { type: 'fontWeight', attrs: { value: font.weight, variableRef: null } },
+                    {
+                      type: 'fontFamily',
+                      attrs: { value: font.family, variableRef: null },
+                    },
+                    {
+                      type: 'fontWeight',
+                      attrs: { value: font.weight, variableRef: null },
+                    },
                     {
                       type: 'fontStyle',
-                      attrs: { value: font.italic ? 'italic' : 'normal', variableRef: null },
+                      attrs: {
+                        value: font.italic ? 'italic' : 'normal',
+                        variableRef: null,
+                      },
                     },
                   ],
                 },
@@ -49,7 +60,15 @@ function pageWithImages(...srcs: string[]) {
       createNode('image', {
         transform: { x: index * 10, y: 0, width: 10, height: 10, rotation: 0 },
         image: { src },
-        fills: { fills: [{ paint: { type: 'image', imageHash: src }, opacity: 1, visible: true }] },
+        fills: {
+          fills: [
+            {
+              paint: { type: 'image', imageHash: src },
+              opacity: 1,
+              visible: true,
+            },
+          ],
+        },
       } as never),
     );
   });
@@ -61,7 +80,10 @@ function fontSource(
 ): PreviewFontSource & { ensureResident: ReturnType<typeof vi.fn> } {
   return {
     ensureResident: vi.fn(async () => undefined),
-    find: (family) => resident[family] ?? null,
+    findAll: (family) => {
+      const bytes = resident[family];
+      return bytes ? [{ bytes }] : [];
+    },
   };
 }
 
@@ -69,7 +91,8 @@ describe('collectPreviewResources', () => {
   it('takes image bytes from the clone, which is the only place they are guaranteed to exist', async () => {
     const result = await collectPreviewResources(
       {
-        getImage: (id: string) => (id === 'image-1' ? new Uint8Array([1, 2, 3]) : null),
+        getImage: (id: string) =>
+          id === 'image-1' ? new Uint8Array([1, 2, 3]) : null,
         getFonts: () => [],
       },
       pageWithImages('image-1'),
@@ -77,7 +100,9 @@ describe('collectPreviewResources', () => {
     );
 
     // The same asset referenced as a node AND as a fill is collected once.
-    expect(result.images).toEqual([{ src: 'image-1', bytes: new Uint8Array([1, 2, 3]) }]);
+    expect(result.images).toEqual([
+      { src: 'image-1', bytes: new Uint8Array([1, 2, 3]) },
+    ]);
   });
 
   it('rejects a required image that is absent from the immutable clone', async () => {
@@ -113,7 +138,9 @@ describe('collectPreviewResources', () => {
     await collectPreviewResources(
       {
         getImage: () => null,
-        getFonts: () => [{ id: 'font-1', ...INTER, bytes: new Uint8Array([4]) }],
+        getFonts: () => [
+          { id: 'font-1', ...INTER, bytes: new Uint8Array([4]) },
+        ],
       },
       pageWithText(INTER),
       fonts,
@@ -132,7 +159,31 @@ describe('collectPreviewResources', () => {
     );
 
     expect(fonts.ensureResident).toHaveBeenCalledOnce();
-    expect(result.fonts).toEqual([{ ...ROBOTO, bytes: new Uint8Array([9, 10]) }]);
+    expect(result.fonts).toEqual([
+      { ...ROBOTO, bytes: new Uint8Array([9, 10]) },
+    ]);
+  });
+
+  it('keeps every resident unicode subset needed by one logical font tuple', async () => {
+    const residentFaces = [
+      { bytes: new Uint8Array([1]), subsetTag: 'latin' },
+      { bytes: new Uint8Array([2]), subsetTag: 'cyrillic' },
+    ];
+    const fonts = {
+      ensureResident: vi.fn(async () => undefined),
+      findAll: () => residentFaces,
+    } satisfies PreviewFontSource;
+
+    const result = await collectPreviewResources(
+      { getImage: () => null, getFonts: () => [] },
+      pageWithText(ROBOTO),
+      fonts,
+    );
+
+    expect(result.fonts).toEqual([
+      { ...ROBOTO, bytes: new Uint8Array([1]), subsetTag: 'latin' },
+      { ...ROBOTO, bytes: new Uint8Array([2]), subsetTag: 'cyrillic' },
+    ]);
   });
 
   it('keeps a preview renderable when an optional face cannot be made resident', async () => {

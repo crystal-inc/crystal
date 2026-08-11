@@ -8,10 +8,10 @@
  * Covers:
  *  - a `Size × State` set → an instance shows TWO labelled dropdowns.
  *  - changing `State` resolves `activeVariantId` to the matching variant.
+ *  - an untouched instance takes the size of the variant an axis change lands on.
  *  - an OPAQUE set (=-free variant names) → the flat variant selector fallback.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, cleanup, waitFor } from '@testing-library/react';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -95,6 +95,39 @@ describe('ComponentSection — grouped VARIANT axes', () => {
     await waitFor(() => {
       const inst = page.sceneGraph.getNode(seeded.instanceId)!;
       expect(inst.components.instance!.activeVariantId).toBe(seeded.variantIds[2]);
+    });
+  });
+
+  it('resizes an untouched instance to the variant an axis change lands on', async () => {
+    // The dropdown is the path a designer actually takes, and it switches
+    // variants through `setInstanceProperty`, not through the manual variant
+    // picker — so the wiring is worth pinning here. Which instances get resized
+    // and which keep their size is pinned on the operation itself, both ways,
+    // in `setInstanceProperty.test.ts`.
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, GRID);
+    const page = doc.getPages()[0]!;
+
+    // v2 (Small, Hover) drawn larger than the default variant the instance shows.
+    await doc.atomic('draw the hover variant larger', () => {
+      page.sceneGraph.updateComponent(seeded.variantIds[2]!, 'transform', {
+        width: 400,
+        height: 200,
+      });
+    });
+
+    rendered.rerender(<ComponentSection nodeId={seeded.instanceId} />);
+
+    const stateTrigger = await screen.findByRole('combobox', { name: 'State' });
+    await user.click(stateTrigger);
+    await user.click(await screen.findByRole('option', { name: 'Hover' }));
+
+    await waitFor(() => {
+      const inst = page.sceneGraph.getNode(seeded.instanceId)!;
+      expect(inst.components.instance!.activeVariantId).toBe(seeded.variantIds[2]);
+      const { width, height } = inst.components.transform;
+      expect({ width, height }).toEqual({ width: 400, height: 200 });
     });
   });
 

@@ -12,7 +12,11 @@ import {
   ANDROID_APPIUM_PROFILE,
   configureAutomationProfile,
 } from "../../harness/core/runtime/automationProfile.ts";
-import { artifactPath, createWdioConfig } from "../createWdioConfig.ts";
+import {
+  artifactPath,
+  createWdioConfig,
+  E2E_TEST_TIMEOUT_MS,
+} from "../createWdioConfig.ts";
 import {
   createExecutionContext,
   createTargetExecutionProfile,
@@ -101,7 +105,7 @@ export const config: WebdriverIO.Config = {
   ...baseConfig,
   ...session.connection,
   ...(session.onPrepare === undefined ? {} : { onPrepare: session.onPrepare }),
-  mochaOpts: { timeout: 120_000 },
+  mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS },
   services: [...(baseConfig.services ?? []), ...session.services],
   capabilities: session.capabilities,
 };

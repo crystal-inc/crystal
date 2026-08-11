@@ -278,10 +278,11 @@ async function bootstrapWorkspace(
     // the doc to the global singleton is the hook caller's responsibility —
     // gated by its `cancelled` flag — so a StrictMode-double-mount race
     // can't have the loser's cleanup null out the winner's published doc.
-    // The same race-protection applies to `setActivePageId` (set above to the
-    // first page) — we deliberately leave per-doc state owned by whichever
-    // bootstrap wins; only sceneSync/pruningSync/activePageGuard, which were
-    // wired up in THIS bootstrap, are torn down here.
+    // The same race-protection applies to `setActivePageId`: it remains
+    // unpublished here, and the hook's winner branch publishes the first page.
+    // We deliberately leave per-doc state owned by whichever bootstrap wins;
+    // only sceneSync/pruningSync/activePageGuard, which were wired up in THIS
+    // bootstrap, are torn down here.
     const disposeOwnedOnly = (): void => {
       devTrace('bootstrap.owned-dispose.begin', () => ({
         bootAttemptId,

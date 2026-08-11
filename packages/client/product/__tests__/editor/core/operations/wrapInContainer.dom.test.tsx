@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getWorldTransform } from '@repo/engine/geometry';
 import { renderWithDoc } from '../../../_test-utils';

@@ -1,9 +1,13 @@
 import { getParentWorldOffset } from '@repo/engine/geometry';
-import type { SceneGraphLike, CollectionKey, CollectionItem } from '@repo/engine/scene';
+import {
+  COLLECTION_KEYS,
+  type SceneGraphLike,
+  type CollectionKey,
+  type CollectionItem,
+} from '@repo/engine/scene';
 import type { BaseNode, NodeComponents, TransformComponent } from '@repo/engine/nodes';
 import type { NodeComponentOverride } from '../core/PresenceProvider';
 
-const COLLECTION_KEYS: readonly CollectionKey[] = ['fills', 'strokes', 'effects'];
 const COLLECTION_KEY_SET = new Set<keyof NodeComponents>(COLLECTION_KEYS);
 
 /**

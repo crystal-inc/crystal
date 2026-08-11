@@ -31,6 +31,28 @@ export interface TransformComponent {
   width: number;
   height: number;
   rotation: number;
+  /** Deviation of the Y axis from perpendicular, in degrees. 0 = a rectangle.
+   *
+   *  Together with `width`/`height`/`rotation` this gives 4 degrees of freedom —
+   *  as many as a general 2×2 matrix has — so the model expresses every affine
+   *  transform. Convention: the X axis is `(cos θ, sin θ)` and the Y axis is
+   *  `(cos(θ + 90° − skew), sin(θ + 90° − skew))`; both are UNIT vectors and the
+   *  angle between them is `90° − skew`. `width`/`height` are therefore the SIDE
+   *  LENGTHS of the parallelogram, not the pre-shear dimensions.
+   *
+   *  `rotation` and `skew` are independent and cannot be collapsed into one
+   *  another: `rotation=45, skew=0` is a diamond whose corners are 90°, whereas
+   *  `rotation=0, skew=45` is a parallelogram with 45°/135° corners.
+   *
+   *  Every stored value satisfies `isPersistableSkew`: `|skew|` strictly below
+   *  `MAX_ABS_SKEW_DEG`, AND far enough from it that the matrix is still
+   *  invertible. Both parse boundaries reject anything else — see that predicate
+   *  for why the angle bound alone would not be enough, and why nothing is lost.
+   *
+   *  Build the matrix ONLY through `transformAffine` (or `nodeLocalAffine`,
+   *  which is its node-shaped wrapper) — enforced repo-wide by the lint rule in
+   *  `@repo/eslint-config/transform-guard`. */
+  skew?: number;
   /** Reflection across the vertical axis. The vertical-flip operation is
    *  derivable (flipV = flipH ∘ rotation(180°)) and therefore not stored —
    *  see `@repo/engine/geometry`'s `flipTransform()`. */

@@ -5,7 +5,7 @@
 //
 // The chrome channel is a SEPARATE buffer from the scene delta (no `sectionBit`,
 // not a node section). It is pushed each frame the chrome changes and is sized
-// O(selection), not O(scene). All coords are WORLD-space — the chrome pass
+// to the current chrome snapshot. All coords are WORLD-space — the chrome pass
 // projects to screen at draw time.
 //
 // WIRE ORDER (the encoder/decoder contract, mirrored from delta-v2.json's
@@ -15,11 +15,12 @@
 // `cornerHandleCount` cornerHandleRecords, `pathVertexCount` pathVertexRecords,
 // `measureLineCount` measureLineRecords, `remoteSelectionCount`
 // remoteSelectionRecords, `penGuideCount` penGuideRecords, `layoutGridCount`
-// layoutGridRecords, then ONE trailing UTF-8 blob holding each label's text then
+// layoutGridRecords, `componentSetOutlineCount` componentSetOutlineRecords, then
+// ONE trailing UTF-8 blob holding each label's text then
 // each cursor's name in record order (each slice = its `textByteLen` /
 // `nameByteLen`). Corner-handle, path-vertex, measure-line, remote-selection,
-// pen-guide, and layout-grid records carry NO blob content (they precede the
-// blob; layout grids are APPENDED last, so every earlier position is unchanged).
+// pen-guide, layout-grid, and Component Set outline records carry NO blob
+// content and precede the blob.
 //
 // Decode is fail-fast: any out-of-bounds read returns `DeltaError::Truncated`
 // (the same bounds-checked `Cursor` the scene delta reader uses). Invalid UTF-8

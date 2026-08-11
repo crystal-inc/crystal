@@ -13,6 +13,7 @@ export {
   clearValueSourceEntries,
 } from './valueSourceEntries';
 export {
+  bindingTargetCollection,
   targetCollectionLocator,
   readCollection,
 } from './collection';

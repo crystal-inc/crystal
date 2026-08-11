@@ -32,3 +32,5 @@ export { useDisableBrowserZoom } from './useDisableBrowserZoom';
 export { useZoomKeyboard } from './useZoomKeyboard';
 export { useAiMode } from './useAiMode';
 export { useCanvasAccessibility } from './useCanvasAccessibility';
+export { useInstanceOverrideRows } from './useInstanceOverrideRows';
+export { useSelectedScene } from './useSelectedScene';

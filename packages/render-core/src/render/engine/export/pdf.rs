@@ -8,7 +8,8 @@ use crate::export::pdf::{
     effect_disposition, effect_island_geometry, emit_pdf, EffectDisposition, ExportReport,
     PdfExportError, PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
 };
-use crate::render::effects::painted_outset_per_side;
+use crate::render::instances::resolved_painted_outset_per_side;
+use crate::scene::shape::Kind;
 use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
 use crate::render::engine::raster::ensure_cpu_source;
 use crate::render::engine::text_nodes::text_layout_job;
@@ -160,7 +161,13 @@ impl RenderState {
             }
             stack.extend(self.pool.children_of(nid).iter().copied());
             if let Some(shape) = self.pool.get(nid) {
-                if matches!(effect_disposition(shape), EffectDisposition::Rasterize) {
+                // An INSTANCE is isolated for the same reason an unrepresentable
+                // effect is: its content is its variant's subtree, which has no
+                // vector form here yet. Baking it keeps the node in the export
+                // instead of leaving a hole where a component was.
+                if matches!(effect_disposition(shape), EffectDisposition::Rasterize)
+                    || matches!(shape.kind, Kind::Instance)
+                {
                     targets.push(nid);
                 }
             }
@@ -194,8 +201,10 @@ impl RenderState {
         for id in targets {
             let Some(shape) = pool.get(id) else { continue };
             let eff = modifiers.effective_local(shape);
-            let reach = painted_outset_per_side(shape);
-            let local = local_matrix(&eff, shape.flip_horizontal);
+            // Resolved through an instance to its variant, so the island covers
+            // what the component actually paints rather than an empty box.
+            let reach = resolved_painted_outset_per_side(pool, shape);
+            let local = local_matrix(&eff);
             let Some(geo) = effect_island_geometry(eff.w, eff.h, reach, &local, EFFECT_ISLAND_SCALE)
             else {
                 continue; // degenerate / over-cap — the emitter still records the effect

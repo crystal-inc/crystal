@@ -1,49 +1,19 @@
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
-import type { ExportError, ExportResourceLimits } from '@repo/engine/export';
+import type { ExportError, ExportReport } from '@repo/engine/export';
 import { getNodeVisualBounds } from '@repo/engine/geometry';
 import { serializeNodeToSvg } from '@repo/engine/svg-export';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { requireGraph } from '@/features/editor/core/stores/scene';
-import { getActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
+import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
+import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
 import { saveFile } from '@/platform/saveFile';
 
 export interface RunExportInput {
   nodeId: string;
   setting: ExportSetting;
 }
-
-/**
- * The default export resource-limit policy every export runs under.
- * The {@link ExportChannel} enforces these ceilings, but the UI passed
- * none — so exports were unbounded/uncancellable in practice. This constant is what
- * runExport hands the channel when a {@link ExportSetting.limits} override isn't
- * supplied, so an over-budget export now returns the typed `resource-limit` outcome
- * (never-silent) instead of OOM-ing or running forever.
- *
- *  - `maxPixels` — the render-core **4096² device-pixel** cap (16 777 216 px of
- *    surface area, `bounds × scale` on both axes). render-core already refuses a
- *    surface over 4096 px on either axis (`MAX_EXPORT_PX`); mirroring that area as a
- *    TS budget makes the same ceiling fail BEFORE any allocation (the per-axis cap
- *    stays a backstop). PDF is vector/resolution-independent, so this axis is only
- *    checked for the raster path (runExport passes `bounds` for png/jpg only).
- *  - `maxBytes` — a generous **256 MiB** cap on the encoded output. A worst-case
- *    4096² raster is ~67 MB uncompressed (encoders shrink it further), so 256 MiB
- *    clears any legitimate PNG/JPG/PDF while still catching a runaway encode.
- *  - `maxMs` — a **30 s** wall-clock timeout. Enforced on the native (Tauri) path,
- *    where it races a hung `export_node` IPC round-trip. The wasm bake is a
- *    budgeted job stepped across the engine's frames, so it is preemptible (an
- *    aborted signal drops it mid-flight) but carries no wall-clock ceiling of its
- *    own — a stepped job only advances when a frame runs, so bounding it by time
- *    needs a timer rather than the step loop. 30 s is generous for one large node
- *    on a slow device yet bounds a wedged host.
- */
-export const DEFAULT_EXPORT_LIMITS: ExportResourceLimits = {
-  maxPixels: 4096 * 4096,
-  maxBytes: 256 * 1024 * 1024,
-  maxMs: 30_000,
-};
 
 /** What a successful export produced (returned for the caller / tests; the file
  *  is already saved by the time this resolves). Exactly one of
@@ -84,7 +54,10 @@ function mapExportError(
     case 'failed':
       return format === 'pdf'
         ? { code: 'pdf-failed', message: 'PDF export produced no document' }
-        : { code: 'raster-failed', message: `${label} export produced no image` };
+        : {
+            code: 'raster-failed',
+            message: `${label} export produced no image`,
+          };
   }
 }
 
@@ -95,18 +68,28 @@ function exportFilename(name: string, setting: ExportSetting): string {
   const isRaster = setting.format === 'png' || setting.format === 'jpg';
   const scaleTag = isRaster && setting.scale > 1 ? `@${setting.scale}x` : '';
   const extension = `.${setting.format}`;
-  let stem = Array.from(`${name || 'export'}${setting.suffix}${scaleTag}`, (char) => {
-    const code = char.codePointAt(0)!;
-    return code <= 0x1f || (code >= 0x7f && code <= 0x9f) || /[\\/:*?"<>|]/.test(char) ? '-' : char;
-  }).join('')
+  let stem = Array.from(
+    `${name || 'export'}${setting.suffix}${scaleTag}`,
+    (char) => {
+      const code = char.codePointAt(0)!;
+      return code <= 0x1f ||
+        (code >= 0x7f && code <= 0x9f) ||
+        /[\\/:*?"<>|]/.test(char)
+        ? '-'
+        : char;
+    },
+  )
+    .join('')
     .replace(/\.{2,}/g, '-')
     .replace(/[. ]+$/g, '')
     .trim();
-  if (!stem || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = 'export';
+  if (!stem || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem))
+    stem = 'export';
   const maxStemBytes = 128 - new TextEncoder().encode(extension).length;
   let boundedStem = '';
   for (const char of stem) {
-    if (new TextEncoder().encode(boundedStem + char).length > maxStemBytes) break;
+    if (new TextEncoder().encode(boundedStem + char).length > maxStemBytes)
+      break;
     boundedStem += char;
   }
   stem = boundedStem.replace(/[. ]+$/g, '') || 'export';
@@ -129,25 +112,41 @@ function exportFilename(name: string, setting: ExportSetting): string {
  *                 returns `ok:false` — never a truncated/empty file.
  *  - `pdf`      → the render-core vector PDF (krilla) through the same
  *                 export channel (`export_node_pdf`). Same never-silent contract as
- *                 the raster path; needs the render-core renderer (krilla lives
- *                 there), so no channel → `raster-unavailable`, `ok:false`.
+ *                 the raster path, and the same one the SVG path keeps: the
+ *                 emitter's degradation report travels back with the bytes and
+ *                 every non-vector outcome is surfaced via `notify`. Needs the
+ *                 render-core renderer (krilla lives there), so no channel →
+ *                 `raster-unavailable`, `ok:false`.
  */
-export async function runExport(input: RunExportInput): Promise<OperationResult<ExportPayload>> {
+export async function runExport(
+  input: RunExportInput,
+): Promise<OperationResult<ExportPayload>> {
   try {
     return await runExportUnsafe(input);
   } catch (error) {
     console.error('runExport: export failed', error);
     notify('Export failed', { error: true });
-    return { ok: false, error: { code: 'export-failed', message: error instanceof Error ? error.message : 'Export failed' } };
+    return {
+      ok: false,
+      error: {
+        code: 'export-failed',
+        message: error instanceof Error ? error.message : 'Export failed',
+      },
+    };
   }
 }
 
-async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<ExportPayload>> {
+async function runExportUnsafe(
+  input: RunExportInput,
+): Promise<OperationResult<ExportPayload>> {
   const { nodeId, setting } = input;
   const graph = requireGraph();
   const node = graph.getNode(nodeId);
   if (!node) {
-    return { ok: false, error: { code: 'no-node', message: `Node ${nodeId} not found` } };
+    return {
+      ok: false,
+      error: { code: 'no-node', message: `Node ${nodeId} not found` },
+    };
   }
   const filename = exportFilename(node.name, setting);
 
@@ -158,38 +157,47 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
     });
     const save = await saveFile(svg, filename, MIME.svg);
     if (save !== 'saved') {
-      return { ok: false, error: { code: save === 'failed' ? 'save-failed' : 'save-cancelled', message: `Export ${save}` } };
+      return {
+        ok: false,
+        error: {
+          code: save === 'failed' ? 'save-failed' : 'save-cancelled',
+          message: `Export ${save}`,
+        },
+      };
     }
     // Every non-`vector` outcome is a genuinely dropped feature (angular/diamond
     // gradient, backdrop blur, an unapplied blend mode, arrowheads, dropped image
-    // attributes, unpositioned text) — surface the count (never-silent); the file
-    // still downloads.
-    const dropped = report.outcomes.filter((outcome) => outcome.kind !== 'vector').length;
-    if (dropped > 0) {
-      notify(`Exported ${filename} with ${dropped} approximation${dropped === 1 ? '' : 's'}`);
-    }
+    // attributes, unpositioned text) — surface the count; the file still
+    // downloads.
+    notifyApproximations(filename, report);
     return { ok: true, data: { filename, svg } };
   }
 
   // png / jpg (raster) AND pdf (vector) all lower through the SAME render-core
   // export channel — one typed, never-silent path. SVG is the only format that
   // stays pure-engine (handled above).
-  const channel = getActiveExportChannel();
+  const channel = readEditorExportChannel();
   if (!channel) {
     // No active channel — the engine is not up yet. Every render-core export
     // (raster + PDF/krilla) genuinely needs the
     // render-core renderer.
-    notify(`${setting.format.toUpperCase()} export needs the render-core renderer`, {
-      error: true,
-    });
+    notify(
+      `${setting.format.toUpperCase()} export needs the render-core renderer`,
+      {
+        error: true,
+      },
+    );
     return {
       ok: false,
-      error: { code: 'raster-unavailable', message: `${setting.format} export unavailable` },
+      error: {
+        code: 'raster-unavailable',
+        message: `${setting.format} export unavailable`,
+      },
     };
   }
   // The pixel budget is a RASTER concern — device px = `bounds × scale`. PDF is a
   // vector, resolution-independent export, so it carries NO bounds and the channel
-  // skips the pixel ceiling for it (the byte + time ceilings still apply). Raster
+  // skips the pixel ceiling for it (only its encoded byte ceiling applies). Raster
   // hands the node's world visual bounds so the channel can reject an over-budget
   // surface BEFORE allocation.
   const isRaster = setting.format === 'png' || setting.format === 'jpg';
@@ -199,19 +207,30 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
     bounds = { width: visual.width, height: visual.height };
   }
 
-  // Both hosts resolve asynchronously: the wasm channel steps a budgeted job
-  // across the engine's frames, the native (Tauri Metal) channel awaits the
-  // `export_node` / `export_node_pdf` IPC round-trip. The channel is BOUNDED + never-silent: it
+  // Both hosts resolve asynchronously: web steps a budgeted job across frames,
+  // while native awaits an addressed request outside the ordered frame lane.
+  // The channel is BOUNDED + never-silent: it
   // returns a typed `ExportResult`, so a failure names itself instead of a silent
   // null. Every export runs under the DEFAULT resource policy unless the setting
   // carries an explicit `limits` override.
-  const result = await channel.exportNode(nodeId, {
-    scale: setting.scale,
-    format: setting.format,
-    contentsOnly: setting.contentsOnly ?? true,
-    bounds,
-    limits: setting.limits ?? DEFAULT_EXPORT_LIMITS,
-  });
+  const requestedLimits = setting.limits ?? DEFAULT_EXPORT_LIMITS;
+  const result = await (setting.format === 'pdf'
+    ? channel.exportNode(nodeId, {
+        scale: setting.scale,
+        format: 'pdf',
+        contentsOnly: setting.contentsOnly ?? true,
+        limits:
+          requestedLimits.maxBytes === undefined
+            ? undefined
+            : { maxBytes: requestedLimits.maxBytes },
+      })
+    : channel.exportNode(nodeId, {
+        scale: setting.scale,
+        format: setting.format,
+        contentsOnly: setting.contentsOnly ?? true,
+        bounds,
+        limits: requestedLimits,
+      }));
   if (!result.ok) {
     // render-core IS active but the export didn't yield bytes — an unknown /
     // over-budget node, a cancellation, a hidden/degenerate root, or a dead native
@@ -223,7 +242,34 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
   const bytes = result.bytes;
   const save = await saveFile(bytes, filename, MIME[setting.format]);
   if (save !== 'saved') {
-    return { ok: false, error: { code: save === 'failed' ? 'save-failed' : 'save-cancelled', message: `Export ${save}` } };
+    return {
+      ok: false,
+      error: {
+        code: save === 'failed' ? 'save-failed' : 'save-cancelled',
+        message: `Export ${save}`,
+      },
+    };
   }
+  notifyApproximations(filename, result.report);
   return { ok: true, data: { filename, bytes } };
+}
+
+/**
+ * Say what the export cost, when it cost anything.
+ *
+ * Every non-`vector` outcome is a real fidelity loss the emitter chose to
+ * record — a frosted panel that could not be expressed, an effect baked to
+ * pixels, an instance that could not stay vector. The file still saves; what is
+ * not acceptable is the user discovering the loss by opening the file, which is
+ * the standing complaint against tools that drop a blur from a PDF in silence.
+ *
+ * Both export paths report through here, so a loss reads the same whichever
+ * produced it — the never-silent contract stated once.
+ */
+function notifyApproximations(filename: string, report: ExportReport): void {
+  const dropped = report.outcomes.filter((outcome) => outcome.kind !== 'vector').length;
+  if (dropped === 0) return;
+  notify(
+    `Exported ${filename} with ${dropped} approximation${dropped === 1 ? '' : 's'}`,
+  );
 }

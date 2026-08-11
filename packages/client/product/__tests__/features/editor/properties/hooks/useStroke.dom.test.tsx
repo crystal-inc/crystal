@@ -31,7 +31,7 @@ const stroke = (
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
@@ -43,8 +43,68 @@ async function setup(): Promise<{
   return { doc, wrapper };
 }
 
-describe('useStroke', () => {
-  it('returns the first node strokes list for 1-id selection', async () => {
+describe("useStroke", () => {
+  it("reads inherited strokes reactively from an instance active variant", async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0].sceneGraph;
+    const inherited = stroke(1, 0, 0, 3);
+    const updated = stroke(0, 0, 1, 5);
+    const variant = {
+      ...createTestNode("frame", { strokes: { strokes: [inherited] } }),
+      id: "variant",
+    };
+    graph.addNode(variant);
+    const base = createTestNode("frame", {
+      instance: { mainComponentId: "set", activeVariantId: variant.id },
+    });
+    const {
+      fills: _fills,
+      strokes: _strokes,
+      effects: _effects,
+      ...components
+    } = base.components;
+    graph.addNode({ ...base, id: "instance", components });
+
+    const { result } = renderHook(() => useStroke(["instance"]), { wrapper });
+    expect(result.current.strokes).toEqual([inherited]);
+
+    act(() => graph.replaceCollectionItems(variant.id, "strokes", [updated]));
+    expect(result.current.strokes).toEqual([updated]);
+  });
+
+  it("materializes the full inherited list when toggling an instance stroke weight mode", async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0].sceneGraph;
+    const inherited = [stroke(1, 0, 0, 3), stroke(0, 0, 1, 5)];
+    const variant = {
+      ...createTestNode("frame", { strokes: { strokes: inherited } }),
+      id: "variant",
+    };
+    graph.addNode(variant);
+    const base = createTestNode("frame", {
+      instance: { mainComponentId: "set", activeVariantId: variant.id },
+    });
+    const {
+      fills: _fills,
+      strokes: _strokes,
+      effects: _effects,
+      ...components
+    } = base.components;
+    graph.addNode({ ...base, id: "instance", components });
+
+    const { result } = renderHook(() => useStroke(["instance"]), { wrapper });
+    await act(async () => result.current.toggleStrokeWeightMode(0));
+
+    const own = graph.getNode("instance")?.components.strokes?.strokes;
+    expect(own).toHaveLength(2);
+    expect(own?.[0]?.weight.kind).toBe("per-side");
+    expect(own?.[1]).toEqual(inherited[1]);
+    expect(graph.getNode(variant.id)?.components.strokes?.strokes).toEqual(
+      inherited,
+    );
+  });
+
+  it("returns the first node strokes list for 1-id selection", async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
@@ -189,7 +249,7 @@ describe('useStroke — mixed (whole-section)', () => {
 async function setupGesture(): Promise<{
   doc: WorkspaceDoc;
   localScene: LocalScene;
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];

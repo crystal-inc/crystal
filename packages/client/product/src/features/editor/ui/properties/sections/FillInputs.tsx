@@ -138,34 +138,40 @@ function FillRow({
     field: 'opacity',
     itemIndex: index,
   };
+  const position = index + 1;
 
   return (
-    <Properties.Stack gap='0.5'>
-      <PaintRow
-        nodeId={nodeId}
-        paint={fill.paint}
-        opacity={fill.opacity}
-        visible={fill.visible}
-        paintTarget={paintTarget}
-        opacityTarget={opacityTarget}
-        onPaintChange={onPaintChange}
-        onOpacityChange={onOpacityChange}
-        onToggleVisibility={onToggleVisibility}
-        onRemove={onRemove}
-      />
-      {fill.blendMode && fill.blendMode !== 'normal' && (
-        <Properties.Field>
-          <InputRow>
-            <Select
-              aria-label='Fill blend mode'
-              value={fill.blendMode}
-              onChange={(v) => onBlendModeChange(v as BlendMode)}
-              options={BLEND_OPTIONS}
-              className='text-caption flex-1'
-            />
-          </InputRow>
-        </Properties.Field>
-      )}
-    </Properties.Stack>
+    <div role='group' aria-label={`Fill ${position}`}>
+      <Properties.Stack gap='0.5'>
+        <PaintRow
+          nodeId={nodeId}
+          paint={fill.paint}
+          opacity={fill.opacity}
+          visible={fill.visible}
+          paintTarget={paintTarget}
+          opacityTarget={opacityTarget}
+          onPaintChange={onPaintChange}
+          onOpacityChange={onOpacityChange}
+          onToggleVisibility={onToggleVisibility}
+          onRemove={onRemove}
+          rowLabel={`Fill ${position}`}
+          kind='fill'
+          position={position}
+        />
+        {fill.blendMode && fill.blendMode !== 'normal' && (
+          <Properties.Field>
+            <InputRow>
+              <Select
+                aria-label={`Fill ${position} blend mode`}
+                value={fill.blendMode}
+                onChange={(v) => onBlendModeChange(v as BlendMode)}
+                options={BLEND_OPTIONS}
+                className='text-caption flex-1'
+              />
+            </InputRow>
+          </Properties.Field>
+        )}
+      </Properties.Stack>
+    </div>
   );
 }

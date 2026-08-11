@@ -111,6 +111,24 @@ function upperSnake(name: string): string {
     .toUpperCase();
 }
 
+interface FlagEntry {
+  name: string;
+  value: string;
+}
+
+/** Derive flag names and masks once for every language-specific emitter. */
+function flagEntries(fields: Field[]): { type: FieldType; entries: FlagEntry[] } | undefined {
+  const flagsField = fields.find((field) => field.bits?.length);
+  if (!flagsField?.bits) return undefined;
+  return {
+    type: flagsField.type,
+    entries: flagsField.bits.map((bit, index) => ({
+      name: upperSnake(bit),
+      value: `0x${(1 << index).toString(16).padStart(2, "0")}`,
+    })),
+  };
+}
+
 /**
  * Emit a TS flag-mask object for a record's `flags` field (if it declares
  * `bits`), e.g. `export const CORE_FLAGS = { VISIBLE: 0x01, ... } as const;`.
@@ -118,14 +136,26 @@ function upperSnake(name: string): string {
  * record has no `bits`-bearing flags field.
  */
 function tsFlagConsts(recordName: string, fields: Field[]): string {
-  const flagsField = fields.find((f) => f.bits && f.bits.length > 0);
-  if (!flagsField) return "";
-  const entries = flagsField
-    .bits!.map((bit, i) => `  ${upperSnake(bit)}: 0x${(1 << i).toString(16).padStart(2, "0")},`)
+  const flags = flagEntries(fields);
+  if (!flags) return "";
+  const entries = flags.entries
+    .map(({ name, value }) => `  ${name}: ${value},`)
     .join("\n");
   return `export const ${recordName}_FLAGS = {
 ${entries}
 } as const;`;
+}
+
+/** Emit standalone TS flag constants for readers/writers that need one bit. */
+function tsIndividualFlagConsts(recordName: string, fields: Field[]): string {
+  const flags = flagEntries(fields);
+  if (!flags) return "";
+  return flags.entries
+    .map(
+      ({ name, value }) =>
+        `export const ${recordName}_FLAG_${name} = ${value};`,
+    )
+    .join("\n");
 }
 
 /**
@@ -134,12 +164,12 @@ ${entries}
  * the flags field's own width. Returns "" when there's no `bits` flags field.
  */
 function rustFlagConsts(recordName: string, fields: Field[]): string {
-  const flagsField = fields.find((f) => f.bits && f.bits.length > 0);
-  if (!flagsField) return "";
-  return flagsField
-    .bits!.map(
-      (bit, i) =>
-        `pub const ${recordName}_FLAG_${upperSnake(bit)}: ${flagsField.type} = 0x${(1 << i).toString(16).padStart(2, "0")};`,
+  const flags = flagEntries(fields);
+  if (!flags) return "";
+  return flags.entries
+    .map(
+      ({ name, value }) =>
+        `pub const ${recordName}_FLAG_${name}: ${flags.type} = ${value};`,
     )
     .join("\n");
 }
@@ -158,6 +188,7 @@ interface SchemaV2 {
   recordTag: Field[];
   removeRecord: Field[];
   upsertCore: Field[];
+  radialRecord: Field[];
   kinds: Record<string, number>;
   paintTypes: Record<string, number>;
   effectTypes: Record<string, number>;
@@ -195,6 +226,7 @@ interface SchemaV2 {
     remoteSelectionRecord: Field[];
     penGuideRecord: Field[];
     layoutGridRecord: Field[];
+    componentSetOutlineRecord: Field[];
   };
   textLayout: {
     containerHeader: Field[];
@@ -216,11 +248,13 @@ const headerV2 = layout(schemaV2.header);
 const recordTagV2 = layout(schemaV2.recordTag);
 const upsertCoreV2 = layout(schemaV2.upsertCore);
 const removeV2 = layout(schemaV2.removeRecord);
+const radialRecord = layout(schemaV2.radialRecord);
 
 const HEADER_V2_SIZE = headerV2.size;
 const RECORD_TAG_V2_SIZE = recordTagV2.size;
 const UPSERT_CORE_SIZE = upsertCoreV2.size;
 const REMOVE_V2_SIZE = removeV2.size;
+const RADIAL_RECORD_SIZE = radialRecord.size;
 
 // TEXT section sub-records — fixed layouts (the trailing UTF-8 blob is variable
 // and hand-walked by the reader). Each lays out back-to-back from offset 0.
@@ -248,6 +282,9 @@ const chromeMeasureLineRecord = layout(schemaV2.chromeLayout.measureLineRecord);
 const chromeRemoteSelectionRecord = layout(schemaV2.chromeLayout.remoteSelectionRecord);
 const chromePenGuideRecord = layout(schemaV2.chromeLayout.penGuideRecord);
 const chromeLayoutGridRecord = layout(schemaV2.chromeLayout.layoutGridRecord);
+const chromeComponentSetOutlineRecord = layout(
+  schemaV2.chromeLayout.componentSetOutlineRecord,
+);
 
 const CHROME_HEADER_SIZE = chromeHeader.size;
 const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
@@ -262,6 +299,8 @@ const CHROME_MEASURE_LINE_RECORD_SIZE = chromeMeasureLineRecord.size;
 const CHROME_REMOTE_SELECTION_RECORD_SIZE = chromeRemoteSelectionRecord.size;
 const CHROME_PEN_GUIDE_RECORD_SIZE = chromePenGuideRecord.size;
 const CHROME_LAYOUT_GRID_RECORD_SIZE = chromeLayoutGridRecord.size;
+const CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE =
+  chromeComponentSetOutlineRecord.size;
 
 const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
 const MAGIC_V2_LE =
@@ -314,6 +353,10 @@ function emitTsV2(): string {
 
   const headerFlagConsts = tsFlagConsts("HEADER", schemaV2.header);
   const coreFlagConsts = tsFlagConsts("CORE", schemaV2.upsertCore);
+  const radialFlagConsts = tsIndividualFlagConsts("RADIAL", schemaV2.radialRecord);
+  const radialOffsetEntries = radialRecord.fields
+    .map((f) => `  ${f.name}: ${f.offset},`)
+    .join("\n");
 
   const magicLiteral = magicBytesV2
     .map((b) => `0x${b.toString(16)}`)
@@ -349,6 +392,9 @@ function emitTsV2(): string {
   const chromeRemoteSelectionOffsets = chromeOffsetsBlock(chromeRemoteSelectionRecord);
   const chromePenGuideOffsets = chromeOffsetsBlock(chromePenGuideRecord);
   const chromeLayoutGridOffsets = chromeOffsetsBlock(chromeLayoutGridRecord);
+  const chromeComponentSetOutlineOffsets = chromeOffsetsBlock(
+    chromeComponentSetOutlineRecord,
+  );
 
   const chromeHeaderFlagConsts = tsFlagConsts(
     "CHROME_HEADER",
@@ -386,6 +432,13 @@ export const HEADER_SIZE = ${HEADER_V2_SIZE};
 export const RECORD_TAG_V2_SIZE = ${RECORD_TAG_V2_SIZE};
 export const UPSERT_CORE_SIZE = ${UPSERT_CORE_SIZE};
 export const REMOVE_SIZE = ${REMOVE_V2_SIZE};
+
+// Fixed RADIAL section record — polygon/star parametric shape data.
+export const RADIAL_RECORD_SIZE = ${RADIAL_RECORD_SIZE};
+export const RADIAL_OFFSETS = {
+${radialOffsetEntries}
+} as const;
+${radialFlagConsts}
 
 export const OPS = {
 ${tsDictEntries(schemaV2.ops)}
@@ -511,10 +564,10 @@ ${tsDictEntries(schemaV2.snapAxes)}
 // (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
-// records, then ONE trailing UTF-8 blob the label/cursor records index into by
-// *ByteLen. Corner-handle, path-vertex, measure-line, AND remote-selection
-// records carry no blob content (they sit before the blob, after the cursors —
-// corner handles, then path vertices, then measure lines, then remote selections).
+// records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
+// componentSetOutlineCount Component Set outline records, then ONE trailing
+// UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
+// after the cursors carries no blob content and sits before that trailing blob.
 export const CHROME_HEADER_SIZE = ${CHROME_HEADER_SIZE};
 export const CHROME_SELECTION_RECORD_SIZE = ${CHROME_SELECTION_RECORD_SIZE};
 export const CHROME_SNAP_LINE_RECORD_SIZE = ${CHROME_SNAP_LINE_RECORD_SIZE};
@@ -528,6 +581,7 @@ export const CHROME_MEASURE_LINE_RECORD_SIZE = ${CHROME_MEASURE_LINE_RECORD_SIZE
 export const CHROME_REMOTE_SELECTION_RECORD_SIZE = ${CHROME_REMOTE_SELECTION_RECORD_SIZE};
 export const CHROME_PEN_GUIDE_RECORD_SIZE = ${CHROME_PEN_GUIDE_RECORD_SIZE};
 export const CHROME_LAYOUT_GRID_RECORD_SIZE = ${CHROME_LAYOUT_GRID_RECORD_SIZE};
+export const CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE = ${CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE};
 
 export const CHROME_HEADER_OFFSETS = {
 ${chromeHeaderOffsets}
@@ -581,6 +635,10 @@ export const CHROME_LAYOUT_GRID_OFFSETS = {
 ${chromeLayoutGridOffsets}
 } as const;
 
+export const CHROME_COMPONENT_SET_OUTLINE_OFFSETS = {
+${chromeComponentSetOutlineOffsets}
+} as const;
+
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
 ${chromeSelectionFlagConsts}
@@ -625,6 +683,13 @@ function emitRustV2(): string {
 
   const headerFlagConsts = rustFlagConsts("HEADER", schemaV2.header);
   const coreFlagConsts = rustFlagConsts("CORE", schemaV2.upsertCore);
+  const radialFlagConsts = rustFlagConsts("RADIAL", schemaV2.radialRecord);
+  const radialOffsetConsts = radialRecord.fields
+    .map(
+      (f) =>
+        `pub const RADIAL_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`,
+    )
+    .join("\n");
 
   const magicLiteral = magicBytesV2
     .map((b) => `0x${b.toString(16)}`)
@@ -697,6 +762,10 @@ function emitRustV2(): string {
     "LAYOUT_GRID",
     chromeLayoutGridRecord,
   );
+  const chromeComponentSetOutlineOffsetConsts = chromeOffsetConsts(
+    "COMPONENT_SET_OUTLINE",
+    chromeComponentSetOutlineRecord,
+  );
 
   const chromeHeaderFlagConsts = rustFlagConsts(
     "CHROME_HEADER",
@@ -735,6 +804,11 @@ pub const HEADER_SIZE: usize = ${HEADER_V2_SIZE};
 pub const RECORD_TAG_V2_SIZE: usize = ${RECORD_TAG_V2_SIZE};
 pub const UPSERT_CORE_SIZE: usize = ${UPSERT_CORE_SIZE};
 pub const REMOVE_SIZE: usize = ${REMOVE_V2_SIZE};
+
+// Fixed RADIAL section record — polygon/star parametric shape data.
+pub const RADIAL_RECORD_SIZE: usize = ${RADIAL_RECORD_SIZE};
+${radialOffsetConsts}
+${radialFlagConsts}
 
 ${opConsts}
 
@@ -808,10 +882,10 @@ ${rustDictConsts("SNAP_AXIS", schemaV2.snapAxes, "u8")}
 // (flags.hasHover), labelCount label records, cursorCount cursor records,
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
-// records, then ONE trailing UTF-8 blob the label/cursor records index into by
-// *ByteLen. Corner-handle, path-vertex, measure-line, AND remote-selection
-// records carry no blob content (they sit before the blob, after the cursors —
-// corner handles, then path vertices, then measure lines, then remote selections).
+// records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
+// componentSetOutlineCount Component Set outline records, then ONE trailing
+// UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
+// after the cursors carries no blob content and sits before that trailing blob.
 pub const CHROME_HEADER_SIZE: usize = ${CHROME_HEADER_SIZE};
 pub const CHROME_SELECTION_RECORD_SIZE: usize = ${CHROME_SELECTION_RECORD_SIZE};
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = ${CHROME_SNAP_LINE_RECORD_SIZE};
@@ -825,6 +899,7 @@ pub const CHROME_MEASURE_LINE_RECORD_SIZE: usize = ${CHROME_MEASURE_LINE_RECORD_
 pub const CHROME_REMOTE_SELECTION_RECORD_SIZE: usize = ${CHROME_REMOTE_SELECTION_RECORD_SIZE};
 pub const CHROME_PEN_GUIDE_RECORD_SIZE: usize = ${CHROME_PEN_GUIDE_RECORD_SIZE};
 pub const CHROME_LAYOUT_GRID_RECORD_SIZE: usize = ${CHROME_LAYOUT_GRID_RECORD_SIZE};
+pub const CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE: usize = ${CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE};
 
 ${chromeHeaderOffsetConsts}
 
@@ -851,6 +926,8 @@ ${chromeRemoteSelectionOffsetConsts}
 ${chromePenGuideOffsetConsts}
 
 ${chromeLayoutGridOffsetConsts}
+
+${chromeComponentSetOutlineOffsetConsts}
 
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
@@ -884,18 +961,25 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 3);
+        assert_eq!(DELTA_V2_VERSION, 5);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
-        assert_eq!(UPSERT_CORE_SIZE, 64);
+        // The CORE record size is the TS↔Rust layout contract: the TS writer
+        // sizes every UPSERT body with its own copy of this number
+        // (deltaLayoutV2.test.ts pins the same 68), so a schema edit that lands
+        // on only one side turns this red instead of shifting every section
+        // read by a few bytes at runtime.
+        assert_eq!(UPSERT_CORE_SIZE, 68);
         assert_eq!(REMOVE_SIZE, 4);
         assert_eq!(OFFSET_ID, 0);
         assert_eq!(OFFSET_KIND, 8);
         assert_eq!(OFFSET_BLENDMODE, 10);
         assert_eq!(OFFSET_X, 12);
-        assert_eq!(OFFSET_CORNERRADIUS, 36);
-        assert_eq!(OFFSET_CORNERSMOOTHING, 52);
-        assert_eq!(OFFSET_SECTIONMASK, 56);
+        assert_eq!(OFFSET_ROTATION, 28);
+        assert_eq!(OFFSET_SKEW, 32);
+        assert_eq!(OFFSET_CORNERRADIUS, 40);
+        assert_eq!(OFFSET_CORNERSMOOTHING, 56);
+        assert_eq!(OFFSET_SECTIONMASK, 60);
         assert_eq!(OP_UPSERT, 1);
         assert_eq!(OP_REMOVE, 2);
         assert_eq!(OP_REORDER, 3);
@@ -912,6 +996,13 @@ mod tests {
         assert_eq!(SECTION_BIT_IMAGE, 32);
         assert_eq!(SECTION_BIT_TEXT, 64);
         assert_eq!(SECTION_BIT_COMPONENT_PROPS, 128);
+        assert_eq!(SECTION_BIT_RADIAL, 256);
+        assert_eq!(RADIAL_RECORD_SIZE, 8);
+        assert_eq!(RADIAL_OFFSET_POINT_COUNT, 0);
+        assert_eq!(RADIAL_OFFSET_FLAGS, 2);
+        assert_eq!(RADIAL_OFFSET__PAD, 3);
+        assert_eq!(RADIAL_OFFSET_INNER_RATIO, 4);
+        assert_eq!(RADIAL_FLAG_HAS_INNER_RATIO, 0x01);
         assert_eq!(TEXT_ALIGN_JUSTIFY, 3);
         assert_eq!(TEXT_CASE_SMALL_CAPS, 4);
         assert_eq!(TEXT_DECORATION_UNDERLINE_STRIKE, 3);
@@ -930,11 +1021,11 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 32);
-        assert_eq!(CHROME_SELECTION_RECORD_SIZE, 24);
+        assert_eq!(CHROME_HEADER_SIZE, 34);
+        assert_eq!(CHROME_SELECTION_RECORD_SIZE, 28);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
-        assert_eq!(CHROME_HOVER_RECT_SIZE, 20);
+        assert_eq!(CHROME_HOVER_RECT_SIZE, 24);
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 36);
@@ -943,11 +1034,15 @@ mod tests {
         assert_eq!(CHROME_REMOTE_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_PEN_GUIDE_RECORD_SIZE, 20);
         assert_eq!(CHROME_LAYOUT_GRID_RECORD_SIZE, 20);
-        // layoutGridCount reuses the former header pad slot @30 — the header size
-        // stays 32, so every earlier record's byte position is unchanged.
+        assert_eq!(CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE, 16);
+        // layoutGridCount retains its existing offset; the new Component Set
+        // outline count extends the header by one u16 at offset 32.
         assert_eq!(CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT, 30);
         assert_eq!(CHROME_LAYOUT_GRID_OFFSET_X, 0);
         assert_eq!(CHROME_LAYOUT_GRID_OFFSET_COLOR, 16);
+        assert_eq!(CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT, 32);
+        assert_eq!(CHROME_COMPONENT_SET_OUTLINE_OFFSET_X, 0);
+        assert_eq!(CHROME_COMPONENT_SET_OUTLINE_OFFSET_H, 12);
         assert_eq!(CHROME_HEADER_OFFSET_PENGUIDECOUNT, 28);
         assert_eq!(CHROME_PEN_GUIDE_OFFSET_FLAGS, 16);
         assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND, 0x01);
@@ -955,7 +1050,7 @@ mod tests {
         assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_CONNECT, 0x04);
         assert_eq!(CHROME_HEADER_OFFSET_FLAGS, 8);
         assert_eq!(CHROME_HEADER_OFFSET_SELECTIONCOLOR, 12);
-        assert_eq!(CHROME_HEADER_OFFSET_PRIMARYCOLOR, 16);
+        assert_eq!(CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR, 16);
         assert_eq!(CHROME_HEADER_OFFSET_CORNERHANDLECOUNT, 20);
         assert_eq!(CHROME_HEADER_OFFSET_PATHVERTEXCOUNT, 22);
         assert_eq!(CHROME_HEADER_OFFSET_MEASURELINECOUNT, 24);
@@ -971,8 +1066,10 @@ mod tests {
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R0, 20);
         assert_eq!(CHROME_CORNER_HANDLE_OFFSET_R3, 32);
         assert_eq!(CHROME_SELECTION_OFFSET_ROTATION, 16);
-        assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 20);
-        assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 21);
+        assert_eq!(CHROME_SELECTION_OFFSET_SKEW, 20);
+        assert_eq!(CHROME_SELECTION_OFFSET_FLAGS, 24);
+        assert_eq!(CHROME_SELECTION_OFFSET_HANDLEMASK, 25);
+        assert_eq!(CHROME_HOVER_OFFSET_SKEW, 20);
         assert_eq!(CHROME_SNAP_LINE_OFFSET_VALUE, 4);
         assert_eq!(CHROME_LABEL_OFFSET_COLOR, 24);
         assert_eq!(CHROME_LABEL_OFFSET_TEXTBYTELEN, 30);
@@ -984,7 +1081,7 @@ mod tests {
         assert_eq!(SNAP_AXIS_Y, 1);
         assert_eq!(CHROME_HEADER_FLAG_HAS_MARQUEE, 0x01);
         assert_eq!(CHROME_HEADER_FLAG_HAS_HOVER, 0x02);
-        assert_eq!(CHROME_SELECTION_FLAG_IS_COMPONENT, 0x01);
+        assert_eq!(CHROME_SELECTION_FLAG_USES_COMPONENT_ACCENT, 0x01);
         assert_eq!(CHROME_SELECTION_FLAG_IS_DROP_TARGET, 0x08);
         assert_eq!(CHROME_LABEL_FLAG_SELECTED, 0x01);
         assert_eq!(CHROME_LABEL_FLAG_HOVERED, 0x02);

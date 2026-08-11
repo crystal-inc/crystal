@@ -7,18 +7,55 @@ use std::collections::{HashMap, HashSet};
 
 use super::modifiers::Modifiers;
 use super::shape::{Kind, Shape};
+use super::versioned::{PinRegistry, ScenePin, VersionHistory};
 
 mod affine;
 mod indexes;
+mod pinned;
 mod reorder;
 #[cfg(test)]
 mod tests;
 
 pub use affine::{local_affine, Aabb, Affine};
+pub use pinned::PinnedShapes;
 
 /// Sentinel parent id meaning "root" (matches the TS interner, which reserves 0
 /// for root/null parent).
 pub const ROOT_PARENT: u32 = 0;
+
+/// Narrow logical shape and hierarchy reads shared by live frames and retained exports.
+pub trait ShapeSource {
+    fn get(&self, id: u32) -> Option<&Shape>;
+    fn children_of(&self, parent: u32) -> &[u32];
+    fn text_version(&self, id: u32) -> u64;
+
+    fn roots(&self) -> &[u32] {
+        self.children_of(ROOT_PARENT)
+    }
+
+    fn parent_world_affine(&self, id: u32, modifiers: &Modifiers) -> Option<Affine> {
+        let mut current = self.get(id)?;
+        let mut acc = Affine::IDENTITY;
+        let mut hops = 0usize;
+        while current.parent != ROOT_PARENT && hops < 10_000 {
+            let Some(parent) = self.get(current.parent) else { break };
+            let eff = modifiers.effective_local(parent);
+            acc = local_affine(&eff).concat(&acc);
+            current = parent;
+            hops += 1;
+        }
+        Some(acc)
+    }
+
+    fn world_aabb(&self, id: u32, modifiers: &Modifiers) -> Option<Aabb> {
+        let shape = self.get(id)?;
+        let eff = modifiers.effective_local(shape);
+        let world = self
+            .parent_world_affine(id, modifiers)?
+            .concat(&local_affine(&eff));
+        Some(world.map_rect_aabb(eff.w, eff.h))
+    }
+}
 
 pub struct ShapesPool {
     shapes: Vec<Shape>,
@@ -72,6 +109,9 @@ pub struct ShapesPool {
     // `adjust_buckets` via `adjust_variant_index`, but on the link, not the kind.
     // Empty key sets are pruned so `is_variant_key` never reports a phantom variant.
     instances_by_variant: HashMap<u32, HashSet<u32>>,
+    pin_registry: PinRegistry,
+    shape_history: VersionHistory<u32, Option<Shape>>,
+    children_history: VersionHistory<u32, Vec<u32>>,
 }
 
 /// Whether a shape carries at least one visible effect (the cheap predicate the
@@ -85,6 +125,11 @@ fn has_visible_effect(shape: &Shape) -> bool {
 
 impl ShapesPool {
     pub fn new() -> Self {
+        Self::with_pin_registry(PinRegistry::new())
+    }
+
+    /// Build a pool on a shared scene revision clock.
+    pub fn with_pin_registry(pin_registry: PinRegistry) -> Self {
         Self {
             shapes: Vec::new(),
             id_to_idx: HashMap::new(),
@@ -99,10 +144,34 @@ impl ShapesPool {
             instance_ids: HashSet::new(),
             effect_node_ids: HashSet::new(),
             instances_by_variant: HashMap::new(),
+            pin_registry,
+            shape_history: VersionHistory::new(),
+            children_history: VersionHistory::new(),
         }
     }
 
     pub fn clear(&mut self) {
+        let change_revision = self.begin_change();
+        if let Some(revision) = change_revision {
+            let shapes: Vec<(u32, Shape)> = self
+                .shapes
+                .iter()
+                .map(|shape| (shape.id, shape.clone()))
+                .collect();
+            let children: Vec<(u32, Vec<u32>)> = self
+                .by_parent
+                .iter()
+                .map(|(parent, ids)| (*parent, ids.clone()))
+                .collect();
+            for (id, shape) in shapes {
+                self.shape_history
+                    .record(&self.pin_registry, revision, id, Some(shape));
+            }
+            for (parent, ids) in children {
+                self.children_history
+                    .record(&self.pin_registry, revision, parent, ids);
+            }
+        }
         self.shapes.clear();
         self.id_to_idx.clear();
         self.by_parent.clear();
@@ -157,10 +226,26 @@ impl ShapesPool {
         self.children_of(ROOT_PARENT)
     }
 
+    /// Retain the current logical shapes and hierarchy revision.
+    pub fn pin(&self) -> ScenePin {
+        self.pin_registry.pin()
+    }
+
+    /// Clone the shared handle so other logical scene stores can use the same pins.
+    pub fn pin_registry(&self) -> PinRegistry {
+        self.pin_registry.clone()
+    }
+
+    /// Resolve the narrow shapes/hierarchy read surface at `pin`'s revision.
+    pub fn pinned<'a>(&'a self, pin: &ScenePin) -> PinnedShapes<'a> {
+        PinnedShapes::new(self, pin)
+    }
+
     /// The shape's WORLD-space axis-aligned bounds under the D10 hierarchical
     /// transform model (parity matrix §1 / D10): the gesture-effective local
     /// rect `(0, 0, eff.w, eff.h)` mapped through the composed ancestor-chain
-    /// matrix (each node's center-pivot `T·R·F·T` local matrix,
+    /// matrix (each node's center-pivot local matrix — `local_affine` below,
+    /// factorisation written out once in `render/transform.rs`'s module header —
     /// parent_world · local). `modifiers` supplies the per-id gesture overlays
     /// (translation / box / corner; pass `&Modifiers::new()` when no gesture is
     /// active — `ShapesPool` taking `&Modifiers` directly is the deliberate
@@ -175,13 +260,13 @@ impl ShapesPool {
         let eff = modifiers.effective_local(shape);
         let world = self
             .parent_world_affine(id, modifiers)?
-            .concat(&local_affine(shape, &eff));
+            .concat(&local_affine(&eff));
         Some(world.map_rect_aabb(eff.w, eff.h))
     }
 
     /// The composed WORLD matrix of `id`'s PARENT chain — every ancestor's
     /// local matrix multiplied root-down, EXCLUDING `id`'s own local matrix
-    /// (concat `local_affine(shape, …)` onto the result to get the node's full
+    /// (concat `local_affine(…)` onto the result to get the node's full
     /// world matrix, as `world_aabb` does). Walks node→root accumulating the
     /// product via left-multiplication (`acc = local(parent) · acc`) — no
     /// per-node allocation. `modifiers` supplies each ancestor's gesture
@@ -204,7 +289,7 @@ impl ShapesPool {
             // Left-multiply: the nearer ancestor was applied LAST, so each
             // farther ancestor wraps the accumulated product from the left —
             // yielding local(root) · … · local(nearest parent).
-            acc = local_affine(parent, &eff).concat(&acc);
+            acc = local_affine(&eff).concat(&acc);
             current = parent;
             hops += 1;
         }
@@ -218,6 +303,18 @@ impl ShapesPool {
     pub fn upsert(&mut self, shape: Shape) {
         let id = shape.id;
         let new_parent = shape.parent;
+        let change_revision = self.begin_change();
+        self.capture_shape_before(change_revision, id);
+
+        let old_parent = self.get(id).map(|old| old.parent);
+        match old_parent {
+            Some(parent) if parent != new_parent => {
+                self.capture_children_before(change_revision, parent);
+                self.capture_children_before(change_revision, new_parent);
+            }
+            None => self.capture_children_before(change_revision, new_parent),
+            _ => {}
+        }
 
         // TEXT version bump (B.1): every upsert of a text node advances its
         // content version, so the render-side layout cache re-lays-out exactly
@@ -298,6 +395,17 @@ impl ShapesPool {
             }
         }
 
+        let root_parent = self
+            .get(id)
+            .map(|shape| shape.parent)
+            .unwrap_or(ROOT_PARENT);
+        let change_revision = self.begin_change();
+        self.capture_children_before(change_revision, root_parent);
+        for &victim in &to_remove {
+            self.capture_shape_before(change_revision, victim);
+            self.capture_children_before(change_revision, victim);
+        }
+
         // Unlink the subtree root from its parent's child list.
         if let Some(&idx) = self.id_to_idx.get(&id) {
             let parent = self.shapes[idx].parent;
@@ -349,10 +457,69 @@ impl ShapesPool {
             }
         }
     }
+
+    fn begin_change(&mut self) -> Option<u64> {
+        self.shape_history.collect(&self.pin_registry);
+        self.children_history.collect(&self.pin_registry);
+        let revision = self.pin_registry.advance();
+        self.pin_registry
+            .oldest_revision()
+            .filter(|oldest| *oldest < revision)
+            .map(|_| revision)
+    }
+
+    fn capture_shape_before(&mut self, change_revision: Option<u64>, id: u32) {
+        let Some(revision) = change_revision else {
+            return;
+        };
+        let old_shape = self.get(id).cloned();
+        self.shape_history
+            .record(&self.pin_registry, revision, id, old_shape);
+    }
+
+    fn capture_children_before(&mut self, change_revision: Option<u64>, parent: u32) {
+        let Some(revision) = change_revision else {
+            return;
+        };
+        let old_children = self.children_of(parent).to_vec();
+        self.children_history
+            .record(&self.pin_registry, revision, parent, old_children);
+    }
+
+    pub(crate) fn collect_version_history(&mut self) {
+        self.shape_history.collect(&self.pin_registry);
+        self.children_history.collect(&self.pin_registry);
+    }
+
+    #[cfg(test)]
+    fn history_entry_count_for_test(&mut self) -> usize {
+        self.shape_history.collect(&self.pin_registry);
+        self.children_history.collect(&self.pin_registry);
+        self.shape_history.len() + self.children_history.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn retained_version_count_for_test(&self) -> usize {
+        self.shape_history.len() + self.children_history.len()
+    }
 }
 
 impl Default for ShapesPool {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl ShapeSource for ShapesPool {
+    fn get(&self, id: u32) -> Option<&Shape> {
+        ShapesPool::get(self, id)
+    }
+
+    fn children_of(&self, parent: u32) -> &[u32] {
+        ShapesPool::children_of(self, parent)
+    }
+
+    fn text_version(&self, id: u32) -> u64 {
+        self.version_of(id)
     }
 }

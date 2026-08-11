@@ -1,5 +1,4 @@
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';

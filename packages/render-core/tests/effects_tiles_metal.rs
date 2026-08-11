@@ -58,7 +58,7 @@ impl Clock for InstantClock {
     }
 }
 
-/// The 64-byte CORE block for one node.
+/// The schema-generated CORE block for one node.
 #[allow(clippy::too_many_arguments)]
 fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
@@ -580,7 +580,6 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
         + cold.text_layout_us
         + cold.tile_paint_us
         + cold.blit_visible_us
-        + cold.blit_backdrop_us
         + cold.blit_chrome_us
         + cold.flush_submit_us;
     assert!(

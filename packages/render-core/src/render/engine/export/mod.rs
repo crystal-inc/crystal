@@ -3,28 +3,25 @@
 //! PNG or JPEG. The bytes are pixel-identical to what the on-screen canvas
 //! paints, because the bake reuses the SAME `paint_subtree` walk (via
 //! `paint_export_subtree`) that the tile raster + variant snapshots use — this
-//! file only computes the export bounds/size, allocates the surface, wires the
-//! LIVE image/instance/text providers, and encodes.
+//! file computes bounds/size, allocates the surface, and wires request-local
+//! retained providers before encoding.
 //!
 //! The Export button / context-menu / plugin `exportNode` façade call this
-//! through the wasm `export_node` FFI (`wasm_api.rs`). SVG export is a separate,
+//! through the wasm `export_node` FFI (`wasm_api::export`). SVG export is a separate,
 //! pure-engine serialization path (X1) — this is ONLY the raster (PNG/JPG) half.
 //!
 //! BUDGETED AND RESUMABLE. `export_node` / `export_region` do not produce bytes —
 //! they START a job (`job::ExportJob`, held on `RenderState`). The caller then
 //! drives it exactly as it drives the frame loop: `export_step(budget_ms, clock)`
-//! advances the job within a deadline and reports `Full` (bytes ready via
-//! `take_export_bytes`) or `Partial` (call again), so a heavy export is spread
-//! across frames instead of blocking the canvas for a quarter of a second. A
-//! rejected request never creates a job and a delta cancels one in flight; both
-//! read as empty bytes, the long-standing "empty bytes = no export" contract.
+//! advances one active job within a deadline. Stable ids expose explicit status
+//! and terminal outcomes while accepted requests retain their logical revision.
 
 use skia_safe::{EncodedImageFormat, Matrix};
 
-use crate::render::effects::painted_outset;
+use crate::render::instances::resolved_painted_outset;
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
 
 /// Encoded-format code as it crosses the FFI: `0` = PNG, `1` = JPEG.
 pub(super) const EXPORT_FORMAT_PNG: u32 = 0;
@@ -59,41 +56,55 @@ pub struct RegionExportRequest {
     pub background_rgb: u32,
 }
 
-/// A raster export AS IT WAS ASKED FOR — what `RenderState` holds in its export
-/// queue between the call that enqueued it and the turn that runs it.
-///
-/// THE REQUEST IS DEFERRED, NOT THE JOB. Everything the job needs — the root
-/// list, the overlay snapshot, the world-to-surface matrix, the surface itself —
-/// is derived from the LIVE state at the moment the turn starts, never captured
-/// here. That is what makes waiting harmless: a request that had been captured
-/// against an older scene would either paint a document that no longer exists or
-/// have to be cancelled by every delta that landed while it waited, and neither
-/// is what a caller asking for an export of "the document" means. Deferring the
-/// whole request instead makes a queued export identical to the same export asked
-/// for a moment later.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum ExportRequest {
-    /// `RenderState::export_node`'s arguments, unvalidated.
-    Node {
-        id: u32,
-        scale: f32,
-        format: u32,
-        quality: u32,
-        contents_only: bool,
-    },
-    /// `RenderState::export_region`'s request, unvalidated.
-    Region(RegionExportRequest),
+struct RegionExportGeometry {
+    offset_x: f32,
+    offset_y: f32,
+    factor: f32,
+    device: (i32, i32),
+}
+
+fn region_export_geometry(request: RegionExportRequest) -> Option<RegionExportGeometry> {
+    let RegionExportRequest {
+        viewport_x, viewport_y, scale, width, height, dpr, ..
+    } = request;
+    if !viewport_x.is_finite()
+        || !viewport_y.is_finite()
+        || !scale.is_finite()
+        || scale <= 0.0
+        || !width.is_finite()
+        || !height.is_finite()
+        || !dpr.is_finite()
+        || dpr <= 0.0
+    {
+        return None;
+    }
+    let factor = scale * dpr;
+    let offset_x = viewport_x * dpr;
+    let offset_y = viewport_y * dpr;
+    let device_width = width * dpr;
+    let device_height = height * dpr;
+    if ![factor, offset_x, offset_y, device_width, device_height]
+        .into_iter()
+        .all(f32::is_finite)
+    {
+        return None;
+    }
+    Some(RegionExportGeometry {
+        offset_x,
+        offset_y,
+        factor,
+        device: export_device_size(width, height, dpr)?,
+    })
 }
 
 /// The offscreen export texture cap — the same 4096² device limit the snapshot
 /// bake honors. A `bounds × scale` device size exceeding it in either axis is
-/// rejected (empty bytes → the TS caller reports), NEVER silently downscaled to a
-/// wrong-resolution image.
+/// rejected, NEVER silently downscaled to a wrong-resolution image.
 pub(super) const MAX_EXPORT_PX: i32 = 4096;
 
 /// Map the FFI format code to a Skia encoder. `None` for an unknown code — the
-/// caller returns empty bytes rather than silently defaulting to some format
-/// (never-silent, Rule 2). PDF is intentionally absent (the web Skia build lacks
+/// caller returns `Rejected` rather than silently defaulting to some format. PDF
+/// is intentionally absent (the web Skia build lacks
 /// the `pdf` feature — a documented v1 gap; the UI disables it).
 pub(super) fn export_encoded_format(format: u32) -> Option<EncodedImageFormat> {
     match format {
@@ -112,7 +123,7 @@ pub(super) fn export_encoded_format(format: u32) -> Option<EncodedImageFormat> {
 /// every descendant are unioned iteratively. `None` when the id is unknown or
 /// the resulting box is degenerate (≤ 0 in either axis).
 pub(super) fn export_bounds(
-    pool: &ShapesPool,
+    pool: &dyn ShapeSource,
     modifiers: &Modifiers,
     id: u32,
     contents_only: bool,
@@ -129,7 +140,7 @@ pub(super) fn export_bounds(
         let Some(shape) = pool.get(nid) else { continue };
         if let Some(aabb) = pool
             .world_aabb(nid, modifiers)
-            .map(|b| b.outset(painted_outset(shape)))
+            .map(|b| b.outset(resolved_painted_outset(pool, shape)))
         {
             if aabb.w > 0.0 && aabb.h > 0.0 {
                 union = Some(match union {
@@ -170,7 +181,7 @@ pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32
 /// directly, since the export paint composes it with the world→surface CTM. The
 /// same hop cap guards a malformed parent cycle; an unknown ancestor (forward
 /// reference) is treated as root. Identity for a root-level node.
-pub(super) fn parent_world_matrix(pool: &ShapesPool, modifiers: &Modifiers, id: u32) -> Matrix {
+pub(super) fn parent_world_matrix(pool: &dyn ShapeSource, modifiers: &Modifiers, id: u32) -> Matrix {
     let mut chain: Vec<u32> = Vec::new();
     let mut current = match pool.get(id) {
         Some(s) => s,
@@ -193,7 +204,7 @@ pub(super) fn parent_world_matrix(pool: &ShapesPool, modifiers: &Modifiers, id: 
             continue;
         };
         let eff = modifiers.effective_local(shape);
-        world = world * local_matrix(&eff, shape.flip_horizontal);
+        world = world * local_matrix(&eff);
     }
     world
 }
@@ -201,8 +212,13 @@ pub(super) fn parent_world_matrix(pool: &ShapesPool, modifiers: &Modifiers, id: 
 mod encoded;
 mod job;
 mod pdf;
+pub(super) mod queue;
+mod request;
 
 pub(super) use job::ExportJob;
+pub use queue::{ExportOutcome, ExportStatus};
+pub use request::{ExportRequestId, NodeExportRequest};
+pub(super) use request::ExportRequest;
 
 #[cfg(test)]
 mod tests;
@@ -213,6 +229,7 @@ mod tests;
 ///     evicts off-screen text; export must lay it out locally), and
 ///   * a node NOT at world origin exported BLANK (the world→surface CTM never
 ///     reached the canvas, so the node painted off the `dw × dh` surface).
+///
 /// Each test builds a `RenderState`, drives the scene, calls `export_node`, and
 /// counts opaque pixels in the decoded PNG — a blank export is ~0 opaque px.
 ///

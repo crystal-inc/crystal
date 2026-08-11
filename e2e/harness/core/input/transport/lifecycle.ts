@@ -9,6 +9,25 @@ export interface InputProgramTransport {
     program: InputProgram,
     attempt?: InputReleaseFailureAttempt,
   ): Promise<void>;
+  readonly beginHeld?: (
+    program: InputProgram,
+    attempt?: InputReleaseFailureAttempt,
+  ) => Promise<HeldInputProgram>;
+}
+
+export interface HeldInputProgram {
+  release(): Promise<void>;
+}
+
+export function createHeldInputReleaseHandle(
+  releaseAll: () => Promise<void>,
+): HeldInputProgram {
+  let releasePromise: Promise<void> | undefined;
+  const release = (): Promise<void> => {
+    releasePromise ??= Promise.resolve().then(releaseAll);
+    return releasePromise;
+  };
+  return Object.freeze({ release });
 }
 
 export interface InputReleaseFailureEvidence {

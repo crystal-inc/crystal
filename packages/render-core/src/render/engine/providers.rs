@@ -2,7 +2,7 @@ use super::{AssetStore, OverrideTextLayoutCache, TextLayoutCache};
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::{CachedText, TextLayoutProvider};
-use skia_safe::Image;
+use skia_safe::{Image, Rect};
 
 /// A read-only view over the decoded images of an `AssetStore`, handed to the
 /// paint walk for one frame. Built by the `render()` pre-pass AFTER every
@@ -38,12 +38,13 @@ impl ImageProvider for ExportAssets<'_> {
 
 /// A read-only view over the RESOLVED-instance snapshots baked THIS frame (8d.3 +
 /// B.1a), handed to the paint walk. Each entry is the extracted snapshot `Image`
-/// plus the variant's LOCAL `(w, h)` — the bake is zoom-stepped, so the image's
-/// PIXEL size is `w·step × h·step`, NOT the local box; `draw_instance` draws it
-/// into `(0, 0, w, h)`, so the higher-resolution band's pixels resolve sharp.
+/// plus the LOCAL rect it covers — the variant's box grown by its effect reach.
+/// The bake is zoom-stepped, so the image's PIXEL size is that rect × step, NOT
+/// the rect itself; `draw_instance` draws it into the rect, so the
+/// higher-resolution band's pixels resolve sharp.
 ///
 /// Two maps, both built by `snapshot_referenced_variants`:
-/// * `.0` — `(variant_id, props_hash) → (Image, w, h)`: the baked snapshots. An
+/// * `.0` — `(variant_id, props_hash) → (Image, local rect)`: the baked snapshots. An
 ///   override GROUP gets its own entry (distinct `props_hash`); the zero-override
 ///   key (`props_hash == 0`) is shared across every no-override instance of the
 ///   variant (TS parity: one texture per variant).
@@ -55,7 +56,7 @@ impl ImageProvider for ExportAssets<'_> {
 /// the read-only paint provider) — so a per-tile lookup is a pure borrow with no
 /// `&mut` contention.
 pub(super) struct RenderedInstances<'a>(
-    pub(super) &'a std::collections::HashMap<(u32, u64), (Image, f32, f32)>,
+    pub(super) &'a std::collections::HashMap<(u32, u64), (Image, Rect)>,
     pub(super) &'a std::collections::HashMap<u32, u64>,
 );
 
@@ -64,10 +65,10 @@ impl InstanceProvider for RenderedInstances<'_> {
         &self,
         variant_id: u32,
         props_hash: u64,
-    ) -> Option<(&Image, f32, f32)> {
+    ) -> Option<(&Image, Rect)> {
         self.0
             .get(&(variant_id, props_hash))
-            .map(|(img, w, h)| (img, *w, *h))
+            .map(|(img, local)| (img, *local))
     }
 
     fn props_hash(&self, instance_id: u32) -> u64 {
@@ -110,7 +111,9 @@ impl TextLayoutProvider for TextLayouts<'_> {
 mod tests {
     use super::*;
     use crate::render::engine::assets::AssetEntry;
+    use crate::render::engine::resources::pinned_assets::AssetRegistration;
     use skia_safe::surfaces;
+    use std::sync::Arc;
 
     #[test]
     fn export_assets_use_native_cpu_source_when_viewport_texture_is_missing_or_downsampled() {
@@ -124,7 +127,7 @@ mod tests {
         assets.insert(
             7,
             AssetEntry {
-                bytes: vec![],
+                registration: Arc::new(AssetRegistration::rgba(vec![0; 4], 1, 1)),
                 cpu_source: Some(cpu),
                 gpu_texture: Some(gpu),
                 mipmapped: true,

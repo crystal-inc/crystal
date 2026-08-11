@@ -19,8 +19,9 @@ import { setEscapeLock, setEnterLock, clearLocks } from './locks';
 import { createComponent } from './component-nodes/createComponent';
 import { addVariant } from './component-nodes/addVariant';
 import { createInstance } from './component-nodes/createInstance';
-import { detachInstance } from './component-nodes/detachInstance';
+import { detachInstance, detachInstances } from './component-nodes/detachInstance';
 import { setInstanceProperty } from './component-nodes/setInstanceProperty';
+import { resetInstance, resetInstanceOverrides } from './component-nodes/resetInstance';
 import {
   addComponentProperty,
   editComponentProperty,
@@ -133,7 +134,10 @@ export {
   addVariant,
   createInstance,
   detachInstance,
+  detachInstances,
   setInstanceProperty,
+  resetInstance,
+  resetInstanceOverrides,
   addComponentProperty,
   editComponentProperty,
   deleteComponentProperty,

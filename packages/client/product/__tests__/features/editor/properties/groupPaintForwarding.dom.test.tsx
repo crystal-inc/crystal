@@ -9,7 +9,6 @@
  * never callback spies.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, cleanup } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { createDefaultFill, type Fill } from '@repo/paint';

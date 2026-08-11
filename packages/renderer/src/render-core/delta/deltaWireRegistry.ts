@@ -41,6 +41,15 @@ export class DeltaWireRegistry {
   private nextFontId = 1;
 
   /**
+   * Physical subset-face ids. These never appear in scene deltas; they only
+   * distinguish the byte buffers attached to one logical `fontId`. The high
+   * half of u32 is reserved for them so a subset id can never accidentally
+   * equal its logical family id (canonical faces deliberately use that equality).
+   */
+  private readonly fontFaceIds = new Map<string, number>();
+  private nextFontFaceId = 0x8000_0000;
+
+  /**
    * `componentPropertyDef.id` (string) → interned u32 for the componentProps
    * section (B.1a). BOTH sides of a property reference this: a variant-child's
    * `componentPropertyReferences` (def-ids it binds to) AND an instance's
@@ -65,13 +74,30 @@ export class DeltaWireRegistry {
    *  Cleared on a bulk. */
   readonly parentOf = new Map<string, string | null>();
 
+  /** Ids a REMOVE retired, so a later intern can tell a RETURN from a debut. */
+  private readonly retired = new Set<string>();
+
   /** Intern a node id, assigning a fresh monotonic u32 on first sight. */
   intern(nodeId: string): number {
     const existing = this.interned.get(nodeId);
     if (existing !== undefined) return existing;
     const id = this.nextInternId++;
     this.interned.set(nodeId, id);
+    this.retired.delete(nodeId);
     return id;
+  }
+
+  /**
+   * Whether this id was retired by a REMOVE and has not been interned since —
+   * so it is about to come BACK under a different u32 than the one the mirror
+   * last saw.
+   *
+   * Only a return matters. Interning is monotonic, so a node's first number is
+   * nobody's stale reference; but a node that returns leaves every reference to
+   * its old number pointing at nothing, and nothing else in the pass can tell.
+   */
+  wasRetired(nodeId: string): boolean {
+    return this.retired.has(nodeId);
   }
 
   /**
@@ -121,6 +147,26 @@ export class DeltaWireRegistry {
   }
 
   /**
+   * Resolve the physical face id for one loaded binary. A canonical/full binary
+   * reuses the logical family id; tagged unicode subsets get their own stable id.
+   */
+  fontFaceIdFor(
+    family: string,
+    weight: number,
+    italic: boolean,
+    subsetTag?: string,
+  ): number {
+    const familyId = this.fontIdFor(family, weight, italic);
+    if (subsetTag === undefined) return familyId;
+    const key = `${family}|${weight}|${italic ? 1 : 0}|${subsetTag}`;
+    const existing = this.fontFaceIds.get(key);
+    if (existing !== undefined) return existing;
+    const id = this.nextFontFaceId++;
+    this.fontFaceIds.set(key, id);
+    return id;
+  }
+
+  /**
    * Intern a component-property `def.id` string, assigning a fresh monotonic u32
    * on first sight (B.1a). Used for BOTH a child's `componentPropertyReferences`
    * and an instance's `componentProperties` value keys, so a `visible` ref and
@@ -145,6 +191,10 @@ export class DeltaWireRegistry {
     this.nextInternId = 1;
     this.childOrder.clear();
     this.parentOf.clear();
+    // A bulk re-emits every node anyway, so nothing is owed a re-emission for a
+    // number that changed inside it — and every retired id is forgotten with the
+    // id space it belonged to.
+    this.retired.clear();
   }
 
   /** Recursively retire a removed subtree's intern entries + order mirror. */
@@ -154,7 +204,7 @@ export class DeltaWireRegistry {
       for (const childId of [...children]) this.retireSubtree(childId);
     }
     this.childOrder.delete(nodeId);
-    this.interned.delete(nodeId);
+    if (this.interned.delete(nodeId)) this.retired.add(nodeId);
     this.parentOf.delete(nodeId);
   }
 }

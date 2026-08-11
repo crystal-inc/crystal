@@ -2,7 +2,11 @@ import { StrictMode, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useMountEffect } from '@repo/shared/react';
-import type { WorkspaceCatalog, WorkspacePreviewRepository } from '@repo/workspace';
+import type {
+  WorkspaceCatalog,
+  WorkspacePreviewAsset,
+  WorkspacePreviewRepository,
+} from '@repo/workspace';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspacePreviewService } from '@/composition';
 import {
@@ -25,6 +29,7 @@ afterEach(cleanup);
 
 function fixture(createRenderer: () => WorkspacePreviewRenderer | null) {
   let activeSubscriptions = 0;
+  const source = { open: vi.fn() };
   const repository = {
     subscribe: vi.fn(() => {
       activeSubscriptions += 1;
@@ -35,10 +40,44 @@ function fixture(createRenderer: () => WorkspacePreviewRenderer | null) {
         activeSubscriptions -= 1;
       };
     }),
+    markStale: vi.fn(async (input: {
+      workspaceId: string;
+      sourceRevision: string;
+      firstPageId: string | null;
+    }) => ({
+      workspaceId: input.workspaceId,
+      preset: 'workspace-card-v1',
+      rendererVersion: '1',
+      width: 960,
+      height: 600,
+      targetRevision: input.sourceRevision,
+      renderedRevision: null,
+      firstPageId: input.firstPageId,
+      reference: null,
+      status: 'stale',
+      generatedAt: null,
+      lastFailureAt: null,
+      lease: null,
+    })),
+    beginGeneration: vi.fn(async (input: {
+      workspaceId: string;
+      sourceRevision: string;
+      firstPageId: string | null;
+      at: number;
+      leaseMs: number;
+    }) => ({
+      id: 'lease-1',
+      workspaceId: input.workspaceId,
+      sourceRevision: input.sourceRevision,
+      firstPageId: input.firstPageId,
+      expiresAt: input.at + input.leaseMs,
+    })),
+    commitGeneration: vi.fn(async () => null),
+    failGeneration: vi.fn(async () => null),
   } as unknown as WorkspacePreviewRepository;
   const service = {
     createRenderer: vi.fn(createRenderer),
-    createSource: vi.fn(() => ({ open: vi.fn() })),
+    createSource: vi.fn(() => source),
     queryOptions: {
       networkMode: 'always',
       staleTime: Infinity,
@@ -78,6 +117,7 @@ function fixture(createRenderer: () => WorkspacePreviewRenderer | null) {
 
   return {
     service,
+    source,
     subscriptions: () => activeSubscriptions,
     tree,
     renderTree: (
@@ -131,7 +171,7 @@ describe('WorkspacePreviewRuntimeProvider', () => {
     // StrictMode runs setup twice; exactly one runtime may stay subscribed, and
     // the published one must still be usable rather than a torn-down leftover.
     expect(f.subscriptions()).toBe(1);
-    expect(publishedGenerator).not.toBeNull();
+    await waitFor(() => expect(publishedGenerator).not.toBeNull());
     expect(renderers.at(-1)?.destroy).not.toHaveBeenCalled();
 
     view.unmount();
@@ -213,5 +253,66 @@ describe('WorkspacePreviewRuntimeProvider', () => {
     // A catalog resolving is not a reason to tear down whatever is on screen.
     expect(mounts).toBe(mountsBeforeCatalog);
     expect(f.subscriptions()).toBe(1);
+  });
+
+  it('rejects queued repairs before renderer teardown releases the active repair', async () => {
+    let rejectActive!: (error: Error) => void;
+    let renderCount = 0;
+    const renderer: WorkspacePreviewRenderer = {
+      render: vi.fn((): Promise<WorkspacePreviewAsset> => {
+        renderCount += 1;
+        if (renderCount > 1) {
+          return Promise.resolve({
+            bytes: new Uint8Array([1]),
+            mimeType: 'image/jpeg' as const,
+          });
+        }
+        return new Promise((_, reject) => {
+          rejectActive = reject;
+        });
+      }),
+      destroy: vi.fn(async () => rejectActive(new Error('renderer closed'))),
+    };
+    const openedDocument = {
+      captureSnapshot: vi.fn(() => ({
+        workspaceId: 'workspace-1',
+        update: new Uint8Array(),
+        revision: 'revision-1',
+      })),
+      getPages: vi.fn(() => [{ id: 'page-1' }]),
+      destroy: vi.fn(async () => undefined),
+    };
+    const setup = fixture(() => renderer);
+    setup.source.open.mockResolvedValue(openedDocument as never);
+    let generator: WorkspacePreviewGenerator | null = null;
+    const view = setup.renderTree(
+      <RequireWorkspacePreviewRuntime>
+        <RuntimeProbe onRuntime={(value) => { generator = value; }} />
+      </RequireWorkspacePreviewRuntime>,
+    );
+    await screen.findByText('Preview runtime ready');
+
+    const active = generator!.repair('workspace-1' as never);
+    const queued = generator!.repair('workspace-2' as never);
+    const activeResult = active.then(
+      () => 'resolved' as const,
+      (error: unknown) => error,
+    );
+    const queuedResult = queued.then(
+      () => 'resolved' as const,
+      (error: unknown) => error,
+    );
+    await vi.waitFor(() => expect(renderer.render).toHaveBeenCalledOnce());
+
+    view.unmount();
+
+    await expect(queuedResult).resolves.toEqual(
+      expect.objectContaining({ message: expect.stringContaining('closed') }),
+    );
+    await expect(activeResult).resolves.toEqual(
+      expect.objectContaining({ message: 'renderer closed' }),
+    );
+    expect(setup.source.open).toHaveBeenCalledOnce();
+    expect(openedDocument.destroy).toHaveBeenCalledOnce();
   });
 });

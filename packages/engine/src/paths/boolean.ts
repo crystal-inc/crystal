@@ -5,6 +5,13 @@ type Coord = [number, number];
 type Ring = Coord[];
 type Polygon = Ring[];
 
+/**
+ * TODO(boolean-fidelity): every SubPath is currently submitted as a separate
+ * polygon, so authored compound-path ring/hole relationships are not preserved
+ * on input. Curved segments are also approximated with 16 straight samples and
+ * Boolean results therefore contain straight vertices only. Keep this explicit
+ * until the Boolean behavior/fidelity audit defines the desired path contract.
+ */
 function subPathToGeom(subPath: SubPath): Geom {
   const ring = linearizeSubPath(subPath);
   return [[ring]] as unknown as Geom;

@@ -39,6 +39,12 @@ const cases: {
 ];
 
 describe('canonicalLinearSegment', () => {
+  it('reports a westward segment as -180°', () => {
+    expect(
+      canonicalLinearSegment({ x: 20, y: 10 }, { x: 10, y: 10 }).transform.rotation,
+    ).toBe(-180);
+  });
+
   it.each(cases)(
     'represents a $name segment as a rotated horizontal local line',
     ({ start, end, expectedLength, expectedRotation }) => {
@@ -71,10 +77,9 @@ describe('canonicalLinearSegment', () => {
       expect(mappedStart.y).toBeCloseTo(start.y, 12);
       expect(mappedEnd.x).toBeCloseTo(end.x, 12);
       expect(mappedEnd.y).toBeCloseTo(end.y, 12);
-      expect(getNodePointBoundsInParent(node, geometry.points)).toMatchObject({
-        x: Math.min(start.x, end.x),
-        y: Math.min(start.y, end.y),
-      });
+      const bounds = getNodePointBoundsInParent(node, geometry.points);
+      expect(bounds.x).toBeCloseTo(Math.min(start.x, end.x), 12);
+      expect(bounds.y).toBeCloseTo(Math.min(start.y, end.y), 12);
     },
   );
 });

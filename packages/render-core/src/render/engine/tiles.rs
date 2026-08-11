@@ -1,5 +1,5 @@
 use skia_safe::Surface;
-use crate::render::effects::{painted_outset, painted_outset_per_side};
+use crate::render::instances::{resolved_painted_outset, resolved_painted_outset_per_side};
 use crate::render::text::text_extent_height;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{Affine, local_affine};
@@ -67,7 +67,14 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
             break; // guard a malformed cycle
         }
         if let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) {
-            let reach = state.pool.get(id).map(painted_outset).unwrap_or(0.0);
+            // Resolved through an instance to its variant, like the indexer
+            // below: a stale texture must be invalidated across everything the
+            // node paints, which for an instance includes its variant's reach.
+            let reach = state
+                .pool
+                .get(id)
+                .map(|shape| resolved_painted_outset(&state.pool, shape))
+                .unwrap_or(0.0);
             let aabb = aabb.outset(reach);
             regions.push(Bounds {
                 x: aabb.x,
@@ -208,7 +215,7 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
             continue;
         };
         let eff = state.modifiers.effective_local(shape);
-        let world = parent_affine.concat(&local_affine(shape, &eff));
+        let world = parent_affine.concat(&local_affine(&eff));
         // A TEXT node's glyphs can extend BELOW its box (content taller than the fixed
         // height): the AABB must cover the laid-out glyph extent (`total_height`), not
         // just the box, or the tiles below the box exclude the node → the paint walk
@@ -223,7 +230,11 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         // PER-SIDE REACH (P3): inflate the LOCAL rect per side (the shadow
         // offset is local — it rotates with the node), THEN map to a world
         // AABB. Matches the per-tile cull twin in `paint/walk.rs`.
-        let [reach_l, reach_t, reach_r, reach_b] = painted_outset_per_side(shape);
+        // Resolved through an instance to its variant: the snapshot an instance
+        // blits covers the variant's reach, so the tiles that hold its shadow have
+        // to be indexed for it.
+        let [reach_l, reach_t, reach_r, reach_b] =
+            resolved_painted_outset_per_side(&state.pool, shape);
         let aabb = world.map_rect_aabb_ltrb(
             -reach_l,
             -reach_t,

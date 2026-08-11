@@ -2,17 +2,23 @@ import { uniformValue } from '@repo/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { SceneGraph } from '@repo/engine/scene';
+import { resolveInstanceCollectionItems, type SceneGraph } from '@repo/engine/scene';
 import type { Variable, VariableSet } from '@repo/engine/variables';
-import { createNode, type BaseNode } from '@repo/engine/nodes';
+import {
+  createInstanceNode,
+  createNode,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import { createDefaultStroke } from '@repo/paint';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import { setValueSource, clearValueSource } from '@/features/editor/core/operations/values';
+import {
+  setValueSource,
+} from '@/features/editor/core/operations/values';
 import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
 
 /**
- * Integration tests for `setValueSource` / `clearValueSource`. Each test boots
+ * Integration tests for `setValueSource`. Each test boots
  * a fresh in-memory `WorkspaceDoc` (no IDB), attaches the scene store shim,
  * adds a node, then asserts against the GRAPH (resolved component value AND
  * the `valueSources` entry) — engine truth, not spies.
@@ -23,7 +29,6 @@ const cleanups: Array<() => void> = [];
 afterEach(() => {
   for (const fn of cleanups.splice(0)) fn();
 });
-
 async function setup() {
   const doc = await WorkspaceTesting.open({ workspaceId: `ws-${Math.random().toString(36).slice(2)}` });
   setCurrentDoc(doc);
@@ -41,11 +46,19 @@ function makeSet(id: string, variables: Record<string, Variable>): VariableSet {
   return { id, name: id, variables };
 }
 
-async function addNode(doc: WorkspaceDoc, graph: SceneGraph, node: BaseNode): Promise<void> {
+async function addNode(
+  doc: WorkspaceDoc,
+  graph: SceneGraph,
+  node: BaseNode,
+): Promise<void> {
   await doc.atomic('add node', () => graph.addNode(node));
 }
 
-async function addVariable(doc: WorkspaceDoc, setId: string, variable: Variable) {
+async function addVariable(
+  doc: WorkspaceDoc,
+  setId: string,
+  variable: Variable,
+) {
   await doc.atomic('seed variable', () => {
     if (!doc.variableStore.getSet(setId)) {
       addTestSet(doc.variableStore, makeSet(setId, {}));
@@ -59,51 +72,85 @@ const WIDTH = { kind: 'transform', field: 'width' } as const;
 describe('setValueSource', () => {
   it('expression "25 + 3" → width 28 + entry stored', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { width: 10, x: 0, y: 0, height: 100, rotation: 0 },
+    });
     await addNode(doc, graph, node);
-    const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: '25 + 3' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: WIDTH,
+      text: '25 + 3',
+    });
 
     expect(res.ok).toBe(true);
     const updated = graph.getNode(node.id)!;
     expect(updated.components.transform.width).toBe(28);
-    expect(updated.components.valueSources?.sources['transform:width']?.source).toBe('25 + 3');
+    expect(
+      updated.components.valueSources?.sources['transform:width']?.source,
+    ).toBe('25 + 3');
   });
 
   it('unit literal "1rem" (base 16) → width 16 + entry stored', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { width: 10, x: 0, y: 0, height: 100, rotation: 0 },
+    });
     await addNode(doc, graph, node);
-    const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: '1rem' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: WIDTH,
+      text: '1rem',
+    });
 
     expect(res.ok).toBe(true);
     const updated = graph.getNode(node.id)!;
     expect(updated.components.transform.width).toBe(16);
-    expect(updated.components.valueSources?.sources['transform:width']?.source).toBe('1rem');
+    expect(
+      updated.components.valueSources?.sources['transform:width']?.source,
+    ).toBe('1rem');
   });
 
   it('plain number "100" → width 100 + NO entry', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { width: 10, x: 0, y: 0, height: 100, rotation: 0 },
+    });
     await addNode(doc, graph, node);
-    const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: '100' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: WIDTH,
+      text: '100',
+    });
 
     expect(res.ok).toBe(true);
     const updated = graph.getNode(node.id)!;
     expect(updated.components.transform.width).toBe(100);
-    expect(updated.components.valueSources?.sources['transform:width']).toBeUndefined();
+    expect(
+      updated.components.valueSources?.sources['transform:width'],
+    ).toBeUndefined();
   });
 
   it('plain number clears a pre-existing source entry', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { width: 10, x: 0, y: 0, height: 100, rotation: 0 },
+    });
     await addNode(doc, graph, node);
 
     // First set a non-trivial source so an entry exists.
     await setValueSource({ nodeId: node.id, target: WIDTH, text: '1rem' });
-    expect(graph.getNode(node.id)!.components.valueSources?.sources['transform:width']).toBeDefined();
+    expect(
+      graph.getNode(node.id)!.components.valueSources?.sources[
+        'transform:width'
+      ],
+    ).toBeDefined();
 
     // Now a plain number must drop it.
-    const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: '100' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: WIDTH,
+      text: '100',
+    });
     expect(res.ok).toBe(true);
     const updated = graph.getNode(node.id)!;
     expect(updated.components.transform.width).toBe(100);
@@ -112,7 +159,9 @@ describe('setValueSource', () => {
 
   it('reference "{spacing.base}" → entry + resolved px', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { width: 10, x: 0, y: 0, height: 100, rotation: 0 },
+    });
     await addNode(doc, graph, node);
     await addVariable(doc, 'spacing', {
       name: 'spacing.base',
@@ -120,19 +169,31 @@ describe('setValueSource', () => {
       value: { type: 'sizing', source: '24' } as Variable['value'],
     });
 
-    const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: '{spacing.base}' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: WIDTH,
+      text: '{spacing.base}',
+    });
 
     expect(res.ok).toBe(true);
     const updated = graph.getNode(node.id)!;
     expect(updated.components.transform.width).toBe(24);
-    expect(updated.components.valueSources?.sources['transform:width']?.source).toBe('{spacing.base}');
+    expect(
+      updated.components.valueSources?.sources['transform:width']?.source,
+    ).toBe('{spacing.base}');
   });
 
   it('invalid "abc" → ok:false, width unchanged, no entry', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 42 , x: 0, y: 0, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { width: 42, x: 0, y: 0, height: 100, rotation: 0 },
+    });
     await addNode(doc, graph, node);
-    const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: 'abc' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: WIDTH,
+      text: 'abc',
+    });
 
     expect(res.ok).toBe(false);
     const updated = graph.getNode(node.id)!;
@@ -147,10 +208,16 @@ describe('setValueSource', () => {
     // not roll back → a dead `{does.not.exist}` entry would be committed. The
     // op must clear the just-written entry when resolve fails.
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 42 , x: 0, y: 0, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { width: 42, x: 0, y: 0, height: 100, rotation: 0 },
+    });
     await addNode(doc, graph, node);
 
-    const res = await setValueSource({ nodeId: node.id, target: WIDTH, text: '{does.not.exist}' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: WIDTH,
+      text: '{does.not.exist}',
+    });
 
     expect(res.ok).toBe(false);
     const updated = graph.getNode(node.id)!;
@@ -177,9 +244,12 @@ function firstStroke(graph: SceneGraph, id: string) {
   return graph.getNode(id)!.components.strokes!.strokes[0]!;
 }
 
-async function addRectWithStroke(doc: WorkspaceDoc, graph: SceneGraph): Promise<BaseNode> {
+async function addRectWithStroke(
+  doc: WorkspaceDoc,
+  graph: SceneGraph,
+): Promise<BaseNode> {
   const node = createNode('rect', {
-    transform: { width: 100 , x: 0, y: 0, height: 100, rotation: 0 },
+    transform: { width: 100, x: 0, y: 0, height: 100, rotation: 0 },
     strokes: { strokes: [createDefaultStroke()] }, // width 1, NO referenceId
   });
   await addNode(doc, graph, node);
@@ -193,7 +263,11 @@ describe('setValueSource — stroke width (collection target)', () => {
 
     // Fabricated key — the stroke has no referenceId, exactly like a fresh
     // stroke addressed by `useStableTargetKey`.
-    const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '8' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: strokeWidth('sk-fallback'),
+      text: '8',
+    });
 
     expect(res.ok).toBe(true);
     expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(8));
@@ -204,7 +278,11 @@ describe('setValueSource — stroke width (collection target)', () => {
   it('blur-style plain number "12" persists to strokes[0].width', async () => {
     const { doc, graph } = await setup();
     const node = await addRectWithStroke(doc, graph);
-    const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '12' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: strokeWidth('sk-fallback'),
+      text: '12',
+    });
     expect(res.ok).toBe(true);
     expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(12));
   });
@@ -212,7 +290,11 @@ describe('setValueSource — stroke width (collection target)', () => {
   it('unit literal "8px" → width 8 + entry stored (non-trivial path not regressed)', async () => {
     const { doc, graph } = await setup();
     const node = await addRectWithStroke(doc, graph);
-    const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '8px' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: strokeWidth('sk-fallback'),
+      text: '8px',
+    });
 
     expect(res.ok).toBe(true);
     expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(8));
@@ -225,12 +307,20 @@ describe('setValueSource — stroke width (collection target)', () => {
     const node = await addRectWithStroke(doc, graph);
 
     // Prime a non-trivial source (stamps a referenceId + stores the entry).
-    await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '1rem' });
+    await setValueSource({
+      nodeId: node.id,
+      target: strokeWidth('sk-fallback'),
+      text: '1rem',
+    });
     expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(16));
 
     // A plain number must drop the entry AND still land — even though clearing
     // the entry strips the stroke's (now-orphan) referenceId.
-    const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '8' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: strokeWidth('sk-fallback'),
+      text: '8',
+    });
     expect(res.ok).toBe(true);
     expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(8));
     expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
@@ -245,7 +335,11 @@ describe('setValueSource — stroke width (collection target)', () => {
       value: { type: 'borderWidth', source: '3' } as Variable['value'],
     });
 
-    const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '{border.w}' });
+    const res = await setValueSource({
+      nodeId: node.id,
+      target: strokeWidth('sk-fallback'),
+      text: '{border.w}',
+    });
 
     expect(res.ok).toBe(true);
     expect(firstStroke(graph, node.id).weight).toEqual(uniformValue(3));
@@ -254,21 +348,159 @@ describe('setValueSource — stroke width (collection target)', () => {
   });
 });
 
-describe('clearValueSource', () => {
-  it('drops the entry after a "1rem" set, leaves width as resolved px', async () => {
+describe('setValueSource — inherited instance collection target', () => {
+  it('materializes the complete effects collection before editing the addressed effect', async () => {
     const { doc, graph } = await setup();
-    const node = createNode('rect', { transform: { width: 10 , x: 0, y: 0, height: 100, rotation: 0 } });
-    await addNode(doc, graph, node);
+    const main = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      effects: {
+        effects: [
+          {
+            type: 'dropShadow',
+            visible: true,
+            radius: 4,
+            spread: 0,
+            offset: { x: 0, y: 4 },
+          },
+          { type: 'blur', visible: true, radius: 7 },
+        ],
+      },
+    });
+    const instance = createInstanceNode({
+      mainComponentId: main.id,
+      activeVariantId: main.id,
+      transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    await doc.atomic('add component fixture', () => {
+      graph.addNode(main);
+      graph.addNode(instance);
+    });
 
-    await setValueSource({ nodeId: node.id, target: WIDTH, text: '1rem' });
-    expect(graph.getNode(node.id)!.components.transform.width).toBe(16);
-    expect(graph.getNode(node.id)!.components.valueSources?.sources['transform:width']).toBeDefined();
+    expect(graph.getNode(instance.id)!.components.effects).toBeUndefined();
 
-    const res = await clearValueSource({ nodeId: node.id, target: WIDTH });
+    const res = await setValueSource({
+      nodeId: instance.id,
+      target: {
+        kind: 'effect',
+        effectKey: 'effect-2',
+        field: 'radius',
+        itemIndex: 1,
+      },
+      text: '18',
+    });
+
     expect(res.ok).toBe(true);
-    const updated = graph.getNode(node.id)!;
-    // Entry gone; numeric component value left intact (already the resolved px).
-    expect(updated.components.valueSources).toBeUndefined();
-    expect(updated.components.transform.width).toBe(16);
+    expect(
+      graph.getNode(instance.id)!.components.effects?.effects,
+    ).toMatchObject([
+      { type: 'dropShadow', radius: 4 },
+      { type: 'blur', radius: 18 },
+    ]);
+    expect(graph.getNode(main.id)!.components.effects?.effects).toMatchObject([
+      { type: 'dropShadow', radius: 4 },
+      { type: 'blur', radius: 7 },
+    ]);
+  });
+
+  it('committing the value already shown leaves the instance inheriting', async () => {
+    // A property field commits on blur, so clicking into any appearance number
+    // and clicking away commits the value it already displayed. An override is
+    // permanent and invisible — nothing in the UI tells an instance that owns
+    // its appearance from one still following its component — so treating that
+    // as an edit detaches the instance silently and forever.
+    const { doc, graph } = await setup();
+    const main = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
+    });
+    const instance = createInstanceNode({
+      mainComponentId: main.id,
+      activeVariantId: main.id,
+      transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    await doc.atomic('add component fixture', () => {
+      graph.addNode(main);
+      graph.addNode(instance);
+    });
+
+    const res = await setValueSource({
+      nodeId: instance.id,
+      target: { kind: 'effect', effectKey: 'effect-1', field: 'radius', itemIndex: 0 },
+      text: '7', // exactly what the field was showing
+    });
+
+    expect(res.ok).toBe(true);
+    expect(graph.getNode(instance.id)!.components.effects).toBeUndefined();
+
+    // Proven the only way override presence can be: change the component and
+    // see whether this instance still follows.
+    await doc.atomic('edit main', () => {
+      graph.updateCollectionItem(main.id, 'effects', 0, { radius: 21 });
+    });
+    const node = graph.getNode(instance.id)!;
+    expect(
+      resolveInstanceCollectionItems(graph, node, 'effects'),
+    ).toMatchObject([{ radius: 21 }]);
+  });
+
+  it('a real edit through the same path does create the override', async () => {
+    // The other half of the rule: the discard must not swallow an actual change.
+    const { doc, graph } = await setup();
+    const main = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
+    });
+    const instance = createInstanceNode({
+      mainComponentId: main.id,
+      activeVariantId: main.id,
+      transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    await doc.atomic('add component fixture', () => {
+      graph.addNode(main);
+      graph.addNode(instance);
+    });
+
+    const res = await setValueSource({
+      nodeId: instance.id,
+      target: { kind: 'effect', effectKey: 'effect-1', field: 'radius', itemIndex: 0 },
+      text: '18',
+    });
+
+    expect(res.ok).toBe(true);
+    expect(
+      graph.getNode(instance.id)!.components.effects?.effects,
+    ).toMatchObject([{ radius: 18 }]);
+  });
+
+  it('leaves an inheriting instance inheriting when the edit cannot resolve', async () => {
+    // Materializing the collection happens BEFORE the value is resolved, and an
+    // unresolvable source returns rather than throwing — so `doc.atomic` never
+    // rolls it back. Without an explicit undo the instance would silently stop
+    // following its component, with nothing on screen to say so: the collection
+    // it now owns is byte-identical to the one it was inheriting a moment ago.
+    const { doc, graph } = await setup();
+    const main = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      effects: { effects: [{ type: 'blur', visible: true, radius: 7 }] },
+    });
+    const instance = createInstanceNode({
+      mainComponentId: main.id,
+      activeVariantId: main.id,
+      transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    await doc.atomic('add component fixture', () => {
+      graph.addNode(main);
+      graph.addNode(instance);
+    });
+
+    const res = await setValueSource({
+      nodeId: instance.id,
+      target: { kind: 'effect', effectKey: 'effect-1', field: 'radius', itemIndex: 0 },
+      text: '{does.not.exist}',
+    });
+
+    expect(res.ok).toBe(false);
+    expect(graph.getNode(instance.id)!.components.effects).toBeUndefined();
+    expect(graph.getNode(instance.id)!.components.valueSources).toBeUndefined();
   });
 });

@@ -5,11 +5,12 @@ export {
   type StructureListener,
   type AllListener,
 } from './SceneGraph';
-export type {
-  AddNodeOptions,
-  SceneGraphLike,
-  CollectionKey,
-  CollectionItem,
+export {
+  COLLECTION_KEYS,
+  type AddNodeOptions,
+  type SceneGraphLike,
+  type CollectionKey,
+  type CollectionItem,
 } from './SceneGraphLike';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 export {
@@ -63,6 +64,7 @@ export {
   findEnclosingComponentSet,
   applyComponentSetWrap,
   getVariantsOf,
+  hasMultipleVariants,
 } from './componentHelpers';
 export {
   parseVariantName,
@@ -74,6 +76,20 @@ export {
   resolveTextOverride,
   resolveInstanceSwapTarget,
 } from './componentProperties';
+export {
+  materializeInstanceCollectionOverride,
+  resolveInstanceCollectionItems,
+} from './instanceAppearance';
+export {
+  clearInstanceOverride,
+  isInstanceSizedLike,
+  listInstanceOverrides,
+  mergeInstanceOverrides,
+  overrideRowKey,
+  type InstanceOverride,
+  type InstanceOverrideRow,
+} from './instanceOverrides';
+export { variantSizeToAdopt } from './variantSizeToAdopt';
 export { getEditingNode, isTextEditingActive } from './editingState';
 export { LocalScene, type NodeId } from './LocalScene';
 export type {

@@ -122,6 +122,12 @@ describe('EXPORT_DEGRADATION_CODES', () => {
       'image-attributes-dropped',
       'text-unpositioned',
       'effect-rasterized',
+      'gradient-transform-approximated',
+      'stroke-gradient-flattened',
+      'image-asset-missing',
+      'instance-not-vectorized',
+      'text-outlines-deferred',
+      'unconverted-glyphs',
       'unsupported-node',
     ];
     expect([...EXPORT_DEGRADATION_CODES].sort()).toEqual([...expected].sort());

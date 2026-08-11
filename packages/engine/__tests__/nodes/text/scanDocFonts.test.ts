@@ -4,7 +4,10 @@ import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { createTestNode } from '../../../src/testing';
 import { textSchema } from '../../../src/nodes/text/schema';
 import type { BaseNode } from '../../../src/nodes/types';
-import { scanDocFonts } from '../../../src/nodes/text/scanDocFonts';
+import {
+  scanDocFonts,
+  scanDocFontUsages,
+} from '../../../src/nodes/text/scanDocFonts';
 
 // Build a Y.XmlFragment carrying one paragraph whose runs are described as
 // `{ text, marks? }` objects — same idea as the layout-fixture helper but
@@ -42,7 +45,9 @@ function makeTextNode(
   return node;
 }
 
-function makeScene(nodes: BaseNode[]): { getAllNodes(): ReadonlyMap<string, BaseNode> } {
+function makeScene(nodes: BaseNode[]): {
+  getAllNodes(): ReadonlyMap<string, BaseNode>;
+} {
   const map = new Map(nodes.map((n) => [n.id, n]));
   return { getAllNodes: () => map };
 }
@@ -55,7 +60,9 @@ describe('scanDocFonts', () => {
   });
 
   it('extracts (family, weight, italic) tuples from a single run', () => {
-    const node = makeTextNode([{ text: 'hello', marks: { fontFamily: 'Roboto', fontWeight: 700 } }]);
+    const node = makeTextNode([
+      { text: 'hello', marks: { fontFamily: 'Roboto', fontWeight: 700 } },
+    ]);
     const scene = makeScene([node]);
     const used = scanDocFonts(scene);
     expect(used).toEqual([{ family: 'Roboto', weight: 700, italic: false }]);
@@ -72,15 +79,50 @@ describe('scanDocFonts', () => {
     expect(used).toEqual([{ family: 'Inter', weight: 400, italic: false }]);
   });
 
+  it('collects unique unicode codepoints under the tuple that owns each run', () => {
+    const node = makeTextNode([
+      { text: 'AاA', marks: { fontFamily: 'Roboto', fontWeight: 400 } },
+      {
+        text: '😀',
+        marks: { fontFamily: 'Noto Color Emoji', fontWeight: 400 },
+      },
+    ]);
+
+    expect(scanDocFontUsages(makeScene([node]))).toEqual([
+      {
+        family: 'Roboto',
+        weight: 400,
+        italic: false,
+        codepoints: [0x41, 0x0627],
+      },
+      {
+        family: 'Noto Color Emoji',
+        weight: 400,
+        italic: false,
+        codepoints: [0x1f600],
+      },
+    ]);
+  });
+
   it('treats italic vs upright as distinct tuples', () => {
     const node = makeTextNode([
-      { text: 'a', marks: { fontFamily: 'Inter', fontWeight: 400, fontStyle: 'normal' } },
-      { text: 'b', marks: { fontFamily: 'Inter', fontWeight: 400, fontStyle: 'italic' } },
+      {
+        text: 'a',
+        marks: { fontFamily: 'Inter', fontWeight: 400, fontStyle: 'normal' },
+      },
+      {
+        text: 'b',
+        marks: { fontFamily: 'Inter', fontWeight: 400, fontStyle: 'italic' },
+      },
     ]);
     const scene = makeScene([node]);
     const used = scanDocFonts(scene);
     expect(used).toHaveLength(2);
-    expect(used).toContainEqual({ family: 'Inter', weight: 400, italic: false });
+    expect(used).toContainEqual({
+      family: 'Inter',
+      weight: 400,
+      italic: false,
+    });
     expect(used).toContainEqual({ family: 'Inter', weight: 400, italic: true });
   });
 
@@ -100,16 +142,33 @@ describe('scanDocFonts', () => {
 
   it('walks multiple text nodes across the scene', () => {
     const a = makeTextNode([{ text: 'one', marks: { fontFamily: 'Inter' } }]);
-    const b = makeTextNode([{ text: 'two', marks: { fontFamily: 'Roboto', fontWeight: 500 } }]);
+    const b = makeTextNode([
+      { text: 'two', marks: { fontFamily: 'Roboto', fontWeight: 500 } },
+    ]);
     const c = makeTextNode([
-      { text: 'three', marks: { fontFamily: 'Georgia', fontWeight: 700, fontStyle: 'italic' } },
+      {
+        text: 'three',
+        marks: { fontFamily: 'Georgia', fontWeight: 700, fontStyle: 'italic' },
+      },
     ]);
     const scene = makeScene([a, b, c]);
     const used = scanDocFonts(scene);
     expect(used).toHaveLength(3);
-    expect(used).toContainEqual({ family: 'Inter', weight: 400, italic: false });
-    expect(used).toContainEqual({ family: 'Roboto', weight: 500, italic: false });
-    expect(used).toContainEqual({ family: 'Georgia', weight: 700, italic: true });
+    expect(used).toContainEqual({
+      family: 'Inter',
+      weight: 400,
+      italic: false,
+    });
+    expect(used).toContainEqual({
+      family: 'Roboto',
+      weight: 500,
+      italic: false,
+    });
+    expect(used).toContainEqual({
+      family: 'Georgia',
+      weight: 700,
+      italic: true,
+    });
   });
 
   it('skips non-text nodes mixed in with text nodes', () => {

@@ -40,6 +40,11 @@ import { shallowEqual } from '../utils/equality';
 import { indexAfter } from '../crdt/FractionalIndex';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
+import {
+  decodeCanonicalSkew,
+  decodeCanonicalTransformBasis,
+  type TransformBasis,
+} from './transformBasisSchema';
 import { IS_DEV } from '../utils/env';
 import { decodeCornerRadius } from './cornerRadiusSchema';
 import {
@@ -107,9 +112,9 @@ import {
   TEXT_MAX_LINES,
   TEXT_TRUNCATION,
   TEXT_VERTICAL_ALIGN,
+  TRANSFORM_BASIS,
   TRANSFORM_FLIP_HORIZONTAL,
   TRANSFORM_HEIGHT,
-  TRANSFORM_ROTATION,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
@@ -233,7 +238,10 @@ function writeTransform(
   yNode.set(TRANSFORM_Y, r.y);
   yNode.set(TRANSFORM_WIDTH, r.width);
   yNode.set(TRANSFORM_HEIGHT, r.height);
-  yNode.set(TRANSFORM_ROTATION, r.rotation);
+  yNode.set(TRANSFORM_BASIS, {
+    rotation: r.rotation,
+    skew: r.skew ?? 0,
+  } satisfies TransformBasis);
   yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal ?? false);
 }
 
@@ -434,11 +442,19 @@ function writeTransformPartial(
 ): void {
   const type = yNode.get(SYS_TYPE) as NodeType;
   const r = transformForWrite(p, type);
+  const changesBasis = r.rotation !== undefined || r.skew !== undefined;
+  const nextBasis = changesBasis
+    ? decodeCanonicalTransformBasis({
+        ...decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS)),
+        ...(r.rotation === undefined ? {} : { rotation: r.rotation }),
+        ...(r.skew === undefined ? {} : { skew: r.skew }),
+      })
+    : undefined;
   if (r.x !== undefined) yNode.set(TRANSFORM_X, r.x);
   if (r.y !== undefined) yNode.set(TRANSFORM_Y, r.y);
   if (r.width !== undefined) yNode.set(TRANSFORM_WIDTH, r.width);
   if (r.height !== undefined) yNode.set(TRANSFORM_HEIGHT, r.height);
-  if (r.rotation !== undefined) yNode.set(TRANSFORM_ROTATION, r.rotation);
+  if (nextBasis !== undefined) yNode.set(TRANSFORM_BASIS, nextBasis);
   if (r.flipHorizontal !== undefined) yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal);
 }
 
@@ -452,6 +468,10 @@ function transformForWrite<T extends Partial<NodeComponents['transform']>>(
     normalized.x = transform.x;
     normalized.y = transform.y;
   }
+  // Both write paths funnel through here — the full-node write and the partial
+  // update — so this is the one place that keeps a singular skew out of the
+  // document. Validate the NORMALIZED value, since that is what gets stored.
+  decodeCanonicalSkew(normalized.skew);
   return normalized;
 }
 

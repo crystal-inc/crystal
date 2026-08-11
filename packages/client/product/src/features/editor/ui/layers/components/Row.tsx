@@ -8,9 +8,8 @@ import {
   type IconProps,
 } from '@repo/ui-kit/icons';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import { useSceneActions } from '@/features/editor/core/hooks'
 import { focusNodes } from '@/features/editor/core/operations/interactive'
-import { requireGraph } from '@/features/editor/core/stores/scene'
+import { requireGraph, useSceneNode } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection'
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode'
@@ -44,13 +43,12 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const select = useSelectionStore((s) => s.select);
   const toggleSelect = useSelectionStore((s) => s.toggleSelect);
   const setHovered = useSelectionStore((s) => s.setHovered);
-  const { getNode } = useSceneActions()
   const {
     state: { collapsedIds, renamingNodeId, lastInteractedRowId },
     actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
   } = useLayersContext()
 
-  const node = getNode(nodeId)
+  const node = useSceneNode(nodeId)
   const nodeName = node?.name
   const hasChildren = node ? resolveChildrenIds(requireGraph(), node).length > 0 : false
   const isVisible = node?.components.appearance.visible ?? true

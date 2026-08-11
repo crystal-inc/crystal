@@ -3,15 +3,8 @@ import { useEffects } from '../hooks/useEffects';
 import { Properties } from '../index';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
-import type { Effect } from '@repo/paint';
+import { EFFECT_TYPES } from '@repo/paint';
 import { EffectRow, EFFECT_LABELS } from './EffectRow';
-
-const EFFECT_TYPES: Effect['type'][] = [
-  'dropShadow',
-  'innerShadow',
-  'blur',
-  'backgroundBlur',
-];
 
 /** Displays the list of effects applied to a node and provides an add-effect picker. */
 export function EffectsInputs({ ids }: { ids: readonly string[] }) {
@@ -82,6 +75,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
           <EffectRow
             key={effect.referenceId ?? i}
             nodeId={nodeId}
+            index={i}
             effect={effect}
             onUpdate={(patch) => updateEffect(i, patch)}
             onRemove={() => removeEffect(i)}

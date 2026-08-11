@@ -1,5 +1,6 @@
 //! GUARD: everything that NAMES a wasm export must stay in lockstep with the
-//! actual `#[no_mangle] pub extern "C"` exports in `src/wasm_api.rs` — both
+//! actual public `extern "C"` exports carrying `no_mangle` anywhere in the Rust
+//! source tree — both
 //! `scripts/build-wasm.sh`'s `-sEXPORTED_FUNCTIONS` list and the TypeScript
 //! interfaces the browser host calls those exports through.
 //!
@@ -21,48 +22,33 @@
 //! READ source files as text). Keeping them in sync is the single source of truth
 //! for the wasm ABI.
 
-use std::collections::BTreeSet;
-use std::fs;
+#[path = "support/wasm_api_source.rs"]
+mod wasm_api_source;
 
-/// Entries in `EXPORTED_FUNCTIONS` that are NOT `wasm_api.rs` exports: the binary
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use wasm_api_source::ScalarSignature;
+
+/// Entries in `EXPORTED_FUNCTIONS` that are NOT `wasm_api` exports: the binary
 /// entrypoint (`main`, from `main.rs`) + the emscripten runtime allocator
 /// (`malloc`/`free`). Everything else in the list MUST be a `wasm_api` export.
 const RUNTIME_EXPORTS: &[&str] = &["main", "malloc", "free"];
 
-/// Every `#[no_mangle] pub extern "C" fn <name>` in `src/wasm_api.rs`.
-fn wasm_api_exports() -> BTreeSet<String> {
-    let src = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm_api.rs"))
-        .expect("read src/wasm_api.rs");
-    let lines: Vec<&str> = src.lines().collect();
-    let mut out = BTreeSet::new();
-    for (i, line) in lines.iter().enumerate() {
-        let Some(rest) = line.trim_start().strip_prefix("pub extern \"C\" fn ") else {
-            continue;
-        };
-        // Require the nearest preceding non-blank line to be `#[no_mangle]` — only
-        // those become exported wasm symbols.
-        let prev = lines[..i].iter().rev().find(|l| !l.trim().is_empty());
-        if prev.map(|p| p.trim()) != Some("#[no_mangle]") {
-            continue;
-        }
-        let name: String = rest
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
-        if !name.is_empty() {
-            out.insert(name);
-        }
-    }
-    out
-}
-
 /// The `-sEXPORTED_FUNCTIONS=_a,_b,…` list from `scripts/build-wasm.sh`, with the
 /// leading `_` stripped from each entry.
 fn exported_functions_list() -> BTreeSet<String> {
-    let sh = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/build-wasm.sh"))
-        .expect("read scripts/build-wasm.sh");
+    let sh = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/scripts/build-wasm.sh"
+    ))
+    .expect("read scripts/build-wasm.sh");
     const MARKER: &str = "EXPORTED_FUNCTIONS=";
-    let start = sh.find(MARKER).expect("EXPORTED_FUNCTIONS= in build-wasm.sh") + MARKER.len();
+    let start = sh
+        .find(MARKER)
+        .expect("EXPORTED_FUNCTIONS= in build-wasm.sh")
+        + MARKER.len();
     let rest = &sh[start..];
     let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
     rest[..end]
@@ -74,7 +60,7 @@ fn exported_functions_list() -> BTreeSet<String> {
 
 #[test]
 fn exported_functions_match_wasm_api_no_mangle_exports() {
-    let api = wasm_api_exports();
+    let api: BTreeSet<String> = wasm_api_source::exports().into_keys().collect();
     assert!(
         api.len() > 10,
         "parsed only {} wasm_api exports — the parser likely broke (expected ~30+)",
@@ -89,7 +75,7 @@ fn exported_functions_match_wasm_api_no_mangle_exports() {
     let missing: Vec<String> = api.difference(&list).cloned().collect();
     assert!(
         missing.is_empty(),
-        "wasm_api.rs exports MISSING from -sEXPORTED_FUNCTIONS (scripts/build-wasm.sh): {missing:?}\n\
+        "wasm_api exports MISSING from -sEXPORTED_FUNCTIONS (scripts/build-wasm.sh): {missing:?}\n\
          Add `_<name>` to the list or the wasm build won't expose them to JS."
     );
 
@@ -103,10 +89,61 @@ fn exported_functions_match_wasm_api_no_mangle_exports() {
         .collect();
     assert!(
         extra.is_empty(),
-        "EXPORTED_FUNCTIONS names with NO matching `#[no_mangle]` export in wasm_api.rs \
+        "EXPORTED_FUNCTIONS names with NO matching `#[no_mangle]` export in wasm_api \
          (stale → `emcc: undefined exported symbol`): {extra:?}\n\
          Remove them from scripts/build-wasm.sh (or add the wasm_api export)."
     );
+}
+
+#[test]
+fn addressed_export_adapter_signatures_are_exact() {
+    let api = wasm_api_source::exports();
+    let expected = BTreeMap::from([
+        (
+            "export_node",
+            signature(
+                &["id", "scale", "format", "quality", "contents_only"],
+                "number",
+            ),
+        ),
+        (
+            "export_region",
+            signature(
+                &[
+                    "viewport_x",
+                    "viewport_y",
+                    "scale",
+                    "width",
+                    "height",
+                    "dpr",
+                    "background",
+                ],
+                "number",
+            ),
+        ),
+        ("export_step", signature(&[], "number")),
+        ("export_status", signature(&["id"], "number")),
+        ("export_cancel", signature(&["id"], "void")),
+        ("export_take", signature(&["id"], "number")),
+        ("export_take_len", signature(&[], "number")),
+    ]);
+    for (name, expected_signature) in expected {
+        assert_eq!(
+            api.get(name),
+            Some(&expected_signature),
+            "addressed export adapter signature drifted for `{name}`"
+        );
+    }
+}
+
+fn signature(params: &[&str], return_type: &str) -> ScalarSignature {
+    ScalarSignature {
+        params: params
+            .iter()
+            .map(|name| ((*name).to_string(), "number".to_string()))
+            .collect(),
+        return_type: return_type.to_string(),
+    }
 }
 
 /// Every TypeScript interface that NAMES wasm exports, with the members whose
@@ -121,12 +158,19 @@ fn exported_functions_match_wasm_api_no_mangle_exports() {
 /// invisible-break class, one folder over.
 const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
     (
-        "../renderer/src/render-core/readback/ExportChannel.ts",
+        "../renderer/src",
         "RenderCoreExportExports",
-        &["_export_node", "_export_step", "_export_take", "_export_take_len"],
+        &[
+            "_export_node",
+            "_export_step",
+            "_export_status",
+            "_export_cancel",
+            "_export_take",
+            "_export_take_len",
+        ],
     ),
     (
-        "../client/product/src/features/editor/core/render-core/loadRenderCore.ts",
+        "../client/product/src",
         "RenderCoreModule",
         &["_apply_deltas", "_render", "_export_step", "_sample_pixels"],
     ),
@@ -139,49 +183,241 @@ const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
 /// number;`) — and both required and OPTIONAL (`_export_region?`) members. An
 /// optional member is still a call the TS code makes when it is present, so a
 /// name that no longer exists in Rust is just as dead.
-fn ts_interface_underscore_members(path: &str, interface: &str) -> BTreeSet<String> {
-    let src = fs::read_to_string(format!("{}/{}", env!("CARGO_MANIFEST_DIR"), path))
-        .unwrap_or_else(|error| panic!("read {path}: {error}"));
-    let header = format!("export interface {interface} {{");
-    let start = src
-        .find(&header)
-        .unwrap_or_else(|| panic!("`{header}` not found in {path}"))
-        + header.len();
-    // The interface body ends at the first `}` in column 0 (the file is
-    // prettier-formatted, so nested braces are always indented).
-    let body_len = src[start..]
-        .find("\n}")
-        .unwrap_or_else(|| panic!("unterminated `{interface}` in {path}"));
+fn ts_interface_underscore_members(root: &str, interface: &str) -> BTreeSet<String> {
+    discover_ts_interface(&Path::new(env!("CARGO_MANIFEST_DIR")).join(root), interface)
+        .into_keys()
+        .map(|name| format!("_{name}"))
+        .collect()
+}
 
-    let mut out = BTreeSet::new();
-    for line in src[start..start + body_len].lines() {
-        let Some(rest) = line.trim_start().strip_prefix('_') else {
-            continue;
-        };
-        let name: String = rest
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
-        // Keep only real member declarations: the name must be followed by the
-        // optional marker, a call signature, or a type annotation.
-        let tail = rest[name.len()..].trim_start();
-        if name.is_empty() || !tail.starts_with(['?', '(', ':']) {
+fn ts_interface_scalar_signatures(
+    root: &str,
+    interface: &str,
+) -> BTreeMap<String, ScalarSignature> {
+    discover_ts_interface(&Path::new(env!("CARGO_MANIFEST_DIR")).join(root), interface)
+}
+
+fn discover_ts_interface(root: &Path, interface: &str) -> BTreeMap<String, ScalarSignature> {
+    let mut files = Vec::new();
+    collect_typescript_files(root, &mut files);
+    let mut matches = Vec::new();
+    for path in files {
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
+        let declaration_count = named_interface_count(&source, interface);
+        if declaration_count == 0 {
             continue;
         }
-        out.insert(format!("_{name}"));
+        let signatures = ts_interface_scalar_signatures_from_source(&source, interface);
+        for _ in 0..declaration_count {
+            matches.push((path.clone(), signatures.clone()));
+        }
     }
-    out
+    assert_eq!(
+        matches.len(),
+        1,
+        "expected exactly one `{interface}` declaration under {}, found {} in {:?}",
+        root.display(),
+        matches.len(),
+        matches
+            .iter()
+            .map(|(path, _)| path)
+            .collect::<Vec<_>>()
+    );
+    matches.pop().expect("one TypeScript ABI declaration").1
+}
+
+fn collect_typescript_files(directory: &Path, files: &mut Vec<PathBuf>) {
+    let entries = fs::read_dir(directory).unwrap_or_else(|error| {
+        panic!("read TypeScript source root {}: {error}", directory.display())
+    });
+    for entry in entries {
+        let path = entry.expect("read TypeScript source entry").path();
+        if path.is_dir() {
+            collect_typescript_files(&path, files);
+        } else if path
+            .extension()
+            .is_some_and(|extension| matches!(extension.to_str(), Some("ts" | "tsx")))
+        {
+            files.push(path);
+        }
+    }
+}
+
+fn named_interface_count(source: &str, interface: &str) -> usize {
+    lex_typescript(source)
+        .windows(2)
+        .filter(|pair| pair[0] == "interface" && pair[1] == interface)
+        .count()
+}
+
+fn ts_interface_scalar_signatures_from_source(
+    source: &str,
+    interface: &str,
+) -> BTreeMap<String, ScalarSignature> {
+    let tokens = lex_typescript(source);
+    let interface_index = tokens
+        .windows(2)
+        .position(|pair| pair[0] == "interface" && pair[1] == interface)
+        .unwrap_or_else(|| panic!("interface `{interface}` not found"));
+    let body_start = (interface_index + 2..tokens.len())
+        .find(|index| tokens[*index] == "{")
+        .unwrap_or_else(|| panic!("interface `{interface}` body missing"));
+    let body_end = matching_ts_token(&tokens, body_start, "{", "}");
+    let mut signatures = BTreeMap::new();
+    let mut cursor = body_start + 1;
+    while cursor < body_end {
+        let token = &tokens[cursor];
+        if !token.starts_with('_') || token.len() == 1 {
+            cursor += 1;
+            continue;
+        }
+        let name = token.trim_start_matches('_');
+        let params_start = (cursor + 1..body_end)
+            .take_while(|index| tokens[*index] != ";")
+            .find(|index| tokens[*index] == "(")
+            .unwrap_or_else(|| panic!("TypeScript ABI parameter list missing for _{name}"));
+        let params_end = matching_ts_token(&tokens, params_start, "(", ")");
+        let params = parse_ts_parameters(&tokens[params_start + 1..params_end], name);
+        let declaration_end = (params_end + 1..body_end)
+            .find(|index| tokens[*index] == ";")
+            .unwrap_or_else(|| panic!("TypeScript ABI declaration terminator missing for _{name}"));
+        let return_type = tokens[params_end + 1..declaration_end]
+            .iter()
+            .rev()
+            .find(|token| matches!(token.as_str(), "number" | "void"))
+            .unwrap_or_else(|| panic!("TypeScript ABI return type missing for _{name}"));
+        assert!(
+            matches!(return_type.as_str(), "number" | "void"),
+            "non-scalar TypeScript ABI return"
+        );
+        signatures.insert(
+            name.to_string(),
+            ScalarSignature {
+                params,
+                return_type: return_type.clone(),
+            },
+        );
+        cursor = declaration_end + 1;
+    }
+    signatures
+}
+
+fn parse_ts_parameters(tokens: &[String], member: &str) -> Vec<(String, String)> {
+    let mut params = Vec::new();
+    let mut start = 0;
+    for index in 0..=tokens.len() {
+        if index != tokens.len() && tokens[index] != "," {
+            continue;
+        }
+        let param = &tokens[start..index];
+        if !param.is_empty() {
+            let colon = param
+                .iter()
+                .position(|token| token == ":")
+                .unwrap_or_else(|| panic!("TypeScript parameter without type in _{member}"));
+            let name = param[..colon]
+                .iter()
+                .find(|token| {
+                    token
+                        .chars()
+                        .all(|character| character == '_' || character.is_ascii_alphanumeric())
+                })
+                .unwrap_or_else(|| panic!("TypeScript parameter name missing in _{member}"));
+            let ty = param[colon + 1..].join("");
+            assert_eq!(ty, "number", "non-scalar TypeScript ABI parameter");
+            params.push((to_snake_case(name), "number".to_string()));
+        }
+        start = index + 1;
+    }
+    params
+}
+
+fn matching_ts_token(tokens: &[String], start: usize, open: &str, close: &str) -> usize {
+    let mut depth = 0;
+    for (index, token) in tokens.iter().enumerate().skip(start) {
+        if token == open {
+            depth += 1;
+        } else if token == close {
+            depth -= 1;
+            if depth == 0 {
+                return index;
+            }
+        }
+    }
+    panic!("unterminated TypeScript `{open}` delimiter")
+}
+
+fn lex_typescript(source: &str) -> Vec<String> {
+    let bytes = source.as_bytes();
+    let mut tokens = Vec::new();
+    let mut cursor = 0;
+    while cursor < bytes.len() {
+        if bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        } else if bytes[cursor..].starts_with(b"//") {
+            cursor += 2;
+            while cursor < bytes.len() && bytes[cursor] != b'\n' {
+                cursor += 1;
+            }
+        } else if bytes[cursor..].starts_with(b"/*") {
+            cursor += 2;
+            while cursor + 1 < bytes.len() && !bytes[cursor..].starts_with(b"*/") {
+                cursor += 1;
+            }
+            cursor = (cursor + 2).min(bytes.len());
+        } else if matches!(bytes[cursor], b'\'' | b'"' | b'`') {
+            let quote = bytes[cursor];
+            cursor += 1;
+            while cursor < bytes.len() {
+                if bytes[cursor] == b'\\' {
+                    cursor = (cursor + 2).min(bytes.len());
+                } else if bytes[cursor] == quote {
+                    cursor += 1;
+                    break;
+                } else {
+                    cursor += 1;
+                }
+            }
+        } else if bytes[cursor] == b'_' || bytes[cursor].is_ascii_alphabetic() {
+            let start = cursor;
+            cursor += 1;
+            while cursor < bytes.len()
+                && (bytes[cursor] == b'_' || bytes[cursor].is_ascii_alphanumeric())
+            {
+                cursor += 1;
+            }
+            tokens.push(source[start..cursor].to_string());
+        } else {
+            tokens.push((bytes[cursor] as char).to_string());
+            cursor += 1;
+        }
+    }
+    tokens
+}
+
+fn to_snake_case(source: &str) -> String {
+    let mut snake = String::new();
+    for character in source.chars() {
+        if character.is_ascii_uppercase() {
+            snake.push('_');
+            snake.push(character.to_ascii_lowercase());
+        } else {
+            snake.push(character);
+        }
+    }
+    snake
 }
 
 #[test]
 fn ts_export_declarations_match_wasm_api_exports() {
-    let api = wasm_api_exports();
+    let api = wasm_api_source::exports();
     // `_malloc` / `_free` are the emscripten runtime allocator, not wasm_api
     // exports — the loader legitimately declares them to move delta bytes.
     let runtime: BTreeSet<String> = RUNTIME_EXPORTS.iter().map(|s| s.to_string()).collect();
 
-    for (path, interface, expected) in TS_EXPORT_INTERFACES {
-        let declared = ts_interface_underscore_members(path, interface);
+    for (root, interface, expected) in TS_EXPORT_INTERFACES {
+        let declared = ts_interface_underscore_members(root, interface);
         // Name the members the parse MUST have found. A count would let a
         // partial parse that silently dropped two members still pass.
         let unparsed: Vec<&&str> = expected
@@ -190,7 +426,7 @@ fn ts_export_declarations_match_wasm_api_exports() {
             .collect();
         assert!(
             unparsed.is_empty(),
-            "the parser did not find {unparsed:?} in {interface} ({path}) — it read {} members, \
+            "the parser did not find {unparsed:?} in {interface} ({root}) — it read {} members, \
              so the interface's formatting probably changed under it",
             declared.len()
         );
@@ -202,16 +438,197 @@ fn ts_export_declarations_match_wasm_api_exports() {
             .iter()
             .filter(|name| {
                 let bare = name.trim_start_matches('_');
-                !api.contains(bare) && !runtime.contains(bare)
+                !api.contains_key(bare) && !runtime.contains(bare)
             })
             .cloned()
             .collect();
         assert!(
             missing.is_empty(),
-            "{interface} ({path}) declares wasm exports that do NOT exist in wasm_api.rs: \
+            "{interface} ({root}) declares wasm exports that do NOT exist in wasm_api: \
              {missing:?}\n\
              Nothing in the TypeScript toolchain catches this — the call is `undefined` only at \
              runtime, in the browser. Update the interface (and its callers) or restore the export."
         );
+
+        for (name, ts_signature) in ts_interface_scalar_signatures(root, interface) {
+            if runtime.contains(&name) {
+                continue;
+            }
+            assert_eq!(
+                api.get(&name),
+                Some(&ts_signature),
+                "scalar ABI signature differs between Rust and {interface} for `_{name}`"
+            );
+        }
     }
+}
+
+#[test]
+fn rust_abi_discovery_ignores_formatting_and_module_location() {
+    let root = std::env::temp_dir().join(format!(
+        "render-core-abi-layout-{}-{}",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("unnamed")
+    ));
+    let relocated = root.join("relocated/deeper");
+    fs::create_dir_all(&relocated).expect("create relocated ABI fixture");
+    fs::write(
+        relocated.join("adapter.rs"),
+        r#"
+            #[unsafe(
+                no_mangle
+            )]
+            pub extern
+                "C"
+            fn export_region(
+                viewport_x : f32,
+                viewport_y: f32,
+                scale: f32,
+                width: f32,
+                height: f32,
+                dpr: f32,
+                background: u32,
+            )
+                -> u32
+            { 7 }
+        "#,
+    )
+    .expect("write relocated ABI fixture");
+
+    let exports = wasm_api_source::exports_under(&root);
+    fs::remove_dir_all(&root).expect("remove relocated ABI fixture");
+
+    assert_eq!(
+        exports.get("export_region"),
+        Some(&signature(
+            &[
+                "viewport_x",
+                "viewport_y",
+                "scale",
+                "width",
+                "height",
+                "dpr",
+                "background",
+            ],
+            "number",
+        ))
+    );
+}
+
+#[test]
+fn typescript_abi_parser_ignores_interface_and_member_formatting() {
+    let source = r#"
+        export
+        interface RenderCoreExportExports
+        {
+            _export_region
+            :
+            (
+                viewportX : number,
+                viewportY: number,
+                scale: number,
+                width: number,
+                height: number,
+                dpr: number,
+                background: number
+            )
+            =>
+            number
+            ;
+        }
+    "#;
+
+    assert_eq!(
+        ts_interface_scalar_signatures_from_source(source, "RenderCoreExportExports")
+            .get("export_region"),
+        Some(&signature(
+            &[
+                "viewport_x",
+                "viewport_y",
+                "scale",
+                "width",
+                "height",
+                "dpr",
+                "background",
+            ],
+            "number",
+        ))
+    );
+}
+
+#[test]
+fn region_parameter_order_matches_every_host_adapter() {
+    let expected = signature(
+        &[
+            "viewport_x",
+            "viewport_y",
+            "scale",
+            "width",
+            "height",
+            "dpr",
+            "background",
+        ],
+        "number",
+    );
+    let rust = wasm_api_source::exports();
+    assert_eq!(rust.get("export_region"), Some(&expected));
+
+    for (root, interface, _) in TS_EXPORT_INTERFACES {
+        let declarations = ts_interface_scalar_signatures(root, interface);
+        assert_eq!(
+            declarations.get("export_region"),
+            Some(&expected),
+            "region adapter order drifted in {interface} ({root})"
+        );
+    }
+}
+
+#[test]
+fn typescript_interface_discovery_ignores_file_location() {
+    let root = std::env::temp_dir().join(format!(
+        "render-core-ts-abi-layout-{}-{}",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("unnamed")
+    ));
+    let relocated = root.join("any/depth/renamed.ts");
+    fs::create_dir_all(relocated.parent().expect("relocated parent"))
+        .expect("create relocated TypeScript fixture");
+    fs::write(
+        &relocated,
+        "export interface RelocatedAbi { _export_step(): number; }",
+    )
+    .expect("write relocated TypeScript fixture");
+
+    let declarations = discover_ts_interface(&root, "RelocatedAbi");
+    fs::remove_dir_all(&root).expect("remove relocated TypeScript fixture");
+
+    assert_eq!(
+        declarations.get("export_step"),
+        Some(&signature(&[], "number"))
+    );
+}
+
+#[test]
+fn typescript_interface_discovery_rejects_duplicate_declarations() {
+    let root = std::env::temp_dir().join(format!(
+        "render-core-ts-abi-duplicate-{}-{}",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("unnamed")
+    ));
+    fs::create_dir_all(&root).expect("create duplicate TypeScript fixture");
+    for file in ["first.ts", "nested/second.ts"] {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().expect("duplicate fixture parent"))
+            .expect("create duplicate fixture parent");
+        fs::write(
+            path,
+            "export interface DuplicateAbi { _export_step(): number; }",
+        )
+        .expect("write duplicate TypeScript fixture");
+    }
+
+    let outcome = std::panic::catch_unwind(|| discover_ts_interface(&root, "DuplicateAbi"));
+    fs::remove_dir_all(&root).expect("remove duplicate TypeScript fixture");
+
+    assert!(outcome.is_err(), "duplicate interface declarations must fail");
 }

@@ -72,15 +72,16 @@ function acquireRuntime({
   // generated; only the generator is absent.
   const renderer = service.createRenderer();
   const urlRegistry = new WorkspacePreviewUrlRegistry();
+  const generator = renderer
+    ? new DefaultWorkspacePreviewGenerator({
+        repository: catalog.previews,
+        renderer,
+        source: service.createSource(),
+      })
+    : null;
   const value: WorkspacePreviewRuntime = {
     repository: catalog.previews,
-    generator: renderer
-      ? new DefaultWorkspacePreviewGenerator({
-          repository: catalog.previews,
-          renderer,
-          source: service.createSource(),
-        })
-      : null,
+    generator,
     urlRegistry,
     queryOptions: service.queryOptions,
     mutationOptions: service.mutationOptions,
@@ -98,7 +99,11 @@ function acquireRuntime({
       releaseUrls();
       unsubscribe();
       urlRegistry.destroy();
-      void renderer?.destroy().catch(() => undefined);
+      const generatorClosed = generator?.close();
+      void renderer
+        ?.destroy()
+        .then(() => generatorClosed)
+        .catch(() => undefined);
     },
   };
 }

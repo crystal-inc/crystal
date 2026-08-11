@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
 import { useSceneStore, attachSceneGraph } from '@/features/editor/core/stores/scene';

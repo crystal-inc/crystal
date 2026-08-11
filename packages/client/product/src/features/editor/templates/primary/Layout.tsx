@@ -264,8 +264,11 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     style={EDITOR_CHROME_SURFACE_STYLE}
                   >
                     <TopBarWorkspace collapsed={sidebarCollapsed} />
-                    <div className='ml-3 flex h-full min-w-0 max-w-[40vw] items-center'>
-                      <TopBarPages />
+                    {/* Layout centering preserves native accessibility geometry. */}
+                    <div className='pointer-events-none absolute inset-x-0 top-0 flex h-full justify-center'>
+                      <div className='pointer-events-auto max-w-[50vw]'>
+                        <TopBarPages />
+                      </div>
                     </div>
                     <ModeSwitcher />
                     {/* Trailing cluster, sized to the properties-panel column so
@@ -319,13 +322,16 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
               </>
             )}
 
+            {/* Layout centering preserves native accessibility geometry. */}
             <div
-              className='fixed left-1/2 z-50 -translate-x-1/2'
+              className='pointer-events-none fixed inset-x-0 z-50 flex justify-center'
               style={{
                 bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
               }}
             >
-              <PrimaryToolbar />
+              <div className='pointer-events-auto'>
+                <PrimaryToolbar />
+              </div>
             </div>
           </AppShell.Frame>
         </WorkSpaceContext>

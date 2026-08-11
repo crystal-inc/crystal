@@ -576,6 +576,10 @@ export class LocalScene implements LocalSceneView {
     return this.effectiveGhost(id);
   }
 
+  getNodeLive(id: NodeId): BaseNode | undefined {
+    return this.getNode(id);
+  }
+
   hasGhost(id: NodeId): boolean {
     return this.effectiveGhost(id) !== undefined;
   }

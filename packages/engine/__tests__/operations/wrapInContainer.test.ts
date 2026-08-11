@@ -3,6 +3,11 @@ import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { wrapInContainer } from '../../src/operations/wrapInContainer';
 import { getWorldTransform } from '../../src/geometry';
+import {
+  expectSamePoints,
+  PIXEL_SNAP_TOLERANCE,
+  worldCorners,
+} from './_worldPlacement';
 
 describe('wrapInContainer', () => {
   it('wraps two nodes in a new frame and preserves their absolute positions', () => {
@@ -146,6 +151,69 @@ describe('wrapInContainer', () => {
     expect(graph.getNode(groupA.id)).toBeUndefined();
     expect(graph.getNode(groupB.id)).toBeUndefined();
     expect(graph.getChildIds(wrapperId!)).toEqual(expect.arrayContaining([a.id, b.id]));
+  });
+
+  it('wraps nodes under a rotated ancestor without moving them on screen', () => {
+    // The wrapper is stored in the common ancestor's local space, so its box has
+    // to be measured along THAT ancestor's axes. Sizing it from a world-axis
+    // AABB, and then offsetting each child by a world-axis delta, drags the
+    // whole selection off its drawn position once the ancestor is rotated.
+    const graph = createStandaloneSceneGraph();
+    const rotated = createNode('frame', {
+      transform: { x: 30, y: 40, width: 500, height: 500, rotation: 55 },
+    });
+    graph.addNode(rotated);
+    const first = createNode('rect', {
+      transform: { x: 20, y: 30, width: 80, height: 40, rotation: 0 },
+    });
+    const second = createNode('rect', {
+      transform: { x: 150, y: 120, width: 60, height: 90, rotation: 20 },
+    });
+    graph.addNode(first, rotated.id);
+    graph.addNode(second, rotated.id);
+
+    const beforeFirst = worldCorners(graph, first.id);
+    const beforeSecond = worldCorners(graph, second.id);
+
+    const wrapperId = wrapInContainer(graph, [first.id, second.id], 'frame');
+    expect(wrapperId).not.toBeNull();
+    expect(graph.getNode(wrapperId!)!.parentId).toBe(rotated.id);
+
+    // The wrapper is unrotated inside the ancestor, so both nodes keep their
+    // orientation as well as their position — all four corners must survive.
+    expectSamePoints(worldCorners(graph, first.id), beforeFirst, PIXEL_SNAP_TOLERANCE);
+    expectSamePoints(worldCorners(graph, second.id), beforeSecond, PIXEL_SNAP_TOLERANCE);
+  });
+
+  it('sizes the wrapper to hold its children along the rotated ancestor axes', () => {
+    const graph = createStandaloneSceneGraph();
+    const rotated = createNode('frame', {
+      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 90 },
+    });
+    graph.addNode(rotated);
+    const first = createNode('rect', {
+      transform: { x: 10, y: 10, width: 40, height: 40, rotation: 0 },
+    });
+    const second = createNode('rect', {
+      transform: { x: 100, y: 60, width: 40, height: 40, rotation: 0 },
+    });
+    graph.addNode(first, rotated.id);
+    graph.addNode(second, rotated.id);
+
+    const wrapperId = wrapInContainer(graph, [first.id, second.id], 'frame');
+    const wrapper = graph.getNode(wrapperId!)!.components.transform;
+
+    // Ancestor-local union of (10,10,40,40) and (100,60,40,40).
+    expect(wrapper.x).toBeCloseTo(10, 6);
+    expect(wrapper.y).toBeCloseTo(10, 6);
+    expect(wrapper.width).toBeCloseTo(130, 6);
+    expect(wrapper.height).toBeCloseTo(90, 6);
+
+    // And the children sit at the corners of that box, not at world offsets.
+    expect(graph.getNode(first.id)!.components.transform.x).toBeCloseTo(0, 6);
+    expect(graph.getNode(first.id)!.components.transform.y).toBeCloseTo(0, 6);
+    expect(graph.getNode(second.id)!.components.transform.x).toBeCloseTo(90, 6);
+    expect(graph.getNode(second.id)!.components.transform.y).toBeCloseTo(50, 6);
   });
 
   it('wraps a root node + a node inside a frame into a new frame at root, world preserved', () => {

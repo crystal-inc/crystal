@@ -41,13 +41,21 @@ import { installRenderCoreFontPush } from '../../../src/features/editor/spike/in
 
 describe('installRenderCoreFontPush — fallback flag', () => {
   it('pushes Inter faces with isFallback so render-core builds its per-char fallback chain', () => {
-    const calls: Array<{ id: number; opts: { isFallback?: boolean } }> = [];
+    const calls: Array<{ id: number; faceId: number; opts: { isFallback?: boolean } }> = [];
     const core = {
-      registerFont: (id: number, _bytes: Uint8Array, opts: { isFallback?: boolean }) => {
-        calls.push({ id, opts });
+      registerFont: (
+        id: number,
+        faceId: number,
+        _bytes: Uint8Array,
+        opts: { isFallback?: boolean },
+      ) => {
+        calls.push({ id, faceId, opts });
       },
     };
-    const serializer = { resolveFontId: (family: string) => (family === 'Inter' ? 1 : 2) };
+    const serializer = {
+      resolveFontId: (family: string) => (family === 'Inter' ? 1 : 2),
+      resolveFontFaceId: (family: string) => (family === 'Inter' ? 1 : 2),
+    };
 
     installRenderCoreFontPush(core as never, serializer as never);
 

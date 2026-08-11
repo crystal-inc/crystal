@@ -1,6 +1,8 @@
-// Effects pass (C.1 + C.2): drop shadows, inner shadows + layer blur, painted
-// per node by the tile walk (`render/paint.rs`). Background blur is post-flip
-// (design doc C.6) — SILENTLY skipped at the paint site until its task lands.
+// Effects pass: drop shadows, inner shadows, layer blur and background blur,
+// all painted per node by the tile walk (`render/paint.rs`). Every kind is
+// ordinary tile content — there is no screen-space pass and no effect that
+// paints outside the tile pipeline, so a tile bake, a variant snapshot and an
+// offscreen export all resolve effects identically.
 //
 // SIGMA: a shadow/blur `radius` maps to a Gaussian σ of **radius / 2** — the
 // standard SVG mapping (`feGaussianBlur stdDeviation = radius / 2`). A
@@ -71,8 +73,16 @@
 // LAYER BLUR: `radius / 2` σ, wrapped around the node's WHOLE painting scope
 // by the paint walk via `save_layer` — see `push_layer_blurs` and the
 // blur-children note in `paint.rs`.
+//
+// BACKGROUND BLUR: the same σ, but the layer carries a BACKDROP filter, so it
+// blurs what is already on the surface beneath the node rather than the node
+// itself. Scoped to the body only — pushed after the drop shadows (a shadow is
+// cast onto the backdrop) and popped before the children (they sit sharp on top
+// of the frost). See `push_background_blur`.
 
+mod apply;
 mod backdrop;
+mod registry;
 mod blur;
 mod drop_shadow;
 mod inner_shadow;
@@ -81,7 +91,14 @@ mod reach;
 #[cfg(test)]
 mod tests;
 
-pub use backdrop::{draw_backdrop_pass, is_backdrop_node};
+pub use apply::{draw_effects_at, push_effect_layers_at};
+pub use registry::{
+    blocks_blur_fusion, claims_bleed_margin, definition_for_kind, degrades_in_pdf,
+    hidden_without_shadows, reach_contribution,
+    requires_live_backdrop, requires_pdf_raster, shadows_text_glyphs, BleedContribution,
+    EffectApplication, EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
+    SnapshotFidelity,
+};
 pub use blur::{fused_leaf_blur_sigma, push_layer_blurs};
 pub use drop_shadow::draw_drop_shadows;
 pub use inner_shadow::draw_inner_shadows;

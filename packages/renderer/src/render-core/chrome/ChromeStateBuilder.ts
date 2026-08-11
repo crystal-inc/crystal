@@ -1,8 +1,9 @@
 import type { SnapLine } from '@repo/engine/snapping';
 import type {
-  FlatChromeBox,
   FlatChromeCursor,
+  FlatChromeHover,
   FlatChromeLabel,
+  FlatChromeRect,
   FlatChromeState,
   FlatCornerHandles,
   FlatLayoutGrid,
@@ -19,9 +20,10 @@ import type { CollectedSelectionChrome } from './collectSelectionChrome';
  * calls this, then `serializeChrome` → `core.setChrome(bytes)`.
  *
  * 7a wired the trivial chrome (marquee rectangle + snap guide lines). 7b.1 adds
- * the SELECTION block: per-node + combined-bbox selection boxes (+ handles) and
- * the size badge, all precomputed by `collectSelectionChrome` (graph-walking,
- * presence-aware) and handed in so this function stays a pure transform. 7b.2
+ * the SELECTION block: per-node outlines + one handle-bearing box PER TRANSFORM
+ * SCOPE, each with its own size badge, all precomputed by
+ * `collectSelectionChrome` (graph-walking, presence-aware) and handed in so this
+ * function stays a pure transform. 7b.2
  * adds the HOVER outline (the world box precomputed by `collectHoverChrome`,
  * which owns the move-tool / not-selected gating). 7f.3 fills the REMOTE channel:
  * `remoteCursors` (the eased positions from `RemoteCursorInterpolator`) onto the
@@ -40,15 +42,15 @@ export interface MarqueeDragWorld {
 
 export interface ChromeStateInputs {
   /**
-   * Precomputed selection chrome (selection records + size badge) from
-   * `collectSelectionChrome`. `null` when nothing is selected.
+   * Precomputed selection chrome (selection records + one size badge per scope
+   * box) from `collectSelectionChrome`. `null` when nothing is selected.
    */
   selection: CollectedSelectionChrome | null;
   /**
    * Precomputed hover outline (world box) from `collectHoverChrome`, which owns
    * the gating (move tool, hovered, not in selection). `null` when no outline.
    */
-  hover: FlatChromeBox | null;
+  hover: FlatChromeHover | null;
   /**
    * Precomputed corner-radius drag handles from `collectCornerHandlesChrome`,
    * which owns the gating (single node + cornerRadius component + ≥40px screen +
@@ -80,6 +82,8 @@ export interface ChromeStateInputs {
    * visible layout grid.
    */
   layoutGrids?: readonly FlatLayoutGrid[];
+  /** Persistent Component Set wrappers, independent of selection state. */
+  componentSetOutlines?: readonly FlatChromeRect[];
   /**
    * Precomputed container labels from `collectContainerLabelsChrome`, which owns
    * the full layout (eligibility + anchor + ellipsis + collision + LOD gate).
@@ -123,18 +127,19 @@ export interface ChromeStateInputs {
   theme: 'light' | 'dark';
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
-  /** Theme primary accent color, 0xRRGGBBAA straight. */
-  primaryColor: number;
+  /** Component-family selection accent color, 0xRRGGBBAA straight. */
+  componentSelectionColor: number;
 }
 
 /** Build the per-frame chrome snapshot from the current imperative inputs. */
 export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
-  // The size badge rides the labels array (its own label record); container
-  // labels (7b.5) are APPENDED alongside it — both feed the one Rust label-draw
-  // path, but they're separate concerns (different anchor zones), so no
-  // collision check between them.
+  // The size badges ride the labels array (one label record each — a selection
+  // that spans two parents draws two boxes and therefore two badges); container
+  // labels (7b.5) are APPENDED alongside them — both feed the one Rust
+  // label-draw path, but they're separate concerns (different anchor zones), so
+  // no collision check between them.
   const labels: FlatChromeLabel[] = [];
-  if (inputs.selection?.sizeBadge != null) labels.push(inputs.selection.sizeBadge);
+  if (inputs.selection) labels.push(...inputs.selection.sizeBadges);
   if (inputs.containerLabels) labels.push(...inputs.containerLabels);
   // Measurement distance numbers (7c.2) ride the same label-draw path (red color).
   if (inputs.measureLabels) labels.push(...inputs.measureLabels);
@@ -163,8 +168,11 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
     remoteSelections: inputs.remoteSelections ? [...inputs.remoteSelections] : [],
     penGuides: inputs.penGuides ? [...inputs.penGuides] : [],
     layoutGrids: inputs.layoutGrids ? [...inputs.layoutGrids] : [],
+    componentSetOutlines: inputs.componentSetOutlines
+      ? [...inputs.componentSetOutlines]
+      : [],
     selectionColor: inputs.selectionColor >>> 0,
-    primaryColor: inputs.primaryColor >>> 0,
+    componentSelectionColor: inputs.componentSelectionColor >>> 0,
     theme: inputs.theme,
   };
 }

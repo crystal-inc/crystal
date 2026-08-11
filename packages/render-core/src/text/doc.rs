@@ -4,7 +4,7 @@
 //
 // The wire span carries `fontId`, `fontWeight`, `fontStyle` (byte); the reader
 // derives the canonical `font_alias` (`{font_id}-{weight}-{style}`, style =
-// "italic"/"normal") so it matches A.4's `font_alias` in wasm_api.rs and the TS
+// "italic"/"normal") so it matches the render engine's `font_alias` and the TS
 // `fontAlias` — that's the key the FontStore is registered under.
 
 use crate::scene::paint_data::{

@@ -195,7 +195,9 @@ describe('useWorkspacePreview', () => {
     const repository = {
       asset,
       getManifest: vi.fn(async () => manifest()),
-      readAsset: vi.fn(async function (this: { asset: typeof asset }) {
+      readAsset: vi.fn(async function (
+        this: WorkspacePreviewRepository & { asset: typeof asset },
+      ) {
         if (this !== repository) throw new Error('repository receiver was lost');
         return this.asset;
       }),

@@ -17,6 +17,8 @@ Assume they are a skilled developer, but know almost nothing about our toolset o
 
 **Save plans to:** `docs/superpowers/plans/YYYY-MM-DD-<feature-name>.md`
 - (User preferences for plan location override this default)
+- Local only. `docs/` is gitignored here — the plan stays on your machine and is
+  never committed, even though the work it describes is.
 
 ## Scope Check
 

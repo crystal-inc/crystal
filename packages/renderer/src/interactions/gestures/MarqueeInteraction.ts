@@ -1,7 +1,10 @@
 /**
  * Handles marquee (rubber-band) selection on the canvas.
  *
- * Claimed when the user clicks on empty space with the move tool active.
+ * Claimed when the user presses empty space with the move tool active — empty
+ * of ELEMENTS and outside every drawn selection box, whose interior is a drag
+ * surface claimed ahead of this one (see `SelectionHandler`). Under Shift the
+ * box is not offered, so a shift-press inside it still rubber-bands from here.
  * Tracks the drag rectangle in world space and selects every node whose
  * world bounds intersect it. Shift-click preserves the existing selection.
  * The rectangle itself is rendered by RenderLoop via the `marquee` getter

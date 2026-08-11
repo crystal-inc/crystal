@@ -23,13 +23,14 @@ const baseLayout: LayoutConfig = {
   paddingLeft: 8,
   primaryAxisAlign: 'min',
   crossAxisAlign: 'min',
+  itemReverseZIndex: false,
   widthSizing: 'fixed',
   heightSizing: 'fixed',
 };
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   setCurrentDoc(doc);

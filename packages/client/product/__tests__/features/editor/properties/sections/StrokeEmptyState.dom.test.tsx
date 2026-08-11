@@ -1,4 +1,3 @@
-import React from 'react';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
@@ -39,7 +38,7 @@ describe('StrokeInputs — empty state', () => {
 
     await waitFor(() => {
       expect(sectionToggle.getAttribute('aria-expanded')).toBe('true');
-      expect(screen.getByLabelText('Stroke width')).toBeTruthy();
+      expect(screen.getByLabelText('Stroke 1 width')).toBeTruthy();
     });
   });
 });

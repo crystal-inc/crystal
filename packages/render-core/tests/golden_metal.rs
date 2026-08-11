@@ -1381,8 +1381,8 @@ mod render_state_native {
         buf.extend_from_slice(&1u32.to_le_bytes());
         buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
 
-        // One UPSERT record: 8-byte tag (op + 3 pad + bodyLen) then the 64-byte
-        // CORE block with no trailing sections.
+        // One UPSERT record: 8-byte tag (op + 3 pad + bodyLen) then the
+        // schema-generated CORE block with no trailing sections.
         buf.push(OP_UPSERT);
         buf.extend_from_slice(&[0u8; 3]);
         buf.extend_from_slice(&(UPSERT_CORE_SIZE as u32).to_le_bytes());

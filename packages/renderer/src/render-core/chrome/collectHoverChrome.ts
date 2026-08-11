@@ -16,7 +16,8 @@ import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
-import { degToRad, type FlatChromeBox } from './encodeChrome';
+import { nodeUsesComponentAccent } from '../../rendering/helpers/componentAccent';
+import { degToRad, type FlatChromeHover } from './encodeChrome';
 
 export interface CollectHoverChromeInputs {
   hoveredId: string | null;
@@ -32,7 +33,7 @@ export interface CollectHoverChromeInputs {
  * Build the hover outline's world box, or null when the hover outline should not
  * be drawn.
  */
-export function collectHoverChrome(inputs: CollectHoverChromeInputs): FlatChromeBox | null {
+export function collectHoverChrome(inputs: CollectHoverChromeInputs): FlatChromeHover | null {
   const { hoveredId, selectedIds, tool, graph, presence, worldTransformCache } = inputs;
 
   if (hoveredId === null || selectedIds.has(hoveredId) || tool !== 'move') {
@@ -51,5 +52,9 @@ export function collectHoverChrome(inputs: CollectHoverChromeInputs): FlatChrome
     w: size.width,
     h: size.height,
     rotation: degToRad(world.rotation),
+    // A node the model sheared is a parallelogram; an outline that carried only
+    // its rotation would box it instead of hugging it.
+    skew: degToRad(world.skew),
+    usesComponentAccent: nodeUsesComponentAccent(graph, node),
   };
 }

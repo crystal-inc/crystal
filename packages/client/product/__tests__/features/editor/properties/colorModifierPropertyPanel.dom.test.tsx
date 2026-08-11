@@ -17,7 +17,6 @@
  *    remove keeps the binding entry { source:'{brand}' }.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import {
   screen,
   cleanup,
@@ -48,7 +47,6 @@ const DOCUMENT_GREEN: RGBA = { r: 0, g: 1, b: 0, a: 1 };
 interface Seeded {
   doc: Awaited<ReturnType<typeof renderWithDoc>>['doc'];
   user: Awaited<ReturnType<typeof renderWithDoc>>['user'];
-  container: HTMLElement;
   nodeId: string;
 }
 
@@ -72,7 +70,7 @@ async function setupBoundFill(): Promise<Seeded> {
       });
     },
   });
-  const { doc, user, container } = rendered;
+  const { doc, user } = rendered;
 
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
@@ -107,7 +105,7 @@ async function setupBoundFill(): Promise<Seeded> {
 
   rendered.rerender(<FillInputs ids={[rect.id]} />);
 
-  return { doc, user, container, nodeId: rect.id };
+  return { doc, user, nodeId: rect.id };
 }
 
 /** Render FillInputs for a single rect whose fill is a PLAIN grey (no binding). */
@@ -119,7 +117,7 @@ async function setupPlainFill({
   opacity?: number;
 } = {}): Promise<Seeded> {
   const rendered = await renderWithDoc(<div />);
-  const { doc, user, container } = rendered;
+  const { doc, user } = rendered;
 
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
@@ -137,7 +135,7 @@ async function setupPlainFill({
 
   rendered.rerender(<FillInputs ids={[rect.id]} />);
 
-  return { doc, user, container, nodeId: rect.id };
+  return { doc, user, nodeId: rect.id };
 }
 
 function readFillEntry(s: Seeded) {
@@ -171,14 +169,10 @@ function luma(p: SolidPaint): number {
 }
 
 /**
- * Open the color picker off the fill swatch. Its structural positioning and
- * clipping classes distinguish it from the section and row action buttons
- * without coupling the test to a particular radius or shadow.
+ * Open the color picker through the first fill's named color control.
  */
 async function openColorPicker(s: Seeded) {
-  const swatch = s.container.querySelector('button.relative.overflow-hidden');
-  if (!swatch) throw new Error('no swatch button');
-  await s.user.click(swatch);
+  await s.user.click(screen.getByRole('button', { name: 'Fill 1 color' }));
 }
 
 /** Toggle the Advanced disclosure inside the open color picker. */
@@ -229,7 +223,7 @@ describe('Fill row layout', () => {
   it('uses a slightly larger visibility icon for paint rows', async () => {
     await setupPlainFill();
 
-    const visibility = screen.getByRole('button', { name: 'Hide paint' });
+    const visibility = screen.getByRole('button', { name: 'Hide fill 1' });
     expect(visibility.querySelector('svg')?.getAttribute('width')).toBe('13');
   });
 
@@ -237,7 +231,7 @@ describe('Fill row layout', () => {
     await setupPlainFill();
 
     const color = screen.getByText(/#d9d9d9/i);
-    const opacity = screen.getByLabelText('Opacity');
+    const opacity = screen.getByLabelText('Fill 1 opacity');
     const colorSurface = color.closest('[style*="--panel-input-bg"]');
     const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
 
@@ -249,7 +243,7 @@ describe('Fill row layout', () => {
   it('separates opacity with a divider and left-aligns its value', async () => {
     await setupPlainFill();
 
-    const opacity = screen.getByLabelText('Opacity');
+    const opacity = screen.getByLabelText('Fill 1 opacity');
     const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
     const opacityColumn = opacitySurface?.parentElement?.parentElement;
 
@@ -274,7 +268,7 @@ describe('Fill row opacity integration', () => {
     });
 
     const inspectorOpacity = screen.getByLabelText(
-      'Opacity',
+      'Fill 1 opacity',
     ) as HTMLInputElement;
     expect(inspectorOpacity.value).toBe('40');
 

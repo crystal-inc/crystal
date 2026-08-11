@@ -4,7 +4,13 @@ import {
   canAcceptChildInGraph,
   getWrappingDefinitionByType,
 } from '../nodes/typeConfig/accessors';
-import { computeCombinedBounds, getWorldTransform, getParentWorldOffset } from '../geometry';
+import {
+  boundsFromPoints,
+  computeCombinedBounds,
+  getNodeBoundsRelativeToAncestor,
+  localPositionUnderParent,
+} from '../geometry';
+import type { Bounds, Point } from '../geometry';
 import type { NodeType } from '../nodes/types';
 import { pruneEmptyAncestors } from './pruneEmptyAncestors';
 
@@ -96,24 +102,48 @@ export function wrapInContainer(
     parentId = parentNode.parentId ?? null;
   }
 
-  const parentOffset = getParentWorldOffset(graph, parentId);
-  wrapper.components.transform.x = bounds.x - parentOffset.x;
-  wrapper.components.transform.y = bounds.y - parentOffset.y;
+  // Everything below is measured in the WRAPPER PARENT's local space, which is
+  // the space the wrapper's own transform is stored in. The world AABB used to
+  // size the wrapper above is only correct while that parent is unrotated: a
+  // world-axis box is not a parent-axis box once the chain turns. So the
+  // selection is re-measured against the parent's axes and the wrapper is
+  // re-boxed onto it.
+  const localBounds = boundsInParentSpace(graph, nodeIds, parentId);
+  wrapper.components.transform.x = localBounds.x;
+  wrapper.components.transform.y = localBounds.y;
+  wrapper.components.transform.width = localBounds.width;
+  wrapper.components.transform.height = localBounds.height;
 
+  // Resolved BEFORE any mutation, so the values are read from a graph nobody is
+  // part-way through rewriting. Ordering is not the reason: `SceneGraph.getNode`
+  // reads the shadow, which is rebuilt only in the post-transaction
+  // `observeDeep` phase, so every read inside the `batchUpdate` below would see
+  // pre-batch state anyway — a selection holding both a container and its own
+  // descendant cannot make the loop order-dependent either way. Hoisting the
+  // reads simply stops the result from RESTING on that staleness.
+  //
   // NOTE: cannot use `moveNodePreservingWorldPosition` here — the wrapper is
-  // added in the same transaction, so Yjs defers the shadow rebuild and
-  // `getParentWorldOffset(wrapper.id)` reads the pre-batch state (no wrapper)
-  // and returns (0,0). We use the wrapper's known world position (`bounds`)
-  // directly: each node's local offset is `worldPos - bounds`, which preserves
-  // its on-screen position whatever parent it came from (cross-parent safe).
+  // added in the same transaction, so Yjs defers the shadow rebuild and the
+  // wrapper's own world transform reads as the pre-batch state. Instead each
+  // node is placed relative to the wrapper's KNOWN local box: the wrapper is
+  // unrotated inside the parent, so subtracting its parent-local origin from
+  // the node's parent-local position is exact, whatever parent the node came
+  // from (cross-parent safe).
+  const localPositions = new Map(
+    nodes.map((node) => [
+      node!.id,
+      localPositionUnderParent(graph, node!.id, parentId),
+    ]),
+  );
+
   graph.batchUpdate(() => {
     graph.addNode(wrapper, parentId);
     for (const node of nodes) {
-      const world = getWorldTransform(graph, node!.id);
+      const local = localPositions.get(node!.id)!;
       graph.moveNode(node!.id, wrapper.id);
       graph.updateComponent(node!.id, 'transform', {
-        x: world.x - bounds.x,
-        y: world.y - bounds.y,
+        x: local.x - localBounds.x,
+        y: local.y - localBounds.y,
       });
     }
     for (const oldParentId of oldParentIds) {
@@ -122,4 +152,27 @@ export function wrapInContainer(
   });
 
   return wrapper.id;
+}
+
+/**
+ * AABB enclosing `ids`, measured along `parentId`'s axes (world axes when it is
+ * `null`). Mirrors `computeCombinedBounds`' union rule — two opposite corners
+ * per node — so a root-level wrap produces byte-identical numbers to it.
+ */
+function boundsInParentSpace(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+  parentId: string | null,
+): Bounds {
+  if (parentId === null) return computeCombinedBounds(graph, new Set(ids));
+
+  const points: Point[] = [];
+  for (const id of ids) {
+    const b = getNodeBoundsRelativeToAncestor(graph, id, parentId);
+    points.push(
+      { x: b.x, y: b.y },
+      { x: b.x + b.width, y: b.y + b.height },
+    );
+  }
+  return boundsFromPoints(points);
 }

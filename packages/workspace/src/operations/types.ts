@@ -20,6 +20,7 @@ import type {
   InsertPointTransformGeometry,
 } from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
+import type { CollectionItem, CollectionKey } from '@repo/engine/scene';
 import type { Variable, VariableId, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
 
 /**
@@ -118,37 +119,33 @@ export interface UpdateNodeInput {
   patch: Partial<Pick<BaseNode, 'name' | 'type'>>;
 }
 
-/** Collection components that hold an ordered array of items. */
-export type CollectionKind = 'fills' | 'strokes' | 'effects';
-
 export interface InsertCollectionItemInput {
   nodeId: NodeId;
-  collection: CollectionKind;
+  collection: CollectionKey;
   item: Record<string, unknown>;
   index?: number;
 }
 
 export interface UpdateCollectionItemInput {
   nodeId: NodeId;
-  collection: CollectionKind;
+  collection: CollectionKey;
   index: number;
   patch: Record<string, unknown>;
 }
 
 export interface RemoveCollectionItemInput {
   nodeId: NodeId;
-  collection: CollectionKind;
+  collection: CollectionKey;
   index: number;
 }
 
-type FillItem = NonNullable<NodeComponents['fills']>['fills'][number];
-type StrokeItem = NonNullable<NodeComponents['strokes']>['strokes'][number];
-type EffectItem = NonNullable<NodeComponents['effects']>['effects'][number];
-
-export type ReplaceCollectionItemsInput =
-  | { nodeId: NodeId; collection: 'fills'; items: readonly FillItem[] }
-  | { nodeId: NodeId; collection: 'strokes'; items: readonly StrokeItem[] }
-  | { nodeId: NodeId; collection: 'effects'; items: readonly EffectItem[] };
+export type ReplaceCollectionItemsInput = {
+  [K in CollectionKey]: {
+    nodeId: NodeId;
+    collection: K;
+    items: readonly CollectionItem<K>[];
+  };
+}[CollectionKey];
 
 export interface SetTextContentInput {
   nodeId: NodeId;

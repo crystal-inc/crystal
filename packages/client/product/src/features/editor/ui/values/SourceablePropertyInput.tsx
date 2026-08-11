@@ -3,6 +3,7 @@ import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
 import {
   asPureReference,
   bindingTargetKey,
+  formatNumberLiteral,
   type BindingTarget,
   type VariableType,
   expectedTypeForTarget,
@@ -217,7 +218,27 @@ export function SourceablePropertyInput({
       setError(false);
       return;
     }
-    const result = await setValueSource({ nodeId, target, text: committed });
+    // A percent field DISPLAYS a fraction scaled by 100, so a bare number typed
+    // here is a percent and the stored value is a hundredth of it. Committing
+    // the text as written would put 40 in a 0..1 field and the row would read
+    // back 4000%.
+    //
+    // Scaled here rather than routed through `onChange`, because that would take
+    // TWO workspace actions — the source entry has to be dropped as well, and
+    // the runner rejects nesting, so a token-bound field would split one edit
+    // into two undo entries. One `setValueSource` clears the entry and writes
+    // the value together, and a bare fraction is still a trivial literal, so a
+    // plain percent edit leaves no source entry behind, exactly as before.
+    //
+    // An explicit `40%` or `{token}` is untouched: the generic writer converts
+    // the unit itself.
+    const isBarePercent =
+      suffix === '%' && trimmed.length > 0 && Number.isFinite(numericValue);
+    const result = await setValueSource({
+      nodeId,
+      target,
+      text: isBarePercent ? formatNumberLiteral(numericValue / 100) : committed,
+    });
     if (!result.ok) {
       // Fail closed — the field reverts to the prior px (text falls back to
       // pxText now that focused is false) and a brief inline error is shown.

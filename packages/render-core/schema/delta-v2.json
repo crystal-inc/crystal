@@ -1,5 +1,5 @@
 {
-  "magic": "GLZD", "version": 3,
+  "magic": "GLZD", "version": 5,
   "header": [
     { "name": "magic", "type": "u8x4" },
     { "name": "version", "type": "u16" },
@@ -25,12 +25,19 @@
     { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
     { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
     { "name": "rotation", "type": "f32" },
+    { "name": "skew", "type": "f32" },
     { "name": "opacity", "type": "f32" },
     { "name": "cornerRadius", "type": "f32x4" },
     { "name": "cornerSmoothing", "type": "f32" },
     { "name": "sectionMask", "type": "u16" },
     { "name": "_pad2", "type": "u16" },
     { "name": "_reserved", "type": "u32" }
+  ],
+  "radialRecord": [
+    { "name": "pointCount", "type": "u16" },
+    { "name": "flags", "type": "u8", "bits": ["hasInnerRatio"] },
+    { "name": "_pad", "type": "u8" },
+    { "name": "innerRatio", "type": "f32" }
   ],
   "kinds": {
     "rect": 1, "frame": 2, "ellipse": 3, "line": 4, "arrow": 5,
@@ -46,7 +53,7 @@
     "hue": 13, "saturation": 14, "color": 15, "luminosity": 16,
     "linear-dodge": 17, "linear-burn": 18
   },
-  "sectionBits": { "fills": 1, "strokes": 2, "effects": 4, "points": 8, "path": 16, "image": 32, "text": 64, "componentProps": 128 },
+  "sectionBits": { "fills": 1, "strokes": 2, "effects": 4, "points": 8, "path": 16, "image": 32, "text": 64, "componentProps": 128, "radial": 256 },
   "strokePositions": { "center": 0, "inside": 1, "outside": 2 },
   "strokeCaps": { "butt": 0, "round": 1, "square": 2 },
   "arrowheads": { "none": 0, "arrow": 1, "circle": 2 },
@@ -66,29 +73,30 @@
   "chromeTheme": { "light": 0, "dark": 1 },
   "snapAxes": { "x": 0, "y": 1 },
   "chromeLayout": {
-    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes; O(selection). All coords WORLD-space (the render-core chrome pass projects to screen). Buffer order: chromeHeader, then selectionCount selectionRecords, snapLineCount snapLineRecords, marqueeRect IF flags.hasMarquee, hoverRect IF flags.hasHover, labelCount labelRecords, cursorCount cursorRecords, cornerHandleCount cornerHandleRecords, pathVertexCount pathVertexRecords, measureLineCount measureLineRecords, remoteSelectionCount remoteSelectionRecords, penGuideCount penGuideRecords, layoutGridCount layoutGridRecords, then ONE trailing UTF-8 blob holding the label texts + cursor names in record order (each slice = its byteLen). Corner-handle, path-vertex, measure-line, remote-selection, pen-guide, AND layout-grid records carry NO blob content, so they sit AFTER the cursors and BEFORE the blob (corner handles, then path vertices, then measure lines, then remote selections, then pen guides, then layout grids — layout grids are the LAST no-blob record group, appended so every earlier record's byte position is unchanged), leaving the blob walk (label texts then cursor names) unchanged. Measure lines are the live-drag dimension segments (7c.2); their distance NUMBERS reuse the labelRecord (red color, anchored at each segment midpoint), so no new label type. Remote selections (7f.3) are colored selection boxes for each remote collaborator, drawn in THAT user's color (per-record color, distinct from the local selectionRecord which derives color from flags+theme). Pen guides (9b.12) are the PEN-CREATION affordances drawn in the selection color: the rubber-band segment from the last placed vertex to the live cursor (isRubberBand: a line (x1,y1)->(x2,y2)) and the vertex hint ring / connect cross (isHint: a ring at (x1,y1); +isConnect: an amber close-path cross at (x1,y1)). The pen's vertex squares + bezier control handles REUSE the pathVertexRecord (same screen-space shapes as path-edit). Layout grids (L2b) are the frame layout-grid overlay bands: each an axis-aligned WORLD-space band rect (x,y,w,h) + a low-alpha fill color (the grid's own RGBA, straight); the TS producer projects computeGridLines' frame-local bands to world by the frame's world offset, so the chrome pass just fills each rect at world_to_device (zoom-crisp, scales with content). That ordering is the encoder/decoder contract.",
+    "_comment": "Separate per-frame chrome channel (NOT a node section — no sectionBit). Pushed each frame the chrome changes. All coords are WORLD-space and render-core projects them to screen. Buffer order: chromeHeader, selection records, snap-line records, optional marquee, optional hover, label records, cursor records, corner-handle records, path-vertex records, measure-line records, remote-selection records, pen-guide records, layout-grid records, Component Set outline records, then one trailing UTF-8 blob holding label texts and cursor names in record order. Record groups after cursors carry no blob content. Measure lines are live-drag dimension segments; their labels reuse labelRecord. Remote selections carry each collaborator's color. Pen guides are pen-creation affordances. Layout grids are axis-aligned world-space bands with their own RGBA color. Component Set outlines are axis-aligned world-space rectangles whose visual stroke style is owned by render-core. This ordering is the encoder/decoder contract.",
     "chromeHeader": [
       { "name": "selectionCount", "type": "u16" },
       { "name": "snapLineCount", "type": "u16" },
       { "name": "labelCount", "type": "u16" },
       { "name": "cursorCount", "type": "u16" },
-      { "name": "flags", "type": "u16", "bits": ["hasMarquee", "hasHover"] },
+      { "name": "flags", "type": "u16", "bits": ["hasMarquee", "hasHover", "hoverUsesComponentAccent"] },
       { "name": "theme", "type": "u8" },
       { "name": "_pad", "type": "u8" },
       { "name": "selectionColor", "type": "u32" },
-      { "name": "primaryColor", "type": "u32" },
+      { "name": "componentSelectionColor", "type": "u32" },
       { "name": "cornerHandleCount", "type": "u16" },
       { "name": "pathVertexCount", "type": "u16" },
       { "name": "measureLineCount", "type": "u16" },
       { "name": "remoteSelectionCount", "type": "u16" },
       { "name": "penGuideCount", "type": "u16" },
-      { "name": "layoutGridCount", "type": "u16" }
+      { "name": "layoutGridCount", "type": "u16" },
+      { "name": "componentSetOutlineCount", "type": "u16" }
     ],
     "selectionRecord": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
       { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
-      { "name": "rotation", "type": "f32" },
-      { "name": "flags", "type": "u8", "bits": ["isComponent", "isPrimary", "showHandles", "isDropTarget"] },
+      { "name": "rotation", "type": "f32" }, { "name": "skew", "type": "f32" },
+      { "name": "flags", "type": "u8", "bits": ["usesComponentAccent", "isPrimary", "showHandles", "isDropTarget"] },
       { "name": "handleMask", "type": "u8" },
       { "name": "_pad", "type": "u16" }
     ],
@@ -103,7 +111,7 @@
     "hoverRect": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
       { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
-      { "name": "rotation", "type": "f32" }
+      { "name": "rotation", "type": "f32" }, { "name": "skew", "type": "f32" }
     ],
     "labelRecord": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
@@ -154,6 +162,10 @@
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
       { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" },
       { "name": "color", "type": "u32" }
+    ],
+    "componentSetOutlineRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },
+      { "name": "w", "type": "f32" }, { "name": "h", "type": "f32" }
     ]
   },
   "textLayout": {

@@ -22,6 +22,9 @@ interface PaintRowProps {
   onOpacityChange: (opacity: number) => void;
   onToggleVisibility: () => void;
   onRemove: () => void;
+  rowLabel: string;
+  kind: 'fill' | 'stroke';
+  position: number;
 }
 
 export function PaintRow({
@@ -35,6 +38,9 @@ export function PaintRow({
   onOpacityChange,
   onToggleVisibility,
   onRemove,
+  rowLabel,
+  kind,
+  position,
 }: PaintRowProps) {
   const displayedOpacity =
     paint.type === 'solid'
@@ -62,13 +68,13 @@ export function PaintRow({
             icon={visible ? Eye : EyeOff}
             variant='compact'
             size={13}
-            ariaLabel={visible ? 'Hide paint' : 'Show paint'}
+            ariaLabel={`${visible ? 'Hide' : 'Show'} ${kind} ${position}`}
             onClick={onToggleVisibility}
           />
           <IconButton
             icon={Minus}
             variant='compact'
-            ariaLabel='Remove paint'
+            ariaLabel={`Remove ${kind} ${position}`}
             onClick={onRemove}
           />
         </>
@@ -86,6 +92,7 @@ export function PaintRow({
               capabilities={FULL_PAINT_PICKER}
               swatchSize={18}
               swatchAppearance='flat'
+              ariaLabel={`${rowLabel} color`}
             />
           </InputRow>
         </div>
@@ -95,7 +102,7 @@ export function PaintRow({
             onChange={handleOpacityChange}
             nodeId={nodeId}
             target={opacityTarget}
-            ariaLabel='Opacity'
+            ariaLabel={`${rowLabel} opacity`}
             suffix='%'
             min={0}
             max={100}
