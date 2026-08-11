@@ -407,7 +407,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 5);
+        assert_eq!(DELTA_V2_VERSION, 6);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer

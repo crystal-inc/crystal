@@ -53,6 +53,7 @@ export interface ColorPickerPopoverProps {
   /** @deprecated Use `stacking` for typed surface + nested-overlay ordering. */
   className?: string;
   onChange: (paint: Paint, opacity: number) => void;
+  imagePreviewSrc?: string;
   onImageUpload?: (file: File) => Promise<ImagePaint>;
   onClose: () => void;
   onInteractionStart?: () => void;
@@ -88,6 +89,7 @@ export function ColorPickerPopover({
   stacking,
   className,
   onChange,
+  imagePreviewSrc,
   onImageUpload,
   onClose,
   onInteractionStart,
@@ -341,6 +343,7 @@ export function ColorPickerPopover({
         ) : (
           <ImagePaintEditor
             hasImage={displayPaint.type === 'image'}
+            imagePreviewSrc={imagePreviewSrc}
             onUpload={onImageUpload}
             onChange={handleImageChange}
           />

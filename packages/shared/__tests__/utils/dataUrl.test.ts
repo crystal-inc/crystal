@@ -1,5 +1,6 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { decodeDataUrl } from '../../src/utils/dataUrl';
+import { decodeDataUrl, encodeImageDataUrl } from '../../src/utils/dataUrl';
 
 /** A 1×1 transparent PNG data URL — a minimal valid base64 asset payload. */
 const PNG_DATA_URL =
@@ -13,7 +14,9 @@ describe('decodeDataUrl', () => {
       expect(result.bytes).toBeInstanceOf(Uint8Array);
       expect(result.bytes.length).toBeGreaterThan(0);
       // PNG magic number — proves the base64 decoded correctly.
-      expect(Array.from(result.bytes.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+      expect(Array.from(result.bytes.slice(0, 4))).toEqual([
+        0x89, 0x50, 0x4e, 0x47,
+      ]);
     }
   });
 
@@ -43,5 +46,28 @@ describe('decodeDataUrl', () => {
     const result = decodeDataUrl('blob:https://example.com/abc-123');
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toMatch(/data:/i);
+  });
+});
+
+describe('encodeImageDataUrl', () => {
+  it('encodes image bytes with their detected MIME type', () => {
+    expect(encodeImageDataUrl(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe(
+      'data:image/png;base64,iVBORw==',
+    );
+  });
+
+  it('roundtrip: decoding an encoded PNG preserves every byte', () => {
+    fc.assert(
+      fc.property(fc.uint8Array({ maxLength: 4096 }), (tail) => {
+        const bytes = new Uint8Array(4 + tail.length);
+        bytes.set([0x89, 0x50, 0x4e, 0x47]);
+        bytes.set(tail, 4);
+
+        const decoded = decodeDataUrl(encodeImageDataUrl(bytes));
+
+        expect(decoded.ok).toBe(true);
+        if (decoded.ok) expect(decoded.bytes).toEqual(bytes);
+      }),
+    );
   });
 });

@@ -12,6 +12,7 @@ import {
 import { useDocumentColors } from '@/features/editor/ui/properties/color/useDocumentColors';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
 
 export const EDITOR_COLOR_PICKER_SURFACE = {
   width: PROPERTIES_PANEL_DEFAULT_WIDTH,
@@ -57,6 +58,7 @@ interface EditorColorPickerPopoverProps extends Omit<
   ColorPickerPopoverProps,
   | 'advanced'
   | 'documentColors'
+  | 'imagePreviewSrc'
   | 'onImageUpload'
   | 'sidecarBoundaryElement'
   | 'surface'
@@ -86,6 +88,7 @@ export function EditorColorPickerPopover({
       anchorElement={anchorElement}
       sidecarBoundaryElement={sidecarBoundaryElement}
       paint={paint}
+      imagePreviewSrc={imagePaintPreviewSrc(doc, paint)}
       capabilities={capabilities}
       onImageUpload={(file) => stageImagePaint(doc, file)}
       documentColors={capabilities.documentColors ? documentColors : []}

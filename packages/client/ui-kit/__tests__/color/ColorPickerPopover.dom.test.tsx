@@ -155,7 +155,9 @@ describe('<ColorPickerPopover> floating surface', () => {
     );
 
     expect(
-      screen.getByRole('button', { name: 'Solid' }).getAttribute('aria-pressed'),
+      screen
+        .getByRole('button', { name: 'Solid' })
+        .getAttribute('aria-pressed'),
     ).toBe('true');
     expect(
       screen
@@ -336,6 +338,7 @@ describe('<ColorPickerPopover> floating surface', () => {
         opacity={1}
         capabilities={FULL_CAPABILITIES}
         surface={SURFACE}
+        imagePreviewSrc='data:image/png;base64,iVBORw=='
         onImageUpload={vi.fn()}
         onChange={noop}
         onClose={noop}
@@ -343,9 +346,17 @@ describe('<ColorPickerPopover> floating surface', () => {
     );
 
     expect(
-      screen.getByRole('button', { name: 'Image' }).getAttribute('aria-pressed'),
+      screen
+        .getByRole('button', { name: 'Image' })
+        .getAttribute('aria-pressed'),
     ).toBe('true');
     expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+    const preview = screen.getByRole('img', { name: 'Image fill preview' });
+    expect(preview.getAttribute('src')).toBe('data:image/png;base64,iVBORw==');
+    expect(preview.classList.contains('object-contain')).toBe(true);
+    expect(preview.parentElement?.style.backgroundImage).toContain(
+      'linear-gradient',
+    );
     expect(
       screen.queryByRole('application', {
         name: 'Color saturation and brightness',
