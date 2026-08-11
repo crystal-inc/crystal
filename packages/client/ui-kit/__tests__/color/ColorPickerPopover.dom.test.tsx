@@ -344,6 +344,55 @@ describe('<ColorPickerPopover> floating surface', () => {
     expect(hue.getAttribute('aria-valuenow')).toBe('0');
   });
 
+  it('supports keyboard hue adjustments', async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    render(
+      <ControlledPopover
+        anchorElement={createAnchor()}
+        initialPaint={{
+          type: 'solid',
+          color: { r: 1, g: 0, b: 0, a: 1 },
+        }}
+        initialOpacity={1}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    const hue = screen.getByRole('slider', { name: 'Hue' });
+    hue.focus();
+    await user.keyboard('{ArrowRight}');
+
+    expect(hue.tabIndex).toBe(0);
+    expect(hue.getAttribute('aria-valuenow')).toBe('1');
+    expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('supports keyboard saturation and brightness adjustments', async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    render(
+      <ControlledPopover
+        anchorElement={createAnchor()}
+        initialPaint={{
+          type: 'solid',
+          color: { r: 1, g: 0, b: 0, a: 1 },
+        }}
+        initialOpacity={1}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    const area = screen.getByRole('application', {
+      name: 'Color saturation and brightness',
+    });
+    area.focus();
+    await user.keyboard('{ArrowLeft}');
+
+    expect(area.tabIndex).toBe(0);
+    expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
   it('cancels an active drag on unmount without a flushSync lifecycle warning', () => {
     const onInteractionCancel = vi.fn();
     const consoleError = vi
@@ -379,6 +428,30 @@ describe('<ColorPickerPopover> floating surface', () => {
 });
 
 describe('<ColorPickerPopover> solid opacity dispatch', () => {
+  it('supports keyboard opacity adjustments', async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    render(
+      <ControlledPopover
+        anchorElement={createAnchor()}
+        initialPaint={{
+          type: 'solid',
+          color: { r: 1, g: 0, b: 0, a: 1 },
+        }}
+        initialOpacity={1}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    const opacity = screen.getByRole('slider', { name: 'Opacity' });
+    opacity.focus();
+    await user.keyboard('{ArrowLeft}');
+
+    expect(opacity.tabIndex).toBe(0);
+    expect(opacity.getAttribute('aria-valuenow')).toBe('99');
+    expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
   it('displays effective color-alpha × row opacity', () => {
     render(
       <ColorPickerPopover

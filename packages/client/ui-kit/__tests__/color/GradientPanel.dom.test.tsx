@@ -3,7 +3,10 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import type { GradientPaint, RGBA } from '@repo/paint';
-import { GradientPanel, rotationToGradientTransform } from '../../src/color/GradientPanel';
+import {
+  GradientPanel,
+  rotationToGradientTransform,
+} from '../../src/color/GradientPanel';
 
 afterEach(cleanup);
 
@@ -87,7 +90,11 @@ describe('<GradientPanel> single rotation control per kind', () => {
   const noop = () => {};
 
   it('linear renders ONLY its native Angle — no redundant Rotate', () => {
-    const linear: GradientPaint = { type: 'linear-gradient', stops: STOPS, angle: 0 };
+    const linear: GradientPaint = {
+      type: 'linear-gradient',
+      stops: STOPS,
+      angle: 0,
+    };
     render(<GradientPanel paint={linear} onChange={noop} />);
 
     expect(screen.getByLabelText('Angle')).toBeTruthy();
@@ -135,6 +142,54 @@ describe('<GradientPanel> single rotation control per kind', () => {
 });
 
 describe('<GradientPanel> stable stop identity', () => {
+  it('moves the selected stop with standard slider keys', async () => {
+    const user = userEvent.setup();
+    let latest: GradientPaint = {
+      type: 'linear-gradient',
+      stops: STOPS,
+      angle: 0,
+    };
+    render(
+      <Harness
+        initial={latest}
+        onPaint={(paint) => {
+          latest = paint;
+        }}
+      />,
+    );
+
+    const stop = screen.getByRole('slider', { name: 'Gradient stop 1' });
+    stop.focus();
+    await user.keyboard('{ArrowRight}');
+
+    expect(stop.tabIndex).toBe(0);
+    expect(latest.stops.find(({ id }) => id === 'red')?.position).toBe(0.01);
+  });
+
+  it('adds a midpoint stop from the keyboard', async () => {
+    const user = userEvent.setup();
+    let latest: GradientPaint = {
+      type: 'linear-gradient',
+      stops: STOPS,
+      angle: 0,
+    };
+    render(
+      <Harness
+        initial={latest}
+        onPaint={(paint) => {
+          latest = paint;
+        }}
+      />,
+    );
+
+    const addStop = screen.getByRole('button', { name: 'Add gradient stop' });
+    addStop.focus();
+    await user.keyboard('{Enter}');
+
+    expect(latest.stops).toHaveLength(3);
+    expect(latest.stops.some(({ position }) => position === 0.5)).toBe(true);
+  });
+
   it('changes only the chosen stop when a document color is selected', async () => {
     const user = userEvent.setup();
     const chosen: RGBA = { r: 0.2, g: 0.8, b: 0.4, a: 0.35 };
@@ -225,18 +280,31 @@ describe('<GradientPanel> stable stop identity', () => {
   });
 
   it('keeps the captured stop identity when its position crosses another stop', () => {
-    let latest: GradientPaint = { type: 'linear-gradient', stops: STOPS, angle: 0 };
+    let latest: GradientPaint = {
+      type: 'linear-gradient',
+      stops: STOPS,
+      angle: 0,
+    };
     const view = render(
-      <Harness initial={latest} onPaint={(paint) => { latest = paint; }} />,
+      <Harness
+        initial={latest}
+        onPaint={(paint) => {
+          latest = paint;
+        }}
+      />,
     );
-    const bar = view.container.querySelector('[data-testid="gradient-stop-bar"]') as HTMLElement;
+    const bar = view.container.querySelector(
+      '[data-testid="gradient-stop-bar"]',
+    ) as HTMLElement;
     vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue({
       left: 0,
       top: 0,
       width: 100,
       height: 24,
     } as DOMRect);
-    const redBefore = view.container.querySelector('[data-gradient-stop-id="red"]') as HTMLElement;
+    const redBefore = view.container.querySelector(
+      '[data-gradient-stop-id="red"]',
+    ) as HTMLElement;
     redBefore.setPointerCapture = vi.fn();
     redBefore.hasPointerCapture = vi.fn(() => true);
     redBefore.releasePointerCapture = vi.fn();
@@ -246,15 +314,28 @@ describe('<GradientPanel> stable stop identity', () => {
     fireEvent.pointerUp(redBefore, { pointerId: 7, clientX: 90 });
 
     expect(latest.stops.find((stop) => stop.id === 'red')?.position).toBe(0.9);
-    expect(view.container.querySelector('[data-gradient-stop-id="red"]')).toBe(redBefore);
+    expect(view.container.querySelector('[data-gradient-stop-id="red"]')).toBe(
+      redBefore,
+    );
   });
 
   it('a stop drag click does not bubble into adding another stop', () => {
-    let latest: GradientPaint = { type: 'linear-gradient', stops: STOPS, angle: 0 };
+    let latest: GradientPaint = {
+      type: 'linear-gradient',
+      stops: STOPS,
+      angle: 0,
+    };
     const view = render(
-      <Harness initial={latest} onPaint={(paint) => { latest = paint; }} />,
+      <Harness
+        initial={latest}
+        onPaint={(paint) => {
+          latest = paint;
+        }}
+      />,
     );
-    const red = view.container.querySelector('[data-gradient-stop-id="red"]') as HTMLElement;
+    const red = view.container.querySelector(
+      '[data-gradient-stop-id="red"]',
+    ) as HTMLElement;
     red.setPointerCapture = vi.fn();
     red.hasPointerCapture = vi.fn(() => true);
     red.releasePointerCapture = vi.fn();

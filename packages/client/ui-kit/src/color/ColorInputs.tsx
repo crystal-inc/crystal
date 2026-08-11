@@ -10,6 +10,11 @@ import {
   type RGBA,
 } from '@repo/paint';
 import { useDraftEditor, type ParseResult } from '../hooks';
+import {
+  COLOR_PERCENT_SCALE,
+  HUE_CYCLE_DEGREES,
+  RGB_CHANNEL_MAX,
+} from './metrics';
 
 type InputMode = 'hex' | 'rgb' | 'hsl';
 
@@ -35,7 +40,7 @@ export function ColorInputs({ hsva, onChange }: ColorInputsProps) {
 
   const handleRgbChange = useCallback(
     (channel: 'r' | 'g' | 'b', value: number) => {
-      const newRgba: RGBA = { ...rgba, [channel]: value / 255 };
+      const newRgba: RGBA = { ...rgba, [channel]: value / RGB_CHANNEL_MAX };
       onChange(rgbaToHsva(newRgba));
     },
     [rgba, onChange],
@@ -46,7 +51,7 @@ export function ColorInputs({ hsva, onChange }: ColorInputsProps) {
       const hsla = rgbaToHsla(rgba);
       const updated = {
         ...hsla,
-        [channel]: channel === 'h' ? value : value / 100,
+        [channel]: channel === 'h' ? value : value / COLOR_PERCENT_SCALE,
       };
       onChange(rgbaToHsva(hslaToRgba(updated)));
     },
@@ -73,24 +78,24 @@ export function ColorInputs({ hsva, onChange }: ColorInputsProps) {
         <div className='flex flex-1 gap-1'>
           <NumberField
             label='Red'
-            value={Math.round(rgba.r * 255)}
+            value={Math.round(rgba.r * RGB_CHANNEL_MAX)}
             onChange={(v) => handleRgbChange('r', v)}
             min={0}
-            max={255}
+            max={RGB_CHANNEL_MAX}
           />
           <NumberField
             label='Green'
-            value={Math.round(rgba.g * 255)}
+            value={Math.round(rgba.g * RGB_CHANNEL_MAX)}
             onChange={(v) => handleRgbChange('g', v)}
             min={0}
-            max={255}
+            max={RGB_CHANNEL_MAX}
           />
           <NumberField
             label='Blue'
-            value={Math.round(rgba.b * 255)}
+            value={Math.round(rgba.b * RGB_CHANNEL_MAX)}
             onChange={(v) => handleRgbChange('b', v)}
             min={0}
-            max={255}
+            max={RGB_CHANNEL_MAX}
           />
         </div>
       )}
@@ -104,21 +109,21 @@ export function ColorInputs({ hsva, onChange }: ColorInputsProps) {
                 value={Math.round(hsva.h)}
                 onChange={(v) => handleHslChange('h', v)}
                 min={0}
-                max={360}
+                max={HUE_CYCLE_DEGREES}
               />
               <NumberField
                 label='Saturation'
-                value={Math.round(hsla.s * 100)}
+                value={Math.round(hsla.s * COLOR_PERCENT_SCALE)}
                 onChange={(v) => handleHslChange('s', v)}
                 min={0}
-                max={100}
+                max={COLOR_PERCENT_SCALE}
               />
               <NumberField
                 label='Lightness'
-                value={Math.round(hsla.l * 100)}
+                value={Math.round(hsla.l * COLOR_PERCENT_SCALE)}
                 onChange={(v) => handleHslChange('l', v)}
                 min={0}
-                max={100}
+                max={COLOR_PERCENT_SCALE}
               />
             </div>
           );

@@ -14,6 +14,7 @@ import { HueSlider } from './HueSlider';
 import { AlphaSlider } from './AlphaSlider';
 import { ColorInputs } from './ColorInputs';
 import { DocumentColorSwatches } from './DocumentColorSwatches';
+import { HUE_CYCLE_DEGREES } from './metrics';
 
 /**
  * A rotation (degrees, about the normalized box centre) → the 2×3 gradient
@@ -27,9 +28,10 @@ import { DocumentColorSwatches } from './DocumentColorSwatches';
 export function rotationToGradientTransform(
   deg: number,
 ): GradientTransform | undefined {
-  const norm = ((deg % 360) + 360) % 360;
+  const norm =
+    ((deg % HUE_CYCLE_DEGREES) + HUE_CYCLE_DEGREES) % HUE_CYCLE_DEGREES;
   if (norm === 0) return undefined;
-  const rad = (norm * Math.PI) / 180;
+  const rad = (norm * Math.PI) / (HUE_CYCLE_DEGREES / 2);
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
   return [
@@ -47,8 +49,12 @@ export function rotationFromGradientTransform(
   transform: GradientTransform | undefined,
 ): number {
   if (!transform) return 0;
-  const deg = (Math.atan2(transform[3], transform[0]) * 180) / Math.PI;
-  return Math.round(((deg % 360) + 360) % 360);
+  const deg =
+    (Math.atan2(transform[3], transform[0]) * (HUE_CYCLE_DEGREES / 2)) /
+    Math.PI;
+  return Math.round(
+    ((deg % HUE_CYCLE_DEGREES) + HUE_CYCLE_DEGREES) % HUE_CYCLE_DEGREES,
+  );
 }
 
 interface GradientPanelProps {
@@ -153,7 +159,7 @@ export function GradientPanel({
             value={Math.round(paint.angle)}
             onChange={(e) => handleAngleChange(Number(e.target.value))}
             min={0}
-            max={360}
+            max={HUE_CYCLE_DEGREES}
           />
         </label>
       )}
@@ -175,7 +181,7 @@ export function GradientPanel({
             value={rotationFromGradientTransform(paint.transform)}
             onChange={(e) => handleRotateChange(Number(e.target.value))}
             min={0}
-            max={360}
+            max={HUE_CYCLE_DEGREES}
           />
         </label>
       )}

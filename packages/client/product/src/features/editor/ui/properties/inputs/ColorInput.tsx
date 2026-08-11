@@ -57,7 +57,7 @@ export function ColorInput({
   swatchAppearance,
   showHexPrefix = true,
   valueAlign = 'right',
-  ariaLabel,
+  ariaLabel = 'Edit color',
 }: ColorInputProps) {
   const doc = useWorkspaceDoc();
   const node = useSceneNode(nodeId ?? '');
