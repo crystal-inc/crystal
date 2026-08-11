@@ -1,5 +1,5 @@
-import { useId, useState, type ReactNode } from 'react';
-import { Input } from '@repo/ui-kit/inputs/Input';
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
 import {
   asPureReference,
   bindingTargetKey,
@@ -69,6 +69,26 @@ function formatPx(value: number, precision: number): string {
     : String(Math.round(value));
 }
 
+type ScrubAwareValueSourceInputProps = Omit<
+  ComponentProps<typeof ValueSourceInput>,
+  'text'
+> & {
+  focused: boolean;
+  draft: string;
+  precision: number;
+};
+
+function ScrubAwareValueSourceInput({
+  focused,
+  draft,
+  precision,
+  ...props
+}: ScrubAwareValueSourceInputProps) {
+  const { state } = useInputContext();
+  const displayText = formatPx(Number(state.displayValue), precision);
+  return <ValueSourceInput {...props} text={focused ? draft : displayText} />;
+}
+
 /**
  * A property-panel number field that ALSO accepts advanced values — math
  * (`25 + 3`), unit literals (`1rem`, `50%`), and variable references
@@ -127,9 +147,10 @@ export function SourceablePropertyInput({
   const generatedInputId = useId();
   const inputId = suppliedInputId ?? generatedInputId;
   const stringLabel = typeof label === 'string' ? label : undefined;
-  const inputAriaLabel = ariaLabel !== undefined && ariaLabel !== stringLabel
-    ? ariaLabel
-    : undefined;
+  const inputAriaLabel =
+    ariaLabel !== undefined && ariaLabel !== stringLabel
+      ? ariaLabel
+      : undefined;
   const { begin, preview, end, cancel } = useOwnedLiveEditSession();
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
@@ -158,13 +179,10 @@ export function SourceablePropertyInput({
   // A non-trivial source entry (unit literal / expression) gets the quiet `=`
   // glyph. A pure reference belongs to the binding pill (parent), and a plain
   // number leaves no entry at all.
-  const hasNonTrivialSource = entrySource !== null && asPureReference(entrySource) === null;
+  const hasNonTrivialSource =
+    entrySource !== null && asPureReference(entrySource) === null;
 
   const pxText = formatPx(value, precision);
-
-  // When focused, the editor shows the editable draft; when idle, the resolved
-  // px. The same `<input>` stays mounted across the swap.
-  const text = focused ? draft : pxText;
 
   function seedDraftOnFocus() {
     // Seed the editable draft from the stored source string, or the formatted
@@ -175,15 +193,15 @@ export function SourceablePropertyInput({
   }
 
   async function commit(committed: string) {
+    // A scrub (or target switch) can leave the native input focused while this
+    // component has already exited source-edit mode. Ignore its later debounced
+    // blur; otherwise numeric scrub presentation would be committed as source.
+    if (!focused) return;
     setFocused(false);
     setDraft('');
     const trimmed = committed.trim();
     const numericValue = Number(trimmed);
-    if (
-      editBinding &&
-      trimmed.length > 0 &&
-      Number.isFinite(numericValue)
-    ) {
+    if (editBinding && trimmed.length > 0 && Number.isFinite(numericValue)) {
       // A domain-owned binding must also own direct keyboard commits, not
       // only label scrubs. This matters for semantic values such as a text
       // cursor's stored font size: writing the node's generic value source
@@ -259,12 +277,30 @@ export function SourceablePropertyInput({
     if (patch) preview({ kind: 'node', id: nodeId, patch });
   }
 
+  function handleScrubStart() {
+    // Pointer-lock scrubbing can start while this input still owns DOM focus.
+    // Leave source-edit presentation without blurring (blur would commit the
+    // abandoned text after its debounce) so the numeric draft wins immediately.
+    setFocused(false);
+    setDraft('');
+    setError(false);
+    if (editBinding) editBinding.begin();
+    else begin();
+  }
+
+  function handleDraftChange(next: string) {
+    // The label's pointerdown deliberately preserves DOM focus. If the user
+    // types again after scrubbing, re-enter source editing on that first input.
+    setFocused(true);
+    setDraft(next);
+  }
+
   return (
-    <div className="relative">
+    <div className='relative'>
       <Input.Provider
         value={value}
         onChange={handleScrub}
-        onScrubStart={editBinding?.begin ?? begin}
+        onScrubStart={handleScrubStart}
         onScrubEnd={editBinding?.end ?? end}
         onScrubCancel={editBinding?.cancel ?? cancel}
         min={min}
@@ -275,15 +311,19 @@ export function SourceablePropertyInput({
       >
         <Input.Root variant={variant} className={className}>
           {label && (
-            <Input.DragLabel htmlFor={stringLabel === undefined ? undefined : inputId}>
+            <Input.DragLabel
+              htmlFor={stringLabel === undefined ? undefined : inputId}
+            >
               {label}
             </Input.DragLabel>
           )}
 
-          <ValueSourceInput
+          <ScrubAwareValueSourceInput
             id={inputId}
-            text={text}
-            onTextChange={setDraft}
+            focused={focused}
+            draft={draft}
+            precision={precision}
+            onTextChange={handleDraftChange}
             onCommit={commit}
             onFocus={seedDraftOnFocus}
             variableType={variableType}
@@ -295,14 +335,14 @@ export function SourceablePropertyInput({
             // (`w-full min-w-0`). Putting `flex-1` on the input instead is inert
             // (its parent is the block `relative` wrapper) and the input overflows
             // the cell to the right.
-            containerClassName="flex-1 min-w-0"
-            className="w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums"
+            containerClassName='flex-1 min-w-0'
+            className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums'
           />
 
           {hasNonTrivialSource && !focused && (
             <span
               aria-hidden
-              className="shrink-0 text-[var(--foreground-muted)]/40 text-caption select-none"
+              className='shrink-0 text-[var(--foreground-muted)]/40 text-caption select-none'
             >
               =
             </span>
@@ -316,8 +356,8 @@ export function SourceablePropertyInput({
 
       {error && (
         <div
-          role="alert"
-          className="absolute -bottom-4 left-0 text-caption truncate max-w-full text-red-400/70"
+          role='alert'
+          className='absolute -bottom-4 left-0 text-caption truncate max-w-full text-red-400/70'
         >
           Invalid value
         </div>

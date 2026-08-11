@@ -38,9 +38,17 @@ interface ColorAdvancedSectionProps {
 }
 
 /** Sensible starting modifier when the user adds one. */
-const DEFAULT_MODIFIER: ColorModifier = { type: 'lighten', value: '0.2', space: 'srgb' };
+const DEFAULT_MODIFIER: ColorModifier = {
+  type: 'lighten',
+  value: '0.2',
+  space: 'srgb',
+};
 
-export function ColorAdvancedSection({ nodeId, target, paint }: ColorAdvancedSectionProps) {
+export function ColorAdvancedSection({
+  nodeId,
+  target,
+  paint,
+}: ColorAdvancedSectionProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
@@ -55,8 +63,14 @@ export function ColorAdvancedSection({ nodeId, target, paint }: ColorAdvancedSec
     // For a plain color (no entry), pass the current resolved hex as baseSource
     // so the op creates `{ source: '<hex>', modifier }`. For a bound color the
     // entry exists and baseSource is ignored.
-    const baseSource = paint.type === 'solid' ? rgbaToHex8(paint.color) : undefined;
-    void setColorModifier({ nodeId, target, modifier: DEFAULT_MODIFIER, baseSource });
+    const baseSource =
+      paint.type === 'solid' ? rgbaToHex8(paint.color) : undefined;
+    void setColorModifier({
+      nodeId,
+      target,
+      modifier: DEFAULT_MODIFIER,
+      baseSource,
+    });
   }
 
   function change(next: ColorModifier) {
@@ -68,29 +82,37 @@ export function ColorAdvancedSection({ nodeId, target, paint }: ColorAdvancedSec
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <span className="text-caption font-medium text-[var(--foreground-muted)]">
+    <div className='flex flex-col gap-1.5'>
+      <div className='flex h-7 items-center justify-between'>
+        <span className='text-label font-medium text-foreground-secondary'>
           Advanced
         </span>
         <IconButton
           icon={Settings2}
-          variant="compact"
+          variant='compact'
           size={12}
           onClick={() => setShowAdvanced((v) => !v)}
-          title={showAdvanced ? 'Hide advanced color options' : 'Show advanced color options'}
+          title={
+            showAdvanced
+              ? 'Hide advanced color options'
+              : 'Show advanced color options'
+          }
           active={showAdvanced}
         />
       </div>
 
       {showAdvanced &&
         (modifier ? (
-          <ColorModifierEditor modifier={modifier} onChange={change} onRemove={remove} />
+          <ColorModifierEditor
+            modifier={modifier}
+            onChange={change}
+            onRemove={remove}
+          />
         ) : (
           <button
-            type="button"
+            type='button'
             onClick={addModifier}
-            className="self-start text-caption text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+            className='h-7 self-start rounded-md px-2 text-caption text-foreground-muted transition-colors hover:bg-foreground/6 hover:text-foreground'
           >
             + Modify
           </button>

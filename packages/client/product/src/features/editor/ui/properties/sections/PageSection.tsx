@@ -1,13 +1,17 @@
 import { useRef, useState } from 'react';
 import { Grid3X3, Square } from '@repo/ui-kit/icons';
 import { rgbaToHex, hexToRgba, type Paint } from '@repo/paint';
-import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
+import { ColorSwatch } from '@repo/ui-kit/color';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import {
   useCanvasPreferences,
   type CanvasBackgroundPattern,
 } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useOwnedCanvasBackgroundLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
+import {
+  CANVAS_COLOR_PICKER,
+  EditorColorPickerPopover,
+} from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { Properties } from '../index';
 
 /** Empty-state right-panel section: per-document canvas properties.
@@ -16,11 +20,12 @@ import { Properties } from '../index';
  *  one panel, not two. */
 export function PageSection() {
   const { background: canvasBg, setBackground } = useCanvasPreferences();
-  const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
+  const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   // A color-picker DRAG fires onChange every frame; route it through the
   // batch-on-release gesture so the whole drag previews live on the canvas
   // while the stored per-user preference stays untouched until release.
-  const { begin, preview, commit, cancel } = useOwnedCanvasBackgroundLiveEditSession();
+  const { begin, preview, commit, cancel } =
+    useOwnedCanvasBackgroundLiveEditSession();
   const draggingRef = useRef(false);
 
   const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };
@@ -46,7 +51,11 @@ export function PageSection() {
             value={canvasBg.pattern}
             onChange={(pattern) => setBackground({ pattern })}
             options={[
-              { value: 'dots', title: 'Dotted', content: <Grid3X3 size={14} /> },
+              {
+                value: 'dots',
+                title: 'Dotted',
+                content: <Grid3X3 size={14} />,
+              },
               { value: 'plain', title: 'Plain', content: <Square size={14} /> },
             ]}
           />
@@ -55,24 +64,24 @@ export function PageSection() {
         <Properties.Field>
           <button
             type='button'
-            onClick={(e) =>
-              setAnchorRect(
-                (e.currentTarget as HTMLElement).getBoundingClientRect(),
-              )
-            }
+            onClick={(event) => setAnchorElement(event.currentTarget)}
             className='flex items-center gap-2 h-7 px-2 rounded-md cursor-pointer text-label text-foreground hover:bg-[var(--surface-hover)] transition-colors w-full'
             style={{
               background: 'var(--panel-input-bg)',
             }}
           >
             <ColorSwatch paint={paint} size={14} />
-            <span className='tabular-nums truncate flex-1 text-left'>{hex}</span>
+            <span className='tabular-nums truncate flex-1 text-left'>
+              {hex}
+            </span>
           </button>
         </Properties.Field>
-        {anchorRect && (
-          <ColorPickerPopover
+        {anchorElement && (
+          <EditorColorPickerPopover
+            anchorElement={anchorElement}
             paint={paint}
             opacity={1}
+            capabilities={CANVAS_COLOR_PICKER}
             onChange={handleColorChange}
             onInteractionStart={() => {
               draggingRef.current = true;
@@ -89,9 +98,8 @@ export function PageSection() {
               // completed drag already committed).
               draggingRef.current = false;
               cancel();
-              setAnchorRect(null);
+              setAnchorElement(null);
             }}
-            anchorRect={anchorRect}
           />
         )}
       </Properties.Stack>

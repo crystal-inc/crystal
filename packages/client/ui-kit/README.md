@@ -12,6 +12,8 @@ src/
 │   └── cn.ts                   — clsx wrapper
 ├── hooks/                      — useDraftEditor (draft + commit-on-Enter/blur + cancel-on-Escape + parse-error machinery)
 ├── icons/                      — the icon system: hugeicons re-exports + bespoke inline SVGs
+├── graphics/
+│   └── AspectPreview.tsx       — a proportion/aspect preview glyph; presentational, `aria-hidden`, sized by a `box` prop
 ├── buttons/
 │   ├── Button.tsx              — general button primitive
 │   ├── IconButton.tsx          — variant-aware icon button
@@ -69,6 +71,7 @@ No top-level barrel. Each component is exported under its own path:
 
 ```ts
 import { cn } from "@repo/ui-kit/utils/cn";
+import { AspectPreview } from "@repo/ui-kit/graphics/AspectPreview";
 import { IconButton } from "@repo/ui-kit/buttons/IconButton";
 import { Panel } from "@repo/ui-kit/containers/Panel";
 import { Input } from "@repo/ui-kit/inputs/Input";

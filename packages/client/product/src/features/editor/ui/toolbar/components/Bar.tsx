@@ -1,35 +1,59 @@
-import { Children, type CSSProperties, type ReactNode } from 'react'
-import { Pill } from '@repo/ui-kit/containers/Pill'
-import { useToolbarContext } from '../context/ToolbarContext'
+import { Children, type CSSProperties, type ReactNode } from 'react';
+import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
+import { Pill } from '@repo/ui-kit/containers/Pill';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { useToolbarContext } from '../context/ToolbarContext';
+import {
+  TOOLBAR_SURFACE_PADDING_CLASS_NAME,
+  TOOLBAR_SURFACE_RADIUS,
+} from '../metrics';
 
 interface ToolbarBarProps {
-  children: ReactNode
-  className?: string
-  style?: CSSProperties
-  glass?: boolean
+  children: ReactNode;
+  className?: string;
+  style?: CSSProperties;
+  glass?: boolean;
 }
 
-/** Glass pill wrapper that lays out toolbar items horizontally or vertically.
+/** Toolbar container that uses the floating surface only for default-horizontal layout.
  *  When there's exactly ONE child, padding is dropped so the child's active
- *  state can fill the pill edge-to-edge (matches the Move-pill look). */
+ *  state can fill the edge-to-edge legacy pill. */
 export function ToolbarBar({ children, className, style, glass = true }: ToolbarBarProps) {
-  const { state } = useToolbarContext()
-  const direction = state.orientation === 'horizontal' ? 'flex-row' : 'flex-col'
-  const isSolo = Children.count(children) === 1
-  const isCompact = state.variant === 'compact'
-
-  // Padding priority: solo pills always drop padding (so the lone child fills
-  // the pill edge-to-edge), even in compact mode. Otherwise compact tightens
-  // padding to !p-0.5; default mode leaves Pill's own p-1 in place.
-  const layoutClassName = `${direction} ${isSolo ? '!p-0' : isCompact ? '!p-0.5' : ''} transition-[padding] duration-300 ${className ?? ''}`
+  const { state } = useToolbarContext();
+  const direction = state.orientation === 'horizontal' ? 'flex-row' : 'flex-col';
+  const isSolo = Children.count(children) === 1;
+  const isCompact = state.variant === 'compact';
+  const isUnifiedHorizontal = state.orientation === 'horizontal' && state.variant === 'default';
+  const layoutClassName = cn(
+    direction,
+    isSolo ? '!p-0' : isCompact ? '!p-0.5' : undefined,
+    'transition-[padding] duration-300',
+    className,
+  );
 
   if (!glass) {
     return (
-      <div className={`flex items-center rounded-full p-1 ${layoutClassName}`} style={style}>
+      <div className={cn('flex items-center rounded-full p-1', layoutClassName)} style={style}>
         {children}
       </div>
-    )
+    );
   }
 
-  return <Pill className={layoutClassName} style={style}>{children}</Pill>
+  if (isUnifiedHorizontal) {
+    return (
+      <FloatingContainer
+        radius={TOOLBAR_SURFACE_RADIUS}
+        className={cn(
+          'flex h-12 items-center',
+          TOOLBAR_SURFACE_PADDING_CLASS_NAME,
+          layoutClassName,
+        )}
+        style={style}
+      >
+        {children}
+      </FloatingContainer>
+    );
+  }
+
+  return <Pill className={layoutClassName} style={style}>{children}</Pill>;
 }

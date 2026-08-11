@@ -143,7 +143,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
   return (
     <div
       className="flex flex-col w-[180px] rounded-lg overflow-hidden border border-[var(--panel-separator)]"
-      style={{ background: 'var(--white)' }}
+      style={{ background: 'var(--app-surface-bg)' }}
     >
       {/* Sidebar header — mirrors the right-panel `Section` pattern: label
        *  on the left, `+` action on the right, hairline below. */}

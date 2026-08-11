@@ -1,5 +1,6 @@
 import type { FramePreset } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { createPresetFrame } from '@/features/editor/core/operations/createPresetFrame';
 
@@ -24,5 +25,10 @@ export async function createPresetFrameFromViewport(preset: FramePreset): Promis
 
   if (result.ok) {
     useSelectionStore.getState().select(result.data!.frameId);
+    // Return to move so the inspector flips from the size list to the new
+    // frame's properties. Without this the frame tool stays active and
+    // `useInspectorContent` — which now ranks the tool above selection —
+    // would keep showing presets forever.
+    useToolStore.getState().setTool('move');
   }
 }

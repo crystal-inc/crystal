@@ -42,7 +42,8 @@ pub struct SnapLine {
     pub value: f32,
 }
 
-/// A container label (frame/section/component-set name) above a node's box.
+/// A text label above a node's box: a container name (frame/section/
+/// component-set), a measurement number, or the selection size badge.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChromeLabel {
     pub bbox: ChromeBox,
@@ -50,6 +51,11 @@ pub struct ChromeLabel {
     pub color: u32,
     pub selected: bool,
     pub hovered: bool,
+    /// The selection "W × H" size badge. It right-aligns to the box's top-RIGHT
+    /// corner; every other label left-aligns at the top-LEFT, so a selected
+    /// container shows its name and its size on opposite ends of the same edge
+    /// instead of painting them over each other.
+    pub size_badge: bool,
     pub text: String,
 }
 

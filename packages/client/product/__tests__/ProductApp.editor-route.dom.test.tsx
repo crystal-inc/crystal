@@ -20,9 +20,8 @@ import {
  * it is not what decides which contexts the route publishes.
  */
 vi.mock('@/features/editor/templates/primary', async () => {
-  const { TopBarWorkspace } = await import(
-    '@/features/editor/templates/primary/TopBarWorkspace'
-  );
+  const { TopBarWorkspace } =
+    await import('@/features/editor/templates/primary/TopBarWorkspace');
   return {
     PrimaryLayout: () => (
       <header aria-label='Editor titlebar'>
@@ -102,6 +101,23 @@ describe('ProductApp editor route composition', () => {
     expect(await screen.findByText('Landing page')).toBeTruthy();
   });
 
+  it('uses the compact titlebar rhythm for the workspace identity', async () => {
+    renderWithCatalog();
+
+    const titlebar = await screen.findByRole('banner', {
+      name: 'Editor titlebar',
+    });
+    const name = await screen.findByText('Landing page');
+    const cluster = name.parentElement;
+    const folder = titlebar.querySelector('svg');
+
+    expect(cluster?.classList.contains('gap-1.5')).toBe(true);
+    expect(name.classList.contains('text-label')).toBe(true);
+    expect(folder?.getAttribute('width')).toBe('16');
+    expect(folder?.getAttribute('height')).toBe('16');
+    expect(folder?.getAttribute('stroke-width')).toBe('1.5');
+  });
+
   it('renames the open workspace from the editor top bar', async () => {
     const user = userEvent.setup();
     const { catalog } = renderWithCatalog();
@@ -110,6 +126,9 @@ describe('ProductApp editor route composition', () => {
     const field = await screen.findByRole('textbox', {
       name: 'Workspace name',
     });
+    expect(field.classList.contains('h-7')).toBe(true);
+    expect(field.classList.contains('text-label')).toBe(true);
+    expect(field.classList.contains('rounded-[9px]')).toBe(true);
     await user.clear(field);
     await user.type(field, 'Renamed{Enter}');
 

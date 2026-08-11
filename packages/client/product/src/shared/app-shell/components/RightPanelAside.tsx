@@ -16,8 +16,10 @@ import { usePanelContext } from '@/shared/panel';
  */
 export type RightPanelPlacement = 'track' | 'overlay';
 
-interface AppShellRightPanelAsideProps
-  extends Omit<ComponentPropsWithoutRef<'aside'>, 'children'> {
+interface AppShellRightPanelAsideProps extends Omit<
+  ComponentPropsWithoutRef<'aside'>,
+  'children'
+> {
   placement: RightPanelPlacement;
   children: ReactNode;
 }
@@ -27,7 +29,9 @@ export function AppShellRightPanelAside({
   children,
   className,
   style,
-  'aria-label': ariaLabel = placement === 'track' ? 'Right panel' : 'Right overlay',
+  'aria-label': ariaLabel = placement === 'track'
+    ? 'Right panel'
+    : 'Right overlay',
   ...props
 }: AppShellRightPanelAsideProps) {
   const {
@@ -52,13 +56,18 @@ export function AppShellRightPanelAside({
       className={cn(
         placement === 'track'
           ? 'relative min-h-0 shrink-0 overflow-hidden'
-          : 'z-40 min-h-0 overflow-hidden',
+          : 'z-40 min-h-0 overflow-visible',
         className,
       )}
       style={
         placement === 'track'
           ? { ...style, width: rightCollapsed ? 0 : width + offset }
-          : { ...style, position: 'absolute', ...inset, width: rightCollapsed ? 0 : width }
+          : {
+              ...style,
+              position: 'absolute',
+              ...inset,
+              width: rightCollapsed ? 0 : width,
+            }
       }
     >
       {rightCollapsed ? null : placement === 'track' ? (
