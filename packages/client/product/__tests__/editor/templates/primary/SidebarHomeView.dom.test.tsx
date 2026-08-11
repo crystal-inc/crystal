@@ -10,14 +10,19 @@ import {
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 const toggleWorkSpace = vi.hoisted(() => vi.fn());
+const workSpaceOpen = vi.hoisted(() => ({ value: false }));
 
 vi.mock('@/features/editor/templates/primary/WorkSpaceContext', () => ({
-  useWorkSpace: () => ({ open: false, toggle: toggleWorkSpace }),
+  useWorkSpace: () => ({
+    open: workSpaceOpen.value,
+    toggle: toggleWorkSpace,
+  }),
 }));
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  workSpaceOpen.value = false;
   useSelectionStore.getState().clearSelection();
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
   vi.restoreAllMocks();
@@ -140,6 +145,44 @@ describe('SidebarHomeView', () => {
       expect(row.classList.contains('text-menu-item')).toBe(false);
       expect(row.classList.contains('text-app-menu')).toBe(false);
     }
+  });
+
+  it('uses the layer selection surface for selected content rows', async () => {
+    workSpaceOpen.value = true;
+    const { user } = await renderView();
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    const rows = [
+      screen.getByRole('button', { name: 'New chat' }),
+      screen.getByRole('button', { name: 'Variables' }),
+      screen.getByRole('button', { name: 'Untitled chat' }),
+    ];
+
+    for (const row of rows) {
+      expect(
+        row.classList.contains(
+          'aria-[pressed=true]:bg-[var(--panel-input-bg)]',
+        ),
+      ).toBe(true);
+      expect(
+        row.classList.contains('aria-[pressed=true]:bg-app-menu-selected'),
+      ).toBe(false);
+    }
+  });
+
+  it('starts root layer rows at the same inset as the Layers heading', async () => {
+    await renderView();
+
+    const headingContainer = screen.getByRole('heading', {
+      level: 2,
+      name: 'Layers',
+    }).parentElement;
+    const rootRows = screen.getByRole('tree').firstElementChild;
+
+    expect(headingContainer?.classList.contains('px-2')).toBe(true);
+    expect(rootRows?.classList.contains('px-2')).toBe(true);
+    expect(rootRows?.classList.contains('px-5')).toBe(false);
   });
 
   it('scrolls the layer tree only — the actions and tasks stay put', async () => {
