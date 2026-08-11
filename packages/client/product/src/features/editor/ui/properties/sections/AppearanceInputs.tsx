@@ -6,35 +6,39 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import type { BlendMode } from '@repo/paint';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import {
   MixedValuesPopover,
   type MixedValueItem,
 } from '../components/MixedValuesPopover';
 import { Blend } from '@repo/ui-kit/icons';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
-export function AppearanceInputs({ ids }: { ids: readonly string[] }) {
+export function AppearanceInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
   const { exists, opacity, blendMode, setOpacity, setBlendMode } =
-    useAppearance(ids);
-  const nodes = useSceneNodes(ids);
+    useAppearance(selection.targets);
+  const { nodes } = selection;
 
   const opacityItems = useMemo<MixedValueItem[] | null>(
     () =>
-      ids.length < 2
+      selection.targets.length < 2
         ? null
         : nodes.map((n) => ({
             id: n.id,
             name: n.name,
             display: `${Math.round(n.components.appearance.opacity * 100)}%`,
           })),
-    [ids.length, nodes],
+    [nodes, selection.targets.length],
   );
 
   if (!exists) return null;
   // Single-selection callers thread variable-binding state via the first id;
   // multi-selection legs deliberately bypass binding plumbing (binding fan-out
   // lives on the variable picker, not the property panel).
-  const nodeId = ids.length === 1 ? ids[0] : undefined;
+  const nodeId = selection.bindingNodeId;
 
   return (
     <Properties.Section label='Appearance' defaultOpen={false}>

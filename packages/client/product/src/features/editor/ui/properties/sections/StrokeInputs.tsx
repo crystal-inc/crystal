@@ -26,6 +26,7 @@ import {
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /** Per-side stroke-width inputs, ordered + iconed to mirror the padding grid
  *  (top / right / bottom / left → a 2×2 grid). */
@@ -76,7 +77,11 @@ const DEFAULT_STROKE_PAINT: Paint = {
   color: { r: 0, g: 0, b: 0, a: 1 },
 };
 
-export function StrokeInputs({ ids }: { ids: readonly string[] }) {
+export function StrokeInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
   const {
     strokes,
     mixed,
@@ -89,8 +94,8 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
     toggleStrokeWeightMode,
     collapseTo,
     clearAll,
-  } = useStroke(ids);
-  const nodeId = ids.length === 1 ? ids[0] : '';
+  } = useStroke(selection.targets);
+  const nodeId = selection.bindingNodeId ?? '';
 
   // Keep the Mixed row mounted while its collapse picker is open (see FillInputs).
   const [collapsing, setCollapsing] = useState(false);
@@ -103,7 +108,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
       showDisclosure={hasContent}
       empty={!hasContent}
       action={
-        ids.length >= 1 ? (
+        selection.targets.length >= 1 ? (
           <SectionAddButton
             label={mixed ? 'Replace mixed strokes' : 'Add stroke'}
             onClick={

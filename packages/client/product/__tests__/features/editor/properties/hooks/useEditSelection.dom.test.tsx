@@ -1,3 +1,4 @@
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 /**
  * `useEditSelection` is the semantic multi-target property write fan-out. It
  * routes per-id intents through `useLiveEditSession`:
@@ -19,7 +20,7 @@ import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, type ResolvedSceneTarget } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -61,23 +62,25 @@ async function setup(): Promise<{
   return { doc, localScene, wrapper };
 }
 
-const setOpacityIntent = (value: number) => (nodeId: string) => ({
-  kind: 'set-property' as const,
-  target: { kind: 'node' as const, nodeId },
-  property: {
-    kind: 'component-field' as const,
-    component: 'appearance' as const,
-    path: ['opacity'] as const,
-  },
-  value,
-});
+const setOpacityIntent =
+  (value: number) =>
+  ({ target }: ResolvedSceneTarget) => ({
+    kind: 'set-property' as const,
+    target,
+    property: {
+      kind: 'component-field' as const,
+      component: 'appearance' as const,
+      path: ['opacity'] as const,
+    },
+    value,
+  });
 
 const opacity = (doc: WorkspaceDoc, id: string) =>
   doc.getPages()[0].sceneGraph.getNode(id)?.components.appearance.opacity;
 
 /** renderHook value: both the fan-out and the gesture lifecycle. */
 const useHarness = (ids: readonly string[]) => ({
-  edit: useEditSelection(ids),
+  edit: useEditSelection(useResolvedNodeTargets(ids)),
   gesture: useLiveEditSession(),
 });
 

@@ -4,6 +4,7 @@ import { PropertyInput } from '../inputs';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { DEFAULT_POLYGON_POINT_COUNT } from '@repo/engine/nodes';
 import { DEFAULT_STAR_INNER_RATIO } from '@repo/engine/geometry';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /**
  * Radial-shape parameters for a polygon/star selection: a Count field (integer,
@@ -13,9 +14,19 @@ import { DEFAULT_STAR_INNER_RATIO } from '@repo/engine/geometry';
  * the "Mixed" placeholder. Writes route through the canonical `radialShape`
  * component patch and never rewrite the node type.
  */
-export function RadialShapeInputs({ ids }: { ids: readonly string[] }) {
-  const { exists, isStar, pointCount, innerRatio, setPointCount, setInnerRatio } =
-    useRadialShape(ids);
+export function RadialShapeInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
+  const {
+    exists,
+    isStar,
+    pointCount,
+    innerRatio,
+    setPointCount,
+    setInnerRatio,
+  } = useRadialShape(selection.targets);
 
   if (!exists) return null;
 
@@ -24,8 +35,8 @@ export function RadialShapeInputs({ ids }: { ids: readonly string[] }) {
       <Properties.Field>
         <Properties.Grid>
           <PropertyInput
-            label="Count"
-            ariaLabel="Count"
+            label='Count'
+            ariaLabel='Count'
             value={valueOrFallback(pointCount, DEFAULT_POLYGON_POINT_COUNT)}
             onChange={setPointCount}
             min={3}
@@ -35,11 +46,13 @@ export function RadialShapeInputs({ ids }: { ids: readonly string[] }) {
           />
           {isStar && (
             <PropertyInput
-              label="Ratio"
-              ariaLabel="Star ratio"
-              value={valueOrFallback(innerRatio, DEFAULT_STAR_INNER_RATIO) * 100}
+              label='Ratio'
+              ariaLabel='Star ratio'
+              value={
+                valueOrFallback(innerRatio, DEFAULT_STAR_INNER_RATIO) * 100
+              }
               onChange={(v) => setInnerRatio(v / 100)}
-              suffix="%"
+              suffix='%'
               min={0.1}
               max={100}
               step={1}

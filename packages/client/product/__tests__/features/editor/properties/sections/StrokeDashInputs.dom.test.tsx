@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
@@ -21,7 +22,9 @@ async function setupStroke() {
   });
   page.sceneGraph.addNode(rect);
 
-  rendered.rerender(<StrokeInputs ids={[rect.id]} />);
+  rendered.rerender(
+    <PropertyPanelSelectionHarness ids={[rect.id]} component={StrokeInputs} />,
+  );
   return { doc, user, nodeId: rect.id };
 }
 

@@ -33,7 +33,6 @@ import {
   applyMarkAtScope,
   applyParagraphAttrAtScope,
   applyListKindAtScope,
-  applyTextVerticalAlign,
 } from '@/features/editor/core/text/applyTextEdit';
 import type { ListKind } from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/variables';
@@ -41,6 +40,8 @@ import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
 import { useTextMarkNumberEditBinding } from '@/features/editor/core/workspace/useTextMarkNumberEditBinding';
 import { createSetPropertyIntent } from '@repo/engine/operations';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 interface ToggleOption<T extends string> {
   value: T;
@@ -189,6 +190,17 @@ const PARAGRAPH_SPACING_TARGET: BindingTarget = {
 };
 const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
 
+const TEXT_MARK_PROPERTY = {
+  fontFamily: PROPERTY_TARGET.text.fontFamily,
+  fontSize: PROPERTY_TARGET.text.fontSize,
+  fontWeight: PROPERTY_TARGET.text.fontWeight,
+  lineHeight: PROPERTY_TARGET.text.lineHeight,
+  letterSpacing: PROPERTY_TARGET.text.letterSpacing,
+  paragraphSpacing: PROPERTY_TARGET.text.paragraphSpacing,
+  textDecoration: PROPERTY_TARGET.text.textDecoration,
+  textCase: PROPERTY_TARGET.text.textCase,
+} as const;
+
 /**
  * Text section — works for single- and multi-text selections.
  *
@@ -203,12 +215,17 @@ const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
  *    convention as `TransformInputs` (single-node binding picker, multi-node
  *    detach is a known follow-up across the whole property panel).
  */
-export function TextInputs({ ids }: { ids: readonly string[] }) {
-  const result = useText(ids);
-  const firstId = ids[0];
+export function TextInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
+  const result = useText(selection.targets);
+  const ids = selection.nodeIds;
+  const firstId = selection.bindingNodeId;
   const bindings = useNodeValueSources(firstId ?? '');
   const detach = useDetachOnEdit(firstId ?? '');
-  const edit = useEditSelection(ids);
+  const edit = useEditSelection(selection.targets);
   // Less-frequently-touched fields (paragraph spacing, decoration, case,
   // auto-resize) collapse behind the section-header toggle so the default
   // view stays focused on the most-edited typography knobs.
@@ -220,7 +237,17 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   // dispatched through `apply*AtScope`.
   const scope = useTextEditScope(ids);
 
-  const mark = (markName: string, value: unknown) => {
+  const mark = (markName: keyof typeof TEXT_MARK_PROPERTY, value: unknown) => {
+    if (scope.kind === 'whole') {
+      edit('Edit text', ({ target }) =>
+        createSetPropertyIntent(
+          target,
+          TEXT_MARK_PROPERTY[markName],
+          value as never,
+        ),
+      );
+      return;
+    }
     applyMarkAtScope(scope, ids, markName, value).catch((e) =>
       console.error('Edit text failed:', e),
     );
@@ -233,6 +260,16 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
     label: EDIT_LABEL.fontSize,
   });
   const paragraph = (attrName: string, value: unknown) => {
+    if (scope.kind === 'whole' && attrName === 'paragraphSpacing') {
+      edit('Edit paragraph spacing', ({ target }) =>
+        createSetPropertyIntent(
+          target,
+          PROPERTY_TARGET.text.paragraphSpacing,
+          value as number,
+        ),
+      );
+      return;
+    }
     applyParagraphAttrAtScope(scope, ids, attrName, value).catch((e) =>
       console.error('Edit text failed:', e),
     );
@@ -398,9 +435,13 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
             verticalAlign={verticalAlign}
             onTextAlignChange={(v) => paragraph('textAlign', v)}
             onVerticalAlignChange={(v) => {
-              applyTextVerticalAlign(ids, v).catch((error: unknown) => {
-                console.error('Edit text failed:', error);
-              });
+              edit('Edit vertical alignment', ({ target }) =>
+                createSetPropertyIntent(
+                  target,
+                  PROPERTY_TARGET.text.verticalAlign,
+                  v,
+                ),
+              );
             }}
           />
         </Properties.Field>
@@ -440,14 +481,10 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
                   options={TRIM_OPTIONS}
                   value={leadingTrim}
                   onChange={(v) =>
-                    edit(EDIT_LABEL.leadingTrim, (id) =>
+                    edit(EDIT_LABEL.leadingTrim, ({ target }) =>
                       createSetPropertyIntent(
-                        { kind: 'node', nodeId: id },
-                        {
-                          kind: 'component-field',
-                          component: 'text',
-                          path: ['leadingTrim'],
-                        },
+                        target,
+                        PROPERTY_TARGET.text.leadingTrim,
                         v as 'none' | 'cap-height',
                       ),
                     )
@@ -490,14 +527,10 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
                   options={TRUNCATE_OPTIONS}
                   value={textTruncation}
                   onChange={(v) =>
-                    edit(EDIT_LABEL.textTruncation, (id) =>
+                    edit(EDIT_LABEL.textTruncation, ({ target }) =>
                       createSetPropertyIntent(
-                        { kind: 'node', nodeId: id },
-                        {
-                          kind: 'component-field',
-                          component: 'text',
-                          path: ['textTruncation'],
-                        },
+                        target,
+                        PROPERTY_TARGET.text.textTruncation,
                         v as 'none' | 'ending',
                       ),
                     )

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   useEditingPathId,
+  useResolvedSceneTargets,
   useSelectionActions,
   useSceneActions,
 } from '@/features/editor/core/hooks';
@@ -9,6 +10,8 @@ import { PropertyInput } from '../inputs';
 import type { VertexType } from '@repo/engine/nodes';
 import { createSetStructureIntent } from '@repo/engine/operations';
 import { useEditSelection } from '../hooks/useEditSelection';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 const VERTEX_TYPES: { value: VertexType; label: string }[] = [
   { value: 'straight', label: 'Straight' },
@@ -32,7 +35,8 @@ export default function PathEditSection() {
 function PathEditBody({ editingPathId }: { editingPathId: string }) {
   const { setEditingPathId } = useSelectionActions();
   const { getNode } = useSceneActions();
-  const edit = useEditSelection([editingPathId]);
+  const { targets } = useResolvedSceneTargets([nodeSceneTarget(editingPathId)]);
+  const edit = useEditSelection(targets);
   const node = getNode(editingPathId);
 
   const [selectedVertex, setSelectedVertex] = useState<{
@@ -49,11 +53,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
     edit('Edit path', () =>
       createSetStructureIntent(
         { kind: 'node', nodeId: editingPathId },
-        {
-          kind: 'component-field',
-          component: 'path',
-          path: ['subPaths'],
-        },
+        PROPERTY_TARGET.path.subPaths,
         next,
       ),
     );

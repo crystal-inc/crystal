@@ -28,6 +28,7 @@ import { ComponentSection } from '@/features/editor/ui/properties/sections/Compo
 import { resolveInstanceSwapTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
+import { PropertyPanelSelectionHarness } from '../../../_sceneTargetTestUtils';
 
 afterEach(cleanup);
 
@@ -107,7 +108,12 @@ describe('CP-E — instance-swap component property', () => {
     const page = doc.getPages()[0]!;
 
     // 1. Create the instance-swap property on the SOURCE set (default target = Alpha).
-    rendered.rerender(<ComponentSection nodeId={sourceSetId} />);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[sourceSetId]}
+        component={ComponentSection}
+      />,
+    );
     await user.click(
       await screen.findByRole('button', { name: '+ Instance-swap property' }),
     );
@@ -137,7 +143,12 @@ describe('CP-E — instance-swap component property', () => {
     const defId = def.id;
 
     // 2. Apply the swap property to the NESTED instance's identity.
-    rendered.rerender(<ComponentSection nodeId={nestedId} />);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[nestedId]}
+        component={ComponentSection}
+      />,
+    );
     await user.click(
       await screen.findByRole('combobox', {
         name: 'Apply instance-swap property',
@@ -153,7 +164,12 @@ describe('CP-E — instance-swap component property', () => {
     });
 
     // 3. On instance A, the component picker swaps the nested instance to Beta.
-    rendered.rerender(<ComponentSection nodeId={iaId} />);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[iaId]}
+        component={ComponentSection}
+      />,
+    );
     await user.click(await screen.findByRole('combobox', { name: 'Icon' }));
     await user.click(await screen.findByRole('option', { name: 'Beta' }));
 
@@ -187,7 +203,12 @@ describe('CP-E — instance-swap component property', () => {
     ).toBe(alpha.variantId);
 
     // 5. Delete the property → nested ref + instance value cascade away.
-    rendered.rerender(<ComponentSection nodeId={sourceSetId} />);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[sourceSetId]}
+        component={ComponentSection}
+      />,
+    );
     await user.click(
       await screen.findByRole('button', { name: 'Delete Icon' }),
     );

@@ -1,16 +1,9 @@
 import { useState, type ComponentType } from 'react';
-import {
-  Rows3,
-  Columns3,
-  type IconProps,
-} from '@repo/ui-kit/icons';
+import { Rows3, Columns3, type IconProps } from '@repo/ui-kit/icons';
 import { PropertyInput } from '../inputs';
 import { PaddingShorthandInput } from '../inputs/PaddingShorthandInput';
 import { useAutoLayout } from '../hooks/useAutoLayout';
-import {
-  isDistributedAlign,
-  type PrimaryAxisAlign,
-} from '@repo/engine/layout';
+import { isDistributedAlign, type PrimaryAxisAlign } from '@repo/engine/layout';
 import { Select, type SelectOption } from '@repo/ui-kit/inputs/Select';
 import { PropertyStack } from '@repo/ui-kit/layout/PropertyGrid';
 import {
@@ -25,6 +18,7 @@ import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { Properties } from '../index';
 import { AlignmentGrid } from './AlignmentGrid';
 import { NoLayoutIcon } from './icons/NoLayoutIcon';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 type ModeOption = 'none' | 'vertical' | 'horizontal';
 
@@ -36,8 +30,8 @@ const MODE_BUTTONS: {
   title: string;
   Icon: ModeIcon;
 }[] = [
-  { value: 'none',       title: 'No layout',         Icon: NoLayoutIcon },
-  { value: 'vertical',   title: 'Vertical layout',   Icon: Rows3 },
+  { value: 'none', title: 'No layout', Icon: NoLayoutIcon },
+  { value: 'vertical', title: 'Vertical layout', Icon: Rows3 },
   { value: 'horizontal', title: 'Horizontal layout', Icon: Columns3 },
 ];
 
@@ -46,15 +40,19 @@ const MODE_BUTTONS: {
  *  selecting it just leaves distribution mode. The three `space-*` values map
  *  1:1 to `PrimaryAxisAlign`. */
 const DISTRIBUTION_OPTIONS: SelectOption[] = [
-  { value: 'packed',        label: 'Packed' },
+  { value: 'packed', label: 'Packed' },
   { value: 'space-between', label: 'Space between' },
-  { value: 'space-around',  label: 'Space around' },
-  { value: 'space-evenly',  label: 'Space evenly' },
+  { value: 'space-around', label: 'Space around' },
+  { value: 'space-evenly', label: 'Space evenly' },
 ];
 
-export function AutoLayoutModeSelector({ ids }: { ids: readonly string[] }) {
+export function AutoLayoutModeSelector({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
   const { hasAutoLayout, layout, addAutoLayout, removeAutoLayout, setMode } =
-    useAutoLayout(ids);
+    useAutoLayout(selection.targets);
 
   const currentMode: ModeOption = !hasAutoLayout
     ? 'none'
@@ -87,7 +85,11 @@ export function AutoLayoutModeSelector({ ids }: { ids: readonly string[] }) {
   );
 }
 
-export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
+export function AutoLayoutDetails({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
   const [perSidePadding, setPerSidePadding] = useState(false);
   const {
     hasAutoLayout,
@@ -104,9 +106,9 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
     paddingBottomEdit,
     setPaddingLeft,
     paddingLeftEdit,
-  } = useAutoLayout(ids);
+  } = useAutoLayout(selection.targets);
 
-  const firstId = ids.length === 1 ? ids[0] : undefined;
+  const firstId = selection.bindingNodeId;
 
   if (!hasAutoLayout) return null;
 
@@ -122,11 +124,21 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
           primary={layout!.primaryAxisAlign}
           cross={layout!.crossAxisAlign}
           mode={layout!.mode}
-          onChange={(p, c) => patchLayout({ primaryAxisAlign: p, crossAxisAlign: c })}
+          onChange={(p, c) =>
+            patchLayout({ primaryAxisAlign: p, crossAxisAlign: c })
+          }
         />
         <div className='flex-1 flex flex-col gap-0.5'>
           <Properties.Field>
-            <PropertyInput label='Gap' value={layout!.gap} onChange={setGap} editBinding={gapEdit} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'gap' }} />
+            <PropertyInput
+              label='Gap'
+              value={layout!.gap}
+              onChange={setGap}
+              editBinding={gapEdit}
+              min={0}
+              nodeId={firstId}
+              target={{ kind: 'layout', field: 'gap' }}
+            />
           </Properties.Field>
           <Properties.Field>
             <Select
@@ -135,7 +147,9 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
               value={distribution}
               options={DISTRIBUTION_OPTIONS}
               onChange={(v) =>
-                setPrimaryAxisAlign(v === 'packed' ? 'min' : (v as PrimaryAxisAlign))
+                setPrimaryAxisAlign(
+                  v === 'packed' ? 'min' : (v as PrimaryAxisAlign),
+                )
               }
             />
           </Properties.Field>
@@ -159,10 +173,42 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
       {perSidePadding && (
         <Properties.Field>
           <Properties.Grid>
-            <PropertyInput label={<PaddingTopIcon />}    value={layout!.paddingTop}    onChange={setPaddingTop}    editBinding={paddingTopEdit}    min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingTop' }} />
-            <PropertyInput label={<PaddingRightIcon />}  value={layout!.paddingRight}  onChange={setPaddingRight}  editBinding={paddingRightEdit}  min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingRight' }} />
-            <PropertyInput label={<PaddingBottomIcon />} value={layout!.paddingBottom} onChange={setPaddingBottom} editBinding={paddingBottomEdit} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingBottom' }} />
-            <PropertyInput label={<PaddingLeftIcon />}   value={layout!.paddingLeft}   onChange={setPaddingLeft}   editBinding={paddingLeftEdit}   min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingLeft' }} />
+            <PropertyInput
+              label={<PaddingTopIcon />}
+              value={layout!.paddingTop}
+              onChange={setPaddingTop}
+              editBinding={paddingTopEdit}
+              min={0}
+              nodeId={firstId}
+              target={{ kind: 'layout', field: 'paddingTop' }}
+            />
+            <PropertyInput
+              label={<PaddingRightIcon />}
+              value={layout!.paddingRight}
+              onChange={setPaddingRight}
+              editBinding={paddingRightEdit}
+              min={0}
+              nodeId={firstId}
+              target={{ kind: 'layout', field: 'paddingRight' }}
+            />
+            <PropertyInput
+              label={<PaddingBottomIcon />}
+              value={layout!.paddingBottom}
+              onChange={setPaddingBottom}
+              editBinding={paddingBottomEdit}
+              min={0}
+              nodeId={firstId}
+              target={{ kind: 'layout', field: 'paddingBottom' }}
+            />
+            <PropertyInput
+              label={<PaddingLeftIcon />}
+              value={layout!.paddingLeft}
+              onChange={setPaddingLeft}
+              editBinding={paddingLeftEdit}
+              min={0}
+              nodeId={firstId}
+              target={{ kind: 'layout', field: 'paddingLeft' }}
+            />
           </Properties.Grid>
         </Properties.Field>
       )}

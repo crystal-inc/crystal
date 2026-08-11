@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from 'react';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import {
   modeForNode,
   useTextEditScope,
@@ -16,6 +15,7 @@ import {
   getActiveTextEditingContextSnapshot,
   subscribeActiveTextEditingContext,
 } from '@/features/text-editor/activeContext';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
 
 export type { TextFieldValue };
 export type TextHookResult = TextValueRead;
@@ -27,9 +27,13 @@ export type TextHookResult = TextValueRead;
  * the active PM scope. All document walking, default handling, structural
  * equality, and cross-node reduction live in `textValueReader`.
  */
-export function useText(ids: readonly string[]): TextHookResult | null {
-  const nodes = useSceneNodes(ids);
-  const scope = useTextEditScope(ids);
+export function useText(
+  targets: readonly ResolvedSceneTarget[],
+): TextHookResult | null {
+  const nodeIds = targets.flatMap(({ target }) =>
+    target.kind === 'node' ? [target.nodeId] : [],
+  );
+  const scope = useTextEditScope(nodeIds);
   const activeContextSnapshot = useSyncExternalStore(
     subscribeActiveTextEditingContext,
     getActiveTextEditingContextSnapshot,
@@ -40,18 +44,21 @@ export function useText(ids: readonly string[]): TextHookResult | null {
   const reads: TextValueRead[] = [];
   const activeContext = activeContextSnapshot.context;
   const activeEditorState = activeContextSnapshot.state;
-  for (const node of nodes) {
-    const nodeMode = modeForNode(stableScope, node.id);
+  for (const { target, node } of targets) {
+    const nodeMode =
+      target.kind === 'node'
+        ? modeForNode(stableScope, target.nodeId)
+        : { kind: 'whole' as const };
     const activeSource =
-      activeContext?.nodeId === node.id &&
+      target.kind === 'node' &&
+      activeContext?.nodeId === target.nodeId &&
       activeEditorState !== null &&
       nodeMode.kind !== 'whole'
         ? {
             doc: activeEditorState.doc,
             ...(nodeMode.kind === 'cursor'
               ? {
-                  cursorMarks:
-                    resolveActiveTextEditorMarks(activeEditorState),
+                  cursorMarks: resolveActiveTextEditorMarks(activeEditorState),
                 }
               : {}),
           }

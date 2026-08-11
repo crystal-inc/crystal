@@ -81,6 +81,37 @@ describe('semantic edit intent planning', () => {
     });
   });
 
+  it('materializes canonical constraint defaults before editing one axis', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect');
+    node.id = 'child';
+    delete node.components.constraints;
+    graph.addNode(node);
+
+    const result = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: node.id },
+        property: {
+          kind: 'component-field',
+          component: 'constraints',
+          path: ['horizontal'],
+        },
+        value: 'max',
+      },
+    );
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.effectiveNode.components.constraints).toEqual({
+      horizontal: 'max',
+      vertical: 'min',
+    });
+  });
+
   it('produces no plan when an exact property already has the requested value', () => {
     const graph = createStandaloneSceneGraph();
     const node = createTestNode('rect', { appearance: { opacity: 1 } });
@@ -230,6 +261,42 @@ describe('semantic edit intent planning', () => {
     });
   });
 
+  it('materializes typed component values for the first descendant override', () => {
+    const fixture = instanceLayerFixture('frame');
+
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-property',
+      target: fixture.target,
+      property: {
+        kind: 'component-field',
+        component: 'componentProperties',
+        path: ['values', 'show-detail'],
+      },
+      value: false,
+    });
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.effectiveNode.components.componentProperties).toEqual({
+      values: { 'show-detail': false },
+    });
+    expect(result.plan.write).toMatchObject({
+      kind: 'instance-property-override',
+      instanceId: fixture.instanceId,
+      override: {
+        layerPath: fixture.target.layerPath,
+        property: {
+          kind: 'component-field',
+          component: 'componentProperties',
+          path: ['values', 'show-detail'],
+        },
+        value: { kind: 'value', value: false },
+      },
+    });
+  });
+
   it('plans a stable collection item update as one whole-collection value', () => {
     const graph = createStandaloneSceneGraph();
     const node = createTestNode('rect', {
@@ -340,7 +407,7 @@ describe('semantic edit intent planning', () => {
   });
 });
 
-function instanceLayerFixture(childType: 'rect' | 'path' = 'rect') {
+function instanceLayerFixture(childType: 'rect' | 'path' | 'frame' = 'rect') {
   const graph = createStandaloneSceneGraph();
   const layerId = componentLayerId('label');
   const set = createTestNode('frame', {
@@ -359,10 +426,19 @@ function instanceLayerFixture(childType: 'rect' | 'path' = 'rect') {
           componentLayer: { id: layerId },
           path: { subPaths: [], fillRule: 'nonzero' },
         })
-      : createTestNode('rect', {
-          componentLayer: { id: layerId },
-          appearance: { opacity: 1 },
-        });
+      : childType === 'frame'
+        ? createTestNode('frame', {
+            componentLayer: { id: layerId },
+            instance: {
+              componentSetId: 'nested-set',
+              variantId: 'nested-variant',
+            },
+            instanceOverrides: { properties: [] },
+          })
+        : createTestNode('rect', {
+            componentLayer: { id: layerId },
+            appearance: { opacity: 1 },
+          });
   child.id = 'child';
   graph.addNode(child, variant.id);
   const instance = createTestNode('frame', {

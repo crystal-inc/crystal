@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
-import type { BaseNode } from '@repo/engine/nodes';
 import {
   resolveInstanceCollectionItems,
+  sceneTargetKey,
   type CollectionItem,
   type CollectionKey,
+  type ResolvedSceneTarget,
 } from '@repo/engine/scene';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { generateId } from '@repo/shared';
@@ -13,54 +14,65 @@ import { generateId } from '@repo/shared';
  * inherited appearance collection for them.
  */
 export function useInstanceCollections<K extends CollectionKey>(
-  ids: readonly string[],
+  targets: readonly ResolvedSceneTarget[],
   key: K,
 ): {
-  readonly nodes: readonly BaseNode[];
+  readonly nodes: readonly ResolvedSceneTarget['node'][];
   /** The EFFECTIVE items each selected node displays — its own override when it
    *  has one, else the collection inherited from its active variant. */
-  readonly itemsById: ReadonlyMap<string, readonly CollectionItem<K>[]>;
+  readonly itemsByTarget: ReadonlyMap<string, readonly CollectionItem<K>[]>;
   /** Stable intent identity for each rendered row. Missing persisted handles
    *  are allocated once for the current effective collection and materialized
    *  by the first semantic collection edit. */
-  readonly itemIdsById: ReadonlyMap<string, readonly string[]>;
+  readonly itemIdsByTarget: ReadonlyMap<string, readonly string[]>;
 } {
-  const nodes = useSceneNodes(ids);
+  const nodes = targets.map(({ node }) => node);
   const variantIds = useMemo(
     () => [
       ...new Set(
-        nodes.flatMap((node) =>
-          node.components.instance ? [node.components.instance.variantId] : [],
+        targets.flatMap(({ target, node }) =>
+          target.kind === 'node' && node.components.instance
+            ? [node.components.instance.variantId]
+            : [],
         ),
       ),
     ],
-    [nodes],
+    [targets],
   );
   const variants = useSceneNodes(variantIds);
 
-  const itemsById = useMemo(() => {
+  const itemsByTarget = useMemo(() => {
     const variantsById = new Map(
       variants.map((variant) => [variant.id, variant]),
     );
     const lookup = { getNode: (id: string) => variantsById.get(id) };
     const resolved = new Map<string, readonly CollectionItem<K>[]>();
-    for (const node of nodes) {
-      const items = resolveInstanceCollectionItems(lookup, node, key);
-      if (items !== undefined) resolved.set(node.id, items);
+    for (const target of targets) {
+      const items =
+        target.target.kind === 'instance-layer'
+          ? ((
+              target.node.components[key] as
+                | Record<K, readonly CollectionItem<K>[]>
+                | undefined
+            )?.[key] ?? undefined)
+          : resolveInstanceCollectionItems(lookup, target.node, key);
+      if (items !== undefined) {
+        resolved.set(sceneTargetKey(target.target), items);
+      }
     }
     return resolved;
-  }, [key, nodes, variants]);
+  }, [key, targets, variants]);
 
-  const itemIdsById = useMemo(
+  const itemIdsByTarget = useMemo(
     () =>
       new Map(
-        [...itemsById].map(([nodeId, items]) => [
-          nodeId,
+        [...itemsByTarget].map(([targetKey, items]) => [
+          targetKey,
           items.map((item) => item.referenceId ?? generateId()),
         ]),
       ),
-    [itemsById],
+    [itemsByTarget],
   );
 
-  return { nodes, itemsById, itemIdsById };
+  return { nodes, itemsByTarget, itemIdsByTarget };
 }

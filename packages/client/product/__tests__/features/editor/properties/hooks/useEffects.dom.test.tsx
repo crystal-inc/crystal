@@ -1,3 +1,4 @@
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
@@ -60,7 +61,10 @@ describe('useEffects', () => {
     } = base.components;
     graph.addNode({ ...base, id: 'instance', components });
 
-    const { result } = renderHook(() => useEffects(['instance']), { wrapper });
+    const { result } = renderHook(
+      () => useEffects(useResolvedNodeTargets(['instance'])),
+      { wrapper },
+    );
     expect(result.current.effects).toEqual([shadow]);
 
     act(() => graph.replaceCollectionItems(variant.id, 'effects', [updated]));
@@ -88,7 +92,10 @@ describe('useEffects', () => {
     doc.undo.stopCapturing();
     const undoEntries = doc.undo.undoStackLength;
 
-    const { result } = renderHook(() => useEffects(['instance']), { wrapper });
+    const { result } = renderHook(
+      () => useEffects(useResolvedNodeTargets(['instance'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.updateEffect(0, { radius: shadow.radius });
       await Promise.resolve();
@@ -107,7 +114,10 @@ describe('useEffects', () => {
       id: 'a',
     });
 
-    const { result } = renderHook(() => useEffects(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useEffects(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     expect(result.current.effects).toHaveLength(1);
   });
 
@@ -123,7 +133,10 @@ describe('useEffects', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(() => useEffects(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useEffects(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.addEffect('dropShadow');
     });
@@ -151,7 +164,10 @@ describe('useEffects', () => {
     // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useEffects(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useEffects(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.updateEffect(0, { radius: 12 });
       await Promise.resolve();
@@ -216,7 +232,7 @@ const radiusOf = (doc: WorkspaceDoc, id: string) =>
     ?.radius;
 
 const useEffectsHarness = (ids: readonly string[]) => ({
-  effects: useEffects(ids),
+  effects: useEffects(useResolvedNodeTargets(ids)),
   gesture: useLiveEditSession(),
 });
 

@@ -4,6 +4,7 @@ import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditS
 import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
 import { BLACK, type Effect } from '@repo/paint';
 import { generateId } from '@repo/shared';
+import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
 
 function makeDefaultEffect(type: Effect['type']): Effect {
   switch (type) {
@@ -37,48 +38,54 @@ function makeDefaultEffect(type: Effect['type']): Effect {
  * single/multi-id behavior. Every item and structural change uses a semantic
  * collection intent; scrubs preview and commit once on release.
  */
-export function useEffects(ids: readonly string[]) {
-  const edit = useEditSelection(ids);
-  const { itemsById, itemIdsById } = useInstanceCollections(ids, 'effects');
+export function useEffects(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const { itemsByTarget, itemIdsByTarget } = useInstanceCollections(
+    targets,
+    'effects',
+  );
 
   const effects = useMemo(
-    () => (ids[0] ? (itemsById.get(ids[0]) ?? []) : []),
-    [itemsById, ids],
+    () =>
+      targets[0]
+        ? (itemsByTarget.get(sceneTargetKey(targets[0].target)) ?? [])
+        : [],
+    [itemsByTarget, targets],
   );
 
   return {
     effects,
     addEffect: (type: Effect['type']) => {
       const effect = makeDefaultEffect(type);
-      edit('Add effect', (id) => ({
+      edit('Add effect', ({ target }) => ({
         kind: 'insert-collection-item',
-        target: { kind: 'node', nodeId: id },
+        target,
         collection: 'effects',
         itemId: generateId(),
         item: effect,
       }));
     },
     removeEffect: (index: number) =>
-      edit('Remove effect', (id) => {
-        const itemId = itemIdsById.get(id)?.[index];
+      edit('Remove effect', ({ target }) => {
+        const itemId = itemIdsByTarget.get(sceneTargetKey(target))?.[index];
         return itemId === undefined
           ? undefined
           : {
               kind: 'remove-collection-item',
-              target: { kind: 'node', nodeId: id },
+              target,
               collection: 'effects',
               itemId,
               itemIndex: index,
             };
       }),
     updateEffect: (index: number, patch: Partial<Effect>) =>
-      edit(EDIT_LABEL.effect, (id) => {
-        const itemId = itemIdsById.get(id)?.[index];
+      edit(EDIT_LABEL.effect, ({ target }) => {
+        const itemId = itemIdsByTarget.get(sceneTargetKey(target))?.[index];
         return itemId === undefined
           ? undefined
           : {
               kind: 'update-collection-item',
-              target: { kind: 'node', nodeId: id },
+              target,
               collection: 'effects',
               itemId,
               itemIndex: index,

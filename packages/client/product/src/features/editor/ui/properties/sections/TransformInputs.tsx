@@ -2,7 +2,6 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { RotateCw, FlipHorizontal2, FlipVertical2 } from '@repo/ui-kit/icons';
 import type { ContainerSizingMode } from '@repo/engine/layout';
 import { getAutoLayoutConfigByType } from '@repo/engine/nodes';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useTransform } from '../hooks/useTransform';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
@@ -15,12 +14,15 @@ import { ConstraintsSection } from './ConstraintsSection';
 import { useConstraints } from '../hooks/useConstraints';
 import type { ConstraintValue } from '@repo/engine/nodes';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import {
   MixedValuesPopover,
   type MixedValueItem,
 } from '../components/MixedValuesPopover';
 import { getNodePanelPosition } from '../utils/nodePanelPosition';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
+import { PROPERTY_TARGET } from '../propertyTargets';
+import { Toggle } from '@repo/ui-kit/inputs/Toggle';
 
 const PANEL_VALUE_PRECISION = 1e10;
 
@@ -136,7 +138,11 @@ function ConstraintsToggleButton({
   );
 }
 
-export function TransformInputs({ ids }: { ids: readonly string[] }) {
+export function TransformInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
   const {
     x,
     y,
@@ -153,8 +159,14 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
     rotate90,
     toggleFlipHorizontal,
     toggleFlipVertical,
-  } = useTransform(ids);
-  const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(ids);
+  } = useTransform(selection.targets);
+  const {
+    layout,
+    clipContent,
+    setClipContent,
+    setWidthSizing,
+    setHeightSizing,
+  } = useAutoLayout(selection.targets);
   // Constraints are rarely changed, so they hide behind a toggle beside X/Y.
   // `canConstrain` gates the toggle; the open-state is LOCAL because both the
   // toggle AND the revealed section live here — nothing to lift or prop-drill.
@@ -162,7 +174,7 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
     canConstrain,
     horizontal: hRaw,
     vertical: vRaw,
-  } = useConstraints(ids);
+  } = useConstraints(selection.targets);
   const constraintH = isMixed(hRaw)
     ? undefined
     : (hRaw as ConstraintValue | undefined);
@@ -170,13 +182,13 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
     ? undefined
     : (vRaw as ConstraintValue | undefined);
   const [constraintsOpen, setConstraintsOpen] = useState(false);
-  const firstId = ids.length === 1 ? ids[0] : undefined;
-  const nodes = useSceneNodes(ids);
+  const firstId = selection.bindingNodeId;
+  const { nodes } = selection;
 
   // Per-node value lists for the Mixed popover. Only built when ids.length > 1
   // and the field is MIXED — empty array when not needed.
   const mixedItems = useMemo(() => {
-    if (ids.length < 2) return null;
+    if (selection.targets.length < 2) return null;
     const make = (
       display: (n: (typeof nodes)[number]) => ReactNode,
     ): MixedValueItem[] =>
@@ -190,15 +202,10 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
         (n) => `${roundPanelValue(n.components.transform.rotation)}°`,
       ),
     };
-  }, [ids.length, nodes]);
+  }, [nodes, selection.targets.length]);
   const popover = (kind: keyof NonNullable<typeof mixedItems>) =>
     mixedItems ? <MixedValuesPopover items={mixedItems[kind]} /> : undefined;
-  const firstNodeType = useSceneStore((s) =>
-    firstId ? s.getNode(firstId)?.type : undefined,
-  );
-  // useMemo derives the stable singleton-or-empty `ids` for nested compound
-  // controls; outside scope: this is purely passthrough.
-  const layoutModeIds = useMemo<readonly string[]>(() => ids, [ids]);
+  const firstNodeType = nodes[0]?.type;
   if (!exists) return null;
 
   const supportsAutoLayout = firstNodeType
@@ -237,7 +244,13 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
       <Properties.Stack gap='1.5'>
         {supportsAutoLayout && (
           <div className='mb-0.5'>
-            <AutoLayoutModeSelector ids={layoutModeIds} />
+            <PropertyDecisionBoundary
+              availability={selection.property(
+                PROPERTY_TARGET.children.layout.mode,
+              )}
+            >
+              <AutoLayoutModeSelector selection={selection} />
+            </PropertyDecisionBoundary>
           </div>
         )}
         <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'>
@@ -247,35 +260,49 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
             className='min-w-0 pr-2'
             gutter={
               canConstrain ? (
-                <ConstraintsToggleButton
-                  open={constraintsOpen}
-                  onToggle={() => setConstraintsOpen((open) => !open)}
-                  horizontal={constraintH}
-                  vertical={constraintV}
-                />
+                <PropertyDecisionBoundary
+                  availability={selection.property(
+                    PROPERTY_TARGET.constraints.horizontal,
+                  )}
+                >
+                  <ConstraintsToggleButton
+                    open={constraintsOpen}
+                    onToggle={() => setConstraintsOpen((open) => !open)}
+                    horizontal={constraintH}
+                    vertical={constraintV}
+                  />
+                </PropertyDecisionBoundary>
               ) : undefined
             }
           >
             <div data-transform-column='position'>
               <Properties.Stack gap='1.5'>
-                <PropertyInput
-                  nodeId={firstId}
-                  target={{ kind: 'transform', field: 'x' }}
-                  label='X'
-                  value={valueOrFallback<number>(x, 0)}
-                  onChange={setX}
-                  mixed={isMixed(x)}
-                  mixedDetails={popover('x')}
-                />
-                <PropertyInput
-                  nodeId={firstId}
-                  target={{ kind: 'transform', field: 'y' }}
-                  label='Y'
-                  value={valueOrFallback<number>(y, 0)}
-                  onChange={setY}
-                  mixed={isMixed(y)}
-                  mixedDetails={popover('y')}
-                />
+                <PropertyDecisionBoundary
+                  availability={selection.property(PROPERTY_TARGET.transform.x)}
+                >
+                  <PropertyInput
+                    nodeId={firstId}
+                    target={{ kind: 'transform', field: 'x' }}
+                    label='X'
+                    value={valueOrFallback<number>(x, 0)}
+                    onChange={setX}
+                    mixed={isMixed(x)}
+                    mixedDetails={popover('x')}
+                  />
+                </PropertyDecisionBoundary>
+                <PropertyDecisionBoundary
+                  availability={selection.property(PROPERTY_TARGET.transform.y)}
+                >
+                  <PropertyInput
+                    nodeId={firstId}
+                    target={{ kind: 'transform', field: 'y' }}
+                    label='Y'
+                    value={valueOrFallback<number>(y, 0)}
+                    onChange={setY}
+                    mixed={isMixed(y)}
+                    mixedDetails={popover('y')}
+                  />
+                </PropertyDecisionBoundary>
               </Properties.Stack>
             </div>
           </Properties.Field>
@@ -285,72 +312,127 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
             className='min-w-0 border-l border-[var(--panel-separator)] pl-2'
           >
             <Properties.Stack gap='1.5'>
-              <PropertyInput
-                nodeId={firstId}
-                target={{ kind: 'transform', field: 'width' }}
-                label={wLabel}
-                value={valueOrFallback<number>(width, 0)}
-                onChange={setWidth}
-                readOnly={isLineOrArrow}
-                min={1}
-                mixed={isMixed(width)}
-                mixedDetails={popover('width')}
-              />
-              <PropertyInput
-                nodeId={firstId}
-                target={{ kind: 'transform', field: 'height' }}
-                label={hLabel}
-                value={valueOrFallback<number>(height, 0)}
-                onChange={setHeight}
-                readOnly={isLineOrArrow}
-                min={1}
-                mixed={isMixed(height)}
-                mixedDetails={popover('height')}
-              />
+              <PropertyDecisionBoundary
+                availability={selection.property(
+                  PROPERTY_TARGET.transform.width,
+                )}
+              >
+                <PropertyInput
+                  nodeId={firstId}
+                  target={{ kind: 'transform', field: 'width' }}
+                  label={wLabel}
+                  ariaLabel='Width'
+                  value={valueOrFallback<number>(width, 0)}
+                  onChange={setWidth}
+                  readOnly={isLineOrArrow}
+                  min={1}
+                  mixed={isMixed(width)}
+                  mixedDetails={popover('width')}
+                />
+              </PropertyDecisionBoundary>
+              <PropertyDecisionBoundary
+                availability={selection.property(
+                  PROPERTY_TARGET.transform.height,
+                )}
+              >
+                <PropertyInput
+                  nodeId={firstId}
+                  target={{ kind: 'transform', field: 'height' }}
+                  label={hLabel}
+                  ariaLabel='Height'
+                  value={valueOrFallback<number>(height, 0)}
+                  onChange={setHeight}
+                  readOnly={isLineOrArrow}
+                  min={1}
+                  mixed={isMixed(height)}
+                  mixedDetails={popover('height')}
+                />
+              </PropertyDecisionBoundary>
             </Properties.Stack>
           </div>
         </div>
 
         <div data-transform-actions className='mt-0.5 flex items-center gap-2'>
-          <div className='min-w-0 flex-1'>
-            <PropertyInput
-              label={<RotateCw size={12} />}
-              ariaLabel='Rotation'
-              value={valueOrFallback<number>(rotation, 0)}
-              onChange={setRotation}
-              suffix='°'
-              mixed={isMixed(rotation)}
-              mixedDetails={popover('rotation')}
-            />
-          </div>
-          <div
-            className='flex shrink-0 overflow-hidden rounded-md [&>button+button]:border-l [&>button+button]:border-[var(--panel-separator)]'
-            style={{ background: 'var(--panel-input-bg)' }}
+          <PropertyDecisionBoundary
+            availability={selection.property(
+              PROPERTY_TARGET.transform.rotation,
+            )}
           >
+            <div className='min-w-0 flex-1'>
+              <PropertyInput
+                label={<RotateCw size={12} />}
+                ariaLabel='Rotation'
+                value={valueOrFallback<number>(rotation, 0)}
+                onChange={setRotation}
+                suffix='°'
+                mixed={isMixed(rotation)}
+                mixedDetails={popover('rotation')}
+              />
+            </div>
             <TransformActionButton
               onClick={rotate90}
               title='Rotate 90°'
               icon={<RotateCw size={14} />}
             />
-            <TransformActionButton
-              onClick={toggleFlipHorizontal}
-              title='Flip horizontal'
-              icon={<FlipHorizontal2 size={14} />}
-            />
-            <TransformActionButton
-              onClick={toggleFlipVertical}
-              title='Flip vertical'
-              icon={<FlipVertical2 size={14} />}
-            />
-          </div>
+          </PropertyDecisionBoundary>
+          <PropertyDecisionBoundary
+            availability={selection.property(
+              PROPERTY_TARGET.transform.flipHorizontal,
+            )}
+          >
+            <div
+              className='flex shrink-0 overflow-hidden rounded-md [&>button+button]:border-l [&>button+button]:border-[var(--panel-separator)]'
+              style={{ background: 'var(--panel-input-bg)' }}
+            >
+              <TransformActionButton
+                onClick={toggleFlipHorizontal}
+                title='Flip horizontal'
+                icon={<FlipHorizontal2 size={14} />}
+              />
+              <TransformActionButton
+                onClick={toggleFlipVertical}
+                title='Flip vertical'
+                icon={<FlipVertical2 size={14} />}
+              />
+            </div>
+          </PropertyDecisionBoundary>
         </div>
 
         {constraintsOpen && (
-          <Properties.Field>
-            <ConstraintsSection ids={ids} />
-          </Properties.Field>
+          <PropertyDecisionBoundary
+            availability={selection.property(
+              PROPERTY_TARGET.constraints.horizontal,
+            )}
+          >
+            <Properties.Field>
+              <ConstraintsSection selection={selection} />
+            </Properties.Field>
+          </PropertyDecisionBoundary>
         )}
-        {supportsAutoLayout && <AutoLayoutDetails ids={layoutModeIds} />}
+        {supportsAutoLayout && (
+          <PropertyDecisionBoundary
+            availability={selection.property(
+              PROPERTY_TARGET.children.layout.mode,
+            )}
+          >
+            <AutoLayoutDetails selection={selection} />
+          </PropertyDecisionBoundary>
+        )}
+        <PropertyDecisionBoundary
+          availability={selection.property(
+            PROPERTY_TARGET.children.clipContent,
+          )}
+        >
+          <Properties.Field>
+            <Properties.Row label='Clip content'>
+              <Toggle
+                aria-label='Clip content'
+                checked={valueOrFallback(clipContent, false)}
+                onChange={setClipContent}
+              />
+            </Properties.Row>
+          </Properties.Field>
+        </PropertyDecisionBoundary>
       </Properties.Stack>
     </div>
   );

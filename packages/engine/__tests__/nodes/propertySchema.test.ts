@@ -11,9 +11,7 @@ import { resolveBindingEditDecision } from '../../src/variables/binding/scoping'
 
 const layerId = (value: string): ComponentLayerId => value as ComponentLayerId;
 
-function node(
-  components: Partial<BaseNode['components']> = {},
-): BaseNode {
+function node(components: Partial<BaseNode['components']> = {}): BaseNode {
   return {
     id: 'source-layer',
     type: 'rect',
@@ -116,6 +114,28 @@ describe('node property schema', () => {
     ).toEqual({ enabled: true });
   });
 
+  it('supports creating a whole optional collection without inventing a missing item', () => {
+    const unpainted = node();
+    const wholeFill = {
+      kind: 'component-field',
+      component: 'fills',
+      path: ['fills'],
+    } as const;
+
+    expect(
+      resolveEditDecision({
+        property: wholeFill,
+        targets: [{ target: realTarget, node: unpainted }],
+      }),
+    ).toEqual({ enabled: true });
+    expect(
+      resolveEditDecision({
+        property: fillPaint,
+        targets: [{ target: realTarget, node: unpainted }],
+      }),
+    ).toEqual({ enabled: false, reason: 'unsupported' });
+  });
+
   it('distinguishes unsupported and runtime restrictions from mixed selection', () => {
     expect(
       resolveEditDecision({
@@ -201,10 +221,9 @@ describe('node property schema', () => {
       }),
     ).toEqual(fillPaint);
     expect(
-      resolveBindingEditDecision(
-        { kind: 'transform', field: 'width' },
-        [{ target: instanceLayerTarget, node: styledNode }],
-      ),
+      resolveBindingEditDecision({ kind: 'transform', field: 'width' }, [
+        { target: instanceLayerTarget, node: styledNode },
+      ]),
     ).toEqual({ enabled: false, reason: 'restricted-by-instance' });
     expect(
       resolveBindingEditDecision(

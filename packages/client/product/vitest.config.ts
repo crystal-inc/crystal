@@ -12,6 +12,7 @@ const excludeVendor = ['**/node_modules/**', '**/dist/**'];
 const aliasResolve = {
   alias: {
     '@': resolve(__dirname, 'src'),
+    '@test': resolve(__dirname, '__tests__'),
     '@engine-test': resolve(__dirname, '../../engine/__tests__'),
   },
 };

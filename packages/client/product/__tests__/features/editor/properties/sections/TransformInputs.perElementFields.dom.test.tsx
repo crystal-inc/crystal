@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 /**
  * The Position/Layout fields write PER ELEMENT on a multi-selection.
  *
@@ -79,7 +80,10 @@ async function renderSelection(
     });
   }
   rendered.rerender(
-    <TransformInputs ids={order ?? members.map((m) => m.id)} />,
+    <PropertyPanelSelectionHarness
+      ids={order ?? members.map((m) => m.id)}
+      component={TransformInputs}
+    />,
   );
   return { doc: rendered.doc, user: rendered.user };
 }
@@ -456,7 +460,12 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
         setCurrentLocalScene(localScene);
         rendered.doc.undo.stopCapturing();
         const undoBefore = rendered.doc.undo.undoStackLength;
-        rendered.rerender(<TransformInputs ids={['affine-child']} />);
+        rendered.rerender(
+          <PropertyPanelSelectionHarness
+            ids={['affine-child']}
+            component={TransformInputs}
+          />,
+        );
 
         const input = screen.getByLabelText(label) as HTMLInputElement;
         fireEvent.pointerDown(scrubLabelFor(input));
@@ -543,7 +552,12 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
       rendered.doc.undo.stopCapturing();
       const before = graph.getNode('affine-child')!;
       const undoBefore = rendered.doc.undo.undoStackLength;
-      rendered.rerender(<TransformInputs ids={['affine-child']} />);
+      rendered.rerender(
+        <PropertyPanelSelectionHarness
+          ids={['affine-child']}
+          component={TransformInputs}
+        />,
+      );
 
       const input = screen.getByLabelText('W') as HTMLInputElement;
       fireEvent.pointerDown(scrubLabelFor(input));

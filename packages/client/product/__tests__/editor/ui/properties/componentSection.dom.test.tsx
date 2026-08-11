@@ -23,6 +23,7 @@ import { ComponentSection } from '@/features/editor/ui/properties/sections/Compo
 import { establishVariantIdentityFromNames } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
+import { PropertyPanelSelectionHarness } from '../../../_sceneTargetTestUtils';
 
 afterEach(cleanup);
 
@@ -97,7 +98,12 @@ describe('ComponentSection — grouped VARIANT axes', () => {
     const { user, doc } = rendered;
     const seeded = await seedSet(doc, GRID);
 
-    rendered.rerender(<ComponentSection nodeId={seeded.instanceId} />);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.instanceId]}
+        component={ComponentSection}
+      />,
+    );
 
     const sizeTrigger = await screen.findByRole('combobox', { name: 'Size' });
     const stateTrigger = await screen.findByRole('combobox', { name: 'State' });
@@ -137,7 +143,12 @@ describe('ComponentSection — grouped VARIANT axes', () => {
       });
     });
 
-    rendered.rerender(<ComponentSection nodeId={seeded.instanceId} />);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.instanceId]}
+        component={ComponentSection}
+      />,
+    );
 
     const stateTrigger = await screen.findByRole('combobox', { name: 'State' });
     await user.click(stateTrigger);
@@ -155,7 +166,12 @@ describe('ComponentSection — grouped VARIANT axes', () => {
     const rendered = await renderWithDoc(<div />);
     const seeded = await seedSet(rendered.doc, null);
 
-    rendered.rerender(<ComponentSection nodeId={seeded.instanceId} />);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.instanceId]}
+        component={ComponentSection}
+      />,
+    );
 
     // The flat variant selector is present; no per-axis dropdown exists.
     expect(

@@ -8,6 +8,7 @@ import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import type { SizingMode } from '@repo/engine/layout';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 // 'hug' is defined in SizingMode but not yet implemented in computeLayout
 // (treated as 'fixed'). Omitted from UI until implemented.
@@ -16,18 +17,32 @@ const SIZING_OPTIONS: { value: SizingMode; label: string }[] = [
   { value: 'fill', label: 'Fill' },
 ];
 
-export function LayoutChildInputs({ ids }: { ids: readonly string[] }) {
+export function LayoutChildInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
   const {
-    isInsideAutoLayout, parentLayout, layoutChild,
-    setSizingAlongPrimary, setSizingAlongCross, setPrimaryGrow, setIsAbsolute,
-    setMinWidth, setMaxWidth, setMinHeight, setMaxHeight,
-  } = useLayoutChild(ids);
+    isInsideAutoLayout,
+    parentLayout,
+    layoutChild,
+    setSizingAlongPrimary,
+    setSizingAlongCross,
+    setPrimaryGrow,
+    setIsAbsolute,
+    setMinWidth,
+    setMaxWidth,
+    setMinHeight,
+    setMaxHeight,
+  } = useLayoutChild(selection.targets);
 
   // Min/max clamps are an advanced control — collapsed unless the child already
   // has one set (then it stays open so the value is visible).
   const hasAnyLimit =
-    layoutChild?.minWidth !== undefined || layoutChild?.maxWidth !== undefined ||
-    layoutChild?.minHeight !== undefined || layoutChild?.maxHeight !== undefined;
+    layoutChild?.minWidth !== undefined ||
+    layoutChild?.maxWidth !== undefined ||
+    layoutChild?.minHeight !== undefined ||
+    layoutChild?.maxHeight !== undefined;
   const [showLimits, setShowLimits] = useState(hasAnyLimit);
 
   if (!isInsideAutoLayout) return null;
@@ -109,10 +124,30 @@ export function LayoutChildInputs({ ids }: { ids: readonly string[] }) {
       {limitsOpen && (
         <Properties.Field>
           <Properties.Grid>
-            <SizeLimitInput label='Min W' ariaLabel='Min width'  value={layoutChild?.minWidth}  onCommit={setMinWidth} />
-            <SizeLimitInput label='Max W' ariaLabel='Max width'  value={layoutChild?.maxWidth}  onCommit={setMaxWidth} />
-            <SizeLimitInput label='Min H' ariaLabel='Min height' value={layoutChild?.minHeight} onCommit={setMinHeight} />
-            <SizeLimitInput label='Max H' ariaLabel='Max height' value={layoutChild?.maxHeight} onCommit={setMaxHeight} />
+            <SizeLimitInput
+              label='Min W'
+              ariaLabel='Min width'
+              value={layoutChild?.minWidth}
+              onCommit={setMinWidth}
+            />
+            <SizeLimitInput
+              label='Max W'
+              ariaLabel='Max width'
+              value={layoutChild?.maxWidth}
+              onCommit={setMaxWidth}
+            />
+            <SizeLimitInput
+              label='Min H'
+              ariaLabel='Min height'
+              value={layoutChild?.minHeight}
+              onCommit={setMinHeight}
+            />
+            <SizeLimitInput
+              label='Max H'
+              ariaLabel='Max height'
+              value={layoutChild?.maxHeight}
+              onCommit={setMaxHeight}
+            />
           </Properties.Grid>
         </Properties.Field>
       )}
@@ -141,7 +176,8 @@ function SizeLimitInput({
       const t = input.trim();
       if (t === '') return { ok: true, value: undefined };
       const n = Number(t);
-      if (!Number.isFinite(n) || n < 0) return { ok: false, error: 'Enter a positive number' };
+      if (!Number.isFinite(n) || n < 0)
+        return { ok: false, error: 'Enter a positive number' };
       return { ok: true, value: n };
     },
     onCommit,
@@ -170,7 +206,12 @@ interface LabeledSelectProps<T extends string> {
 
 /** Label + the shared `Select`, laid out on a `Properties.Row` — same prefix
  *  pattern as the numeric property inputs, no bespoke `<select>` styling. */
-function LabeledSelect<T extends string>({ label, value, onChange, options }: LabeledSelectProps<T>) {
+function LabeledSelect<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+}: LabeledSelectProps<T>) {
   return (
     <Properties.Row label={label}>
       <Select

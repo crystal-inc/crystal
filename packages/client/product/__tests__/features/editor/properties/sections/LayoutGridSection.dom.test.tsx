@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, waitFor, cleanup } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
@@ -8,18 +9,24 @@ import { createNode } from '@repo/engine/nodes';
 
 /** Seed a single frame; render the section for it. */
 async function renderFrame() {
-  const utils = await renderWithDoc(<LayoutGridSection ids={['frame']} />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0];
-      attachSceneGraph(page.sceneGraph);
-      page.sceneGraph.addNode({
-        ...createNode('frame', {
-          transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-        }),
-        id: 'frame',
-      });
+  const utils = await renderWithDoc(
+    <PropertyPanelSelectionHarness
+      ids={['frame']}
+      component={LayoutGridSection}
+    />,
+    {
+      setup: (doc) => {
+        const page = doc.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        page.sceneGraph.addNode({
+          ...createNode('frame', {
+            transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+          }),
+          id: 'frame',
+        });
+      },
     },
-  });
+  );
   const page = utils.doc.getPages()[0];
   const readGrids = () =>
     page.sceneGraph.getNode('frame')?.components.layoutGrids?.grids ?? [];
@@ -83,18 +90,24 @@ describe('LayoutGridSection', () => {
   });
 
   it('is HIDDEN for a non-container node (frame-level overlay only)', async () => {
-    await renderWithDoc(<LayoutGridSection ids={['rect']} />, {
-      setup: (doc) => {
-        const page = doc.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createNode('rect', {
-            transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-          }),
-          id: 'rect',
-        });
+    await renderWithDoc(
+      <PropertyPanelSelectionHarness
+        ids={['rect']}
+        component={LayoutGridSection}
+      />,
+      {
+        setup: (doc) => {
+          const page = doc.getPages()[0];
+          attachSceneGraph(page.sceneGraph);
+          page.sceneGraph.addNode({
+            ...createNode('rect', {
+              transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+            }),
+            id: 'rect',
+          });
+        },
       },
-    });
+    );
     expect(screen.queryByLabelText('Add grid')).toBeNull();
   });
 });

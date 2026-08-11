@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 /**
  * Regression: typing a new stroke WIDTH and pressing Enter/blur used to revert
  * to 1. Stroke width is a collection target (`{ kind:'stroke', strokeKey,
@@ -47,7 +48,9 @@ async function setupStroke() {
   });
   page.sceneGraph.addNode(rect);
 
-  rendered.rerender(<StrokeInputs ids={[rect.id]} />);
+  rendered.rerender(
+    <PropertyPanelSelectionHarness ids={[rect.id]} component={StrokeInputs} />,
+  );
   return { doc, user, nodeId: rect.id };
 }
 
@@ -97,7 +100,9 @@ async function setupTwoStrokes() {
   });
   page.sceneGraph.addNode(rect);
 
-  rendered.rerender(<StrokeInputs ids={[rect.id]} />);
+  rendered.rerender(
+    <PropertyPanelSelectionHarness ids={[rect.id]} component={StrokeInputs} />,
+  );
   return { doc, user, nodeId: rect.id };
 }
 

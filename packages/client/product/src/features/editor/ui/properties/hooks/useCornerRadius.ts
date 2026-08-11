@@ -10,10 +10,11 @@ import {
 import { expandShorthandToCorners } from '@repo/ui-kit/inputs/parseCssShorthand';
 import { getGeometryConfig, type CornerRadius } from '@repo/engine/nodes';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { createSetPropertyIntent } from '@repo/engine/operations';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 /**
  * Reactive corner-radius bindings for a selection.
@@ -25,36 +26,20 @@ import { createSetPropertyIntent } from '@repo/engine/operations';
  * Every write uses the same exact semantic property intent. Scrubs preview on
  * LocalScene and commit once on release; the mode toggle is one discrete batch.
  */
-export function useCornerRadius(ids: readonly string[]) {
-  const edit = useEditSelection(ids);
-  const nodes = useSceneNodes(ids);
-  const read = useNodeReader(ids, nodes);
+export function useCornerRadius(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const nodes = targets.map(({ node }) => node);
+  const read = useNodeReader(nodes);
 
   const writeRadius = (label: string, value: CornerRadius) => {
-    edit(label, (nodeId) =>
-      createSetPropertyIntent(
-        { kind: 'node', nodeId },
-        {
-          kind: 'component-field',
-          component: 'cornerRadius',
-          path: ['cornerRadius'],
-        },
-        value,
-      ),
+    edit(label, ({ target }) =>
+      createSetPropertyIntent(target, PROPERTY_TARGET.cornerRadius, value),
     );
   };
 
   const writeSmoothing = (label: string, value: number) => {
-    edit(label, (nodeId) =>
-      createSetPropertyIntent(
-        { kind: 'node', nodeId },
-        {
-          kind: 'component-field',
-          component: 'cornerSmoothing',
-          path: ['cornerSmoothing'],
-        },
-        value,
-      ),
+    edit(label, ({ target }) =>
+      createSetPropertyIntent(target, PROPERTY_TARGET.cornerSmoothing, value),
     );
   };
 

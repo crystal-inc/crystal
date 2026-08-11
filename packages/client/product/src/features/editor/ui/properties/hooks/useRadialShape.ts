@@ -8,10 +8,11 @@ import {
   RADIAL_MIN_POINT_COUNT,
 } from '@repo/engine/geometry';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { createSetPropertyIntent } from '@repo/engine/operations';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 const clampCount = (v: number) =>
   Math.round(
@@ -40,10 +41,10 @@ const clampRatio = (v: number) =>
  * `[0.001, 1]`) before the write, so a control can never drive the engine's
  * fail-closed decode into a silent no-op.
  */
-export function useRadialShape(ids: readonly string[]) {
-  const edit = useEditSelection(ids);
-  const nodes = useSceneNodes(ids);
-  const read = useNodeReader(ids, nodes);
+export function useRadialShape(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const nodes = targets.map(({ node }) => node);
+  const read = useNodeReader(nodes);
 
   const isStar =
     nodes.length > 0 &&
@@ -62,26 +63,18 @@ export function useRadialShape(ids: readonly string[]) {
       (n) => n.components.radialShape?.innerRatio ?? DEFAULT_STAR_INNER_RATIO,
     ),
     setPointCount: (v: number) =>
-      edit(EDIT_LABEL.pointCount, (nodeId) =>
+      edit(EDIT_LABEL.pointCount, ({ target }) =>
         createSetPropertyIntent(
-          { kind: 'node', nodeId },
-          {
-            kind: 'component-field',
-            component: 'radialShape',
-            path: ['pointCount'],
-          },
+          target,
+          PROPERTY_TARGET.radialShape.pointCount,
           clampCount(v),
         ),
       ),
     setInnerRatio: (v: number) =>
-      edit(EDIT_LABEL.starRatio, (nodeId) =>
+      edit(EDIT_LABEL.starRatio, ({ target }) =>
         createSetPropertyIntent(
-          { kind: 'node', nodeId },
-          {
-            kind: 'component-field',
-            component: 'radialShape',
-            path: ['innerRatio'],
-          },
+          target,
+          PROPERTY_TARGET.radialShape.innerRatio,
           clampRatio(v),
         ),
       ),

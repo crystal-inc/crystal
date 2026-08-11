@@ -2,9 +2,7 @@ import type {
   OperationResult,
   SetInstancePropertyInput,
 } from '@repo/workspace/operations';
-import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
-import type { SceneGraphLike } from '@repo/engine/scene';
 import { getVariantsOf, resolveVariantId } from '@repo/engine/scene';
 import {
   useSceneStore,
@@ -13,13 +11,6 @@ import {
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { applyVariantSwitch } from './applyVariantSwitch';
-
-function graphChildren(graph: SceneGraphLike, parentId: string): BaseNode[] {
-  return graph
-    .getChildIds(parentId)
-    .map((id) => graph.getNode(id))
-    .filter((n): n is BaseNode => !!n);
-}
 
 /**
  * Internal logic for setInstanceProperty — pure work, no atomic boundary.
@@ -49,7 +40,7 @@ async function _setInstanceProperty(
       const defaultVariantId = setNode.components.componentSet.defaultVariantId;
       const variantAxes = setNode.components.componentSet.variantAxes;
       if (variantAxes.some((axis) => axis.id === input.defId)) {
-        const variants = getVariantsOf(setId, (id) => graphChildren(graph, id));
+        const variants = getVariantsOf(setId, (id) => graph.getChildren(id));
         const activeVariant = graph.getNode(
           instance.components.instance.variantId,
         );
