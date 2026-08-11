@@ -32,6 +32,15 @@ export type SetPropertyTarget = Exclude<
   StructurePropertyTarget
 >;
 
+export type LayoutPropertyTarget = Extract<
+  SetPropertyTarget,
+  {
+    readonly kind: 'component-field';
+    readonly component: 'children';
+    readonly path: readonly ['layout', PropertyKey];
+  }
+>;
+
 export type SetPropertyIntent<
   Property extends SetPropertyTarget = SetPropertyTarget,
 > = Property extends SetPropertyTarget
@@ -159,6 +168,15 @@ export interface SetBindingSourceIntent {
   readonly binding: BindingTarget;
   readonly source: ValueSource;
 }
+
+export type ClearLayoutBindingIntent = Omit<ClearBindingIntent, 'binding'> & {
+  readonly binding: Extract<BindingTarget, { readonly kind: 'layout' }>;
+};
+
+/** Exact source edits accepted by the specialized auto-layout projection. */
+export type LayoutEditIntent =
+  | SetPropertyIntent<LayoutPropertyTarget>
+  | ClearLayoutBindingIntent;
 
 export type BindingEditIntent = ClearBindingIntent | SetBindingSourceIntent;
 
