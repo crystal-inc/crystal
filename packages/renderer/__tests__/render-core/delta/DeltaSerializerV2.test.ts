@@ -16,6 +16,8 @@ import {
 } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
+import { DeltaWireRegistry } from '../../../src/render-core/delta/deltaWireRegistry';
+import { collectInstanceOverrideWire } from '../../../src/render-core/delta/instanceOverrideWire';
 import { fontAlias } from '../../../src/render-core/channels/registerFont';
 import {
   DecodedPoolV2,
@@ -932,6 +934,7 @@ describe('DeltaSerializerV2', () => {
     const child = createTestNode('rect', {
       componentLayer: { id: layerId },
       appearance: { opacity: 1 },
+      transform: { width: 100, height: 50 },
     });
     child.id = 'child';
     g.addNode(child, variant.id);
@@ -958,6 +961,24 @@ describe('DeltaSerializerV2', () => {
             },
             value: { kind: 'value', value: [overrideFill] },
           },
+          {
+            layerPath: [layerId],
+            property: {
+              kind: 'component-field',
+              component: 'transform',
+              path: ['width'],
+            },
+            value: { kind: 'value', value: 240 },
+          },
+          {
+            layerPath: [layerId],
+            property: {
+              kind: 'component-field',
+              component: 'transform',
+              path: ['height'],
+            },
+            value: { kind: 'value', value: 120 },
+          },
         ],
       },
     });
@@ -982,6 +1003,15 @@ describe('DeltaSerializerV2', () => {
           : undefined,
       getInstances: () => [],
     };
+
+    expect(
+      collectInstanceOverrideWire(
+        instance,
+        g,
+        new DeltaWireRegistry(),
+        { pageId: 'page', components },
+      )?.records[0],
+    ).toMatchObject({ width: 240, height: 120 });
 
     const serializer = new DeltaSerializerV2(g, new LocalScene(g), {
       pageId: 'page',
@@ -1029,6 +1059,28 @@ describe('DeltaSerializerV2', () => {
         true,
       ),
     ).toBeCloseTo(0.4);
+    const coreMask = view.getUint16(
+      overrideRecord + INSTANCE_OVERRIDE_RECORD_OFFSETS.coreMask,
+      true,
+    );
+    expect(coreMask & INSTANCE_OVERRIDE_CORE_FLAGS.WIDTH).toBe(
+      INSTANCE_OVERRIDE_CORE_FLAGS.WIDTH,
+    );
+    expect(coreMask & INSTANCE_OVERRIDE_CORE_FLAGS.HEIGHT).toBe(
+      INSTANCE_OVERRIDE_CORE_FLAGS.HEIGHT,
+    );
+    expect(
+      view.getFloat32(
+        overrideRecord + INSTANCE_OVERRIDE_RECORD_OFFSETS.width,
+        true,
+      ),
+    ).toBe(240);
+    expect(
+      view.getFloat32(
+        overrideRecord + INSTANCE_OVERRIDE_RECORD_OFFSETS.height,
+        true,
+      ),
+    ).toBe(120);
     expect(
       view.getUint16(
         overrideRecord + INSTANCE_OVERRIDE_RECORD_OFFSETS.scopeCount,

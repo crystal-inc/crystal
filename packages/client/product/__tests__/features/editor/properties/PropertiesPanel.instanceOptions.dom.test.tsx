@@ -36,7 +36,9 @@ async function renderPanelFor(selection: 'one' | 'two' | 'node' | 'mixed') {
       graph.addNode(component);
       graph.addNode(
         {
-          ...createTestNode('frame'),
+          ...createTestNode('frame', {
+            componentVariant: { coordinates: {} },
+          }),
           id: 'variant',
           name: 'Default',
         },

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, type SceneGraphLike } from '@repo/engine/scene';
 import {
   createStandaloneSceneGraph,
   createTestSceneGraphsByPage,
@@ -67,7 +67,7 @@ function setup(commit?: CanvasStateProvider['commit']) {
 }
 
 describe('NodeLiveEditSession', () => {
-  it('previews through an owned local scene and commits the final override once', async () => {
+  it('previews through an owned local scene and runs the explicit finalize once', async () => {
     const { graph, localScene, presence, state } = setup();
     const owner = localScene.forOwner(Symbol('opacity'));
     const session = new NodeLiveEditSession({
@@ -94,7 +94,11 @@ describe('NodeLiveEditSession', () => {
     expect(
       localScene.getEffectiveNode('rect')?.components.appearance.opacity,
     ).toBe(0.25);
-    await session.commit('Opacity');
+    const finalize = vi.fn((scene: SceneGraphLike) => {
+      scene.updateComponent('rect', 'appearance', { opacity: 0.25 });
+    });
+    await session.commit('Opacity', finalize);
+    expect(finalize).toHaveBeenCalledOnce();
     expect(graph.getNode('rect')?.components.appearance.opacity).toBe(0.25);
     expect(localScene.isOverridden('rect')).toBe(false);
     expect(() => owner.setHidden('rect', true)).toThrowError(
@@ -122,7 +126,9 @@ describe('NodeLiveEditSession', () => {
       },
     });
 
-    await expect(session.commit('Move')).rejects.toThrow('commit failed');
+    await expect(session.commit('Move', () => undefined)).rejects.toThrow(
+      'commit failed',
+    );
     expect(presence.getLocalPresence()).toBeNull();
   });
 
@@ -150,7 +156,7 @@ describe('NodeLiveEditSession', () => {
         transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 },
       },
     });
-    const pending = oldSession.commit('Old');
+    const pending = oldSession.commit('Old', () => undefined);
 
     const nextSession = new NodeLiveEditSession({
       presence,
@@ -276,7 +282,9 @@ describe('NodeLiveEditSession', () => {
       ),
     ).toEqual(expectedCorners);
 
-    await session.commit('Panel transform');
+    await session.commit('Panel transform', (scene) => {
+      scene.updateComponent('rect', 'transform', target);
+    });
 
     expect(graph.getNode('rect')?.components.transform).toEqual(target);
     expect(presence.getLocalPresence()).toBeNull();
@@ -303,7 +311,9 @@ describe('NodeLiveEditSession', () => {
       }),
     ).toThrow(/transform space/i);
     expect(presence.getLocalPresence()).toBeNull();
-    await localSession.commit('Rejected local transform');
+    const localFinalize = vi.fn();
+    await localSession.commit('Rejected local transform', localFinalize);
+    expect(localFinalize).not.toHaveBeenCalled();
     expect(graph.getNode('rect')?.components.transform).toEqual(original);
     expect(state.commit).not.toHaveBeenCalled();
 
@@ -349,7 +359,9 @@ describe('NodeLiveEditSession', () => {
 
     expect(presence.getLocalPresence()).toBeNull();
     expect(localScene.isOverridden('rect')).toBe(false);
-    await session.commit('Rejected omitted transform space');
+    const finalize = vi.fn();
+    await session.commit('Rejected omitted transform space', finalize);
+    expect(finalize).not.toHaveBeenCalled();
     expect(graph.getNode('rect')?.components.transform).toEqual(original);
     expect(state.commit).not.toHaveBeenCalled();
   });

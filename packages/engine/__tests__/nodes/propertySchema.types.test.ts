@@ -59,7 +59,9 @@ describe('canonical property targets', () => {
 
     expectTypeOf<PropertyValue<typeof _fillPaint>>().toEqualTypeOf<Paint>();
     expectTypeOf<PropertyValue<typeof _textContent>>().toEqualTypeOf<string>();
-    expectTypeOf<keyof TextFieldValues>().toEqualTypeOf<TextField>();
+    expectTypeOf<TextField>().toEqualTypeOf<
+      Exclude<keyof TextFieldValues, 'textAlign' | 'listStyle'>
+    >();
   });
 
   it('requires every NodeComponents bag to be classified', () => {

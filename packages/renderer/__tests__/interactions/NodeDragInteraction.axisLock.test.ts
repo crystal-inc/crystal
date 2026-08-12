@@ -18,16 +18,22 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
-import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
+import {
+  emptyComponentIndex,
+  nodeIdsFromTargets,
+  nodeSelection,
+} from '../_sceneSelection';
 
 function makeProvider(graph: SceneGraph, selectedIds: Set<string>): CanvasStateProvider {
   const noop = () => {};
   return {
     getScene: () => ({ nodes: graph.getAllNodes(), rootIds: graph.getRootIds() }),
     getGraph: () => graph,
+    getComponentIndex: () => emptyComponentIndex,
     getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getActivePageId: () => 'page-1',
     getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
     moveNode: (id: string, p: string | null, i?: number) => graph.moveNode(id, p, i),
     reorderChildren: (p: string, o: string[]) => graph.reorderChildren(p, o),

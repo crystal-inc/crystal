@@ -321,6 +321,90 @@ describe('resolved instance tree', () => {
     });
   });
 
+  it('uses the same effective nested-instance geometry in tree and direct resolution', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = setAndVariant(graph, 'geometry-host');
+    const inner = setAndVariant(graph, 'geometry-child');
+    const nestedId = componentLayerId('nested-instance');
+    const nested = addNode(
+      graph,
+      createTestNode('frame', {
+        transform: {
+          x: 20,
+          y: 30,
+          width: 100,
+          height: 50,
+          rotation: 30,
+        },
+        componentLayer: { id: nestedId },
+        instance: {
+          componentSetId: inner.set.id,
+          variantId: inner.variant.id,
+        },
+        instanceOverrides: { properties: [] },
+      }),
+      'nested-geometry-source',
+      outer.variant.id,
+    );
+    const root = instance(
+      graph,
+      'geometry-host-instance',
+      outer.set,
+      outer.variant,
+      100,
+      80,
+    );
+    graph.updateComponent(root.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [nestedId],
+          property: {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['width'],
+          },
+          value: { kind: 'value', value: 200 },
+        },
+      ],
+    });
+    const components = testComponentIndex(graph, {
+      sets: [outer.set, inner.set],
+      variants: [
+        { setId: outer.set.id, node: outer.variant },
+        { setId: inner.set.id, node: inner.variant },
+      ],
+      layers: [
+        {
+          setId: outer.set.id,
+          variantId: outer.variant.id,
+          path: [nestedId],
+          node: nested,
+        },
+      ],
+    });
+    const target: SceneTarget = {
+      kind: 'instance-layer',
+      instanceId: root.id,
+      layerPath: [nestedId],
+    };
+
+    const fromTree = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: root.id,
+    })!.layers.find(({ sourceNode }) => sourceNode.id === nested.id)!;
+    const direct = resolveSceneTarget({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      target,
+    })!;
+
+    expect(fromTree.node.components.transform.width).toBe(200);
+    expect(fromTree.worldAffine).toEqual(direct.worldAffine);
+  });
+
   it('composes variant, transformed instance, and auto-layout child geometry', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variant } = setAndVariant(graph, 'card', {
@@ -387,6 +471,17 @@ describe('resolved instance tree', () => {
       instanceId: root.id,
       layerPath: [rowId, itemId],
     };
+
+    const tree = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: root.id,
+    });
+    expect(tree?.layers.map(({ layerPath }) => layerPath)).toEqual([
+      [rowId],
+      [rowId, itemId],
+    ]);
 
     const resolved = resolveSceneTarget({
       pageId: PAGE_ID,

@@ -16,7 +16,6 @@ import type {
 } from '../core/PresenceProvider';
 import type { CanvasStateProvider } from '../types';
 import { LiveEditSession, type LiveEditProjection } from './LiveEditSession';
-import { writeOverridesToGraph } from './writeOverrides';
 
 export interface NodeLiveEditIntent {
   readonly kind: 'node';
@@ -30,9 +29,7 @@ export type OverlayBackend = 'presence' | 'localScene';
 export type NodeLiveEditFinalize = (graph: SceneGraphLike) => void;
 
 interface NodeCommitPlan {
-  readonly overrides: ReadonlyMap<string, NodeComponentOverride>;
-  readonly localTransformIds: ReadonlySet<string>;
-  readonly finalize?: NodeLiveEditFinalize;
+  readonly finalize: NodeLiveEditFinalize;
 }
 
 const PRESENCE_ROUTED_KEYS = ['transform'] as const;
@@ -85,7 +82,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
     }));
   }
 
-  finalize(finalize: NodeLiveEditFinalize | undefined): void {
+  finalize(finalize: NodeLiveEditFinalize): void {
     this.finalizeCommit = finalize;
     devTrace('node-projection.finalize-set', () => ({
       projectionId: this.debugId,
@@ -149,28 +146,19 @@ class NodeLiveEditProjection implements LiveEditProjection<
       overrideIds: [...this.overrides.keys()],
       hasFinalize: this.finalizeCommit !== undefined,
     }));
-    return {
-      overrides: new Map(this.overrides),
-      localTransformIds: new Set(
-        [...this.transformSpaces]
-          .filter(([, space]) => space === 'local')
-          .map(([id]) => id),
-      ),
-      ...(this.finalizeCommit ? { finalize: this.finalizeCommit } : {}),
-    };
+    if (!this.finalizeCommit) {
+      throw new Error('Node overlay commit requires an explicit finalize');
+    }
+    return { finalize: this.finalizeCommit };
   }
 
   applyCommit(plan: NodeCommitPlan, graph: SceneGraphLike): void {
     devTrace('node-projection.apply.begin', () => ({
       projectionId: this.debugId,
       graph: devTraceObjectId(graph as object, 'graph-capability'),
-      overrideIds: [...plan.overrides.keys()],
-      hasFinalize: plan.finalize !== undefined,
+      overrideIds: [...this.overrides.keys()],
     }));
-    if (plan.finalize) plan.finalize(graph);
-    else writeOverridesToGraph(graph, plan.overrides, {
-      localTransformIds: plan.localTransformIds,
-    });
+    plan.finalize(graph);
     devTrace('node-projection.apply.end', () => ({
       projectionId: this.debugId,
       graph: devTraceObjectId(graph as object, 'graph-capability'),
@@ -301,11 +289,11 @@ export class NodeLiveEditSession {
     for (const intent of intents) this.preview(intent);
   }
 
-  commit(label: string, finalize?: NodeLiveEditFinalize): Promise<void> {
+  commit(label: string, finalize: NodeLiveEditFinalize): Promise<void> {
     devTrace('node-live-edit.commit', () => ({
       sessionId: this.debugId,
       label,
-      hasFinalize: finalize !== undefined,
+      hasFinalize: true,
     }));
     this.projection.finalize(finalize);
     return this.session.commit(label);

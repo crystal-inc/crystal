@@ -9,6 +9,7 @@ import type {
   InstancePropertyOverride,
 } from './componentIdentity';
 import {
+  componentLayerPathsEqual,
   isComponentLayerPathPrefix,
   listInstancePropertyOverridesAtPath,
 } from './instanceOverrideStorage';
@@ -177,8 +178,7 @@ export function resetInstancePropertyOverrides(
   return overrides.filter(
     (override) =>
       !(
-        override.layerPath.length === reset.layerPath.length &&
-        isComponentLayerPathPrefix(reset.layerPath, override.layerPath) &&
+        componentLayerPathsEqual(reset.layerPath, override.layerPath) &&
         isInstancePropertyOverrideInGroup(override, groupKey)
       ),
   );

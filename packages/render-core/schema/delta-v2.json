@@ -1,5 +1,5 @@
 {
-  "magic": "GLZD", "version": 6,
+  "magic": "GLZD", "version": 7,
   "header": [
     { "name": "magic", "type": "u8x4" },
     { "name": "version", "type": "u16" },
@@ -46,7 +46,7 @@
   ],
   "instanceOverrideRecord": [
     { "name": "sourceId", "type": "u32" },
-    { "name": "coreMask", "type": "u16", "bits": ["opacity", "visible", "clipContent", "blendMode", "instanceVariant", "cornerRadius", "cornerSmoothing"] },
+    { "name": "coreMask", "type": "u16", "bits": ["opacity", "visible", "clipContent", "blendMode", "instanceVariant", "cornerRadius", "cornerSmoothing", "width", "height"] },
     { "name": "sectionMask", "type": "u16" },
     { "name": "scopeCount", "type": "u16" },
     { "name": "_scopePad", "type": "u16" },
@@ -57,7 +57,9 @@
     { "name": "_pad", "type": "u8" },
     { "name": "instanceVariant", "type": "u32" },
     { "name": "cornerRadius", "type": "f32x4" },
-    { "name": "cornerSmoothing", "type": "f32" }
+    { "name": "cornerSmoothing", "type": "f32" },
+    { "name": "width", "type": "f32" },
+    { "name": "height", "type": "f32" }
   ],
   "kinds": {
     "rect": 1, "frame": 2, "ellipse": 3, "line": 4, "arrow": 5,

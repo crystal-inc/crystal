@@ -38,6 +38,8 @@ pub(super) fn parse_instance_overrides(
         };
         let corner_radius = [cursor.f32()?, cursor.f32()?, cursor.f32()?, cursor.f32()?];
         let corner_smoothing = cursor.f32()?;
+        let width = cursor.f32()?;
+        let height = cursor.f32()?;
         let mut scope = Vec::with_capacity(scope_count);
         for _ in 0..scope_count {
             scope.push(cursor.u32()?);
@@ -100,6 +102,8 @@ pub(super) fn parse_instance_overrides(
             instance_variant,
             corner_radius,
             corner_smoothing,
+            width,
+            height,
             fills,
             strokes,
             effects,

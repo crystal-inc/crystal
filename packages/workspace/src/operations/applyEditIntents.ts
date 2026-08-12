@@ -11,6 +11,10 @@ import type {
 } from '@repo/engine/scene';
 import type { NodeComponents } from '@repo/engine/nodes';
 import type { PropertyTarget } from '@repo/engine/nodes';
+import {
+  clearValueSourceEntries,
+  writeValueSourceEntries,
+} from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../mutations';
 
@@ -75,10 +79,17 @@ function applyPlannedEditIntent(
     return;
   }
   if (write.kind === 'node-binding') {
-    graph.updateComponent(write.nodeId, 'valueSources', {
-      sources: write.sources,
-    });
-    return;
+    if (plan.intent.kind === 'clear-binding') {
+      clearValueSourceEntries(graph, write.nodeId, [write.bindingKey]);
+      return;
+    }
+    if (plan.intent.kind === 'set-binding-source') {
+      writeValueSourceEntries(graph, write.nodeId, [
+        { target: plan.intent.binding, ...plan.intent.source },
+      ]);
+      return;
+    }
+    throw new Error('Node binding plan requires a binding edit intent');
   }
   applyNodeProperty(graph, write.nodeId, plan);
 }
@@ -99,8 +110,13 @@ function applyNodeProperty(
     case 'collection-item-field':
       applyCollectionItemField(graph, nodeId, property, plan);
       return;
-    case 'text-field':
-      throw new Error('Text fields require a semantic text edit intent');
+    case 'text-field': {
+      const text = plan.effectiveNode.components.text;
+      if (text !== undefined) {
+        graph.updateComponent(nodeId, 'text', { doc: text.doc });
+      }
+      return;
+    }
   }
 }
 

@@ -85,6 +85,8 @@ export const PROPERTY_TARGET = {
     lineHeight: { kind: 'text-field', field: 'lineHeight' },
     letterSpacing: { kind: 'text-field', field: 'letterSpacing' },
     paragraphSpacing: { kind: 'text-field', field: 'paragraphSpacing' },
+    textAlign: { kind: 'text-field', field: 'textAlign' },
+    listStyle: { kind: 'text-field', field: 'listStyle' },
     textCase: { kind: 'text-field', field: 'textCase' },
     textDecoration: { kind: 'text-field', field: 'textDecoration' },
     verticalAlign: componentFieldTarget('text', ['verticalAlign']),

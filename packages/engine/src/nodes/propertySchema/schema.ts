@@ -46,6 +46,7 @@ import type {
   ComponentFieldTarget,
   TextFieldTarget,
 } from './types';
+import type { TextField } from '../../variables/binding/textFields';
 
 function property(
   capabilities: readonly EditCapability[],
@@ -409,4 +410,4 @@ export type BindablePropertyTarget =
         readonly subField: 'x' | 'y';
       }
     >
-  | TextFieldTarget;
+  | Extract<TextFieldTarget, { readonly field: TextField }>;

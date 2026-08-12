@@ -152,10 +152,9 @@ export function getParentingConfigByType(type: NodeType): ParentingConfig {
  * component flags:
  *
  * - Component-anchored overrides (`COMPONENT_CONFIG[*].hoverBehaviorOverride`)
- *   force the result when present (e.g. `instance` → `'body'`,
- *   `component` → `'body'`). A sibling `suppressesHoverOverride` flag
- *   (carried by `componentSet`) carves out the componentSet root so it falls
- *   through to the type-config rule instead.
+ *   force the result when present (currently `instance` → `'body'`). A
+ *   sibling `suppressesHoverOverride` flag (carried by `componentSet`) carves
+ *   out the component-set root so it falls through to the type-config rule.
  * - Otherwise, use `getParentingConfig(node).hoverBehavior`:
  *     - `'body'`        → always body.
  *     - `'label-only'`  → always label (sections at any depth).

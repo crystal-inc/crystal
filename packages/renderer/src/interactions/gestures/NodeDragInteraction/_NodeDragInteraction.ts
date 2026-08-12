@@ -51,10 +51,17 @@ import {
 } from '@repo/engine/scene';
 import {
   nodeSceneTarget,
+  resolvedTargetContexts,
+  resolveSelectedTargets,
   selectedNodeIds,
 } from '../../../selection/projectSceneSelection';
 import { hitTestGrab } from '../../helpers/hitTestGrab';
-import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
+import {
+  componentFieldTarget,
+  getAutoLayoutConfig,
+  hasComponent,
+  resolveEditDecision,
+} from '@repo/engine/nodes';
 import {
   applyPreparedSiblingAbsorption,
   maybeAbsorbAfterPlace,
@@ -94,6 +101,8 @@ interface ReorderIntent {
   parentId: string;
   order: readonly string[];
 }
+
+const MOVE_PROPERTY = componentFieldTarget('transform', ['x']);
 
 interface MoveState {
   /** The live-edit session owns presence previews and the single atomic commit. */
@@ -212,8 +221,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const nodeId = this.resolveDragTarget(e, rawHitId, graph, state);
     if (!nodeId) return false;
 
-    this.beginDragFor(e, nodeId, worldPoint);
-    return true;
+    return this.beginDragFor(e, nodeId, worldPoint);
   }
 
   /**
@@ -224,7 +232,8 @@ export class NodeDragInteraction implements CanvasInteraction {
    * name LABEL sitting above the frame (SelectionHandler). A pointerup with no
    * movement stays a pure select: `onPointerUp` commits only on a real delta.
    */
-  beginDragFor(e: PointerEvent, nodeId: string, grabPoint: Point): void {
+  beginDragFor(e: PointerEvent, nodeId: string, grabPoint: Point): boolean {
+    if (!this.canMoveSelection()) return false;
     this.beginDrag(nodeId, grabPoint);
 
     // Subscribe to modifier keys for the gesture's lifetime so Shift press/release
@@ -238,6 +247,25 @@ export class NodeDragInteraction implements CanvasInteraction {
       const selectedIds = selectedNodeIds(this.context.state.getSelection());
       this.altDuplicate.arm([...selectedIds], nodeId, grabPoint);
     }
+    return true;
+  }
+
+  /** Canvas movement follows the same Engine property decision as every edit path. */
+  private canMoveSelection(): boolean {
+    const selection = this.context.state.getSelection();
+    const targets = resolveSelectedTargets(selection, {
+      pageId: this.context.state.getActivePageId(),
+      graph: effectiveSceneGraph(
+        this.context.state.getGraph(),
+        this.context.localScene,
+      ),
+      components: this.context.state.getComponentIndex(),
+    });
+    if (targets.length !== selection.targets.size) return false;
+    return resolveEditDecision({
+      property: MOVE_PROPERTY,
+      targets: resolvedTargetContexts(targets),
+    }).enabled;
   }
 
   /**

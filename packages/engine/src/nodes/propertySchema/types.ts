@@ -1,5 +1,6 @@
 import type { Effect, Fill, Paint, Stroke } from '@repo/paint';
 import type { LetterSpacingValue, LineHeightValue } from '../text/schema';
+import type { ListKind } from '../text/markOps';
 import type { BaseNode, NodeComponents } from '../types';
 import type { SceneTarget } from '../../scene/targets';
 
@@ -194,6 +195,8 @@ export interface TextFieldValues {
   readonly lineHeight: LineHeightValue;
   readonly letterSpacing: LetterSpacingValue;
   readonly paragraphSpacing: number;
+  readonly textAlign: 'left' | 'center' | 'right' | 'justify';
+  readonly listStyle: ListKind;
   readonly textCase: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
   readonly textDecoration: 'none' | 'underline' | 'strike' | 'underline-strike';
   readonly content: string;

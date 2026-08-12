@@ -75,3 +75,8 @@ export {
   type PlanVariantSwitchInput,
   type PlanVariantSwitchResult,
 } from './planVariantSwitch';
+export {
+  componentPatchEditIntents,
+  type ComponentPatchIntentFailure,
+  type ComponentPatchIntentResult,
+} from './componentPatchIntents';

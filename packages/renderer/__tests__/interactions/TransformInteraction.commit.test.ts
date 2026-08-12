@@ -4,9 +4,8 @@
  * These paths were previously UNTESTED — the presence-reading suites
  * (modifiers / groupScale / constraintReflow / snapBypass / forkHandleGrab)
  * never call `onPointerUp`, so they'd stay green even if the commit regressed.
- * The migration to `NodeLiveEditSession` routes commit through
- * `gesture.commit(label, finalize)`, where the `finalize` REPLACES the default
- * `writeOverridesToGraph`. That distinction is load-bearing here:
+ * The node-overlay lifecycle routes commit through
+ * `gesture.commit(label, finalize)`. The explicit finalize is load-bearing:
  *
  *  - The gesture PREVIEWS constraint-frame children live (presence), but the
  *    committed set is `lastUpdates` — which EXCLUDES those children. Writing them
@@ -37,7 +36,10 @@ import { TransformInteraction } from '../../src/interactions/gestures/TransformI
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { nodeSelection } from '../_sceneSelection';
 
-function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedIds: Set<string>) {
+function makeCtx(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  selectedIds: Set<string>,
+) {
   let lastPresence: unknown = null;
   const commits: string[] = [];
 
@@ -49,7 +51,10 @@ function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedI
     // Runs the commit body synchronously against the real graph (mirrors
     // doc.atomic's one-batch semantics closely enough for these assertions) and
     // records the label so "one undo entry" is a length-1 check.
-    commit: async (label: string, fn: (scene: typeof graph) => void): Promise<void> => {
+    commit: async (
+      label: string,
+      fn: (scene: typeof graph) => void,
+    ): Promise<void> => {
       commits.push(label);
       fn(graph);
     },
@@ -67,7 +72,10 @@ function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedI
         lastPresence = p;
       },
     },
-    getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+    getPlugin: (name: string) =>
+      name === 'snap'
+        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        : undefined,
   } as unknown as SharedEngineContext;
 
   return { ctx, getPresence: () => lastPresence, commits };
@@ -300,10 +308,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
         id: 'linear',
       });
 
-      const { ctx, commits, getPresence } = makeCtx(
-        graph,
-        new Set(['linear']),
-      );
+      const { ctx, commits, getPresence } = makeCtx(graph, new Set(['linear']));
       const interaction = new TransformInteraction(ctx);
       const lengthDelta = 25.375;
       const unit = {
@@ -342,11 +347,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
       };
 
       expect(
-        interaction.onPointerDown(
-          ptr('pointerdown', end.x, end.y),
-          end,
-          RECT,
-        ),
+        interaction.onPointerDown(ptr('pointerdown', end.x, end.y), end, RECT),
       ).toBe(true);
       interaction.onPointerMove(
         ptr('pointermove', target.x, target.y),
@@ -356,10 +357,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
 
       const preview = (
         getPresence() as {
-          overrides: Map<
-            string,
-            { transform?: typeof geometry.transform }
-          >;
+          overrides: Map<string, { transform?: typeof geometry.transform }>;
         }
       ).overrides.get('linear')!.transform!;
       expect(preview.x).toBeCloseTo(expected.x, 12);
@@ -367,9 +365,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
       expect(preview.width).toBeCloseTo(expected.width, 12);
       expect(preview.height).toBeCloseTo(expected.height, 12);
 
-      await interaction.onPointerUp(
-        ptr('pointerup', target.x, target.y),
-      );
+      await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 
       expect(commits).toEqual(['Resize']);
       const updated = graph.getNode('linear')!;
@@ -387,10 +383,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
       if (!points || !points[0] || !points[1]) {
         throw new Error('Canonical linear geometry must keep two endpoints');
       }
-      expect(points[1][0]).toBeCloseTo(
-        expected.width,
-        12,
-      );
+      expect(points[1][0]).toBeCloseTo(expected.width, 12);
       const affine = nodeLocalAffine(updated);
       const visibleStart = mapAffinePoint(affine, {
         x: points[0][0],
@@ -422,10 +415,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
         }),
         id: 'linear',
       });
-      const { ctx, commits, getPresence } = makeCtx(
-        graph,
-        new Set(['linear']),
-      );
+      const { ctx, commits, getPresence } = makeCtx(graph, new Set(['linear']));
       const interaction = new TransformInteraction(ctx);
       const affine = nodeLocalAffine(graph.getNode('linear')!);
       const center = mapAffinePoint(affine, {
@@ -486,10 +476,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
 
       const preview = (
         getPresence() as {
-          overrides: Map<
-            string,
-            { transform?: typeof geometry.transform }
-          >;
+          overrides: Map<string, { transform?: typeof geometry.transform }>;
         }
       ).overrides.get('linear')!.transform!;
       expect(preview.x).toBeCloseTo(expected.x, 12);
@@ -498,9 +485,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
       expect(preview.height).toBeCloseTo(geometry.transform.height, 12);
       expect(preview.rotation).toBeCloseTo(expected.rotation, 12);
 
-      await interaction.onPointerUp(
-        ptr('pointerup', target.x, target.y),
-      );
+      await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 
       expect(commits).toEqual(['Rotate']);
       const updated = graph.getNode('linear')!;
@@ -555,9 +540,7 @@ describe('TransformInteraction commit — transform write precision policy', () 
     ).overrides.get('rect')!.transform!;
     expect(preview.width).toBe(125);
 
-    await interaction.onPointerUp(
-      ptr('pointerup', target.x, target.y),
-    );
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
     expect(graph.getNode('rect')!.components.transform.width).toBe(125);
   });
 });

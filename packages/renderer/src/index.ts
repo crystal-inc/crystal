@@ -144,22 +144,11 @@ export {
   type LiveEditProjection,
   type LiveEditSessionOptions,
 } from './interactions/LiveEditSession';
-export { NodeLiveEditSession } from './interactions/NodeLiveEditSession';
 export { SceneLiveEditSession } from './interactions/SceneLiveEditSession';
 export {
   StagedPathCreation,
   type StagedPathCreationOptions,
 } from './interactions/StagedPathCreation';
-export type {
-  NodeLiveEditFinalize,
-  NodeLiveEditIntent,
-  OverlayBackend,
-} from './interactions/NodeLiveEditSession';
-// The gesture's commit write path — WORLD transforms convert x/y to local;
-// explicitly local transform ids write verbatim; collections write item-wise.
-// Reused by the product's `useLiveEditSession` so preview and typed edits share
-// ONE write model.
-export { writeOverridesToGraph } from './interactions/writeOverrides';
 export {
   publishedSelectionFlipPatches,
   type PublishedSelectionFlipInput,

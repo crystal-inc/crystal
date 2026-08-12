@@ -1,12 +1,55 @@
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import type { SubPath } from '@repo/engine/nodes';
+import {
+  buildTextDocFragment,
+  textFragmentToPmJson,
+  textSchema,
+  type SubPath,
+} from '@repo/engine/nodes';
 import { componentLayerId, resolveSceneTarget } from '@repo/engine/scene';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { applyEditIntents } from '../../src/operations/applyEditIntents';
 
 describe('applyEditIntents', () => {
+  it('writes a whole-document text field through the canonical node intent', async () => {
+    const fixture = await workspaceFixture('edit-intents-text-field');
+    const label = createTestNode('text');
+    label.id = 'label';
+    label.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'Label', marks: [] }] },
+    ]);
+    await fixture.doc.atomic('Add label', () => fixture.graph.addNode(label));
+
+    const result = await fixture.runner.run('Edit font size', (mutation) =>
+      applyEditIntents(fixture.doc, mutation, {
+        pageId: fixture.pageId,
+        intents: [
+          {
+            kind: 'set-property',
+            target: { kind: 'node', nodeId: label.id },
+            property: { kind: 'text-field', field: 'fontSize' },
+            value: 24,
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    const doc = textSchema.nodeFromJSON(
+      textFragmentToPmJson(
+        fixture.graph.getNode(label.id)!.components.text!.doc,
+      ),
+    );
+    let fontSize: unknown;
+    doc.descendants((node) => {
+      if (!node.isText) return;
+      fontSize = node.marks.find(({ type }) => type.name === 'fontSize')?.attrs
+        .value;
+    });
+    expect(fontSize).toBe(24);
+  });
+
   it('creates a supported optional component from its canonical default', async () => {
     const fixture = await workspaceFixture('edit-intents-optional-component');
     const child = createTestNode('rect');
@@ -40,6 +83,46 @@ describe('applyEditIntents', () => {
       sizingAlongCross: 'fixed',
       isAbsolute: true,
     });
+  });
+
+  it('clears value-source metadata through the canonical binding primitive', async () => {
+    const fixture = await workspaceFixture('edit-intents-clear-binding');
+    await fixture.doc.atomic('Bind width', () => {
+      fixture.graph.updateComponent(fixture.rectId, 'valueSources', {
+        sources: { 'transform:width': { source: '1rem' } },
+      });
+    });
+
+    const result = await fixture.runner.run('Resize', (mutation) =>
+      applyEditIntents(fixture.doc, mutation, {
+        pageId: fixture.pageId,
+        intents: [
+          {
+            kind: 'set-property',
+            target: { kind: 'node', nodeId: fixture.rectId },
+            property: {
+              kind: 'component-field',
+              component: 'transform',
+              path: ['width'],
+            },
+            value: 120,
+          },
+          {
+            kind: 'clear-binding',
+            target: { kind: 'node', nodeId: fixture.rectId },
+            binding: { kind: 'transform', field: 'width' },
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(
+      fixture.graph.getNode(fixture.rectId)?.components.transform.width,
+    ).toBe(120);
+    expect(
+      fixture.graph.getNode(fixture.rectId)?.components.valueSources,
+    ).toBeUndefined();
   });
 
   it('writes authored path structure through the same page-scoped transaction', async () => {
