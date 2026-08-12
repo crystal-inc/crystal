@@ -16,6 +16,8 @@ import {
   waitUntilValue,
 } from '../../../../harness/core/wait.ts';
 import { inspectorScrollContainer } from '../../../../harness/editor/inspector.ts';
+import { waitForSelectedLayerName } from '../../../../harness/editor/layers.ts';
+import type { RelativePoint } from '../../../../harness/core/input/input.ts';
 
 export interface FillValue {
   readonly color: string;
@@ -282,7 +284,12 @@ async function requireCollectionCount(
   family: 'fill' | 'stroke' | 'effect',
   expected: number,
 ): Promise<void> {
-  const actual = await harness.editor.appearance(family).count();
+  const collection = harness.editor.appearance(family);
+  let actual = await collection.count();
+  if (actual > 0 && actual < expected) {
+    await collection.waitForCount(expected);
+    actual = await collection.count();
+  }
   if (actual === expected) return;
   throw new Error(
     `Selected fixture ${await selectionDescription(harness)} ${family} collection: expected ${expected} rows, received ${actual}`,
@@ -456,6 +463,26 @@ export async function selectInstance(
   await harness.editor.waitForSelectedNames([name]);
 }
 
+export async function selectInstanceLayer(
+  harness: Harness,
+  instanceName: string,
+  expectedName: string,
+  at: RelativePoint,
+): Promise<void> {
+  await selectInstance(harness, instanceName);
+  await (
+    await harness.editor.node(instanceName)
+  ).click({
+    at,
+    whileHolding: ['Alt'],
+  });
+  await waitForSelectedLayerName(
+    harness.target,
+    harness.automationProfile,
+    expectedName,
+  );
+}
+
 async function topLevelLayerRow(
   harness: Harness,
   name: string,
@@ -475,7 +502,8 @@ async function topLevelLayerRow(
           layers,
         );
         const rows =
-          accessibilityAdapterKey(harness.target, harness.automationProfile) === 'web-aria'
+          accessibilityAdapterKey(harness.target, harness.automationProfile) ===
+          'web-aria'
             ? (
                 await Promise.all(
                   matches.map(async (match) => ({
@@ -485,7 +513,9 @@ async function topLevelLayerRow(
                   })),
                 )
               )
-                .filter(({ role, level }) => role === 'treeitem' && level === '1')
+                .filter(
+                  ({ role, level }) => role === 'treeitem' && level === '1',
+                )
                 .map(({ match }) => match)
             : matches;
         if (rows.length > 1) {
@@ -496,11 +526,14 @@ async function topLevelLayerRow(
         const row = rows[0];
         return row === undefined
           ? retryableObservation(
-              new Error(`Top-level layer ${JSON.stringify(name)} is not materialized`),
+              new Error(
+                `Top-level layer ${JSON.stringify(name)} is not materialized`,
+              ),
             )
           : observedValue(row);
       } catch (error: unknown) {
-        if (isRetryableElementLookupError(error)) return retryableObservation(error);
+        if (isRetryableElementLookupError(error))
+          return retryableObservation(error);
         throw error;
       }
     },
@@ -515,9 +548,12 @@ export async function selectInstances(
 ): Promise<void> {
   await selectInstance(harness, names[0]);
   for (const name of names.slice(1)) {
-    await harness.input.clickBounds(await elementBounds(await topLevelLayerRow(harness, name)), {
-      whileHolding: ['Shift'],
-    });
+    await harness.input.clickBounds(
+      await elementBounds(await topLevelLayerRow(harness, name)),
+      {
+        whileHolding: ['Shift'],
+      },
+    );
   }
   await harness.editor.waitForSelectedNames(names);
 }
@@ -530,9 +566,13 @@ async function actionableMenuItem(
     async () => {
       try {
         const isWeb =
-          accessibilityAdapterKey(harness.target, harness.automationProfile) === 'web-aria';
+          accessibilityAdapterKey(harness.target, harness.automationProfile) ===
+          'web-aria';
         const namedItems = isWeb
-          ? await findAllElements<WebdriverIO.Element>(browser, '[role="menuitem"]')
+          ? await findAllElements<WebdriverIO.Element>(
+              browser,
+              '[role="menuitem"]',
+            )
           : await findAllByAccessibleName(
               harness.target,
               harness.automationProfile,
@@ -570,11 +610,14 @@ async function actionableMenuItem(
         const button = buttons[0];
         return button === undefined
           ? retryableObservation(
-              new Error(`Actionable menu item ${JSON.stringify(name)} is not materialized`),
+              new Error(
+                `Actionable menu item ${JSON.stringify(name)} is not materialized`,
+              ),
             )
           : observedValue(button);
       } catch (error: unknown) {
-        if (isRetryableElementLookupError(error)) return retryableObservation(error);
+        if (isRetryableElementLookupError(error))
+          return retryableObservation(error);
         throw error;
       }
     },
@@ -589,9 +632,9 @@ async function activateMenuItem(harness: Harness, name: string): Promise<void> {
   });
 }
 
-export async function resetSelectedInstances(
+export async function resetSelectedInstanceTargets(
   harness: Harness,
-  options: { specific?: string } = {},
+  options: { specific?: string; scope?: 'instance' | 'layer' } = {},
 ): Promise<void> {
   const trigger = await waitForUniqueByAccessibleName(
     harness.target,
@@ -603,7 +646,10 @@ export async function resetSelectedInstances(
     await inspectorScrollContainer(harness.target, harness.automationProfile),
   );
   if (options.specific === undefined) {
-    await activateMenuItem(harness, 'Reset instance');
+    await activateMenuItem(
+      harness,
+      options.scope === 'layer' ? 'Reset layer' : 'Reset instance',
+    );
     return;
   }
   await activateMenuItem(harness, 'Reset specific changes');
@@ -859,7 +905,7 @@ export async function changeHistorySentinelWidth(
   width: number,
 ): Promise<void> {
   await selectHistorySentinel(harness);
-  const visibleWidth = await harness.editor.property('W');
+  const visibleWidth = await harness.editor.property('Width');
   await visibleWidth.waitForValue('120');
   await visibleWidth.setNumber(width);
   await visibleWidth.waitForValue(String(width));

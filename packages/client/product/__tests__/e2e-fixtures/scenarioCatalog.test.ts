@@ -7,6 +7,7 @@ import {
   getIntersectionArea,
   getNodeRotatedVisualBounds,
 } from '@repo/engine/geometry';
+import { componentLayerId, variantAxisId } from '@repo/engine/scene';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   E2E_SCENARIOS,
@@ -249,7 +250,11 @@ describe('scenarioCatalog', () => {
       expect([...nodesByName.keys()]).toEqual([
         'Main Component',
         'Default',
+        'Content',
         'Caption',
+        'Compact',
+        'Compact Content',
+        'Compact Caption',
         'Instance A',
         'Instance B',
         'Instance C',
@@ -258,30 +263,65 @@ describe('scenarioCatalog', () => {
       // The caption is what makes this component tell the two instance paint
       // paths apart: only one of them draws text.
       expect(nodesByName.get('Caption')?.parentId).toBe(
-        'e2e-component-override-variant',
+        'e2e-component-override-content',
       );
+      expect(nodesByName.get('Content')?.components.componentLayer).toEqual({
+        id: componentLayerId('e2e-component-layer-content'),
+      });
+      expect(nodesByName.get('Caption')?.components.componentLayer).toEqual({
+        id: componentLayerId('e2e-component-layer-caption'),
+      });
+      expect(
+        nodesByName.get('Compact Content')?.components.componentLayer,
+      ).toEqual(nodesByName.get('Content')?.components.componentLayer);
+      expect(
+        nodesByName.get('Compact Caption')?.components.componentLayer,
+      ).toEqual(nodesByName.get('Caption')?.components.componentLayer);
       expect(
         nodesByName.get('Main Component')?.components.componentSet,
       ).toEqual({
         defaultVariantId: 'e2e-component-override-variant',
-        variantAxes: [],
+        variantAxes: [
+          {
+            id: variantAxisId('e2e-component-axis-density'),
+            name: 'Density',
+            values: ['Default', 'Compact'],
+            defaultValue: 'Default',
+          },
+        ],
       });
       expect(
         nodesByName.get('Main Component')?.components.transform,
       ).toMatchObject({
         x: 60,
         y: 60,
-        width: 240,
-        height: 140,
+        width: 280,
+        height: 320,
       });
       expect(nodesByName.get('Default')?.parentId).toBe(
         'e2e-component-override-set',
       );
       expect(nodesByName.get('Default')?.components.transform).toMatchObject({
-        x: 0,
-        y: 0,
+        x: 20,
+        y: 20,
         width: 240,
         height: 140,
+      });
+      expect(nodesByName.get('Default')?.components.componentVariant).toEqual({
+        coordinates: {
+          [variantAxisId('e2e-component-axis-density')]: 'Default',
+        },
+      });
+      expect(nodesByName.get('Compact')?.components.transform).toMatchObject({
+        x: 20,
+        y: 200,
+        width: 180,
+        height: 100,
+      });
+      expect(nodesByName.get('Compact')?.components.componentVariant).toEqual({
+        coordinates: {
+          [variantAxisId('e2e-component-axis-density')]: 'Compact',
+        },
       });
       expect(nodesByName.get('Instance A')?.components.instance).toEqual({
         componentSetId: 'e2e-component-override-set',

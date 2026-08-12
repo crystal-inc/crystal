@@ -9,7 +9,11 @@ import {
   type TextDocRun,
 } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  variantAxisId,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import type { Effect, Fill, Stroke } from '@repo/paint';
 import {
   parseVariableId,
@@ -159,8 +163,34 @@ const TYPOGRAPHY = 'e2e.typography';
 const DANGLING_FONT_SIZE = 'e2e.missing-font-size';
 const COMPONENT_OVERRIDE_SET_ID = 'e2e-component-override-set';
 const COMPONENT_OVERRIDE_VARIANT_ID = 'e2e-component-override-variant';
+const COMPONENT_OVERRIDE_COMPACT_VARIANT_ID =
+  'e2e-component-override-compact-variant';
+const COMPONENT_OVERRIDE_CONTENT_ID = 'e2e-component-override-content';
 const COMPONENT_OVERRIDE_CAPTION_ID = 'e2e-component-override-caption';
+const COMPONENT_OVERRIDE_CONTENT_LAYER_ID = componentLayerId(
+  'e2e-component-layer-content',
+);
+const COMPONENT_OVERRIDE_CAPTION_LAYER_ID = componentLayerId(
+  'e2e-component-layer-caption',
+);
+const COMPONENT_OVERRIDE_DENSITY_AXIS_ID = variantAxisId(
+  'e2e-component-axis-density',
+);
 const COMPONENT_OVERRIDE_GRAY = 128 / 255; // #808080
+
+const COMPONENT_OVERRIDE_CONTENT_LAYOUT = {
+  mode: 'horizontal',
+  gap: 8,
+  paddingTop: 10,
+  paddingRight: 12,
+  paddingBottom: 10,
+  paddingLeft: 12,
+  primaryAxisAlign: 'min',
+  crossAxisAlign: 'min',
+  itemReverseZIndex: false,
+  widthSizing: 'fixed',
+  heightSizing: 'fixed',
+} as const;
 
 const COMPONENT_OVERRIDE_BASE_FILLS: readonly Fill[] = [
   {
@@ -764,58 +794,137 @@ function buildComponentInstancePropertyOverridesScenario(
   addGlobalSet(context.variables);
   const set = {
     ...createNode('frame', {
-      transform: { x: 60, y: 60, width: 240, height: 140, rotation: 0 },
+      transform: { x: 60, y: 60, width: 280, height: 320, rotation: 0 },
       componentSet: {
         defaultVariantId: COMPONENT_OVERRIDE_VARIANT_ID,
-        variantAxes: [],
+        variantAxes: [
+          {
+            id: COMPONENT_OVERRIDE_DENSITY_AXIS_ID,
+            name: 'Density',
+            values: ['Default', 'Compact'],
+            defaultValue: 'Default',
+          },
+        ],
       },
     }),
     id: COMPONENT_OVERRIDE_SET_ID,
     name: 'Main Component',
   };
-  const variant = {
-    ...createNode('frame', {
-      transform: { x: 0, y: 0, width: 240, height: 140, rotation: 0 },
-      componentVariant: { coordinates: {} },
-      fills: { fills: [...COMPONENT_OVERRIDE_BASE_FILLS] },
-      strokes: { strokes: [...COMPONENT_OVERRIDE_BASE_STROKES] },
-      effects: { effects: [...COMPONENT_OVERRIDE_BASE_EFFECTS] },
-    }),
-    id: COMPONENT_OVERRIDE_VARIANT_ID,
-    name: 'Default',
-  };
   graph.addNode(set);
-  graph.addNode(variant, set.id);
-  // A caption INSIDE the component. Text is the one thing an instance can only
-  // show if the path that paints it carries the frame's text layout, and which
-  // path an instance takes depends on how many instances there are — so a
-  // component with a label is the shape that tells the two apart. Placed in the
-  // upper band, clear of the centre every other case samples.
-  const captionProperties = { ...BASELINE, fontSize: 32 };
-  const captionBase = createNode(
-    'text',
-    { transform: { x: 12, y: 10, width: 200, height: 44, rotation: 0 } },
-    { creationProperties: captionProperties },
-  );
-  const captionText = captionBase.components.text;
-  if (!captionText) throw new Error('Text factory omitted text data');
-  graph.addNode(
-    {
-      ...captionBase,
-      id: COMPONENT_OVERRIDE_CAPTION_ID,
-      name: 'Caption',
-      components: {
-        ...captionBase.components,
-        text: {
-          ...captionText,
-          autoResize: 'fixed',
-          verticalAlign: captionProperties.verticalAlignment,
-          doc: buildTextDocFragment([paragraph('Label', captionProperties)]),
+
+  const addVariant = (definition: {
+    readonly id: string;
+    readonly name: string;
+    readonly contentId: string;
+    readonly contentName: string;
+    readonly captionId: string;
+    readonly captionName: string;
+    readonly density: 'Default' | 'Compact';
+    readonly transform: {
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+      readonly rotation: number;
+    };
+  }): void => {
+    const variant = {
+      ...createNode('frame', {
+        transform: definition.transform,
+        componentVariant: {
+          coordinates: {
+            [COMPONENT_OVERRIDE_DENSITY_AXIS_ID]: definition.density,
+          },
+        },
+        fills: { fills: [...COMPONENT_OVERRIDE_BASE_FILLS] },
+        strokes: { strokes: [...COMPONENT_OVERRIDE_BASE_STROKES] },
+        effects: { effects: [...COMPONENT_OVERRIDE_BASE_EFFECTS] },
+      }),
+      id: definition.id,
+      name: definition.name,
+    };
+    graph.addNode(variant, set.id);
+
+    const content = {
+      ...createNode('frame', {
+        transform: {
+          x: 0,
+          y: 0,
+          width: definition.transform.width,
+          height: definition.transform.height,
+          rotation: 0,
+        },
+        children: {
+          clipContent: false,
+          layout: COMPONENT_OVERRIDE_CONTENT_LAYOUT,
+        },
+        componentLayer: { id: COMPONENT_OVERRIDE_CONTENT_LAYER_ID },
+      }),
+      id: definition.contentId,
+      name: definition.contentName,
+    };
+    graph.addNode(content, variant.id);
+
+    // A caption INSIDE the component. Text is the one thing an instance can
+    // only show if the path that paints it carries the frame's text layout, and
+    // which path an instance takes depends on how many instances there are —
+    // so a component with a label is the shape that tells the two apart.
+    const captionProperties = { ...BASELINE, fontSize: 32 };
+    const captionBase = createNode(
+      'text',
+      {
+        transform: {
+          x: 12,
+          y: 10,
+          width: Math.min(200, definition.transform.width - 24),
+          height: 44,
+          rotation: 0,
+        },
+        componentLayer: { id: COMPONENT_OVERRIDE_CAPTION_LAYER_ID },
+      },
+      { creationProperties: captionProperties },
+    );
+    const captionText = captionBase.components.text;
+    if (!captionText) throw new Error('Text factory omitted text data');
+    graph.addNode(
+      {
+        ...captionBase,
+        id: definition.captionId,
+        name: definition.captionName,
+        components: {
+          ...captionBase.components,
+          text: {
+            ...captionText,
+            autoResize: 'fixed',
+            verticalAlign: captionProperties.verticalAlignment,
+            doc: buildTextDocFragment([paragraph('Label', captionProperties)]),
+          },
         },
       },
-    },
-    variant.id,
-  );
+      content.id,
+    );
+  };
+
+  addVariant({
+    id: COMPONENT_OVERRIDE_VARIANT_ID,
+    name: 'Default',
+    contentId: COMPONENT_OVERRIDE_CONTENT_ID,
+    contentName: 'Content',
+    captionId: COMPONENT_OVERRIDE_CAPTION_ID,
+    captionName: 'Caption',
+    density: 'Default',
+    transform: { x: 20, y: 20, width: 240, height: 140, rotation: 0 },
+  });
+  addVariant({
+    id: COMPONENT_OVERRIDE_COMPACT_VARIANT_ID,
+    name: 'Compact',
+    contentId: 'e2e-component-override-compact-content',
+    contentName: 'Compact Content',
+    captionId: 'e2e-component-override-compact-caption',
+    captionName: 'Compact Caption',
+    density: 'Compact',
+    transform: { x: 20, y: 200, width: 180, height: 100, rotation: 0 },
+  });
 
   const addInstance = (
     id: string,
@@ -858,7 +967,7 @@ function buildComponentInstancePropertyOverridesScenario(
   });
   graph.addNode({
     ...createNode('rect', {
-      transform: { x: 40, y: 280, width: 120, height: 80, rotation: 0 },
+      transform: { x: 60, y: 420, width: 120, height: 80, rotation: 0 },
     }),
     id: 'e2e-component-override-history-sentinel',
     name: 'History Sentinel',

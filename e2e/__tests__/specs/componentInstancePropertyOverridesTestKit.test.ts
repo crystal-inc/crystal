@@ -105,6 +105,44 @@ test('a stable wrong expected row count is reported without a harness timeout', 
   );
 });
 
+test('a partially materialized collection waits for the remaining inherited rows', async () => {
+  let complete = false;
+  let waitCalls = 0;
+  const harness = asHarness({
+    editor: {
+      async selectedNames() {
+        return ['Instance A'];
+      },
+      appearance() {
+        return {
+          async count() {
+            return complete ? 2 : 1;
+          },
+          async waitForCount(expected: number) {
+            assert.equal(expected, 2);
+            waitCalls += 1;
+            complete = true;
+          },
+          item() {
+            assert.equal(complete, true);
+            throw new Error('rows are read only after the partial render settles');
+          },
+        };
+      },
+    },
+  });
+
+  await assert.rejects(
+    expectFills(harness, [
+      { color: '#ff0000', opacity: 100 },
+      { color: '#ffffff', opacity: 20 },
+    ]),
+    /rows are read only after the partial render settles/,
+  );
+
+  assert.equal(waitCalls, 1);
+});
+
 test('effect numeric edits reopen details after a color edit remounts the row', async () => {
   let expanded = false;
   let detailsClicks = 0;

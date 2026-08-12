@@ -85,11 +85,11 @@ sequentially against the same built application.
 The two are not two ways of doing the same thing. They differ in **what they can
 see** and in **what they can reach**, and those two facts decide everything:
 
-| | `macos-embedded` | `macos-mac2` |
-|---|---|---|
-| what it observes | the **DOM**, exactly as the web target does | the **native accessibility tree** |
-| how it points | the native pointer plugin — real events into the WebView | Appium `macos:` commands against the app |
-| can also do | — | native menus, window management, native dialogs, the system clipboard, deep links, permission prompts, file import, image comparison |
+|                  | `macos-embedded`                                         | `macos-mac2`                                                                                                                         |
+| ---------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| what it observes | the **DOM**, exactly as the web target does              | the **native accessibility tree**                                                                                                    |
+| how it points    | the native pointer plugin — real events into the WebView | Appium `macos:` commands against the app                                                                                             |
+| can also do      | —                                                        | native menus, window management, native dialogs, the system clipboard, deep links, permission prompts, file import, image comparison |
 
 So, in order:
 
@@ -110,12 +110,11 @@ control's own geometry: measured on this app, a 32pt toolbar button reported
 subtree was described at the untransformed position. A spec that depends on
 precise in-page geometry is on the wrong profile if it is on `mac2`.
 
-**Where the current assignment diverges.** The component-override and text specs
-run on `web-chromium` + `macos-mac2` and never on `embedded`, though by the rule
-above most of them belong on `embedded` — their subject is the document. They
-predate the rule. Moving them is a real change (a different input path, a
-different runtime), so it is a decision to take deliberately rather than a
-cleanup to slip in.
+**Where the current assignment diverges.** The older component-override and
+text specs run on `web-chromium` + `macos-mac2`, though by the rule above most
+belong on `embedded`. They predate the rule and should move deliberately. The
+new descendant-editing component flow already follows the rule and runs on
+`web-chromium` + `macos-embedded`.
 
 At the workspace level:
 
@@ -177,15 +176,16 @@ component-instance-property-overrides
 selection-transforms
 ```
 
-`component-instance-property-overrides` prepares a main component and three
-instances with distinct, observable appearance collections for the component
-override propagation contracts. The component also carries a caption, because
-which path paints an instance is decided by how many instances share it and only
-one of those paths used to draw text — it sits in the upper band of the card, so
-a new case sampling the centre is unaffected and one sampling the top is not. Add a scenario only when a maintained test
-needs prepared scene data. Do not create a second workspace for every case,
-and do not add fixture UI that performs actions a user should perform through
-the real toolbar, canvas, properties panel, keyboard, or pointer.
+`component-instance-property-overrides` prepares one component set with
+`Default` and `Compact` variants plus three instances. Corresponding `Content`
+and nested `Caption` layers share stable logical identities across the variants,
+so the same scenario covers appearance propagation, descendant editing,
+variant switching, and direct/subtree/root reset. The caption sits in the upper
+band of each card so rendering probes can distinguish text from the background.
+Add a scenario only when a maintained test needs prepared scene data. Do not
+create a second workspace for every case, and do not add fixture UI that
+performs actions a user should perform through the real toolbar, canvas,
+properties panel, keyboard, or pointer.
 
 To add a prepared scene:
 
@@ -283,7 +283,7 @@ await harness.editor.clickCanvas({ x: 640, y: 360 });
 await harness.editor.waitForSelectedNames(['Rectangle']);
 
 expect(
-  await harness.editor.property('W').then((control) => control.value()),
+  await harness.editor.property('Width').then((control) => control.value()),
 ).toBe('100');
 ```
 

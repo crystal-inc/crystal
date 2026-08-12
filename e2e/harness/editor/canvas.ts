@@ -27,6 +27,7 @@ import {
 } from './visual/canvasPixels.ts';
 import { cropPngToRect } from './visual/cropPng.ts';
 import { matchCanvasVisual } from './visual/matchCanvasVisual.ts';
+import { captureCanvasEvidence } from './visual/captureCanvasEvidence.ts';
 
 const CANVAS_NAME = 'Canvas';
 const CANVAS_VISIBLE_RECT_NAME = 'E2E canvas visible rect';
@@ -199,6 +200,8 @@ async function queryCanvasNode(
 
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
   matchVisual(tag: string): Promise<void>;
+  /** Save non-baseline visual evidence under this execution's artifact root. */
+  captureEvidence(tag: string): Promise<void>;
   capturePng(): Promise<Buffer>;
   /** Capture one fixed screen-space rectangle across live and committed frames. */
   captureRectPng(screenRect: Rect): Promise<Buffer>;
@@ -234,6 +237,13 @@ export function createEditorCanvas(
       await matchCanvasVisual(
         target,
         automationProfile,
+        execution,
+        await resolveCanvasRoot(target, automationProfile),
+        tag,
+      );
+    },
+    async captureEvidence(tag: string): Promise<void> {
+      await captureCanvasEvidence(
         execution,
         await resolveCanvasRoot(target, automationProfile),
         tag,

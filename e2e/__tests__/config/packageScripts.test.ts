@@ -47,3 +47,13 @@ test("E2E package owns the public CLI and low-level target runners", () => {
     "run:macos:mac2": "wdio run config/targets/macos.ts",
   });
 });
+
+test("native builds are invalidated when the embedded frontend changes", () => {
+  const buildScript = readFileSync(
+    resolve(repoRoot, "apps/native/src-tauri/build.rs"),
+    "utf8",
+  );
+
+  assert.match(buildScript, /manifest_dir\(\)\.join\("\.\.\/dist"\)/);
+  assert.match(buildScript, /cargo:rerun-if-changed=/);
+});

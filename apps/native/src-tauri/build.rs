@@ -1,9 +1,23 @@
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
+    watch_frontend_dist();
     #[cfg(target_os = "macos")]
     build_macos_plugin_host();
     tauri_build::build()
+}
+
+fn manifest_dir() -> PathBuf {
+    PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"))
+}
+
+/// Tauri embeds the already-built frontend into the native executable. Cargo
+/// cannot otherwise see a Vite asset change because those files are outside
+/// the Rust source graph, so make the configured frontend directory an exact
+/// build input.
+fn watch_frontend_dist() {
+    let frontend_dist = manifest_dir().join("../dist");
+    println!("cargo:rerun-if-changed={}", frontend_dist.display());
 }
 
 /// Build the macOS XPC plugin host from the plugin platform crate.
@@ -15,7 +29,7 @@ fn main() {
 /// `Contents/XPCServices/`). A second desktop app would do the same with its own id.
 #[cfg(target_os = "macos")]
 fn build_macos_plugin_host() {
-    let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("manifest dir"));
+    let manifest_dir = manifest_dir();
     let crate_dir = manifest_dir.join("../../../packages/plugins/plugin-runtime-native");
     let script = crate_dir.join("scripts/build-macos-host.sh");
     let out_dir = manifest_dir.join("macos/plugin-host-build");

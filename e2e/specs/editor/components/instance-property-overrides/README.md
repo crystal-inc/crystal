@@ -8,7 +8,7 @@ without reading five spec files.
 
 A component instance shows the appearance of its main component until someone
 edits it. Each collection — **fills**, **strokes**, **effects** — is
-independently either *inherited* or *overridden*:
+independently either _inherited_ or _overridden_:
 
 ```
 if the instance has its own collection:  show that
@@ -24,23 +24,29 @@ Two rules make this harder than it looks, and most of the suite exists for them:
    does, which is why so many tests end with "now change the main component".
 
 2. **An edit overrides the whole collection.** Change one fill and the instance
-   captures *all* of its fills at that moment. A later change to a fill you
+   captures _all_ of its fills at that moment. A later change to a fill you
    never touched no longer reaches it.
 
 ## The fixture
 
 Every test starts from the `component-instance-property-overrides` scenario:
 
-| | |
-|---|---|
-| `Main Component` | the component set; `Default` is the variant inside it, and the variant is what carries the appearance |
-| `Instance A/B/C` | three instances, all inheriting everything at the start |
-| `History Sentinel` | a plain rectangle, used when a test needs an unrelated document change to undo |
+|                    |                                                                                            |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| `Main Component`   | the component set; `Default` and `Compact` are corresponding variants with different sizes |
+| `Instance A/B/C`   | three instances, all inheriting everything at the start                                    |
+| `History Sentinel` | a plain rectangle, used when a test needs an unrelated document change to undo             |
 
 The variant starts with two of each: fills (red, then white at 20%), strokes
 (black 1px, gray 2px), effects (drop shadow, layer blur). Two items per
 collection is deliberate — it is what lets a test prove that editing one item
 captured the other one too.
+
+Both variants also contain a `Content` frame with a nested `Caption`. Their
+names and concrete node ids differ between variants, but their stable logical
+layer identities match. That makes the fixture capable of proving that an
+instance-descendant override follows the same logical layer through a variant
+switch without teaching the test about internal ids.
 
 ## How a test runs
 
@@ -58,8 +64,9 @@ the only way to catch "the override captured item 1 but let item 2 keep
 updating".
 
 Nothing reads scene state or an internal override flag. Override presence is
-always proven *indirectly*, by changing the main component afterwards and seeing
-who follows.
+always proven _indirectly_, by changing the main component afterwards and seeing
+who follows. Descendant cases select through the visible canvas and assert the
+Inspector/menu state exposed to a user.
 
 ## The contracts
 
@@ -84,6 +91,7 @@ disagree.
 ```sh
 pnpm e2e:web --suite components
 pnpm e2e:macos --suite components --profile mac2
+pnpm e2e:macos --spec specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts --profile embedded
 ```
 
 Both targets run the same specs; platform differences live in the harness.
