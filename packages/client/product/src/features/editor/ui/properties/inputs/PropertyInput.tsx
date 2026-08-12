@@ -136,7 +136,7 @@ export function PropertyInput({
       <>
         <SourceablePropertyInput
           nodeId={nodeId}
-          sceneTarget={sceneTarget}
+          sceneTarget={sceneTarget ?? { kind: 'node', nodeId }}
           target={target}
           value={value}
           onChange={onChange}

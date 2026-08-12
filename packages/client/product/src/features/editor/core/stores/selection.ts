@@ -5,7 +5,7 @@ import {
   createSceneSelection,
   removeSceneSelectionTarget,
   restoreSceneSelection,
-  sceneSelectionNodeIds,
+  sceneSelectionTargets,
   toggleSceneSelectionTarget,
   type SceneSelection,
   type SceneSelectionSnapshot,
@@ -51,12 +51,12 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
       }
       return { selection: createSceneSelection([target]) };
     });
-    captureCanvasTextCreationProperties(sceneSelectionNodeIds(get().selection));
+    captureCanvasTextCreationProperties(sceneSelectionTargets(get().selection));
   },
   setSelection: (targets) => {
     const selection = createSceneSelection(targets);
     set({ selection });
-    captureCanvasTextCreationProperties(sceneSelectionNodeIds(selection));
+    captureCanvasTextCreationProperties(sceneSelectionTargets(selection));
   },
   restoreSelection: (snapshot) => {
     set({ selection: restoreSceneSelection(snapshot) });
@@ -66,20 +66,20 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
     set((state) => ({
       selection: removeSceneSelectionTarget(state.selection, target),
     }));
-    captureCanvasTextCreationProperties(sceneSelectionNodeIds(get().selection));
+    captureCanvasTextCreationProperties(sceneSelectionTargets(get().selection));
   },
 
   clearSelection: () => {
     const selection = createSceneSelection();
     set({ selection });
-    captureCanvasTextCreationProperties(sceneSelectionNodeIds(selection));
+    captureCanvasTextCreationProperties(sceneSelectionTargets(selection));
   },
 
   toggleSelect: (target) => {
     set((state) => ({
       selection: toggleSceneSelectionTarget(state.selection, target),
     }));
-    captureCanvasTextCreationProperties(sceneSelectionNodeIds(get().selection));
+    captureCanvasTextCreationProperties(sceneSelectionTargets(get().selection));
   },
 
   setHovered: (target) =>

@@ -57,7 +57,7 @@ export function LayersRow({
   const toggleSelect = useSelectionStore((s) => s.toggleSelect);
   const setHovered = useSelectionStore((s) => s.setHovered);
   const {
-    state: { collapsedKeys, renamingNodeId, lastInteractedRowId },
+    state: { collapsedKeys, renamingNodeId },
     actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
   } = useLayersContext();
 
@@ -88,6 +88,15 @@ export function LayersRow({
     }
   };
 
+  const selectRow = (extendSelection: boolean) => {
+    if (extendSelection) {
+      toggleSelect(target);
+    } else {
+      select(target);
+    }
+    if (nodeId !== null) setLastInteractedRowId(nodeId);
+  };
+
   const handleClick = (e: React.MouseEvent) => {
     // `detail === 2` means this click is the second of a dblclick. The
     // dblclick handler will take over and restore the multi-selection — so
@@ -95,12 +104,7 @@ export function LayersRow({
     if (e.detail >= 2) {
       return;
     }
-    if (e.shiftKey) {
-      toggleSelect(target);
-    } else {
-      select(target);
-    }
-    if (nodeId !== null) setLastInteractedRowId(nodeId);
+    selectRow(e.shiftKey);
   };
 
   const handleDoubleClick = (e: React.MouseEvent) => {
@@ -116,9 +120,9 @@ export function LayersRow({
   };
 
   return (
-    <button
-      type='button'
+    <div
       role='treeitem'
+      tabIndex={0}
       aria-label={nodeName}
       data-layer-key={key}
       aria-selected={isSelected}
@@ -133,13 +137,16 @@ export function LayersRow({
       // pointer-only affordance).
       aria-expanded={hasChildren ? !isCollapsed : undefined}
       onKeyDown={(e) => {
-        if (!hasChildren) return;
-        if (e.key === 'ArrowRight' && isCollapsed) {
+        if (e.target !== e.currentTarget) return;
+        if (hasChildren && e.key === 'ArrowRight' && isCollapsed) {
           e.preventDefault();
           toggleCollapse(key);
-        } else if (e.key === 'ArrowLeft' && !isCollapsed) {
+        } else if (hasChildren && e.key === 'ArrowLeft' && !isCollapsed) {
           e.preventDefault();
           toggleCollapse(key);
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectRow(e.shiftKey);
         }
       }}
       className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
@@ -191,13 +198,13 @@ export function LayersRow({
       {isRenaming && nodeName != null ? (
         <RenameInput
           name={nodeName}
-          lastInteractedRowId={lastInteractedRowId}
+          nodeId={nodeId}
           onComplete={() => setRenamingNodeId(null)}
         />
       ) : (
         <span className='whitespace-nowrap'>{nodeName}</span>
       )}
-    </button>
+    </div>
   );
 }
 
@@ -209,11 +216,11 @@ export function LayersRow({
  */
 function RenameInput({
   name,
-  lastInteractedRowId,
+  nodeId,
   onComplete,
 }: {
   name: string;
-  lastInteractedRowId: string | null;
+  nodeId: string;
   onComplete: () => void;
 }) {
   const { bindings } = useDraftEditor<string>({
@@ -238,12 +245,9 @@ function RenameInput({
         // the typed value verbatim. Routes through renameComponentNode so a
         // Variant names are presentation only; stable axes and coordinates do
         // not change when a layer label is edited.
-        if (lastInteractedRowId) {
-          renameComponentNode({
-            nodeId: lastInteractedRowId,
-            name: trimmed,
-          }).catch((err) => console.error('Failed to rename layer', err));
-        }
+        renameComponentNode({ nodeId, name: trimmed }).catch((err) =>
+          console.error('Failed to rename layer', err),
+        );
       }
       onComplete();
     },
