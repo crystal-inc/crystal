@@ -23,6 +23,19 @@ const COMPONENT_SPECS_DIR = "specs/editor/components";
 const CREATION_SPECS_DIR = "specs/editor/creation";
 const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
+const EMBEDDED_SHAPE_CREATION_SPECS = [
+  "specs/editor/creation/create-ellipse.e2e.ts",
+  "specs/editor/creation/create-frame.e2e.ts",
+  "specs/editor/creation/create-polygon.e2e.ts",
+  "specs/editor/creation/create-rectangle.e2e.ts",
+  "specs/editor/creation/create-section.e2e.ts",
+  "specs/editor/creation/create-slice.e2e.ts",
+  "specs/editor/creation/create-star.e2e.ts",
+] as const;
+const WEB_OR_EMBEDDED_PROFILES = [
+  "web-chromium",
+  "macos-embedded",
+] as const satisfies readonly AutomationProfileId[];
 
 export function e2eSpec(relativePath: string): string {
   return resolve(e2eRoot, relativePath);
@@ -108,6 +121,12 @@ export const SPEC_PROFILE_DOMAINS = [
 ] as const satisfies readonly SpecProfileDomain[];
 
 export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
+  ...Object.fromEntries(
+    EMBEDDED_SHAPE_CREATION_SPECS.map((spec) => [
+      spec,
+      { automationProfiles: WEB_OR_EMBEDDED_PROFILES },
+    ]),
+  ),
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts": {
     automationProfiles: ["macos-embedded"],
     explicitOnly: true,

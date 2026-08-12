@@ -273,6 +273,9 @@ describe('scenarioCatalog', () => {
         width: 240,
         height: 140,
       });
+      expect(
+        nodesByName.get('Main Component')?.components.children?.clipContent,
+      ).toBe(false);
       expect(nodesByName.get('Default')?.parentId).toBe(
         'e2e-component-override-set',
       );

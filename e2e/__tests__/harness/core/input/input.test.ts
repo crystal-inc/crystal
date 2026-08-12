@@ -58,6 +58,10 @@ import {
 } from "../../../../services/nativeRuntime/pointerProtocol.ts";
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
+const ACTIVATE_CRYSTAL = Object.freeze({
+  command: "macos: activateApp",
+  parameters: Object.freeze({ bundleId: "com.glaze.editor" }),
+});
 const TARGET = Object.freeze({
   async bounds() {
     return BOUNDS;
@@ -701,6 +705,8 @@ test("Mac2 public modifier-pointer gestures use native dispatch while scroll sta
   await input.movePointerTo(BOUNDS, { x: 0.25, y: 0.75 });
 
   assert.deepEqual(recording.executeCalls, [
+    ACTIVATE_CRYSTAL,
+    ACTIVATE_CRYSTAL,
     {
       command: "macos: scroll",
       parameters: {
@@ -711,6 +717,7 @@ test("Mac2 public modifier-pointer gestures use native dispatch while scroll sta
         keyModifierFlags: 4,
       },
     },
+    ACTIVATE_CRYSTAL,
   ]);
   assert.deepEqual(recording.nativeCalls, [
     encodeNativePointerProgram(
@@ -741,7 +748,7 @@ test("Mac2 resolves Space then Shift pointer programs independently on one Input
   await input.clickBounds(BOUNDS, { whileHolding: ["Shift"] });
 
   assert.equal(recording.nativeCalls.length, 1);
-  assert.deepEqual(recording.executeCalls, []);
+  assert.deepEqual(recording.executeCalls, [ACTIVATE_CRYSTAL]);
 });
 
 test("Mac2 resolves Shift then Space pointer programs independently on one Input instance", async () => {
@@ -755,7 +762,7 @@ test("Mac2 resolves Shift then Space pointer programs independently on one Input
   );
 
   assert.equal(recording.nativeCalls.length, 1);
-  assert.deepEqual(recording.executeCalls, []);
+  assert.deepEqual(recording.executeCalls, [ACTIVATE_CRYSTAL]);
 });
 
 test("Mac2 ordinary pointer input is one complete canonical W3C request", async () => {
@@ -769,7 +776,7 @@ test("Mac2 ordinary pointer input is one complete canonical W3C request", async 
     recording.performCalls[0],
     encodeW3cInputProgram(clickGesture(viewportPoint(140, 220))),
   );
-  assert.deepEqual(recording.executeCalls, []);
+  assert.deepEqual(recording.executeCalls, [ACTIVATE_CRYSTAL]);
   assert.deepEqual(recording.classicCalls, []);
 });
 
@@ -865,7 +872,7 @@ test("composer is public and preserves its whole multi-source sequence on web an
       assert.deepEqual(macRecording.performCalls, []);
       assert.deepEqual(macRecording.releaseCalls, []);
       assert.equal(macRecording.nativeCalls.length, 1);
-      assert.deepEqual(macRecording.executeCalls, []);
+      assert.deepEqual(macRecording.executeCalls, [ACTIVATE_CRYSTAL]);
     }
   }
 });
@@ -890,8 +897,12 @@ test("control activation is adapter-keyed: Mac2 names a control, aims only when 
     { elementId: "value-field" } as WebdriverIO.Element,
     { mustBeAimed: 'takes-focus' },
   );
-  assert.deepEqual(focusing.executeCalls, []);
+  assert.deepEqual(focusing.executeCalls, [ACTIVATE_CRYSTAL]);
   assert.equal(focusing.performCalls.length, 1);
+  assert.equal(
+    JSON.stringify(focusing.performCalls[0]).includes('pointerDown'),
+    true,
+  );
 
   const web = installWebBrowser();
   await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).clickControl({
@@ -992,6 +1003,7 @@ test('Mac2 scrolls a property control within its explicit Inspector viewport', a
       command: 'macos: scroll',
       parameters: { x: 1086, y: 820, deltaX: 0, deltaY: -24 },
     },
+    ACTIVATE_CRYSTAL,
   ]);
 });
 
@@ -1052,8 +1064,10 @@ test('Mac2 clicks the control bounds it already verified, without a second geome
         controlRectReads += 1;
         return { x: 1060, y: 400, width: 52, height: 20 };
       },
-      async execute() {
-        throw new Error('An in-view control must not scroll');
+      async execute(command: string) {
+        if (command !== 'macos: activateApp') {
+          throw new Error('An in-view control must not scroll');
+        }
       },
       async performActions(performed: unknown) {
         actions.push(performed);
@@ -1263,7 +1277,7 @@ test('Mac2 aims at a menu item, which naming does not activate', async () => {
     { mustBeAimed: 'menu-item' },
   );
 
-  assert.deepEqual(executeCalls, []);
+  assert.deepEqual(executeCalls, ['macos: activateApp']);
   assert.deepEqual(
     performCalls,
     [encodeW3cInputProgram(clickGesture(viewportPoint(688, 558)))],

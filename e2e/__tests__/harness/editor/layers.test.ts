@@ -119,6 +119,45 @@ test("Mac2 resolves a duplicate child name relative to its preceding layer path"
   assert.deepEqual(pressed, []);
 });
 
+test('Mac2 retries a layer click when the first activation does not select it', async () => {
+  const layer: FakeLayer = { name: 'Instance A', y: 200, selected: false };
+  const row = layerElement(layer);
+  const tree = {
+    async $$() {
+      return [row];
+    },
+  };
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector.includes('Layer tree')) return [tree];
+        if (selector.includes('Sidebar')) return [{ elementId: 'sidebar' }];
+        return [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  let activations = 0;
+  const input = noopInput();
+  input.clickControl = async () => {
+    activations += 1;
+    if (activations === 2) layer.selected = true;
+  };
+
+  await createLayerActions(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    input,
+  ).selectLayerPath([layer.name]);
+
+  assert.equal(activations, 2);
+});
+
 test("renames the uniquely selected layer through the Layers UI", async () => {
   const selected = { name: "Instance C" };
   const row = {

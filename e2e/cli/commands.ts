@@ -13,7 +13,10 @@ import {
 } from "../harness/core/runtime/target.ts";
 import { e2eRoot, repoRoot } from "../config/createWdioConfig.ts";
 import { createTargetExecutionPlan } from "../config/executionPlan.ts";
-import { resolveSpecSelection } from "../config/suites.ts";
+import {
+  isSpecProfileEligible,
+  resolveSpecSelection,
+} from "../config/suites.ts";
 import {
   serializeWdioSpecPlan,
   WDIO_SPEC_PLAN_ENV,
@@ -107,9 +110,19 @@ export function compileE2EOrchestrationPlan(
 ): E2EOrchestrationPlan {
   const target = options.target === "web" ? WEB_TARGET : MACOS_TARGET;
   const concreteSpecs = resolveSpecSelection(options.selection, target);
+  const forcedProfile =
+    options.profile.mode === "forced"
+      ? AUTOMATION_PROFILES[options.profile.id]
+      : undefined;
+  const plannedSpecs =
+    forcedProfile !== undefined && options.selection.kind === "suites"
+      ? concreteSpecs.filter((spec) =>
+          isSpecProfileEligible(target, forcedProfile, spec),
+        )
+      : concreteSpecs;
   const executionPlan = createTargetExecutionPlan({
     target,
-    concreteSpecs,
+    concreteSpecs: plannedSpecs,
     profileSelection:
       options.profile.mode === "auto"
         ? options.profile

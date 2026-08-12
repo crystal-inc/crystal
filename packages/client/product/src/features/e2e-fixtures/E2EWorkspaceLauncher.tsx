@@ -49,7 +49,6 @@ interface WorkspaceOperation {
 }
 
 interface WorkspaceResources {
-  staleDoc: OpenWorkspaceDoc | null;
   doc: OpenWorkspaceDoc | null;
 }
 
@@ -131,10 +130,9 @@ function deleteWorkspaceDatabase(operation: WorkspaceOperation): Promise<void> {
 
 async function releaseDoc(
   resources: WorkspaceResources,
-  key: 'staleDoc' | 'doc',
 ): Promise<void> {
-  const doc = resources[key];
-  resources[key] = null;
+  const doc = resources.doc;
+  resources.doc = null;
   await doc?.destroy();
 }
 
@@ -151,8 +149,7 @@ async function compensate(
     }
   };
 
-  await safely(() => releaseDoc(resources, 'doc'));
-  await safely(() => releaseDoc(resources, 'staleDoc'));
+  await safely(() => releaseDoc(resources));
   await safely(() => deleteWorkspaceDatabase(operation));
 
   return cleanupErrors;
@@ -196,21 +193,12 @@ async function runWorkspaceOperation(
 ): Promise<void> {
   const { scenario } = operation;
   const resources: WorkspaceResources = {
-    staleDoc: null,
     doc: null,
   };
   let destructiveWorkStarted = false;
 
   try {
-    resources.staleDoc = await WorkspaceDoc.open({
-      workspaceId: E2E_WORKSPACE.id,
-      workspaceName: E2E_WORKSPACE.name,
-    });
-    assertActiveOwner(operation);
-
     destructiveWorkStarted = true;
-    await releaseDoc(resources, 'staleDoc');
-    assertActiveOwner(operation);
     await deleteWorkspaceDatabase(operation);
     assertActiveOwner(operation);
 
@@ -229,7 +217,7 @@ async function runWorkspaceOperation(
     assertActiveOwner(operation);
 
     await ensureCatalogEntry(operation);
-    await releaseDoc(resources, 'doc');
+    await releaseDoc(resources);
     assertActiveOwner(operation);
 
     const owner = owners.get(operation.owner);

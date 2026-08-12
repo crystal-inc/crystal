@@ -5,6 +5,7 @@ import { currentWebTopLevelContext } from "./webContext.ts";
 
 export interface InputProgramTransport {
   readonly key: "web-bidi" | "macos-native-pointer" | "macos-w3c";
+  readonly validate?: (program: InputProgram) => void;
   perform(
     program: InputProgram,
     attempt?: InputReleaseFailureAttempt,

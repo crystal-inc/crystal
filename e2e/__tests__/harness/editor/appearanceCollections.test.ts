@@ -112,6 +112,38 @@ test('appearance collections choose a real menu option after adding', async () =
   assert.deepEqual(calls, ['click', 'click']);
 });
 
+test('Mac2 aims at both the appearance menu trigger and its menu item', async () => {
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        return [{ elementId: selector }];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const activations: Array<Parameters<Input['clickControl']>[1]> = [];
+  const input = noopInput();
+  input.clickControl = async (_element, options) => {
+    activations.push(options);
+  };
+
+  await createAppearanceCollectionControl(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    input,
+    'effect',
+  ).add('Drop Shadow');
+
+  assert.equal(activations.length, 2);
+  assert.equal(activations[0]?.mustBeAimed, 'opens-menu');
+  assert.equal(activations[1]?.mustBeAimed, 'menu-item');
+});
+
 test('appearance collections reject invalid visible positions and names', async () => {
   const selectors: string[] = [];
   collectionBrowser(new Set(), selectors);
@@ -302,7 +334,7 @@ test('Mac2 uses the same indexed names through native title selectors', async ()
     "-ios predicate string:title == 'Fill 2 opacity'",
     "-ios predicate string:title == 'Remove fill 2'",
     "-ios predicate string:title == 'Inspector'",
-    "-ios predicate string:title == 'Add fill'",
     "-ios predicate string:title == 'Inspector'",
+    "-ios predicate string:title == 'Add fill'",
   ]);
 });
