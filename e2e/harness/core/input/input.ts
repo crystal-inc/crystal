@@ -197,6 +197,8 @@ type NamedExecutorFactory = (options: {
   readonly binding?: InputBinding;
 }) => InputProgramExecutor;
 
+const MACOS_BUNDLE_ID = "com.glaze.editor";
+
 const NAMED_EXECUTOR_POLICIES = Object.freeze({
   "web-bidi": ({ executeProgram }) => executeProgram,
   "macos-native-pointer": ({ executeProgram }) => executeProgram,
@@ -258,6 +260,22 @@ export function createInput(
     } catch (error: unknown) {
       throw new InputUnavailableError(pointerAdapterKey, program.id, error);
     }
+
+    // Validate the route before touching the driver. Unsupported mixed-input
+    // programs must keep failing without foregrounding or dispatching anything.
+    transport.validate?.(program);
+
+    const capabilities = requiredCapabilities(program);
+    if (
+      automationProfile.id === "macos-mac2" &&
+      (capabilities.includes("pointer") ||
+        capabilities.includes("scrollWheel"))
+    ) {
+      await browser.execute("macos: activateApp", {
+        bundleId: MACOS_BUNDLE_ID,
+      });
+    }
+
     await performInputProgram(transport, program);
   };
 

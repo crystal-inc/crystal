@@ -141,8 +141,12 @@ async function readValue(
   name: string,
 ): Promise<string> {
   const observation = await observeValue(target, automationProfile, name);
-  if (observation.kind === 'retryable') throw observation.error;
-  return observation.value;
+  if (observation.kind === 'value') return observation.value;
+  return waitUntilValue(
+    () => observeValue(target, automationProfile, name),
+    () => true,
+    { description: `property control ${JSON.stringify(name)} to materialize` },
+  );
 }
 
 async function requireUniqueControl(
@@ -277,13 +281,30 @@ export async function createPropertyControl(
   }
   await readValue(target, automationProfile, name);
 
+  const activateControl = async (
+    options: () => Promise<
+      Parameters<PropertyControlInput['clickControl']>[1]
+    >,
+  ): Promise<void> => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await input.clickControl(
+          await requireUniqueControl(target, automationProfile, name),
+          await options(),
+        );
+        return;
+      } catch (error: unknown) {
+        if (attempt === 1 || !isRetryableElementLookupError(error)) throw error;
+      }
+    }
+  };
+
   const setValue = async (value: string): Promise<void> => {
     if (value.length === 0) {
       throw new Error('Property value cannot be empty');
     }
-    await input.clickControl(
-      await requireUniqueControl(target, automationProfile, name),
-      await propertyActivationOptions(target, automationProfile),
+    await activateControl(
+      () => propertyActivationOptions(target, automationProfile),
     );
     await waitForControlFocused(target, automationProfile, name);
     await input.keyboard.press('Meta+a');
@@ -323,9 +344,8 @@ export async function createPropertyControl(
     async click(): Promise<void> {
       // Activation only — a button-like property control, with no typing after
       // it. Asking for focus here would claim something this does not need.
-      await input.clickControl(
-        await requireUniqueControl(target, automationProfile, name),
-        await propertyPressOptions(target, automationProfile),
+      await activateControl(
+        () => propertyPressOptions(target, automationProfile),
       );
     },
     async chooseOption(
@@ -341,9 +361,8 @@ export async function createPropertyControl(
       // itself on mount. Claiming otherwise would also make this click aim at a
       // rect it does not need, and fail when that rect cannot be brought into
       // view.
-      await input.clickControl(
-        await requireUniqueControl(target, automationProfile, name),
-        await propertyPressOptions(target, automationProfile),
+      await activateControl(
+        () => propertyPressOptions(target, automationProfile),
       );
       if (options.filter === true) {
         await input.keyboard.press('Meta+a');
