@@ -356,7 +356,7 @@ export type BuildMode = "debug" | "release";
  *
  * - `macos-metal`: the Tauri bundle. VERIFIED against apps-native +
  *   `e2e:build:macos` (`cargo tauri build --debug` →
- *   `target/debug/bundle/macos/glaze.app`).
+ *   `target/debug/bundle/macos/Crystal.app`).
  * - `ios-simulator`: the iPadOS product host and generated Xcode project exist,
  *   but the packaged `.app` output path remains **UNVERIFIED** until the first
  *   Appium build proof.
@@ -372,7 +372,7 @@ export type BuildMode = "debug" | "release";
  */
 const PACKAGED_APP_BUILD_OUTPUT = {
   "macos-metal": (mode: BuildMode) =>
-    `apps/native/src-tauri/target/${mode}/bundle/macos/glaze.app`,
+    `apps/native/src-tauri/target/${mode}/bundle/macos/Crystal.app`,
   // UNVERIFIED — expected Xcode simulator product path for a Tauri iOS build.
   "ios-simulator": (mode: BuildMode) =>
     `apps/native/src-tauri/gen/apple/build/Build/Products/${mode === "debug" ? "Debug" : "Release"}-iphonesimulator/glaze.app`,
@@ -450,7 +450,7 @@ export function packagedMacosExecutablePath(
     packagedAppPath(MACOS_TARGET, options),
     "Contents",
     "MacOS",
-    "glaze-native",
+    "Crystal",
   );
 }
 

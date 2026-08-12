@@ -305,7 +305,7 @@ export function createLayerActions(
         if (name.trim().length === 0) {
           throw new Error('Layer accessible name cannot be empty');
         }
-        const row = await waitForUniqueActionableLayerRow(
+        let row = await waitForUniqueActionableLayerRow(
           target,
           automationProfile,
           name,
@@ -318,6 +318,22 @@ export function createLayerActions(
           row,
           await sidebarScrollContainer(target, automationProfile),
         );
+        if (
+          automationProfile.id === 'macos-mac2' &&
+          !(await readElementSelected(target, automationProfile, row))
+        ) {
+          row = await waitForUniqueActionableLayerRow(
+            target,
+            automationProfile,
+            name,
+            index + 1,
+            parentRow,
+          );
+          await input.clickControl(
+            row,
+            await sidebarScrollContainer(target, automationProfile),
+          );
+        }
         await waitForSelectedLayer(
           target,
           automationProfile,

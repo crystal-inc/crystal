@@ -124,6 +124,82 @@ test('property exposes the semantic enabled state of its accessible control', as
   assert.equal(await width.enabled(), true);
 });
 
+test('property creation waits for a control that is still materializing', async () => {
+  let lookups = 0;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        assert.equal(selector, 'aria/Opacity');
+        lookups += 1;
+        return lookups === 1
+          ? []
+          : [
+              {
+                async getValue() {
+                  return '75';
+                },
+              },
+            ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+
+  const opacity = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(),
+    'Opacity',
+  );
+
+  assert.equal(await opacity.value(), '75');
+  assert.equal(lookups, 3);
+});
+
+test('property activation re-resolves a control after a stale element error', async () => {
+  let activations = 0;
+  let lookups = 0;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        assert.equal(selector, 'aria/Opacity');
+        lookups += 1;
+        return [
+          {
+            elementId: `opacity-${lookups}`,
+            async getValue() {
+              return '75';
+            },
+          },
+        ];
+      },
+    },
+    false,
+  );
+  const input = recordingInput();
+  input.clickControl = async () => {
+    activations += 1;
+    if (activations === 1) throw new Error('stale element reference');
+  };
+  const opacity = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+    'Opacity',
+  );
+
+  await opacity.click();
+
+  assert.equal(activations, 2);
+  assert.equal(lookups, 3);
+});
+
 test('Mac2 reads the DOM control value through the native page side-channel', async () => {
   const selectors: string[] = [];
   const names: string[] = [];

@@ -156,13 +156,19 @@ export function createAppearanceCollectionControl(
     item,
     async add(option?: string): Promise<void> {
       if (option !== undefined) requireVisibleName(option, 'option');
+      const scrollOptions = await inspectorScrollContainer(
+        target,
+        automationProfile,
+      );
       await input.clickControl(
         await waitForUniqueByAccessibleName(
           target,
           automationProfile,
           `Add ${kind}`,
         ),
-        await inspectorScrollContainer(target, automationProfile),
+        automationProfile.id === 'macos-mac2'
+          ? { ...scrollOptions, mustBeAimed: 'opens-menu' }
+          : scrollOptions,
       );
       if (option !== undefined) {
         // Portalled to the document body, so the Inspector is not its scroll
@@ -173,6 +179,7 @@ export function createAppearanceCollectionControl(
             automationProfile,
             option,
           ),
+          { mustBeAimed: 'menu-item' },
         );
       }
     },
