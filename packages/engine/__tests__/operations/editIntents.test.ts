@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import { componentLayerId, type ComponentIndexReader } from '../../src/scene';
-import type { SubPath } from '../../src/nodes';
+import {
+  buildTextDocFragment,
+  textFragmentToPmJson,
+  type SubPath,
+} from '../../src/nodes';
+import { propertyTargetToBindingTarget } from '../../src/variables/binding/targets';
 import {
   editIntentKey,
   planEditIntent,
@@ -135,6 +140,107 @@ describe('semantic edit intent planning', () => {
     );
 
     expect(result).toEqual({ ok: true, plans: [] });
+  });
+
+  it('plans whole-document text fields and skips an unchanged document', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('text');
+    node.id = 'label';
+    node.components.text!.doc = buildTextDocFragment([
+      {
+        runs: [
+          {
+            text: 'Label',
+            marks: [{ type: 'fontSize', attrs: { value: 16 } }],
+          },
+        ],
+      },
+    ]);
+    graph.addNode(node);
+    const intent = (value: number) => ({
+      kind: 'set-property' as const,
+      target: { kind: 'node' as const, nodeId: node.id },
+      property: { kind: 'text-field' as const, field: 'fontSize' as const },
+      value,
+    });
+
+    expect(
+      planEditIntents(
+        { pageId: PAGE_ID, graph, components: emptyComponents },
+        [intent(16)],
+      ),
+    ).toEqual({ ok: true, plans: [] });
+
+    const changed = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      intent(24),
+    );
+    expect(changed.decision).toEqual({ enabled: true });
+    if (!changed.ok || changed.plan === null) {
+      throw new Error('expected a text edit plan');
+    }
+    expect(changed.plan.write).toMatchObject({
+      kind: 'node-property',
+      nodeId: node.id,
+      property: { kind: 'text-field', field: 'fontSize' },
+    });
+  });
+
+  it('materializes paragraph and list fields without treating them as bindable marks', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('text');
+    node.id = 'label';
+    node.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'Label', marks: [] }] },
+    ]);
+    graph.addNode(node);
+
+    const align = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: node.id },
+        property: { kind: 'text-field', field: 'textAlign' },
+        value: 'center',
+      },
+    );
+    if (!align.ok || align.plan === null) {
+      throw new Error('expected a text alignment plan');
+    }
+    expect(
+      textFragmentToPmJson(align.plan.effectiveNode.components.text!.doc),
+    ).toMatchObject({
+      content: [{ type: 'paragraph', attrs: { textAlign: 'center' } }],
+    });
+
+    const list = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: node.id },
+        property: { kind: 'text-field', field: 'listStyle' },
+        value: 'bullet',
+      },
+    );
+    if (!list.ok || list.plan === null) {
+      throw new Error('expected a list-style plan');
+    }
+    expect(
+      textFragmentToPmJson(list.plan.effectiveNode.components.text!.doc),
+    ).toMatchObject({ content: [{ type: 'bullet_list' }] });
+
+    expect(
+      propertyTargetToBindingTarget({
+        kind: 'text-field',
+        field: 'textAlign',
+      }),
+    ).toBeNull();
+    expect(
+      propertyTargetToBindingTarget({
+        kind: 'text-field',
+        field: 'listStyle',
+      }),
+    ).toBeNull();
   });
 
   it('rejects a restricted instance-layer property before producing a write', () => {
@@ -494,6 +600,49 @@ describe('semantic edit intent planning', () => {
     expect(editIntentKey({ ...propertyIntent, value: 200 })).toBe(
       editIntentKey(propertyIntent),
     );
+  });
+
+  it('keeps a property write and its explicit binding removal as two planned writes', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect', {
+      valueSources: {
+        sources: { 'transform:width': { source: '1rem' } },
+      },
+    });
+    node.id = 'bound-rect';
+    graph.addNode(node);
+    const target = { kind: 'node', nodeId: node.id } as const;
+
+    const result = planEditIntents(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      [
+        {
+          kind: 'set-property',
+          target,
+          property: {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['width'],
+          },
+          value: 120,
+        },
+        {
+          kind: 'clear-binding',
+          target,
+          binding: { kind: 'transform', field: 'width' },
+        },
+      ],
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('expected an edit plan');
+    expect(result.plans.map(({ write }) => write.kind)).toEqual([
+      'node-property',
+      'node-binding',
+    ]);
+    expect(
+      result.plans.at(-1)?.effectiveNode.components.valueSources?.sources,
+    ).toEqual({});
   });
 });
 

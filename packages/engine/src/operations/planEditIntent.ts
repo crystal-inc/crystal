@@ -13,6 +13,7 @@ import type {
   PropertyTarget,
 } from '../nodes/propertySchema/types';
 import type { BaseNode, NodeComponents, ValueSource } from '../nodes/types';
+import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import type {
   InstancePropertyOverride,
   SerializedPropertyValue,
@@ -330,7 +331,11 @@ function planSetPropertyIntent(
   effectiveNode: BaseNode,
 ): PlanEditIntentResult {
   const definition = getPropertyDefinition(intent.property);
-  if (definition.kind !== 'property' && definition.kind !== 'dynamic-record') {
+  if (
+    definition.kind !== 'property' &&
+    definition.kind !== 'dynamic-record' &&
+    definition.kind !== 'text-document'
+  ) {
     return unsupported();
   }
   return planPropertyValue(
@@ -420,24 +425,40 @@ function planPropertyValue(
     value as never,
     valueSource,
   ) as SerializedPropertyValue;
-  if (skipWhenValueMatches) {
-    const current = serializePropertyOverrideValue(
-      property,
-      readPropertyValue(baseNode, property) as never,
-    ) as SerializedPropertyValue;
-    if (propertyOverrideValuesEqual(property, current, serialized)) {
-      return { ok: true, decision, plan: null };
-    }
-  }
-  const effectiveNode = materializePropertyOverrideOnNode(
+  const materializedNode = materializePropertyOverrideOnNode(
     baseNode,
     property,
     serialized,
   );
+  if (skipWhenValueMatches) {
+    const unchanged =
+      property.kind === 'text-field'
+        ? textDocumentsEqual(baseNode, materializedNode)
+        : propertyOverrideValuesEqual(
+            property,
+            serializePropertyOverrideValue(
+              property,
+              readPropertyValue(baseNode, property) as never,
+            ) as SerializedPropertyValue,
+            serialized,
+          );
+    if (unchanged) {
+      return { ok: true, decision, plan: null };
+    }
+  }
 
   const writesInstanceOverride =
     resolved.rootInstance !== undefined &&
     isInstanceRootOverrideProperty(property);
+  // A direct node property write and its binding metadata are two independent
+  // storage mutations. Keep the binding in the provisional view until an
+  // explicit binding intent changes it; otherwise a following clear-binding
+  // intent is incorrectly optimized away even though the property write does
+  // not persist the materializer's valueSources side effect.
+  const effectiveNode =
+    intent.target.kind === 'node' && !writesInstanceOverride
+      ? withPreservedValueSources(materializedNode, baseNode)
+      : materializedNode;
   if (intent.target.kind === 'node' && !writesInstanceOverride) {
     return {
       ok: true,
@@ -483,6 +504,24 @@ function planPropertyValue(
       },
     },
   };
+}
+
+function textDocumentsEqual(left: BaseNode, right: BaseNode): boolean {
+  const leftDoc = left.components.text?.doc;
+  const rightDoc = right.components.text?.doc;
+  if (leftDoc === undefined || rightDoc === undefined) return false;
+  return (
+    canonicalJsonStringify(textFragmentToPmJson(leftDoc)) ===
+    canonicalJsonStringify(textFragmentToPmJson(rightDoc))
+  );
+}
+
+function withPreservedValueSources(node: BaseNode, source: BaseNode): BaseNode {
+  const components = { ...node.components };
+  const valueSources = source.components.valueSources;
+  if (valueSources === undefined) delete components.valueSources;
+  else components.valueSources = valueSources;
+  return { ...node, components };
 }
 
 function withEffectiveCollectionSource(

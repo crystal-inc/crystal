@@ -201,6 +201,11 @@ const TEXT_MARK_PROPERTY = {
   textCase: PROPERTY_TARGET.text.textCase,
 } as const;
 
+const TEXT_PARAGRAPH_PROPERTY = {
+  textAlign: PROPERTY_TARGET.text.textAlign,
+  paragraphSpacing: PROPERTY_TARGET.text.paragraphSpacing,
+} as const;
+
 /**
  * Text section — works for single- and multi-text selections.
  *
@@ -259,13 +264,18 @@ export function TextInputs({
     target: FONT_SIZE_TARGET,
     label: EDIT_LABEL.fontSize,
   });
-  const paragraph = (attrName: string, value: unknown) => {
-    if (scope.kind === 'whole' && attrName === 'paragraphSpacing') {
-      edit('Edit paragraph spacing', ({ target }) =>
+  const fontSizeEditBinding =
+    ids.length === selection.targets.length ? fontSizeEdit : undefined;
+  const paragraph = (
+    attrName: keyof typeof TEXT_PARAGRAPH_PROPERTY,
+    value: unknown,
+  ) => {
+    if (scope.kind === 'whole') {
+      edit(EDIT_LABEL[attrName], ({ target }) =>
         createSetPropertyIntent(
           target,
-          PROPERTY_TARGET.text.paragraphSpacing,
-          value as number,
+          TEXT_PARAGRAPH_PROPERTY[attrName],
+          value as never,
         ),
       );
       return;
@@ -275,6 +285,12 @@ export function TextInputs({
     );
   };
   const list = (kind: ListKind) => {
+    if (scope.kind === 'whole') {
+      edit(EDIT_LABEL.listStyle, ({ target }) =>
+        createSetPropertyIntent(target, PROPERTY_TARGET.text.listStyle, kind),
+      );
+      return;
+    }
     applyListKindAtScope(scope, ids, kind).catch((e) =>
       console.error('Edit text failed:', e),
     );
@@ -398,7 +414,7 @@ export function TextInputs({
                 detach(FONT_SIZE_TARGET);
                 mark('fontSize', v);
               }}
-              editBinding={fontSizeEdit}
+              editBinding={fontSizeEditBinding}
               mixed={isMixed(fontSize)}
               min={1}
               precision={2}

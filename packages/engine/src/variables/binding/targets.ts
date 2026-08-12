@@ -1,4 +1,4 @@
-import { TEXT_FIELD_SCHEMA } from './textFields';
+import { TEXT_FIELD_SCHEMA, type TextField } from './textFields';
 import type {
   CollectionItemFieldTarget,
   ComponentFieldTarget,
@@ -52,7 +52,13 @@ type LayoutBindingField = Extract<
   NestedComponentField<'children', 'layout'>,
   'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft' | 'gap'
 >;
-type CanonicalTextField = TextFieldTarget['field'];
+type CanonicalTextField = TextField;
+
+function isBindableTextField(
+  field: TextFieldTarget['field'],
+): field is CanonicalTextField {
+  return field in TEXT_FIELD_SCHEMA;
+}
 
 /**
  * `itemIndex` (on the collection variants — `fill` / `stroke` / `effect`) is a
@@ -204,7 +210,9 @@ export function propertyTargetToBindingTarget(
   target: PropertyTarget,
 ): BindingTarget | null {
   if (target.kind === 'text-field') {
-    return { kind: 'text', field: target.field };
+    return isBindableTextField(target.field)
+      ? { kind: 'text', field: target.field }
+      : null;
   }
   if (target.kind === 'collection-item-field') {
     if (target.component === 'fills') {

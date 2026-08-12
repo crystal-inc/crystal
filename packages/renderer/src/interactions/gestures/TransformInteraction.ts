@@ -827,8 +827,8 @@ export class TransformInteraction implements CanvasInteraction {
     // bare handle-click, no undo entry).
     let rotationCommitReceipt: RotationCommitReceipt | null = null;
     try {
-      // The finalize REPLACES the primitive's default `writeOverridesToGraph`.
-      // It writes TWO sets, in this order: `lastUpdates` (the transformed nodes)
+      // The explicit finalize writes TWO sets, in this order: `lastUpdates`
+      // (the transformed nodes)
       // and then `lastConstraintPatches` (the children their containers
       // reflowed). Both land in ONE atomic, so a gesture stays one undo item,
       // and `markConstraintSizesCommitted` below advances `SceneGeometrySystem`'s

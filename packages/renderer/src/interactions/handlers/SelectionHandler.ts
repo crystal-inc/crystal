@@ -247,8 +247,9 @@ export class SelectionHandler extends BaseInputHandler {
       // click stays a pure select (a zero-move drag commits nothing); a drag
       // moves the container — label and body share one drag path.
       if (this.context.state.getActiveTool().activeTool === 'move') {
-        this.nodeDrag.beginDragFor(event, labelHitId, worldPoint);
-        this.activeInteraction = this.nodeDrag;
+        if (this.nodeDrag.beginDragFor(event, labelHitId, worldPoint)) {
+          this.activeInteraction = this.nodeDrag;
+        }
       }
       return;
     }
@@ -423,9 +424,9 @@ export class SelectionHandler extends BaseInputHandler {
       : scopes[scopeIndex]!.scope.members[0]?.id ?? null;
     if (grabbed === null) return false;
 
+    if (!this.nodeDrag.beginDragFor(event, grabbed, worldPoint)) return false;
     this.deferredBoxClick = hits;
     this.activeInteraction = this.nodeDrag;
-    this.nodeDrag.beginDragFor(event, grabbed, worldPoint);
     return true;
   }
 
@@ -450,9 +451,10 @@ export class SelectionHandler extends BaseInputHandler {
         this.clearPendingShiftState();
 
         if (dragTargetId !== null) {
-          this.activeInteraction = this.nodeDrag;
-          this.nodeDrag.beginDragFor(event, dragTargetId, startPoint);
-          this.nodeDrag.onPointerMove(event, worldPoint, canvasRect);
+          if (this.nodeDrag.beginDragFor(event, dragTargetId, startPoint)) {
+            this.activeInteraction = this.nodeDrag;
+            this.nodeDrag.onPointerMove(event, worldPoint, canvasRect);
+          }
           return;
         }
 

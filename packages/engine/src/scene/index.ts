@@ -133,6 +133,7 @@ export {
   type VariantAxisId,
 } from './componentIdentity';
 export {
+  componentLayerPathsEqual,
   getInstancePropertyOverride,
   instanceOverrideKey,
   isComponentLayerPathPrefix,

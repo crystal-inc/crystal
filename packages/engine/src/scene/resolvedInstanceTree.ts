@@ -217,14 +217,14 @@ function parentTarget(
 function resolvedLayer(
   context: ResolveContext,
   source: BaseNode,
+  node: BaseNode,
   layerPath: ComponentLayerPath,
   worldAffine: Affine2D,
-  visible: boolean,
   clipChain: readonly ResolvedClipRegion[],
 ): ResolvedSceneTarget {
   return {
     target: layerTarget(context.rootInstance.id, layerPath),
-    node: effectiveNode(context, source, layerPath, visible),
+    node,
     sourceNode: source,
     rootInstance: context.rootInstance,
     layerPath,
@@ -328,6 +328,7 @@ export function resolveInstanceLayer(
     );
     let visible = scope.visible;
     let clips = scope.clipChain;
+    let targetNode: BaseNode | undefined;
     for (const source of chain) {
       const logicalId = source.components.componentLayer?.id;
       if (source.id !== variant.id && logicalId !== undefined) {
@@ -348,17 +349,19 @@ export function resolveInstanceLayer(
       );
       world = concatAffine(world, nodeLocalAffine(effective));
       visible = effective.components.appearance.visible;
+      if (source.id === found.source.id) targetNode = effective;
       if (source.id !== found.source.id) {
         clips = appendClip(clips, effective, world);
       }
     }
+    if (targetNode === undefined) return undefined;
 
     const result = resolvedLayer(
       context,
       found.source,
+      targetNode,
       completePath,
       world,
-      visible,
       clips,
     );
     remaining = remaining.slice(found.consumed);
@@ -389,6 +392,7 @@ function walkPhysicalChildren(
   context: ResolveContext,
   scope: ComponentScope,
   parentId: string,
+  parentPath: ComponentLayerPath,
   parentWorld: Affine2D,
   parentVisible: boolean,
   parentClips: readonly ResolvedClipRegion[],
@@ -401,17 +405,18 @@ function walkPhysicalChildren(
     const logicalId = source?.components.componentLayer?.id;
     if (!source || logicalId === undefined) continue;
 
-    const layerPath = [...scope.pathPrefix, logicalId];
-    const world = concatAffine(parentWorld, nodeLocalAffine(source));
-    const visible =
+    const layerPath = [...parentPath, logicalId];
+    const propertyVisible =
       parentVisible &&
       isChildVisibleInInstance(source, scope.ownerInstance, definitions);
+    const node = effectiveNode(context, source, layerPath, propertyVisible);
+    const world = concatAffine(parentWorld, nodeLocalAffine(node));
     const resolved = resolvedLayer(
       context,
       source,
+      node,
       layerPath,
       world,
-      visible,
       parentClips,
     );
     layers.push(resolved);
@@ -447,6 +452,7 @@ function walkPhysicalChildren(
       context,
       scope,
       source.id,
+      layerPath,
       world,
       effectiveVisible,
       childClips,
@@ -481,6 +487,7 @@ function walkComponentScope(
     context,
     scope,
     variant.id,
+    scope.pathPrefix,
     world,
     visible,
     clips,

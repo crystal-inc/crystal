@@ -2,9 +2,11 @@ import { NODE_FIELD_SCHEMA, NODE_PROPERTY_SCHEMA } from './schema';
 import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
 import { canNodeTypeCarryComponent } from '../typeConfig/accessors';
 import {
+  applyListKindToYFragment,
   applyMarkToYFragment,
   applyParagraphAttrToYFragment,
 } from '../text/markOps';
+import type { ListKind } from '../text/markOps';
 import { materializeTextOverrideOnYFragment } from '../text/plainText';
 import { cloneTextDocFragment } from '../text/textDocFragment';
 import type { BaseNode, NodeComponents, ValueSource } from '../types';
@@ -141,7 +143,9 @@ export function propertyTargetKey(property: PropertyTarget): string {
 }
 
 function propertyIsBindable(property: PropertyTarget): boolean {
-  if (property.kind === 'text-field') return true;
+  if (property.kind === 'text-field') {
+    return propertyTargetToBindingTarget(property) !== null;
+  }
   const definition = getPropertyDefinition(property);
   return (
     (definition.kind === 'property' || definition.kind === 'dynamic-record') &&
@@ -282,8 +286,13 @@ function materializeTextField(
   const doc = cloneTextDocFragment(text.doc);
   if (property.field === 'content') {
     materializeTextOverrideOnYFragment(doc, value.value as string);
-  } else if (property.field === 'paragraphSpacing') {
+  } else if (
+    property.field === 'paragraphSpacing' ||
+    property.field === 'textAlign'
+  ) {
     applyParagraphAttrToYFragment(doc, property.field, value.value);
+  } else if (property.field === 'listStyle') {
+    applyListKindToYFragment(doc, value.value as ListKind);
   } else {
     applyMarkToYFragment(doc, property.field, value.value);
   }

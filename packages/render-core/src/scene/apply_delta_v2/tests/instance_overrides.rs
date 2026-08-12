@@ -3,7 +3,8 @@ use crate::delta::generated_layout_v2::{
     BLEND_MULTIPLY, INSTANCE_OVERRIDE_CORE_FLAG_BLEND_MODE,
     INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT, INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS,
     INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING, INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT,
-    INSTANCE_OVERRIDE_CORE_FLAG_OPACITY, INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE, KIND_INSTANCE,
+    INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_OPACITY,
+    INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH, KIND_INSTANCE,
     SECTION_BIT_FILLS, SECTION_BIT_INSTANCE_OVERRIDES,
 };
 use crate::scene::apply_delta_v2::apply_delta_v2;
@@ -22,7 +23,9 @@ fn normalized_override_section() -> Vec<u8> {
         | INSTANCE_OVERRIDE_CORE_FLAG_BLEND_MODE
         | INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT
         | INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS
-        | INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING;
+        | INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING
+        | INSTANCE_OVERRIDE_CORE_FLAG_WIDTH
+        | INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT;
     bytes.extend_from_slice(&core_mask.to_le_bytes());
     bytes.extend_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
     bytes.extend_from_slice(&1u16.to_le_bytes());
@@ -37,6 +40,8 @@ fn normalized_override_section() -> Vec<u8> {
         bytes.extend_from_slice(&radius.to_le_bytes());
     }
     bytes.extend_from_slice(&0.75f32.to_le_bytes());
+    bytes.extend_from_slice(&240.0f32.to_le_bytes());
+    bytes.extend_from_slice(&120.0f32.to_le_bytes());
     bytes.extend_from_slice(&77u32.to_le_bytes());
     bytes.extend_from_slice(&fills_section(&[fill_solid_bytes(
         true,
@@ -79,6 +84,8 @@ fn normalized_instance_overrides_round_trip_descendant_core_values() {
     assert_eq!(record.instance_variant, Some(99));
     assert_eq!(record.corner_radius, [1.0, 2.0, 3.0, 4.0]);
     assert_eq!(record.corner_smoothing, 0.75);
+    assert_eq!(record.width, 240.0);
+    assert_eq!(record.height, 120.0);
     assert_eq!(record.fills.len(), 1);
     assert_eq!(record.fills[0].opacity, 0.5);
 }

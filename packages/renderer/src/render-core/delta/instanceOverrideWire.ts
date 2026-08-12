@@ -1,4 +1,5 @@
 import {
+  componentLayerPathsEqual,
   materializeInstancePropertyOverrides,
   normalizedInstanceOverridesHash,
   resolveInstanceLayer,
@@ -46,22 +47,14 @@ export interface FlatInstanceOverrideRecord {
   readonly instanceVariant: number;
   readonly cornerRadius: readonly [number, number, number, number];
   readonly cornerSmoothing: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface FlatInstanceOverrides {
   readonly hashHigh: number;
   readonly hashLow: number;
   readonly records: readonly FlatInstanceOverrideRecord[];
-}
-
-function samePath(
-  left: ComponentLayerPath,
-  right: ComponentLayerPath,
-): boolean {
-  return (
-    left.length === right.length &&
-    left.every((segment, index) => segment === right[index])
-  );
 }
 
 function sourceForPath(
@@ -129,6 +122,10 @@ function coreMaskFor(
       field === 'cornerSmoothing'
     )
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.CORNER_SMOOTHING;
+    if (property.component === 'transform' && field === 'width')
+      mask |= INSTANCE_OVERRIDE_CORE_FLAGS.WIDTH;
+    if (property.component === 'transform' && field === 'height')
+      mask |= INSTANCE_OVERRIDE_CORE_FLAGS.HEIGHT;
   }
   return mask;
 }
@@ -234,14 +231,18 @@ export function collectInstanceOverrideWire(
 
   const paths: ComponentLayerPath[] = [];
   for (const override of properties) {
-    if (!paths.some((path) => samePath(path, override.layerPath))) {
+    if (
+      !paths.some((path) =>
+        componentLayerPathsEqual(path, override.layerPath),
+      )
+    ) {
       paths.push(override.layerPath);
     }
   }
   const records: FlatInstanceOverrideRecord[] = [];
   for (const path of paths) {
     const direct = properties.filter((override) =>
-      samePath(path, override.layerPath),
+      componentLayerPathsEqual(path, override.layerPath),
     );
     const source = sourceForPath(instance, path, graph, resolution);
     if (!source) continue;
@@ -283,6 +284,8 @@ export function collectInstanceOverrideWire(
       ),
       cornerSmoothing:
         effective.components.cornerSmoothing?.cornerSmoothing ?? 0,
+      width: effective.components.transform.width,
+      height: effective.components.transform.height,
     });
   }
 
@@ -385,6 +388,16 @@ export function encodeInstanceOverrides(
     view.setFloat32(
       off + INSTANCE_OVERRIDE_RECORD_OFFSETS.cornerSmoothing,
       record.cornerSmoothing,
+      true,
+    );
+    view.setFloat32(
+      off + INSTANCE_OVERRIDE_RECORD_OFFSETS.width,
+      record.width,
+      true,
+    );
+    view.setFloat32(
+      off + INSTANCE_OVERRIDE_RECORD_OFFSETS.height,
+      record.height,
       true,
     );
     off += INSTANCE_OVERRIDE_RECORD_SIZE;

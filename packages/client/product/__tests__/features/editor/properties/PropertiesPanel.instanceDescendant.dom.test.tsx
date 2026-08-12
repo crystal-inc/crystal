@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { componentLayerId } from '@repo/engine/scene';
+import { buildTextDocFragment } from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
@@ -222,6 +223,119 @@ describe('PropertiesPanel — instance descendant', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Replacement' })).toBeTruthy();
+    });
+  });
+
+  it('commits text-mark number edits through the resolved instance-layer target', async () => {
+    const textLayerId = componentLayerId('label');
+    const rootInstanceId = 'label-instance';
+    const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
+      setup: async (doc) => {
+        const page = doc.getPages()[0]!;
+        const graph = page.sceneGraph;
+        const set = {
+          ...createTestNode('frame', {
+            componentSet: {
+              defaultVariantId: 'label-default',
+              variantAxes: [],
+            },
+          }),
+          id: 'label-set',
+          name: 'Label',
+        };
+        const variant = {
+          ...createTestNode('frame', {
+            componentVariant: { coordinates: {} },
+          }),
+          id: 'label-default',
+          name: 'Default',
+        };
+        const label = createTestNode('text', {
+          componentLayer: { id: textLayerId },
+        });
+        label.id = 'label-source';
+        label.name = 'Label';
+        label.components.text!.doc = buildTextDocFragment([
+          { runs: [{ text: 'Label', marks: [] }] },
+        ]);
+        const rootInstance = {
+          ...createTestNode('frame', {
+            instance: {
+              componentSetId: set.id,
+              variantId: variant.id,
+            },
+            instanceOverrides: { properties: [] },
+          }),
+          id: rootInstanceId,
+          name: 'Label instance',
+        };
+
+        await doc.atomic('Seed text instance', () => {
+          graph.addNode(set);
+          graph.addNode(variant, set.id);
+          graph.addNode(label, variant.id);
+          graph.addNode(rootInstance);
+        });
+
+        attachSceneGraph(graph);
+        useActivePageStore.setState({ activePageId: page.id });
+        useSelectionStore.setState({
+          selection: createSceneSelection([
+            {
+              kind: 'instance-layer',
+              instanceId: rootInstance.id,
+              layerPath: [textLayerId],
+            },
+          ]),
+        });
+      },
+    });
+
+    const size = await screen.findByLabelText('Size');
+    await rendered.user.click(size);
+    await rendered.user.clear(size);
+    await rendered.user.type(size, '24{Enter}');
+
+    await waitFor(() => {
+      const properties = rendered.doc.getPages()[0]!.sceneGraph.getNode(
+        rootInstanceId,
+      )!.components.instanceOverrides!.properties;
+      expect(properties).toContainEqual({
+        layerPath: [textLayerId],
+        property: { kind: 'text-field', field: 'fontSize' },
+        value: { kind: 'value', value: 24 },
+      });
+    });
+
+    await rendered.user.click(
+      screen.getByRole('button', { name: 'Horizontal alignment: center' }),
+    );
+    await waitFor(() => {
+      const properties = rendered.doc.getPages()[0]!.sceneGraph.getNode(
+        rootInstanceId,
+      )!.components.instanceOverrides!.properties;
+      expect(properties).toContainEqual({
+        layerPath: [textLayerId],
+        property: { kind: 'text-field', field: 'textAlign' },
+        value: { kind: 'value', value: 'center' },
+      });
+    });
+
+    await rendered.user.click(
+      screen.getByRole('button', { name: 'Show advanced text options' }),
+    );
+    await rendered.user.click(
+      screen.getByRole('button', { name: 'List style: Bullet list' }),
+    );
+    await waitFor(() => {
+      const properties = rendered.doc.getPages()[0]!.sceneGraph.getNode(
+        rootInstanceId,
+      )!.components.instanceOverrides!.properties;
+      expect(properties).toContainEqual({
+        layerPath: [textLayerId],
+        property: { kind: 'text-field', field: 'listStyle' },
+        value: { kind: 'value', value: 'bullet' },
+      });
     });
   });
 });

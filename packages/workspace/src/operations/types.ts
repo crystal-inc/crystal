@@ -108,15 +108,13 @@ export interface ReorderChildrenInput {
 
 export interface UpdateComponentInput {
   nodeId: NodeId;
-  /** Component key, e.g. 'transform' | 'appearance' | 'cornerRadius' | 'layoutChild'. */
   key: keyof BaseNode['components'];
-  /** Partial of that component; merged onto current values. */
   patch: Record<string, unknown>;
 }
 
 export interface UpdateNodeInput {
   nodeId: NodeId;
-  patch: Partial<Pick<BaseNode, 'name' | 'type'>>;
+  patch: Partial<Pick<BaseNode, 'name'>>;
 }
 
 export interface InsertCollectionItemInput {

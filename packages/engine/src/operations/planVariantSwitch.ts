@@ -1,5 +1,7 @@
 import { canonicalJsonStringify } from '@repo/shared';
 import {
+  componentLayerPathsEqual,
+  isComponentLayerPathPrefix,
   materializeInstancePropertyOverrides,
   resolveInstanceLayer,
   setInstancePropertyOverride,
@@ -70,26 +72,6 @@ function unsupported(): PlanVariantSwitchResult {
   };
 }
 
-function samePath(
-  left: ComponentLayerPath,
-  right: ComponentLayerPath,
-): boolean {
-  return (
-    left.length === right.length &&
-    left.every((segment, index) => segment === right[index])
-  );
-}
-
-function isPathPrefix(
-  prefix: ComponentLayerPath,
-  path: ComponentLayerPath,
-): boolean {
-  return (
-    prefix.length <= path.length &&
-    prefix.every((segment, index) => segment === path[index])
-  );
-}
-
 function withVariantOverride(
   overrides: readonly InstancePropertyOverride[],
   layerPath: ComponentLayerPath,
@@ -130,8 +112,12 @@ function filterOverridesForProjectedTree(
 ): readonly InstancePropertyOverride[] {
   const pathExists = new Map<string, boolean>();
   return projected.filter((override) => {
-    if (!isPathPrefix(targetLayerPath, override.layerPath)) return true;
-    if (samePath(targetLayerPath, override.layerPath)) return true;
+    if (!isComponentLayerPathPrefix(targetLayerPath, override.layerPath)) {
+      return true;
+    }
+    if (componentLayerPathsEqual(targetLayerPath, override.layerPath)) {
+      return true;
+    }
     const key = JSON.stringify(override.layerPath);
     const cached = pathExists.get(key);
     if (cached !== undefined) return cached;

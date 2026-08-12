@@ -3071,6 +3071,43 @@ fn normalized_descendant_overrides_are_isolated_per_instance_lens() {
 }
 
 #[test]
+fn normalized_descendant_size_override_changes_effective_geometry() {
+    use crate::delta::generated_layout_v2::{
+        INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
+    };
+
+    let instance = Shape {
+        kind: Kind::Instance,
+        instance_variant: Some(10),
+        instance_overrides: Some(InstanceOverrides {
+            hash: 123,
+            records: vec![InstanceNodeOverride {
+                source_id: 42,
+                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_WIDTH
+                    | INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT,
+                width: 240.0,
+                height: 120.0,
+                ..InstanceNodeOverride::default()
+            }],
+        }),
+        ..Shape::default()
+    };
+    let source = Shape {
+        id: 42,
+        w: 100.0,
+        h: 50.0,
+        ..Shape::default()
+    };
+
+    let effective = OverrideContext::for_instance(&instance, 10)
+        .and_then(|lens| lens.apply_shape(source.id, &source))
+        .expect("instance carries a normalized size override");
+
+    assert_eq!((effective.w, effective.h), (240.0, 120.0));
+    assert_eq!((source.w, source.h), (100.0, 50.0));
+}
+
+#[test]
 fn normalized_text_layout_uses_the_instance_override_hash() {
     use crate::delta::generated_layout_v2::SECTION_BIT_TEXT;
     use crate::text::doc::TextData;

@@ -362,6 +362,33 @@ function pcancel(): PointerEvent {
 }
 
 describe('NodeDragInteraction — translation via presence', () => {
+  it.each([
+    { name: 'the grabbed node', selected: ['r1'], locked: 'r1' },
+    {
+      name: 'another member of the selection',
+      selected: ['r1', 'r2'],
+      locked: 'r2',
+    },
+  ])('does not start when $name is locked', ({ selected, locked }) => {
+    const { drag, graph, presence, rec, canvasRect } = setup({
+      second: selected.length > 1,
+      select: selected,
+    });
+    graph.updateComponent(locked, 'appearance', { locked: true });
+
+    expect(
+      drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect),
+    ).toBe(false);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+
+    expect(presence.current).toBeNull();
+    expect(rec.commits).toHaveLength(0);
+    expect(graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+  });
+
   it('a single-node drag writes a local presence override, NOT the graph', () => {
     const { drag, graph, presence, rec, canvasRect } = setup({
       select: ['r1'],

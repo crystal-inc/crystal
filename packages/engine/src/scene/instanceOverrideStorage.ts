@@ -31,6 +31,14 @@ export function isComponentLayerPathPrefix(
   );
 }
 
+/** Segment-exact logical-layer path equality. */
+export function componentLayerPathsEqual(
+  left: ComponentLayerPath,
+  right: ComponentLayerPath,
+): boolean {
+  return left.length === right.length && isComponentLayerPathPrefix(left, right);
+}
+
 function compareOverrides(
   left: InstancePropertyOverride,
   right: InstancePropertyOverride,
@@ -104,8 +112,7 @@ export function listInstancePropertyOverridesAtPath(
 ): readonly InstancePropertyOverride[] {
   return overrides.filter((override) =>
     scope === 'direct'
-      ? isComponentLayerPathPrefix(layerPath, override.layerPath) &&
-        layerPath.length === override.layerPath.length
+      ? componentLayerPathsEqual(layerPath, override.layerPath)
       : isComponentLayerPathPrefix(layerPath, override.layerPath),
   );
 }
