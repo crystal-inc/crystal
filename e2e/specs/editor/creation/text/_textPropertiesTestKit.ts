@@ -136,7 +136,7 @@ export function resolvedLineHeight(
 
 async function numericProperty(
   harness: Harness,
-  name: 'X' | 'Y' | 'W' | 'H',
+  name: 'X' | 'Y' | 'Width' | 'Height',
 ): Promise<number> {
   const value =
     name === 'X' || name === 'Y'
@@ -150,7 +150,7 @@ async function numericProperty(
 
 export async function waitForNumericProperty(
   harness: Harness,
-  name: 'X' | 'Y' | 'W' | 'H',
+  name: 'X' | 'Y' | 'Width' | 'Height',
   matches: (value: number) => boolean,
   description: string,
 ): Promise<number> {

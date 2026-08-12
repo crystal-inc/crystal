@@ -225,26 +225,6 @@ async function isActionableLayerMaterialized(
   return rows.length === 1;
 }
 
-async function waitForLayerExpanded(
-  row: WebdriverIO.Element,
-  name: string,
-): Promise<void> {
-  await waitUntilValue(
-    async () => {
-      try {
-        return observedValue(await row.getAttribute('aria-expanded'));
-      } catch (error: unknown) {
-        if (isRetryableElementLookupError(error)) {
-          return retryableObservation(error);
-        }
-        throw error;
-      }
-    },
-    (expanded) => expanded === 'true',
-    { description: `expanded layer ${JSON.stringify(name)}` },
-  );
-}
-
 async function expandLayerRow(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -258,12 +238,6 @@ async function expandLayerRow(
     LAYER_EXPANSION_ACTIVATION[
       inputAdapterKey(target, automationProfile, 'pointer')
     ];
-  if (activation === 'focused-keyboard') {
-    await input.keyboard.press('ArrowRight');
-    await waitForLayerExpanded(row, childName);
-    return;
-  }
-
   if (
     await isActionableLayerMaterialized(
       target,
@@ -273,6 +247,17 @@ async function expandLayerRow(
       row,
     )
   ) {
+    return;
+  }
+  if (activation === 'focused-keyboard') {
+    await input.keyboard.press('ArrowRight');
+    await waitForUniqueActionableLayerRow(
+      target,
+      automationProfile,
+      childName,
+      childLevel,
+      row,
+    );
     return;
   }
   const bounds = await accessibleElementBounds(
@@ -287,7 +272,13 @@ async function expandLayerRow(
   await input.clickBounds(bounds, {
     at: { x: chevronCenter, y: 0.5 },
   });
-  await waitForLayerExpanded(row, childName);
+  await waitForUniqueActionableLayerRow(
+    target,
+    automationProfile,
+    childName,
+    childLevel,
+    row,
+  );
 }
 
 export function createLayerActions(

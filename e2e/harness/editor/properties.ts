@@ -14,6 +14,7 @@ import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { Input } from '../core/input/input.ts';
 import { KEYBOARD_SEQUENCE_INTERVAL_MS } from '../core/input/motionProfile.ts';
 import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
+import { inputAdapterKey, type InputAdapterKey } from '../core/runtime/adapters.ts';
 import {
   observedValue,
   retryableObservation,
@@ -68,6 +69,43 @@ const WEB_PROPERTY_CONTROL_ROLES = new Set([
   'textbox',
 ]);
 
+const WEB_PROPERTY_OPTION_TAGS = new Set(['button']);
+
+const WEB_PROPERTY_OPTION_ROLES = new Set([
+  'menuitem',
+  'menuitemradio',
+  'option',
+  'radio',
+]);
+
+const WEB_PROPERTY_OPTION_SELECTOR =
+  '[role="menuitem"], [role="menuitemradio"], [role="option"], [role="radio"]';
+
+const PROPERTY_VALUE_REPLACEMENT = {
+  'web-bidi': 'selection',
+  'macos-native-pointer': 'explicit-clear',
+  'macos-w3c': 'explicit-clear',
+  'appium-touch': 'explicit-clear',
+} as const satisfies Record<
+  InputAdapterKey,
+  'selection' | 'explicit-clear'
+>;
+
+async function filterWebInteractiveElements(
+  elements: readonly WebdriverIO.Element[],
+  tags: ReadonlySet<string>,
+  roles: ReadonlySet<string>,
+): Promise<readonly WebdriverIO.Element[]> {
+  const interactive = await Promise.all(
+    elements.map(async (element) => {
+      const role = await element.getAttribute('role');
+      if (typeof role === 'string') return roles.has(role);
+      return tags.has((await element.getTagName()).toLowerCase());
+    }),
+  );
+  return elements.filter((_, index) => interactive[index] === true);
+}
+
 async function findPropertyControls(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -84,15 +122,11 @@ async function findPropertyControls(
   }
   if (matches.length <= 1) return matches;
 
-  const isControl = await Promise.all(
-    matches.map(async (element) => {
-      const tagName = (await element.getTagName()).toLowerCase();
-      if (WEB_PROPERTY_CONTROL_TAGS.has(tagName)) return true;
-      const role = await element.getAttribute('role');
-      return typeof role === 'string' && WEB_PROPERTY_CONTROL_ROLES.has(role);
-    }),
+  return filterWebInteractiveElements(
+    matches,
+    WEB_PROPERTY_CONTROL_TAGS,
+    WEB_PROPERTY_CONTROL_ROLES,
   );
-  return matches.filter((_, index) => isControl[index] === true);
 }
 
 async function observeValue(
@@ -174,14 +208,42 @@ async function waitForUniquePropertyOption(
   return waitUntilValue(
     async () => {
       try {
-        const options = await findAllElements<WebdriverIO.Element>(
+        const named = await findAllByAccessibleName(
+          target,
+          automationProfile,
+          name,
           browser,
-          '[role="option"]',
         );
-        const names = await Promise.all(
-          options.map(async (element) => (await element.getText()).trim()),
+        const matches = await filterWebInteractiveElements(
+          named,
+          WEB_PROPERTY_OPTION_TAGS,
+          WEB_PROPERTY_OPTION_ROLES,
         );
-        const matches = options.filter((_, index) => names[index] === name);
+        if (matches.length === 0) {
+          const roleOptions = await findAllElements(
+            browser,
+            WEB_PROPERTY_OPTION_SELECTOR,
+          );
+          const visibleLabels = await Promise.all(
+            roleOptions.map(async (option) => (await option.getText()).trim()),
+          );
+          const exact = roleOptions.filter(
+            (_, index) => visibleLabels[index] === name,
+          );
+          if (exact.length > 1) {
+            throw new Error(
+              `Expected one property option ${JSON.stringify(name)}, found ${exact.length}`,
+            );
+          }
+          const option = exact[0];
+          return option === undefined
+            ? retryableObservation(
+                new Error(
+                  `Property option ${JSON.stringify(name)} is not materialized`,
+                ),
+              )
+            : observedValue(option);
+        }
         if (matches.length > 1) {
           throw new Error(
             `Expected one property option ${JSON.stringify(name)}, found ${matches.length}`,
@@ -308,22 +370,30 @@ export async function createPropertyControl(
     );
     await waitForControlFocused(target, automationProfile, name);
     await input.keyboard.press('Meta+a');
-    await input.keyboard.press('Backspace');
-    const remainder = await readValue(target, automationProfile, name);
-    if (remainder.length > 0) {
-      const characterCount = [...remainder].length;
-      await input.keyboard.pressSequence(
-        [
-          ...Array.from({ length: characterCount }, () => 'ArrowRight'),
-          ...Array.from({ length: characterCount }, () => 'Backspace'),
-        ],
-        { intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS },
-      );
-      await waitUntilValue(
-        () => observeValue(target, automationProfile, name),
-        (visible) => visible.length === 0,
-        { description: `property ${JSON.stringify(name)} to clear before replacement` },
-      );
+    const replacement =
+      PROPERTY_VALUE_REPLACEMENT[
+        inputAdapterKey(target, automationProfile, 'pointer')
+      ];
+    if (replacement === 'explicit-clear') {
+      await input.keyboard.press('Backspace');
+      const remainder = await readValue(target, automationProfile, name);
+      if (remainder.length > 0) {
+        const characterCount = [...remainder].length;
+        await input.keyboard.pressSequence(
+          [
+            ...Array.from({ length: characterCount }, () => 'ArrowRight'),
+            ...Array.from({ length: characterCount }, () => 'Backspace'),
+          ],
+          { intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS },
+        );
+        await waitUntilValue(
+          () => observeValue(target, automationProfile, name),
+          (visible) => visible.length === 0,
+          {
+            description: `property ${JSON.stringify(name)} to clear before replacement`,
+          },
+        );
+      }
     }
     await input.keyboard.type(value);
     await input.keyboard.press('Enter');

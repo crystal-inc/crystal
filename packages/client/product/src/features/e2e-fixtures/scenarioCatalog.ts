@@ -135,6 +135,7 @@ type TextMark = TextDocRun['marks'][number];
 
 interface TextFixture {
   readonly name: string;
+  readonly componentLayer?: BaseNode['components']['componentLayer'];
   readonly properties?: TextCreationProperties;
   readonly paragraphs?: readonly TextDocParagraph[];
   readonly variableSources?: Readonly<Record<string, string>>;
@@ -401,6 +402,9 @@ function addTextFixture(
           fixture.paragraphs ?? [paragraph(fixture.name, properties)],
         ),
       },
+      ...(fixture.componentLayer
+        ? { componentLayer: fixture.componentLayer }
+        : {}),
       ...(fixture.variableSources
         ? {
             valueSources: {
@@ -615,6 +619,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
       name: 'T-IN-INSTANCE',
       properties: size27,
       parentId: componentVariantId,
+      componentLayer: { id: componentLayerId('e2e-text-component-layer') },
     },
     index++,
   );
@@ -859,6 +864,7 @@ function buildComponentInstancePropertyOverridesScenario(
           clipContent: false,
           layout: COMPONENT_OVERRIDE_CONTENT_LAYOUT,
         },
+        fills: { fills: [] },
         componentLayer: { id: COMPONENT_OVERRIDE_CONTENT_LAYER_ID },
       }),
       id: definition.contentId,

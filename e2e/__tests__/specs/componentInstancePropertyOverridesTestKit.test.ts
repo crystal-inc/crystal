@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { _setGlobal } from '@wdio/globals';
 
 import type { Harness } from '../../harness/index.ts';
+import { WEB_CHROMIUM_PROFILE } from '../../harness/core/runtime/automationProfile.ts';
+import { WEB_TARGET } from '../../harness/core/runtime/target.ts';
 import {
   expectFills,
   setEffectItem,
@@ -146,7 +149,19 @@ test('a partially materialized collection waits for the remaining inherited rows
 test('effect numeric edits reopen details after a color edit remounts the row', async () => {
   let expanded = false;
   let detailsClicks = 0;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        assert.equal(selector, 'aria/Hex color');
+        return [];
+      },
+    },
+    false,
+  );
   const harness = asHarness({
+    target: WEB_TARGET,
+    automationProfile: WEB_CHROMIUM_PROFILE,
     editor: {
       async selectedNames() {
         return ['Instance A'];

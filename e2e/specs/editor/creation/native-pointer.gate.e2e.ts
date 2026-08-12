@@ -380,8 +380,8 @@ describe("macOS embedded native pointer acceptance gate", () => {
       1,
       { width: 100, height: 100 },
     );
-    expect(await numericProperty(harness, "W")).toBe(expectedSize.width);
-    expect(await numericProperty(harness, "H")).toBe(expectedSize.height);
+    expect(await numericProperty(harness, "Width")).toBe(expectedSize.width);
+    expect(await numericProperty(harness, "Height")).toBe(expectedSize.height);
   });
 
   it("cheap-resets the same boot and creates one rectangle by trusted captured native drag", async () => {
@@ -403,7 +403,7 @@ describe("macOS embedded native pointer acceptance gate", () => {
     expectTrustedCapturedStream(observation, "drag");
 
     await expectSingleSelectedNode(harness);
-    expect(await numericProperty(harness, "W")).toBeCloseTo(to.x - from.x, 5);
-    expect(await numericProperty(harness, "H")).toBeCloseTo(to.y - from.y, 5);
+    expect(await numericProperty(harness, "Width")).toBeCloseTo(to.x - from.x, 5);
+    expect(await numericProperty(harness, "Height")).toBeCloseTo(to.y - from.y, 5);
   });
 });

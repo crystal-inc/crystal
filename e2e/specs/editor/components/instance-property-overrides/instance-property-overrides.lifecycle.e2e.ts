@@ -110,8 +110,7 @@ describe('editor component instance property overrides — lifecycle', () => {
 
       await selectInstances(harness, ['Instance A']);
       await resetSelectedInstanceTargets(harness);
-      await harness.editor.waitForSelectedNames(['Main Component']);
-      await harness.editor.renameSelectedLayer('Instance A');
+      await harness.editor.waitForSelectedNames(['Instance A']);
 
       await selectMain(harness);
       await setFillItem(harness, 1, { color: '#00ff00' });
@@ -174,8 +173,8 @@ describe('editor component instance property overrides — lifecycle', () => {
 
       await selectComponentSet(harness);
       await addVariantThroughInspector(harness);
-      await harness.editor.selectLayerPath(['Main Component', 'Variant 2']);
-      await harness.editor.waitForSelectedNames(['Variant 2']);
+      await harness.editor.selectLayerPath(['Main Component', 'Variant 3']);
+      await harness.editor.waitForSelectedNames(['Variant 3']);
       await selectMain(harness);
       await harness.input.keyboard.press('Backspace');
       await waitForSourceToBeAbsent(harness, 'Default');

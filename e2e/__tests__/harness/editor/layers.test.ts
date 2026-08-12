@@ -124,7 +124,6 @@ test('Mac2 resolves a duplicate child name relative to its preceding layer path'
 
 test('macOS Embedded expands a collapsed layer through its visible chevron', async () => {
   let childMaterialized = false;
-  let expandedReads = 0;
   const selected = new Set<string>();
   const parent = {
     elementId: 'parent',
@@ -132,10 +131,6 @@ test('macOS Embedded expands a collapsed layer through its visible chevron', asy
       if (name === 'role') return 'treeitem';
       if (name === 'aria-level') return '1';
       if (name === 'aria-selected') return String(selected.has('Parent'));
-      if (name === 'aria-expanded') {
-        expandedReads += 1;
-        return String(childMaterialized);
-      }
       return null;
     },
     async execute() {
@@ -203,7 +198,6 @@ test('macOS Embedded expands a collapsed layer through its visible chevron', asy
     'expand:chevron',
     'click:child',
   ]);
-  assert.equal(expandedReads > 0, true);
 });
 
 test('Mac2 retries a layer click when the first activation does not select it', async () => {
@@ -298,6 +292,7 @@ test('renames the selected logical layer through the visible Inspector UI', asyn
   };
   input.keyboard.type = async (value) => {
     calls.push(`type:${value}`);
+    selected.name = value;
   };
 
   await createLayerActions(
@@ -310,7 +305,6 @@ test('renames the selected logical layer through the visible Inspector UI', asyn
     'click:rename-selected-layer@window',
     'click:node-name@window',
     'press:Meta+a',
-    'press:Backspace',
     'type:Instance D',
     'press:Enter',
   ]);
@@ -393,6 +387,7 @@ test('Mac2 renames the selected layer through the visible Inspector UI', async (
   };
   input.keyboard.type = async (value) => {
     calls.push(`type:${value}`);
+    selected.name = value;
   };
 
   await createLayerActions(
@@ -466,6 +461,9 @@ test('waits for the Inspector name control to materialize after entering edit mo
       selected.name = 'Instance D';
       editing = false;
     }
+  };
+  input.keyboard.type = async (value) => {
+    selected.name = value;
   };
 
   await createLayerActions(
