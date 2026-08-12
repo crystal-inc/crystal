@@ -307,17 +307,24 @@ async function waitForControlFocused(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
+  reactivate: () => Promise<void>,
 ): Promise<void> {
+  let remainedUnfocused = false;
   await waitUntilValue(
     async () => {
       try {
-        return observedValue(
-          await readElementFocused(
-            target,
-            automationProfile,
-            await requireUniqueControl(target, automationProfile, name),
-          ),
+        const focused = await readElementFocused(
+          target,
+          automationProfile,
+          await requireUniqueControl(target, automationProfile, name),
         );
+        if (!focused && remainedUnfocused) {
+          await reactivate();
+          remainedUnfocused = false;
+        } else {
+          remainedUnfocused = !focused;
+        }
+        return observedValue(focused);
       } catch (error: unknown) {
         if (isRetryableElementLookupError(error)) {
           return retryableObservation(error);
@@ -365,10 +372,17 @@ export async function createPropertyControl(
     if (value.length === 0) {
       throw new Error('Property value cannot be empty');
     }
-    await activateControl(
-      () => propertyActivationOptions(target, automationProfile),
+    const activateForEditing = () =>
+      activateControl(() =>
+        propertyActivationOptions(target, automationProfile),
+      );
+    await activateForEditing();
+    await waitForControlFocused(
+      target,
+      automationProfile,
+      name,
+      activateForEditing,
     );
-    await waitForControlFocused(target, automationProfile, name);
     await input.keyboard.press('Meta+a');
     const replacement =
       PROPERTY_VALUE_REPLACEMENT[

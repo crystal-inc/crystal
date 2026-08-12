@@ -772,6 +772,58 @@ test('setValue preserves unit-bearing text through ordinary input actions', asyn
   ]);
 });
 
+test('a property edit reactivates the control when the first click loses focus', async () => {
+  let focused = false;
+  let activations = 0;
+  const calls: string[] = [];
+  const editable = editableInput(calls, '4');
+  editable.input.clickControl = async () => {
+    calls.push('click');
+    activations += 1;
+    focused = activations > 1;
+  };
+  _setGlobal(
+    'browser',
+    {
+      async $$() {
+        return [
+          {
+            async getValue() {
+              return editable.value();
+            },
+            async isFocused() {
+              return focused;
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (await condition()) return true;
+        }
+        throw new Error('condition did not become true');
+      },
+    },
+    false,
+  );
+  const radius = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    editable.input,
+    'Effect 1 radius',
+  );
+
+  await radius.setNumber(8);
+
+  assert.deepEqual(calls, [
+    'click',
+    'click',
+    'press:Meta+a',
+    'type:8',
+    'press:Enter',
+  ]);
+});
+
 test('Mac2 waits for the editable control to own focus before replacing its value', async () => {
   let focused = false;
   const calls: string[] = [];
