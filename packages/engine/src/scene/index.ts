@@ -9,6 +9,7 @@ export {
   COLLECTION_KEYS,
   type AddNodeOptions,
   type SceneGraphLike,
+  type SceneGraphsByPage,
   type CollectionKey,
   type CollectionItem,
 } from './SceneGraphLike';
@@ -96,7 +97,6 @@ export {
   materializeInstanceCollectionOverride,
   resolveInstanceCollectionItems,
 } from './instanceAppearance';
-export { isInstanceSizedLike } from './instanceOverrides';
 export { variantSizeToAdopt } from './variantSizeToAdopt';
 export { getEditingNode, isTextEditingActive } from './editingState';
 export { LocalScene, type NodeId } from './LocalScene';

@@ -1,21 +1,35 @@
+import { cloneNode } from '../nodes/clone';
 import { hasComponent } from '../nodes/guards';
+import { materializePropertyOverrideOnNode } from '../nodes/propertySchema/accessors';
 import { materializeTextOverrideOnYFragment } from '../nodes/text/plainText';
 import type {
   BaseNode,
   ComponentPropertyDef,
-  OptionalComponentKey,
+  NodeComponents,
 } from '../nodes/types';
-import { COLLECTION_KEYS, type SceneGraphLike } from '../scene/SceneGraphLike';
-import { deepCloneSubtree } from '../scene/componentHelpers';
+import type { ComponentIndexReader } from '../scene/ComponentIndexReader';
 import {
-  materializeInstanceCollectionOverride,
-  resolveInstanceCollectionItems,
-} from '../scene/instanceAppearance';
+  type ComponentLayerPath,
+  type ComponentLayerId,
+  type InstancePropertyOverride,
+} from '../scene/componentIdentity';
+import { deepCloneSubtree } from '../scene/componentHelpers';
 import {
   isChildVisibleInInstance,
   resolveComponentPropertyValue,
   resolveTextOverride,
 } from '../scene/componentProperties';
+import {
+  isComponentLayerPathPrefix,
+  materializeInstancePropertyOverrides,
+  setInstancePropertyOverride,
+} from '../scene/instanceOverrideStorage';
+import { COMPONENT_PREFIXES } from '../scene/keys';
+import {
+  COLLECTION_KEYS,
+  type CollectionKey,
+  type SceneGraphLike,
+} from '../scene/SceneGraphLike';
 
 export interface DetachInstanceFailure {
   readonly code: 'not-instance' | 'no-variant' | 'detach-instance-failed';
@@ -23,14 +37,33 @@ export interface DetachInstanceFailure {
   readonly cause?: unknown;
 }
 
-/** Shape-level appearance inherited directly from the active variant root. */
-const VARIANT_ROOT_APPEARANCE = [
+export interface DetachInstanceInput {
+  readonly sourcePageId: string;
+  readonly sourceGraph: SceneGraphLike;
+  readonly instanceGraph: SceneGraphLike;
+  readonly components: ComponentIndexReader;
+  readonly instanceId: string;
+}
+
+const COMPONENT_SYSTEM_KEYS = new Set<keyof NodeComponents>([
+  'componentSet',
+  'componentVariant',
+  'componentLayer',
+  'instance',
+  'instanceOverrides',
+  'componentPropertyDefs',
+  'componentPropertyRefs',
+  'componentProperties',
+]);
+
+const ROOT_INHERITED_KEYS = new Set<keyof NodeComponents>([
+  'children',
   'cornerRadius',
   'cornerSmoothing',
-] as const satisfies readonly OptionalComponentKey[];
+]);
 
 function materializeComponentPropertyRefs(
-  graph: SceneGraphLike,
+  input: DetachInstanceInput,
   outerInstance: BaseNode,
   definitions: readonly ComponentPropertyDef[],
   clone: BaseNode,
@@ -63,7 +96,12 @@ function materializeComponentPropertyRefs(
       definitions,
     );
     const target =
-      typeof targetId === 'string' ? graph.getNode(targetId) : undefined;
+      typeof targetId === 'string'
+        ? input.components.getComponentSet({
+            pageId: input.sourcePageId,
+            nodeId: targetId,
+          })
+        : undefined;
     if (target?.components.componentSet !== undefined) {
       clone.components.instance.componentSetId = target.id;
       clone.components.instance.variantId =
@@ -74,6 +112,213 @@ function materializeComponentPropertyRefs(
   delete clone.components.componentPropertyRefs;
 }
 
+function logicalPathWithinVariant(
+  graph: SceneGraphLike,
+  variantId: string,
+  node: BaseNode,
+): ComponentLayerPath | undefined {
+  if (node.components.componentLayer === undefined) return undefined;
+  const path: ComponentLayerId[] = [];
+  const visited = new Set<string>();
+  let current: BaseNode | undefined = node;
+  while (current && current.id !== variantId) {
+    if (visited.has(current.id)) return undefined;
+    visited.add(current.id);
+    const logicalId = current.components.componentLayer?.id;
+    if (logicalId !== undefined) path.unshift(logicalId);
+    current = current.parentId ? graph.getNode(current.parentId) : undefined;
+  }
+  return current?.id === variantId ? path : undefined;
+}
+
+function isConcreteInstanceSourceProperty(
+  override: InstancePropertyOverride,
+): boolean {
+  return (
+    override.property.kind === 'component-field' &&
+    override.property.component === 'instance'
+  );
+}
+
+function materializeNestedInstanceOverrides(
+  clone: BaseNode,
+  prefix: ComponentLayerPath,
+  outerOverrides: readonly InstancePropertyOverride[],
+): BaseNode {
+  let effective = clone;
+  let nested = clone.components.instanceOverrides?.properties ?? [];
+  for (const override of outerOverrides) {
+    if (!isComponentLayerPathPrefix(prefix, override.layerPath)) continue;
+    const layerPath = override.layerPath.slice(prefix.length);
+    if (layerPath.length === 0 && isConcreteInstanceSourceProperty(override)) {
+      effective = materializePropertyOverrideOnNode(
+        effective,
+        override.property,
+        override.value,
+      );
+      continue;
+    }
+    nested = setInstancePropertyOverride(nested, {
+      ...override,
+      layerPath,
+    });
+  }
+  return {
+    ...effective,
+    components: {
+      ...effective.components,
+      instanceOverrides: { properties: nested },
+    },
+  };
+}
+
+function materializeDetachedClone(
+  input: DetachInstanceInput,
+  variantId: string,
+  outerInstance: BaseNode,
+  definitions: readonly ComponentPropertyDef[],
+  source: BaseNode,
+  clone: BaseNode,
+  overrides: readonly InstancePropertyOverride[],
+): BaseNode {
+  materializeComponentPropertyRefs(input, outerInstance, definitions, clone);
+  const layerPath = logicalPathWithinVariant(
+    input.sourceGraph,
+    variantId,
+    source,
+  );
+  let effective = clone;
+  if (layerPath !== undefined) {
+    effective = hasComponent(clone, 'instance')
+      ? materializeNestedInstanceOverrides(clone, layerPath, overrides)
+      : materializeInstancePropertyOverrides(clone, layerPath, overrides);
+  }
+  const components = { ...effective.components };
+  delete components.componentLayer;
+  delete components.componentPropertyRefs;
+  return { ...effective, components };
+}
+
+function cloneDetachedChildren(
+  input: DetachInstanceInput,
+  variant: BaseNode,
+  outerInstance: BaseNode,
+  definitions: readonly ComponentPropertyDef[],
+  overrides: readonly InstancePropertyOverride[],
+): BaseNode[][] {
+  return input.sourceGraph.getChildIds(variant.id).map((childId) => {
+    const source = input.sourceGraph.getNode(childId);
+    if (source === undefined) return [];
+    const sources = [source, ...input.sourceGraph.getDescendants(childId)];
+    const clones = deepCloneSubtree(input.sourceGraph, childId, 'independent');
+    return clones.map((clone, index) =>
+      materializeDetachedClone(
+        input,
+        variant.id,
+        outerInstance,
+        definitions,
+        sources[index]!,
+        clone,
+        overrides,
+      ),
+    );
+  });
+}
+
+function detachedRoot(
+  instance: BaseNode,
+  variant: BaseNode,
+  overrides: readonly InstancePropertyOverride[],
+): BaseNode {
+  const variantSnapshot = cloneNode(variant, 'independent');
+  const instanceSnapshot = cloneNode(instance, 'independent');
+  const components: NodeComponents = {
+    ...variantSnapshot.components,
+    transform: instanceSnapshot.components.transform,
+    appearance: instanceSnapshot.components.appearance,
+  };
+
+  for (const key of COMPONENT_PREFIXES) {
+    if (
+      key === 'transform' ||
+      key === 'appearance' ||
+      ROOT_INHERITED_KEYS.has(key) ||
+      COMPONENT_SYSTEM_KEYS.has(key) ||
+      key === 'valueSources'
+    ) {
+      continue;
+    }
+    const own = instanceSnapshot.components[key];
+    if (own !== undefined) Reflect.set(components, key, own);
+  }
+
+  const sources = {
+    ...(variantSnapshot.components.valueSources?.sources ?? {}),
+    ...(instanceSnapshot.components.valueSources?.sources ?? {}),
+  };
+  if (Object.keys(sources).length > 0) components.valueSources = { sources };
+  else delete components.valueSources;
+
+  for (const key of COMPONENT_SYSTEM_KEYS) delete components[key];
+  const effective = materializeInstancePropertyOverrides(
+    {
+      id: instance.id,
+      type: instance.type,
+      name: instance.name,
+      parentId: instance.parentId,
+      components,
+    },
+    [],
+    overrides,
+  );
+  const detachedComponents = { ...effective.components };
+  for (const key of COMPONENT_SYSTEM_KEYS) delete detachedComponents[key];
+  return { ...effective, components: detachedComponents };
+}
+
+function collectionItems<Key extends CollectionKey>(node: BaseNode, key: Key) {
+  const component = node.components[key];
+  return component === undefined
+    ? undefined
+    : (component as Record<Key, readonly unknown[]>)[key];
+}
+
+function replaceNodeState(
+  graph: SceneGraphLike,
+  nodeId: string,
+  next: BaseNode,
+): void {
+  graph.updateNode(nodeId, { name: next.name });
+  const current = graph.getNodeLive(nodeId);
+  if (current === undefined)
+    throw new Error('instance disappeared during detach');
+  graph.updateComponent(nodeId, 'transform', next.components.transform);
+  graph.updateComponent(nodeId, 'appearance', next.components.appearance);
+  for (const key of COLLECTION_KEYS) {
+    if (current.components[key] !== undefined)
+      graph.removeComponent(nodeId, key);
+    const items = collectionItems(next, key);
+    if (items !== undefined) {
+      graph.replaceCollectionItems(nodeId, key, items as never);
+    }
+  }
+  for (const key of COMPONENT_PREFIXES) {
+    if (
+      key === 'transform' ||
+      key === 'appearance' ||
+      (COLLECTION_KEYS as readonly string[]).includes(key)
+    ) {
+      continue;
+    }
+    if (current.components[key] !== undefined)
+      graph.removeComponent(nodeId, key);
+    const component = next.components[key];
+    if (component !== undefined) {
+      graph.updateComponent(nodeId, key, component as never);
+    }
+  }
+}
+
 /**
  * Detach one instance in place without opening a transaction boundary.
  *
@@ -82,76 +327,53 @@ function materializeComponentPropertyRefs(
  * instances in the same undo step.
  */
 export function detachInstanceInPlace(
-  graph: SceneGraphLike,
-  instanceId: string,
+  input: DetachInstanceInput,
 ): DetachInstanceFailure | null {
+  const { instanceGraph: graph, instanceId } = input;
   try {
     const instance = graph.getNodeLive(instanceId);
     if (!instance || !hasComponent(instance, 'instance')) {
       return { code: 'not-instance', message: 'node is not an instance' };
     }
 
-    const variantId = instance.components.instance.variantId;
-    const variant = graph.getNodeLive(variantId);
+    const variant = input.components.getVariant({
+      pageId: input.sourcePageId,
+      componentSetId: instance.components.instance.componentSetId,
+      variantId: instance.components.instance.variantId,
+    });
     if (!variant || !hasComponent(variant, 'children')) {
       return { code: 'no-variant', message: 'active variant not found' };
     }
 
-    const definitions =
-      graph.getNodeLive(instance.components.instance.componentSetId)?.components
-        .componentPropertyDefs?.definitions ?? [];
-    const materializedChildren = [...graph.getChildIds(variantId)].map(
-      (childId) => {
-        const clones = deepCloneSubtree(graph, childId, 'independent');
-        for (const clone of clones) {
-          materializeComponentPropertyRefs(graph, instance, definitions, clone);
-        }
-        return clones;
-      },
+    const overrides = instance.components.instanceOverrides?.properties ?? [];
+    const effectiveOwner = materializeInstancePropertyOverrides(
+      instance,
+      [],
+      overrides,
     );
+    const definitions =
+      input.components.getComponentSet({
+        pageId: input.sourcePageId,
+        nodeId: instance.components.instance.componentSetId,
+      })?.components.componentPropertyDefs?.definitions ?? [];
+    const materializedChildren = cloneDetachedChildren(
+      input,
+      variant,
+      effectiveOwner,
+      definitions,
+      overrides,
+    );
+    const root = detachedRoot(instance, variant, overrides);
 
-    for (const key of COLLECTION_KEYS) {
-      const items = resolveInstanceCollectionItems(graph, instance, key);
-      if (items !== undefined) {
-        materializeInstanceCollectionOverride(graph, instanceId, key, items);
-      }
-    }
-
-    for (const key of VARIANT_ROOT_APPEARANCE) {
-      const inherited = variant.components[key];
-      if (inherited !== undefined) {
-        graph.updateComponent(instanceId, key, { ...inherited });
-      } else if (hasComponent(instance, key)) {
-        graph.removeComponent(instanceId, key);
-      }
-    }
-
-    graph.updateComponent(instanceId, 'children', {
-      ...variant.components.children,
-      clipContent: variant.components.children.clipContent ?? false,
-      layout: variant.components.children.layout ?? null,
-    });
-    if (hasComponent(instance, 'componentProperties')) {
-      graph.removeComponent(instanceId, 'componentProperties');
-    }
-    if (hasComponent(instance, 'componentPropertyRefs')) {
-      graph.removeComponent(instanceId, 'componentPropertyRefs');
-    }
-    if (hasComponent(instance, 'instanceOverrides')) {
-      graph.removeComponent(instanceId, 'instanceOverrides');
-    }
-    graph.removeComponent(instanceId, 'instance');
-
+    replaceNodeState(graph, instanceId, root);
     for (const clones of materializedChildren) {
       if (clones.length === 0) continue;
-
       clones[0]!.parentId = null;
       graph.addNode(clones[0]!, instanceId);
-      for (let i = 1; i < clones.length; i++) {
-        graph.addNode(clones[i]!, clones[i]!.parentId);
+      for (let index = 1; index < clones.length; index++) {
+        graph.addNode(clones[index]!, clones[index]!.parentId);
       }
     }
-
     return null;
   } catch (cause) {
     return {

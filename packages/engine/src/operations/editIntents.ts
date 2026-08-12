@@ -83,7 +83,9 @@ export function createSetStructureIntent<
  * Construct a semantic property edit without losing the compile-time
  * correlation between the addressed property and its canonical value type.
  */
-export function createSetPropertyIntent<const Property extends SetPropertyTarget>(
+export function createSetPropertyIntent<
+  const Property extends SetPropertyTarget,
+>(
   target: SceneTarget,
   property: Property,
   value: PropertyValue<Property>,
@@ -180,17 +182,38 @@ export type LayoutEditIntent =
 
 export type BindingEditIntent = ClearBindingIntent | SetBindingSourceIntent;
 
+/**
+ * Switch one concrete or nested instance to a variant of its current component.
+ * This is not a raw `instance.variantId` assignment: Engine also owns size
+ * adoption and logical-path override filtering for the switch.
+ */
+export interface SwitchVariantIntent {
+  readonly kind: 'switch-variant';
+  readonly target: SceneTarget;
+  readonly variantId: string;
+}
+
+export function createSwitchVariantIntent(
+  target: SceneTarget,
+  variantId: string,
+): SwitchVariantIntent {
+  return { kind: 'switch-variant', target, variantId };
+}
+
 /** Exact semantic editor vocabulary. */
 export type EditIntent =
   | SetPropertyIntent
   | SetStructureIntent
   | CollectionEditIntent
-  | BindingEditIntent;
+  | BindingEditIntent
+  | SwitchVariantIntent;
 
 /** Canonical logical slot replaced by the next preview of the same gesture. */
 export function editIntentKey(intent: EditIntent): string {
   const target = sceneTargetKey(intent.target);
   switch (intent.kind) {
+    case 'switch-variant':
+      return JSON.stringify(['variant', target]);
     case 'set-property':
     case 'set-structure':
       return JSON.stringify([

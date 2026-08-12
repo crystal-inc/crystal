@@ -35,6 +35,10 @@ import type {
   SetPropertyIntent,
   SetStructureIntent,
 } from './editIntents';
+import {
+  planVariantSwitch,
+  type PlannedVariantSwitchWrite,
+} from './planVariantSwitch';
 import { sceneTargetKey } from '../scene/targets';
 import {
   bindingTargetKey,
@@ -70,7 +74,8 @@ export type PlannedPropertyWrite =
       readonly nodeId: string;
       readonly bindingKey: string;
       readonly sources: NonNullable<NodeComponents['valueSources']>['sources'];
-    };
+    }
+  | PlannedVariantSwitchWrite;
 
 export interface PlannedEditIntent {
   readonly intent: EditIntent;
@@ -155,6 +160,16 @@ function planResolvedIntent(
   resolved: ResolvedSceneTarget,
   effectiveNode = resolved.node,
 ): PlanEditIntentResult {
+  if (intent.kind === 'switch-variant') {
+    return planVariantSwitch({
+      pageId: context.pageId,
+      graph: context.graph,
+      components: context.components,
+      ...(context.readOnly === undefined ? {} : { readOnly: context.readOnly }),
+      intent,
+      resolved,
+    });
+  }
   if (intent.kind === 'set-property') {
     return planSetPropertyIntent(context, intent, resolved, effectiveNode);
   }

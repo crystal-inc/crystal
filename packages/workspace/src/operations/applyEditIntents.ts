@@ -54,6 +54,20 @@ function applyPlannedEditIntent(
   plan: PlannedEditIntent,
 ): void {
   const write = plan.write;
+  if (write.kind === 'variant-switch') {
+    if (write.rootVariantId !== undefined) {
+      graph.updateComponent(write.rootInstanceId, 'instance', {
+        variantId: write.rootVariantId,
+      });
+    }
+    if (write.rootSize !== undefined) {
+      graph.updateComponent(write.rootInstanceId, 'transform', write.rootSize);
+    }
+    graph.updateComponent(write.rootInstanceId, 'instanceOverrides', {
+      properties: write.overrides,
+    });
+    return;
+  }
   if (write.kind === 'instance-property-override') {
     graph.updateComponent(write.instanceId, 'instanceOverrides', {
       properties: write.properties,

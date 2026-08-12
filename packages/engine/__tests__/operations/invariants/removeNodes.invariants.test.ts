@@ -2,7 +2,11 @@ import { fc, it } from '@fast-check/vitest';
 import { describe, expect } from 'vitest';
 import { hasComponent } from '@repo/engine/nodes';
 import { removeNodesPreservingComponentInstances } from '@repo/engine/operations';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+  createTestSceneGraphsByPage,
+} from '@repo/engine/testing';
 import { addInstance, addSet } from '../_removeNodesFixtures';
 
 describe('removeNodesPreservingComponentInstances invariants', () => {
@@ -29,10 +33,12 @@ describe('removeNodesPreservingComponentInstances invariants', () => {
         variantIndex,
       }));
 
-      removeNodesPreservingComponentInstances(
-        graph,
-        deletedIndices.map((index) => variants[index]!.id),
-      );
+      removeNodesPreservingComponentInstances({
+        pageId: 'page',
+        scenes: createTestSceneGraphsByPage(graph),
+        components: createTestComponentIndex(graph),
+        nodeIds: deletedIndices.map((index) => variants[index]!.id),
+      });
 
       for (const { node, variantIndex } of instances) {
         const current = graph.getNode(node.id)!;

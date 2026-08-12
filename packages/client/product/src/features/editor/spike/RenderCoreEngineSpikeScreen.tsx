@@ -140,7 +140,12 @@ export function RenderCoreEngineSpikeScreen() {
       insertCollectionItem: () => {},
       removeCollectionItem: () => {},
       commit: (_label, fn) =>
-        Promise.resolve(fn(doc!.getPage(activePageId)!.sceneGraph)),
+        Promise.resolve(
+          fn(doc!.getPage(activePageId)!.sceneGraph, {
+            getPageIds: () => doc!.getPages().map(({ id }) => id),
+            scene: (pageId) => doc!.getPage(pageId)!.sceneGraph,
+          }),
+        ),
       commitEditIntents: async () => undefined,
       commitEphemeral: (fn) => fn(),
       select: (targets) => {

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import {
   createStandaloneSceneGraph,
+  createTestSceneGraphsByPage,
   createTestNode,
 } from '@repo/engine/testing';
 import {
@@ -11,7 +12,11 @@ import {
   transformAffine,
   WorldTransformCache,
 } from '@repo/engine/geometry';
-import type { GesturePresence, KeyedPresence, PresenceProvider } from '../../src/core/PresenceProvider';
+import type {
+  GesturePresence,
+  KeyedPresence,
+  PresenceProvider,
+} from '../../src/core/PresenceProvider';
 import {
   createEffectiveTransformFrame,
   getEffectiveWorldCorners,
@@ -52,7 +57,11 @@ function setup(commit?: CanvasStateProvider['commit']) {
   const presence = new FakePresence();
   const state = {
     getGraph: () => graph,
-    commit: commit ?? vi.fn(async (_label: string, action: (scene: typeof graph) => void) => action(graph)),
+    commit:
+      commit ??
+      vi.fn(async (_label: string, action: (scene: typeof graph) => void) =>
+        action(graph),
+      ),
   } as unknown as CanvasStateProvider;
   return { graph, localScene, presence, state };
 }
@@ -61,23 +70,36 @@ describe('NodeLiveEditSession', () => {
   it('previews through an owned local scene and commits the final override once', async () => {
     const { graph, localScene, presence, state } = setup();
     const owner = localScene.forOwner(Symbol('opacity'));
-    const session = new NodeLiveEditSession({ presence, state, localScene: owner });
+    const session = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: owner,
+    });
 
     session.begin();
     session.preview({
       kind: 'node',
       id: 'rect',
       patch: {
-        appearance: { opacity: 0.25, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 0.25,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
       },
     });
 
     expect(graph.getNode('rect')?.components.appearance.opacity).toBe(1);
-    expect(localScene.getEffectiveNode('rect')?.components.appearance.opacity).toBe(0.25);
+    expect(
+      localScene.getEffectiveNode('rect')?.components.appearance.opacity,
+    ).toBe(0.25);
     await session.commit('Opacity');
     expect(graph.getNode('rect')?.components.appearance.opacity).toBe(0.25);
     expect(localScene.isOverridden('rect')).toBe(false);
-    expect(() => owner.setHidden('rect', true)).toThrowError('OwnedLocalScene capability was released');
+    expect(() => owner.setHidden('rect', true)).toThrowError(
+      'OwnedLocalScene capability was released',
+    );
   });
 
   it('releases both overlay channels when the logical action rejects', async () => {
@@ -95,7 +117,9 @@ describe('NodeLiveEditSession', () => {
     session.preview({
       kind: 'node',
       id: 'rect',
-      patch: { transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 } },
+      patch: {
+        transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
+      },
     });
 
     await expect(session.commit('Move')).rejects.toThrow('commit failed');
@@ -105,8 +129,8 @@ describe('NodeLiveEditSession', () => {
   it('does not clear a newer presence projection when an older commit finishes', async () => {
     let finishOld!: () => void;
     const { graph, localScene, presence, state } = setup();
-    state.commit = vi.fn(async (_label: string, action: (scene: typeof graph) => void) => {
-      action(graph);
+    state.commit = vi.fn(async (_label, action) => {
+      action(graph, createTestSceneGraphsByPage(graph));
       await new Promise<void>((resolve) => {
         finishOld = resolve;
       });
@@ -120,22 +144,32 @@ describe('NodeLiveEditSession', () => {
     });
     oldSession.begin();
     oldSession.preview({
-      kind: 'node', id: 'rect',
-      patch: { transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 } },
+      kind: 'node',
+      id: 'rect',
+      patch: {
+        transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 },
+      },
     });
     const pending = oldSession.commit('Old');
 
     const nextSession = new NodeLiveEditSession({
       presence,
-      state: { ...state, commit: async (_label, action) => action(graph) } as CanvasStateProvider,
+      state: {
+        ...state,
+        commit: async (_label, action) =>
+          action(graph, createTestSceneGraphsByPage(graph)),
+      } as CanvasStateProvider,
       localScene: localScene.forOwner(Symbol('next')),
       overlay: 'presence',
       gestureId: 'next',
     });
     nextSession.begin();
     nextSession.preview({
-      kind: 'node', id: 'rect',
-      patch: { transform: { x: 20, y: 20, width: 100, height: 100, rotation: 0 } },
+      kind: 'node',
+      id: 'rect',
+      patch: {
+        transform: { x: 20, y: 20, width: 100, height: 100, rotation: 0 },
+      },
     });
     finishOld();
     await pending;
@@ -260,12 +294,14 @@ describe('NodeLiveEditSession', () => {
     });
     localSession.begin();
 
-    expect(() => localSession.preview({
-      kind: 'node',
-      id: 'rect',
-      patch: { transform: { ...original, x: 99 } },
-      transformSpace: 'world',
-    })).toThrow(/transform space/i);
+    expect(() =>
+      localSession.preview({
+        kind: 'node',
+        id: 'rect',
+        patch: { transform: { ...original, x: 99 } },
+        transformSpace: 'world',
+      }),
+    ).toThrow(/transform space/i);
     expect(presence.getLocalPresence()).toBeNull();
     await localSession.commit('Rejected local transform');
     expect(graph.getNode('rect')?.components.transform).toEqual(original);
@@ -279,12 +315,14 @@ describe('NodeLiveEditSession', () => {
       kind: 'drag',
     });
     worldSession.begin();
-    expect(() => worldSession.preview({
-      kind: 'node',
-      id: 'rect',
-      patch: { transform: { ...original, x: 99 } },
-      transformSpace: 'local',
-    })).toThrow(/transform space/i);
+    expect(() =>
+      worldSession.preview({
+        kind: 'node',
+        id: 'rect',
+        patch: { transform: { ...original, x: 99 } },
+        transformSpace: 'local',
+      }),
+    ).toThrow(/transform space/i);
     expect(presence.getLocalPresence()).toBeNull();
     worldSession.cancel();
   });

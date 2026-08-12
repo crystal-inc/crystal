@@ -15,7 +15,10 @@
  *   - snap → feeds the presence override (not a graph write)
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestSceneGraphsByPage,
+} from '@repo/engine/testing';
 import {
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -87,7 +90,7 @@ function makeProvider(
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: (label, fn) => {
       rec.commits.push({ label });
-      fn(graph);
+      fn(graph, createTestSceneGraphsByPage(graph, 'page-1'));
       return Promise.resolve();
     },
     commitEditIntents: async () => undefined,

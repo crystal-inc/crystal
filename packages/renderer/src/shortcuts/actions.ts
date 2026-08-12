@@ -77,8 +77,15 @@ export async function handleDelete(
     locksToClear.add(id);
   }
 
-  await context.state.commit('Delete', (scene) => {
-    removeNodesPreservingComponentInstances(scene, deletionIds);
+  const pageId = context.state.getActivePageId();
+  const components = context.state.getComponentIndex();
+  await context.state.commit('Delete', (_scene, scenes) => {
+    removeNodesPreservingComponentInstances({
+      pageId,
+      scenes,
+      components,
+      nodeIds: deletionIds,
+    });
   });
 
   for (const id of locksToClear) context.state.clearLock(id);
@@ -150,9 +157,16 @@ export async function handleBooleanOp(
     i: 'Boolean Intersect',
     e: 'Boolean Exclude',
   }[op];
-  await context.state.commit(label, (scene) => {
+  const pageId = context.state.getActivePageId();
+  const components = context.state.getComponentIndex();
+  await context.state.commit(label, (scene, scenes) => {
     scene.addNode(newNode);
-    removeNodesPreservingComponentInstances(scene, ids);
+    removeNodesPreservingComponentInstances({
+      pageId,
+      scenes,
+      components,
+      nodeIds: ids,
+    });
   });
   context.state.select([nodeSceneTarget(newNode.id)]);
 }
@@ -281,9 +295,16 @@ export async function handleFlatten(
     ...(cloned.effects ? { effects: cloned.effects } : {}),
     path: { subPaths, fillRule: 'nonzero' },
   });
-  await context.state.commit('Flatten', (scene) => {
+  const pageId = context.state.getActivePageId();
+  const components = context.state.getComponentIndex();
+  await context.state.commit('Flatten', (scene, scenes) => {
     scene.addNode(newNode, replacementParentId, replacementIndex);
-    removeNodesPreservingComponentInstances(scene, [nodeId]);
+    removeNodesPreservingComponentInstances({
+      pageId,
+      scenes,
+      components,
+      nodeIds: [nodeId],
+    });
   });
   context.state.select([nodeSceneTarget(newNode.id)]);
 }

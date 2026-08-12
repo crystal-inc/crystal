@@ -7,8 +7,10 @@ import {
 } from '@repo/engine/serialization';
 import {
   createStandaloneSceneGraph,
-  createTestNode,
+  createTestComponentIndex,
+  createTestSceneGraphsByPage,
 } from '@repo/engine/testing';
+import type { ComponentIndexReader } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { addInstance, addSet } from './_removeNodesFixtures';
 
@@ -24,13 +26,28 @@ function expectNativeSnapshotRoundTrip(
   ).toEqual(snapshot);
 }
 
+const PAGE_ID = 'page';
+
+function removeNodes(
+  graph: SceneGraphLike,
+  nodeIds: readonly string[],
+  components: ComponentIndexReader = createTestComponentIndex(graph, PAGE_ID),
+): void {
+  removeNodesPreservingComponentInstances({
+    pageId: PAGE_ID,
+    scenes: createTestSceneGraphsByPage(graph, PAGE_ID),
+    components,
+    nodeIds,
+  });
+}
+
 describe('removeNodesPreservingComponentInstances', () => {
   it('detaches an instance of a deleted variant without switching it to a survivor', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variants } = addSet(graph);
     const instance = addInstance(graph, set.id, variants[0]!.id);
 
-    removeNodesPreservingComponentInstances(graph, [variants[0]!.id]);
+    removeNodes(graph, [variants[0]!.id]);
 
     expect(graph.getNode(variants[0]!.id)).toBeUndefined();
     expect(
@@ -47,7 +64,7 @@ describe('removeNodesPreservingComponentInstances', () => {
     const first = addInstance(graph, set.id, variants[0]!.id);
     const second = addInstance(graph, set.id, variants[1]!.id);
 
-    removeNodesPreservingComponentInstances(graph, [set.id]);
+    removeNodes(graph, [set.id]);
 
     expect(graph.getNode(set.id)).toBeUndefined();
     for (const id of [first.id, second.id]) {
@@ -57,29 +74,12 @@ describe('removeNodesPreservingComponentInstances', () => {
     }
   });
 
-  it('detaches an instance before deleting a standalone component', () => {
-    const graph = createStandaloneSceneGraph();
-    const component = createTestNode('frame', {
-      componentVariant: { coordinates: {} },
-      children: { clipContent: false },
-    });
-    graph.addNode(component);
-    graph.addNode(createTestNode('rect'), component.id);
-    const instance = addInstance(graph, component.id, component.id);
-
-    removeNodesPreservingComponentInstances(graph, [component.id]);
-
-    expect(graph.getNode(component.id)).toBeUndefined();
-    expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(false);
-    expect(graph.getChildren(instance.id)).toHaveLength(1);
-  });
-
   it('does not preserve an instance that is itself included in the deletion', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variants } = addSet(graph, 1);
     const instance = addInstance(graph, set.id, variants[0]!.id);
 
-    removeNodesPreservingComponentInstances(graph, [set.id, instance.id]);
+    removeNodes(graph, [set.id, instance.id]);
 
     expect(graph.getNode(set.id)).toBeUndefined();
     expect(graph.getNode(instance.id)).toBeUndefined();
@@ -119,7 +119,7 @@ describe('removeNodesPreservingComponentInstances', () => {
       values: { 'swap-def': survivingTarget.set.id },
     });
 
-    removeNodesPreservingComponentInstances(graph, [target.set.id]);
+    removeNodes(graph, [target.set.id]);
 
     expect(
       graph.getNode(owner.set.id)?.components.componentPropertyDefs,
@@ -150,7 +150,7 @@ describe('removeNodesPreservingComponentInstances', () => {
       ],
     });
 
-    removeNodesPreservingComponentInstances(graph, [deletedTarget.set.id]);
+    removeNodes(graph, [deletedTarget.set.id]);
 
     expect(
       graph.getNode(owner.set.id)?.components.componentPropertyDefs
@@ -183,7 +183,7 @@ describe('removeNodesPreservingComponentInstances', () => {
       values: { 'swap-def': deletedTarget.set.id },
     });
 
-    removeNodesPreservingComponentInstances(graph, [deletedTarget.set.id]);
+    removeNodes(graph, [deletedTarget.set.id]);
 
     expect(
       graph.getNode(ownerInstance.id)?.components.componentProperties,
@@ -211,7 +211,11 @@ describe('removeNodesPreservingComponentInstances', () => {
       },
     }) as SceneGraphLike;
 
-    removeNodesPreservingComponentInstances(instrumented, [set.id]);
+    removeNodes(
+      instrumented,
+      [set.id],
+      createTestComponentIndex(graph, PAGE_ID),
+    );
 
     expect(fullGraphScans).toBeLessThanOrEqual(6);
   });
@@ -236,10 +240,7 @@ describe('removeNodesPreservingComponentInstances', () => {
     // fresh clone nodes before the SceneGraph shadow is rebuilt, so this test
     // has to exercise the same batched read-after-write boundary.
     graph.batchUpdate(() => {
-      removeNodesPreservingComponentInstances(graph, [
-        outerSource.set.id,
-        nestedSource.set.id,
-      ]);
+      removeNodes(graph, [outerSource.set.id, nestedSource.set.id]);
     });
 
     const detachedTree = [

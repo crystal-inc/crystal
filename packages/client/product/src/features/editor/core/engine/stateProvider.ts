@@ -208,7 +208,7 @@ export function createStateProvider(): AppCanvasStateProvider {
             graph: devTraceObjectId(graph, 'graph'),
             mutationScene: devTraceObjectId(mutationScene, 'graph-capability'),
           }));
-          return fn(mutationScene);
+          return fn(mutationScene, mutation);
         });
         devTrace('state-provider.commit.resolved', () => ({
           providerId,

@@ -7,6 +7,19 @@ export function projectPlannedEditIntents(
 ): ReadonlyMap<string, Partial<NodeComponents>> {
   const patches = new Map<string, Partial<NodeComponents>>();
   for (const plan of plans) {
+    if (plan.write.kind === 'variant-switch') {
+      patches.set(plan.write.rootInstanceId, {
+        ...patches.get(plan.write.rootInstanceId),
+        ...(plan.write.rootVariantId === undefined
+          ? {}
+          : {
+              instance: plan.effectiveNode.components.instance,
+              transform: plan.effectiveNode.components.transform,
+            }),
+        instanceOverrides: { properties: plan.write.overrides },
+      });
+      continue;
+    }
     if (plan.write.kind === 'instance-property-override') {
       patches.set(plan.write.instanceId, {
         ...patches.get(plan.write.instanceId),

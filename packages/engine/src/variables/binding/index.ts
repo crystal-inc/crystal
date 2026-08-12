@@ -2,6 +2,7 @@ export {
   type BindingTarget,
   bindingTargetKey,
   bindingTargetToPropertyTarget,
+  propertyTargetToBindingTarget,
   parseBindingTargetKey,
   narrowBindingTarget,
 } from './targets';
