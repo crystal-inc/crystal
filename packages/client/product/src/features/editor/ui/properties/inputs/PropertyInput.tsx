@@ -12,6 +12,7 @@ import { VariableBindingPill } from '@/features/editor/ui/values/binding/Variabl
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 import type { NumberEditBinding } from './NumberEditBinding';
+import type { SceneTarget } from '@repo/engine/scene';
 
 interface PropertyInputProps {
   label?: ReactNode;
@@ -26,6 +27,7 @@ interface PropertyInputProps {
   variant?: 'default' | 'inline';
   className?: string;
   nodeId?: string;
+  sceneTarget?: SceneTarget;
   target?: BindingTarget;
   /** Multi-selection: render empty value with `"Mixed"` placeholder. */
   mixed?: boolean;
@@ -54,6 +56,7 @@ export function PropertyInput({
   variant,
   className,
   nodeId,
+  sceneTarget,
   target,
   mixed,
   mixedDetails,
@@ -133,6 +136,7 @@ export function PropertyInput({
       <>
         <SourceablePropertyInput
           nodeId={nodeId}
+          sceneTarget={sceneTarget}
           target={target}
           value={value}
           onChange={onChange}

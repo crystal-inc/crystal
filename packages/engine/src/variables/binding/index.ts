@@ -12,6 +12,10 @@ export {
   resolveBindingEditDecision,
 } from './scoping';
 export {
+  resolveNumericBindingSource,
+  type ResolvedNumericBindingSource,
+} from './resolveNumericBindingSource';
+export {
   writeResolvedValue,
   resolveAndWriteSource,
   type ValueSourceWritePort,
