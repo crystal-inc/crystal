@@ -30,7 +30,11 @@ interface InstanceMenuValue {
   };
   // The ids stay OUT of here. Every action is already scoped to them, so
   // publishing them would only invite an item to re-derive what it was handed.
-  meta: { hasOverrides: boolean; resetLabel: 'Reset instance' | 'Reset layer' };
+  meta: {
+    hasOverrides: boolean;
+    hasDirectOverrides: boolean;
+    resetLabel: 'Reset instance' | 'Reset layer';
+  };
 }
 
 /**
@@ -86,7 +90,7 @@ export function InstanceMenuProvider({
   targets: readonly SceneTarget[];
   children: ReactNode;
 }) {
-  const rows = useInstanceOverrideRows(targets);
+  const { rows, hasOverrides } = useInstanceOverrideRows(targets);
   const instanceIds = [
     ...new Set(
       targets.map((target) =>
@@ -123,7 +127,11 @@ export function InstanceMenuProvider({
           RESET_FAILED_MESSAGE,
         ),
     },
-    meta: { hasOverrides: rows.length > 0, resetLabel },
+    meta: {
+      hasOverrides,
+      hasDirectOverrides: rows.length > 0,
+      resetLabel,
+    },
   };
 
   return <InstanceMenuCtx value={value}>{children}</InstanceMenuCtx>;

@@ -14,6 +14,7 @@ import { describe, expect, it, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
+  componentLayerId,
   listInstanceOverrideGroups,
   nodeSceneTarget,
 } from '@repo/engine/scene';
@@ -108,6 +109,36 @@ describe('InstanceMenu', () => {
       name: 'Reset specific changes',
     });
     expect((resetAll as HTMLButtonElement).disabled).toBe(true);
+    expect((resetSpecific as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers Reset instance when only a descendant owns an override', async () => {
+    const { user, graph, instanceId } = await renderInstanceMenu({
+      diverged: false,
+    });
+    graph.updateComponent(instanceId, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [componentLayerId('logical-child')],
+          property: {
+            kind: 'component-field',
+            component: 'fills',
+            path: ['fills'],
+          },
+          value: { kind: 'value', value: [] },
+        },
+      ],
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Instance options' }));
+
+    const resetAll = await screen.findByRole('menuitem', {
+      name: 'Reset instance',
+    });
+    const resetSpecific = screen.getByRole('menuitem', {
+      name: 'Reset specific changes',
+    });
+    expect((resetAll as HTMLButtonElement).disabled).toBe(false);
     expect((resetSpecific as HTMLButtonElement).disabled).toBe(true);
   });
 
