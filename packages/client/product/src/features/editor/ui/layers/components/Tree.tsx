@@ -1,90 +1,50 @@
 import { useMemo } from 'react';
 import { DragProvider } from '@repo/ui-kit/list/drag';
-import { hasComponent, type BaseNode } from '@repo/engine/nodes';
-import { resolveChildrenIds, type SceneGraphLike } from '@repo/engine/scene';
 import { useSceneWithStructure } from '@/features/editor/core/hooks';
 import {
   useSceneStore,
   requireGraph,
 } from '@/features/editor/core/stores/scene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useLayersContext } from '../context/LayersContext';
 import { useLayerDrag } from '../hooks/useLayerDrag';
 import { useRevealSelection } from '../hooks/useRevealSelection';
 import { LayersDragRow } from './DragRow';
-
-type FlatItem = { id: string; key: string; depth: number };
-
-function buildFlatItems(
-  rootIds: readonly string[],
-  nodes: ReadonlyMap<string, BaseNode>,
-  collapsed: Set<string>,
-  graph: SceneGraphLike,
-): FlatItem[] {
-  const items: FlatItem[] = [];
-  // keyPrefix propagates through the subtree — all descendants of an instance
-  // get prefixed keys to avoid React key collisions with the real variant nodes.
-  const stack: { id: string; keyPrefix: string; depth: number }[] = [];
-
-  for (let i = 0; i < rootIds.length; i++) {
-    const id = rootIds[i]!;
-    stack.push({ id, keyPrefix: '', depth: 0 });
-  }
-
-  while (stack.length > 0) {
-    const { id, keyPrefix, depth } = stack.pop()!;
-    const key = `${keyPrefix}${id}`;
-    items.push({ id, key, depth });
-    const node = nodes.get(id);
-    if (!node) continue;
-    const childrenIds = resolveChildrenIds(graph, node);
-    // Instance children get a prefix that propagates to all descendants
-    const childPrefix = hasComponent(node, 'instance') ? `${key}:` : keyPrefix;
-    if (childrenIds.length > 0 && !collapsed.has(id)) {
-      for (let i = 0; i < childrenIds.length; i++) {
-        const childId = childrenIds[i]!;
-        stack.push({ id: childId, keyPrefix: childPrefix, depth: depth + 1 });
-      }
-    }
-  }
-
-  return items;
-}
+import { LayersRow } from './Row';
+import { buildLayerTreeProjection } from '../layerTreeProjection';
 
 /** Flat-list layer tree with drag-and-drop reordering. */
 export function LayersTree() {
   const {
-    state: { collapsedIds },
-    actions: { setCollapsedIds },
+    state: { collapsedKeys },
+    actions: { setCollapsedKeys },
   } = useLayersContext();
   useRevealSelection();
-  const { getRootIds, getAllNodes, structuralVersion } =
-    useSceneWithStructure();
-
-  // Targeted subscription: only re-renders when an instance's variantId
-  // changes. structuralVersion handles add/remove/move, but switching variant
-  // is a non-structural updateComponent that only bumps `version`.
-  const instanceVariantSig = useSceneStore((s) => {
-    const g = s.graph;
-    if (!g) return '';
-    const parts: string[] = [];
-    for (const [id, node] of g.getAllNodes()) {
-      if (hasComponent(node, 'instance')) {
-        parts.push(`${id}:${node.components.instance.variantId}`);
-      }
-    }
-    return parts.join('|');
-  });
+  const doc = useWorkspaceDoc();
+  const { getRootIds, structuralVersion } = useSceneWithStructure();
+  const version = useSceneStore((s) => s.version);
+  const activePageId = useActivePageStore((s) => s.activePageId);
 
   const rootIds = getRootIds();
-  const allNodes = getAllNodes();
+  const graph = requireGraph();
+  const pageId = activePageId ?? findScenePage(doc, graph)?.id ?? '';
 
   const { intent, handleDragEnd, getDragGroup, handleDragStart } =
-    useLayerDrag(setCollapsedIds);
+    useLayerDrag(setCollapsedKeys);
 
   const flatItems = useMemo(
-    () => buildFlatItems(rootIds, allNodes, collapsedIds, requireGraph()),
+    () =>
+      buildLayerTreeProjection({
+        pageId,
+        graph,
+        components: doc.componentIndex,
+        rootIds,
+        collapsedKeys,
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [structuralVersion, collapsedIds, instanceVariantSig],
+    [structuralVersion, version, collapsedKeys, doc, graph, pageId],
   );
 
   if (rootIds.length === 0) {
@@ -110,31 +70,51 @@ export function LayersTree() {
         className='overflow-x-auto scrollbar-themed'
       >
         <div className='flex flex-col gap-0.5 px-2 w-max min-w-full'>
-          {flatItems.map(({ id, key, depth }, index) => {
-            const node = allNodes.get(id);
-            if (!node) return null;
+          {flatItems.map((item, index) => {
+            const { target, key, node, depth, hasChildren, draggable } = item;
+            const nodeId = target.kind === 'node' ? target.nodeId : null;
 
             const isIntoFrame =
-              intent?.type === 'into' && intent.frameId === id;
+              nodeId !== null &&
+              intent?.type === 'into' &&
+              intent.frameId === nodeId;
             const insertLineBefore =
-              intent?.type === 'before' && intent.targetId === id;
+              nodeId !== null &&
+              intent?.type === 'before' &&
+              intent.targetId === nodeId;
             const insertLineAfter =
-              intent?.type === 'after' && intent.targetId === id;
+              nodeId !== null &&
+              intent?.type === 'after' &&
+              intent.targetId === nodeId;
 
-            const prevId = flatItems[index - 1]?.id;
+            const previous = flatItems[index - 1];
+            const prevId =
+              previous?.target.kind === 'node'
+                ? previous.target.nodeId
+                : undefined;
             const isFirstChildOfTargetFrame =
+              nodeId !== null &&
               intent?.type === 'into' &&
               node.parentId === intent.frameId &&
               prevId === intent.frameId;
 
-            return (
+            return draggable && nodeId !== null ? (
               <LayersDragRow
                 key={key}
-                nodeId={id}
+                nodeId={nodeId}
                 depth={depth}
+                hasChildren={hasChildren}
                 isDropTarget={isIntoFrame}
                 insertLineBefore={insertLineBefore || isFirstChildOfTargetFrame}
                 insertLineAfter={insertLineAfter}
+              />
+            ) : (
+              <LayersRow
+                key={key}
+                target={target}
+                node={node}
+                depth={depth}
+                hasChildren={hasChildren}
               />
             );
           })}
