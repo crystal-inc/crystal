@@ -9,6 +9,10 @@ import { materializeTextOverrideOnYFragment } from '../text/plainText';
 import { cloneTextDocFragment } from '../text/textDocFragment';
 import type { BaseNode, NodeComponents, ValueSource } from '../types';
 import type { SerializedPropertyValue } from '../../scene/componentIdentity';
+import {
+  bindingTargetKey,
+  propertyTargetToBindingTarget,
+} from '../../variables/binding/targets';
 import type {
   CollectionItemFieldTarget,
   ComponentFieldTarget,
@@ -23,6 +27,14 @@ import type {
 } from './types';
 
 type RuntimeFieldDefinition = PropertySchemaDefinition;
+
+/** Construct an exact canonical component-field address without widening it. */
+export function componentFieldTarget<
+  Component extends ComponentFieldTarget['component'],
+  Path extends Extract<ComponentFieldTarget, { component: Component }>['path'],
+>(component: Component, path: Path) {
+  return { kind: 'component-field', component, path } as const;
+}
 
 function componentFieldDefinition(
   target: ComponentFieldTarget,
@@ -291,18 +303,35 @@ export function materializePropertyOverrideOnNode(
   value: SerializedPropertyValue,
 ): BaseNode {
   getPropertyDefinition(property);
-  switch (property.kind) {
-    case 'node-field':
-      return value.kind === 'value'
-        ? { ...node, name: value.value as string }
-        : node;
-    case 'component-field':
-      return materializeComponentField(node, property, value);
-    case 'collection-item-field':
-      return materializeCollectionItemField(node, property, value);
-    case 'text-field':
-      return materializeTextField(node, property, value);
+  const materialized = (() => {
+    switch (property.kind) {
+      case 'node-field':
+        return value.kind === 'value'
+          ? { ...node, name: value.value as string }
+          : node;
+      case 'component-field':
+        return materializeComponentField(node, property, value);
+      case 'collection-item-field':
+        return materializeCollectionItemField(node, property, value);
+      case 'text-field':
+        return materializeTextField(node, property, value);
+    }
+  })();
+  const binding = propertyTargetToBindingTarget(property);
+  if (binding === null) return materialized;
+  const key = bindingTargetKey(binding);
+  const sources = {
+    ...(materialized.components.valueSources?.sources ?? {}),
+  };
+  if (value.kind === 'value' && value.valueSource !== undefined) {
+    sources[key] = cloneCanonicalJson(value.valueSource);
+  } else {
+    delete sources[key];
   }
+  const components = { ...materialized.components };
+  if (Object.keys(sources).length > 0) components.valueSources = { sources };
+  else delete components.valueSources;
+  return { ...materialized, components };
 }
 
 /** Apply one authored property value to a detached effective node view. */

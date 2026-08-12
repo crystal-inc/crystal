@@ -18,16 +18,26 @@ describe('removeNode — atomic deletion', () => {
   let graph: SceneGraph;
 
   beforeEach(async () => {
-    doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    doc = await WorkspaceTesting.open({
+      workspaceId: `test-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     graph = doc.getPages()[0]!.sceneGraph;
     useSceneStore.setState({ graph } as never);
   });
 
-  async function insert(type: string, parentId: string | null): Promise<string> {
+  async function insert(
+    type: string,
+    parentId: string | null,
+  ): Promise<string> {
     const res = await insertNode({
       parentId: parentId as never,
-      node: { type, components: { transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 } } } as never,
+      node: {
+        type,
+        components: {
+          transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
+        },
+      } as never,
     });
     expect(res.ok).toBe(true);
     return res.data!.nodeId;
@@ -36,7 +46,9 @@ describe('removeNode — atomic deletion', () => {
   it('returns remove-failed instead of rejecting when the active graph is unavailable', async () => {
     useSceneStore.setState({ graph: null } as never);
 
-    await expect(removeNode({ nodeIds: ['missing' as never] })).resolves.toMatchObject({
+    await expect(
+      removeNode({ nodeIds: ['missing' as never] }),
+    ).resolves.toMatchObject({
       ok: false,
       error: { code: 'remove-failed' },
     });
@@ -189,6 +201,96 @@ describe('removeNode — atomic deletion', () => {
       expect(restored.components.instance?.componentSetId).toBe(set.id);
       expect(restored.components.instance?.variantId).toBe(variants[index]!.id);
     }
+  });
+
+  it('detaches dependent instances on other pages in the same undo step', async () => {
+    const sourcePage = doc.getPages()[0]!;
+    const consumerPageId = doc.addPage('Consumer');
+    const consumerPage = doc.getPage(consumerPageId)!;
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+    });
+    sourcePage.sceneGraph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false },
+    });
+    sourcePage.sceneGraph.addNode(variant, set.id);
+    sourcePage.sceneGraph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+    sourcePage.sceneGraph.addNode(createTestNode('rect'), variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 200, y: 0, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    consumerPage.sceneGraph.addNode(instance);
+    const consumerOwner = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+      componentPropertyDefs: {
+        definitions: [
+          {
+            id: 'swap',
+            name: 'Icon',
+            type: 'instanceSwap',
+            defaultValue: set.id,
+          },
+        ],
+      },
+    });
+    consumerPage.sceneGraph.addNode(consumerOwner);
+    const consumerOwnerVariant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false },
+    });
+    consumerPage.sceneGraph.addNode(consumerOwnerVariant, consumerOwner.id);
+    consumerPage.sceneGraph.updateComponent(consumerOwner.id, 'componentSet', {
+      defaultVariantId: consumerOwnerVariant.id,
+    });
+    const ownerInstancePageId = doc.addPage('Owner instance');
+    const ownerInstancePage = doc.getPage(ownerInstancePageId)!;
+    const ownerInstance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      componentSetId: consumerOwner.id,
+      variantId: consumerOwnerVariant.id,
+    });
+    ownerInstance.components.componentProperties = {
+      values: { swap: set.id },
+    };
+    ownerInstancePage.sceneGraph.addNode(ownerInstance);
+    doc.undo.clear();
+
+    const result = await removeNode({ nodeIds: [set.id as never] });
+
+    expect(result.ok).toBe(true);
+    expect(doc.undo.undoStackLength).toBe(1);
+    expect(sourcePage.sceneGraph.getNode(set.id)).toBeUndefined();
+    expect(
+      hasComponent(consumerPage.sceneGraph.getNode(instance.id)!, 'instance'),
+    ).toBe(false);
+    expect(
+      consumerPage.sceneGraph.getNode(consumerOwner.id)?.components
+        .componentPropertyDefs,
+    ).toBeUndefined();
+    expect(
+      ownerInstancePage.sceneGraph.getNode(ownerInstance.id)?.components
+        .componentProperties,
+    ).toBeUndefined();
+
+    await doc.undo.undoAsync();
+    expect(sourcePage.sceneGraph.getNode(set.id)).toBeDefined();
+    expect(
+      hasComponent(consumerPage.sceneGraph.getNode(instance.id)!, 'instance'),
+    ).toBe(true);
+    expect(
+      consumerPage.sceneGraph.getNode(consumerOwner.id)?.components
+        .componentPropertyDefs?.definitions,
+    ).toHaveLength(1);
+    expect(
+      ownerInstancePage.sceneGraph.getNode(ownerInstance.id)?.components
+        .componentProperties?.values.swap,
+    ).toBe(set.id);
   });
 
   it('rolls the whole Delete back when a dependent instance cannot be preserved', async () => {

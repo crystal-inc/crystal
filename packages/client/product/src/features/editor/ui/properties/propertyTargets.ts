@@ -1,18 +1,4 @@
-import type { PropertyTarget } from '@repo/engine/nodes';
-
-const componentField = <
-  Component extends Extract<
-    PropertyTarget,
-    { kind: 'component-field' }
-  >['component'],
-  Path extends Extract<
-    PropertyTarget,
-    { kind: 'component-field'; component: Component }
-  >['path'],
->(
-  component: Component,
-  path: Path,
-) => ({ kind: 'component-field', component, path }) as const;
+import { componentFieldTarget } from '@repo/engine/nodes';
 
 /**
  * Canonical Product-side property addresses shared by inspector metadata,
@@ -22,61 +8,75 @@ const componentField = <
 export const PROPERTY_TARGET = {
   name: { kind: 'node-field', field: 'name' },
   transform: {
-    x: componentField('transform', ['x']),
-    y: componentField('transform', ['y']),
-    width: componentField('transform', ['width']),
-    height: componentField('transform', ['height']),
-    rotation: componentField('transform', ['rotation']),
-    flipHorizontal: componentField('transform', ['flipHorizontal']),
-    skew: componentField('transform', ['skew']),
+    x: componentFieldTarget('transform', ['x']),
+    y: componentFieldTarget('transform', ['y']),
+    width: componentFieldTarget('transform', ['width']),
+    height: componentFieldTarget('transform', ['height']),
+    rotation: componentFieldTarget('transform', ['rotation']),
+    flipHorizontal: componentFieldTarget('transform', ['flipHorizontal']),
+    skew: componentFieldTarget('transform', ['skew']),
   },
   constraints: {
-    horizontal: componentField('constraints', ['horizontal']),
-    vertical: componentField('constraints', ['vertical']),
+    horizontal: componentFieldTarget('constraints', ['horizontal']),
+    vertical: componentFieldTarget('constraints', ['vertical']),
   },
   children: {
-    clipContent: componentField('children', ['clipContent']),
+    clipContent: componentFieldTarget('children', ['clipContent']),
     layout: {
-      mode: componentField('children', ['layout', 'mode']),
-      primaryAxisAlign: componentField('children', [
+      mode: componentFieldTarget('children', ['layout', 'mode']),
+      primaryAxisAlign: componentFieldTarget('children', [
         'layout',
         'primaryAxisAlign',
       ]),
-      crossAxisAlign: componentField('children', ['layout', 'crossAxisAlign']),
-      paddingTop: componentField('children', ['layout', 'paddingTop']),
-      paddingRight: componentField('children', ['layout', 'paddingRight']),
-      paddingBottom: componentField('children', ['layout', 'paddingBottom']),
-      paddingLeft: componentField('children', ['layout', 'paddingLeft']),
-      gap: componentField('children', ['layout', 'gap']),
-      itemReverseZIndex: componentField('children', [
+      crossAxisAlign: componentFieldTarget('children', [
+        'layout',
+        'crossAxisAlign',
+      ]),
+      paddingTop: componentFieldTarget('children', ['layout', 'paddingTop']),
+      paddingRight: componentFieldTarget('children', [
+        'layout',
+        'paddingRight',
+      ]),
+      paddingBottom: componentFieldTarget('children', [
+        'layout',
+        'paddingBottom',
+      ]),
+      paddingLeft: componentFieldTarget('children', ['layout', 'paddingLeft']),
+      gap: componentFieldTarget('children', ['layout', 'gap']),
+      itemReverseZIndex: componentFieldTarget('children', [
         'layout',
         'itemReverseZIndex',
       ]),
-      widthSizing: componentField('children', ['layout', 'widthSizing']),
-      heightSizing: componentField('children', ['layout', 'heightSizing']),
-      wrap: componentField('children', ['layout', 'wrap']),
+      widthSizing: componentFieldTarget('children', ['layout', 'widthSizing']),
+      heightSizing: componentFieldTarget('children', [
+        'layout',
+        'heightSizing',
+      ]),
+      wrap: componentFieldTarget('children', ['layout', 'wrap']),
     },
   },
   layoutChild: {
-    sizingAlongPrimary: componentField('layoutChild', ['sizingAlongPrimary']),
-    sizingAlongCross: componentField('layoutChild', ['sizingAlongCross']),
-    isAbsolute: componentField('layoutChild', ['isAbsolute']),
-    primaryGrow: componentField('layoutChild', ['primaryGrow']),
-    alignSelf: componentField('layoutChild', ['alignSelf']),
-    minWidth: componentField('layoutChild', ['minWidth']),
-    maxWidth: componentField('layoutChild', ['maxWidth']),
-    minHeight: componentField('layoutChild', ['minHeight']),
-    maxHeight: componentField('layoutChild', ['maxHeight']),
+    sizingAlongPrimary: componentFieldTarget('layoutChild', [
+      'sizingAlongPrimary',
+    ]),
+    sizingAlongCross: componentFieldTarget('layoutChild', ['sizingAlongCross']),
+    isAbsolute: componentFieldTarget('layoutChild', ['isAbsolute']),
+    primaryGrow: componentFieldTarget('layoutChild', ['primaryGrow']),
+    alignSelf: componentFieldTarget('layoutChild', ['alignSelf']),
+    minWidth: componentFieldTarget('layoutChild', ['minWidth']),
+    maxWidth: componentFieldTarget('layoutChild', ['maxWidth']),
+    minHeight: componentFieldTarget('layoutChild', ['minHeight']),
+    maxHeight: componentFieldTarget('layoutChild', ['maxHeight']),
   },
-  layoutGrids: componentField('layoutGrids', ['grids']),
+  layoutGrids: componentFieldTarget('layoutGrids', ['grids']),
   radialShape: {
-    pointCount: componentField('radialShape', ['pointCount']),
-    innerRatio: componentField('radialShape', ['innerRatio']),
+    pointCount: componentFieldTarget('radialShape', ['pointCount']),
+    innerRatio: componentFieldTarget('radialShape', ['innerRatio']),
   },
-  fills: componentField('fills', ['fills']),
-  strokes: componentField('strokes', ['strokes']),
-  cornerRadius: componentField('cornerRadius', ['cornerRadius']),
-  cornerSmoothing: componentField('cornerSmoothing', ['cornerSmoothing']),
+  fills: componentFieldTarget('fills', ['fills']),
+  strokes: componentFieldTarget('strokes', ['strokes']),
+  cornerRadius: componentFieldTarget('cornerRadius', ['cornerRadius']),
+  cornerSmoothing: componentFieldTarget('cornerSmoothing', ['cornerSmoothing']),
   text: {
     content: { kind: 'text-field', field: 'content' },
     fontSize: { kind: 'text-field', field: 'fontSize' },
@@ -87,36 +87,36 @@ export const PROPERTY_TARGET = {
     paragraphSpacing: { kind: 'text-field', field: 'paragraphSpacing' },
     textCase: { kind: 'text-field', field: 'textCase' },
     textDecoration: { kind: 'text-field', field: 'textDecoration' },
-    verticalAlign: componentField('text', ['verticalAlign']),
-    autoResize: componentField('text', ['autoResize']),
-    leadingTrim: componentField('text', ['leadingTrim']),
-    textTruncation: componentField('text', ['textTruncation']),
+    verticalAlign: componentFieldTarget('text', ['verticalAlign']),
+    autoResize: componentFieldTarget('text', ['autoResize']),
+    leadingTrim: componentFieldTarget('text', ['leadingTrim']),
+    textTruncation: componentFieldTarget('text', ['textTruncation']),
   },
-  effects: componentField('effects', ['effects']),
+  effects: componentFieldTarget('effects', ['effects']),
   appearance: {
-    opacity: componentField('appearance', ['opacity']),
-    blendMode: componentField('appearance', ['blendMode']),
+    opacity: componentFieldTarget('appearance', ['opacity']),
+    blendMode: componentFieldTarget('appearance', ['blendMode']),
   },
   arrowheads: {
-    start: componentField('arrowheads', ['startArrowhead']),
-    end: componentField('arrowheads', ['endArrowhead']),
+    start: componentFieldTarget('arrowheads', ['startArrowhead']),
+    end: componentFieldTarget('arrowheads', ['endArrowhead']),
   },
   image: {
-    src: componentField('image', ['src']),
-    fit: componentField('image', ['fit']),
-    adjustments: componentField('image', ['adjustments']),
-    tileScale: componentField('image', ['tileScale']),
+    src: componentFieldTarget('image', ['src']),
+    fit: componentFieldTarget('image', ['fit']),
+    adjustments: componentFieldTarget('image', ['adjustments']),
+    tileScale: componentFieldTarget('image', ['tileScale']),
   },
   path: {
-    subPaths: componentField('path', ['subPaths']),
+    subPaths: componentFieldTarget('path', ['subPaths']),
   },
-  exportSettings: componentField('exportSettings', ['settings']),
+  exportSettings: componentFieldTarget('exportSettings', ['settings']),
   instance: {
-    componentSetId: componentField('instance', ['componentSetId']),
-    variantId: componentField('instance', ['variantId']),
+    componentSetId: componentFieldTarget('instance', ['componentSetId']),
+    variantId: componentFieldTarget('instance', ['variantId']),
   },
   componentProperties: {
     value: (definitionId: string) =>
-      componentField('componentProperties', ['values', definitionId]),
+      componentFieldTarget('componentProperties', ['values', definitionId]),
   },
 } as const satisfies Record<string, unknown>;

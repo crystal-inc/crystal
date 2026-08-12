@@ -19,7 +19,10 @@
  * is never rounded and is asserted tightly.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestSceneGraphsByPage,
+} from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import {
@@ -125,9 +128,12 @@ function makeCtx(
     getSelection: () => nodeSelection(selectedIds),
     getViewport: () => VIEWPORT,
     getEditingState: () => ({ nodeId: null }),
-    commit: async (label: string, fn: (scene: typeof graph) => void): Promise<void> => {
+    commit: async (
+      label: string,
+      fn: Parameters<CanvasStateProvider['commit']>[1],
+    ): Promise<void> => {
       commits.push(label);
-      fn(graph);
+      fn(graph, createTestSceneGraphsByPage(graph));
     },
     commitEphemeral: (write: () => void) => write(),
   } as unknown as CanvasStateProvider;
@@ -146,7 +152,9 @@ function makeCtx(
     worldTransformCache: new WorldTransformCache(),
     presence,
     getPlugin: (name: string) =>
-      name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined,
+      name === 'snap'
+        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        : undefined,
   } as unknown as SharedEngineContext;
 
   return { ctx, presence, commits, state };
@@ -218,7 +226,10 @@ function rotationGrab(
   // One box per scope, four corners each — pick the requested box's.
   const own = geometry.corners.filter((c) => c.scopeIndex === scopeIndex);
   const corner = own[0];
-  if (!corner) throw new Error(`selection advertises no rotation control on scope ${scopeIndex}`);
+  if (!corner)
+    throw new Error(
+      `selection advertises no rotation control on scope ${scopeIndex}`,
+    );
   // `outX`/`outY` point away from the box centre, and `pos` is the corner, so
   // the centre is recoverable from the corner set the hit test itself uses.
   const opposite = own[2];
@@ -253,10 +264,13 @@ function visibleScopeWorldCentre(
   geometry: ReturnType<typeof buildSelectionHitGeometry>,
   scopeIndex: number,
 ): Point {
-  const own = geometry.corners.filter((corner) => corner.scopeIndex === scopeIndex);
+  const own = geometry.corners.filter(
+    (corner) => corner.scopeIndex === scopeIndex,
+  );
   const first = own[0];
   const opposite = own[2];
-  if (!first || !opposite) throw new Error(`scope ${scopeIndex} has no opposite corners`);
+  if (!first || !opposite)
+    throw new Error(`scope ${scopeIndex} has no opposite corners`);
   return {
     x: (first.pos.x + opposite.pos.x) / 2,
     y: (first.pos.y + opposite.pos.y) / 2,
@@ -269,10 +283,12 @@ function publishedWorldPivot(
 ): Point {
   const { parentWorld } = placement.scope;
   return {
-    x: parentWorld.a * placement.pivot.x +
+    x:
+      parentWorld.a * placement.pivot.x +
       parentWorld.c * placement.pivot.y +
       parentWorld.tx,
-    y: parentWorld.b * placement.pivot.x +
+    y:
+      parentWorld.b * placement.pivot.x +
       parentWorld.d * placement.pivot.y +
       parentWorld.ty,
   };
@@ -282,7 +298,8 @@ function publishedWorldPivot(
 function cursorAfter(grab: Point, centre: Point, deltaDeg: number): Point {
   const radius = Math.hypot(grab.x - centre.x, grab.y - centre.y);
   const angle =
-    Math.atan2(grab.y - centre.y, grab.x - centre.x) + (deltaDeg * Math.PI) / 180;
+    Math.atan2(grab.y - centre.y, grab.x - centre.x) +
+    (deltaDeg * Math.PI) / 180;
   return {
     x: centre.x + Math.cos(angle) * radius,
     y: centre.y + Math.sin(angle) * radius,
@@ -331,12 +348,18 @@ async function rotateWith(
   mods: { shiftKey?: boolean } = {},
 ): Promise<void> {
   const geometry = hitGeometry(graph, ctx, selectedIds);
-  const own = geometry.corners.filter((corner) => corner.scopeIndex === scopeIndex);
+  const own = geometry.corners.filter(
+    (corner) => corner.scopeIndex === scopeIndex,
+  );
   const corner = own[0];
-  if (!corner) throw new Error(`selection advertises no rotation control on scope ${scopeIndex}`);
+  if (!corner)
+    throw new Error(
+      `selection advertises no rotation control on scope ${scopeIndex}`,
+    );
   const grab = rotationControlScreenPoint(corner);
   const rotationStart = session.beginRotation(geometry.scopes, scopeIndex);
-  if (!rotationStart) throw new Error('rotation session rejected fresh selection geometry');
+  if (!rotationStart)
+    throw new Error('rotation session rejected fresh selection geometry');
 
   expect(
     interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
@@ -374,9 +397,17 @@ async function resizeEastWith(
   const start = { x: handle.screenX, y: handle.screenY };
   const target = { x: start.x + dx, y: start.y };
   expect(
-    interaction.onPointerDown(ptr('pointerdown', start.x, start.y), start, RECT),
+    interaction.onPointerDown(
+      ptr('pointerdown', start.x, start.y),
+      start,
+      RECT,
+    ),
   ).toBe(true);
-  interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+  interaction.onPointerMove(
+    ptr('pointermove', target.x, target.y),
+    target,
+    RECT,
+  );
   await interaction.onPointerUp(ptr(terminalType, target.x, target.y));
 }
 
@@ -406,8 +437,12 @@ function expectTransformClose(
 ): void {
   for (const member of expected) {
     const actual = graph.getNode(member.id)!.components.transform;
-    expect(Math.abs(actual.x - member.transform.x)).toBeLessThanOrEqual(positionTolerance);
-    expect(Math.abs(actual.y - member.transform.y)).toBeLessThanOrEqual(positionTolerance);
+    expect(Math.abs(actual.x - member.transform.x)).toBeLessThanOrEqual(
+      positionTolerance,
+    );
+    expect(Math.abs(actual.y - member.transform.y)).toBeLessThanOrEqual(
+      positionTolerance,
+    );
     expect(actual.width).toBeCloseTo(member.transform.width, 9);
     expect(actual.height).toBeCloseTo(member.transform.height, 9);
     expect(actual.rotation).toBeCloseTo(member.transform.rotation, 9);
@@ -472,7 +507,10 @@ function boxCentre(points: readonly Point[]): Point {
  * showed the selection box staying axis-aligned. Kept because a fixture that
  * cannot name the rejected answer cannot prove it was rejected.
  */
-function orientedPivot(members: readonly MemberSpec[], orientation: number): Point {
+function orientedPivot(
+  members: readonly MemberSpec[],
+  orientation: number,
+): Point {
   const inFrame = members.flatMap(cornersOf).map((p) => turn(p, -orientation));
   return turn(boxCentre(inFrame), orientation);
 }
@@ -503,18 +541,17 @@ describe('TransformInteraction rotate — one shared parent is one rigid body', 
       const centre = committedCentre(graph, expected.id);
       expect(centre.x).toBeCloseTo(expected.x, 0);
       expect(centre.y).toBeCloseTo(expected.y, 0);
-      expect(graph.getNode(expected.id)!.components.transform.rotation).toBeCloseTo(
-        R1.expectedRotation,
-        9,
-      );
+      expect(
+        graph.getNode(expected.id)!.components.transform.rotation,
+      ).toBeCloseTo(R1.expectedRotation, 9);
     }
 
     // The rigid-body invariant: one scope keeps its members' spacing.
     const a = committedCentre(graph, 'a');
     const b = committedCentre(graph, 'b');
-    expect(Math.abs(Math.hypot(b.x - a.x, b.y - a.y) - 300)).toBeLessThanOrEqual(
-      DISTANCE_SNAP_TOLERANCE,
-    );
+    expect(
+      Math.abs(Math.hypot(b.x - a.x, b.y - a.y) - 300),
+    ).toBeLessThanOrEqual(DISTANCE_SNAP_TOLERANCE);
   });
 });
 
@@ -559,9 +596,9 @@ describe('TransformInteraction rotate — a member of a ROTATED frame', () => {
     // lands hundreds of units out.
     const worldBefore = getWorldTransform(graph, 'child');
     expect(worldBefore.rotation).toBeCloseTo(FRAME_ROTATION, 9);
-    expect(Math.hypot(worldBefore.x - (500 + 100), worldBefore.y - (300 + 100))).toBeGreaterThan(
-      500,
-    );
+    expect(
+      Math.hypot(worldBefore.x - (500 + 100), worldBefore.y - (300 + 100)),
+    ).toBeGreaterThan(500);
 
     const selectedIds = new Set(['child']);
     const { ctx, commits } = makeCtx(graph, selectedIds);
@@ -577,7 +614,7 @@ describe('TransformInteraction rotate — a member of a ROTATED frame', () => {
     // And the visible result is the one the user asked for: the child's world
     // angle moved by exactly the drag.
     expect(getWorldTransform(graph, 'child').rotation).toBeCloseTo(
-      ((FRAME_ROTATION + DELTA) % 360 + 360) % 360,
+      (((FRAME_ROTATION + DELTA) % 360) + 360) % 360,
       6,
     );
   });
@@ -612,7 +649,11 @@ describe('TransformInteraction rotate — the selection is measured once, at the
     graph.updateComponent('a', 'transform', { x: -900, y: -900 });
 
     const target = cursorAfter(grab.point, grab.centre, R1.deltaDeg);
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 
     for (const expected of R1.expectedCenters) {
@@ -647,11 +688,18 @@ describe('TransformInteraction rotate — the live preview is in world space', (
       RECT,
     );
     const target = cursorAfter(grab.point, grab.centre, R1.deltaDeg);
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
 
     const preview = (
       presence.getLocalPresence() as {
-        overrides: Map<string, { transform?: { x: number; y: number; rotation: number } }>;
+        overrides: Map<
+          string,
+          { transform?: { x: number; y: number; rotation: number } }
+        >;
       }
     ).overrides.get('a')!.transform!;
 
@@ -685,18 +733,17 @@ describe('TransformInteraction rotate — each scope turns about its own pivot',
       const centre = committedCentre(graph, expected.id);
       expect(centre.x).toBeCloseTo(expected.x, 0);
       expect(centre.y).toBeCloseTo(expected.y, 0);
-      expect(graph.getNode(expected.id)!.components.transform.rotation).toBeCloseTo(
-        R5.expectedRotation,
-        9,
-      );
+      expect(
+        graph.getNode(expected.id)!.components.transform.rotation,
+      ).toBeCloseTo(R5.expectedRotation, 9);
     }
 
     // Each scope is rigid ON ITS OWN: the pair under `f1` keeps its spacing…
     const c2 = committedCentre(graph, 'c2');
     const c = committedCentre(graph, 'c');
-    expect(Math.abs(Math.hypot(c.x - c2.x, c.y - c2.y) - 128)).toBeLessThanOrEqual(
-      DISTANCE_SNAP_TOLERANCE,
-    );
+    expect(
+      Math.abs(Math.hypot(c.x - c2.x, c.y - c2.y) - 128),
+    ).toBeLessThanOrEqual(DISTANCE_SNAP_TOLERANCE);
     // …while the lone member under `f2` did not move at all. Under one shared
     // pivot it would have been carried hundreds of units.
     expect(committedCentre(graph, 'd')).toEqual({ x: 200, y: 200 });
@@ -730,9 +777,15 @@ describe('TransformInteraction rotate — the drag is measured about the grabbed
     await rotate(graph, ctx, selectedIds, 25, {}, 1);
 
     expect(commits).toEqual(['Rotate']);
-    expect(graph.getNode('b')!.components.transform.rotation).toBeCloseTo(35, 6);
+    expect(graph.getNode('b')!.components.transform.rotation).toBeCloseTo(
+      35,
+      6,
+    );
     // …and the other scope takes the same delta, about its own pivot.
-    expect(graph.getNode('a')!.components.transform.rotation).toBeCloseTo(35, 6);
+    expect(graph.getNode('a')!.components.transform.rotation).toBeCloseTo(
+      35,
+      6,
+    );
   });
 });
 
@@ -776,7 +829,10 @@ describe('TransformInteraction rotate — the pivot is the box the chrome draws'
     await rotate(graph, ctx, selectedIds, DELTA);
 
     for (const member of MEMBERS) {
-      const start = { x: member.x + member.width / 2, y: member.y + member.height / 2 };
+      const start = {
+        x: member.x + member.width / 2,
+        y: member.y + member.height / 2,
+      };
       const spun = turn(
         { x: start.x - hullCentre.x, y: start.y - hullCentre.y },
         DELTA,
@@ -784,10 +840,9 @@ describe('TransformInteraction rotate — the pivot is the box the chrome draws'
       const centre = committedCentre(graph, member.id);
       expect(centre.x).toBeCloseTo(hullCentre.x + spun.x, 0);
       expect(centre.y).toBeCloseTo(hullCentre.y + spun.y, 0);
-      expect(graph.getNode(member.id)!.components.transform.rotation).toBeCloseTo(
-        ORIENTATION + DELTA,
-        9,
-      );
+      expect(
+        graph.getNode(member.id)!.components.transform.rotation,
+      ).toBeCloseTo(ORIENTATION + DELTA, 9);
     }
   });
 
@@ -837,7 +892,10 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
     await rotate(graph, ctx, selectedIds, 6, { shiftKey: true });
 
     expect(commits).toEqual(['Rotate']);
-    expect(graph.getNode('solo')!.components.transform.rotation).toBeCloseTo(15, 9);
+    expect(graph.getNode('solo')!.components.transform.rotation).toBeCloseTo(
+      15,
+      9,
+    );
   });
 
   /** The same rule with the anchor at 0, where snapping the delta agrees. */
@@ -854,7 +912,10 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
     const { ctx } = makeCtx(graph, selectedIds);
     await rotate(graph, ctx, selectedIds, 13, { shiftKey: true });
 
-    expect(graph.getNode('solo')!.components.transform.rotation).toBeCloseTo(15, 9);
+    expect(graph.getNode('solo')!.components.transform.rotation).toBeCloseTo(
+      15,
+      9,
+    );
   });
 
   /**
@@ -884,8 +945,14 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
     // the snap supplies, so the landing angle is the snap's and not the drag's.
     await rotate(graph, ctx, selectedIds, 4, { shiftKey: true }, 1);
 
-    expect(graph.getNode('d')!.components.transform.rotation).toBeCloseTo(30, 9);
-    expect(graph.getNode('c')!.components.transform.rotation).toBeCloseTo(29, 9);
+    expect(graph.getNode('d')!.components.transform.rotation).toBeCloseTo(
+      30,
+      9,
+    );
+    expect(graph.getNode('c')!.components.transform.rotation).toBeCloseTo(
+      29,
+      9,
+    );
   });
 
   /**
@@ -908,15 +975,28 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
     await rotate(graph, ctx, selectedIds, 6, { shiftKey: true });
 
     // 7 + 6 snaps to 15, a delta of 8 — which `other` receives verbatim.
-    expect(graph.getNode('anchor')!.components.transform.rotation).toBeCloseTo(15, 9);
-    expect(graph.getNode('other')!.components.transform.rotation).toBeCloseTo(28, 9);
+    expect(graph.getNode('anchor')!.components.transform.rotation).toBeCloseTo(
+      15,
+      9,
+    );
+    expect(graph.getNode('other')!.components.transform.rotation).toBeCloseTo(
+      28,
+      9,
+    );
   });
 });
 
 describe('TransformInteraction rotate — selection-scoped pivot continuation', () => {
   const MEMBERS = [
     { id: 'left', x: 17, y: 29, width: 181, height: 53, rotation: 11 },
-    { id: 'lower-right', x: 307, y: 173, width: 67, height: 211, rotation: -19 },
+    {
+      id: 'lower-right',
+      x: 307,
+      y: 173,
+      width: 67,
+      height: 211,
+      rotation: -19,
+    },
   ] as const;
   const IDS = MEMBERS.map(({ id }) => id);
 
@@ -1046,7 +1126,7 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     });
     const immediateCommit = state.commit;
     state.commit = async (_label, finalize) => {
-      finalize(graph);
+      finalize(graph, createTestSceneGraphsByPage(graph));
       commitApplied();
       await gate;
     };
@@ -1099,13 +1179,20 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     await turn(runner(fresh), 37);
     for (const graph of [persisted.graph, fresh.graph]) {
       const transform = graph.getNode('left')!.components.transform;
-      graph.updateComponent('left', 'transform', { x: transform.x + 43, width: transform.width + 17 });
+      graph.updateComponent('left', 'transform', {
+        x: transform.x + 43,
+        width: transform.width + 17,
+      });
     }
 
     await turn(persistedRun, -19);
     await turn(runner(fresh), -19);
 
-    expectTransformClose(persisted.graph, memberTransforms(fresh.graph, IDS), 0);
+    expectTransformClose(
+      persisted.graph,
+      memberTransforms(fresh.graph, IDS),
+      0,
+    );
   });
 
   it('move or resize between rotations derives a new pivot', async () => {
@@ -1122,7 +1209,11 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     await turn(persistedRun, -21);
     await turn(runner(fresh), -21);
 
-    expectTransformClose(persisted.graph, memberTransforms(fresh.graph, IDS), 0);
+    expectTransformClose(
+      persisted.graph,
+      memberTransforms(fresh.graph, IDS),
+      0,
+    );
   });
 
   it('cancelled move or resize preserves the rotation pivot', async () => {
@@ -1138,7 +1229,11 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     await turn(cancelledRun, -37);
     await turn(controlRun, -37);
 
-    expectTransformClose(cancelled.graph, memberTransforms(control.graph, IDS), 0);
+    expectTransformClose(
+      cancelled.graph,
+      memberTransforms(control.graph, IDS),
+      0,
+    );
   });
 
   it('a fill-only committed edit preserves the pivot', async () => {
@@ -1149,7 +1244,9 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
 
     await turn(editedRun, 37);
     await turn(controlRun, 37);
-    expect(edited.graph.getNode('left')!.components.fills!.fills.length).toBeGreaterThan(0);
+    expect(
+      edited.graph.getNode('left')!.components.fills!.fills.length,
+    ).toBeGreaterThan(0);
     edited.graph.updateCollectionItem('left', 'fills', 0, { opacity: 0.37 });
 
     await turn(editedRun, -37);
@@ -1160,13 +1257,23 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
 
   it('different anchor scope changes snap anchor, not stored pivots', async () => {
     const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'first-parent', { x: 300, y: 200 }, [
-      { id: 'first-a', x: 17, y: 29, width: 181, height: 53, rotation: 22 },
-      { id: 'first-b', x: 317, y: 181, width: 49, height: 167, rotation: 22 },
-    ], 17);
-    addFrame(graph, 'second-parent', { x: 1100, y: 730 }, [
-      { id: 'second', x: 307, y: 173, width: 67, height: 211, rotation: 23 },
-    ], -13);
+    addFrame(
+      graph,
+      'first-parent',
+      { x: 300, y: 200 },
+      [
+        { id: 'first-a', x: 17, y: 29, width: 181, height: 53, rotation: 22 },
+        { id: 'first-b', x: 317, y: 181, width: 49, height: 167, rotation: 22 },
+      ],
+      17,
+    );
+    addFrame(
+      graph,
+      'second-parent',
+      { x: 1100, y: 730 },
+      [{ id: 'second', x: 307, y: 173, width: 67, height: 211, rotation: 23 }],
+      -13,
+    );
     const selectedIds = new Set(['first-a', 'first-b', 'second']);
     const { ctx } = makeCtx(graph, selectedIds);
     const session = observedSession(graph, selectedIds);
@@ -1186,12 +1293,17 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     const changedGeometry = hitGeometry(graph, ctx, selectedIds);
     const freshFirstCentre = visibleScopeWorldCentre(changedGeometry, 0);
     const storedFirstPivot = storedWorldPivots.get('first-parent')!;
-    expect(Math.hypot(
-      freshFirstCentre.x - storedFirstPivot.x,
-      freshFirstCentre.y - storedFirstPivot.y,
-    )).toBeGreaterThan(1);
+    expect(
+      Math.hypot(
+        freshFirstCentre.x - storedFirstPivot.x,
+        freshFirstCentre.y - storedFirstPivot.y,
+      ),
+    ).toBeGreaterThan(1);
 
-    const anchorChangedStart = session.beginRotation(changedGeometry.scopes, 1)!;
+    const anchorChangedStart = session.beginRotation(
+      changedGeometry.scopes,
+      1,
+    )!;
     for (const placement of anchorChangedStart.placements) {
       const expected = storedWorldPivots.get(placement.scope.parentId)!;
       const actual = publishedWorldPivot(placement);
@@ -1199,25 +1311,33 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
       expect(actual.y).toBeCloseTo(expected.y, 9);
     }
     const secondScopePivot = storedWorldPivots.get('second-parent')!;
-    expect(anchorChangedStart.anchorWorldPivot.x).toBeCloseTo(secondScopePivot.x, 9);
-    expect(anchorChangedStart.anchorWorldPivot.y).toBeCloseTo(secondScopePivot.y, 9);
-
-    await rotateWith(
-      interaction,
-      session,
-      graph,
-      ctx,
-      selectedIds,
-      6,
-      1,
-      { shiftKey: true },
+    expect(anchorChangedStart.anchorWorldPivot.x).toBeCloseTo(
+      secondScopePivot.x,
+      9,
     );
+    expect(anchorChangedStart.anchorWorldPivot.y).toBeCloseTo(
+      secondScopePivot.y,
+      9,
+    );
+
+    await rotateWith(interaction, session, graph, ctx, selectedIds, 6, 1, {
+      shiftKey: true,
+    });
 
     // The second scope is the snap anchor: 23 + 5 + 6 rounds to 30, so the
     // shared second delta is +2. Anchoring the first scope would yield +3.
-    expect(graph.getNode('first-a')!.components.transform.rotation).toBeCloseTo(29, 9);
-    expect(graph.getNode('first-b')!.components.transform.rotation).toBeCloseTo(29, 9);
-    expect(graph.getNode('second')!.components.transform.rotation).toBeCloseTo(30, 9);
+    expect(graph.getNode('first-a')!.components.transform.rotation).toBeCloseTo(
+      29,
+      9,
+    );
+    expect(graph.getNode('first-b')!.components.transform.rotation).toBeCloseTo(
+      29,
+      9,
+    );
+    expect(graph.getNode('second')!.components.transform.rotation).toBeCloseTo(
+      30,
+      9,
+    );
   });
 
   it('rotated and sheared parents use one box/pivot conversion', () => {
@@ -1268,7 +1388,10 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
 
     // The established policy applies the world cursor delta verbatim in the
     // parent's local space, even though reflection reverses its world direction.
-    expect(graph.getNode('left')!.components.transform.rotation).toBeCloseTo(24, 9);
+    expect(graph.getNode('left')!.components.transform.rotation).toBeCloseTo(
+      24,
+      9,
+    );
   });
 
   it('does not continue from a pivot when member geometry changed before the queued rotate commit', async () => {
@@ -1298,7 +1421,7 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     persisted.state.commit = async (_label, finalize) => {
       commitEntered();
       await gate;
-      finalize(persisted.graph);
+      finalize(persisted.graph, createTestSceneGraphsByPage(persisted.graph));
     };
 
     expect(
@@ -1335,7 +1458,11 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     await turn(persistedRun, -19);
     await turn(runner(fresh), -19);
 
-    expectTransformClose(persisted.graph, memberTransforms(fresh.graph, IDS), 0);
+    expectTransformClose(
+      persisted.graph,
+      memberTransforms(fresh.graph, IDS),
+      0,
+    );
   });
 
   it('does not publish a continuation when parent geometry changes after the rotate write', async () => {
@@ -1363,7 +1490,7 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
       releaseCommit = resolve;
     });
     persisted.state.commit = async (_label, finalize) => {
-      finalize(persisted.graph);
+      finalize(persisted.graph, createTestSceneGraphsByPage(persisted.graph));
       commitApplied();
       await gate;
     };
@@ -1384,7 +1511,8 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
       ptr('pointerup', target.x, target.y),
     );
     await applied;
-    const parent = persisted.graph.getNode('lopsided-parent')!.components.transform;
+    const parent =
+      persisted.graph.getNode('lopsided-parent')!.components.transform;
     persisted.graph.updateComponent('lopsided-parent', 'transform', {
       x: parent.x + 109,
       rotation: parent.rotation - 31,
@@ -1411,7 +1539,11 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     await turn(persistedRun, -19);
     await turn(runner(fresh), -19);
 
-    expectTransformClose(persisted.graph, memberTransforms(fresh.graph, IDS), 0);
+    expectTransformClose(
+      persisted.graph,
+      memberTransforms(fresh.graph, IDS),
+      0,
+    );
   });
 
   it('stale async commit cannot alter a new selection session', async () => {
@@ -1439,12 +1571,16 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     });
     state.commit = async (_label, finalize) => {
       await commitGate;
-      finalize(graph);
+      finalize(graph, createTestSceneGraphsByPage(graph));
     };
     expect(
       interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
     ).toBe(true);
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
     const pendingCommit = interaction.onPointerUp(
       ptr('pointerup', target.x, target.y),
     );
@@ -1484,14 +1620,7 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
       );
     }
     const freshSession = observedSession(fresh.graph, fresh.selectedIds);
-    await rotateWith(
-      interaction,
-      session,
-      graph,
-      ctx,
-      selectedIds,
-      -19,
-    );
+    await rotateWith(interaction, session, graph, ctx, selectedIds, -19);
     await rotateWith(
       new TransformInteraction(fresh.ctx, freshSession),
       freshSession,

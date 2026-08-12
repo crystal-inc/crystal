@@ -141,6 +141,7 @@ export {
   type ResetInstanceTargetUpdate,
   type ResetInstanceTargetsPlan,
 } from './operations/resetInstanceTargets';
+export { resolveSetInstancePropertyIntent } from './operations/resolveSetInstancePropertyIntent';
 export * from './snapshots';
 export {
   propagateValueSources,

@@ -16,7 +16,10 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestSceneGraphsByPage,
+} from '@repo/engine/testing';
 import {
   buildTextDocFragment,
   createNode,
@@ -76,7 +79,7 @@ function makeProvider(
   // Mirror that ordering so interaction commits, remote edits, topology, and
   // undo/redo all exercise SelectionHandler's real continuous observer.
   graph.subscribeAll(notify);
-  const commit = vi.fn((_label: string, fn: (scene: SceneGraph) => void) => {
+  const commit: CanvasStateProvider['commit'] = vi.fn((_label, fn) => {
     // WorkspaceActionRunner groups synchronous transactions into one undo
     // action via the UndoManager capture window, but it does not batch graph
     // notifications. Mirror both facts: keep the real per-write observer
@@ -85,7 +88,7 @@ function makeProvider(
     const captureTimeout = undo?.captureTimeout;
     if (undo) undo.captureTimeout = Number.POSITIVE_INFINITY;
     try {
-      fn(graph);
+      fn(graph, createTestSceneGraphsByPage(graph, 'page-1'));
     } finally {
       if (undo && captureTimeout !== undefined) {
         undo.captureTimeout = captureTimeout;
@@ -137,7 +140,7 @@ function makeProvider(
     toggleAutoLayoutOnSelection: vi.fn(),
     commit,
     commitEditIntents: (label, intents) =>
-      commit(label, (scene) => applySemanticNodeEdits(scene, intents)),
+      commit(label, () => applySemanticNodeEdits(graph, intents)),
     commitEphemeral: (fn) => fn(),
     select: vi.fn((targets) => {
       selectedIds.clear();
@@ -756,7 +759,10 @@ describe('SelectionHandler — rotation session ownership', () => {
   it('clears an armed receipt when the transaction rejects after writing', async () => {
     const harness = setup(['a', 'b']);
     harness.state.commit = async (_label, finalize) => {
-      finalize(harness.graph);
+      finalize(
+        harness.graph,
+        createTestSceneGraphsByPage(harness.graph, 'page-1'),
+      );
       throw new Error('commit rejected after write');
     };
 
@@ -792,7 +798,9 @@ describe('SelectionHandler — async transform terminal serialization', () => {
       const commit: CanvasStateProvider['commit'] = vi.fn(
         async (_label, finalize) => {
           commitCount += 1;
-          graph.batchUpdate(() => finalize(graph));
+          graph.batchUpdate(() =>
+            finalize(graph, createTestSceneGraphsByPage(graph, 'page-1')),
+          );
           if (commitCount === 1) {
             firstApplied();
             await gate;
@@ -922,7 +930,9 @@ describe('SelectionHandler — async transform terminal serialization', () => {
     const commit: CanvasStateProvider['commit'] = vi.fn(
       async (_label, finalize) => {
         commitCount += 1;
-        graph.batchUpdate(() => finalize(graph));
+        graph.batchUpdate(() =>
+          finalize(graph, createTestSceneGraphsByPage(graph, 'page-1')),
+        );
         if (commitCount === 1) {
           firstApplied();
           await gate;
@@ -1056,7 +1066,9 @@ describe('SelectionHandler — async transform terminal serialization', () => {
       _label,
       finalize,
     ) => {
-      graph.batchUpdate(() => finalize(graph));
+      graph.batchUpdate(() =>
+        finalize(graph, createTestSceneGraphsByPage(graph, 'page-1')),
+      );
     };
     Object.assign(state, { commit: successfulCommit });
     handler.onPointerDown(
@@ -1088,7 +1100,9 @@ describe('SelectionHandler — async transform terminal serialization', () => {
       releaseCommit = resolve;
     });
     const commit: CanvasStateProvider['commit'] = async (_label, finalize) => {
-      graph.batchUpdate(() => finalize(graph));
+      graph.batchUpdate(() =>
+        finalize(graph, createTestSceneGraphsByPage(graph, 'page-1')),
+      );
       commitApplied();
       await gate;
     };

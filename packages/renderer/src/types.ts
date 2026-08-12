@@ -13,6 +13,7 @@ import type { EditIntent } from '@repo/engine/operations';
 import type {
   ComponentIndexReader,
   SceneGraphLike,
+  SceneGraphsByPage,
   CollectionKey,
   CollectionItem,
   SceneTarget,
@@ -178,7 +179,10 @@ export interface CanvasStateProvider {
    */
   commit(
     label: string,
-    fn: (scene: SceneGraphLike) => void | Promise<void>,
+    fn: (
+      scene: SceneGraphLike,
+      scenes: SceneGraphsByPage,
+    ) => void | Promise<void>,
   ): Promise<void>;
 
   /** Commit exact semantic edits as one undoable workspace action. */

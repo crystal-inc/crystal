@@ -46,7 +46,11 @@ export async function sceneWithTwoInstances() {
       ],
     });
     const variant = {
-      ...createTestNode('frame', { transform: { ...BOX } }),
+      ...createTestNode('frame', {
+        transform: { ...BOX },
+        componentVariant: { coordinates: {} },
+        children: { clipContent: false },
+      }),
       name: 'Default',
     };
     graph.addNode(variant, set.id);

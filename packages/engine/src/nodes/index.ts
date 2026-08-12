@@ -7,6 +7,7 @@ export * from './presets';
 export * from './typeConfig';
 export {
   getPropertyDefinition,
+  componentFieldTarget,
   INSTANCE_LAYER_CAPABILITIES,
   propertyTargetKey,
   resolveEditDecision,

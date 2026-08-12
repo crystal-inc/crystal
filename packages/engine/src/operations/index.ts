@@ -30,12 +30,17 @@ export {
 export { distributeNodes, type DistributeDelta } from './distributeNodes';
 export {
   detachInstanceInPlace,
+  type DetachInstanceInput,
   type DetachInstanceFailure,
 } from './detachInstance';
-export { removeNodesPreservingComponentInstances } from './removeNodes';
+export {
+  removeNodesPreservingComponentInstances,
+  type RemoveNodesPreservingComponentInstancesInput,
+} from './removeNodes';
 export {
   createSetPropertyIntent,
   createSetStructureIntent,
+  createSwitchVariantIntent,
   editIntentKey,
   type BindingEditIntent,
   type ClearBindingIntent,
@@ -51,6 +56,7 @@ export {
   type SetPropertyIntent,
   type SetStructureIntent,
   type StructurePropertyTarget,
+  type SwitchVariantIntent,
   type UpdateCollectionItemIntent,
 } from './editIntents';
 export {
@@ -63,3 +69,9 @@ export {
   type PlannedPropertyWrite,
   type PlannedEditIntent,
 } from './planEditIntent';
+export {
+  planVariantSwitch,
+  type PlannedVariantSwitchWrite,
+  type PlanVariantSwitchInput,
+  type PlanVariantSwitchResult,
+} from './planVariantSwitch';

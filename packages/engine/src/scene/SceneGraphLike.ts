@@ -1,5 +1,9 @@
 import type { Fill, Stroke, Effect } from '@repo/paint';
-import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
+import type {
+  BaseNode,
+  NodeComponents,
+  OptionalComponentKey,
+} from '../nodes/types';
 
 /**
  * Array-backed components on a node, as a VALUE so callers can iterate them.
@@ -17,11 +21,13 @@ export const COLLECTION_KEYS = ['fills', 'strokes', 'effects'] as const;
  *  `updateComponent` does NOT patch these. */
 export type CollectionKey = (typeof COLLECTION_KEYS)[number];
 
-export type CollectionItem<K extends CollectionKey> =
-  K extends 'fills' ? Fill :
-  K extends 'strokes' ? Stroke :
-  K extends 'effects' ? Effect :
-  never;
+export type CollectionItem<K extends CollectionKey> = K extends 'fills'
+  ? Fill
+  : K extends 'strokes'
+    ? Stroke
+    : K extends 'effects'
+      ? Effect
+      : never;
 
 export interface AddNodeOptions {
   /**
@@ -31,6 +37,12 @@ export interface AddNodeOptions {
    * keep the engine's whole-world-pixel invariant.
    */
   preserveFractionalPosition?: boolean;
+}
+
+/** Minimal page-qualified scene capability for one multi-page mutation. */
+export interface SceneGraphsByPage {
+  getPageIds(): readonly string[];
+  scene(pageId: string): SceneGraphLike;
 }
 
 /**
@@ -68,7 +80,9 @@ export interface SceneGraphLike {
    * container was just emptied); prefer `getChildIds` for cached reads. */
   getChildIdsLive(parentId: string | null): readonly string[];
   /** Sorted (id, fractional index) pairs for the children of `parentId`. */
-  getChildEntries(parentId: string | null): readonly { readonly id: string; readonly index: string }[];
+  getChildEntries(
+    parentId: string | null,
+  ): readonly { readonly id: string; readonly index: string }[];
   getAncestors(id: string): BaseNode[];
   getDescendants(id: string): BaseNode[];
   getRootIds(): readonly string[];
@@ -82,7 +96,10 @@ export interface SceneGraphLike {
    * recreated / removed are ABSENT (treated as full updates by consumers).
    * Drains (swap-and-clears) on read, in lockstep with the id accumulator.
    */
-  getRecentTouchedComponents(): ReadonlyMap<string, ReadonlySet<keyof NodeComponents>>;
+  getRecentTouchedComponents(): ReadonlyMap<
+    string,
+    ReadonlySet<keyof NodeComponents>
+  >;
 
   // --- Writes ---
   addNode(
@@ -102,7 +119,10 @@ export interface SceneGraphLike {
   removeNodeOnly(id: string): void;
   moveNode(id: string, newParentId: string | null, index?: number): void;
   reorderChildren(parentId: string, newOrder: readonly string[]): void;
-  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name' | 'type'>>): void;
+  updateNode(
+    id: string,
+    partial: Partial<Pick<BaseNode, 'name' | 'type'>>,
+  ): void;
   updateComponent<K extends keyof NodeComponents>(
     id: string,
     key: K,

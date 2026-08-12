@@ -17,6 +17,7 @@ interface IndexedLayer {
 interface IndexedNode {
   readonly componentSet: boolean;
   readonly variantId?: string;
+  readonly variantComponentSetId?: string;
   readonly layer?: IndexedLayer;
   readonly instanceComponentSetId?: string;
 }
@@ -25,6 +26,7 @@ interface PageComponentIndex {
   graph: SceneGraph;
   readonly componentSetIds: Set<string>;
   readonly componentSetIdByVariantId: Map<string, string>;
+  readonly variantIdsByComponentSetId: Map<string, Set<string>>;
   readonly layerNodeIdByVariantIdAndPath: Map<string, Map<string, string>>;
   readonly indexedByNodeId: Map<string, IndexedNode>;
   readonly instanceComponentSetIdByNodeId: Map<string, string>;
@@ -69,6 +71,20 @@ export class ComponentRegistry implements ComponentIndexReader {
     return page.graph.getNode(address.variantId);
   }
 
+  /** Workspace-only ordered lookup used by stable axis-coordinate resolution. */
+  getVariants(componentSet: ComponentNodeAddress): readonly BaseNode[] {
+    const page = this.pages.get(componentSet.pageId);
+    if (!page?.componentSetIds.has(componentSet.nodeId)) return [];
+    const ids = page.variantIdsByComponentSetId.get(componentSet.nodeId);
+    if (ids === undefined) return [];
+    const result: BaseNode[] = [];
+    for (const id of ids) {
+      const variant = page.graph.getNode(id);
+      if (variant !== undefined) result.push(variant);
+    }
+    return result;
+  }
+
   getVariantLayer(address: ComponentLayerAddress): BaseNode | undefined {
     const page = this.pages.get(address.pageId);
     if (
@@ -83,7 +99,9 @@ export class ComponentRegistry implements ComponentIndexReader {
     return nodeId === undefined ? undefined : page.graph.getNode(nodeId);
   }
 
-  getInstances(componentSet: ComponentNodeAddress): readonly ComponentNodeAddress[] {
+  getInstances(
+    componentSet: ComponentNodeAddress,
+  ): readonly ComponentNodeAddress[] {
     if (this.getComponentSet(componentSet) === undefined) return [];
     const byPage = this.reverseInstances
       .get(componentSet.pageId)
@@ -163,7 +181,8 @@ export class ComponentRegistry implements ComponentIndexReader {
     this.reverseInstances.clear();
     for (const { pageId, graph } of pages) {
       const page = this.ensurePage(pageId, graph);
-      for (const node of graph.getAllNodes().values()) this.indexNode(page, node);
+      for (const node of graph.getAllNodes().values())
+        this.indexNode(page, node);
     }
     this.rebuildReverseInstances();
   }
@@ -183,6 +202,7 @@ export class ComponentRegistry implements ComponentIndexReader {
       graph,
       componentSetIds: new Set(),
       componentSetIdByVariantId: new Map(),
+      variantIdsByComponentSetId: new Map(),
       layerNodeIdByVariantIdAndPath: new Map(),
       indexedByNodeId: new Map(),
       instanceComponentSetIdByNodeId: new Map(),
@@ -215,11 +235,19 @@ export class ComponentRegistry implements ComponentIndexReader {
     if (componentSet) page.componentSetIds.add(node.id);
 
     let variantId: string | undefined;
+    let variantComponentSetId: string | undefined;
     if (hasComponent(node, 'componentVariant') && node.parentId !== null) {
       const parent = page.graph.getNode(node.parentId);
       if (parent && hasComponent(parent, 'componentSet')) {
         variantId = node.id;
+        variantComponentSetId = parent.id;
         page.componentSetIdByVariantId.set(node.id, parent.id);
+        const variantIds = getOrCreate(
+          page.variantIdsByComponentSetId,
+          parent.id,
+          () => new Set(),
+        );
+        variantIds.add(node.id);
       }
     }
 
@@ -237,19 +265,15 @@ export class ComponentRegistry implements ComponentIndexReader {
 
     const instanceComponentSetId = node.components.instance?.componentSetId;
     if (instanceComponentSetId !== undefined) {
-      page.instanceComponentSetIdByNodeId.set(
-        node.id,
-        instanceComponentSetId,
-      );
+      page.instanceComponentSetIdByNodeId.set(node.id, instanceComponentSetId);
     }
 
     page.indexedByNodeId.set(node.id, {
       componentSet,
       ...(variantId ? { variantId } : {}),
+      ...(variantComponentSetId ? { variantComponentSetId } : {}),
       ...(layer ? { layer } : {}),
-      ...(instanceComponentSetId
-        ? { instanceComponentSetId }
-        : {}),
+      ...(instanceComponentSetId ? { instanceComponentSetId } : {}),
     });
     return componentSet || instanceComponentSetId !== undefined;
   }
@@ -261,6 +285,15 @@ export class ComponentRegistry implements ComponentIndexReader {
     if (indexed.variantId) {
       page.componentSetIdByVariantId.delete(indexed.variantId);
       page.layerNodeIdByVariantIdAndPath.delete(indexed.variantId);
+      if (indexed.variantComponentSetId) {
+        const variantIds = page.variantIdsByComponentSetId.get(
+          indexed.variantComponentSetId,
+        );
+        variantIds?.delete(indexed.variantId);
+        if (variantIds?.size === 0) {
+          page.variantIdsByComponentSetId.delete(indexed.variantComponentSetId);
+        }
+      }
     }
     if (indexed.layer) {
       const byPath = page.layerNodeIdByVariantIdAndPath.get(
@@ -300,9 +333,7 @@ export class ComponentRegistry implements ComponentIndexReader {
         if (!set || !hasComponent(set, 'componentSet')) return undefined;
         return { variantId: current.id, pathKey: layerPathKey(path) };
       }
-      current = current.parentId
-        ? graph.getNode(current.parentId)
-        : undefined;
+      current = current.parentId ? graph.getNode(current.parentId) : undefined;
     }
     return undefined;
   }
@@ -318,8 +349,10 @@ export class ComponentRegistry implements ComponentIndexReader {
     }
 
     for (const [instancePageId, page] of this.pages) {
-      for (const [instanceId, componentSetId] of
-        page.instanceComponentSetIdByNodeId) {
+      for (const [
+        instanceId,
+        componentSetId,
+      ] of page.instanceComponentSetIdByNodeId) {
         const sourcePages = setPagesById.get(componentSetId) ?? [];
         const sourcePageId = sourcePages.includes(instancePageId)
           ? instancePageId
@@ -333,11 +366,7 @@ export class ComponentRegistry implements ComponentIndexReader {
           () => new Map(),
         );
         const byPage = getOrCreate(bySet, componentSetId, () => new Map());
-        const nodeIds = getOrCreate(
-          byPage,
-          instancePageId,
-          () => new Set(),
-        );
+        const nodeIds = getOrCreate(byPage, instancePageId, () => new Set());
         nodeIds.add(instanceId);
       }
     }

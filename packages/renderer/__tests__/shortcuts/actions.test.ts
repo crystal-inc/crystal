@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
-import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
-import { handleBooleanOp, handleDelete, handleFlatten } from '../../src/shortcuts/actions';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+  createTestNode,
+  createTestSceneGraphsByPage,
+} from '@repo/engine/testing';
+import {
+  handleBooleanOp,
+  handleDelete,
+  handleFlatten,
+} from '../../src/shortcuts/actions';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { selectedNodeIds } from '../../src/selection/projectSceneSelection';
 import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
@@ -40,19 +49,25 @@ function deleteContext(
   const state = {
     getSelection: () => nodeSelection(selectedIds),
     getGraph: () => graph,
+    getActivePageId: () => 'page',
+    getComponentIndex: () => createTestComponentIndex(graph),
     removeNode: (id: string) => graph.removeNode(id),
     clearLock: (id: string) => clearedLocks.push(id),
-    deselect: (target: Parameters<SharedEngineContext['state']['deselect']>[0]) =>
-      target.kind === 'node' && selectedIds.delete(target.nodeId),
+    deselect: (
+      target: Parameters<SharedEngineContext['state']['deselect']>[0],
+    ) => target.kind === 'node' && selectedIds.delete(target.nodeId),
     clearSelection: () => selectedIds.clear(),
     commit: async (
       label: string,
-      action: (scene: typeof graph) => void | Promise<void>,
+      action: (
+        scene: typeof graph,
+        scenes: ReturnType<typeof createTestSceneGraphsByPage>,
+      ) => void | Promise<void>,
     ) => {
       commitLabels.push(label);
       if (options.rejectCommit) throw new Error('commit failed');
       options.beforeAction?.();
-      await action(graph);
+      await action(graph, createTestSceneGraphsByPage(graph));
     },
   };
   return {
@@ -75,21 +90,28 @@ function replacementContext(
       rootIds: graph.getRootIds(),
     }),
     getGraph: () => graph,
+    getActivePageId: () => 'page',
+    getComponentIndex: () => createTestComponentIndex(graph),
     addNode: (node: Parameters<typeof graph.addNode>[0]) => graph.addNode(node),
     updateComponent: (...args: Parameters<typeof graph.updateComponent>) =>
       graph.updateComponent(...args),
     removeNode: (id: string) => graph.removeNode(id),
-    select: (targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
+    select: (
+      targets: Parameters<SharedEngineContext['state']['select']>[0],
+    ) => {
       selectedIds.clear();
       for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
     },
     commit: async (
       label: string,
-      action: (scene: typeof graph) => void | Promise<void>,
+      action: (
+        scene: typeof graph,
+        scenes: ReturnType<typeof createTestSceneGraphsByPage>,
+      ) => void | Promise<void>,
     ) => {
       commitLabels.push(label);
       if (options.rejectCommit) throw new Error('commit failed');
-      await action(graph);
+      await action(graph, createTestSceneGraphsByPage(graph));
     },
   };
   return {
@@ -117,7 +139,9 @@ describe('handleDelete', () => {
     const selectedIds = new Set([variant.id]);
     const fixture = deleteContext(graph, selectedIds, { rejectCommit: true });
 
-    await expect(handleDelete(fixture.context)).rejects.toThrow('commit failed');
+    await expect(handleDelete(fixture.context)).rejects.toThrow(
+      'commit failed',
+    );
 
     expect(graph.getNode(variant.id)).toBeDefined();
     expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(true);
@@ -220,9 +244,13 @@ describe('path replacement shortcuts', () => {
     const second = createTestNode('rect');
     graph.addNode(second);
     const selectedIds = new Set([variant.id, second.id]);
-    const fixture = replacementContext(graph, selectedIds, { rejectCommit: true });
+    const fixture = replacementContext(graph, selectedIds, {
+      rejectCommit: true,
+    });
 
-    await expect(handleBooleanOp(fixture.context, 'u')).rejects.toThrow('commit failed');
+    await expect(handleBooleanOp(fixture.context, 'u')).rejects.toThrow(
+      'commit failed',
+    );
 
     expect(graph.getNode(variant.id)).toBeDefined();
     expect(graph.getNode(second.id)).toBeDefined();

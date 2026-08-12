@@ -18,7 +18,10 @@
  * cases at all.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestSceneGraphsByPage,
+} from '@repo/engine/testing';
 import {
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -129,7 +132,9 @@ function makeProvider(
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: (label, fn) => {
       rec.commits.push({ label });
-      graph.batchUpdate(() => fn(graph));
+      graph.batchUpdate(() =>
+        fn(graph, createTestSceneGraphsByPage(graph, 'page-1')),
+      );
       return Promise.resolve();
     },
     commitEditIntents: async () => undefined,

@@ -6,12 +6,14 @@ import type { BaseNode, ComponentPropertyDef } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import {
   findEnclosingComponentSet,
-  getVariantsOf,
   resolveComponentPropertyValue,
   resolveVariantId,
   variantValuesFor,
 } from '@repo/engine/scene';
-import { createSetPropertyIntent } from '@repo/engine/operations';
+import {
+  createSetPropertyIntent,
+  createSwitchVariantIntent,
+} from '@repo/engine/operations';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty';
 import { setComponentPropertyRef } from '@/features/editor/core/operations/component-nodes/setComponentPropertyRef';
@@ -59,7 +61,7 @@ function swapOptionsFor(
 export function useComponentSection(selection: PropertyPanelSelection) {
   const doc = useWorkspaceDoc();
   const graph = useSceneGraph();
-  const { getNode, getChildren, getParent } = useSceneWithVersion();
+  const { getParent } = useSceneWithVersion();
   const edit = useEditSelection(selection.targets);
   const resolved =
     selection.targets.length === 1 ? selection.targets[0] : undefined;
@@ -91,14 +93,24 @@ export function useComponentSection(selection: PropertyPanelSelection) {
     resolved.target.kind === 'node' ? resolved.target.nodeId : null;
 
   if (hasComponent(node, 'instance')) {
-    const setNode = getNode(node.components.instance.componentSetId);
+    const componentSetId = node.components.instance.componentSetId;
+    const setNode = pageId
+      ? doc.componentRegistry.getComponentSet({
+          pageId,
+          nodeId: componentSetId,
+        })
+      : undefined;
     const variantId = node.components.instance.variantId;
-    const variants = setNode
-      ? getVariantsOf(setNode.id, getChildren).map((n) => ({
-          id: n.id,
-          name: n.name,
-        }))
+    const variantNodes = pageId
+      ? doc.componentRegistry.getVariants({
+          pageId,
+          nodeId: componentSetId,
+        })
       : [];
+    const variants = variantNodes.map((variant) => ({
+      id: variant.id,
+      name: variant.name,
+    }));
 
     // Variant axes are explicit persisted identity. Empty means the component
     // is intentionally axis-less and uses the flat variant selector.
@@ -109,7 +121,13 @@ export function useComponentSection(selection: PropertyPanelSelection) {
 
     // Current per-axis value comes from the active variant's explicit
     // coordinates, with the axis default as a dangling-reference fallback.
-    const activeVariant = variantId ? getNode(variantId) : undefined;
+    const activeVariant = pageId
+      ? doc.componentRegistry.getVariant({
+          pageId,
+          componentSetId,
+          variantId,
+        })
+      : undefined;
     const activeCoords = activeVariant
       ? variantValuesFor(activeVariant, axisDefs)
       : {};
@@ -193,11 +211,7 @@ export function useComponentSection(selection: PropertyPanelSelection) {
     };
     const setVirtualVariant = (nextVariantId: string) =>
       edit('Switch variant', ({ target }) =>
-        createSetPropertyIntent(
-          target,
-          PROPERTY_TARGET.instance.variantId,
-          nextVariantId,
-        ),
+        createSwitchVariantIntent(target, nextVariantId),
       );
     const setAxis = (defId: string, value: string) => {
       if (nodeId !== null) {
@@ -208,7 +222,7 @@ export function useComponentSection(selection: PropertyPanelSelection) {
       const nextVariantId = resolveVariantId(
         axisDefs,
         { ...activeCoords, [defId]: value },
-        getVariantsOf(setNode.id, getChildren),
+        variantNodes,
         setNode.components.componentSet.defaultVariantId || variantId,
       );
       setVirtualVariant(nextVariantId);
@@ -275,10 +289,11 @@ export function useComponentSection(selection: PropertyPanelSelection) {
 
   if (hasComponent(node, 'componentSet')) {
     if (nodeId === null) return null;
-    const variants = getVariantsOf(nodeId, getChildren).map((n) => ({
-      id: n.id,
-      name: n.name,
-    }));
+    const variants = pageId
+      ? doc.componentRegistry
+          .getVariants({ pageId, nodeId })
+          .map((variant) => ({ id: variant.id, name: variant.name }))
+      : [];
 
     return {
       type: 'componentSet' as const,

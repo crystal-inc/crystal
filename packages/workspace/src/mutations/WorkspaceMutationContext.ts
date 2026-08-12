@@ -1,11 +1,11 @@
-import type { SceneGraphLike } from '@repo/engine/scene';
+import type { SceneGraphLike, SceneGraphsByPage } from '@repo/engine/scene';
 import type { VariableStore } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 
 const INACTIVE_CONTEXT_ERROR = 'WorkspaceMutationContext is no longer active';
 
-export interface WorkspaceMutationContext {
+export interface WorkspaceMutationContext extends SceneGraphsByPage {
   scene(pageId: string): SceneGraphLike;
   variables(): VariableStore;
 }
@@ -64,6 +64,10 @@ export function createWorkspaceMutationContext(
   };
 
   const context: WorkspaceMutationContext = Object.freeze({
+    getPageIds(): readonly string[] {
+      assertActive();
+      return doc.getPages().map(({ id }) => id);
+    },
     scene(pageId: string): SceneGraphLike {
       assertActive();
       const cached = scenes.get(pageId);

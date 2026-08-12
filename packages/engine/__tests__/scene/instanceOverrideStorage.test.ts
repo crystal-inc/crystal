@@ -5,6 +5,7 @@ import {
   getInstancePropertyOverride,
   instanceOverrideKey,
   listInstancePropertyOverridesAtPath,
+  materializeInstancePropertyOverrides,
   normalizeInstancePropertyOverrides,
   normalizedInstanceOverridesHash,
   propertyOverrideValuesEqual,
@@ -12,6 +13,7 @@ import {
   setInstancePropertyOverride,
   serializePropertyOverrideValue,
 } from '../../src/scene';
+import { createTestNode } from '../../src/testing';
 
 const label = componentLayerId('label');
 const icon = componentLayerId('icon');
@@ -127,6 +129,52 @@ describe('normalized instance override storage', () => {
       value: 240,
       valueSource: { source: '{dimensions.buttonWidth}' },
     });
+  });
+
+  it('materializes binding ownership together with its resolved value', () => {
+    const node = createTestNode('rect', {
+      valueSources: {
+        sources: { 'transform:width': { source: '{old.width}' } },
+      },
+    });
+    const property = {
+      kind: 'component-field',
+      component: 'transform',
+      path: ['width'],
+    } as const;
+    const bound = materializeInstancePropertyOverrides(
+      node,
+      [],
+      [
+        {
+          layerPath: [],
+          property,
+          value: {
+            kind: 'value',
+            value: 240,
+            valueSource: { source: '{card.width}' },
+          },
+        },
+      ],
+    );
+
+    expect(bound.components.transform.width).toBe(240);
+    expect(bound.components.valueSources?.sources['transform:width']).toEqual({
+      source: '{card.width}',
+    });
+
+    const unbound = materializeInstancePropertyOverrides(
+      bound,
+      [],
+      [
+        {
+          layerPath: [],
+          property,
+          value: { kind: 'value', value: 260 },
+        },
+      ],
+    );
+    expect(unbound.components.valueSources).toBeUndefined();
   });
 
   it('upserts by logical path plus canonical property identity and keeps normalized current state', () => {

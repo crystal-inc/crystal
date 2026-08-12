@@ -9,7 +9,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import type { ComponentIndexReader, SceneGraphLike } from '@repo/engine/scene';
 
 /**
  * What the user is told when a detach does not happen.
@@ -42,7 +42,10 @@ class DetachFailure extends Error {
 }
 
 function noActiveDoc(): OperationResult {
-  return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+  return {
+    ok: false,
+    error: { code: 'no-doc', message: 'No active workspace document' },
+  };
 }
 
 /**
@@ -52,12 +55,17 @@ function noActiveDoc(): OperationResult {
  */
 function _detachInstance(
   graph: SceneGraphLike,
+  components: ComponentIndexReader,
+  pageId: string,
   instanceId: NodeId,
 ): OperationFailure | null {
-  const failure: DetachInstanceFailure | null = detachInstanceInPlace(
-    graph,
+  const failure: DetachInstanceFailure | null = detachInstanceInPlace({
+    sourceGraph: graph,
+    instanceGraph: graph,
+    components,
+    sourcePageId: pageId,
     instanceId,
-  );
+  });
   return failure;
 }
 
@@ -96,14 +104,15 @@ async function runDetach(
     await runWorkspaceAction(doc, label, (mutation) => {
       const scene = mutation.scene(page.id);
       for (const id of instanceIds) {
-        const failure = _detachInstance(scene, id);
+        const failure = _detachInstance(scene, doc.componentIndex, page.id, id);
         if (failure) throw new DetachFailure(failure);
       }
     });
     return { ok: true };
   } catch (error) {
     const cause = error instanceof AtomicError ? error.cause : error;
-    if (cause instanceof DetachFailure) return { ok: false, error: cause.failure };
+    if (cause instanceof DetachFailure)
+      return { ok: false, error: cause.failure };
     return {
       ok: false,
       error: {
@@ -128,9 +137,9 @@ async function runDetach(
  * caller error and is reported as `not-instance` rather than quietly skipped —
  * the opposite reading from `detachInstances`, which is handed a selection.
  */
-export async function detachInstance(
-  input: { instanceId: NodeId },
-): Promise<OperationResult> {
+export async function detachInstance(input: {
+  instanceId: NodeId;
+}): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return noActiveDoc();
   let graph: SceneGraphLike;
@@ -156,9 +165,9 @@ export async function detachInstance(
  * instances are not an error here — they are simply not the subject, the same
  * reading `resetInstance` takes. Selecting no instance at all writes nothing.
  */
-export async function detachInstances(
-  input: { instanceIds: readonly NodeId[] },
-): Promise<OperationResult> {
+export async function detachInstances(input: {
+  instanceIds: readonly NodeId[];
+}): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return noActiveDoc();
 

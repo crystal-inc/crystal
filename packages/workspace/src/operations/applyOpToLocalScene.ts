@@ -16,17 +16,19 @@ import {
 } from '@repo/engine/nodes';
 import {
   deepCloneSubtree,
-  getVariantsOf,
   indexBetween,
   indicesBetween,
   isValidInstanceParent,
   resolveDropPoint,
-  resolveVariantId,
   type LocalSceneComponentPatch,
   type OwnedLocalScene,
   type SceneGraphLike,
 } from '@repo/engine/scene';
-import { alignNodes, distributeNodes } from '@repo/engine/operations';
+import {
+  alignNodes,
+  distributeNodes,
+  planEditIntent,
+} from '@repo/engine/operations';
 import {
   DEFAULT_LAYOUT_CONFIG,
   hasAutoLayout,
@@ -34,6 +36,13 @@ import {
 } from '@repo/engine/layout';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { Operation } from './types';
+import type { ComponentRegistry } from '../indexes/ComponentRegistry';
+import { resolveSetInstancePropertyIntent } from './resolveSetInstancePropertyIntent';
+
+export interface LocalSceneOperationContext {
+  readonly pageId: string;
+  readonly components: ComponentRegistry;
+}
 
 /**
  * Effective node lookup — checks ghosts first, then the real scene. Lets
@@ -97,6 +106,7 @@ export function applyOpToLocalScene(
   op: Operation,
   localScene: OwnedLocalScene,
   mainScene: SceneGraphLike,
+  context?: LocalSceneOperationContext,
 ): void {
   switch (op.kind) {
     // ── Group A: new ghost node insertions ─────────────────────────────────
@@ -639,57 +649,50 @@ export function applyOpToLocalScene(
 
     // ── setInstanceProperty — override the instance's resolved values ─────
     case 'setInstanceProperty': {
-      const { instanceId, defId, value } = op.input;
-      const instance = mainScene.getNode(instanceId);
-      if (!instance || !hasComponent(instance, 'instance')) return;
-      const currentValues = hasComponent(instance, 'componentProperties')
-        ? instance.components.componentProperties.values
-        : {};
-      const patch: LocalSceneComponentPatch = {
-        componentProperties: {
-          values: { ...currentValues, [defId]: value },
-        },
-      };
-
-      // A variant-axis change also swaps the rendered variant snapshot — resolve
-      // the combo → variant id and override `variantId` so the preview
-      // reflects the switch (BOOLEAN/TEXT/INSTANCE_SWAP take effect only after
-      // the renderer rework, so they just store the value here).
-      const setId = instance.components.instance.componentSetId;
-      const setNode = mainScene.getNode(setId);
-      if (
-        setNode &&
-        hasComponent(setNode, 'componentSet') &&
-        hasComponent(setNode, 'children')
-      ) {
-        const defaultVariantId =
-          setNode.components.componentSet.defaultVariantId;
-        const getChildren = (parentId: string): BaseNode[] =>
-          mainScene
-            .getChildIds(parentId)
-            .map((id) => mainScene.getNode(id))
-            .filter((n): n is BaseNode => !!n);
-        const variantAxes = setNode.components.componentSet.variantAxes;
-        if (variantAxes.some((axis) => axis.id === defId)) {
-          const variants = getVariantsOf(setId, getChildren);
-          const activeVariant = mainScene.getNode(
-            instance.components.instance.variantId,
-          );
-          const resolved = resolveVariantId(
-            variantAxes,
-            {
-              ...(activeVariant?.components.componentVariant?.coordinates ??
-                {}),
-              [defId]: value,
-            },
-            variants,
-            defaultVariantId || instance.components.instance.variantId,
-          );
-          delete patch.componentProperties;
-          patch.instance = { variantId: resolved };
-        }
+      if (context === undefined) {
+        throw new Error(
+          'setInstanceProperty preview requires a page-qualified component registry',
+        );
       }
-      localScene.overrideNode(instanceId, patch);
+      const intent = resolveSetInstancePropertyIntent(
+        mainScene,
+        context.components,
+        context.pageId,
+        op.input,
+      );
+      const result = planEditIntent(
+        {
+          pageId: context.pageId,
+          graph: mainScene,
+          components: context.components,
+        },
+        intent,
+      );
+      if (!result.ok || result.plan === null) return;
+      const write = result.plan.write;
+      if (write.kind === 'variant-switch') {
+        const root = mainScene.getNode(write.rootInstanceId);
+        if (!root || !hasComponent(root, 'instance')) return;
+        localScene.overrideNode(write.rootInstanceId, {
+          ...(write.rootVariantId === undefined
+            ? {}
+            : {
+                instance: {
+                  ...root.components.instance,
+                  variantId: write.rootVariantId,
+                },
+                transform: {
+                  ...root.components.transform,
+                  ...(write.rootSize ?? {}),
+                },
+              }),
+          instanceOverrides: { properties: write.overrides },
+        });
+      } else if (write.kind === 'instance-property-override') {
+        localScene.overrideNode(write.instanceId, {
+          instanceOverrides: { properties: write.properties },
+        });
+      }
       return;
     }
 

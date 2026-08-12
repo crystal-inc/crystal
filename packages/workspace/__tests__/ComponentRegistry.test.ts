@@ -22,7 +22,12 @@ function frameWithComponentSet(id: string, defaultVariantId: string): BaseNode {
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       children: { clipContent: false, layout: null },
       componentSet: { defaultVariantId, variantAxes: [] },
     },
@@ -37,7 +42,12 @@ function plainRect(id: string): BaseNode {
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
@@ -64,7 +74,11 @@ function componentLayer(id: string, logicalId: string): BaseNode {
   };
 }
 
-function instance(id: string, componentSetId: string, variantId: string): BaseNode {
+function instance(
+  id: string,
+  componentSetId: string,
+  variantId: string,
+): BaseNode {
   return {
     ...frameWithComponentSet(id, ''),
     name: 'Instance',
@@ -225,6 +239,11 @@ describe('ComponentRegistry', () => {
         })?.id,
       ).toBe('variant');
       expect(
+        registry
+          .getVariants({ pageId: 'p1', nodeId: 'set' })
+          .map(({ id }) => id),
+      ).toEqual(['variant']);
+      expect(
         registry.getVariantLayer({
           pageId: 'p1',
           componentSetId: 'set',
@@ -232,9 +251,9 @@ describe('ComponentRegistry', () => {
           layerPath: [componentLayerId('layer')],
         })?.id,
       ).toBe(layerId);
-      expect(
-        registry.getInstances({ pageId: 'p1', nodeId: 'set' }),
-      ).toEqual([{ pageId: 'p1', nodeId: 'instance' }]);
+      expect(registry.getInstances({ pageId: 'p1', nodeId: 'set' })).toEqual([
+        { pageId: 'p1', nodeId: 'instance' },
+      ]);
 
       graph.getAllNodes = getAllNodes;
     });

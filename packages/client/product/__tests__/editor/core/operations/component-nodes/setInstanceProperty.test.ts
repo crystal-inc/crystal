@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { variantAxisId } from '@repo/engine/scene';
+import { resolveSceneTarget, variantAxisId } from '@repo/engine/scene';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
@@ -171,7 +171,12 @@ describe('setInstanceProperty — a VARIANT axis', () => {
       height: SMALL.height,
     });
     expect(
-      graph.getNode(instanceId)?.components.componentProperties?.values,
+      resolveSceneTarget({
+        pageId: doc.getPages()[0]!.id,
+        graph,
+        components: doc.componentIndex,
+        target: { kind: 'node', nodeId: instanceId },
+      })?.node.components.componentProperties?.values,
     ).toMatchObject({ label: 'Buy now' });
   });
 

@@ -13,6 +13,7 @@ import {
 } from './componentProperties';
 import type { ComponentIndexReader } from './ComponentIndexReader';
 import type { ComponentLayerPath } from './componentIdentity';
+import type { InstancePropertyOverride } from './componentIdentity';
 import type { ResolvedSceneTarget } from './resolveSceneTarget';
 import type { SceneGraphLike } from './SceneGraphLike';
 import { materializeInstancePropertyOverrides } from './instanceOverrideStorage';
@@ -35,6 +36,11 @@ export interface ResolveInstanceTreeInput {
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
   readonly instanceId: string;
+  /** Optional pure projection used to resolve a not-yet-committed switch. */
+  readonly projection?: {
+    readonly rootVariantId?: string;
+    readonly overrides?: readonly InstancePropertyOverride[];
+  };
 }
 
 export interface ResolvedInstanceTree {
@@ -62,6 +68,30 @@ interface ResolveContext {
 
 function instanceNode(node: BaseNode | undefined): InstanceNode | undefined {
   return node && hasComponent(node, 'instance') ? node : undefined;
+}
+
+function projectRootInstance(
+  source: InstanceNode,
+  projection: ResolveInstanceTreeInput['projection'],
+): InstanceNode {
+  if (projection === undefined) return source;
+  return {
+    ...source,
+    components: {
+      ...source.components,
+      instance:
+        projection.rootVariantId === undefined
+          ? source.components.instance
+          : {
+              ...source.components.instance,
+              variantId: projection.rootVariantId,
+            },
+      instanceOverrides:
+        projection.overrides === undefined
+          ? source.components.instanceOverrides
+          : { properties: projection.overrides },
+    },
+  };
 }
 
 function effectiveNode(
@@ -250,8 +280,9 @@ export function resolveInstanceLayer(
   input: ResolveInstanceTreeInput & { readonly layerPath: ComponentLayerPath },
 ): ResolvedSceneTarget | undefined {
   if (input.layerPath.length === 0) return undefined;
-  const rootInstance = instanceNode(input.graph.getNode(input.instanceId));
-  if (!rootInstance) return undefined;
+  const sourceRoot = instanceNode(input.graph.getNode(input.instanceId));
+  if (!sourceRoot) return undefined;
+  const rootInstance = projectRootInstance(sourceRoot, input.projection);
   const context: ResolveContext = { ...input, rootInstance };
   const effectiveRoot = materializeInstancePropertyOverrides(
     rootInstance,
@@ -462,8 +493,9 @@ function walkComponentScope(
 export function resolveInstanceTree(
   input: ResolveInstanceTreeInput,
 ): ResolvedInstanceTree | undefined {
-  const rootInstance = instanceNode(input.graph.getNode(input.instanceId));
-  if (!rootInstance) return undefined;
+  const sourceRoot = instanceNode(input.graph.getNode(input.instanceId));
+  if (!sourceRoot) return undefined;
+  const rootInstance = projectRootInstance(sourceRoot, input.projection);
   const rootWorld = nodeWorldAffine(input.graph, rootInstance.id);
   const effectiveRoot = materializeInstancePropertyOverrides(
     rootInstance,
@@ -473,7 +505,7 @@ export function resolveInstanceTree(
   const root: ResolvedSceneTarget = {
     target: nodeSceneTarget(rootInstance.id),
     node: effectiveRoot,
-    sourceNode: rootInstance,
+    sourceNode: sourceRoot,
     rootInstance,
     layerPath: [],
     parentTarget:
