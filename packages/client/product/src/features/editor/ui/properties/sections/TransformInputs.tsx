@@ -183,6 +183,8 @@ export function TransformInputs({
     : (vRaw as ConstraintValue | undefined);
   const [constraintsOpen, setConstraintsOpen] = useState(false);
   const firstId = selection.bindingNodeId;
+  const singleSceneTarget =
+    selection.targets.length === 1 ? selection.targets[0]?.target : undefined;
   const { nodes } = selection;
 
   // Per-node value lists for the Mixed popover. Only built when ids.length > 1
@@ -282,6 +284,7 @@ export function TransformInputs({
                 >
                   <PropertyInput
                     nodeId={firstId}
+                    sceneTarget={singleSceneTarget}
                     target={{ kind: 'transform', field: 'x' }}
                     label='X'
                     value={valueOrFallback<number>(x, 0)}
@@ -295,6 +298,7 @@ export function TransformInputs({
                 >
                   <PropertyInput
                     nodeId={firstId}
+                    sceneTarget={singleSceneTarget}
                     target={{ kind: 'transform', field: 'y' }}
                     label='Y'
                     value={valueOrFallback<number>(y, 0)}
@@ -319,6 +323,7 @@ export function TransformInputs({
               >
                 <PropertyInput
                   nodeId={firstId}
+                  sceneTarget={singleSceneTarget}
                   target={{ kind: 'transform', field: 'width' }}
                   label={wLabel}
                   ariaLabel='Width'
@@ -337,6 +342,7 @@ export function TransformInputs({
               >
                 <PropertyInput
                   nodeId={firstId}
+                  sceneTarget={singleSceneTarget}
                   target={{ kind: 'transform', field: 'height' }}
                   label={hLabel}
                   ariaLabel='Height'

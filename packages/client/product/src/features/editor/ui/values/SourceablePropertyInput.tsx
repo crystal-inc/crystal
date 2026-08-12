@@ -8,8 +8,15 @@ import {
   type VariableType,
   expectedTypeForTarget,
 } from '@repo/engine/variables';
-import type { ClearBindingIntent } from '@repo/engine/operations';
-import { setValueSource } from '@/features/editor/core/operations/values';
+import type {
+  ClearBindingIntent,
+  SetBindingSourceIntent,
+} from '@repo/engine/operations';
+import type { SceneTarget } from '@repo/engine/scene';
+import {
+  resolveNumericValueSource,
+  setValueSource,
+} from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
@@ -18,6 +25,8 @@ import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/N
 
 interface SourceablePropertyInputProps {
   nodeId: string;
+  /** Exact semantic owner. Instance roots/layers must not write source nodes. */
+  sceneTarget?: SceneTarget;
   target: BindingTarget;
   /** The resolved px value to display when idle (blurred). */
   value: number;
@@ -25,9 +34,10 @@ interface SourceablePropertyInputProps {
    * Plain-number write path used by the scrub live-drag — the SAME setter the
    * plain numeric field uses (e.g. `useTransform().setWidth`), so a drag lands
    * as one undo entry on release (it routes through `useLiveEditSession().write`,
-   * previewing during the gesture). Source commits (Enter/blur) route through
-   * `setValueSource` instead. The source-entry detach rides the SAME gesture as
-   * a `valueSources` preview patch (see `handleScrub`), so commit persists it in
+   * previewing during the gesture). Numeric commits with an exact scene target
+   * use this same semantic path; advanced source strings route through
+   * `setValueSource`. The source-entry detach rides the SAME gesture as a
+   * `valueSources` preview patch (see `handleScrub`), so commit persists it in
    * the one entry and Escape reverts it for free.
    */
   onChange: (n: number) => void;
@@ -102,9 +112,10 @@ function ScrubAwareValueSourceInput({
  *   formatted px when there's no entry). Typing `{` opens variable
  *   autocomplete and a `= <resolved>` hint shows live (reusing
  *   `ValueSourceInput`).
- * - **Commit (Enter/blur):** routes through the `setValueSource` op. On an
- *   invalid value it **fails closed** — the field reverts to the prior value
- *   and a brief inline error is shown; the bad text is never left behind.
+ * - **Commit (Enter/blur):** a plain number with an exact scene target uses the
+ *   semantic setter so instance ownership is preserved; advanced source text
+ *   routes through `setValueSource`. Invalid text **fails closed** — the field
+ *   reverts to the prior value and shows a brief inline error.
  * - **Scrub (drag the label):** collapses the field to a plain px number. Each
  *   tick the `onChange` setter previews the dragged px AND a `valueSources`
  *   detach patch (the target's source entry removed) rides the SAME gesture, so
@@ -128,6 +139,7 @@ function ScrubAwareValueSourceInput({
  */
 export function SourceablePropertyInput({
   nodeId,
+  sceneTarget,
   target,
   value,
   onChange,
@@ -235,10 +247,35 @@ export function SourceablePropertyInput({
     // the unit itself.
     const isBarePercent =
       suffix === '%' && trimmed.length > 0 && Number.isFinite(numericValue);
+    const authoredSource = isBarePercent
+      ? formatNumberLiteral(numericValue / 100)
+      : committed;
+    if (sceneTarget) {
+      const resolved = resolveNumericValueSource(target, authoredSource);
+      if (!resolved) {
+        setError(true);
+        return;
+      }
+      begin();
+      onChange(resolved.value);
+      const intent: ClearBindingIntent | SetBindingSourceIntent | null =
+        resolved.source === null
+          ? detachIntent()
+          : {
+              kind: 'set-binding-source',
+              target: sceneTarget,
+              binding: target,
+              source: { source: resolved.source },
+            };
+      if (intent) preview([intent]);
+      end();
+      setError(false);
+      return;
+    }
     const result = await setValueSource({
       nodeId,
       target,
-      text: isBarePercent ? formatNumberLiteral(numericValue / 100) : committed,
+      text: authoredSource,
     });
     if (!result.ok) {
       // Fail closed — the field reverts to the prior px (text falls back to
@@ -254,7 +291,7 @@ export function SourceablePropertyInput({
     if (!entry) return null;
     return {
       kind: 'clear-binding',
-      target: { kind: 'node', nodeId },
+      target: sceneTarget ?? { kind: 'node', nodeId },
       binding: target,
     };
   }
