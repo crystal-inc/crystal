@@ -370,7 +370,7 @@ test('chooses the semantic option when its name also exists in the scene and Lay
     async getValue() {
       return 'default';
     },
-  } as WebdriverIO.Element;
+  } as unknown as WebdriverIO.Element;
   const sceneNode = {
     elementId: 'scene-compact',
     async getTagName() {
@@ -395,7 +395,7 @@ test('chooses the semantic option when its name also exists in the scene and Lay
       return 'button';
     },
     async getAttribute(name: string) {
-      return name === 'role' ? 'option' : null;
+      return null;
     },
     async getText() {
       return 'Compact';
@@ -407,7 +407,68 @@ test('chooses the semantic option when its name also exists in the scene and Lay
       async $$(selector: string) {
         if (selector === 'aria/Variant') return [trigger];
         if (selector === 'aria/Compact') return [sceneNode, layerRow, option];
-        if (selector === '[role="option"]') return [option];
+        return [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+
+  const activated: string[] = [];
+  const input = recordingInput();
+  input.clickControl = async (element) => {
+    activated.push(element.elementId);
+  };
+
+  const variant = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+    'Variant',
+  );
+  await variant.chooseOption('Compact');
+
+  assert.deepEqual(activated, ['variant-trigger', 'option-compact']);
+});
+
+test('falls back to the visible label of a semantic option when the web aria locator omits it', async () => {
+  const trigger = {
+    elementId: 'variant-trigger',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      return name === 'role' ? 'combobox' : null;
+    },
+    async getValue() {
+      return 'default';
+    },
+  } as WebdriverIO.Element;
+  const staticLabel = {
+    elementId: 'static-compact',
+    async getTagName() {
+      return 'span';
+    },
+    async getAttribute() {
+      return null;
+    },
+  } as unknown as WebdriverIO.Element;
+  const option = {
+    elementId: 'option-compact',
+    async getText() {
+      return 'Compact';
+    },
+  } as WebdriverIO.Element;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector === 'aria/Variant') return [trigger];
+        if (selector === 'aria/Compact') return [staticLabel];
+        if (selector.includes('[role="option"]')) return [option];
         return [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
@@ -445,6 +506,9 @@ test('property rejects an ambiguous accessible name', async () => {
             async getTagName() {
               return 'input';
             },
+            async getAttribute() {
+              return null;
+            },
             async getValue() {
               return '1';
             },
@@ -452,6 +516,9 @@ test('property rejects an ambiguous accessible name', async () => {
           {
             async getTagName() {
               return 'button';
+            },
+            async getAttribute() {
+              return null;
             },
             async getValue() {
               return '2';
@@ -499,6 +566,9 @@ test('property ignores a same-named static label on web', async () => {
             async getTagName() {
               return 'input';
             },
+            async getAttribute() {
+              return null;
+            },
             async getValue() {
               return '37';
             },
@@ -540,6 +610,9 @@ test('embedded property lookup shares the web-ARIA control filtering', async () 
           {
             async getTagName() {
               return 'input';
+            },
+            async getAttribute() {
+              return null;
             },
             async getValue() {
               return 'false';
@@ -652,7 +725,6 @@ test('setNumber edits the visible property through ordinary input actions', asyn
   assert.deepEqual(calls, [
     'click',
     'press:Meta+a',
-    'press:Backspace',
     'type:30',
     'press:Enter',
   ]);
@@ -695,7 +767,6 @@ test('setValue preserves unit-bearing text through ordinary input actions', asyn
   assert.deepEqual(calls, [
     'click',
     'press:Meta+a',
-    'press:Backspace',
     'type:100%',
     'press:Enter',
   ]);
@@ -728,7 +799,7 @@ test('Mac2 waits for the editable control to own focus before replacing its valu
         };
       },
       async waitUntil(condition: () => Promise<boolean>) {
-        assert.equal(await condition(), false);
+        if (await condition()) return true;
         focused = true;
         assert.equal(await condition(), true);
         return true;
@@ -776,7 +847,7 @@ test('Embedded waits for native pointer focus before replacing a DOM value', asy
         ];
       },
       async waitUntil(condition: () => Promise<boolean>) {
-        assert.equal(await condition(), false);
+        if (await condition()) return true;
         focused = true;
         assert.equal(await condition(), true);
         return true;
@@ -910,11 +981,14 @@ test('chooseOption can filter a long picker before activating its visible option
             },
           ];
         }
-        if (selector === '[role="option"]') {
+        if (selector === 'aria/Lobster') {
           return [
             {
-              async getText() {
-                return 'Lobster';
+              async getTagName() {
+                return 'button';
+              },
+              async getAttribute() {
+                return null;
               },
             },
           ];

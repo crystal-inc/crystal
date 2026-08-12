@@ -249,9 +249,24 @@ async function setColor(
   await swatch.click();
   const hex = await harness.editor.property('Hex color');
   await hex.setValue(color);
-  await harness.input.keyboard.press('Enter');
-  await harness.input.keyboard.press('Escape');
-  await swatch.waitForValue(color);
+  if (family === 'effect') await ensureEffectDetails(harness, position);
+  await (
+    await harness.editor.appearance(family).item(position).control('color')
+  ).waitForValue(color);
+  const openPickerControls = await findAllByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    'Hex color',
+    browser,
+  );
+  if (openPickerControls.length > 0) {
+    await harness.input.keyboard.press('Escape');
+    await waitForAbsentByAccessibleName(
+      harness.target,
+      harness.automationProfile,
+      'Hex color',
+    );
+  }
 }
 
 async function setNumber(
@@ -874,7 +889,7 @@ export async function createInstanceAs(
   const previousSelection = await harness.editor.selectionSnapshot();
   await harness.input.keyboard.press('Meta+d');
   await harness.editor.waitForSelectionChange(previousSelection);
-  await harness.editor.renameSelectedLayer(name);
+  await renameSelectionThroughLayers(harness, name);
 }
 
 export async function duplicateSelectedAs(
@@ -884,7 +899,16 @@ export async function duplicateSelectedAs(
   const previousSelection = await harness.editor.selectionSnapshot();
   await harness.input.keyboard.press('Meta+d');
   await harness.editor.waitForSelectionChange(previousSelection);
-  await harness.editor.renameSelectedLayer(name);
+  await renameSelectionThroughLayers(harness, name);
+}
+
+async function renameSelectionThroughLayers(
+  harness: Harness,
+  name: string,
+): Promise<void> {
+  await harness.input.keyboard.press('F2');
+  await (await harness.editor.property('Layer name')).setValue(name);
+  await harness.editor.waitForSelectedNames([name]);
 }
 
 export async function selectHistorySentinel(harness: Harness): Promise<void> {
