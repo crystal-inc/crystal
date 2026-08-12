@@ -631,7 +631,7 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
       "appium:bundleId": "com.glaze.editor",
       "appium:appPath": resolve(
         repoRoot,
-        "apps/native/src-tauri/target/debug/bundle/macos/glaze.app",
+        "apps/native/src-tauri/target/debug/bundle/macos/Crystal.app",
       ),
       "appium:noReset": false,
       "appium:showServerLogs": true,

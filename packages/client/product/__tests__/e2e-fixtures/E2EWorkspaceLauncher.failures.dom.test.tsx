@@ -166,11 +166,8 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
   });
 
   it('single-flights repeated activation through one reset, seed, catalog registration, and navigation', async () => {
-    const staleDoc = makeDoc();
     const scenarioDoc = makeDoc();
-    mocks.openWorkspaceDoc
-      .mockResolvedValueOnce(staleDoc)
-      .mockResolvedValueOnce(scenarioDoc);
+    mocks.openWorkspaceDoc.mockResolvedValueOnce(scenarioDoc);
     deleteModes.push('manual');
     const button = renderLauncher();
 
@@ -184,10 +181,33 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
     act(() => deleteRequests[0]!.succeed());
 
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1));
-    expect(mocks.openWorkspaceDoc).toHaveBeenCalledTimes(2);
+    expect(mocks.openWorkspaceDoc).toHaveBeenCalledTimes(1);
     expect(scenarioDoc.atomic).toHaveBeenCalledTimes(1);
     expect(mocks.buildScenario).toHaveBeenCalledTimes(1);
     expect(mocks.createWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes an incompatible persisted fixture before opening the replacement document', async () => {
+    const replacement = makeDoc();
+    let deletionCompleted = false;
+    vi.mocked(indexedDB.deleteDatabase).mockImplementationOnce(() => {
+      const request = createDeleteRequest('manual');
+      deleteRequests.push(request);
+      queueMicrotask(() => {
+        deletionCompleted = true;
+        request.succeed();
+      });
+      return request;
+    });
+    mocks.openWorkspaceDoc.mockImplementation(async () => {
+      expect(deletionCompleted).toBe(true);
+      return replacement;
+    });
+
+    renderLauncher().click();
+
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1));
+    expect(mocks.openWorkspaceDoc).toHaveBeenCalledTimes(1);
   });
 
   it('treats blocked deletion as progress and continues after it succeeds', async () => {
