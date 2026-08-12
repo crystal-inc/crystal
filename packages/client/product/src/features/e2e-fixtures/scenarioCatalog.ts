@@ -766,6 +766,7 @@ function buildComponentInstancePropertyOverridesScenario(
   const set = {
     ...createNode('frame', {
       transform: { x: 60, y: 60, width: 240, height: 140, rotation: 0 },
+      children: { clipContent: false, layout: null },
       component: { isComponent: true },
       componentSet: { defaultVariantId: COMPONENT_OVERRIDE_VARIANT_ID },
     }),
