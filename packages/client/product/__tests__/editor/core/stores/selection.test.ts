@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { componentLayerId } from '@repo/engine/scene';
 
 const { captureCanvasTextCreationProperties } = vi.hoisted(() => ({
   captureCanvasTextCreationProperties: vi.fn(),
@@ -29,12 +30,25 @@ describe('selection text-property capture ownership', () => {
   });
 
   it('captures a user-owned selection change', () => {
-    useSelectionStore.getState().setSelection([nodeTarget('text-a')]);
+    const target = nodeTarget('text-a');
+    useSelectionStore.getState().setSelection([target]);
 
     expect(captureCanvasTextCreationProperties).toHaveBeenCalledOnce();
     expect([
       ...captureCanvasTextCreationProperties.mock.calls[0]![0],
-    ]).toEqual(['text-a']);
+    ]).toEqual([target]);
+  });
+
+  it('keeps exact instance-layer identity when capturing text properties', () => {
+    const target = {
+      kind: 'instance-layer',
+      instanceId: 'instance-a',
+      layerPath: [componentLayerId('component-layer-a')],
+    } as const;
+
+    useSelectionStore.getState().select(target);
+
+    expect(captureCanvasTextCreationProperties).toHaveBeenCalledWith([target]);
   });
 
   it('restores history-owned selection without sampling text properties', () => {

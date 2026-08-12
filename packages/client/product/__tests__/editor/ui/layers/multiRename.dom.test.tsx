@@ -106,6 +106,7 @@ describe('layers multi-rename', () => {
     // its current name.
     const input = await screen.findByDisplayValue('Old B');
     expect(input).toBeInstanceOf(HTMLInputElement);
+    expect(input.closest('button')).toBeNull();
 
     await user.clear(input);
     await user.type(input, 'Card %n of 3{Enter}');
@@ -195,5 +196,37 @@ describe('layers multi-rename', () => {
       expect(page.sceneGraph.getNode('a')?.name).toBe('X 1');
     });
     expect(page.sceneGraph.getNode('b')?.name).toBe('X 2');
+  });
+
+  it('single-selection F2 renames the selected row instead of a stale last-interacted row', async () => {
+    const { doc, user } = await renderWithDoc(<LayersHarness />, {
+      setup: (d) => {
+        const page = d.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'source',
+          name: 'Default',
+        });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'instance',
+          name: 'Frame',
+        });
+      },
+    });
+
+    await setupLastInteracted(user, 'Default', ['instance']);
+    await user.keyboard('{F2}');
+
+    const input = await screen.findByDisplayValue('Frame');
+    await user.clear(input);
+    await user.type(input, 'Instance D{Enter}');
+
+    const graph = doc.getPages()[0].sceneGraph;
+    await waitFor(() => {
+      expect(graph.getNode('instance')?.name).toBe('Instance D');
+    });
+    expect(graph.getNode('source')?.name).toBe('Default');
   });
 });
