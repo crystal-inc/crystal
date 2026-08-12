@@ -94,6 +94,7 @@ export {
   type PaintBreakdown,
 } from './render-core/readback/FrameMetricsSnapshot';
 export { ChromeProducer } from './render-core/chrome/ChromeProducer';
+export { setAssetByteResolver } from './render-core/channels/assetRegistry';
 export { SnapGuideStore } from './render-core/chrome/SnapGuideStore';
 export type { ViewportSink } from './systems/ViewportManager';
 

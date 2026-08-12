@@ -6,8 +6,8 @@
 use super::error::DeltaError;
 use super::reader::{blend_mode, f32_at, u16_at, Cursor};
 use crate::delta::generated_layout_v2::{
-    HANDLE_FLAG_IN, HANDLE_FLAG_OUT, PAINT_ANGULAR, PAINT_DIAMOND, PAINT_LINEAR, PAINT_RADIAL,
-    PAINT_SOLID, RADIAL_FLAG_HAS_INNER_RATIO, RADIAL_OFFSET_FLAGS, RADIAL_OFFSET_INNER_RATIO,
+    HANDLE_FLAG_IN, HANDLE_FLAG_OUT, PAINT_ANGULAR, PAINT_DIAMOND, PAINT_IMAGE, PAINT_LINEAR,
+    PAINT_RADIAL, PAINT_SOLID, RADIAL_FLAG_HAS_INNER_RATIO, RADIAL_OFFSET_FLAGS, RADIAL_OFFSET_INNER_RATIO,
     RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE,
 };
 use crate::scene::paint_data::{
@@ -41,6 +41,11 @@ pub(super) fn parse_paint(c: &mut Cursor) -> Result<Paint, DeltaError> {
     let paint_type = c.u8()?;
     if paint_type == PAINT_SOLID {
         return Ok(Paint::Solid { rgba: c.u32()? });
+    }
+    if paint_type == PAINT_IMAGE {
+        return Ok(Paint::Image {
+            image: parse_image(c)?,
+        });
     }
     // Reject an unknown type byte BEFORE consuming the stop list — otherwise
     // garbage bytes get read as a stop count and the wire-drift case surfaces

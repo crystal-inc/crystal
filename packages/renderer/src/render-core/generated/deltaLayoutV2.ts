@@ -86,6 +86,7 @@ export const PAINT_TYPES = {
   radial: 3,
   angular: 4,
   diamond: 5,
+  image: 6,
 } as const;
 
 export const EFFECT_TYPES = {

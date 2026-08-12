@@ -22,6 +22,7 @@ import { VariableBindingPill } from '@/features/editor/ui/values/binding/Variabl
 import { ColorAdvancedSection } from '@/features/editor/ui/values/color/ColorAdvancedSection';
 import { EditorColorPickerPopover } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
+import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
 
 const DEFAULT_COLOR_INPUT_PICKER: ColorPickerCapabilities = {
   paintTypes: ['solid'],
@@ -88,6 +89,7 @@ export function ColorInput({
   const pickerPaint: Paint = baseRgba
     ? { type: 'solid', color: baseRgba }
     : paint;
+  const previewSrc = imagePaintPreviewSrc(doc, paint);
 
   function openColorPicker(e: React.MouseEvent) {
     setColorAnchor(e.currentTarget as HTMLElement);
@@ -158,6 +160,7 @@ export function ColorInput({
     <div className='flex items-center gap-1.5 flex-1 group min-w-0'>
       <ColorSwatch
         paint={paint}
+        imagePreviewSrc={previewSrc}
         size={swatchSize}
         appearance={swatchAppearance}
         onClick={openColorPicker}

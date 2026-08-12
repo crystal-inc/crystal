@@ -2,7 +2,7 @@
 //! `relevant_ids_for_tile` / the save-layer telemetry + read pixels.
 
 use super::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use skia_safe::{surfaces, EncodedImageFormat, Rect};
@@ -19,6 +19,22 @@ use crate::scene::shape::{
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::testing::{assert_image_close, golden_update_requested};
 use crate::tiles::grid::TILE_SIZE;
+
+struct TestImageProvider(HashMap<u32, skia_safe::Image>);
+
+impl crate::render::images::ImageProvider for TestImageProvider {
+    fn image(&self, asset_id: u32) -> Option<(&skia_safe::Image, bool, (u32, u32))> {
+        self.0
+            .get(&asset_id)
+            .map(|image| (image, false, (image.width() as u32, image.height() as u32)))
+    }
+}
+
+fn solid_image(color: skia_safe::Color) -> skia_safe::Image {
+    let mut surface = surfaces::raster_n32_premul((2, 2)).expect("image surface");
+    surface.canvas().clear(color);
+    surface.image_snapshot()
+}
 
 /// One full-opacity solid fill, or no fill at all when `rgba == 0`
 /// (the test scenes use 0 to mean "unfilled").
@@ -234,6 +250,141 @@ fn assert_px_close(got: [u8; 4], want: [u8; 4], tol: i16, ctx: &str) {
             "{ctx}: channel {i} differs by {d} (got {got:?}, want {want:?})"
         );
     }
+}
+
+fn paint_to_surface_with_images(
+    pool: &ShapesPool,
+    vp: &Viewport,
+    images: &dyn crate::render::images::ImageProvider,
+) -> Surface {
+    let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
+    paint_tile(
+        surface.canvas(),
+        (0, 0),
+        0,
+        pool,
+        &Modifiers::new(),
+        vp,
+        images,
+        &crate::render::instances::EmptyInstanceProvider,
+        &crate::text::fonts::FontStore::new(),
+        &crate::render::text::EmptyTextLayoutProvider,
+        crate::render::lod::lod_flags_for(vp.scale),
+        false,
+        None,
+    );
+    surface
+}
+
+#[test]
+fn image_fill_draws_registered_pixels_and_respects_fill_order() {
+    let mut pool = ShapesPool::new();
+    let mut shape = rect(1, 0, 10.0, 10.0, 40.0, 40.0, 0);
+    shape.fills = vec![
+        Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            paint: PaintData::Image {
+                image: ImageRef {
+                    asset_id: 7,
+                    fit: ImageFit::Fill,
+                    ..Default::default()
+                },
+            },
+        },
+        Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 0.5,
+            paint: PaintData::Solid { rgba: 0xFF0000FF },
+        },
+    ];
+    pool.upsert(shape);
+    let provider = TestImageProvider(HashMap::from([(
+        7,
+        solid_image(skia_safe::Color::from_rgb(0, 255, 0)),
+    )]));
+
+    let mut surface = paint_to_surface_with_images(&pool, &test_viewport(), &provider);
+
+    assert_px_close(
+        read_px(&mut surface, 25, 25),
+        [128, 127, 0, 255],
+        2,
+        "solid fill paints above image fill",
+    );
+}
+
+#[test]
+fn image_fill_is_clipped_to_shape_silhouette_and_opacity() {
+    let mut pool = ShapesPool::new();
+    let mut shape = rect(1, 0, 10.0, 10.0, 40.0, 40.0, 0);
+    shape.kind = Kind::Ellipse;
+    shape.fills = vec![Fill {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        opacity: 0.5,
+        paint: PaintData::Image {
+            image: ImageRef {
+                asset_id: 7,
+                fit: ImageFit::Fill,
+                ..Default::default()
+            },
+        },
+    }];
+    pool.upsert(shape);
+    let provider = TestImageProvider(HashMap::from([(
+        7,
+        solid_image(skia_safe::Color::from_rgb(0, 0, 255)),
+    )]));
+
+    let mut surface = paint_to_surface_with_images(&pool, &test_viewport(), &provider);
+
+    assert_px_close(
+        read_px(&mut surface, 30, 30),
+        [0, 0, 255, 128],
+        2,
+        "image fill opacity",
+    );
+    assert_px_close(
+        read_px(&mut surface, 11, 11),
+        [0, 0, 0, 0],
+        2,
+        "ellipse corner",
+    );
+}
+
+#[test]
+fn missing_image_fill_uses_the_existing_placeholder() {
+    let mut pool = ShapesPool::new();
+    let mut shape = rect(1, 0, 10.0, 10.0, 10.0, 10.0, 0);
+    shape.fills = vec![Fill {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        opacity: 1.0,
+        paint: PaintData::Image {
+            image: ImageRef {
+                asset_id: 99,
+                fit: ImageFit::Fill,
+                ..Default::default()
+            },
+        },
+    }];
+    pool.upsert(shape);
+
+    let mut surface = paint_to_surface_with_images(
+        &pool,
+        &test_viewport(),
+        &crate::render::images::EmptyImageProvider,
+    );
+
+    assert_px_close(
+        read_px(&mut surface, 15, 15),
+        [232, 232, 232, 255],
+        1,
+        "missing image placeholder",
+    );
 }
 
 fn render_to_png() -> Vec<u8> {
@@ -3083,8 +3234,7 @@ fn normalized_descendant_size_override_changes_effective_geometry() {
             hash: 123,
             records: vec![InstanceNodeOverride {
                 source_id: 42,
-                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_WIDTH
-                    | INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT,
+                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_WIDTH | INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT,
                 width: 240.0,
                 height: 120.0,
                 ..InstanceNodeOverride::default()
@@ -3212,14 +3362,9 @@ fn nested_instance_lens_projects_body_fill_to_the_variant_root() {
         ..Shape::default()
     };
     let outer_lens = OverrideContext::for_instance(&outer, 10).unwrap();
-    let nested_lens = OverrideContext::for_nested_instance(
-        &nested,
-        &nested,
-        nested.id,
-        40,
-        Some(&outer_lens),
-    )
-    .unwrap();
+    let nested_lens =
+        OverrideContext::for_nested_instance(&nested, &nested, nested.id, 40, Some(&outer_lens))
+            .unwrap();
 
     assert_eq!(
         nested_lens.apply_shape(40, &root).unwrap().fills,

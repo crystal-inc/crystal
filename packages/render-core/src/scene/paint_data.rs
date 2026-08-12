@@ -135,6 +135,9 @@ pub enum Paint {
     Solid {
         rgba: u32,
     },
+    Image {
+        image: ImageRef,
+    },
     Linear {
         stops: Vec<GradientStop>,
         /// Degrees.

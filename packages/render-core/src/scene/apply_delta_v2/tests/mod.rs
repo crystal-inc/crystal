@@ -155,6 +155,18 @@ fn fill_linear_bytes(opacity: f32, stops: &[(f32, u32)], angle: f32) -> Vec<u8> 
     b
 }
 
+/// One FILL item with an image paint (8 B header + kind + 8 B ImageRef).
+fn fill_image_bytes(asset_id: u32, fit: u8) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.push(1); // visible
+    b.push(BLEND_NORMAL);
+    b.extend_from_slice(&[0u8; 2]); // pad
+    b.extend_from_slice(&1f32.to_le_bytes());
+    b.push(6); // PAINT_IMAGE
+    b.extend_from_slice(&image_section(asset_id, fit));
+    b
+}
+
 /// A whole FILLS section: count u16 + items.
 fn fills_section(items: &[Vec<u8>]) -> Vec<u8> {
     let mut b = Vec::new();

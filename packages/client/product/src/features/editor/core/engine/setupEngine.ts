@@ -15,7 +15,10 @@ import {
   SpatialIndexSystem,
   LodSystem,
   SceneGeometrySystem,
+  setAssetByteResolver,
 } from '@repo/renderer';
+import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
+import { getCurrentDoc } from './currentDoc';
 
 /**
  * Assemble the `RenderCoreCanvasEngine` (the render-core renderer) with its
@@ -36,6 +39,7 @@ export function createRenderCoreEngine(
   core: RenderCoreHandle,
   canvas: HTMLCanvasElement,
 ): RenderCoreCanvasEngine {
+  setAssetByteResolver((key) => getCurrentDoc()?.getImage(key) ?? null);
   const engine = new RenderCoreCanvasEngine(core, canvas);
 
   // Systems. LodSystem first so ctx.lodFlags is current before the delta
@@ -59,7 +63,17 @@ export function createRenderCoreEngine(
   engine.interactions.register(new PencilCreationHandler());
   engine.interactions.register(new SelectionHandler());
   engine.interactions.register(new KeyboardHandler());
-  engine.interactions.register(new ClipboardHandler());
+  engine.interactions.register(
+    new ClipboardHandler({
+      stageImagePaint: (file) => {
+        const doc = getCurrentDoc();
+        if (!doc) {
+          throw new Error('Cannot paste an image without an active workspace');
+        }
+        return stageImagePaint(doc, file);
+      },
+    }),
+  );
   engine.interactions.register(
     new EyedropperHandler((x, y) => core.samplePixel(x, y)),
   );

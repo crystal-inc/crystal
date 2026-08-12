@@ -8,11 +8,20 @@ import {
 } from '@repo/engine/nodes';
 import {
   IMAGE_ADJUSTMENT_ORDER,
-  IMAGE_PAINT_PLACEHOLDER,
   imageAdjustmentsAreNeutral,
   strokeScalarWidth,
 } from '@repo/paint';
-import type { ColorStop, Effect, Fill, GradientTransform, Paint, RGBA, Stroke } from '@repo/paint';
+import type {
+  ColorStop,
+  Effect,
+  Fill,
+  GradientTransform,
+  ImageAdjustments,
+  ImagePaint,
+  Paint,
+  RGBA,
+  Stroke,
+} from '@repo/paint';
 import {
   ARROWHEADS,
   AUTO_RESIZE_MODES,
@@ -44,6 +53,7 @@ import {
   RADIAL_OFFSETS,
   RADIAL_FLAG_HAS_INNER_RATIO,
 } from '../generated/deltaLayoutV2';
+import type { DeltaWireRegistry } from './deltaWireRegistry';
 
 /**
  * Pure per-section encoders for the v2 delta wire format. Each section item is
@@ -179,7 +189,7 @@ function measurePaint(paint: Paint): number {
     case 'solid':
       return 1 + 4; // paintType + rgba
     case 'image':
-      return 1 + 4; // encoded as a solid placeholder (paintType + rgba)
+      return 1 + measureImageRef(imagePaintWireInput(paint));
     case 'linear-gradient':
       return 1 + 2 + paint.stops.length * 8 + 4 + measureGradientTransform(paint.transform); // + angle + gate
     case 'radial-gradient':
@@ -200,18 +210,25 @@ function writeStops(view: DataView, off: number, stops: readonly ColorStop[]): n
   return off;
 }
 
-function writePaint(view: DataView, off: number, paint: Paint): number {
+function writePaint(
+  view: DataView,
+  off: number,
+  paint: Paint,
+  registry: DeltaWireRegistry,
+): number {
   switch (paint.type) {
     case 'solid':
       view.setUint8(off, PAINT_TYPES.solid);
       view.setUint32(off + 1, packRgbaStraight(paint.color), true);
       return off + 5;
     case 'image':
-      // Image fills flatten to the shared placeholder solid because image-fill
-      // rendering is not in the delta protocol yet.
-      view.setUint8(off, PAINT_TYPES.solid);
-      view.setUint32(off + 1, packRgbaStraight(IMAGE_PAINT_PLACEHOLDER), true);
-      return off + 5;
+      view.setUint8(off, PAINT_TYPES.image);
+      return encodeImageRef(
+        view,
+        off + 1,
+        registry.assetIdFor(paint.imageHash),
+        imagePaintWireInput(paint),
+      );
     case 'linear-gradient': {
       view.setUint8(off, PAINT_TYPES.linear);
       view.setUint16(off + 1, assertU16Count(paint.stops.length, 'gradient stop'), true);
@@ -250,12 +267,17 @@ export function measureFill(fill: Fill): number {
   return FILL_HEADER_SIZE + measurePaint(fill.paint);
 }
 
-export function encodeFill(view: DataView, off: number, fill: Fill): number {
+export function encodeFill(
+  view: DataView,
+  off: number,
+  fill: Fill,
+  registry: DeltaWireRegistry,
+): number {
   view.setUint8(off, fill.visible ? 1 : 0);
   view.setUint8(off + 1, paintBlendByte(fill.blendMode));
   // _pad u16 @2 stays zero (fresh buffer).
   view.setFloat32(off + 4, fill.opacity, true);
-  return writePaint(view, off + FILL_HEADER_SIZE, fill.paint);
+  return writePaint(view, off + FILL_HEADER_SIZE, fill.paint, registry);
 }
 
 // ---------------------------------------------------------------------------
@@ -289,7 +311,12 @@ export function measureStroke(item: StrokeWireItem): number {
   return size;
 }
 
-export function encodeStroke(view: DataView, off: number, item: StrokeWireItem): number {
+export function encodeStroke(
+  view: DataView,
+  off: number,
+  item: StrokeWireItem,
+  registry: DeltaWireRegistry,
+): number {
   const { stroke, borderContour } = item;
   view.setUint8(off, stroke.visible ? 1 : 0);
   view.setUint8(off + 1, paintBlendByte(stroke.blendMode));
@@ -314,7 +341,7 @@ export function encodeStroke(view: DataView, off: number, item: StrokeWireItem):
     view.setFloat32(intervalOff, iv, true);
     intervalOff += 4;
   }
-  let next = writePaint(view, intervalOff, stroke.paint);
+  let next = writePaint(view, intervalOff, stroke.paint, registry);
   if (borderContour !== undefined) {
     // Reuse the PATH section's exact vertex layout so the Rust reader tessellates
     // the same even-odd contour render-core fills (the fill happens in sub-task 4).
@@ -441,7 +468,30 @@ export function encodeRadial(view: DataView, off: number, radial: RadialWireData
  * stale crop matrix left on a `cover` image never rides the wire. Shared by
  * `measureImageRef` + `encodeImageRef` so the two-pass size + write agree.
  */
-function imageRefFlags(image: ImageComponent): number {
+interface ImageRefWireInput {
+  fit: ImageComponent['fit'];
+  adjustments?: ImageAdjustments;
+  cropTransform?: readonly [number, number, number, number, number, number];
+  tileScale?: number;
+}
+
+const IMAGE_PAINT_FIT: Record<ImagePaint['scaleMode'], ImageComponent['fit']> = {
+  fill: 'fill',
+  fit: 'contain',
+  crop: 'crop',
+  tile: 'tile',
+};
+
+function imagePaintWireInput(paint: ImagePaint): ImageRefWireInput {
+  return {
+    fit: IMAGE_PAINT_FIT[paint.scaleMode],
+    adjustments: paint.adjustments,
+    cropTransform: paint.cropTransform,
+    tileScale: paint.tileScale,
+  };
+}
+
+function imageRefFlags(image: ImageRefWireInput): number {
   let flags = 0;
   if (!imageAdjustmentsAreNeutral(image.adjustments)) flags |= IMAGE_FLAG_ADJUST;
   if (
@@ -457,7 +507,7 @@ function imageRefFlags(image: ImageComponent): number {
   return flags;
 }
 
-export function measureImageRef(image: ImageComponent): number {
+export function measureImageRef(image: ImageRefWireInput): number {
   const flags = imageRefFlags(image);
   let size = IMAGE_REF_BASE_SIZE;
   if (flags & IMAGE_FLAG_ADJUST) size += IMAGE_ADJUST_BLOCK_SIZE;
@@ -470,7 +520,7 @@ export function encodeImageRef(
   view: DataView,
   off: number,
   assetId: number,
-  image: ImageComponent,
+  image: ImageRefWireInput,
 ): number {
   const flags = imageRefFlags(image);
   view.setUint32(off, assetId, true);

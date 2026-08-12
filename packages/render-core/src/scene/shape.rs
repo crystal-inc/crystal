@@ -7,7 +7,7 @@ use crate::delta::generated_layout_v2::{
     KIND_PATH, KIND_POLYGON, KIND_RECT, KIND_SECTION, KIND_SLICE, KIND_STAR, KIND_TEXT,
 };
 
-use super::paint_data::{BlendMode, Effect, Fill, ImageRef, PathData, PointsData, Stroke};
+use super::paint_data::{BlendMode, Effect, Fill, ImageRef, Paint, PathData, PointsData, Stroke};
 use crate::text::doc::TextData;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -263,6 +263,20 @@ pub struct Shape {
     /// snapshot cache identity; records carry effective values for exactly the
     /// source nodes and fields named by their masks.
     pub instance_overrides: Option<InstanceOverrides>,
+}
+
+impl Shape {
+    pub fn visible_image_refs(&self) -> impl Iterator<Item = &ImageRef> {
+        self.image.iter().chain(self.fills.iter().filter_map(|fill| {
+            if !fill.visible {
+                return None;
+            }
+            match &fill.paint {
+                Paint::Image { image } => Some(image),
+                _ => None,
+            }
+        }))
+    }
 }
 
 #[cfg(test)]

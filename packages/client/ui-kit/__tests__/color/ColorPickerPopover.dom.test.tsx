@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type {
   GradientPaint,
   GradientTransform,
+  ImagePaint,
   Paint,
   RGBA,
 } from '@repo/paint';
@@ -39,6 +40,7 @@ const FULL_CAPABILITIES: ColorPickerCapabilities = {
     'radial-gradient',
     'angular-gradient',
     'diamond-gradient',
+    'image',
   ],
   solidOpacity: 'paint-opacity',
   documentColors: true,
@@ -63,7 +65,14 @@ function createAnchor(): HTMLButtonElement {
 
 async function choosePaintType(label: string): Promise<void> {
   const user = userEvent.setup();
-  await user.click(screen.getByRole('combobox', { name: 'Paint type' }));
+  if (label === 'Solid') {
+    await user.click(screen.getByRole('button', { name: 'Solid' }));
+    return;
+  }
+  if (screen.queryByRole('combobox', { name: 'Gradient type' }) === null) {
+    await user.click(screen.getByRole('button', { name: 'Gradient' }));
+  }
+  await user.click(screen.getByRole('combobox', { name: 'Gradient type' }));
   await user.click(screen.getByRole('option', { name: label }));
 }
 
@@ -131,6 +140,43 @@ function selectGradientStop(stopId: string): void {
 }
 
 describe('<ColorPickerPopover> floating surface', () => {
+  it('uses paint categories at the top and shows the subtype select only for gradients', async () => {
+    const user = userEvent.setup();
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }}
+        opacity={1}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
+        onChange={noop}
+        onClose={noop}
+      />,
+    );
+
+    expect(
+      screen
+        .getByRole('button', { name: 'Solid' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      screen
+        .getByRole('button', { name: 'Gradient' })
+        .getAttribute('aria-pressed'),
+    ).toBe('false');
+    expect(screen.getByRole('button', { name: 'Image' })).toBeTruthy();
+    expect(
+      screen.queryByRole('combobox', { name: 'Gradient type' }),
+    ).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Paint type' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Gradient' }));
+
+    expect(
+      screen.getByRole('combobox', { name: 'Gradient type' }),
+    ).toBeTruthy();
+  });
+
   it('uses the shared compact surface and renders enabled solid capabilities', () => {
     render(
       <ColorPickerPopover
@@ -163,7 +209,12 @@ describe('<ColorPickerPopover> floating surface', () => {
     expect(colorArea.classList.contains('h-[140px]')).toBe(true);
     expect(colorArea.classList.contains('w-[240px]')).toBe(true);
 
-    expect(screen.getByRole('combobox', { name: 'Paint type' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Solid' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Gradient' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Image' })).toBeTruthy();
+    expect(
+      screen.queryByRole('combobox', { name: 'Gradient type' }),
+    ).toBeNull();
     expect(screen.getByRole('slider', { name: 'Opacity' })).toBeTruthy();
     expect(screen.getByText('Document colors')).toBeTruthy();
     expect(screen.getByText('Advanced')).toBeTruthy();
@@ -219,11 +270,67 @@ describe('<ColorPickerPopover> floating surface', () => {
     expect(surface.style.zIndex).toBe('1001');
     expect(surface.classList.contains('legacy-picker-layer')).toBe(true);
 
-    await user.click(screen.getByRole('combobox', { name: 'Paint type' }));
+    await user.click(screen.getByRole('button', { name: 'Gradient' }));
+    await user.click(screen.getByRole('combobox', { name: 'Gradient type' }));
     expect(screen.getByRole('listbox').style.zIndex).toBe('1002');
   });
 
-  it('shows image paint through the supported Solid selector fallback', () => {
+  it('opens the image branch without emitting an invalid image paint', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }}
+        opacity={0.6}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
+        onImageUpload={vi.fn()}
+        onChange={onChange}
+        onClose={noop}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Image' }));
+
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeTruthy();
+    expect(
+      screen.queryByRole('combobox', { name: 'Gradient type' }),
+    ).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('emits the uploaded image paint and keeps the existing opacity', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const uploaded: ImagePaint = {
+      type: 'image',
+      imageHash: 'uploaded-image',
+      scaleMode: 'fill',
+    };
+    const onImageUpload = vi.fn(async () => uploaded);
+    render(
+      <ColorPickerPopover
+        anchorElement={createAnchor()}
+        paint={{ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }}
+        opacity={0.6}
+        capabilities={FULL_CAPABILITIES}
+        surface={SURFACE}
+        onImageUpload={onImageUpload}
+        onChange={onChange}
+        onClose={noop}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Image' }));
+    const file = new File(['image'], 'fill.png', { type: 'image/png' });
+    await user.upload(screen.getByLabelText('Upload image'), file);
+
+    expect(onImageUpload).toHaveBeenCalledWith(file);
+    expect(onChange).toHaveBeenLastCalledWith(uploaded, 0.6);
+  });
+
+  it('shows the image branch for an existing image paint', () => {
     render(
       <ColorPickerPopover
         anchorElement={createAnchor()}
@@ -231,14 +338,30 @@ describe('<ColorPickerPopover> floating surface', () => {
         opacity={1}
         capabilities={FULL_CAPABILITIES}
         surface={SURFACE}
+        imagePreviewSrc='data:image/png;base64,iVBORw=='
+        onImageUpload={vi.fn()}
         onChange={noop}
         onClose={noop}
       />,
     );
 
     expect(
-      screen.getByRole('combobox', { name: 'Paint type' }).textContent,
-    ).toContain('Solid');
+      screen
+        .getByRole('button', { name: 'Image' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+    const preview = screen.getByRole('img', { name: 'Image fill preview' });
+    expect(preview.getAttribute('src')).toBe('data:image/png;base64,iVBORw==');
+    expect(preview.classList.contains('object-contain')).toBe(true);
+    expect(preview.parentElement?.style.backgroundImage).toContain(
+      'linear-gradient',
+    );
+    expect(
+      screen.queryByRole('application', {
+        name: 'Color saturation and brightness',
+      }),
+    ).toBeNull();
   });
 
   it('closes on Escape without emitting a compensating color change', async () => {
@@ -566,9 +689,9 @@ describe('<ColorPickerPopover> single type selector preserves stops', () => {
     );
 
     expect(
-      screen.getAllByRole('combobox', { name: 'Paint type' }),
+      screen.getAllByRole('combobox', { name: 'Gradient type' }),
     ).toHaveLength(1);
-    await user.click(screen.getByRole('combobox', { name: 'Paint type' }));
+    await user.click(screen.getByRole('combobox', { name: 'Gradient type' }));
     await user.click(screen.getByRole('option', { name: 'Radial' }));
 
     expect(onChange).toHaveBeenCalled();
@@ -604,7 +727,7 @@ describe('<ColorPickerPopover> single type selector preserves stops', () => {
     const editedStops = (latestPaint as GradientPaint).stops;
 
     expect(
-      screen.getAllByRole('combobox', { name: 'Paint type' }),
+      screen.getAllByRole('combobox', { name: 'Gradient type' }),
     ).toHaveLength(1);
     await choosePaintType('Radial');
     await choosePaintType('Solid');
