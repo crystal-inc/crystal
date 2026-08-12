@@ -32,11 +32,13 @@ export interface ControlActivationOptions {
    *   without moving focus into it, so the keystrokes would go nowhere.
    * - `'menu-item'` — the bridge does not activate a menu item by name at all:
    *   measured, the menu stayed open and the item never fired.
+   * - `'opens-menu'` — a web button must dispatch a real pointer click so its
+   *   portalled menu is reliably mounted before the option lookup begins.
    *
    * Either way the click is aimed at a point instead, which is only sound where
    * the reported geometry is the control's own.
    */
-  readonly mustBeAimed?: 'takes-focus' | 'menu-item';
+  readonly mustBeAimed?: 'takes-focus' | 'menu-item' | 'opens-menu';
 }
 
 export interface ControlElement {
@@ -191,10 +193,8 @@ function mac2MenuItemPoint(bounds: ElementBounds) {
  * instead and moved what the test was about to measure. A caller that knows its
  * control lives in a scrollable region names it; nothing else is guessed at.
  *
- * Returning the bounds keeps the activation to ONE geometry round-trip: an
- * Appium `getElementRect` costs ~190ms, and asking again for the rect this loop
- * has already measured would both double that cost and reopen a window in which
- * the control could move between the check and the click point.
+ * Returning the bounds keeps activation to the geometry the control exposed
+ * before the click gesture begins.
  */
 async function scrollMac2ControlIntoView(
   element: ControlElement,

@@ -67,6 +67,31 @@ test("the text creation domain uses Chromium on web and Mac2 on macOS", () => {
   );
 });
 
+test("shape and container creation stays on the embedded macOS profile", () => {
+  const specs = [
+    "specs/editor/creation/create-ellipse.e2e.ts",
+    "specs/editor/creation/create-frame.e2e.ts",
+    "specs/editor/creation/create-polygon.e2e.ts",
+    "specs/editor/creation/create-rectangle.e2e.ts",
+    "specs/editor/creation/create-section.e2e.ts",
+    "specs/editor/creation/create-slice.e2e.ts",
+    "specs/editor/creation/create-star.e2e.ts",
+  ];
+
+  for (const spec of specs) {
+    assert.equal(
+      isSpecProfileEligible(MACOS_TARGET, MACOS_EMBEDDED_PROFILE, spec),
+      true,
+      spec,
+    );
+    assert.equal(
+      isSpecProfileEligible(MACOS_TARGET, MACOS_MAC2_PROFILE, spec),
+      false,
+      spec,
+    );
+  }
+});
+
 test("requirementsForSpec combines primary and spec eligibility metadata", () => {
   assert.deepEqual(
     requirementsForSpec("specs/editor/creation/create-frame.e2e.ts"),

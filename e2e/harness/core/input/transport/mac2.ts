@@ -452,6 +452,9 @@ export function createMac2InputTransport(
 ): InputProgramTransport {
   return {
     key: "macos-w3c",
+    validate(program: InputProgram): void {
+      routeMac2InputProgram(program);
+    },
     async perform(
       program: InputProgram,
       attempt?: InputReleaseFailureAttempt,

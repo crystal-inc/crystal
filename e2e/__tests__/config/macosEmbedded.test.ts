@@ -10,11 +10,11 @@ test("packagedMacosExecutablePath derives the executable inside the Tauri app bu
     packagedMacosExecutablePath({ mode: "debug" }),
     resolve(
       repoRoot,
-      "apps/native/src-tauri/target/debug/bundle/macos/glaze.app/Contents/MacOS/glaze-native",
+      "apps/native/src-tauri/target/debug/bundle/macos/Crystal.app/Contents/MacOS/Crystal",
     ),
   );
   assert.match(
     packagedMacosExecutablePath({ mode: "release" }),
-    /target\/release\/bundle\/macos\/glaze\.app\/Contents\/MacOS\/glaze-native$/,
+    /target\/release\/bundle\/macos\/Crystal\.app\/Contents\/MacOS\/Crystal$/,
   );
 });
