@@ -153,6 +153,9 @@ describe('CanvasAccessibilityController', () => {
   beforeEach(() => {
     frameCallbacks = new Map();
     nextFrameId = 1;
+    // Ordinary controller cases exercise eager materialization, independently
+    // of host load. Tests for chunking replace this with a stepping clock.
+    vi.spyOn(performance, 'now').mockReturnValue(0);
     vi.stubGlobal(
       'requestAnimationFrame',
       vi.fn((callback: FrameRequestCallback) => {
@@ -195,7 +198,7 @@ describe('CanvasAccessibilityController', () => {
    */
   function installSteppingClock(stepMs = 6): void {
     let t = 0;
-    vi.spyOn(performance, 'now').mockImplementation(() => (t += stepMs));
+    vi.mocked(performance.now).mockImplementation(() => (t += stepMs));
   }
 
   function canvasRoot(host: ParentNode): HTMLElement {
