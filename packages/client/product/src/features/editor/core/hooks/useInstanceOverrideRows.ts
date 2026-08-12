@@ -2,6 +2,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import type { PropertyTarget } from '@repo/engine/nodes';
 import {
   instanceOverrideGroupKey,
+  listInstancePropertyOverridesAtPath,
   listInstanceOverrideGroups,
   type InstanceOverrideGroup,
   type ResolvedSceneTarget,
@@ -14,6 +15,11 @@ export interface InstanceOverrideRow {
   readonly key: string;
   readonly group: InstanceOverrideGroup;
   readonly label: string;
+}
+
+export interface InstanceOverrideRowsState {
+  readonly rows: readonly InstanceOverrideRow[];
+  readonly hasOverrides: boolean;
 }
 
 const COLLECTION_LABELS = {
@@ -88,16 +94,26 @@ function groupLabel(
 /** Reactive Product rows for exact instance roots or logical descendants. */
 export function useInstanceOverrideRows(
   sceneTargets: readonly SceneTarget[],
-): readonly InstanceOverrideRow[] {
+): InstanceOverrideRowsState {
   const doc = useWorkspaceDoc();
   const { targets, pageId } = useResolvedSceneTargets(sceneTargets);
-  if (!pageId) return [];
+  if (!pageId) return { rows: [], hasOverrides: false };
 
   const rows = new Map<string, InstanceOverrideRow>();
+  let hasOverrides = false;
   for (const resolved of targets) {
     const overrides =
       resolved.rootInstance?.components.instanceOverrides?.properties;
     if (!overrides) continue;
+    if (
+      listInstancePropertyOverridesAtPath(
+        overrides,
+        resolved.layerPath,
+        'subtree',
+      ).length > 0
+    ) {
+      hasOverrides = true;
+    }
     for (const group of listInstanceOverrideGroups(
       overrides,
       resolved.layerPath,
@@ -112,5 +128,5 @@ export function useInstanceOverrideRows(
       }
     }
   }
-  return [...rows.values()];
+  return { rows: [...rows.values()], hasOverrides };
 }
