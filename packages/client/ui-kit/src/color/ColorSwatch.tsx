@@ -21,6 +21,7 @@ const COLOR_SWATCH_APPEARANCE_CLASS_NAME: Record<
 
 interface ColorSwatchProps {
   paint: Paint;
+  imagePreviewSrc?: string;
   size?: number;
   onClick?: (e: React.MouseEvent) => void;
   className?: string;
@@ -40,6 +41,7 @@ interface ColorSwatchProps {
 
 export function ColorSwatch({
   paint,
+  imagePreviewSrc,
   size = 20,
   onClick,
   className,
@@ -80,10 +82,18 @@ export function ColorSwatch({
   ) : (
     <>
       <span className='absolute inset-0' style={CHECKERBOARD_STYLE} />
-      <span
-        className='absolute inset-0'
-        style={{ background: paintToCss(paint) }}
-      />
+      {paint.type === 'image' && imagePreviewSrc ? (
+        <img
+          src={imagePreviewSrc}
+          alt='Image fill preview'
+          className='absolute inset-0 h-full w-full object-cover'
+        />
+      ) : (
+        <span
+          className='absolute inset-0'
+          style={{ background: paintToCss(paint) }}
+        />
+      )}
     </>
   );
 

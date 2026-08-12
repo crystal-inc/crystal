@@ -1,4 +1,5 @@
 import {
+  encodeImageDataUrl,
   generateId,
   mapCornerValue,
   mapSideValue,
@@ -492,34 +493,6 @@ function resolveImageSrc(
   const fit = convertImageFit(imgPaint.imageScaleMode);
   const extras = convertImageCropTile(imgPaint, fit, push);
 
-  // Detect MIME type from image bytes
-  function detectMime(bytes: Uint8Array): string {
-    if (bytes[0] === 0x89 && bytes[1] === 0x50) return 'image/png';
-    if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
-    if (bytes[0] === 0x47 && bytes[1] === 0x49) return 'image/gif';
-    if (
-      bytes[0] === 0x52 &&
-      bytes[1] === 0x49 &&
-      bytes.length > 9 &&
-      bytes[8] === 0x57 &&
-      bytes[9] === 0x45
-    )
-      return 'image/webp';
-    if (bytes[0] === 0x3c) return 'image/svg+xml';
-    return 'image/png'; // fallback for unknown binary image formats
-  }
-
-  // Convert bytes to a typed data URL for asset decoding.
-  function toDataUrl(bytes: Uint8Array): string {
-    const mime = detectMime(bytes);
-    // Encode in 8KB chunks to avoid O(n²) string concatenation
-    const chunks: string[] = [];
-    for (let i = 0; i < bytes.length; i += 8192) {
-      chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
-    }
-    return `data:${mime};base64,${btoa(chunks.join(''))}`;
-  }
-
   // Try ZIP images first (modern .fig format) — match by image hash
   if (imgPaint.image?.hash) {
     const hashHex = Array.from(imgPaint.image.hash)
@@ -527,7 +500,7 @@ function resolveImageSrc(
       .join('');
     const imgBytes = zipImages.get(hashHex);
     if (imgBytes) {
-      return { src: toDataUrl(imgBytes), fit, ...extras };
+      return { src: encodeImageDataUrl(imgBytes), fit, ...extras };
     }
   }
 
@@ -536,7 +509,7 @@ function resolveImageSrc(
   if (blobIndex != null && blobIndex >= 0 && blobIndex < blobs.length) {
     const blob = blobs[blobIndex];
     if (blob?.bytes) {
-      return { src: toDataUrl(blob.bytes), fit, ...extras };
+      return { src: encodeImageDataUrl(blob.bytes), fit, ...extras };
     }
   }
 

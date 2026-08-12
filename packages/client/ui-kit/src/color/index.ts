@@ -5,6 +5,12 @@ export {
   type ColorPickerSurface,
 } from './ColorPickerPopover';
 export { PaintTypeSelect } from './PaintTypeSelect';
+export { ImagePaintEditor } from './ImagePaintEditor';
+export {
+  PaintCategoryControl,
+  paintCategory,
+  type PaintCategory,
+} from './PaintCategoryControl';
 export { SolidColorEditor } from './SolidColorEditor';
 export { DocumentColorSwatches } from './DocumentColorSwatches';
 export { ColorSwatch, type ColorSwatchAppearance } from './ColorSwatch';

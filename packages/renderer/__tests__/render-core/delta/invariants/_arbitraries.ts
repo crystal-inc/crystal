@@ -128,11 +128,10 @@ const paintArb: fc.Arbitrary<Paint> = fc.oneof(
     radius: fc.record({ x: unit01, y: unit01 }),
     transform: gradientTransformArb,
   }),
-  // Image fills: the encoder flattens these to the shared placeholder solid, so
-  // the round-trip exercises that path (image in → placeholder solid out).
+  // Small hash pool exercises image-paint asset-id interning and dedupe.
   fc.record({
     type: fc.constant('image' as const),
-    imageHash: fc.string(),
+    imageHash: fc.constantFrom('paint://a.png', 'paint://b.png'),
     scaleMode: fc.constantFrom('fill', 'fit', 'crop', 'tile') as fc.Arbitrary<ImageScaleMode>,
   }),
 );

@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::modifiers::Modifiers;
+use super::paint_data::Paint;
 use super::shape::{Kind, Shape};
 use super::versioned::{PinRegistry, ScenePin, VersionHistory};
 
@@ -38,7 +39,9 @@ pub trait ShapeSource {
         let mut acc = Affine::IDENTITY;
         let mut hops = 0usize;
         while current.parent != ROOT_PARENT && hops < 10_000 {
-            let Some(parent) = self.get(current.parent) else { break };
+            let Some(parent) = self.get(current.parent) else {
+                break;
+            };
             let eff = modifiers.effective_local(parent);
             acc = local_affine(&eff).concat(&acc);
             current = parent;
@@ -98,6 +101,7 @@ pub struct ShapesPool {
     // pre-passes get O(bucket) iteration and the maintenance is O(1) per id.
     text_ids: HashSet<u32>,
     image_ids: HashSet<u32>,
+    image_fill_ids: HashSet<u32>,
     instance_ids: HashSet<u32>,
     effect_node_ids: HashSet<u32>,
     // REVERSE VARIANT→INSTANCES INDEX (#2/#3: editing a variant must repaint its
@@ -123,6 +127,13 @@ fn has_visible_effect(shape: &Shape) -> bool {
     shape.effects.iter().any(|e| e.visible)
 }
 
+fn has_visible_image_fill(shape: &Shape) -> bool {
+    shape
+        .fills
+        .iter()
+        .any(|fill| fill.visible && matches!(fill.paint, Paint::Image { .. }))
+}
+
 impl ShapesPool {
     pub fn new() -> Self {
         Self::with_pin_registry(PinRegistry::new())
@@ -141,6 +152,7 @@ impl ShapesPool {
             effect_node_count: 0,
             text_ids: HashSet::new(),
             image_ids: HashSet::new(),
+            image_fill_ids: HashSet::new(),
             instance_ids: HashSet::new(),
             effect_node_ids: HashSet::new(),
             instances_by_variant: HashMap::new(),
@@ -182,6 +194,7 @@ impl ShapesPool {
         self.effect_node_count = 0;
         self.text_ids.clear();
         self.image_ids.clear();
+        self.image_fill_ids.clear();
         self.instance_ids.clear();
         self.effect_node_ids.clear();
         self.instances_by_variant.clear();
@@ -336,21 +349,27 @@ impl ShapesPool {
             let new_kind = shape.kind.clone();
             let new_has_effect = has_visible_effect(&shape);
             let new_variant = shape.instance_variant;
+            let new_has_image_fill = has_visible_image_fill(&shape);
             let old = std::mem::replace(&mut self.shapes[idx], shape);
             let old_kind = old.kind.clone();
             let old_has_effect = has_visible_effect(&old);
+            let old_has_image_fill = has_visible_image_fill(&old);
             self.adjust_counts(&old_kind, old_has_effect, -1);
             self.adjust_counts(&new_kind, new_has_effect, 1);
             self.adjust_buckets(id, &old_kind, old_has_effect, -1);
             self.adjust_buckets(id, &new_kind, new_has_effect, 1);
+            self.adjust_image_fill_bucket(id, old_has_image_fill, -1);
+            self.adjust_image_fill_bucket(id, new_has_image_fill, 1);
             self.adjust_variant_index(id, old.instance_variant, -1);
             self.adjust_variant_index(id, new_variant, 1);
         } else {
             let ins_kind = shape.kind.clone();
             let ins_has_effect = has_visible_effect(&shape);
             let ins_variant = shape.instance_variant;
+            let ins_has_image_fill = has_visible_image_fill(&shape);
             self.adjust_counts(&ins_kind, ins_has_effect, 1);
             self.adjust_buckets(id, &ins_kind, ins_has_effect, 1);
+            self.adjust_image_fill_bucket(id, ins_has_image_fill, 1);
             self.adjust_variant_index(id, ins_variant, 1);
             let idx = self.shapes.len();
             self.shapes.push(shape);
@@ -432,13 +451,15 @@ impl ShapesPool {
         // Drop this shape's contribution to the per-kind / per-feature counts +
         // buckets (both in lockstep — the bucket must never retain a removed id).
         let victim = &self.shapes[idx];
-        let (vkind, vhas_effect, vvariant) = (
+        let (vkind, vhas_effect, vhas_image_fill, vvariant) = (
             victim.kind.clone(),
             has_visible_effect(victim),
+            has_visible_image_fill(victim),
             victim.instance_variant,
         );
         self.adjust_counts(&vkind, vhas_effect, -1);
         self.adjust_buckets(id, &vkind, vhas_effect, -1);
+        self.adjust_image_fill_bucket(id, vhas_image_fill, -1);
         self.adjust_variant_index(id, vvariant, -1);
         let last = self.shapes.len() - 1;
         self.shapes.swap_remove(idx);

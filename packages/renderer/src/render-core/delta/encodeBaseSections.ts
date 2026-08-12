@@ -61,7 +61,8 @@ export function encodeBaseSections(
   if (sections.fills !== undefined) {
     view.setUint16(off, assertU16Count(sections.fills.length, 'fill'), true);
     off += 2;
-    for (const fill of sections.fills) off = encodeFill(view, off, fill);
+    for (const fill of sections.fills)
+      off = encodeFill(view, off, fill, registry);
   }
   if (sections.strokes !== undefined) {
     view.setUint16(
@@ -71,7 +72,7 @@ export function encodeBaseSections(
     );
     off += 2;
     for (const stroke of sections.strokes)
-      off = encodeStroke(view, off, stroke);
+      off = encodeStroke(view, off, stroke, registry);
   }
   if (sections.effects !== undefined) {
     view.setUint16(

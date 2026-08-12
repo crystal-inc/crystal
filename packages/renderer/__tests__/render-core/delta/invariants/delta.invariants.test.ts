@@ -23,7 +23,6 @@ import { cornersToTuple, expandCornerValue } from '@repo/shared';
 import { cropTransformIsIdentity } from '@repo/engine/nodes';
 import {
   IMAGE_ADJUSTMENT_ORDER,
-  IMAGE_PAINT_PLACEHOLDER,
   imageAdjustmentsAreNeutral,
   strokeScalarWidth,
 } from '@repo/paint';
@@ -81,13 +80,43 @@ function packRgba(color: RGBA): number {
   );
 }
 
-function paintToDecoded(paint: Paint): DecodedPaintV2 {
+function paintToDecoded(
+  paint: Paint,
+  assetIdFor: (src: string) => number,
+): DecodedPaintV2 {
   switch (paint.type) {
     case 'solid':
       return { type: PAINT_TYPES.solid, rgba: packRgba(paint.color) };
     case 'image':
-      // The encoder flattens image fills to the shared placeholder solid.
-      return { type: PAINT_TYPES.solid, rgba: packRgba(IMAGE_PAINT_PLACEHOLDER) };
+      return {
+        type: PAINT_TYPES.image,
+        assetId: assetIdFor(paint.imageHash),
+        fit:
+          paint.scaleMode === 'fit'
+            ? IMAGE_FITS.contain
+            : paint.scaleMode === 'crop'
+              ? IMAGE_FITS.crop
+              : paint.scaleMode === 'tile'
+                ? IMAGE_FITS.tile
+                : IMAGE_FITS.fill,
+        adjust:
+          paint.adjustments !== undefined &&
+          !imageAdjustmentsAreNeutral(paint.adjustments)
+            ? IMAGE_ADJUSTMENT_ORDER.map((key) => paint.adjustments![key])
+            : null,
+        crop:
+          paint.scaleMode === 'crop' &&
+          paint.cropTransform !== undefined &&
+          !cropTransformIsIdentity(paint.cropTransform)
+            ? [...paint.cropTransform]
+            : null,
+        tileScale:
+          paint.scaleMode === 'tile' &&
+          paint.tileScale !== undefined &&
+          paint.tileScale !== 1
+            ? paint.tileScale
+            : null,
+      };
     case 'linear-gradient':
       return {
         type: PAINT_TYPES.linear,
@@ -115,16 +144,22 @@ function paintToDecoded(paint: Paint): DecodedPaintV2 {
   }
 }
 
-function fillToDecoded(fill: Fill): DecodedFillV2 {
+function fillToDecoded(
+  fill: Fill,
+  assetIdFor: (src: string) => number,
+): DecodedFillV2 {
   return {
     visible: fill.visible,
     blendMode: BLEND_MODES[fill.blendMode ?? 'normal'],
     opacity: fill.opacity,
-    paint: paintToDecoded(fill.paint),
+    paint: paintToDecoded(fill.paint, assetIdFor),
   };
 }
 
-function strokeToDecoded(stroke: Stroke) {
+function strokeToDecoded(
+  stroke: Stroke,
+  assetIdFor: (src: string) => number,
+) {
   return {
     visible: stroke.visible,
     blendMode: BLEND_MODES[stroke.blendMode ?? 'normal'],
@@ -134,7 +169,7 @@ function strokeToDecoded(stroke: Stroke) {
     width: strokeScalarWidth(stroke.weight),
     dash: stroke.dashPattern ?? [],
     dashPhase: stroke.dashOffset ?? 0,
-    paint: paintToDecoded(stroke.paint),
+    paint: paintToDecoded(stroke.paint, assetIdFor),
     // The forest arbitrary only generates UNIFORM stroke weights, so no per-side
     // border contour ever rides the wire here (the dump omits it either way).
     border: null,
@@ -234,8 +269,12 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const t = node.components.transform;
     const a = node.components.appearance;
 
-    const fills = (node.components.fills?.fills ?? []).map(fillToDecoded);
-    const strokes = (node.components.strokes?.strokes ?? []).map(strokeToDecoded);
+    const fills = (node.components.fills?.fills ?? []).map((fill) =>
+      fillToDecoded(fill, assetIdFor),
+    );
+    const strokes = (node.components.strokes?.strokes ?? []).map((stroke) =>
+      strokeToDecoded(stroke, assetIdFor),
+    );
     const effects = (node.components.effects?.effects ?? []).map(effectToDecoded);
     const pointsComp = node.components.points;
     const points =

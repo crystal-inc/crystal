@@ -1,6 +1,10 @@
 export { generateId, setIdGenerator } from './utils/id';
 export { deepFreeze } from './utils/deepFreeze';
-export { decodeDataUrl, type DataUrlDecodeResult } from './utils/dataUrl';
+export {
+  decodeDataUrl,
+  encodeImageDataUrl,
+  type DataUrlDecodeResult,
+} from './utils/dataUrl';
 export { computeImageHash } from './utils/imageHash';
 export { readFileAsDataURL, getImageDimensions } from './utils/image';
 export {

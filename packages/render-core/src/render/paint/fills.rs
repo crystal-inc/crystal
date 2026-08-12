@@ -5,6 +5,7 @@
 use skia_safe::Canvas;
 
 use crate::render::geometry::silhouette_lod;
+use crate::render::images::{draw_image_fill, ImageProvider};
 use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::shape::{Kind, Shape};
@@ -45,6 +46,7 @@ use crate::scene::shape::{Kind, Shape};
 pub(super) fn draw_shape_fills(
     canvas: &Canvas,
     s: &Shape,
+    images: &dyn ImageProvider,
     eff: &EffectiveLocal,
     world_opacity: f32,
     flatten_gradients: bool,
@@ -73,6 +75,22 @@ pub(super) fn draw_shape_fills(
         return;
     };
     for fill in s.fills.iter().filter(|f| f.visible) {
+        if let crate::scene::paint_data::Paint::Image { image } = &fill.paint {
+            draw_image_fill(
+                canvas,
+                eff,
+                images.image(image.asset_id),
+                image,
+                s.corner_smoothing,
+                fill.opacity * world_opacity,
+                &path,
+                fill.blend_mode,
+            );
+            crate::metrics::with_paint(|p| {
+                p.image_draws = p.image_draws.saturating_add(1)
+            });
+            continue;
+        }
         let mut paint =
             skia_paint(&fill.paint, fill.opacity, eff.w, eff.h, flatten_gradients, anti_alias);
         apply_user_blend(&mut paint, fill.blend_mode);
@@ -92,7 +110,13 @@ pub(super) fn draw_shape_fills(
         // PAINT BREAKDOWN: a flattened gradient paints as a solid (its first stop),
         // so it costs like a solid — attribute it as solid when `flatten_gradients`.
         let is_gradient = !flatten_gradients
-            && !matches!(fill.paint, crate::scene::paint_data::Paint::Solid { .. });
+            && matches!(
+                fill.paint,
+                crate::scene::paint_data::Paint::Linear { .. }
+                    | crate::scene::paint_data::Paint::Radial { .. }
+                    | crate::scene::paint_data::Paint::Angular { .. }
+                    | crate::scene::paint_data::Paint::Diamond { .. }
+            );
         crate::metrics::with_paint(|p| {
             if is_gradient {
                 p.gradient_fills = p.gradient_fills.saturating_add(1);
@@ -171,7 +195,17 @@ mod tests {
         let eff = EffectiveLocal::from_shape(&shape);
         // world_opacity 1, no LOD flatten, AA off (clean center pixel), no
         // path-simplify, no fused mask blur.
-        draw_shape_fills(surface.canvas(), &shape, &eff, 1.0, false, false, 0.0, None);
+        draw_shape_fills(
+            surface.canvas(),
+            &shape,
+            &crate::render::images::EmptyImageProvider,
+            &eff,
+            1.0,
+            false,
+            false,
+            0.0,
+            None,
+        );
 
         // The blender reads dst from the 8-bit framebuffer → quantize it.
         let want = premul_bytes(linear_burn_ref(premul(src_u), quantize8(premul(dst_u))));

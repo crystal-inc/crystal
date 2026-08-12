@@ -26,6 +26,7 @@ const fixture = vi.hoisted(() => ({
     | undefined
     | { components: { valueSources?: { sources: Record<string, unknown> } } },
   binding: undefined as undefined | { source: string },
+  imageBytes: null as Uint8Array | null,
 }));
 
 vi.mock('@/features/editor/core/workspace/useLiveEditSession', () => ({
@@ -59,6 +60,7 @@ vi.mock('@/features/editor/core/workspace/useLiveEditSession', () => ({
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   useWorkspaceDoc: () => ({
     variableStore: { getResolutionContext: () => ({}) },
+    getImage: () => fixture.imageBytes,
   }),
 }));
 vi.mock('@/features/editor/core/stores/scene', () => ({
@@ -75,8 +77,18 @@ vi.mock('@/features/editor/core/values/hooks', () => ({
   }),
 }));
 vi.mock('@repo/ui-kit/color', () => ({
-  ColorSwatch: ({ onClick }: { onClick?: (e: MouseEvent) => void }) => (
-    <button aria-label='Open color' onClick={onClick}>
+  ColorSwatch: ({
+    onClick,
+    imagePreviewSrc,
+  }: {
+    onClick?: (e: MouseEvent) => void;
+    imagePreviewSrc?: string;
+  }) => (
+    <button
+      aria-label='Open color'
+      data-image-preview-src={imagePreviewSrc}
+      onClick={onClick}
+    >
       open
     </button>
   ),
@@ -90,6 +102,7 @@ vi.mock('@repo/ui-kit/color', () => ({
     onInteractionStart,
     onInteractionEnd,
     onInteractionCancel,
+    imagePreviewSrc,
   }: {
     anchorElement?: HTMLElement;
     capabilities?: { placement?: string };
@@ -105,6 +118,7 @@ vi.mock('@repo/ui-kit/color', () => ({
     onInteractionStart: () => void;
     onInteractionEnd: () => void;
     onInteractionCancel: () => void;
+    imagePreviewSrc?: string;
   }) => (
     <div
       data-testid='editor-color-picker'
@@ -115,6 +129,7 @@ vi.mock('@repo/ui-kit/color', () => ({
       data-radius={surface?.radius}
       data-viewport-padding={surface?.viewportPadding}
       data-width={surface?.width}
+      data-image-preview-src={imagePreviewSrc}
     >
       <button aria-label='Start color gesture' onClick={onInteractionStart}>
         start
@@ -156,10 +171,33 @@ beforeEach(() => {
   gesture.activeOwner = null;
   fixture.node = undefined;
   fixture.binding = undefined;
+  fixture.imageBytes = null;
 });
 afterEach(cleanup);
 
 describe('ColorInput live-edit lifecycle', () => {
+  it('passes the workspace image preview to the swatch and open picker', async () => {
+    fixture.imageBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const imagePaint = {
+      type: 'image' as const,
+      imageHash: 'image-hash',
+      scaleMode: 'fill' as const,
+    };
+    const user = userEvent.setup();
+
+    render(
+      <ColorInput paint={imagePaint} opacity={1} onPaintChange={vi.fn()} />,
+    );
+
+    expect(screen.getByLabelText('Open color').dataset.imagePreviewSrc).toBe(
+      'data:image/png;base64,iVBORw==',
+    );
+    await user.click(screen.getByLabelText('Open color'));
+    expect(
+      screen.getByTestId('editor-color-picker').dataset.imagePreviewSrc,
+    ).toBe('data:image/png;base64,iVBORw==');
+  });
+
   it('opens the editor adapter from the live swatch element with app-shell metrics', async () => {
     const user = userEvent.setup();
     render(<ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />);
