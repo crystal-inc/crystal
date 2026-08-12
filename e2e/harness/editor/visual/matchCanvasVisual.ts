@@ -1,30 +1,29 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, relative } from "node:path";
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, relative } from 'node:path';
 
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import type { ExecutionContext } from "../../../config/executionProfile.ts";
+import type { ExecutionContext } from '../../../config/executionProfile.ts';
 import {
   visualAdapterKey,
   type VisualAdapterKey,
-} from "../../core/runtime/adapters.ts";
-import type { E2ETarget } from "../../core/runtime/target.ts";
-import type { AutomationProfile } from "../../core/runtime/automationProfile.ts";
-import { currentTestFile } from "../../core/runtime/testFile.ts";
-import { recordArtifactError } from "../../../reporting/failureArtifacts/state.ts";
-import { isVisualBaselineUpdate } from "../../../config/visualBaseline.ts";
+} from '../../core/runtime/adapters.ts';
+import type { E2ETarget } from '../../core/runtime/target.ts';
+import type { AutomationProfile } from '../../core/runtime/automationProfile.ts';
+import { currentTestFile } from '../../core/runtime/testFile.ts';
+import { recordArtifactError } from '../../../reporting/failureArtifacts/state.ts';
+import { isVisualBaselineUpdate } from '../../../config/visualBaseline.ts';
 import {
-  assertVisualTag,
-  E2E_ROOT,
   macOsVisualArtifactPaths,
   macOsVisualBaselinePath,
   visualBaselineDirectory,
-} from "./baselinePaths.ts";
+} from './baselinePaths.ts';
+import { assertVisualTag, E2E_ROOT } from './visualArtifacts.ts';
 import {
   comparePngs,
   validateMacOsScreenshot,
   type PngComparison,
-} from "./pngComparison.ts";
+} from './pngComparison.ts';
 
 const MAX_MISMATCH_PERCENT = 0.5;
 
@@ -53,7 +52,7 @@ async function matchMacOsCanvasVisual(
   );
   const actualPng = Buffer.from(
     await browser.takeElementScreenshot(root.elementId),
-    "base64",
+    'base64',
   );
 
   if (isVisualBaselineUpdate()) {
@@ -67,7 +66,7 @@ async function matchMacOsCanvasVisual(
   try {
     baselinePng = await readFile(baselinePath);
   } catch (error: unknown) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
       const { actual } = macOsVisualArtifactPaths(
         target,
         automationProfile,
@@ -106,7 +105,7 @@ async function matchMacOsCanvasVisual(
       }),
     );
     for (const [index, result] of results.entries()) {
-      if (result.status !== "rejected") continue;
+      if (result.status !== 'rejected') continue;
       const file = files[index];
       if (file !== undefined) {
         recordArtifactError(relative(E2E_ROOT, file[0]), result.reason);
@@ -156,7 +155,7 @@ type VisualAdapter = (
 ) => Promise<void>;
 
 const VISUAL_ADAPTERS: Record<VisualAdapterKey, VisualAdapter> = {
-  "web-wdio-visual": async (
+  'web-wdio-visual': async (
     _target,
     _automationProfile,
     execution,
@@ -168,12 +167,12 @@ const VISUAL_ADAPTERS: Record<VisualAdapterKey, VisualAdapter> = {
       baselineFolder: visualBaselineDirectory(specFile, execution),
       ignoreAntialiasing: true,
     });
-    if (typeof mismatch !== "number") {
+    if (typeof mismatch !== 'number') {
       throw new Error(
-        "Canvas visual comparison requires a single-browser numeric mismatch result",
+        'Canvas visual comparison requires a single-browser numeric mismatch result',
       );
     }
     assertMismatch(tag, mismatch);
   },
-  "macos-png": matchMacOsCanvasVisual,
+  'macos-png': matchMacOsCanvasVisual,
 };

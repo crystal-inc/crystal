@@ -108,6 +108,9 @@ export const SPEC_PROFILE_DOMAINS = [
 ] as const satisfies readonly SpecProfileDomain[];
 
 export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
+  "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts": {
+    automationProfiles: ["web-chromium", "macos-embedded"],
+  },
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts": {
     automationProfiles: ["macos-embedded"],
     explicitOnly: true,

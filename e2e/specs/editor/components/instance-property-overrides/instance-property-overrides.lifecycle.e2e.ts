@@ -13,7 +13,7 @@ import {
   expectEffects,
   expectFills,
   expectStrokes,
-  resetSelectedInstances,
+  resetSelectedInstanceTargets,
   runInstancePropertyOverrideCase,
   selectComponentSet,
   selectInstance,
@@ -109,7 +109,7 @@ describe('editor component instance property overrides — lifecycle', () => {
       await setStrokes(harness, OVERRIDE_COLLECTIONS.customStrokesB);
 
       await selectInstances(harness, ['Instance A']);
-      await resetSelectedInstances(harness);
+      await resetSelectedInstanceTargets(harness);
       await harness.editor.waitForSelectedNames(['Main Component']);
       await harness.editor.renameSelectedLayer('Instance A');
 
@@ -130,7 +130,7 @@ describe('editor component instance property overrides — lifecycle', () => {
       await setStrokes(harness, OVERRIDE_COLLECTIONS.customStrokesB);
 
       await selectInstances(harness, ['Instance A']);
-      await resetSelectedInstances(harness, { specific: 'Fill' });
+      await resetSelectedInstanceTargets(harness, { specific: 'Fill' });
 
       await selectMain(harness);
       await setFillItem(harness, 1, { color: '#00ff00' });
@@ -152,7 +152,7 @@ describe('editor component instance property overrides — lifecycle', () => {
       await setEffects(harness, OVERRIDE_COLLECTIONS.customEffectsB);
 
       await selectInstances(harness, ['Instance A', 'Instance B']);
-      await resetSelectedInstances(harness, { specific: 'Fill' });
+      await resetSelectedInstanceTargets(harness, { specific: 'Fill' });
 
       await selectMain(harness);
       await setFills(harness, OVERRIDE_COLLECTIONS.mainFillsChangedBoth);

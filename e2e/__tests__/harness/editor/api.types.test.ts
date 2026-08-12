@@ -254,6 +254,7 @@ type CanvasKeys = AssertTrue<
     | 'bounds'
     | 'point'
     | 'matchVisual'
+    | 'captureEvidence'
     | 'capturePng'
     | 'captureRectPng'
     | 'captureNodePng'
@@ -283,6 +284,9 @@ type CanvasPoint = AssertTrue<
 >;
 type CanvasVisual = AssertTrue<
   Exact<CanvasHarness['matchVisual'], (tag: string) => Promise<void>>
+>;
+type CanvasEvidence = AssertTrue<
+  Exact<CanvasHarness['captureEvidence'], (tag: string) => Promise<void>>
 >;
 const PUBLIC_SURFACE_PROOF: readonly [
   CommonKeys,
@@ -328,9 +332,10 @@ const PUBLIC_SURFACE_PROOF: readonly [
   CanvasActions,
   CanvasPoint,
   CanvasVisual,
-] = Array.from({ length: 43 }, () => true) as never;
+  CanvasEvidence,
+] = Array.from({ length: 44 }, () => true) as never;
 
 test('public editor API exposes one exact physical surface and typed actions', () => {
-  assert.equal(PUBLIC_SURFACE_PROOF.length, 43);
+  assert.equal(PUBLIC_SURFACE_PROOF.length, 44);
   assert.equal(PUBLIC_SURFACE_PROOF.every(Boolean), true);
 });

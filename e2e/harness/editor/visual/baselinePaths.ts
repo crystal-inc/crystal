@@ -1,29 +1,17 @@
-import { parse, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { parse, resolve } from 'node:path';
 
-import type { ExecutionContext } from "../../../config/executionProfile.ts";
-import { visualAdapterKey } from "../../core/runtime/adapters.ts";
-import type { E2ETarget } from "../../core/runtime/target.ts";
-import type { AutomationProfile } from "../../core/runtime/automationProfile.ts";
-
-const SAFE_VISUAL_TAG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-export const E2E_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-
-export function assertVisualTag(tag: string): void {
-  if (!SAFE_VISUAL_TAG.test(tag)) {
-    throw new Error(
-      `Canvas visual tag must be safe lowercase kebab-case; received ${JSON.stringify(tag)}`,
-    );
-  }
-}
+import type { ExecutionContext } from '../../../config/executionProfile.ts';
+import { visualAdapterKey } from '../../core/runtime/adapters.ts';
+import type { E2ETarget } from '../../core/runtime/target.ts';
+import type { AutomationProfile } from '../../core/runtime/automationProfile.ts';
+import { artifactPath, assertVisualTag } from './visualArtifacts.ts';
 
 export function visualBaselineDirectory(
   specFile: string,
   execution: ExecutionContext,
 ): string {
   const parsed = parse(resolve(specFile));
-  if (parsed.ext !== ".ts" || !parsed.name.endsWith(".e2e")) {
+  if (parsed.ext !== '.ts' || !parsed.name.endsWith('.e2e')) {
     throw new Error(
       `Visual baseline owner must be an E2E spec file; received ${JSON.stringify(specFile)}`,
     );
@@ -44,13 +32,13 @@ export function macOsVisualBaselinePath(
   tag: string,
   specFile: string,
 ): string {
-  if (visualAdapterKey(target, automationProfile) !== "macos-png") {
+  if (visualAdapterKey(target, automationProfile) !== 'macos-png') {
     throw new Error(
       `Native Mac2 baseline requires the macOS target; received ${target.id}`,
     );
   }
   if (execution.profile.targetId !== target.id) {
-    throw new Error("Visual execution profile does not belong to its target");
+    throw new Error('Visual execution profile does not belong to its target');
   }
   assertVisualTag(tag);
   return resolve(visualBaselineDirectory(specFile, execution), `${tag}.png`);
@@ -68,25 +56,19 @@ export function macOsVisualArtifactPaths(
   execution: ExecutionContext,
   tag: string,
 ): MacOsVisualArtifactPaths {
-  if (visualAdapterKey(target, automationProfile) !== "macos-png") {
+  if (visualAdapterKey(target, automationProfile) !== 'macos-png') {
     throw new Error(
       `Native Mac2 visual artifacts require the macOS target; received ${target.id}`,
     );
   }
   if (execution.profile.targetId !== target.id) {
-    throw new Error("Visual execution profile does not belong to its target");
+    throw new Error('Visual execution profile does not belong to its target');
   }
   assertVisualTag(tag);
-  const root = resolve(
-    E2E_ROOT,
-    "artifacts",
-    execution.profile.key,
-    execution.runId,
-    "visual",
-  );
+  const root = artifactPath(execution, 'visual');
   return Object.freeze({
-    actual: resolve(root, "actual", `${tag}.png`),
-    expected: resolve(root, "expected", `${tag}.png`),
-    diff: resolve(root, "diff", `${tag}.png`),
+    actual: resolve(root, 'actual', `${tag}.png`),
+    expected: resolve(root, 'expected', `${tag}.png`),
+    diff: resolve(root, 'diff', `${tag}.png`),
   });
 }

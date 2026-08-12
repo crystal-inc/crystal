@@ -97,6 +97,16 @@ async function readWebCheckboxChecked(
   );
 }
 
+async function readWebEnabled(element: WebdriverIO.Element): Promise<boolean> {
+  const disabled = await browser.execute(
+    (control: Element) =>
+      control.matches(":disabled") ||
+      control.closest('[aria-disabled="true"]') !== null,
+    element,
+  );
+  return !disabled;
+}
+
 async function readUiAutomatorChecked(
   element: WebdriverIO.Element,
 ): Promise<boolean> {
@@ -119,6 +129,7 @@ export interface LocatorStrategy {
   selectedMarkerSelector(): string;
   readonly accessibleNameAttribute: string;
   isChecked(element: WebdriverIO.Element): Promise<boolean>;
+  isEnabled(element: WebdriverIO.Element): Promise<boolean>;
   isFocused(element: WebdriverIO.Element): Promise<boolean>;
   isSelected(element: WebdriverIO.Element): Promise<boolean>;
 }
@@ -131,6 +142,7 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => '[role="treeitem"][aria-selected="true"]',
     accessibleNameAttribute: "aria-label",
     isChecked: readWebCheckboxChecked,
+    isEnabled: readWebEnabled,
     isFocused: (element) => element.isFocused(),
     isSelected: async (element) =>
       (await element.getAttribute("aria-selected")) === "true",
@@ -144,6 +156,7 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "title",
     isChecked: readXcTestCheckboxValue,
+    isEnabled: (element) => element.isEnabled(),
     isFocused: async (element) =>
       (await element.getAttribute("focused")) === "true",
     isSelected: async (element) =>
@@ -158,6 +171,7 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "name",
     isChecked: readXcTestCheckboxValue,
+    isEnabled: (element) => element.isEnabled(),
     isFocused: async (element) =>
       (await element.getAttribute("focused")) === "true",
     isSelected: async (element) =>
@@ -172,6 +186,7 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => "android=new UiSelector().selected(true)",
     accessibleNameAttribute: "content-desc",
     isChecked: readUiAutomatorChecked,
+    isEnabled: (element) => element.isEnabled(),
     isFocused: async (element) =>
       (await element.getAttribute("focused")) === "true",
     isSelected: async (element) =>
@@ -223,6 +238,14 @@ export function readElementFocused(
   element: WebdriverIO.Element,
 ): Promise<boolean> {
   return locatorStrategyFor(target, automationProfile).isFocused(element);
+}
+
+export function readElementEnabled(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  element: WebdriverIO.Element,
+): Promise<boolean> {
+  return locatorStrategyFor(target, automationProfile).isEnabled(element);
 }
 
 export function readElementSelected(
@@ -417,6 +440,21 @@ export async function domElementBounds(
     throw new Error(`DOM element returned invalid bounding rect ${serialized}`);
   }
   return Object.freeze({ x, y, width, height });
+}
+
+/**
+ * Resolve geometry in the coordinate space owned by the active accessibility
+ * transport. DOM-backed elements report CSS viewport bounds directly; native
+ * accessibility transports report their platform element rectangle.
+ */
+export function accessibleElementBounds(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  element: WebdriverIO.Element,
+): Promise<Readonly<{ x: number; y: number; width: number; height: number }>> {
+  return accessibilityAdapterKey(target, automationProfile) === 'web-aria'
+    ? domElementBounds(element)
+    : elementBounds(element);
 }
 
 export async function isCheckboxChecked(
