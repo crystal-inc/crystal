@@ -1,22 +1,40 @@
-import { useState, useMemo, useCallback } from 'react'
-import { useWindowEvent } from '@repo/shared/react'
-import type { DragEndEvent } from '@repo/ui-kit/list/drag'
-import { canAcceptChildInGraph, getParentingConfig } from '@repo/engine/nodes'
-import type { NodeId } from '@repo/engine/nodes'
+import { useState, useMemo, useCallback } from 'react';
+import { useWindowEvent } from '@repo/shared/react';
+import type { DragEndEvent } from '@repo/ui-kit/list/drag';
+import { canAcceptChildInGraph, getParentingConfig } from '@repo/engine/nodes';
+import type { NodeId } from '@repo/engine/nodes';
+import {
+  nodeSceneTarget,
+  sceneTargetKey,
+  type SceneTargetKey,
+} from '@repo/engine/scene';
 import {
   moveNodePreservingWorldPosition,
   maybeAbsorbAfterPlace,
   pruneEmptyAncestors,
-} from '@repo/engine/operations'
-import type { WorkspaceDoc } from '@repo/workspace'
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
-import { useSelectionStore } from '@/features/editor/core/stores/selection'
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext'
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions'
-import { setEscapeLock, setEnterLock } from '@/features/editor/core/operations/locks'
-import { _moveSelection } from '@/features/editor/core/operations/moveSelection'
-import { LayerDragController, type DropIntent } from '@/features/editor/core/utils/LayerDragController';
+} from '@repo/engine/operations';
+import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  useSceneStore,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  setEscapeLock,
+  setEnterLock,
+} from '@/features/editor/core/operations/locks';
+import { _moveSelection } from '@/features/editor/core/operations/moveSelection';
+import {
+  LayerDragController,
+  type DropIntent,
+} from '@/features/editor/core/utils/LayerDragController';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+
+type SetCollapsedKeys = (
+  fn: (prev: Set<SceneTargetKey>) => Set<SceneTargetKey>,
+) => void;
 
 /**
  * Pull the multi-selection set when the grabbed row is part of it; otherwise
@@ -24,66 +42,81 @@ import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSel
  * so getDragGroup / getDescendantIds / applyIntent stay consistent.
  */
 function resolveMultiSelectionIds(sourceId: string): readonly string[] {
-  const selected = sceneSelectionNodeIds(useSelectionStore.getState().selection)
-  if (selected.size > 1 && selected.has(sourceId)) return [...selected]
-  return [sourceId]
+  const selected = sceneSelectionNodeIds(
+    useSelectionStore.getState().selection,
+  );
+  if (selected.size > 1 && selected.has(sourceId)) return [...selected];
+  return [sourceId];
 }
 
 function applySingleIntent(
   sourceId: string,
   intent: NonNullable<DropIntent>,
-  setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void,
+  setCollapsedKeys: SetCollapsedKeys,
 ): void {
-  const graph = requireGraph()
-  const oldParentId = graph.getNode(sourceId)?.parentId ?? null
+  const graph = requireGraph();
+  const oldParentId = graph.getNode(sourceId)?.parentId ?? null;
 
   switch (intent.type) {
     case 'into': {
-      const frame = graph.getNode(intent.frameId)
-      if (!frame) return
-      const source = graph.getNode(sourceId)
-      if (!source) return
-      if (!canAcceptChildInGraph(graph, frame, source)) return
-      const childrenIds = graph.getChildIds(intent.frameId)
-      moveNodePreservingWorldPosition(graph, sourceId, intent.frameId, childrenIds.length)
-      maybeAbsorbAfterPlace(graph, sourceId)
-      setCollapsedIds((prev) => {
-        const n = new Set(prev)
-        n.delete(intent.frameId)
-        return n
-      })
-      break
+      const frame = graph.getNode(intent.frameId);
+      if (!frame) return;
+      const source = graph.getNode(sourceId);
+      if (!source) return;
+      if (!canAcceptChildInGraph(graph, frame, source)) return;
+      const childrenIds = graph.getChildIds(intent.frameId);
+      moveNodePreservingWorldPosition(
+        graph,
+        sourceId,
+        intent.frameId,
+        childrenIds.length,
+      );
+      maybeAbsorbAfterPlace(graph, sourceId);
+      setCollapsedKeys((prev) => {
+        const n = new Set(prev);
+        n.delete(sceneTargetKey(nodeSceneTarget(intent.frameId)));
+        return n;
+      });
+      break;
     }
     case 'before':
     case 'after': {
-      const newParent = intent.newParentId != null ? graph.getNode(intent.newParentId) : null
-      const source = graph.getNode(sourceId)
-      if (!source) return
-      if (newParent != null && !canAcceptChildInGraph(graph, newParent, source)) return
+      const newParent =
+        intent.newParentId != null ? graph.getNode(intent.newParentId) : null;
+      const source = graph.getNode(sourceId);
+      if (!source) return;
+      if (newParent != null && !canAcceptChildInGraph(graph, newParent, source))
+        return;
 
-      const siblings = graph.getChildIds(intent.newParentId ?? null)
-      const targetIdx = siblings.indexOf(intent.targetId)
-      if (targetIdx === -1) return
+      const siblings = graph.getChildIds(intent.newParentId ?? null);
+      const targetIdx = siblings.indexOf(intent.targetId);
+      if (targetIdx === -1) return;
 
-      let insertIdx = intent.type === 'before' ? targetIdx + 1 : targetIdx
+      let insertIdx = intent.type === 'before' ? targetIdx + 1 : targetIdx;
 
-      const srcIdx = siblings.indexOf(sourceId)
-      if (srcIdx !== -1 && srcIdx < insertIdx) insertIdx--
-      if (insertIdx === srcIdx) return
+      const srcIdx = siblings.indexOf(sourceId);
+      if (srcIdx !== -1 && srcIdx < insertIdx) insertIdx--;
+      if (insertIdx === srcIdx) return;
 
-      moveNodePreservingWorldPosition(graph, sourceId, intent.newParentId, insertIdx)
-      maybeAbsorbAfterPlace(graph, sourceId)
-      break
+      moveNodePreservingWorldPosition(
+        graph,
+        sourceId,
+        intent.newParentId,
+        insertIdx,
+      );
+      maybeAbsorbAfterPlace(graph, sourceId);
+      break;
     }
   }
 
-  const newParentId = intent.type === 'into' ? intent.frameId : intent.newParentId
+  const newParentId =
+    intent.type === 'into' ? intent.frameId : intent.newParentId;
 
   // Reparented OUT of its old container — prune it if it can't exist empty
   // (a group), cascading up. Runs inside the caller's `runWorkspaceAction('Move
   // layer')` so the move + prune are one undo step.
   if (newParentId !== oldParentId) {
-    pruneEmptyAncestors(graph, oldParentId)
+    pruneEmptyAncestors(graph, oldParentId);
   }
 
   if (
@@ -94,7 +127,7 @@ function applySingleIntent(
     // Frame locks are per-user SESSION state (not the document), so setEscapeLock
     // opens no workspace action — it writes the lock store directly and is safe
     // to fire-and-forget from inside this move action.
-    setEscapeLock({ nodeId: sourceId, parentId: oldParentId })
+    setEscapeLock({ nodeId: sourceId, parentId: oldParentId });
   }
 
   if (
@@ -102,7 +135,7 @@ function applySingleIntent(
     requireGraph().getNode(newParentId)?.type === 'frame' &&
     newParentId !== oldParentId
   ) {
-    setEnterLock({ nodeId: sourceId, parentId: newParentId })
+    setEnterLock({ nodeId: sourceId, parentId: newParentId });
   }
 }
 
@@ -120,49 +153,49 @@ async function applyMultiIntent(
   anchorId: string,
   ids: readonly string[],
   intent: NonNullable<DropIntent>,
-  setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void,
+  setCollapsedKeys: SetCollapsedKeys,
 ): Promise<void> {
-  const graph = requireGraph()
+  const graph = requireGraph();
 
   // Resolve target parent + drop index from the intent.
-  let targetParentId: string | null
-  let dropIndex: number
+  let targetParentId: string | null;
+  let dropIndex: number;
   if (intent.type === 'into') {
-    const frame = graph.getNode(intent.frameId)
-    if (!frame) return
-    targetParentId = intent.frameId
-    dropIndex = graph.getChildIds(intent.frameId).length
-    setCollapsedIds((prev) => {
-      const n = new Set(prev)
-      n.delete(intent.frameId)
-      return n
-    })
+    const frame = graph.getNode(intent.frameId);
+    if (!frame) return;
+    targetParentId = intent.frameId;
+    dropIndex = graph.getChildIds(intent.frameId).length;
+    setCollapsedKeys((prev) => {
+      const n = new Set(prev);
+      n.delete(sceneTargetKey(nodeSceneTarget(intent.frameId)));
+      return n;
+    });
   } else {
-    targetParentId = intent.newParentId
-    const siblings = graph.getChildIds(intent.newParentId ?? null)
-    const targetIdx = siblings.indexOf(intent.targetId)
-    if (targetIdx === -1) return
-    dropIndex = intent.type === 'before' ? targetIdx + 1 : targetIdx
+    targetParentId = intent.newParentId;
+    const siblings = graph.getChildIds(intent.newParentId ?? null);
+    const targetIdx = siblings.indexOf(intent.targetId);
+    if (targetIdx === -1) return;
+    dropIndex = intent.type === 'before' ? targetIdx + 1 : targetIdx;
   }
 
   // Per-id parent guard — if any selected id is rejected by the target
   // parent, skip the whole drop. Conservative on purpose: partial drops
   // would be surprising.
   if (targetParentId !== null) {
-    const parent = graph.getNode(targetParentId)
-    if (!parent) return
+    const parent = graph.getNode(targetParentId);
+    if (!parent) return;
     for (const id of ids) {
-      const node = graph.getNode(id)
-      if (!node) return
-      if (!canAcceptChildInGraph(graph, parent, node)) return
+      const node = graph.getNode(id);
+      if (!node) return;
+      if (!canAcceptChildInGraph(graph, parent, node)) return;
     }
   }
 
   // Snapshot pre-move parents for lock bookkeeping (must read BEFORE the
   // move runs — _moveSelection rewrites `parentId`).
-  const oldParents = new Map<string, string | null>()
+  const oldParents = new Map<string, string | null>();
   for (const id of ids) {
-    oldParents.set(id, graph.getNode(id)?.parentId ?? null)
+    oldParents.set(id, graph.getNode(id)?.parentId ?? null);
   }
 
   const result = await _moveSelection({
@@ -170,8 +203,8 @@ async function applyMultiIntent(
     anchorId: anchorId as NodeId,
     targetParentId: targetParentId as NodeId | null,
     dropIndex,
-  })
-  if (!result.ok) return
+  });
+  if (!result.ok) return;
 
   // Frame escape/enter locks — apply for every moved node (mirrors single-drag).
   for (const [id, oldParentId] of oldParents) {
@@ -180,14 +213,14 @@ async function applyMultiIntent(
       graph.getNode(oldParentId)?.type === 'frame' &&
       targetParentId !== oldParentId
     ) {
-      setEscapeLock({ nodeId: id, parentId: oldParentId })
+      setEscapeLock({ nodeId: id, parentId: oldParentId });
     }
     if (
       targetParentId &&
       graph.getNode(targetParentId)?.type === 'frame' &&
       targetParentId !== oldParentId
     ) {
-      setEnterLock({ nodeId: id, parentId: targetParentId })
+      setEnterLock({ nodeId: id, parentId: targetParentId });
     }
   }
 }
@@ -196,25 +229,25 @@ function applyIntent(
   doc: WorkspaceDoc,
   sourceId: string,
   intent: NonNullable<DropIntent>,
-  setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void,
+  setCollapsedKeys: SetCollapsedKeys,
 ): void {
-  const ids = resolveMultiSelectionIds(sourceId)
+  const ids = resolveMultiSelectionIds(sourceId);
   if (ids.length > 1) {
-    runWorkspaceAction(doc, 'Move layers', () => applyMultiIntent(sourceId, ids, intent, setCollapsedIds))
-      .catch((err) => console.error('Failed to move layers', err))
+    runWorkspaceAction(doc, 'Move layers', () =>
+      applyMultiIntent(sourceId, ids, intent, setCollapsedKeys),
+    ).catch((err) => console.error('Failed to move layers', err));
   } else {
     runWorkspaceAction(doc, 'Move layer', () => {
-      applySingleIntent(sourceId, intent, setCollapsedIds)
-    })
-      .catch((err) => console.error('Failed to move layer', err))
+      applySingleIntent(sourceId, intent, setCollapsedKeys);
+    }).catch((err) => console.error('Failed to move layer', err));
   }
 }
 
 /** Manages layer drag-and-drop with pointer tracking and drop intent resolution. */
-export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<string>) => void) {
-  const doc = useWorkspaceDoc()
-  const [draggingId, setDraggingId] = useState<string | null>(null)
-  const [intent, setIntent] = useState<DropIntent>(null)
+export function useLayerDrag(setCollapsedKeys: SetCollapsedKeys) {
+  const doc = useWorkspaceDoc();
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [intent, setIntent] = useState<DropIntent>(null);
 
   const controller = useMemo(
     () =>
@@ -225,21 +258,21 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
         },
         getNodeParentId: (id) => requireGraph().getNode(id)?.parentId ?? null,
         getDescendantIds: (id) => {
-          const state = useSceneStore.getState()
-          const ids = resolveMultiSelectionIds(id)
+          const state = useSceneStore.getState();
+          const ids = resolveMultiSelectionIds(id);
           // Multi-drag: combine descendants of every selected id PLUS the
           // selected ids themselves (a selected id is never a valid drop
           // target — only the anchor is excluded by the controller's
           // sourceId check). Single-drag falls back to plain descendants.
           if (ids.length > 1) {
-            const out = new Set<string>()
+            const out = new Set<string>();
             for (const sid of ids) {
-              if (sid !== id) out.add(sid)
-              for (const d of state.getDescendants(sid)) out.add(d.id)
+              if (sid !== id) out.add(sid);
+              for (const d of state.getDescendants(sid)) out.add(d.id);
             }
-            return [...out]
+            return [...out];
           }
-          return state.getDescendants(id).map((d) => d.id)
+          return state.getDescendants(id).map((d) => d.id);
         },
         canDrop: (sourceId, newParentId) => {
           if (newParentId === null) return true; // root always accepts
@@ -247,66 +280,67 @@ export function useLayerDrag(setCollapsedIds: (fn: (prev: Set<string>) => Set<st
           const parent = graph.getNode(newParentId);
           if (!parent) return false;
           // Multi-drag: every selected id must be accepted by the target.
-          const ids = resolveMultiSelectionIds(sourceId)
+          const ids = resolveMultiSelectionIds(sourceId);
           for (const id of ids) {
-            const node = graph.getNode(id)
-            if (!node) return false
-            if (!canAcceptChildInGraph(graph, parent, node)) return false
+            const node = graph.getNode(id);
+            if (!node) return false;
+            if (!canAcceptChildInGraph(graph, parent, node)) return false;
           }
-          return true
+          return true;
         },
         rowAttribute: 'data-layer-id',
         onIntentChange: setIntent,
       }),
     [],
-  )
+  );
 
   const handlePointerMove = useCallback(
     (e: PointerEvent) => controller.move(e.clientX, e.clientY),
     [controller],
-  )
+  );
 
-  useWindowEvent('pointermove', handlePointerMove, !!draggingId)
+  useWindowEvent('pointermove', handlePointerMove, !!draggingId);
 
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
-      setDraggingId(null)
+      setDraggingId(null);
 
       if (event.canceled) {
-        controller.cancel()
-        return
+        controller.cancel();
+        return;
       }
 
-      const committed = controller.end()
-      if (committed) applyIntent(doc, event.sourceId, committed, setCollapsedIds)
+      const committed = controller.end();
+      if (committed)
+        applyIntent(doc, event.sourceId, committed, setCollapsedKeys);
     },
-    [doc, controller, setCollapsedIds],
-  )
+    [doc, controller, setCollapsedKeys],
+  );
 
   const getDragGroup = useCallback((sourceId: string) => {
-    const state = useSceneStore.getState()
-    const ids = resolveMultiSelectionIds(sourceId)
+    const state = useSceneStore.getState();
+    const ids = resolveMultiSelectionIds(sourceId);
     // The DragManager already includes `sourceId` itself in the group, so
     // we only return the *extras*: other selected ids (when multi-drag) and
     // every selected id's descendants. Dedup via a Set.
     if (ids.length > 1) {
-      const out = new Set<string>()
+      const out = new Set<string>();
       for (const id of ids) {
-        if (id !== sourceId) out.add(id)
-        for (const d of state.getDescendants(id)) out.add(d.id)
+        if (id !== sourceId) out.add(id);
+        for (const d of state.getDescendants(id)) out.add(d.id);
       }
-      return [...out]
+      return [...out];
     }
-    return state.getDescendants(sourceId).map((d) => d.id)
-  }, [])
+    return state.getDescendants(sourceId).map((d) => d.id);
+  }, []);
 
   const handleDragStart = useCallback(
     ({ sourceId }: { sourceId: string }) => {
-      setDraggingId(sourceId)
-      controller.start(sourceId)
+      setDraggingId(sourceId);
+      controller.start(sourceId);
     },
     [controller],
-  )
+  );
 
-  return { draggingId, intent, handleDragEnd, getDragGroup, handleDragStart }
+  return { draggingId, intent, handleDragEnd, getDragGroup, handleDragStart };
 }

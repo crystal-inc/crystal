@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
+import { sceneTargetKey } from '@repo/engine/scene';
 import { renderWithDoc } from '../../../_test-utils';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import {
@@ -223,14 +224,17 @@ describe('SidebarHomeView', () => {
       return 1;
     });
 
-    const { container, doc } = await renderView();
+    const { doc } = await renderView();
     const selectedId = doc.getPages()[0]?.sceneGraph.getRootIds()[0];
     expect(selectedId).toBeDefined();
     const scrollArea = screen.getByRole('region', { name: 'Layers' });
-    const selectedRow = container.querySelector<HTMLElement>(
-      `[data-layer-id="${selectedId}"]`,
-    );
-    expect(selectedRow).not.toBeNull();
+    const selectedRow = screen
+      .getAllByRole('treeitem')
+      .find(
+        (row) =>
+          row.dataset.layerKey === sceneTargetKey(nodeSceneTarget(selectedId!)),
+      );
+    expect(selectedRow).toBeDefined();
 
     Object.defineProperty(scrollArea, 'clientHeight', {
       configurable: true,

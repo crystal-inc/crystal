@@ -9,23 +9,18 @@ import {
 } from '@repo/ui-kit/icons';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { focusNodes } from '@/features/editor/core/operations/interactive';
-import {
-  requireGraph,
-  useSceneNode,
-} from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection';
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
 import { useLayersContext } from '../context/LayersContext';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
-import { resolveChildrenIds } from '@repo/engine/scene';
+import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
-import { useSelectedIds } from '@/features/editor/core/hooks/useSelection';
 import {
-  nodeSceneTarget,
   nodeSceneTargets,
   sceneSelectionNodeIds,
 } from '@/features/editor/core/selection/sceneSelection';
+import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 
 interface NodeIcon {
   icon: IconComponent;
@@ -42,31 +37,37 @@ function getNodeIcon(node: BaseNode | undefined): NodeIcon {
 }
 
 export interface LayersRowProps {
-  nodeId: string;
+  target: SceneTarget;
+  node: BaseNode;
   depth: number;
+  hasChildren: boolean;
   isDropTarget?: boolean;
 }
 
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
-export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
-  const selectedIds = useSelectedIds();
+export function LayersRow({
+  target,
+  node,
+  depth,
+  hasChildren,
+  isDropTarget,
+}: LayersRowProps) {
+  const selection = useSceneSelection();
   const select = useSelectionStore((s) => s.select);
   const toggleSelect = useSelectionStore((s) => s.toggleSelect);
   const setHovered = useSelectionStore((s) => s.setHovered);
   const {
-    state: { collapsedIds, renamingNodeId, lastInteractedRowId },
+    state: { collapsedKeys, renamingNodeId, lastInteractedRowId },
     actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
   } = useLayersContext();
 
-  const node = useSceneNode(nodeId);
-  const nodeName = node?.name;
-  const hasChildren = node
-    ? resolveChildrenIds(requireGraph(), node).length > 0
-    : false;
-  const isVisible = node?.components.appearance.visible ?? true;
-  const isCollapsed = collapsedIds.has(nodeId);
-  const isSelected = selectedIds.has(nodeId);
-  const isRenaming = renamingNodeId === nodeId;
+  const key = sceneTargetKey(target);
+  const nodeName = node.name;
+  const isVisible = node.components.appearance.visible;
+  const isCollapsed = collapsedKeys.has(key);
+  const isSelected = selection.targets.has(key);
+  const nodeId = target.kind === 'node' ? target.nodeId : null;
+  const isRenaming = nodeId !== null && renamingNodeId === nodeId;
 
   /**
    * Snapshot of the multi-selection at the start of a possible dblclick
@@ -78,6 +79,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
   const preClickSelectionRef = useRef<readonly string[] | null>(null);
 
   const handlePointerDown = () => {
+    if (nodeId === null) return;
     const current = sceneSelectionNodeIds(
       useSelectionStore.getState().selection,
     );
@@ -94,15 +96,16 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       return;
     }
     if (e.shiftKey) {
-      toggleSelect(nodeSceneTarget(nodeId));
+      toggleSelect(target);
     } else {
-      select(nodeSceneTarget(nodeId));
+      select(target);
     }
-    setLastInteractedRowId(nodeId);
+    if (nodeId !== null) setLastInteractedRowId(nodeId);
   };
 
   const handleDoubleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (nodeId === null) return;
     const restore = preClickSelectionRef.current;
     if (restore && restore.length >= 2) {
       useSelectionStore.getState().setSelection(nodeSceneTargets(restore));
@@ -117,12 +120,13 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
       type='button'
       role='treeitem'
       aria-label={nodeName}
+      data-layer-key={key}
       aria-selected={isSelected}
       aria-level={depth + 1}
       onPointerDown={handlePointerDown}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
-      onMouseEnter={() => setHovered(nodeSceneTarget(nodeId))}
+      onMouseEnter={() => setHovered(target)}
       onMouseLeave={() => setHovered(null)}
       // Tree-item disclosure: announce collapsed/expanded state and let the
       // keyboard expand/collapse via Arrow keys (the chevron below is a
@@ -132,10 +136,10 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
         if (!hasChildren) return;
         if (e.key === 'ArrowRight' && isCollapsed) {
           e.preventDefault();
-          toggleCollapse(nodeId);
+          toggleCollapse(key);
         } else if (e.key === 'ArrowLeft' && !isCollapsed) {
           e.preventDefault();
-          toggleCollapse(nodeId);
+          toggleCollapse(key);
         }
       }}
       className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
@@ -158,7 +162,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
-            toggleCollapse(nodeId);
+            toggleCollapse(key);
           }}
         >
           <ChevronDown
@@ -177,7 +181,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
             onPointerDown={(e) => e.stopPropagation()}
             onDoubleClick={(e) => {
               e.stopPropagation();
-              focusNodes([nodeId]);
+              if (nodeId !== null) focusNodes([nodeId]);
             }}
           >
             <Icon size={12} {...iconProps} />
