@@ -141,12 +141,16 @@ describe('SidebarHomeView', () => {
 
     await user.click(screen.getByRole('button', { name: 'Variables' }));
     expect(
-      screen.getByRole('button', { name: 'Variables' }).getAttribute('aria-pressed'),
+      screen
+        .getByRole('button', { name: 'Variables' })
+        .getAttribute('aria-pressed'),
     ).toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'Variables' }));
     expect(
-      screen.getByRole('button', { name: 'Variables' }).getAttribute('aria-pressed'),
+      screen
+        .getByRole('button', { name: 'Variables' })
+        .getAttribute('aria-pressed'),
     ).toBe('false');
 
     // Marketplace, Assets and Plugins are gone — nothing ships behind them.
@@ -172,7 +176,9 @@ describe('SidebarHomeView', () => {
   it('does not render an empty Tasks section', async () => {
     const { user } = await renderView();
 
-    expect(screen.queryByRole('heading', { level: 2, name: 'Tasks' })).toBeNull();
+    expect(
+      screen.queryByRole('heading', { level: 2, name: 'Tasks' }),
+    ).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
 

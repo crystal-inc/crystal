@@ -7,10 +7,7 @@ export interface AiChatTranscriptProps {
   endRef?: Ref<HTMLDivElement>;
 }
 
-export function AiChatTranscript({
-  messages,
-  endRef,
-}: AiChatTranscriptProps) {
+export function AiChatTranscript({ messages, endRef }: AiChatTranscriptProps) {
   return (
     <ScrollArea
       role='log'
