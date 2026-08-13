@@ -31,14 +31,41 @@ describe('emitEffectsFilter', () => {
 
   it('reports backdrop-unsupported for backgroundBlur (never-silent) and emits no filter', () => {
     const ctx = makeCtx();
-    const ref = emitEffectsFilter([{ type: 'backgroundBlur', visible: true, radius: 8 }], ctx);
+    const ref = emitEffectsFilter(
+      [{ type: 'backgroundBlur', visible: true, radius: 8 }],
+      ctx,
+    );
     expect(ref).toBeNull();
-    expect(ctx.degradations.some((d) => d.code === 'backdrop-unsupported')).toBe(true);
+    expect(
+      ctx.degradations.some((d) => d.code === 'backdrop-unsupported'),
+    ).toBe(true);
   });
 
   it('skips hidden effects', () => {
     const ctx = makeCtx();
-    const ref = emitEffectsFilter([{ type: 'dropShadow', visible: false, radius: 4 }], ctx);
+    const ref = emitEffectsFilter(
+      [{ type: 'dropShadow', visible: false, radius: 4 }],
+      ctx,
+    );
     expect(ref).toBeNull();
+  });
+
+  it('expands a user-space filter for an offset shadow instead of clipping it at the source box', () => {
+    const ctx = makeCtx();
+    emitEffectsFilter(
+      [
+        {
+          type: 'dropShadow',
+          visible: true,
+          radius: 4,
+          offset: { x: 100, y: 0 },
+        },
+      ],
+      ctx,
+      { width: 20, height: 10 },
+    );
+    expect(ctx.defs.join('')).toContain(
+      'filterUnits="userSpaceOnUse" x="0" y="-6" width="126" height="22"',
+    );
   });
 });

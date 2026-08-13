@@ -48,6 +48,7 @@ function innerShadowPrimitives(e: Effect, precision: number): string {
 export function emitEffectsFilter(
   effects: readonly Effect[],
   ctx: SerializeContext,
+  bounds?: { readonly width: number; readonly height: number },
 ): string | null {
   const prims: string[] = [];
   for (const e of effects) {
@@ -57,13 +58,18 @@ export function emitEffectsFilter(
         prims.push(dropShadowPrimitive(e, ctx.precision));
         break;
       case 'blur':
-        prims.push(`<feGaussianBlur stdDeviation="${stdDev(e.radius, ctx.precision)}"/>`);
+        prims.push(
+          `<feGaussianBlur stdDeviation="${stdDev(e.radius, ctx.precision)}"/>`,
+        );
         break;
       case 'innerShadow':
         prims.push(innerShadowPrimitives(e, ctx.precision));
         break;
       case 'backgroundBlur':
-        ctx.addDegradation('backdrop-unsupported', 'backgroundBlur has no SVG equivalent');
+        ctx.addDegradation(
+          'backdrop-unsupported',
+          'backgroundBlur has no SVG equivalent',
+        );
         break;
       default:
         // A new effect type must state its SVG mapping — or say it has none, as
@@ -74,8 +80,41 @@ export function emitEffectsFilter(
   }
   if (prims.length === 0) return null;
   const id = ctx.nextId('filter');
-  ctx.defs.push(
-    `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%">${prims.join('')}</filter>`,
-  );
+  const region = bounds
+    ? effectRegion(effects, bounds.width, bounds.height, ctx.precision)
+    : 'x="-50%" y="-50%" width="200%" height="200%"';
+  ctx.defs.push(`<filter id="${id}" ${region}>${prims.join('')}</filter>`);
   return `url(#${id})`;
+}
+
+function effectRegion(
+  effects: readonly Effect[],
+  width: number,
+  height: number,
+  precision: number,
+): string {
+  let minX = 0;
+  let minY = 0;
+  let maxX = width;
+  let maxY = height;
+  for (const effect of effects) {
+    if (!effect.visible) continue;
+    const pad = Math.max(effect.radius, 0) * 1.5;
+    if (effect.type === 'blur') {
+      minX = Math.min(minX, -pad);
+      minY = Math.min(minY, -pad);
+      maxX = Math.max(maxX, width + pad);
+      maxY = Math.max(maxY, height + pad);
+      continue;
+    }
+    if (effect.type === 'dropShadow') {
+      const dx = effect.offset?.x ?? 0;
+      const dy = effect.offset?.y ?? 0;
+      minX = Math.min(minX, dx - pad);
+      minY = Math.min(minY, dy - pad);
+      maxX = Math.max(maxX, width + dx + pad);
+      maxY = Math.max(maxY, height + dy + pad);
+    }
+  }
+  return `filterUnits="userSpaceOnUse" x="${fmt(minX, precision)}" y="${fmt(minY, precision)}" width="${fmt(maxX - minX, precision)}" height="${fmt(maxY - minY, precision)}"`;
 }

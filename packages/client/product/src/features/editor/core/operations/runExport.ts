@@ -10,6 +10,8 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
+import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
 import { saveFile } from '@/platform/saveFile';
 
@@ -157,6 +159,7 @@ async function runExportUnsafe(
     const { svg, report } = serializeNodeToSvg(graph, nodeId, {
       text: createTextGeometryProvider(graph),
       contentsOnly: setting.contentsOnly ?? true,
+      scene: svgExportSceneContext(getCurrentDoc(), graph),
     });
     const save = await saveFile(svg, filename, MIME.svg);
     if (save !== 'saved') {
@@ -215,9 +218,7 @@ async function runExportUnsafe(
       };
     }
     bounds = { width: target.width, height: target.height };
-    contentsOnly = target.kind === 'slice-region'
-      ? false
-      : target.contentsOnly;
+    contentsOnly = target.kind === 'slice-region' ? false : target.contentsOnly;
   }
 
   // Both hosts resolve asynchronously: web steps a budgeted job across frames,
@@ -280,7 +281,9 @@ async function runExportUnsafe(
  * produced it — the never-silent contract stated once.
  */
 function notifyApproximations(filename: string, report: ExportReport): void {
-  const dropped = report.outcomes.filter((outcome) => outcome.kind !== 'vector').length;
+  const dropped = report.outcomes.filter(
+    (outcome) => outcome.kind !== 'vector',
+  ).length;
   if (dropped === 0) return;
   notify(
     `Exported ${filename} with ${dropped} approximation${dropped === 1 ? '' : 's'}`,

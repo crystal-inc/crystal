@@ -17,6 +17,7 @@ import {
 } from '@/features/editor/core/engine/editorExportCapability';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
 import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
+import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
 
 interface ExportPortDeps {
   getGraph(doc: WorkspaceDoc): SceneGraphLike;
@@ -59,6 +60,7 @@ export function createExportPort(
         return deps.serializeSvg(graph, id, {
           text: deps.createText(graph),
           contentsOnly: opts.contentsOnly ?? true,
+          scene: svgExportSceneContext(doc, graph),
         }).svg;
       }
 
@@ -74,9 +76,8 @@ export function createExportPort(
         ? resolveExportTarget(graph, id, requestedContentsOnly)
         : null;
       const visual = isRaster ? target : getNodeVisualBounds(graph, id);
-      const contentsOnly = target?.kind === 'slice-region'
-        ? false
-        : requestedContentsOnly;
+      const contentsOnly =
+        target?.kind === 'slice-region' ? false : requestedContentsOnly;
       const result = await channel.exportNode(id, {
         format: opts.format,
         scale: opts.scale ?? 1,
