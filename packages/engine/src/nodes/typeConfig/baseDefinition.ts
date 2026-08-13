@@ -56,6 +56,9 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
     alwaysPixelSnaps: false,
     transformWritePrecision: 'rounded',
   },
+  exporting: {
+    framing: 'node-subtree',
+  },
   autoLayout: {
     participates: true,
     hosts: false,

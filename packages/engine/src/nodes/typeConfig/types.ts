@@ -136,6 +136,13 @@ export interface GeometryConfig {
   transformWritePrecision: 'rounded' | 'exact';
 }
 
+export interface ExportConfig {
+  /** What selecting this node means at an export boundary. A document region
+   * composes the complete scene and uses this node's transformed box only as
+   * the final crop; it never selects this node's subtree. */
+  framing: 'node-subtree' | 'document-region';
+}
+
 export interface AutoLayoutConfig {
   /** Participates in flex-style auto-layout flow when nested in a flow frame. */
   participates: boolean;
@@ -279,6 +286,7 @@ export interface NodeTypeDefinition<Type extends NodeType> {
   hitTest: HitTestConfig;
   parenting: ParentingConfig;
   geometry: GeometryConfig;
+  exporting: ExportConfig;
   autoLayout: AutoLayoutConfig;
   creation: CreationDefinition<Type>;
   editing: EditingConfig;
