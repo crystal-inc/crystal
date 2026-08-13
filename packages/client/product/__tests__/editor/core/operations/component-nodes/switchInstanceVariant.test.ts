@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import { resolveSceneTarget } from '@repo/engine/scene';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { switchInstanceVariant } from '@/features/editor/core/operations/component-nodes/switchInstanceVariant';
+import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import { openEditorDoc } from '../../../../_editorDoc';
 
 /**
@@ -55,7 +58,14 @@ async function componentWithTwoSizes() {
     largeVariantId,
     instanceId: instance.data!.instanceId,
     boxOf: (id: string) => {
-      const { width, height } = graph.getNode(id)!.components.transform;
+      const resolved = resolveSceneTarget({
+        pageId: doc.getPages()[0]!.id,
+        graph,
+        components: doc.componentIndex,
+        target: { kind: 'node', nodeId: id },
+      });
+      if (resolved === undefined) throw new Error('expected resolved instance');
+      const { width, height } = resolved.node.components.transform;
       return { width, height };
     },
   };
@@ -97,14 +107,32 @@ describe('switchInstanceVariant', () => {
   it('leaves a RESIZED instance at the size the user gave it', async () => {
     // The size is the user's answer, not the component's. Adopting here would
     // silently discard a deliberate change on a switch.
-    const { doc, graph, largeVariantId, instanceId, boxOf } =
+    const { graph, largeVariantId, instanceId, boxOf } =
       await componentWithTwoSizes();
-    await doc.atomic('resize instance', () => {
-      graph.updateComponent(instanceId, 'transform', {
-        width: 300,
-        height: 150,
-      });
-    });
+    await commitEditIntents(
+      'Resize instance',
+      [
+        createSetPropertyIntent(
+          { kind: 'node', nodeId: instanceId },
+          {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['width'],
+          },
+          300,
+        ),
+        createSetPropertyIntent(
+          { kind: 'node', nodeId: instanceId },
+          {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['height'],
+          },
+          150,
+        ),
+      ],
+      graph,
+    );
 
     await switchInstanceVariant({ instanceId, variantId: largeVariantId });
 
@@ -112,13 +140,20 @@ describe('switchInstanceVariant', () => {
   });
 
   it('preserves the whole box when one dimension has an explicit source', async () => {
-    const { doc, graph, largeVariantId, instanceId, boxOf } =
+    const { graph, largeVariantId, instanceId, boxOf } =
       await componentWithTwoSizes();
-    await doc.atomic('bind instance width', () => {
-      graph.updateComponent(instanceId, 'valueSources', {
-        sources: { 'transform:width': { source: '{card.width}' } },
-      });
-    });
+    await commitEditIntents(
+      'Bind instance width',
+      [
+        {
+          kind: 'set-binding-source',
+          target: { kind: 'node', nodeId: instanceId },
+          binding: { kind: 'transform', field: 'width' },
+          source: { source: '{card.width}' },
+        },
+      ],
+      graph,
+    );
 
     await switchInstanceVariant({ instanceId, variantId: largeVariantId });
 
@@ -127,9 +162,14 @@ describe('switchInstanceVariant', () => {
       height: SMALL.height,
     });
     expect(
-      graph.getNode(instanceId)!.components.valueSources?.sources[
-        'transform:width'
-      ],
+      graph
+        .getNode(instanceId)!
+        .components.instanceOverrides?.properties.find(
+          (override) =>
+            override.property.kind === 'component-field' &&
+            override.property.component === 'transform' &&
+            override.property.path[0] === 'width',
+        )?.value.valueSource,
     ).toEqual({ source: '{card.width}' });
   });
 
