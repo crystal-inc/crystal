@@ -1,26 +1,31 @@
 import { useRef, useState } from 'react';
-import { generateId } from '@repo/shared';
-import { Bookshelf, ChatAdd } from '@repo/ui-kit/icons';
+import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
+import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
-import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
-import { useDeferredAutoFocus, useDraftEditor } from '@repo/ui-kit/hooks';
+import { useSceneRootIds } from '@/features/editor/core/stores/scene';
 import { Layers } from '@/features/editor/ui/layers';
-import { AppShell } from '@/shared/app-shell';
+import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
+import {
+  AppShell,
+  CONTROL_HEIGHT,
+  CONTROL_ROW_INSET,
+  PROPERTIES_PANEL_DEFAULT_WIDTH,
+  RIGHT_PANEL_MODULE_RADIUS,
+  WORK_SURFACE_GUTTER,
+} from '@/shared/app-shell';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { useWorkSpace } from './WorkSpaceContext';
 
 /** How many tasks the list shows before the "Show more" affordance appears. */
 const COLLAPSED_TASK_COUNT = 5;
 
-interface Chat {
-  id: string;
-  title: string;
-}
+const ACTION_CONTROL_CLASS =
+  'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
 
 /**
  * Default left-panel view: workspace actions, the task list, and the layer
- * tree. The task list is local, in-memory placeholder state until chats get a
- * persistence seam of their own.
+ * tree. Tasks belong to the shared workspace model, so this remains in step
+ * with the primary workspace panel.
  *
  * Every row here speaks the `content` menu emphasis rather than the shell's
  * `chrome` one, so the actions and tasks match the layer rows they sit above
@@ -28,188 +33,151 @@ interface Chat {
  */
 export function SidebarHomeView() {
   const workSpace = useWorkSpace();
+  const rootLayerIds = useSceneRootIds();
   const layersScrollContainerRef = useRef<HTMLDivElement>(null);
-  const [chats, setChats] = useState<ReadonlyArray<Chat>>([]);
-  const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
-  const [editingChatId, setEditingChatId] = useState<string | null>(null);
-  const [showAllChats, setShowAllChats] = useState(false);
-  const visibleChats = showAllChats
-    ? chats
-    : chats.slice(0, COLLAPSED_TASK_COUNT);
-
-  const createChat = () => {
-    const id = `chat-${generateId()}`;
-    setChats((current) => [{ id, title: 'Untitled chat' }, ...current]);
-    setSelectedChatId(id);
-  };
-
-  const duplicateChat = (chatId: string) => {
-    setChats((current) => {
-      const index = current.findIndex((chat) => chat.id === chatId);
-      if (index === -1) return current;
-      const copy = { ...current[index]!, id: `chat-${generateId()}` };
-      return [
-        ...current.slice(0, index + 1),
-        copy,
-        ...current.slice(index + 1),
-      ];
-    });
-  };
-
-  const renameChat = (chatId: string, title: string) => {
-    const next = title.trim();
-    if (!next) return;
-    setChats((current) =>
-      current.map((chat) =>
-        chat.id === chatId ? { ...chat, title: next } : chat,
-      ),
-    );
-  };
-
-  const removeChat = (chatId: string) => {
-    setChats((current) => current.filter((chat) => chat.id !== chatId));
-    setSelectedChatId((current) => (current === chatId ? null : current));
-    setEditingChatId((current) => (current === chatId ? null : current));
-  };
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [showAllTasks, setShowAllTasks] = useState(false);
+  const visibleTasks = showAllTasks
+    ? workSpace.tasks
+    : workSpace.tasks.slice(0, COLLAPSED_TASK_COUNT);
+  const hasLayers = rootLayerIds.length > 0;
 
   return (
     <Layers.Provider scrollContainerRef={layersScrollContainerRef}>
-      {/* Only the layer tree scrolls. The actions and the task list are a fixed
-          header above it, so scrolling a deep tree never pushes them out of
-          reach — and the tree keeps the full remaining height to itself. */}
-      <div className='flex min-h-0 flex-1 flex-col'>
-        <div className='shrink-0'>
-          <AppShell.Menu.Nav
-            aria-label='Workspace actions'
-            inset='compact'
-            className='pb-1'
+      <div
+        className='pointer-events-none absolute bottom-20 z-40 flex flex-col'
+        style={{
+          left: WORK_SURFACE_GUTTER,
+          top: CONTROL_ROW_INSET,
+          gap: CONTROL_ROW_INSET,
+          width: PROPERTIES_PANEL_DEFAULT_WIDTH,
+        }}
+      >
+        <div
+          role='group'
+          aria-label='Workspace actions'
+          className='pointer-events-auto flex shrink-0 items-center gap-2'
+        >
+          <button
+            type='button'
+            aria-label='Variables'
+            aria-pressed={workSpace.open && workSpace.view.kind === 'variables'}
+            className={ACTION_CONTROL_CLASS}
+            style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
+            onClick={workSpace.showVariables}
           >
-            <AppShell.Menu.Button emphasis='content' onClick={createChat}>
-              <ChatAdd aria-hidden='true' strokeWidth={1.5} />
-              <span className='truncate'>New chat</span>
-            </AppShell.Menu.Button>
-            <AppShell.Menu.Button
-              emphasis='content'
-              pressed={workSpace.open}
-              onClick={workSpace.toggle}
+            <ColorsIcon aria-hidden='true' size={16} strokeWidth={1.5} />
+          </button>
+
+          <button
+            type='button'
+            className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium`}
+            style={{ height: CONTROL_HEIGHT }}
+            onClick={workSpace.createTask}
+          >
+            <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
+            <span className='truncate text-foreground-subtle font-medium'>
+              New task
+            </span>
+          </button>
+        </div>
+
+        {visibleTasks.length > 0 ? (
+          <FloatingContainer
+            as='section'
+            aria-label='Tasks'
+            radius={RIGHT_PANEL_MODULE_RADIUS}
+            className='pointer-events-auto shrink-0 px-1 py-2'
+          >
+            <div
+              role='heading'
+              aria-level={2}
+              className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
             >
-              <Bookshelf aria-hidden='true' strokeWidth={1.5} />
-              <span className='truncate'>Variables</span>
-            </AppShell.Menu.Button>
-          </AppShell.Menu.Nav>
+              Tasks
+            </div>
 
-          {/* The `+` is the empty state: an idle section says what it is and
-              how to fill it in one row, with no placeholder sentence to read
-              past once there ARE tasks. */}
-          <AppShell.Menu.SectionLabel
-            role='heading'
-            aria-level={2}
-            empty={visibleChats.length === 0}
-            action={<SectionAddButton label='New task' onClick={createChat} />}
-          >
-            Tasks
-          </AppShell.Menu.SectionLabel>
-
-          {visibleChats.length > 0 && (
             <div className='flex flex-col gap-0.5 px-1'>
               {/* The menu stays mounted and only its CHILD swaps for the
                   rename input. Unmounting the menu instead makes its
                   focus-return land on whatever is left, which blurs the
                   freshly-focused input and drops straight back out of edit
                   mode. */}
-              {visibleChats.map((chat) => (
+              {visibleTasks.map((task) => (
                 <RenameDuplicateDeleteMenu
-                  key={chat.id}
-                  onRename={() => setEditingChatId(chat.id)}
-                  onDuplicate={() => duplicateChat(chat.id)}
-                  onDelete={() => removeChat(chat.id)}
+                  key={task.id}
+                  onRename={() => setEditingTaskId(task.id)}
+                  onDuplicate={() => workSpace.duplicateTask(task.id)}
+                  onDelete={() => {
+                    workSpace.removeTask(task.id);
+                    setEditingTaskId((current) =>
+                      current === task.id ? null : current,
+                    );
+                  }}
                 >
-                  {chat.id === editingChatId ? (
+                  {task.id === editingTaskId ? (
                     <TaskNameInput
-                      title={chat.title}
-                      onRename={(title) => renameChat(chat.id, title)}
-                      onFinish={() => setEditingChatId(null)}
+                      title={task.title}
+                      onRename={(title) => workSpace.renameTask(task.id, title)}
+                      onFinish={() => setEditingTaskId(null)}
                     />
                   ) : (
                     <AppShell.Menu.Button
                       emphasis='content'
-                      pressed={chat.id === selectedChatId}
-                      onClick={() => setSelectedChatId(chat.id)}
-                      onDoubleClick={() => setEditingChatId(chat.id)}
+                      pressed={
+                        workSpace.open &&
+                        workSpace.view.kind === 'chat' &&
+                        workSpace.view.taskId === task.id
+                      }
+                      onClick={() => workSpace.selectTask(task.id)}
+                      onDoubleClick={() => setEditingTaskId(task.id)}
                     >
-                      <span className='truncate'>{chat.title}</span>
+                      <span className='truncate'>{task.title}</span>
                     </AppShell.Menu.Button>
                   )}
                 </RenameDuplicateDeleteMenu>
               ))}
 
-              {chats.length > COLLAPSED_TASK_COUNT && (
+              {workSpace.tasks.length > COLLAPSED_TASK_COUNT && (
                 <AppShell.Menu.Button
                   emphasis='content'
-                  onClick={() => setShowAllChats((current) => !current)}
+                  onClick={() => setShowAllTasks((current) => !current)}
                   className='text-foreground-muted'
                 >
-                  {showAllChats ? 'Show less' : 'Show more'}
+                  {showAllTasks ? 'Show less' : 'Show more'}
                 </AppShell.Menu.Button>
               )}
             </div>
-          )}
+          </FloatingContainer>
+        ) : null}
 
-          <AppShell.Menu.SectionLabel
-            id='sidebar-layers-heading'
-            role='heading'
-            aria-level={2}
+        {hasLayers ? (
+          <FloatingContainer
+            as='section'
+            aria-labelledby='sidebar-layers-heading'
+            radius={RIGHT_PANEL_MODULE_RADIUS}
+            className='pointer-events-auto flex h-fit min-h-0 max-h-full flex-col px-1 py-2'
           >
-            Layers
-          </AppShell.Menu.SectionLabel>
-        </div>
+            <div
+              id='sidebar-layers-heading'
+              role='heading'
+              aria-level={2}
+              className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+            >
+              Layers
+            </div>
 
-        <ScrollArea
-          ref={layersScrollContainerRef}
-          role='region'
-          aria-labelledby='sidebar-layers-heading'
-          className='min-h-0 flex-1'
-        >
-          <div className='pb-4'>
-            <Layers.Tree />
-          </div>
-        </ScrollArea>
+            <ScrollArea
+              ref={layersScrollContainerRef}
+              className='min-h-0 flex-1'
+            >
+              <div className='pb-2'>
+                <Layers.Tree />
+              </div>
+            </ScrollArea>
+          </FloatingContainer>
+        ) : null}
       </div>
     </Layers.Provider>
-  );
-}
-
-/** Inline rename for a task row — same draft/commit/cancel contract as the
- *  page tab's rename, so both lists behave identically under Enter / Escape /
- *  blur. */
-function TaskNameInput({
-  title,
-  onRename,
-  onFinish,
-}: {
-  title: string;
-  onRename: (next: string) => void;
-  onFinish: () => void;
-}) {
-  const { bindings } = useDraftEditor<string>({
-    external: title,
-    onCommit: onRename,
-  });
-  const focusRef = useDeferredAutoFocus<HTMLInputElement>();
-
-  return (
-    <div className='h-7 w-full'>
-      <input
-        ref={focusRef}
-        type='text'
-        aria-label='Task name'
-        {...bindings}
-        onBlur={() => {
-          bindings.onBlur();
-          onFinish();
-        }}
-        className='h-full w-full rounded-[10px] bg-app-control-hover px-2 text-section-label font-normal text-foreground outline-none'
-      />
-    </div>
   );
 }
