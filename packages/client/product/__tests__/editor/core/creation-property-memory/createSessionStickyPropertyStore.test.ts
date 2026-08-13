@@ -398,7 +398,7 @@ describe('creationPropertyMemory', () => {
     expect(memory.removes()).toEqual(['creationPropertyMemory:text']);
   });
 
-  it('roundtrips every valid frame size through session memory', () => {
+  it('roundtrips every canonical frame size through session memory', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 100_000 }),
@@ -414,6 +414,18 @@ describe('creationPropertyMemory', () => {
         },
       ),
     );
+  });
+
+  it('stores fractional frame sizes as canonical whole-pixel extents', () => {
+    const memory = createMemoryStorage();
+    const store = createCreationPropertyMemory(memory.port);
+
+    expect(store.capture('frame', { width: 240.5, height: 160.25 })).toBe(true);
+    expect(store.get('frame')).toEqual({ width: 241, height: 160 });
+    expect(memory.raw()).toEqual({
+      version: 1,
+      value: { width: 241, height: 160 },
+    });
   });
 
   it('resets frame memory without touching non-sticky types', () => {

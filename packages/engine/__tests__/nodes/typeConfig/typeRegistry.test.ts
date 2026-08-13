@@ -24,6 +24,10 @@ import type {
   CreationPropertyFieldDefinitions,
   DirectCreationInteraction,
 } from '../../../src/nodes/typeConfig/types';
+import {
+  FRAME_CREATION_PROPERTY_VIEWPORT_BOX,
+  RESPONSIVE_VIEWPORT_BOX_100,
+} from './creationInteractionFixtures';
 
 interface OptionalCreationPropertiesFixture {
   readonly optionalProperty?: string;
@@ -43,30 +47,21 @@ function assertDefinitionTypeContracts(): void {
   const exhaustiveDescriptors: CreationPropertyFieldDefinitions<OptionalCreationPropertiesFixture> =
     missingOptionalDescriptor;
   void exhaustiveDescriptors;
+
+  const frameInteraction: DirectCreationInteraction<'frame'> =
+    FRAME_CREATION_PROPERTY_VIEWPORT_BOX;
+  // @ts-expect-error Rect has no size-bearing creation properties.
+  const rectInteraction: DirectCreationInteraction<'rect'> =
+    FRAME_CREATION_PROPERTY_VIEWPORT_BOX;
+  // @ts-expect-error Text properties do not supply viewport-box width/height.
+  const textInteraction: DirectCreationInteraction<'text'> =
+    FRAME_CREATION_PROPERTY_VIEWPORT_BOX;
+  void frameInteraction;
+  void rectInteraction;
+  void textInteraction;
 }
 
 void assertDefinitionTypeContracts;
-
-const VIEWPORT_BOX_BEHAVIOR = {
-  kind: 'viewport-box',
-  click: {
-    size: {
-      kind: 'responsive-max',
-      maxSize: { width: 100, height: 100 },
-    },
-    anchor: 'center',
-  },
-  drag: { geometry: 'bounds' },
-} satisfies DirectCreationInteraction;
-
-const FRAME_VIEWPORT_BOX_BEHAVIOR = {
-  kind: 'viewport-box',
-  click: {
-    size: { kind: 'creation-properties' },
-    anchor: 'center',
-  },
-  drag: { geometry: 'bounds' },
-} satisfies DirectCreationInteraction;
 
 const SECTION_VIEWPORT_BOX_BEHAVIOR = {
   kind: 'viewport-box',
@@ -103,18 +98,18 @@ const TEXT_BEHAVIOR = {
 } satisfies DirectCreationInteraction;
 
 const EXPECTED_CREATION_BEHAVIOR = {
-  frame: FRAME_VIEWPORT_BOX_BEHAVIOR,
+  frame: FRAME_CREATION_PROPERTY_VIEWPORT_BOX,
   group: null,
-  rect: VIEWPORT_BOX_BEHAVIOR,
-  ellipse: VIEWPORT_BOX_BEHAVIOR,
-  polygon: VIEWPORT_BOX_BEHAVIOR,
-  star: VIEWPORT_BOX_BEHAVIOR,
+  rect: RESPONSIVE_VIEWPORT_BOX_100,
+  ellipse: RESPONSIVE_VIEWPORT_BOX_100,
+  polygon: RESPONSIVE_VIEWPORT_BOX_100,
+  star: RESPONSIVE_VIEWPORT_BOX_100,
   text: TEXT_BEHAVIOR,
   line: LINEAR_SEGMENT_BEHAVIOR,
   arrow: LINEAR_SEGMENT_BEHAVIOR,
   image: { kind: 'asset-placement' },
   path: null,
-  slice: VIEWPORT_BOX_BEHAVIOR,
+  slice: RESPONSIVE_VIEWPORT_BOX_100,
   section: SECTION_VIEWPORT_BOX_BEHAVIOR,
 } satisfies Record<NodeType, DirectCreationInteraction>;
 
@@ -162,23 +157,15 @@ describe('NODE_TYPE_DEFINITIONS', () => {
       'star',
       'slice',
     ] as const) {
-      expect(NODE_TYPE_DEFINITIONS[type].creation.interaction).toEqual({
-        kind: 'viewport-box',
-        click: {
-          size: {
-            kind: 'responsive-max',
-            maxSize: { width: 100, height: 100 },
-          },
-          anchor: 'center',
-        },
-        drag: { geometry: 'bounds' },
-      });
+      expect(NODE_TYPE_DEFINITIONS[type].creation.interaction).toEqual(
+        RESPONSIVE_VIEWPORT_BOX_100,
+      );
     }
   });
 
   it('frame uses creation properties for viewport-box click size', () => {
     expect(NODE_TYPE_DEFINITIONS.frame.creation.interaction).toEqual(
-      FRAME_VIEWPORT_BOX_BEHAVIOR,
+      FRAME_CREATION_PROPERTY_VIEWPORT_BOX,
     );
   });
 

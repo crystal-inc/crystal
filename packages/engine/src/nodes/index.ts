@@ -50,7 +50,7 @@ export {
   type TransformGeometryResult,
 } from './parseTransformGeometry';
 export { setIdGenerator, generateId } from '@repo/shared';
-export { roundTransform } from './roundTransform';
+export { roundExtent, roundTransform } from './roundTransform';
 export { normalizeTransformForWrite } from './normalizeTransformForWrite';
 export { cloneNode, clonePaint } from './clone';
 export type { CloneMode } from './cloneMode';
@@ -125,6 +125,7 @@ export type {
   TextCreationProperties,
 } from './text/textCreationProperties';
 export {
+  canonicalizeFrameCreationSize,
   DEFAULT_FRAME_CREATION_PROPERTIES,
   FRAME_CREATION_PROPERTY_FIELD_CONFIG,
 } from './frame/frameCreationProperties';
