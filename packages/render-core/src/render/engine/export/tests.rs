@@ -148,6 +148,40 @@ fn read_image_px(image: &Image, x: i32, y: i32) -> [u8; 4] {
     px
 }
 
+fn decoded_slice_asset(
+    pool: &ShapesPool,
+    slice_id: u32,
+    width: i32,
+    height: i32,
+    format: u32,
+) -> Image {
+    let modifiers = Modifiers::new();
+    let mut surface =
+        surfaces::raster_n32_premul((width, height)).expect("raster surface");
+    let base = slice_region_base(pool, &modifiers, slice_id, 1.0).expect("slice crop");
+    let clear = if format == EXPORT_FORMAT_JPEG {
+        Color::WHITE
+    } else {
+        Color::TRANSPARENT
+    };
+    paint_export_roots(
+        surface.canvas(),
+        pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        pool.roots(),
+        &base,
+        1.0,
+        clear,
+    );
+    let bytes =
+        encode_export(&surface.image_snapshot(), None, format, 100).expect("asset bytes");
+    Image::from_encoded(skia_safe::Data::new_copy(&bytes)).expect("decode Slice asset")
+}
+
 /// The ctx-agnostic export paint core + PNG/JPEG encode, exercised on a CPU
 /// raster surface (no GPU context in `cargo test`). Pins: the encoded bytes are
 /// a valid PNG whose dimensions are exactly `bounds × scale`, the interior is
@@ -286,6 +320,190 @@ fn slice_region_composes_the_scene_then_crops_without_painting_its_guide() {
         &read_image_px(&decoded, 1, 5)[0..3],
         &[255, 0, 0],
         "content outside the blue node remains the lower red root, never the green Slice guide",
+    );
+}
+
+#[test]
+fn decoded_slice_png_preserves_nested_transforms_hidden_ancestors_and_frame_clipping() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        parent: ROOT_PARENT,
+        kind: Kind::Frame,
+        x: 10.0,
+        y: 5.0,
+        w: 20.0,
+        h: 20.0,
+        rotation: 90.0,
+        clip_content: true,
+        ..Shape::default()
+    });
+    let mut transformed = solid_rect(2, 0.0, 0.0, 10.0, 10.0, 0xFF0000FF);
+    transformed.parent = 1;
+    pool.upsert(transformed);
+    let mut clipped = solid_rect(3, 15.0, 0.0, 10.0, 10.0, 0x00FF00FF);
+    clipped.parent = 1;
+    pool.upsert(clipped);
+    pool.upsert(Shape {
+        id: 4,
+        parent: ROOT_PARENT,
+        kind: Kind::Frame,
+        x: 0.0,
+        y: 0.0,
+        w: 10.0,
+        h: 10.0,
+        visible: false,
+        ..Shape::default()
+    });
+    let mut hidden = solid_rect(5, 0.0, 0.0, 10.0, 10.0, 0x0000FFFF);
+    hidden.parent = 4;
+    pool.upsert(hidden);
+    pool.upsert(Shape {
+        id: 9,
+        parent: ROOT_PARENT,
+        kind: Kind::Slice,
+        w: 40.0,
+        h: 30.0,
+        ..Shape::default()
+    });
+
+    let image = decoded_slice_asset(&pool, 9, 40, 30, EXPORT_FORMAT_PNG);
+    assert_eq!(&read_image_px(&image, 25, 10)[0..3], &[255, 0, 0]);
+    assert_eq!(&read_image_px(&image, 25, 22)[0..3], &[0, 255, 0]);
+    assert_eq!(
+        read_image_px(&image, 25, 27)[3],
+        0,
+        "rotated frame clips overflow"
+    );
+    assert_eq!(
+        read_image_px(&image, 2, 2)[3],
+        0,
+        "hidden ancestor hides its subtree"
+    );
+}
+
+#[test]
+fn decoded_slice_png_and_jpg_preserve_ancestor_opacity_and_blending() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(solid_rect(1, 0.0, 0.0, 30.0, 10.0, 0xFF0000FF));
+    pool.upsert(Shape {
+        id: 2,
+        parent: ROOT_PARENT,
+        kind: Kind::Frame,
+        w: 10.0,
+        h: 10.0,
+        opacity: 0.5,
+        blend_mode: BlendMode::PassThrough,
+        ..Shape::default()
+    });
+    let mut faded = solid_rect(3, 0.0, 0.0, 10.0, 10.0, 0x0000FFFF);
+    faded.parent = 2;
+    pool.upsert(faded);
+    pool.upsert(Shape {
+        id: 4,
+        parent: ROOT_PARENT,
+        kind: Kind::Frame,
+        x: 10.0,
+        w: 10.0,
+        h: 10.0,
+        blend_mode: BlendMode::Multiply,
+        ..Shape::default()
+    });
+    let mut multiplied = solid_rect(5, 0.0, 0.0, 10.0, 10.0, 0x00FF00FF);
+    multiplied.parent = 4;
+    pool.upsert(multiplied);
+    pool.upsert(Shape {
+        id: 9,
+        parent: ROOT_PARENT,
+        kind: Kind::Slice,
+        w: 30.0,
+        h: 10.0,
+        ..Shape::default()
+    });
+
+    for format in [EXPORT_FORMAT_PNG, EXPORT_FORMAT_JPEG] {
+        let image = decoded_slice_asset(&pool, 9, 30, 10, format);
+        let faded = read_image_px(&image, 5, 5);
+        assert!(
+            (90..=165).contains(&faded[0]) && (90..=165).contains(&faded[2]),
+            "half-opacity blue over red stays purple after decode: {faded:?}"
+        );
+        let multiplied = read_image_px(&image, 15, 5);
+        assert!(
+            multiplied[0] < 35 && multiplied[1] < 35 && multiplied[2] < 35,
+            "green multiplied over red stays black after decode: {multiplied:?}"
+        );
+    }
+}
+
+#[test]
+fn decoded_slice_png_resolves_instances_inline_in_the_region() {
+    let mut pool = ShapesPool::new();
+    let mut variant = solid_rect(10, 1000.0, 1000.0, 12.0, 8.0, 0x00FF00FF);
+    variant.kind = Kind::Frame;
+    pool.upsert(variant);
+    pool.upsert(Shape {
+        id: 11,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        x: 5.0,
+        y: 6.0,
+        w: 12.0,
+        h: 8.0,
+        instance_variant: Some(10),
+        ..Shape::default()
+    });
+    pool.upsert(Shape {
+        id: 19,
+        parent: ROOT_PARENT,
+        kind: Kind::Slice,
+        w: 24.0,
+        h: 20.0,
+        ..Shape::default()
+    });
+
+    let image = decoded_slice_asset(&pool, 19, 24, 20, EXPORT_FORMAT_PNG);
+    assert_eq!(&read_image_px(&image, 11, 10)[0..3], &[0, 255, 0]);
+}
+
+#[test]
+fn decoded_slice_png_keeps_an_outside_sources_shadow_then_crops_its_exit() {
+    let mut pool = ShapesPool::new();
+    let mut outside = solid_rect(1, -20.0, 4.0, 10.0, 12.0, 0xFF0000FF);
+    outside.effects = vec![Effect {
+        kind: EffectKind::DropShadow,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0x000000FF,
+        offset: (22.0, 0.0),
+        radius: 4.0,
+        spread: 4.0,
+    }];
+    pool.upsert(outside);
+    pool.upsert(Shape {
+        id: 9,
+        parent: ROOT_PARENT,
+        kind: Kind::Slice,
+        w: 16.0,
+        h: 20.0,
+        ..Shape::default()
+    });
+
+    let image = decoded_slice_asset(&pool, 9, 16, 20, EXPORT_FORMAT_PNG);
+    assert_eq!(
+        (image.width(), image.height()),
+        (16, 20),
+        "surface is the final crop"
+    );
+    let entering_shadow = read_image_px(&image, 4, 10);
+    assert!(
+        entering_shadow[3] > 0,
+        "outside source shadow enters the Slice: {entering_shadow:?}"
+    );
+    assert_eq!(
+        read_image_px(&image, 15, 0)[3],
+        0,
+        "unpainted crop corner stays transparent"
     );
 }
 
