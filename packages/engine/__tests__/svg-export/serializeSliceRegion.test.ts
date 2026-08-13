@@ -120,6 +120,56 @@ describe('serializeNodeToSvg — Slice region', () => {
     expect(svg).toContain('transform="matrix(1 0 0 1 10 20)"');
   });
 
+  it('reports missing context and failed instance resolution instead of silently claiming vector output', () => {
+    const graph = createStandaloneSceneGraph();
+    const instance = {
+      ...createInstanceNode({
+        transform: { x: 10, y: 20, width: 40, height: 40, rotation: 0 },
+        componentSetId: 'missing-set',
+        variantId: 'missing-variant',
+      }),
+      id: 'instance',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(instance);
+    graph.addNode(slice);
+
+    const { report: missingContextReport } = serializeNodeToSvg(graph, slice.id);
+
+    expect(missingContextReport.outcomes).toEqual([
+      {
+        kind: 'omitted',
+        nodeId: instance.id,
+        reason: {
+          code: 'instance-not-vectorized',
+          detail: 'component scene context is required for SVG region export',
+        },
+      },
+    ]);
+
+    const { report: unresolvedReport } = serializeNodeToSvg(graph, slice.id, {
+      scene: {
+        pageId: 'page',
+        components: createTestComponentIndex(graph),
+      },
+    });
+    expect(unresolvedReport.outcomes).toEqual([
+      {
+        kind: 'omitted',
+        nodeId: instance.id,
+        reason: {
+          code: 'instance-not-vectorized',
+          detail: 'instance source could not be resolved for SVG region export',
+        },
+      },
+    ]);
+  });
+
   it('preserves nested transforms, effective visibility, clipping, opacity, blends, and supported effects', () => {
     const graph = createStandaloneSceneGraph();
     const parent = {
@@ -315,5 +365,40 @@ describe('serializeNodeToSvg — Slice region', () => {
     expect(svg).toContain('<feDropShadow dx="120"');
     expect(svg).toContain('filterUnits="userSpaceOnUse"');
     expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: source.id }]);
+  });
+
+  it('sizes a parent filter from transformed descendant artwork before the Slice crop', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+        effects: {
+          effects: [{ type: 'blur', visible: true, radius: 4 }],
+        },
+      }),
+      id: 'filtered-parent',
+    };
+    const overflowingChild = {
+      ...createNode('rect', {
+        transform: { x: 100, y: 0, width: 20, height: 10, rotation: 0 },
+        fills: { fills: [red] },
+      }),
+      id: 'overflowing-child',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 95, y: 0, width: 30, height: 20, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(parent);
+    graph.addNode(overflowingChild, parent.id);
+    graph.addNode(slice);
+
+    const { svg } = serializeNodeToSvg(graph, slice.id);
+
+    expect(svg).toContain(
+      'filterUnits="userSpaceOnUse" x="-6" y="-6" width="132" height="22"',
+    );
   });
 });
