@@ -1,0 +1,186 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
+vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
+vi.mock('@/features/editor/core/operations/textGeometryProvider', () => ({
+  createTextGeometryProvider: () => ({ getPositionedText: () => null }),
+}));
+
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { createNode } from '@repo/engine/nodes';
+import {
+  createRenderCoreExportChannel,
+  type RenderCoreExportExports,
+} from '@repo/renderer/render-core/readback/ExportChannel';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { publishEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
+import { runExport } from '@/features/editor/core/operations/runExport';
+import { createExportPort } from '@/features/plugin-host/core/ports/exportPort';
+import { saveFile } from '@/platform/saveFile';
+
+/**
+ * Product's public export boundary is the published RasterExportChannel. The
+ * production canvas host supplies a compiled render-core module there; this
+ * browser suite cannot build/load that Rust artifact, so it drives the real
+ * ExportChannel + WasmExportTransport adapters with known encoded fixtures.
+ * RenderState's decoded tests own composition fidelity; these tests prove both
+ * product entry points preserve decodable PNG/JPG bytes through the public seam.
+ */
+function bytesFromBase64(encoded: string): Uint8Array<ArrayBuffer> {
+  const raw = atob(encoded);
+  const bytes = new Uint8Array(raw.length);
+  for (let index = 0; index < raw.length; index += 1) {
+    bytes[index] = raw.charCodeAt(index);
+  }
+  return bytes;
+}
+
+const PNG_RED_BLUE = bytesFromBase64(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC',
+);
+const JPG_RED_BLUE = bytesFromBase64(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/2wBDAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAARCAABAAIDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACv/EABoQAAEFAQAAAAAAAAAAAAAAAAYABAc2drX/xAAVAQEBAAAAAAAAAAAAAAAAAAAFCv/EABoRAAEFAQAAAAAAAAAAAAAAAAgABjh4twf/2gAMAwEAAhEDEQA/ACLSDfjfXkvaeq04E4QhvVUecjaCLM2YJXWU7pqDpX//2Q==',
+);
+
+const cleanups: Array<() => void> = [];
+
+function wasmModule(bytes: Uint8Array): RenderCoreExportExports {
+  const heap = new Uint8Array(bytes.length + 16);
+  heap.set(bytes, 8);
+  let takenLength = 0;
+  return {
+    _export_node: () => 41,
+    _export_region: () => 42,
+    _export_step: () => 1,
+    _export_status: () => 3,
+    _export_cancel: () => {},
+    _export_take: () => {
+      takenLength = bytes.length;
+      return 8;
+    },
+    _export_take_len: () => takenLength,
+    _export_node_pdf: () => 0,
+    _export_node_pdf_len: () => 0,
+    _export_node_pdf_report: () => 0,
+    _export_node_pdf_report_len: () => 0,
+    HEAPU8: heap,
+  };
+}
+
+async function decode(bytes: Uint8Array, type: string): Promise<ImageData> {
+  const bitmap = await createImageBitmap(
+    new Blob([new Uint8Array(bytes)], { type }),
+  );
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext('2d')!;
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+function expectRedThenBlue(image: ImageData, lossy: boolean): void {
+  expect([image.width, image.height]).toEqual([2, 1]);
+  if (!lossy) {
+    expect([...image.data.slice(0, 4)]).toEqual([255, 0, 0, 255]);
+    expect([...image.data.slice(4, 8)]).toEqual([0, 0, 255, 255]);
+    return;
+  }
+  expect(image.data[0]).toBeGreaterThan(image.data[2]! + 100);
+  expect(image.data[6]).toBeGreaterThan(image.data[4]! + 100);
+}
+
+async function setup(bytes: Uint8Array) {
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `slice-public-${Math.random().toString(36).slice(2)}`,
+  });
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  const detach = attachSceneGraph(page.sceneGraph);
+  const slice = {
+    ...createNode('slice', {
+      transform: { x: 10, y: 20, width: 2, height: 1, rotation: 90 },
+    }),
+    id: 'slice',
+    name: 'Crop',
+  };
+  await doc.atomic('seed', () => page.sceneGraph.addNode(slice));
+
+  const channel = createRenderCoreExportChannel(
+    wasmModule(bytes),
+    (id) => id === slice.id ? { id: 7, generation: page.sceneGraph } : undefined,
+    { schedule: (step) => step(), dispose() {} },
+  );
+  cleanups.push(publishEditorExportChannel(channel), () => channel.dispose(), () => {
+    detach();
+    setCurrentDoc(null);
+    void doc.destroy();
+  });
+  return { doc, slice };
+}
+
+beforeEach(() => {
+  vi.mocked(saveFile).mockResolvedValue('saved');
+});
+
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+  vi.clearAllMocks();
+});
+
+describe('Slice public raster exports', () => {
+  it('editor PNG returns an actual decodable asset with the Slice pixels', async () => {
+    const { slice } = await setup(PNG_RED_BLUE);
+
+    const result = await runExport({
+      nodeId: slice.id,
+      setting: { format: 'png', scale: 1, suffix: '', contentsOnly: true },
+    });
+
+    expect(result.ok).toBe(true);
+    const image = await decode(result.data!.bytes!, 'image/png');
+    expectRedThenBlue(image, false);
+  });
+
+  it('editor JPG returns an actual decodable asset with the Slice pixels', async () => {
+    const { slice } = await setup(JPG_RED_BLUE);
+
+    const result = await runExport({
+      nodeId: slice.id,
+      setting: { format: 'jpg', scale: 1, suffix: '', contentsOnly: true },
+    });
+
+    expect(result.ok).toBe(true);
+    const image = await decode(result.data!.bytes!, 'image/jpeg');
+    expectRedThenBlue(image, true);
+  });
+
+  it('plugin PNG returns an actual decodable asset with the Slice pixels', async () => {
+    const { doc, slice } = await setup(PNG_RED_BLUE);
+
+    const bytes = await createExportPort(doc).exportNode(slice.id, {
+      format: 'png',
+      scale: 1,
+      contentsOnly: true,
+    });
+
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    const image = await decode(bytes as Uint8Array, 'image/png');
+    expectRedThenBlue(image, false);
+  });
+
+  it('plugin JPG returns an actual decodable asset with the Slice pixels', async () => {
+    const { doc, slice } = await setup(JPG_RED_BLUE);
+
+    const bytes = await createExportPort(doc).exportNode(slice.id, {
+      format: 'jpg',
+      scale: 1,
+      quality: 1,
+      contentsOnly: true,
+    });
+
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    const image = await decode(bytes as Uint8Array, 'image/jpeg');
+    expectRedThenBlue(image, true);
+  });
+});
