@@ -1,11 +1,11 @@
-import type {
-  BaseNode,
-  CreateNodeInit,
-  CreationPropertiesFor,
-  NodeType,
-  createNode,
+import {
+  snapshotCreationPropertiesForType,
+  type BaseNode,
+  type CreateNodeInit,
+  type CreationPropertiesFor,
+  type NodeType,
+  type createNode,
 } from '@repo/engine/nodes';
-import { snapshotCreationPropertiesForType } from '@repo/engine/nodes';
 
 type CreationPropertiesReader = <Type extends NodeType>(
   type: Type,
