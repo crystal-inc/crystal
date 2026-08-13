@@ -366,13 +366,15 @@ pub(super) fn paint_subtree(
             // the dashed outline is an internal painting rule (the wire sends
             // no fills/strokes for slices; any that arrive are ignored). A
             // slice paints no effects either — it's a marker.
-            draw_slice_marker(
-                canvas,
-                &eff,
-                body_opacity,
-                pass.screen_scale,
-                !pass.fast_mode,
-            );
+            if pass.paint_slice_guides {
+                draw_slice_marker(
+                    canvas,
+                    &eff,
+                    body_opacity,
+                    pass.screen_scale,
+                    !pass.fast_mode,
+                );
+            }
         } else {
             // Drop shadows UNDER the body (TS parity: shadow containers sit
             // before the main graphics), LOD-gated. InnerShadow (C.2) and

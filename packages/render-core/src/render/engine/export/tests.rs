@@ -233,6 +233,59 @@ fn empty_region_paints_and_encodes_its_requested_background() {
 }
 
 #[test]
+fn slice_region_composes_the_scene_then_crops_without_painting_its_guide() {
+    let mut pool = ShapesPool::new();
+    // Root order: red below the Slice, blue above it. Both content nodes are
+    // unrelated to the Slice and must contribute in ordinary document order.
+    pool.upsert(solid_rect(1, 15.0, 5.0, 10.0, 20.0, 0xFF0000FF));
+    let mut slice = Shape {
+        id: 2,
+        parent: ROOT_PARENT,
+        kind: Kind::Slice,
+        x: 10.0,
+        y: 10.0,
+        w: 20.0,
+        h: 10.0,
+        rotation: 90.0,
+        ..Shape::default()
+    };
+    // Defend against malformed paint data: a Slice guide still owns no pixels.
+    slice.fills = vec![Fill {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        opacity: 1.0,
+        paint: PaintData::Solid { rgba: 0x00FF00FF },
+    }];
+    pool.upsert(slice);
+    pool.upsert(solid_rect(3, 15.0, 15.0, 10.0, 10.0, 0x0000FFFF));
+
+    let modifiers = Modifiers::new();
+    let mut surface = surfaces::raster_n32_premul((20, 10)).expect("raster surface");
+    let base = slice_region_base(&pool, &modifiers, 2, 1.0).expect("slice crop");
+    paint_export_roots(
+        surface.canvas(), &pool, &modifiers, &EmptyImageProvider, &EmptyInstanceProvider,
+        &FontStore::new(), &EmptyTextLayoutProvider, pool.roots(), &base, 1.0,
+        Color::TRANSPARENT,
+    );
+
+    let png = encode_export(
+        &surface.image_snapshot(),
+        None,
+        EXPORT_FORMAT_PNG,
+        100,
+    )
+    .expect("png bytes");
+    let decoded = Image::from_encoded(skia_safe::Data::new_copy(&png)).expect("decode png");
+    assert_eq!((decoded.width(), decoded.height()), (20, 10));
+    assert_eq!(&read_px(&mut surface, 10, 5)[0..3], &[0, 0, 255]);
+    assert_eq!(
+        &read_px(&mut surface, 1, 5)[0..3],
+        &[255, 0, 0],
+        "content outside the blue node remains the lower red root, never the green Slice guide",
+    );
+}
+
+#[test]
 fn unknown_format_code_encodes_to_none() {
     assert!(export_encoded_format(EXPORT_FORMAT_PNG).is_some());
     assert!(export_encoded_format(EXPORT_FORMAT_JPEG).is_some());

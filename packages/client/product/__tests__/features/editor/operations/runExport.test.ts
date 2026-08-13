@@ -295,6 +295,44 @@ describe('runExport', () => {
     expect(mime).toBe('image/jpeg');
   });
 
+  it('PNG Slice → exports the transformed crop region instead of Slice content', async () => {
+    const { graph, doc } = await setup();
+    await doc.atomic('add slice', () =>
+      graph.addNode({
+        ...createNode('slice', {
+          transform: {
+            x: 10,
+            y: 20,
+            width: 120,
+            height: 80,
+            rotation: 90,
+          },
+        }),
+        id: 'slice',
+        name: 'Crop',
+      }),
+    );
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]);
+    const exportNode = vi.fn(() => okResult(bytes));
+    publishChannel({ exportNode });
+
+    const result = await runExport({
+      nodeId: 'slice',
+      setting: { format: 'png', scale: 2, suffix: '', contentsOnly: true },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(exportNode).toHaveBeenCalledWith(
+      'slice',
+      expect.objectContaining({
+        format: 'png',
+        scale: 2,
+        contentsOnly: false,
+        bounds: { width: 120, height: 80 },
+      }),
+    );
+  });
+
   it('PNG with NO channel → never-silent notify, no download, ok:false', async () => {
     await setup();
     const result = await runExport({

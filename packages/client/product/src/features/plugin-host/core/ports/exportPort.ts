@@ -1,6 +1,6 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { getNodeVisualBounds } from '@repo/engine/geometry';
+import { resolveExportTarget } from '@repo/engine/export';
 import {
   serializeNodeToSvg,
   type TextGeometryProvider,
@@ -67,7 +67,9 @@ export function createExportPort(
           `plugin export: ${opts.format} renderer is unavailable`,
         );
       const graph = deps.getGraph(doc);
-      const visual = getNodeVisualBounds(graph, id);
+      const requestedContentsOnly = opts.contentsOnly ?? true;
+      const target = resolveExportTarget(graph, id, requestedContentsOnly);
+      const isRaster = opts.format === 'png' || opts.format === 'jpg';
       const result = await channel.exportNode(id, {
         format: opts.format,
         scale: opts.scale ?? 1,
@@ -76,8 +78,13 @@ export function createExportPort(
               quality: Math.round(Math.max(0, Math.min(1, opts.quality)) * 100),
             }
           : {}),
-        contentsOnly: opts.contentsOnly ?? true,
-        bounds: { width: visual.width, height: visual.height },
+        contentsOnly:
+          isRaster && target?.kind === 'slice-region'
+            ? false
+            : (target?.contentsOnly ?? requestedContentsOnly),
+        ...(target === null
+          ? {}
+          : { bounds: { width: target.width, height: target.height } }),
         limits: DEFAULT_EXPORT_LIMITS,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });

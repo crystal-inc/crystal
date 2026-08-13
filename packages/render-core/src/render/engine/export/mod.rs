@@ -209,6 +209,25 @@ pub(super) fn parent_world_matrix(pool: &dyn ShapeSource, modifiers: &Modifiers,
     world
 }
 
+/// World-to-Slice-local camera for a Slice region export. The complete scene is
+/// painted through this matrix, then the output surface crops it to the Slice's
+/// own local `w × h` box. This is the shared raster/vector region contract:
+/// compose first, crop last; the Slice never selects a subtree.
+pub(super) fn slice_region_base(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    id: u32,
+    scale: f32,
+) -> Option<Matrix> {
+    let shape = pool.get(id)?;
+    if !matches!(shape.kind, crate::scene::shape::Kind::Slice) {
+        return None;
+    }
+    let eff = modifiers.effective_local(shape);
+    let world = parent_world_matrix(pool, modifiers, id) * local_matrix(&eff);
+    Some(Matrix::scale((scale, scale)) * world.invert()?)
+}
+
 mod encoded;
 mod job;
 mod pdf;
