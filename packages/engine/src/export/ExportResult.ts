@@ -36,6 +36,7 @@ import type { NodeId } from '../nodes/types';
  *  - `image-attributes-dropped`       — an image's fit / crop / tone / tile scale not represented.
  *  - `text-unpositioned`              — text emitted without positioned geometry (single block fallback).
  *  - `effect-rasterized`             — a shadow / blur effect baked into a raster isolation.
+ *  - `effect-property-unsupported`   — one property of an otherwise vector effect is omitted.
  *  - `unsupported-node`               — a node kind the emitter has no representation for.
  */
 export type ExportDegradationCode =
@@ -49,6 +50,7 @@ export type ExportDegradationCode =
   | 'image-attributes-dropped'
   | 'text-unpositioned'
   | 'effect-rasterized'
+  | 'effect-property-unsupported'
   // Produced by the vector-PDF emitter, which speaks the same vocabulary. Listed
   // here because this union IS the product's vocabulary for an export loss: a
   // code the renderer can emit and this set cannot name would have to be
@@ -77,6 +79,7 @@ export const EXPORT_DEGRADATION_CODES: readonly ExportDegradationCode[] = Object
   'image-attributes-dropped',
   'text-unpositioned',
   'effect-rasterized',
+  'effect-property-unsupported',
   'gradient-transform-approximated',
   'stroke-gradient-flattened',
   'image-asset-missing',

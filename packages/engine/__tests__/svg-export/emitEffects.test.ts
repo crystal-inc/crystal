@@ -78,6 +78,7 @@ describe('emitEffectsFilter', () => {
           visible: true,
           radius: 4,
           spread: 4,
+          blendMode: 'multiply',
           offset: { x: 100, y: 0 },
         },
         { type: 'blur', visible: true, radius: 2 },
@@ -88,5 +89,18 @@ describe('emitEffectsFilter', () => {
     expect(ctx.defs.join('')).toContain(
       'filterUnits="userSpaceOnUse" x="-3" y="-13" width="136" height="36"',
     );
+    expect(ctx.degradations).toEqual([
+      {
+        code: 'effect-property-unsupported',
+        detail: 'dropShadow spread is not represented in SVG',
+        kind: 'omitted',
+      },
+      {
+        code: 'blend-mode-unsupported',
+        detail:
+          'dropShadow effect blend mode "multiply" is not represented in SVG',
+        kind: 'omitted',
+      },
+    ]);
   });
 });
