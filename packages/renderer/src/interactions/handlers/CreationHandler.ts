@@ -5,7 +5,11 @@ import {
   getParentWorldOffset,
   type Point,
 } from '@repo/engine/geometry';
-import { findFrameAtPoint, type OwnedLocalScene } from '@repo/engine/scene';
+import {
+  findFrameAtPoint,
+  nodeSceneTarget,
+  type OwnedLocalScene,
+} from '@repo/engine/scene';
 import {
   canAcceptChildInGraph,
   createNode as engineCreateNode,
@@ -37,10 +41,7 @@ import {
   captureCreationPropertySession,
   type CreationPropertySession,
 } from '../helpers/creationPropertySession';
-import {
-  nodeSceneTarget,
-  selectedNodeIds,
-} from '../../selection/projectSceneSelection';
+import { selectedNodeIds } from '../../selection/projectSceneSelection';
 
 type StandardDirectCreationInteraction = Exclude<
   NonNullable<ReturnType<typeof getCreationDefinitionByType>['interaction']>,
@@ -258,10 +259,7 @@ export class CreationHandler extends BaseInputHandler {
     }
   }
 
-  onPointerUp(
-    event: PointerEvent,
-    canvas: HTMLCanvasElement,
-  ): Promise<void> {
+  onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): Promise<void> {
     return this.finishPointerSequence(event, canvas, { returnToMove: true });
   }
 

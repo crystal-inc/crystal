@@ -15,7 +15,7 @@ import {
   type InteractionCancelReason,
 } from '../InteractionLayer';
 import { StagedPathCreation } from '../StagedPathCreation';
-import { nodeSceneTarget } from '../../selection/projectSceneSelection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 
 export class PencilCreationHandler extends BaseInputHandler {
   readonly name = 'pencil-creation';
@@ -75,7 +75,10 @@ export class PencilCreationHandler extends BaseInputHandler {
     this.projectPath();
   }
 
-  async onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): Promise<void> {
+  async onPointerUp(
+    _event: PointerEvent,
+    _canvas: HTMLCanvasElement,
+  ): Promise<void> {
     return this.finishStroke(true);
   }
 
@@ -130,7 +133,9 @@ export class PencilCreationHandler extends BaseInputHandler {
       rotation: 0,
     };
     node.components.path = {
-      subPaths: [{ vertices: normalizeVertices(vertices, bounds), closed: false }],
+      subPaths: [
+        { vertices: normalizeVertices(vertices, bounds), closed: false },
+      ],
       fillRule: 'nonzero',
     };
     return node;
@@ -153,7 +158,11 @@ export class PencilCreationHandler extends BaseInputHandler {
   private toWorld(event: PointerEvent, canvas: HTMLCanvasElement) {
     const rect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
-    return screenToWorld(event.clientX - rect.left, event.clientY - rect.top, viewport);
+    return screenToWorld(
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+      viewport,
+    );
   }
 
   destroy(): void {

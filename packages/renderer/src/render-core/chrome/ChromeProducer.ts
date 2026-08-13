@@ -45,12 +45,15 @@ import type { PenPreviewState } from './penChromeTypes';
 import { COMPONENT_SELECTION_COLOR } from '../../config';
 import {
   hoveredNodeId,
+  resolvedInstanceRootTargets,
   resolvedTargetContexts,
   resolveSelectedTargets,
-  selectionHasInstanceLayers,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
-import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import {
+  effectiveInstanceRootGraph,
+  effectiveSceneGraph,
+} from '../../rendering/helpers/effectiveSceneGraph';
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
@@ -264,13 +267,13 @@ export class ChromeProducer {
       (local.kind === 'resize' ||
         local.kind === 'rotate' ||
         local.kind === 'scale');
-    const resolvedTargets = selectionHasInstanceLayers(sceneSelection)
-      ? resolveSelectedTargets(sceneSelection, {
-          pageId: ctx.state.getActivePageId(),
-          graph: resolvedGraph,
-          components: ctx.state.getComponentIndex(),
-        })
-      : [];
+    const sceneRead = {
+      pageId: ctx.state.getActivePageId(),
+      graph: resolvedGraph,
+      components: ctx.state.getComponentIndex(),
+    };
+    const resolvedTargets = resolveSelectedTargets(sceneSelection, sceneRead);
+    const resolvedNodeTargets = resolvedInstanceRootTargets(resolvedTargets);
     const targetContexts =
       resolvedTargets.length > 0
         ? resolvedTargetContexts(resolvedTargets)
@@ -288,6 +291,7 @@ export class ChromeProducer {
             editingNodeId: ctx.state.getEditingState().nodeId,
             hoveredId,
             targetContexts,
+            resolvedNodeTargets,
           })
         : null;
     const resolvedSelectionTargets = resolvedTargets.filter(
@@ -315,20 +319,18 @@ export class ChromeProducer {
         : null;
 
     const hoveredTarget = sceneSelection.hoveredTarget;
-    const resolvedHover =
-      hoveredTarget?.kind === 'instance-layer'
-        ? resolveSceneTarget({
-            pageId: ctx.state.getActivePageId(),
-            graph: resolvedGraph,
-            components: ctx.state.getComponentIndex(),
-            target: hoveredTarget,
-          })
-        : undefined;
+    const resolvedHover = hoveredTarget
+      ? resolveSceneTarget({ ...sceneRead, target: hoveredTarget })
+      : undefined;
     const resolvedHoverSelected =
-      hoveredTarget?.kind === 'instance-layer' &&
+      hoveredTarget !== null &&
       sceneSelection.targets.has(sceneTargetKey(hoveredTarget));
+    const resolvedHoverUsesComponentGeometry =
+      resolvedHover !== undefined &&
+      (resolvedHover.target.kind === 'instance-layer' ||
+        resolvedHover.rootInstance !== undefined);
     const hover =
-      resolvedHover !== undefined && activeTool === 'move'
+      resolvedHoverUsesComponentGeometry && activeTool === 'move'
         ? resolvedTargetHoverChrome(resolvedHover, resolvedHoverSelected)
         : collectHoverChrome({
             hoveredId,
@@ -339,12 +341,18 @@ export class ChromeProducer {
             worldTransformCache: wtc,
           });
 
+    const resolvedCornerTarget =
+      resolvedTargets.length === 1 &&
+      (resolvedTargets[0]!.target.kind === 'instance-layer' ||
+        resolvedTargets[0]!.rootInstance !== undefined)
+        ? resolvedTargets[0]!
+        : undefined;
     const cornerHandle =
       !transformActive &&
       sceneSelection.targets.size === 1 &&
-      resolvedSelectionTargets.length === 1
+      resolvedCornerTarget !== undefined
         ? resolvedTargetCornerHandlesChrome(
-            resolvedSelectionTargets[0]!,
+            resolvedCornerTarget,
             viewport.scale,
           )
         : sceneSelection.targets.size === 1
@@ -484,8 +492,13 @@ export class ChromeProducer {
     const selectedIds = new Set(selectedNodeIds(selection));
     const hoveredId = hoveredNodeId(selection);
     const { theme, selectionColor } = ctx.state.getTheme();
+    const graph = effectiveInstanceRootGraph({
+      pageId: ctx.state.getActivePageId(),
+      graph: effectiveSceneGraph(ctx.state.getGraph(), ctx.localScene),
+      components: ctx.state.getComponentIndex(),
+    });
     return {
-      graph: ctx.state.getGraph(),
+      graph,
       presence: ctx.presence,
       worldTransformCache: ctx.worldTransformCache,
       viewport: ctx.state.getViewport(),

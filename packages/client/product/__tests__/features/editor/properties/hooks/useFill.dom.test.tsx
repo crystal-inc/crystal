@@ -43,6 +43,60 @@ async function setup(): Promise<{
 }
 
 describe('useFill', () => {
+  it('reads and materializes inherited fills from a component source on another page', async () => {
+    const { doc, wrapper } = await setup();
+    const consumer = doc.getPages()[0]!;
+    const sourceId = doc.addPage('Components');
+    const source = doc.getPage(sourceId)!;
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'remote-variant', variantAxes: [] },
+    });
+    set.id = 'remote-set';
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      fills: { fills: [RED, BLUE] },
+    });
+    variant.id = 'remote-variant';
+    const base = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    const {
+      fills: _fills,
+      strokes: _strokes,
+      effects: _effects,
+      ...components
+    } = base.components;
+    const instance = { ...base, id: 'instance', components };
+    await doc.atomic('Create cross-page instance', () => {
+      source.sceneGraph.addNode(set);
+      source.sceneGraph.addNode(variant, set.id);
+      consumer.sceneGraph.addNode(instance);
+    });
+
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets([instance.id])),
+      { wrapper },
+    );
+
+    expect(result.current.fills).toEqual([RED, BLUE]);
+    act(() =>
+      source.sceneGraph.replaceCollectionItems(variant.id, 'fills', [
+        RED,
+        GREEN,
+      ]),
+    );
+    expect(result.current.fills).toEqual([RED, GREEN]);
+    await act(async () => result.current.updateFill(0, { opacity: 0.25 }));
+    const override = resolveTestSceneTarget(
+      doc,
+      nodeSceneTarget(instance.id),
+    ).node.components.fills?.fills;
+    expect(override).toHaveLength(2);
+    expect(override?.[0]).toMatchObject({ opacity: 0.25 });
+    expect(override?.[1]).toEqual(GREEN);
+  });
+
   it('reads inherited fills reactively from an instance active variant', async () => {
     const { doc, wrapper } = await setup();
     const graph = doc.getPages()[0].sceneGraph;

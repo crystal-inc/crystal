@@ -66,8 +66,7 @@ describe('detach instance invariants', () => {
 
       expect(
         detachInstanceInPlace({
-          sourcePageId: 'page',
-          sourceGraph: graph,
+          instancePageId: 'page',
           instanceGraph: graph,
           components: createTestComponentIndex(graph),
           instanceId: instance.id,

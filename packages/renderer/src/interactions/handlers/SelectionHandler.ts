@@ -1,10 +1,12 @@
 import {
+  getNodeVisualBounds,
   screenDistanceToWorld,
   screenToWorld,
   type Point,
 } from '@repo/engine/geometry';
 import {
   findClickTarget,
+  nodeSceneTarget,
   resolveInstanceTree,
   sceneTargetKey,
   type ResolvedInstanceTree,
@@ -25,13 +27,19 @@ import { PathEditInteraction } from '../gestures/PathEditInteraction';
 import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
-import { MarqueeInteraction, type MarqueeState } from '../gestures/MarqueeInteraction';
+import {
+  MarqueeInteraction,
+  type MarqueeState,
+} from '../gestures/MarqueeInteraction';
 import { hitTestGrab } from '../helpers/hitTestGrab';
 import {
   hitTestInstanceTree,
   resolveInstanceClickTarget,
 } from '../helpers/hitTestInstanceTree';
-import { hitTestSelectionScopeBoxes, selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
+import {
+  hitTestSelectionScopeBoxes,
+  selectionScopeBoxes,
+} from '../../rendering/helpers/selectionScopeBoxes';
 import {
   DOUBLE_CLICK_THRESHOLD,
   MIN_DRAG_THRESHOLD,
@@ -39,9 +47,12 @@ import {
 } from '../../config';
 import { SelectionRotationSession } from '../SelectionRotationSession';
 import {
-  nodeSceneTarget,
+  instanceAwareNodeBounds,
+  resolvedInstanceRootTargets,
+  resolveSelectedTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 
 /**
  * What a press inside the selection box owes its release.
@@ -136,19 +147,45 @@ export class SelectionHandler extends BaseInputHandler {
   /** Set on a press inside a selection box; consumed by a pointerup that never became a drag. */
   private deferredBoxClick: DeferredBoxClick | null = null;
 
-  isActiveInMode(mode: InteractionMode): boolean { return mode === 'select' || mode === 'pathEdit'; }
+  private resolvedSceneRead() {
+    return {
+      pageId: this.context.state.getActivePageId(),
+      graph: effectiveSceneGraph(
+        this.context.state.getGraph(),
+        this.context.localScene,
+      ),
+      components: this.context.state.getComponentIndex(),
+    };
+  }
+
+  private instanceNodeBounds() {
+    const read = this.resolvedSceneRead();
+    return instanceAwareNodeBounds(read, (id) =>
+      getNodeVisualBounds(read.graph, id),
+    );
+  }
+
+  isActiveInMode(mode: InteractionMode): boolean {
+    return mode === 'select' || mode === 'pathEdit';
+  }
 
   init(context: SharedEngineContext): void {
     super.init(context);
     this.rotationSession = new SelectionRotationSession();
-    const observeRotationSession = () => this.rotationSession.observeSelection(
-      context.state.getGraph(),
-      new Set(selectedNodeIds(context.state.getSelection())),
-    );
+    const observeRotationSession = () =>
+      this.rotationSession.observeSelection(
+        context.state.getGraph(),
+        new Set(selectedNodeIds(context.state.getSelection())),
+      );
     observeRotationSession();
-    this.unsubscribeRotationSession = context.state.subscribe(observeRotationSession);
+    this.unsubscribeRotationSession = context.state.subscribe(
+      observeRotationSession,
+    );
     this.marqueeInteraction = new MarqueeInteraction(context);
-    this.transformInteraction = new TransformInteraction(context, this.rotationSession);
+    this.transformInteraction = new TransformInteraction(
+      context,
+      this.rotationSession,
+    );
     this.nodeDrag = new NodeDragInteraction(context);
     this.controlInteractions = [
       new PathEditInteraction(context),
@@ -214,7 +251,9 @@ export class SelectionHandler extends BaseInputHandler {
     //    selects that container, regardless of drill scope. This is the only
     //    way to select a top-level frame or any section (their bodies are
     //    label-only).
-    const labels = this.context.getPlugin<{ hitTestLabel(x: number, y: number): string | null }>('containerLabels');
+    const labels = this.context.getPlugin<{
+      hitTestLabel(x: number, y: number): string | null;
+    }>('containerLabels');
     const labelHitId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
 
     // 2. Body grab resolver (world-space, deepest visible). Every element's hit
@@ -223,7 +262,14 @@ export class SelectionHandler extends BaseInputHandler {
     //    from its interior instead of falling through to the node underneath.
     const graph = this.context.state.getGraph();
     const selectedIds = selectedNodeIds(this.context.state.getSelection());
-    const rawHitId = hitTestGrab(graph, worldPoint, viewport, this.context.spatialIndex, selectedIds);
+    const rawHitId = hitTestGrab(
+      graph,
+      worldPoint,
+      viewport,
+      this.context.spatialIndex,
+      selectedIds,
+      this.instanceNodeBounds(),
+    );
 
     // 3. Label hit short-circuits drill: clicking a container's name label
     //    selects that container directly. The only way to select a top-level
@@ -234,7 +280,9 @@ export class SelectionHandler extends BaseInputHandler {
       if (event.shiftKey) {
         this.pendingShiftToggleTarget = labelTarget;
         this.pendingShiftStartPoint = worldPoint;
-        this.pendingShiftDragTargetId = selectedIds.has(labelHitId) ? labelHitId : null;
+        this.pendingShiftDragTargetId = selectedIds.has(labelHitId)
+          ? labelHitId
+          : null;
         return;
       }
       this.context.state.select([labelTarget]);
@@ -274,14 +322,19 @@ export class SelectionHandler extends BaseInputHandler {
       (event.altKey || selectedIds.has(rawHitId) || ordinaryHitId === rawHitId)
         ? this.resolveInstanceBodyHit(rawHitId, worldPoint)
         : null;
-    const hitTarget = instanceHit?.target ??
+    const hitTarget =
+      instanceHit?.target ??
       (ordinaryHitId === null ? null : nodeSceneTarget(ordinaryHitId));
     const hitNodeId = hitTarget?.kind === 'node' ? hitTarget.nodeId : null;
     const hitKey = hitTarget === null ? null : sceneTargetKey(hitTarget);
 
     // Track click count for double/triple click on the effective hit.
     const now = Date.now();
-    if (hitKey && hitKey === this.lastPointerDownTargetKey && now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD) {
+    if (
+      hitKey &&
+      hitKey === this.lastPointerDownTargetKey &&
+      now - this.lastPointerDownTime < DOUBLE_CLICK_THRESHOLD
+    ) {
       this.clickCount++;
     } else {
       this.clickCount = 1;
@@ -357,7 +410,8 @@ export class SelectionHandler extends BaseInputHandler {
 
     // The selection box's interior: arm the move WITHOUT touching the selection
     // and leave what the press means to the release.
-    if (this.tryGrabSelectionBox(event, worldPoint, { labelHitId, hitNodeId })) return;
+    if (this.tryGrabSelectionBox(event, worldPoint, { labelHitId, hitNodeId }))
+      return;
 
     // Neither a control nor the selection — grab the element under the pointer,
     // or rubber-band from empty canvas.
@@ -410,18 +464,25 @@ export class SelectionHandler extends BaseInputHandler {
 
     // The very derivation the chrome draws and the handles ride, so the surface
     // the user can grab is the box the user can see.
+    const selection = this.context.state.getSelection();
+    const resolvedTargets = resolveSelectedTargets(
+      selection,
+      this.resolvedSceneRead(),
+    );
     const scopes = selectionScopeBoxes({
       selectedIds,
       graph: this.context.state.getGraph(),
       presence: this.context.presence,
       worldTransformCache: this.context.worldTransformCache,
+      resolvedNodeTargets: resolvedInstanceRootTargets(resolvedTargets),
     });
     const scopeIndex = hitTestSelectionScopeBoxes(worldPoint, scopes);
     if (scopeIndex === null) return false;
 
-    const grabbed = hits.hitNodeId !== null && selectedIds.has(hits.hitNodeId)
-      ? hits.hitNodeId
-      : scopes[scopeIndex]!.scope.members[0]?.id ?? null;
+    const grabbed =
+      hits.hitNodeId !== null && selectedIds.has(hits.hitNodeId)
+        ? hits.hitNodeId
+        : (scopes[scopeIndex]!.scope.members[0]?.id ?? null);
     if (grabbed === null) return false;
 
     if (!this.nodeDrag.beginDragFor(event, grabbed, worldPoint)) return false;
@@ -442,7 +503,10 @@ export class SelectionHandler extends BaseInputHandler {
     // Shift-modified node drag; an unselected hit becomes marquee-extend with
     // the current selection preserved as previousSelection. Text-drag inside a
     // text node is handled by PM natively in the editor overlay.
-    if (this.pendingShiftToggleTarget !== null && this.pendingShiftStartPoint !== null) {
+    if (
+      this.pendingShiftToggleTarget !== null &&
+      this.pendingShiftStartPoint !== null
+    ) {
       const dx = worldPoint.x - this.pendingShiftStartPoint.x;
       const dy = worldPoint.y - this.pendingShiftStartPoint.y;
       if (Math.hypot(dx, dy) > MIN_DRAG_THRESHOLD) {
@@ -486,7 +550,11 @@ export class SelectionHandler extends BaseInputHandler {
     }
   }
 
-  private updateHover(canvasX: number, canvasY: number, worldPoint: { x: number; y: number }): void {
+  private updateHover(
+    canvasX: number,
+    canvasY: number,
+    worldPoint: { x: number; y: number },
+  ): void {
     const state = this.context.state;
 
     // Skip hover entirely when the user is in a non-move tool — creation,
@@ -501,12 +569,17 @@ export class SelectionHandler extends BaseInputHandler {
 
     // 1. Label hit (screen-space) — priority over body hit. Lets the user grab
     //    a parent frame / section by its name even when hovering over a child.
-    const labels = this.context.getPlugin<{ hitTestLabel(x: number, y: number): string | null }>('containerLabels');
+    const labels = this.context.getPlugin<{
+      hitTestLabel(x: number, y: number): string | null;
+    }>('containerLabels');
     const labelId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
     if (labelId) {
       const target = nodeSceneTarget(labelId);
       const current = state.getSelection().hoveredTarget;
-      if (current === null || sceneTargetKey(current) !== sceneTargetKey(target)) {
+      if (
+        current === null ||
+        sceneTargetKey(current) !== sceneTargetKey(target)
+      ) {
         state.setHovered(target);
       }
       return;
@@ -517,7 +590,14 @@ export class SelectionHandler extends BaseInputHandler {
     //    walk up to the first ancestor whose parent is "open" (selected, or a
     //    top-level frame/section).
     const selectedIds = selectedNodeIds(state.getSelection());
-    const rawId = hitTestGrab(graph, worldPoint, state.getViewport(), this.context.spatialIndex, selectedIds);
+    const rawId = hitTestGrab(
+      graph,
+      worldPoint,
+      state.getViewport(),
+      this.context.spatialIndex,
+      selectedIds,
+      this.instanceNodeBounds(),
+    );
     const ordinaryId = rawId
       ? findClickTarget(graph, rawId, selectedIds)
       : null;
@@ -525,7 +605,8 @@ export class SelectionHandler extends BaseInputHandler {
       rawId !== null && (selectedIds.has(rawId) || ordinaryId === rawId)
         ? this.resolveInstanceBodyHit(rawId, worldPoint)
         : null;
-    const next = instanceHit?.target ??
+    const next =
+      instanceHit?.target ??
       (ordinaryId === null ? null : nodeSceneTarget(ordinaryId));
     const current = state.getSelection().hoveredTarget;
     const unchanged =
@@ -538,7 +619,10 @@ export class SelectionHandler extends BaseInputHandler {
     }
   }
 
-  onPointerUp(event: PointerEvent, _canvas: HTMLCanvasElement): void | Promise<void> {
+  onPointerUp(
+    event: PointerEvent,
+    _canvas: HTMLCanvasElement,
+  ): void | Promise<void> {
     // A pointer stream ignored by the terminal barrier owes no second wait or
     // cleanup. The original task remains tracked by InteractionTaskScope.
     if (this.terminalTask !== null) return;
@@ -588,7 +672,10 @@ export class SelectionHandler extends BaseInputHandler {
    * Select what the press was over — the container label outranking the body
    * hit, exactly as at pointerdown — or clear when it was over nothing.
    */
-  private applyDeferredBoxClick({ labelHitId, hitNodeId }: DeferredBoxClick): void {
+  private applyDeferredBoxClick({
+    labelHitId,
+    hitNodeId,
+  }: DeferredBoxClick): void {
     const clicked = labelHitId ?? hitNodeId;
     if (clicked === null) {
       this.context.state.clearSelection();

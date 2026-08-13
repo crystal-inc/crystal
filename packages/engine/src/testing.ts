@@ -115,6 +115,15 @@ export function createTestComponentIndex(
   pageId = 'page',
 ): ComponentIndexReader {
   return {
+    resolveComponentSet: (reference) => {
+      const node =
+        reference.pageId === pageId
+          ? graph.getNode(reference.nodeId)
+          : undefined;
+      return node && hasComponent(node, 'componentSet')
+        ? { address: reference, node, scene: graph }
+        : undefined;
+    },
     getComponentSet: (address) => {
       const node =
         address.pageId === pageId ? graph.getNode(address.nodeId) : undefined;

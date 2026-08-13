@@ -17,7 +17,7 @@
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import { getSelectionCapabilityVisibility } from '@repo/engine/nodes';
 import type { EditTargetContext } from '@repo/engine/nodes';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import type { ResolvedSceneTarget, SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import { scopeUsesComponentAccent } from '../../rendering/helpers/componentAccent';
@@ -48,6 +48,8 @@ export interface CollectSelectionChromeInputs {
   hoveredId?: string | null;
   /** Complete semantic selection; scopes use its capability intersection. */
   targetContexts?: readonly EditTargetContext[];
+  /** Canonical effective geometry for selected concrete instance roots. */
+  resolvedNodeTargets?: ReadonlyMap<string, ResolvedSceneTarget>;
 }
 
 export interface CollectedSelectionChrome {
@@ -94,6 +96,7 @@ export function collectSelectionChrome(
     editingNodeId = null,
     hoveredId = null,
     targetContexts,
+    resolvedNodeTargets,
   } = inputs;
   const selection: FlatChromeSelection[] = [];
   const sizeBadges: FlatChromeLabel[] = [];
@@ -106,6 +109,7 @@ export function collectSelectionChrome(
     presence,
     worldTransformCache,
     transformFrame,
+    resolvedNodeTargets,
   });
   const componentAccentByMember = new Map<string, boolean>();
   for (const { scope } of scopeBoxes) {

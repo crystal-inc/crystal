@@ -1,3 +1,4 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import type { ComponentIndexReader, SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -16,10 +17,7 @@ import { page } from '@vitest/browser/context';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import type { AccessibilityStateProvider } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
-import {
-  createSceneSelection,
-  nodeSceneTargets,
-} from '@/features/editor/core/selection/sceneSelection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Real-browser test for the SCREEN-space contextual control layer: a selected
@@ -32,6 +30,7 @@ import {
 const BOUNDS_TOLERANCE_PX = 1;
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
   getComponentSet: () => undefined,
   getVariant: () => undefined,
   getVariantLayer: () => undefined,

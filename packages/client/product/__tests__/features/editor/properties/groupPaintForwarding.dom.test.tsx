@@ -15,7 +15,7 @@ import { createDefaultFill, type Fill } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { renderWithDoc } from '../../../_test-utils';
 

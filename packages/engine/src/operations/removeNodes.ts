@@ -10,6 +10,7 @@ import type {
   SceneGraphsByPage,
 } from '../scene/SceneGraphLike';
 import { getVariantsOf } from '../scene/componentHelpers';
+import { resolveInstanceLayer } from '../scene/resolvedInstanceTree';
 import { detachInstanceInPlace } from './detachInstance';
 import { pruneEmptyAncestors } from './pruneEmptyAncestors';
 
@@ -131,18 +132,39 @@ function removeDefinitionRefsFromSubtree(
 
 function repairInstanceSwapReferences(
   scenes: SceneGraphsByPage,
+  components: ComponentIndexReader,
+  sourcePageId: string,
   removal: ReadonlySet<string>,
 ): void {
   const definitionsByOwner = new Map<string, readonly ComponentPropertyDef[]>();
   const removedDefinitionIdsByOwner = new Map<string, ReadonlySet<string>>();
   const pages = scenes.getPageIds().map((pageId) => {
     const graph = scenes.scene(pageId);
-    return { graph, nodes: [...graph.getAllNodes().values()] };
+    return { pageId, graph, nodes: [...graph.getAllNodes().values()] };
   });
+  const ownerKeysById = new Map<string, string[]>();
+  const ownerKey = (pageId: string, nodeId: string): string =>
+    `${pageId}\u0000${nodeId}`;
+  const resolvesToRemovedSource = (pageId: string, nodeId: string): boolean => {
+    const resolved = components.resolveComponentSet({ pageId, nodeId });
+    return (
+      resolved?.address.pageId === sourcePageId &&
+      removal.has(resolved.address.nodeId)
+    );
+  };
+  const resolveOwnerKey = (
+    consumerPageId: string,
+    componentSetId: string,
+  ): string | undefined => {
+    const local = ownerKey(consumerPageId, componentSetId);
+    if (definitionsByOwner.has(local)) return local;
+    const matches = ownerKeysById.get(componentSetId) ?? [];
+    return matches.length === 1 ? matches[0] : undefined;
+  };
 
-  for (const { graph, nodes } of pages) {
+  for (const { pageId, graph, nodes } of pages) {
     for (const node of nodes) {
-      if (removal.has(node.id)) continue;
+      if (pageId === sourcePageId && removal.has(node.id)) continue;
       const definitions = node.components.componentPropertyDefs?.definitions;
       if (definitions === undefined) continue;
 
@@ -151,13 +173,13 @@ function repairInstanceSwapReferences(
         if (definition.type !== 'instanceSwap') return [definition];
         if (
           typeof definition.defaultValue === 'string' &&
-          removal.has(definition.defaultValue)
+          resolvesToRemovedSource(pageId, definition.defaultValue)
         ) {
           removedDefinitionIds.push(definition.id);
           return [];
         }
         const preferredValues = definition.preferredValues?.filter(
-          (targetId) => !removal.has(targetId),
+          (targetId) => !resolvesToRemovedSource(pageId, targetId),
         );
         return preferredValues === undefined ||
           preferredValues.length === definition.preferredValues?.length
@@ -179,9 +201,13 @@ function repairInstanceSwapReferences(
           });
         }
       }
-      definitionsByOwner.set(node.id, nextDefinitions);
+      const key = ownerKey(pageId, node.id);
+      definitionsByOwner.set(key, nextDefinitions);
+      const ownerKeys = ownerKeysById.get(node.id) ?? [];
+      ownerKeys.push(key);
+      ownerKeysById.set(node.id, ownerKeys);
       if (removedDefinitionIds.length > 0) {
-        removedDefinitionIdsByOwner.set(node.id, new Set(removedDefinitionIds));
+        removedDefinitionIdsByOwner.set(key, new Set(removedDefinitionIds));
       }
       for (const definitionId of removedDefinitionIds) {
         removeDefinitionRefsFromSubtree(graph, node.id, definitionId);
@@ -189,28 +215,84 @@ function repairInstanceSwapReferences(
     }
   }
 
-  for (const { graph, nodes } of pages) {
+  for (const { pageId, graph, nodes } of pages) {
     for (const node of nodes) {
-      if (removal.has(node.id) || node.components.instance === undefined) {
+      if (
+        (pageId === sourcePageId && removal.has(node.id)) ||
+        node.components.instance === undefined
+      ) {
         continue;
       }
-      const values = node.components.componentProperties?.values;
-      if (values === undefined) continue;
       const componentSetId = node.components.instance.componentSetId;
-      for (const definitionId of removedDefinitionIdsByOwner.get(
-        componentSetId,
-      ) ?? []) {
-        if (Object.prototype.hasOwnProperty.call(values, definitionId)) {
-          graph.removeComponentPropertyValue(node.id, definitionId);
+      const rootOwnerKey = resolveOwnerKey(pageId, componentSetId);
+      const values = node.components.componentProperties?.values;
+      if (values !== undefined) {
+        for (const definitionId of rootOwnerKey === undefined
+          ? []
+          : (removedDefinitionIdsByOwner.get(rootOwnerKey) ?? [])) {
+          if (Object.prototype.hasOwnProperty.call(values, definitionId)) {
+            graph.removeComponentPropertyValue(node.id, definitionId);
+          }
+        }
+        const definitions =
+          rootOwnerKey === undefined
+            ? []
+            : (definitionsByOwner.get(rootOwnerKey) ?? []);
+        for (const definition of definitions) {
+          if (definition.type !== 'instanceSwap') continue;
+          const value = values[definition.id];
+          if (
+            typeof value === 'string' &&
+            resolvesToRemovedSource(pageId, value)
+          ) {
+            graph.removeComponentPropertyValue(node.id, definition.id);
+          }
         }
       }
-      const definitions = definitionsByOwner.get(componentSetId) ?? [];
-      for (const definition of definitions) {
-        if (definition.type !== 'instanceSwap') continue;
-        const value = values[definition.id];
-        if (typeof value === 'string' && removal.has(value)) {
-          graph.removeComponentPropertyValue(node.id, definition.id);
+
+      const overrides = node.components.instanceOverrides?.properties;
+      if (overrides === undefined) continue;
+      const nextOverrides = overrides.filter((override) => {
+        if (
+          override.property.kind !== 'component-field' ||
+          override.property.component !== 'componentProperties' ||
+          override.property.path[0] !== 'values' ||
+          override.property.path.length !== 2
+        ) {
+          return true;
         }
+        const target =
+          override.layerPath.length === 0
+            ? node
+            : resolveInstanceLayer({
+                pageId,
+                graph,
+                components,
+                instanceId: node.id,
+                layerPath: override.layerPath,
+              })?.node;
+        const ownerId = target?.components.instance?.componentSetId;
+        if (ownerId === undefined) return true;
+        const key = resolveOwnerKey(pageId, ownerId);
+        if (key === undefined) return true;
+        const definitionId = override.property.path[1];
+        if (removedDefinitionIdsByOwner.get(key)?.has(definitionId)) {
+          return false;
+        }
+        const definition = definitionsByOwner
+          .get(key)
+          ?.find((candidate) => candidate.id === definitionId);
+        return !(
+          definition?.type === 'instanceSwap' &&
+          override.value.kind === 'value' &&
+          typeof override.value.value === 'string' &&
+          resolvesToRemovedSource(pageId, override.value.value)
+        );
+      });
+      if (nextOverrides.length !== overrides.length) {
+        graph.updateComponent(node.id, 'instanceOverrides', {
+          properties: nextOverrides,
+        });
       }
     }
   }
@@ -326,8 +408,7 @@ export function removeNodesPreservingComponentInstances(
     // the canvas. Automatic detach is only the temporary behavior until both
     // experiences exist.
     const failure = detachInstanceInPlace({
-      sourcePageId: input.pageId,
-      sourceGraph: graph,
+      instancePageId: address.pageId,
       instanceGraph,
       components: input.components,
       instanceId: instance.id,
@@ -344,7 +425,12 @@ export function removeNodesPreservingComponentInstances(
   }
 
   repairSurvivingDefaults(graph, removal, plan.componentSetIds);
-  repairInstanceSwapReferences(input.scenes, removal);
+  repairInstanceSwapReferences(
+    input.scenes,
+    input.components,
+    input.pageId,
+    removal,
+  );
 
   const roots = [...removal].filter((id) => {
     const parentId = graph.getNode(id)?.parentId;

@@ -19,20 +19,26 @@ import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
+import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
+import { createVariantProperties } from '@/features/editor/core/operations/component-nodes/createVariantProperties';
 import { ComponentSection } from '@/features/editor/ui/properties/sections/ComponentSection';
-import { establishVariantIdentityFromNames } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
 import { PropertyPanelSelectionHarness } from '../../../_sceneTargetTestUtils';
+import { createTestNode } from '@repo/engine/testing';
+import { variantAxisId } from '@repo/engine/scene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 afterEach(cleanup);
 
 /** Build a component set from a single frame + variants (one per `names` entry,
- *  or a single default variant when `names` is null), optionally renaming each to
- *  a grid name, then create one instance. */
+ *  or a single default variant when `names` is null), then establish named
+ *  variant properties through the same Product action as the UI. */
 async function seedSet(
   doc: WorkspaceDoc,
   names: string[] | null,
+  createProperties = true,
 ): Promise<{ setId: string; variantIds: string[]; instanceId: string }> {
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
@@ -48,7 +54,7 @@ async function seedSet(
     } as never,
   });
   const c = await createComponent({ nodeIds: [f.data!.nodeId] });
-  const setId = c.data!.setId as string;
+  const setId = c.data!.setId;
 
   const target = names ? names.length : 1;
   for (let i = 1; i < target; i++) await addVariant({ setId });
@@ -56,26 +62,14 @@ async function seedSet(
   const variantIds = [...page.sceneGraph.getChildIds(setId)];
 
   if (names) {
-    await doc.atomic('seed variant names', () => {
-      variantIds.forEach((id, i) =>
-        page.sceneGraph.updateNode(id, { name: names[i]! }),
-      );
-    });
-    const identity = establishVariantIdentityFromNames(
-      variantIds.map((id, index) => ({ id, name: names[index]! })),
-      variantIds[0]!,
-    );
-    await doc.atomic('seed explicit variant identity', () => {
-      page.sceneGraph.updateComponent(setId, 'componentSet', {
-        defaultVariantId: variantIds[0]!,
-        variantAxes: [...identity.axes],
-      });
-      for (const variantId of variantIds) {
-        page.sceneGraph.updateComponent(variantId, 'componentVariant', {
-          coordinates: identity.coordinatesByVariantId[variantId] ?? {},
-        });
-      }
-    });
+    for (const [index, id] of variantIds.entries()) {
+      await renameComponentNode({ nodeId: id, name: names[index]! });
+    }
+    if (createProperties) {
+      expect(
+        await createVariantProperties({ pageId: page.id, setId }),
+      ).toMatchObject({ ok: true });
+    }
   }
 
   const inst = await createInstance({
@@ -93,6 +87,205 @@ const GRID = [
 ];
 
 describe('ComponentSection — grouped VARIANT axes', () => {
+  it('shows source name and variant axes for an instance whose component lives on another page', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { doc } = rendered;
+    const consumerPage = doc.getPages()[0]!;
+    const sourcePageId = doc.addPage('Components');
+    const sourcePage = doc.getPage(sourcePageId)!;
+    const axis = {
+      id: variantAxisId('size-axis'),
+      name: 'Size',
+      values: ['Small', 'Large'],
+      defaultValue: 'Small',
+    };
+    const set = createTestNode('frame', {
+      componentSet: {
+        defaultVariantId: 'small-variant',
+        variantAxes: [axis],
+      },
+    });
+    set.id = 'remote-set';
+    set.name = 'Remote Button';
+    const small = createTestNode('frame', {
+      componentVariant: { coordinates: { [axis.id]: 'Small' } },
+    });
+    small.id = 'small-variant';
+    small.name = 'Small';
+    const large = createTestNode('frame', {
+      componentVariant: { coordinates: { [axis.id]: 'Large' } },
+    });
+    large.id = 'large-variant';
+    large.name = 'Large';
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: small.id },
+      instanceOverrides: { properties: [] },
+    });
+    instance.id = 'remote-instance';
+
+    await doc.atomic('Create cross-page component', () => {
+      sourcePage.sceneGraph.addNode(set);
+      sourcePage.sceneGraph.addNode(small, set.id);
+      sourcePage.sceneGraph.addNode(large, set.id);
+      consumerPage.sceneGraph.addNode(instance);
+    });
+    setCurrentDoc(doc);
+    attachSceneGraph(consumerPage.sceneGraph);
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[instance.id]}
+        component={ComponentSection}
+      />,
+    );
+
+    expect(
+      (await screen.findAllByText('Remote Button')).length,
+    ).toBeGreaterThan(0);
+    const size = await screen.findByRole('combobox', { name: 'Size' });
+    expect(size.textContent).toContain('Small');
+
+    const goToComponent = await screen.findByRole('button', {
+      name: 'Go to Component',
+    });
+    await rendered.user.click(goToComponent);
+    expect(useActivePageStore.getState().activePageId).toBe(sourcePage.id);
+    expect([
+      ...useSelectionStore.getState().selection.targets.values(),
+    ]).toEqual([{ kind: 'node', nodeId: set.id }]);
+  });
+
+  it('discovers page-qualified component swap options across the workspace', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { doc, user } = rendered;
+    const consumer = doc.getPages()[0]!;
+    const sourcePageId = doc.addPage('Components');
+    const sourcePage = doc.getPage(sourcePageId)!;
+    const primary = createTestNode('frame', {
+      componentSet: {
+        defaultVariantId: 'primary-variant',
+        variantAxes: [],
+      },
+    });
+    primary.id = 'primary-set';
+    primary.name = 'Primary button';
+    const primaryVariant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    primaryVariant.id = 'primary-variant';
+    const secondary = createTestNode('frame', {
+      componentSet: {
+        defaultVariantId: 'secondary-variant',
+        variantAxes: [],
+      },
+    });
+    secondary.id = 'secondary-set';
+    secondary.name = 'Secondary button';
+    const secondaryVariant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    secondaryVariant.id = 'secondary-variant';
+    const instance = createTestNode('frame', {
+      instance: {
+        componentSetId: primary.id,
+        variantId: primaryVariant.id,
+      },
+      instanceOverrides: { properties: [] },
+    });
+    instance.id = 'remote-instance';
+    await doc.atomic('Create cross-page component swap fixture', () => {
+      sourcePage.sceneGraph.addNode(primary);
+      sourcePage.sceneGraph.addNode(primaryVariant, primary.id);
+      sourcePage.sceneGraph.addNode(secondary);
+      sourcePage.sceneGraph.addNode(secondaryVariant, secondary.id);
+      consumer.sceneGraph.addNode(instance);
+    });
+    setCurrentDoc(doc);
+    attachSceneGraph(consumer.sceneGraph);
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[instance.id]}
+        component={ComponentSection}
+      />,
+    );
+
+    const source = await screen.findByRole('combobox', {
+      name: 'Swap component',
+    });
+    await user.click(source);
+    expect(
+      await screen.findByRole('option', { name: 'Secondary button' }),
+    ).toBeTruthy();
+    await user.click(
+      await screen.findByRole('option', { name: 'Secondary button' }),
+    );
+
+    await waitFor(() => {
+      expect(
+        consumer.sceneGraph.getNode(instance.id)?.components.instance,
+      ).toEqual({
+        componentSetId: secondary.id,
+        variantId: secondaryVariant.id,
+      });
+    });
+  });
+
+  it('creates stable variant properties from current names once in one undoable action', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const seeded = await seedSet(doc, GRID, false);
+    const page = doc.getPages()[0]!;
+
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[seeded.setId]}
+        component={ComponentSection}
+      />,
+    );
+
+    const baseline = doc.undo.undoStackLength;
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Create variant properties',
+      }),
+    );
+
+    await waitFor(() => {
+      const set = page.sceneGraph.getNode(seeded.setId)!;
+      expect(set.components.componentSet?.variantAxes).toHaveLength(2);
+    });
+
+    const set = page.sceneGraph.getNode(seeded.setId)!;
+    const axes = set.components.componentSet!.variantAxes;
+    const size = axes.find((axis) => axis.name === 'Size')!;
+    const state = axes.find((axis) => axis.name === 'State')!;
+    expect(size.values).toEqual(['Small', 'Large']);
+    expect(state.values).toEqual(['Default', 'Hover']);
+    expect(
+      page.sceneGraph.getNode(seeded.variantIds[3]!)!.components
+        .componentVariant?.coordinates,
+    ).toEqual({ [size.id]: 'Large', [state.id]: 'Hover' });
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('button', { name: 'Create variant properties' }),
+      ).toBeNull();
+    });
+
+    doc.undo.undo();
+    expect(
+      page.sceneGraph.getNode(seeded.setId)!.components.componentSet
+        ?.variantAxes,
+    ).toEqual([]);
+    for (const variantId of seeded.variantIds) {
+      expect(
+        page.sceneGraph.getNode(variantId)!.components.componentVariant
+          ?.coordinates,
+      ).toEqual({});
+    }
+  });
+
   it('shows two labelled dropdowns and resolves variantId when an axis changes', async () => {
     const rendered = await renderWithDoc(<div />);
     const { user, doc } = rendered;

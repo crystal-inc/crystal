@@ -20,7 +20,7 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { hasComponent, type NodeId } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';

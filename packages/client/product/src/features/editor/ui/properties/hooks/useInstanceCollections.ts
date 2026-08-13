@@ -1,13 +1,16 @@
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import {
-  resolveInstanceCollectionItems,
+  resolveInstanceCollectionItemsFromSource,
   sceneTargetKey,
   type CollectionItem,
   type CollectionKey,
   type ResolvedSceneTarget,
 } from '@repo/engine/scene';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { generateId } from '@repo/shared';
+import { useSceneGraph } from '@/features/editor/core/hooks';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 /**
  * Subscribe to selected nodes and to every active variant that can supply an
@@ -26,26 +29,18 @@ export function useInstanceCollections<K extends CollectionKey>(
    *  by the first semantic collection edit. */
   readonly itemIdsByTarget: ReadonlyMap<string, readonly string[]>;
 } {
-  const nodes = targets.map(({ node }) => node);
-  const variantIds = useMemo(
-    () => [
-      ...new Set(
-        targets.flatMap(({ target, node }) =>
-          target.kind === 'node' && node.components.instance
-            ? [node.components.instance.variantId]
-            : [],
-        ),
-      ),
-    ],
-    [targets],
+  const doc = useWorkspaceDoc();
+  const graph = useSceneGraph();
+  const activePageId = useActivePageStore((state) => state.activePageId);
+  const pageId =
+    activePageId ?? (graph ? findScenePage(doc, graph)?.id : undefined);
+  const componentIndexRevision = useSyncExternalStore(
+    (notify) => doc.componentRegistry.subscribeComponentIndex(notify),
+    () => doc.componentRegistry.getRevision(),
   );
-  const variants = useSceneNodes(variantIds);
+  const nodes = targets.map(({ node }) => node);
 
   const itemsByTarget = useMemo(() => {
-    const variantsById = new Map(
-      variants.map((variant) => [variant.id, variant]),
-    );
-    const lookup = { getNode: (id: string) => variantsById.get(id) };
     const resolved = new Map<string, readonly CollectionItem<K>[]>();
     for (const target of targets) {
       const items =
@@ -55,13 +50,26 @@ export function useInstanceCollections<K extends CollectionKey>(
                 | Record<K, readonly CollectionItem<K>[]>
                 | undefined
             )?.[key] ?? undefined)
-          : resolveInstanceCollectionItems(lookup, target.node, key);
+          : graph && pageId
+            ? resolveInstanceCollectionItemsFromSource(
+                {
+                  pageId,
+                  graph,
+                  components: doc.componentRegistry,
+                },
+                target.node,
+                key,
+              )
+            : undefined;
       if (items !== undefined) {
         resolved.set(sceneTargetKey(target.target), items);
       }
     }
     return resolved;
-  }, [key, targets, variants]);
+    // The registry object is stable; its scalar revision represents source-page
+    // node changes that can alter an inherited collection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [componentIndexRevision, doc, graph, key, pageId, targets]);
 
   const itemIdsByTarget = useMemo(
     () =>

@@ -10,7 +10,7 @@ import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/
 import { exportSelectionFromContext } from '@/features/editor/core/operations/interactive/exportSelectionFromContext';
 import { findNodesWithSame } from '@/features/editor/core/utils/findNodesWithSame';
 import { useSelectedIds } from '@/features/editor/core/hooks/useSelection';
-import { nodeSceneTargets } from '@/features/editor/core/selection/sceneSelection';
+import { nodeSceneTargets } from '@repo/engine/scene';
 
 interface State {
   ids: readonly string[];
@@ -65,7 +65,9 @@ const CanvasContextMenuContext = createContext<ContextValue | null>(null);
 export function useCanvasContextMenu(): ContextValue {
   const ctx = use(CanvasContextMenuContext);
   if (!ctx) {
-    throw new Error('useCanvasContextMenu must be used inside <CanvasContextMenu.Root>');
+    throw new Error(
+      'useCanvasContextMenu must be used inside <CanvasContextMenu.Root>',
+    );
   }
   return ctx;
 }
@@ -76,38 +78,58 @@ export function useCanvasContextMenu(): ContextValue {
  * the action subcomponents they need; the gate booleans live in meta so
  * each item can render conditionally without re-deriving logic.
  */
-export function CanvasContextMenuProvider({ children }: { children: ReactNode }) {
+export function CanvasContextMenuProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
   const selectedIds = useSelectedIds();
   const setSelection = useSelectionStore((s) => s.setSelection);
   const graph = useSceneStore((s) => s.graph);
 
   const ids = [...selectedIds];
-  const nodes = graph ? ids.map((id) => graph.getNode(id)).filter((n) => n != null) : [];
+  const nodes = graph
+    ? ids.map((id) => graph.getNode(id)).filter((n) => n != null)
+    : [];
   const hasSelection = nodes.length > 0;
 
   // `wrapInContainer` supports cross-parent selections — it wraps at the
   // selection's deepest common ancestor (the root when subtrees are disjoint)
   // and reparents every node in, world-position-preserved. So the only gate is
   // that no node is `rootOnly` (a slice can't become a wrapper's child).
-  const canWrap = hasSelection && nodes.every((n) => !getParentingConfig(n).rootOnly);
+  const canWrap =
+    hasSelection && nodes.every((n) => !getParentingConfig(n).rootOnly);
   // "Wrap in group" shares wrap-in-frame's eligibility exactly — both wrap the
   // same selection into a new container; only the container type differs.
   const canGroup = canWrap;
-  const canUngroup = hasSelection && nodes.every((n) => getParentingConfig(n).unwrappable);
+  const canUngroup =
+    hasSelection && nodes.every((n) => getParentingConfig(n).unwrappable);
   const canConvertToSection =
-    hasSelection && graph != null && nodes.every((n) => n.type === 'frame' && canConvertNodeType(graph, n.id, 'section'));
+    hasSelection &&
+    graph != null &&
+    nodes.every(
+      (n) => n.type === 'frame' && canConvertNodeType(graph, n.id, 'section'),
+    );
   const canConvertToFrame =
-    hasSelection && graph != null && nodes.every((n) => n.type === 'section' && canConvertNodeType(graph, n.id, 'frame'));
+    hasSelection &&
+    graph != null &&
+    nodes.every(
+      (n) => n.type === 'section' && canConvertNodeType(graph, n.id, 'frame'),
+    );
 
   // Single-selection-only "Select all with same …" items. The focused node
   // is the lone entry in `ids`; sameness is computed against its primary
   // fill/stroke/type.
-  const focused = ids.length === 1 ? nodes[0] ?? null : null;
+  const focused = ids.length === 1 ? (nodes[0] ?? null) : null;
   const canSelectSameType = focused != null;
   const canSelectSameFill =
-    focused != null && hasComponent(focused, 'fills') && focused.components.fills.fills.length > 0;
+    focused != null &&
+    hasComponent(focused, 'fills') &&
+    focused.components.fills.fills.length > 0;
   const canSelectSameStroke =
-    focused != null && hasComponent(focused, 'strokes') && focused.components.strokes.strokes.length > 0;
+    focused != null &&
+    hasComponent(focused, 'strokes') &&
+    focused.components.strokes.strokes.length > 0;
 
   const canExport = hasSelection;
 
@@ -130,15 +152,21 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
     ungroup: () => unwrapContainerFromSelection(),
     selectAllWithSameFill: () => {
       if (!graph || !focused) return;
-      setSelection(nodeSceneTargets(findNodesWithSame(graph, focused.id, 'fill')));
+      setSelection(
+        nodeSceneTargets(findNodesWithSame(graph, focused.id, 'fill')),
+      );
     },
     selectAllWithSameStroke: () => {
       if (!graph || !focused) return;
-      setSelection(nodeSceneTargets(findNodesWithSame(graph, focused.id, 'stroke')));
+      setSelection(
+        nodeSceneTargets(findNodesWithSame(graph, focused.id, 'stroke')),
+      );
     },
     selectAllWithSameType: () => {
       if (!graph || !focused) return;
-      setSelection(nodeSceneTargets(findNodesWithSame(graph, focused.id, 'type')));
+      setSelection(
+        nodeSceneTargets(findNodesWithSame(graph, focused.id, 'type')),
+      );
     },
     export: () => void exportSelectionFromContext(),
   };
@@ -161,6 +189,8 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
   };
 
   return (
-    <CanvasContextMenuContext value={value}>{children}</CanvasContextMenuContext>
+    <CanvasContextMenuContext value={value}>
+      {children}
+    </CanvasContextMenuContext>
   );
 }

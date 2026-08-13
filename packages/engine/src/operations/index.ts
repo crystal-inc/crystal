@@ -40,6 +40,7 @@ export {
 export {
   createSetPropertyIntent,
   createSetStructureIntent,
+  createSwitchComponentIntent,
   createSwitchVariantIntent,
   editIntentKey,
   type BindingEditIntent,
@@ -56,6 +57,7 @@ export {
   type SetPropertyIntent,
   type SetStructureIntent,
   type StructurePropertyTarget,
+  type SwitchComponentIntent,
   type SwitchVariantIntent,
   type UpdateCollectionItemIntent,
 } from './editIntents';
@@ -70,8 +72,12 @@ export {
   type PlannedEditIntent,
 } from './planEditIntent';
 export {
+  planInstanceSourceSwitch,
   planVariantSwitch,
+  type PlannedInstanceSourceSwitchWrite,
   type PlannedVariantSwitchWrite,
+  type PlanInstanceSourceSwitchInput,
+  type PlanInstanceSourceSwitchResult,
   type PlanVariantSwitchInput,
   type PlanVariantSwitchResult,
 } from './planVariantSwitch';

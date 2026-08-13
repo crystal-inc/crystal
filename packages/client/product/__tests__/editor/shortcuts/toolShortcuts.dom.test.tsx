@@ -1,13 +1,11 @@
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useInspectorContent } from '@/features/editor/core/hooks/useInspectorContent';
 import { useToolShortcuts } from '@/features/editor/core/hooks/useToolShortcuts';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import {
-  createSceneSelection,
-  nodeSceneTarget,
-} from '@/features/editor/core/selection/sceneSelection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 
 /**

@@ -12,7 +12,11 @@ import {
   decodeNativeSceneSnapshot,
   encodeNativeSceneSnapshot,
 } from '@repo/engine/serialization';
-import { componentLayerId, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  type ComponentIndexReader,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
@@ -25,8 +29,7 @@ const PAGE_ID = 'page';
 
 function detach(graph: SceneGraphLike, instanceId: string) {
   return detachInstanceInPlace({
-    sourcePageId: PAGE_ID,
-    sourceGraph: graph,
+    instancePageId: PAGE_ID,
     instanceGraph: graph,
     components: createTestComponentIndex(graph, PAGE_ID),
     instanceId,
@@ -34,6 +37,103 @@ function detach(graph: SceneGraphLike, instanceId: string) {
 }
 
 describe('detachInstanceInPlace', () => {
+  it('preserves the effective source name and size when detaching an untouched instance', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    set.name = 'Current button';
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      transform: { x: 0, y: 0, width: 240, height: 120, rotation: 0 },
+      children: { clipContent: false },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+    const instance = createInstanceNode({
+      transform: { x: 200, y: 80, width: 100, height: 60, rotation: 25 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.id = 'instance';
+    instance.name = 'Stale button';
+    graph.addNode(instance);
+
+    expect(detach(graph, instance.id)).toBeNull();
+
+    expect(graph.getNode(instance.id)).toMatchObject({
+      name: 'Current button',
+      components: {
+        transform: {
+          x: 200,
+          y: 80,
+          width: 240,
+          height: 120,
+          rotation: 25,
+        },
+      },
+    });
+  });
+
+  it('materializes a component whose source lives on another page', () => {
+    const source = createStandaloneSceneGraph();
+    const consumer = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    source.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false },
+    });
+    variant.id = 'variant';
+    source.addNode(variant, set.id);
+    const child = createTestNode('rect');
+    child.id = 'source-child';
+    source.addNode(child, variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 200, y: 80, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.id = 'instance';
+    consumer.addNode(instance);
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'consumer' && nodeId === set.id
+          ? {
+              address: { pageId: 'source', nodeId },
+              node: set,
+              scene: source,
+            }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'source' && nodeId === set.id ? set : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'source' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? variant
+          : undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+
+    expect(
+      detachInstanceInPlace({
+        instancePageId: 'consumer',
+        instanceGraph: consumer,
+        components,
+        instanceId: instance.id,
+      }),
+    ).toBeNull();
+    expect(consumer.getChildren(instance.id)).toHaveLength(1);
+    expect(consumer.getChildren(instance.id)[0]?.type).toBe('rect');
+  });
+
   it('turns an instance into a plain frame without changing what it displays', () => {
     const graph = createStandaloneSceneGraph();
     const inheritedFill = solidFill({ r: 1, g: 0.2, b: 0.27, a: 1 });

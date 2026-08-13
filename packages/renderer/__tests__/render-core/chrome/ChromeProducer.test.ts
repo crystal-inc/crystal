@@ -14,7 +14,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as layoutGridsChromeModule from '../../../src/render-core/chrome/collectLayoutGridsChrome';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
-import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import {
+  LocalScene,
+  type ComponentIndexReader,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import {
   createTestNode,
   createStandaloneSceneGraph,
@@ -48,6 +52,7 @@ interface Plugins {
 
 interface ContextOptions {
   graph?: SceneGraph;
+  componentIndex?: ComponentIndexReader;
   selectedIds?: Set<string>;
   hoveredId?: string | null;
   lodFlags?: SharedEngineContext['lodFlags'];
@@ -55,6 +60,14 @@ interface ContextOptions {
   getViewport?: () => { x: number; y: number; scale: number };
   localPresence?: GesturePresence | null;
 }
+
+const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
+  getComponentSet: () => undefined,
+  getVariant: () => undefined,
+  getVariantLayer: () => undefined,
+  getInstances: () => [],
+};
 
 function makeContext(
   plugins: Plugins = {},
@@ -71,8 +84,9 @@ function makeContext(
 
   const state = {
     getGraph: () => graph,
-    getSelection: () =>
-      nodeSelection(opts.selectedIds, opts.hoveredId ?? null),
+    getActivePageId: () => 'page',
+    getComponentIndex: () => opts.componentIndex ?? EMPTY_COMPONENT_INDEX,
+    getSelection: () => nodeSelection(opts.selectedIds, opts.hoveredId ?? null),
     getViewport: opts.getViewport ?? (() => ({ x: 0, y: 0, scale: 1 })),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
@@ -470,6 +484,65 @@ function addFrame(
 }
 
 describe('ChromeProducer — container labels (frame names)', () => {
+  it('uses the effective semantic name of an instance root', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    set.name = 'Source card';
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    source.addNode(set);
+    source.addNode(variant, set.id);
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: {
+        properties: [
+          {
+            layerPath: [],
+            property: { kind: 'node-field', field: 'name' },
+            value: { kind: 'value', value: 'Renamed instance' },
+          },
+        ],
+      },
+    });
+    instance.id = 'instance';
+    instance.name = 'Stale instance';
+    graph.addNode(instance);
+    const componentIndex: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page' && nodeId === set.id
+          ? {
+              address: { pageId: 'components', nodeId },
+              node: set,
+              scene: source,
+            }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'components' && nodeId === set.id ? set : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'components' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? variant
+          : undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, componentIndex }),
+    ).build();
+
+    expect(chrome.labels.map(({ text }) => text)).toEqual([
+      'Renamed instance',
+    ]);
+  });
+
   it('emits a label for a top-level frame carrying its world box + name', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });

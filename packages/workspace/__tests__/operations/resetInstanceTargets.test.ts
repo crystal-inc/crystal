@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { InstancePropertyOverride } from '@repo/engine/scene';
-import { componentLayerId, propertyOverrideGroup } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  propertyOverrideGroup,
+  resolveSceneTarget,
+} from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations';
@@ -15,7 +19,27 @@ const label = componentLayerId('label');
 const ROOT_NAME = {
   layerPath: [],
   property: { kind: 'node-field', field: 'name' },
-  value: { kind: 'value', value: 'Custom instance' },
+  value: { kind: 'value', value: 'Custom button' },
+} as const satisfies InstancePropertyOverride;
+
+const ROOT_WIDTH = {
+  layerPath: [],
+  property: {
+    kind: 'component-field',
+    component: 'transform',
+    path: ['width'],
+  },
+  value: { kind: 'value', value: 320 },
+} as const satisfies InstancePropertyOverride;
+
+const ROOT_HEIGHT = {
+  layerPath: [],
+  property: {
+    kind: 'component-field',
+    component: 'transform',
+    path: ['height'],
+  },
+  value: { kind: 'value', value: 180 },
 } as const satisfies InstancePropertyOverride;
 
 const CARD_FILL = {
@@ -45,6 +69,83 @@ const CARD_PROPERTY = {
 } as const satisfies InstancePropertyOverride;
 
 describe('resetInstanceTargets', () => {
+  it('restores the current component name and variant size in the same undoable reset', async () => {
+    const fixture = await createFixture('reset-root-source-values');
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    set.name = 'Button';
+    fixture.graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      transform: { x: 0, y: 0, width: 120, height: 48, rotation: 0 },
+    });
+    variant.id = 'variant';
+    fixture.graph.addNode(variant, set.id);
+    addInstance(fixture.graph, 'instance', [
+      ROOT_NAME,
+      ROOT_WIDTH,
+      ROOT_HEIGHT,
+    ]);
+    fixture.graph.updateNode('instance', { name: 'Custom button' });
+    fixture.graph.updateComponent('instance', 'transform', {
+      width: 320,
+      height: 180,
+    });
+
+    const plan = planResetInstanceTargets(fixture.graph, {
+      pageId: fixture.pageId,
+      resets: [
+        {
+          kind: 'subtree',
+          target: { kind: 'node', nodeId: 'instance' },
+        },
+      ],
+    });
+
+    const undoBefore = fixture.doc.undo.undoStackLength;
+    const result = await fixture.runner.run('Reset instance', (mutation) =>
+      resetInstanceTargets(mutation, plan),
+    );
+
+    expect(result.ok).toBe(true);
+    const resolved = resolveSceneTarget({
+      pageId: fixture.pageId,
+      graph: fixture.graph,
+      components: fixture.doc.componentIndex,
+      target: { kind: 'node', nodeId: 'instance' },
+    });
+    expect(resolved?.node).toMatchObject({
+      name: 'Button',
+      components: { transform: { width: 120, height: 48 } },
+    });
+    expect(fixture.graph.getNode('instance')).toMatchObject({
+      name: 'Custom button',
+      components: { transform: { width: 320, height: 180 } },
+    });
+    expect(propertiesOf(fixture.graph, 'instance')).toEqual([]);
+    expect(fixture.doc.undo.undoStackLength).toBe(undoBefore + 1);
+
+    fixture.doc.undo.undo();
+    const undone = resolveSceneTarget({
+      pageId: fixture.pageId,
+      graph: fixture.graph,
+      components: fixture.doc.componentIndex,
+      target: { kind: 'node', nodeId: 'instance' },
+    });
+    expect(undone?.node).toMatchObject({
+      name: 'Custom button',
+      components: { transform: { width: 320, height: 180 } },
+    });
+    expect(propertiesOf(fixture.graph, 'instance')).toEqual([
+      ROOT_NAME,
+      ROOT_WIDTH,
+      ROOT_HEIGHT,
+    ]);
+    await fixture.doc.destroy();
+  });
+
   it('plans root reset for two selected instances as one page-scoped write set', async () => {
     const fixture = await createFixture('reset-two-instances');
     addInstance(fixture.graph, 'instance-a', [ROOT_NAME, CARD_FILL]);
@@ -65,8 +166,14 @@ describe('resetInstanceTargets', () => {
     });
 
     expect(plan.updates).toEqual([
-      { instanceId: 'instance-a', properties: [] },
-      { instanceId: 'instance-b', properties: [] },
+      {
+        instanceId: 'instance-a',
+        properties: [],
+      },
+      {
+        instanceId: 'instance-b',
+        properties: [],
+      },
     ]);
 
     const undoBefore = fixture.doc.undo.undoStackLength;

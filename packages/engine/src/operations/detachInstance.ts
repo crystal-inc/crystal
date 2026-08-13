@@ -7,7 +7,11 @@ import type {
   ComponentPropertyDef,
   NodeComponents,
 } from '../nodes/types';
-import type { ComponentIndexReader } from '../scene/ComponentIndexReader';
+import type {
+  ComponentIndexReader,
+  ComponentSourceScene,
+  ResolvedComponentSet,
+} from '../scene/ComponentIndexReader';
 import {
   type ComponentLayerPath,
   type ComponentLayerId,
@@ -25,6 +29,7 @@ import {
   setInstancePropertyOverride,
 } from '../scene/instanceOverrideStorage';
 import { COMPONENT_PREFIXES } from '../scene/keys';
+import { resolveEffectiveInstanceRoot } from '../scene/resolvedInstanceTree';
 import {
   COLLECTION_KEYS,
   type CollectionKey,
@@ -38,11 +43,15 @@ export interface DetachInstanceFailure {
 }
 
 export interface DetachInstanceInput {
-  readonly sourcePageId: string;
-  readonly sourceGraph: SceneGraphLike;
+  readonly instancePageId: string;
   readonly instanceGraph: SceneGraphLike;
   readonly components: ComponentIndexReader;
   readonly instanceId: string;
+}
+
+interface ResolvedDetachInstanceInput extends DetachInstanceInput {
+  readonly source: ResolvedComponentSet;
+  readonly sourceGraph: ComponentSourceScene;
 }
 
 const COMPONENT_SYSTEM_KEYS = new Set<keyof NodeComponents>([
@@ -63,7 +72,7 @@ const ROOT_INHERITED_KEYS = new Set<keyof NodeComponents>([
 ]);
 
 function materializeComponentPropertyRefs(
-  input: DetachInstanceInput,
+  input: ResolvedDetachInstanceInput,
   outerInstance: BaseNode,
   definitions: readonly ComponentPropertyDef[],
   clone: BaseNode,
@@ -97,15 +106,15 @@ function materializeComponentPropertyRefs(
     );
     const target =
       typeof targetId === 'string'
-        ? input.components.getComponentSet({
-            pageId: input.sourcePageId,
+        ? input.components.resolveComponentSet({
+            pageId: input.source.address.pageId,
             nodeId: targetId,
           })
         : undefined;
-    if (target?.components.componentSet !== undefined) {
-      clone.components.instance.componentSetId = target.id;
+    if (target?.node.components.componentSet !== undefined) {
+      clone.components.instance.componentSetId = target.node.id;
       clone.components.instance.variantId =
-        target.components.componentSet.defaultVariantId;
+        target.node.components.componentSet.defaultVariantId;
     }
   }
 
@@ -113,7 +122,7 @@ function materializeComponentPropertyRefs(
 }
 
 function logicalPathWithinVariant(
-  graph: SceneGraphLike,
+  graph: Pick<ComponentSourceScene, 'getNode'>,
   variantId: string,
   node: BaseNode,
 ): ComponentLayerPath | undefined {
@@ -173,7 +182,7 @@ function materializeNestedInstanceOverrides(
 }
 
 function materializeDetachedClone(
-  input: DetachInstanceInput,
+  input: ResolvedDetachInstanceInput,
   variantId: string,
   outerInstance: BaseNode,
   definitions: readonly ComponentPropertyDef[],
@@ -200,7 +209,7 @@ function materializeDetachedClone(
 }
 
 function cloneDetachedChildren(
-  input: DetachInstanceInput,
+  input: ResolvedDetachInstanceInput,
   variant: BaseNode,
   outerInstance: BaseNode,
   definitions: readonly ComponentPropertyDef[],
@@ -336,9 +345,24 @@ export function detachInstanceInPlace(
       return { code: 'not-instance', message: 'node is not an instance' };
     }
 
+    const effectiveRoot = resolveEffectiveInstanceRoot({
+      pageId: input.instancePageId,
+      components: input.components,
+      rootInstance: instance,
+    });
+    const source = effectiveRoot.source;
+    if (source === undefined) {
+      return { code: 'no-variant', message: 'component source not found' };
+    }
+    const resolvedInput: ResolvedDetachInstanceInput = {
+      ...input,
+      source,
+      sourceGraph: source.scene,
+    };
+
     const variant = input.components.getVariant({
-      pageId: input.sourcePageId,
-      componentSetId: instance.components.instance.componentSetId,
+      pageId: source.address.pageId,
+      componentSetId: source.address.nodeId,
       variantId: instance.components.instance.variantId,
     });
     if (!variant || !hasComponent(variant, 'children')) {
@@ -346,24 +370,17 @@ export function detachInstanceInPlace(
     }
 
     const overrides = instance.components.instanceOverrides?.properties ?? [];
-    const effectiveOwner = materializeInstancePropertyOverrides(
-      instance,
-      [],
-      overrides,
-    );
+    const effectiveOwner = effectiveRoot.node;
     const definitions =
-      input.components.getComponentSet({
-        pageId: input.sourcePageId,
-        nodeId: instance.components.instance.componentSetId,
-      })?.components.componentPropertyDefs?.definitions ?? [];
+      source.node.components.componentPropertyDefs?.definitions ?? [];
     const materializedChildren = cloneDetachedChildren(
-      input,
+      resolvedInput,
       variant,
       effectiveOwner,
       definitions,
       overrides,
     );
-    const root = detachedRoot(instance, variant, overrides);
+    const root = detachedRoot(effectiveOwner, variant, []);
 
     replaceNodeState(graph, instanceId, root);
     for (const clones of materializedChildren) {

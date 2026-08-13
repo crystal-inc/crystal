@@ -32,11 +32,11 @@ import {
   type HandlePosition,
   type Point,
 } from '@repo/engine/geometry';
-import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { nodeSelection } from '../_sceneSelection';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 import {
   expectPointWithin,
   fixtureChildCorners,
@@ -54,7 +54,12 @@ type Graph = ReturnType<typeof createStandaloneSceneGraph>;
 
 /** `meta: true` is what makes the drag a SCALE (and, incidentally, bypasses
  *  snapping, which this fixture has no targets for anyway). */
-function ptr(type: string, x: number, y: number, mods: { alt?: boolean } = {}): PointerEvent {
+function ptr(
+  type: string,
+  x: number,
+  y: number,
+  mods: { alt?: boolean } = {},
+): PointerEvent {
   return {
     clientX: x,
     clientY: y,
@@ -70,17 +75,20 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
   let lastPresence: unknown = null;
   const commits: string[] = [];
 
-  const state = {
+  const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
     getSelection: () => nodeSelection(selectedIds),
     getViewport: () => VIEWPORT,
     getEditingState: () => ({ nodeId: null }),
-    commit: async (label: string, fn: (scene: Graph) => void): Promise<void> => {
+    commit: async (
+      label: string,
+      fn: (scene: Graph) => void,
+    ): Promise<void> => {
       commits.push(label);
       fn(graph);
     },
     commitEphemeral: (write: () => void) => write(),
-  } as unknown as CanvasStateProvider;
+  });
 
   const ctx = {
     state,
@@ -94,7 +102,9 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
       },
     },
     getPlugin: (name: string) =>
-      name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined,
+      name === 'snap'
+        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        : undefined,
   } as unknown as SharedEngineContext;
 
   return { ctx, commits };
@@ -159,7 +169,8 @@ function nestedScene(): Graph {
   return graph;
 }
 
-const transformOf = (graph: Graph, id: string) => graph.getNode(id)!.components.transform;
+const transformOf = (graph: Graph, id: string) =>
+  graph.getNode(id)!.components.transform;
 
 const {
   group: ROTATED_GROUP,
@@ -275,8 +286,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     ROTATED_CHILDREN.forEach((_child, childIndex) => {
       const childId = ROTATED_CHILD_IDS[childIndex]!;
       const actual = getNodeWorldCorners(graph, childId);
-      if (!actual)
-        throw new Error(`${childId} has no committed world corners`);
+      if (!actual) throw new Error(`${childId} has no committed world corners`);
       const expected = originalCorners[childIndex]!.map((corner) =>
         scaleAbout(corner, fixed),
       );
@@ -306,21 +316,48 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     expect(grab).toEqual({ x: 200, y: 90 });
 
     const interaction = new TransformInteraction(ctx);
-    expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y, { alt: true }), grab, RECT)).toBe(true);
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', grab.x, grab.y, { alt: true }),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
     const target = { x: grab.x + 50, y: grab.y };
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y, { alt: true }), target, RECT);
-    await interaction.onPointerUp(ptr('pointerup', target.x, target.y, { alt: true }));
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y, { alt: true }),
+      target,
+      RECT,
+    );
+    await interaction.onPointerUp(
+      ptr('pointerup', target.x, target.y, { alt: true }),
+    );
 
     expect(commits).toEqual(['Scale']);
 
     // The group: centred on (150, 90) throughout, both sides doubled.
-    expect(transformOf(graph, 'g')).toMatchObject({ x: 50, y: 10, width: 200, height: 160 });
+    expect(transformOf(graph, 'g')).toMatchObject({
+      x: 50,
+      y: 10,
+      width: 200,
+      height: 160,
+    });
     // The frame: its own local offset doubled inside the group's NEW box. Were
     // the group's start frame used on both sides of the composition, its origin
     // would be counted twice and this would land at (-30, -20).
-    expect(transformOf(graph, 'f')).toMatchObject({ x: 20, y: 40, width: 80, height: 60 });
+    expect(transformOf(graph, 'f')).toMatchObject({
+      x: 20,
+      y: 40,
+      width: 80,
+      height: 60,
+    });
     // The rect, two levels down — the doubling would compound here.
-    expect(transformOf(graph, 'r')).toMatchObject({ x: 10, y: 10, width: 40, height: 20 });
+    expect(transformOf(graph, 'r')).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 40,
+      height: 20,
+    });
   });
 
   it('commits a selected child once and carries its grandchild once', async () => {
@@ -338,7 +375,11 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
     ).toBe(true);
     const target = { x: grab.x + 40, y: grab.y };
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 
     expect(commits).toEqual(['Scale']);
@@ -377,7 +418,11 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     const interaction = new TransformInteraction(ctx);
     interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT);
     const target = { x: grab.x + 100, y: grab.y };
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 
     // The dragged axis holds its far edge (x stays at 100 and the width
@@ -403,9 +448,15 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     const grab = handlePoint(graph, ctx, selectedIds, 'se');
     expect(grab).toEqual({ x: 1800, y: 2330 });
     const interaction = new TransformInteraction(ctx);
-    expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
     const target = { x: grab.x + 60, y: grab.y + 40 };
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 
     expect(commits).toEqual(['Scale']);
@@ -449,16 +500,23 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     );
     const target = { x: grab.x + 100, y: grab.y };
     interaction.onPointerMove(
-      { ...ptr('pointermove', target.x, target.y), metaKey: false } as PointerEvent,
+      {
+        ...ptr('pointermove', target.x, target.y),
+        metaKey: false,
+      } as PointerEvent,
       target,
       RECT,
     );
-    await interaction.onPointerUp(
-      { ...ptr('pointerup', target.x, target.y), metaKey: false } as PointerEvent,
-    );
+    await interaction.onPointerUp({
+      ...ptr('pointerup', target.x, target.y),
+      metaKey: false,
+    } as PointerEvent);
 
     expect(commits).toEqual(['Resize']);
-    expect(transformOf(graph, 'outer')).toMatchObject({ width: 200, height: 80 });
+    expect(transformOf(graph, 'outer')).toMatchObject({
+      width: 200,
+      height: 80,
+    });
     expect(transformOf(graph, 'inner')).toMatchObject({
       x: 10,
       y: 20,
@@ -476,23 +534,29 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       id: 'turned',
     });
     graph.updateComponent('turned', 'transform', { rotation: 37 });
-    graph.addNode({
-      ...createNode('group', {
-        transform: { x: 100, y: 80, width: 380, height: 300, rotation: 0 },
-      }),
-      id: 'g',
-    }, 'turned');
+    graph.addNode(
+      {
+        ...createNode('group', {
+          transform: { x: 100, y: 80, width: 380, height: 300, rotation: 0 },
+        }),
+        id: 'g',
+      },
+      'turned',
+    );
     const children = [
       { id: 'small', x: 0, y: 0, width: 90, height: 50 },
       { id: 'large', x: 310, y: 170, width: 70, height: 130 },
     ] as const;
     for (const child of children) {
-      graph.addNode({
-        ...createNode('rect', {
-          transform: { ...child, rotation: 0 },
-        }),
-        id: child.id,
-      }, 'g');
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { ...child, rotation: 0 },
+          }),
+          id: child.id,
+        },
+        'g',
+      );
     }
     const selectedIds = new Set(['g']);
     const { ctx, commits } = makeCtx(graph, selectedIds);
@@ -506,7 +570,9 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       hoveredId: null,
     });
     const east = before.handles.find((handle) => handle.position === 'e')!;
-    const heldBefore = before.handles.find((handle) => handle.position === 'w')!;
+    const heldBefore = before.handles.find(
+      (handle) => handle.position === 'w',
+    )!;
 
     // Independent oracle: scalar trig only. The parent turns about its centre;
     // neither selection placement nor any engine affine helper participates.
@@ -563,9 +629,15 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     expect(candidateSeparation).toBeGreaterThan(5);
 
     const interaction = new TransformInteraction(ctx);
-    expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
     const target = { x: grab.x + screenDrag.x, y: grab.y + screenDrag.y };
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
     expect(commits).toEqual(['Scale']);
 
@@ -579,13 +651,11 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       hoveredId: null,
     });
     const heldAfter = after.handles.find((handle) => handle.position === 'w')!;
-    expectPointWithin(
-      { x: heldAfter.screenX, y: heldAfter.screenY },
-      fixed,
-    );
+    expectPointWithin({ x: heldAfter.screenX, y: heldAfter.screenY }, fixed);
     children.forEach((child, childIndex) => {
       const actual = getNodeWorldCorners(graph, child.id);
-      if (!actual) throw new Error(`${child.id} has no committed world corners`);
+      if (!actual)
+        throw new Error(`${child.id} has no committed world corners`);
       actual.forEach((corner, cornerIndex) => {
         expectPointWithin(corner, expectedCorners[childIndex]![cornerIndex]!);
       });

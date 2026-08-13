@@ -22,7 +22,7 @@ import {
   type Bounds,
 } from '@repo/engine/geometry';
 import { getHitTestConfig } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { ComponentIndexReader, SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInteraction';
@@ -54,8 +54,17 @@ function setup() {
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
 
   const selectedIds = new Set<string>();
+  const components: ComponentIndexReader = {
+    resolveComponentSet: () => undefined,
+    getComponentSet: () => undefined,
+    getVariant: () => undefined,
+    getVariantLayer: () => undefined,
+    getInstances: () => [],
+  };
   const state = {
     getGraph: () => graph,
+    getActivePageId: () => 'page',
+    getComponentIndex: () => components,
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getSelection: () => nodeSelection(selectedIds),
     clearSelection: vi.fn(() => selectedIds.clear()),

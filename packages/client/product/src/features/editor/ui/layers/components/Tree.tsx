@@ -102,6 +102,7 @@ export function LayersTree() {
               <LayersDragRow
                 key={key}
                 nodeId={nodeId}
+                node={node}
                 depth={depth}
                 hasChildren={hasChildren}
                 isDropTarget={isIntoFrame}

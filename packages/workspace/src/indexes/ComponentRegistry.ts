@@ -1,9 +1,13 @@
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
+import { componentNodeAddressKey } from '@repo/engine/scene';
 import type {
   ComponentIndexReader,
+  ComponentIndexChange,
+  ComponentIndexChangeSource,
   ComponentLayerAddress,
   ComponentNodeAddress,
+  ResolvedComponentSet,
   ComponentVariantAddress,
   NodeLifecycleHooks,
   SceneGraph,
@@ -47,12 +51,65 @@ const EMPTY_IDS: ReadonlySet<string> = new Set();
  * layer lookup is scoped by page, component set, variant, and complete path;
  * a ComponentLayerId is never a global key.
  */
-export class ComponentRegistry implements ComponentIndexReader {
+export class ComponentRegistry
+  implements ComponentIndexReader, ComponentIndexChangeSource
+{
+  private revision = 0;
   private readonly pages = new Map<string, PageComponentIndex>();
   private readonly reverseInstances = new Map<
     string,
     Map<string, Map<string, Set<string>>>
   >();
+  private reverseInstancesDirty = false;
+  /** Qualification retained only while a removed foreign source is missing. */
+  private readonly removedSourceByReference = new Map<
+    string,
+    ComponentNodeAddress
+  >();
+  private readonly listeners = new Set<
+    (change: ComponentIndexChange) => void
+  >();
+
+  subscribeComponentIndex(
+    listener: (change: ComponentIndexChange) => void,
+  ): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Stable scalar snapshot for reactive cross-page index consumers. */
+  getRevision(): number {
+    return this.revision;
+  }
+
+  resolveComponentSet(
+    reference: ComponentNodeAddress,
+  ): ResolvedComponentSet | undefined {
+    const referenceKey = componentNodeAddressKey(reference);
+    const removed = this.removedSourceByReference.get(referenceKey);
+    const sourcePageId =
+      removed?.pageId ??
+      resolvedPageId(
+        reference.pageId,
+        this.componentSetPages(reference.nodeId),
+      );
+    if (sourcePageId === undefined) return undefined;
+    const page = this.pages.get(sourcePageId);
+    const node = page?.graph.getNode(reference.nodeId);
+    if (
+      page === undefined ||
+      node === undefined ||
+      !page.componentSetIds.has(reference.nodeId)
+    )
+      return undefined;
+    if (removed !== undefined)
+      this.removedSourceByReference.delete(referenceKey);
+    return {
+      address: { pageId: sourcePageId, nodeId: reference.nodeId },
+      node,
+      scene: page.graph,
+    };
+  }
 
   getComponentSet(address: ComponentNodeAddress): BaseNode | undefined {
     const page = this.pages.get(address.pageId);
@@ -78,7 +135,8 @@ export class ComponentRegistry implements ComponentIndexReader {
     const ids = page.variantIdsByComponentSetId.get(componentSet.nodeId);
     if (ids === undefined) return [];
     const result: BaseNode[] = [];
-    for (const id of ids) {
+    for (const id of page.graph.getChildIds(componentSet.nodeId)) {
+      if (!ids.has(id)) continue;
       const variant = page.graph.getNode(id);
       if (variant !== undefined) result.push(variant);
     }
@@ -103,6 +161,7 @@ export class ComponentRegistry implements ComponentIndexReader {
     componentSet: ComponentNodeAddress,
   ): readonly ComponentNodeAddress[] {
     if (this.getComponentSet(componentSet) === undefined) return [];
+    this.rebuildReverseInstancesIfDirty();
     const byPage = this.reverseInstances
       .get(componentSet.pageId)
       ?.get(componentSet.nodeId);
@@ -140,15 +199,44 @@ export class ComponentRegistry implements ComponentIndexReader {
     this.ensurePage(pageId, getGraph());
     return {
       onNodeAdded: (node) => {
-        this.reindexSubtree(pageId, getGraph(), node.id);
+        const graph = getGraph();
+        const page = this.ensurePage(pageId, graph);
+        this.reindexNodes(page, [node]);
+        this.notify(
+          pageId,
+          new Set([node.id]),
+          componentSetAncestors(graph, node),
+        );
       },
-      onNodeRemoved: (nodeId) => {
+      onNodeRemoved: (nodeId, node) => {
         const page = this.pages.get(pageId);
-        if (page && this.untrackNode(page, nodeId)) {
-          this.rebuildReverseInstances();
-        }
+        if (page && this.untrackNode(page, nodeId))
+          this.reverseInstancesDirty = true;
+        this.notify(
+          pageId,
+          new Set([nodeId]),
+          componentSetAncestors(getGraph(), node),
+        );
       },
       onComponentChanged: (nodeId, componentKey) => {
+        const graph = getGraph();
+        const previous = this.pages.get(pageId)?.indexedByNodeId.get(nodeId);
+        if (componentKey === 'instance') {
+          const currentSetId =
+            graph.getNode(nodeId)?.components.instance?.componentSetId;
+          for (const componentSetId of new Set([
+            previous?.instanceComponentSetId,
+            currentSetId,
+          ])) {
+            if (componentSetId === undefined) continue;
+            this.removedSourceByReference.delete(
+              componentNodeAddressKey({ pageId, nodeId: componentSetId }),
+            );
+          }
+        }
+        const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
+        if (previous?.componentSet) sourceSets.add(nodeId);
+        this.notify(pageId, new Set([nodeId]), sourceSets);
         if (
           componentKey !== 'componentSet' &&
           componentKey !== 'componentVariant' &&
@@ -157,10 +245,14 @@ export class ComponentRegistry implements ComponentIndexReader {
         ) {
           return;
         }
-        this.reindexSubtree(pageId, getGraph(), nodeId);
+        this.reindexSubtree(pageId, graph, nodeId);
       },
-      onNodeReparented: (nodeId) => {
-        this.reindexSubtree(pageId, getGraph(), nodeId);
+      onNodeReparented: (nodeId, previousParentId) => {
+        const graph = getGraph();
+        const sourceSets = componentSetAncestors(graph, graph.getNode(nodeId));
+        addEnclosingComponentSet(graph, previousParentId, sourceSets);
+        this.reindexSubtree(pageId, graph, nodeId);
+        this.notify(pageId, new Set([nodeId]), sourceSets);
       },
     };
   }
@@ -170,26 +262,79 @@ export class ComponentRegistry implements ComponentIndexReader {
     this.pages.delete(pageId);
     const page = this.ensurePage(pageId, graph);
     for (const node of graph.getAllNodes().values()) this.indexNode(page, node);
-    this.rebuildReverseInstances();
+    this.reverseInstancesDirty = true;
+    this.notify(pageId, undefined, new Set(page.componentSetIds));
   }
 
   /** Replace every page index in one clear-first hydration pass. */
   rebuildPages(
     pages: Iterable<{ readonly pageId: string; readonly graph: SceneGraph }>,
   ): void {
+    const pageEntries = [...pages];
     this.pages.clear();
     this.reverseInstances.clear();
-    for (const { pageId, graph } of pages) {
+    this.removedSourceByReference.clear();
+    for (const { pageId, graph } of pageEntries) {
       const page = this.ensurePage(pageId, graph);
       for (const node of graph.getAllNodes().values())
         this.indexNode(page, node);
     }
-    this.rebuildReverseInstances();
+    this.reverseInstancesDirty = true;
+    for (const { pageId } of pageEntries) {
+      this.notify(
+        pageId,
+        undefined,
+        new Set(this.pages.get(pageId)?.componentSetIds ?? []),
+      );
+    }
   }
 
   removePage(pageId: string): void {
+    const componentSetIds = new Set(
+      this.pages.get(pageId)?.componentSetIds ?? [],
+    );
+    const dependentInstances: ComponentNodeAddress[] = [];
+    for (const componentSetId of componentSetIds) {
+      for (const dependent of this.getInstances({
+        pageId,
+        nodeId: componentSetId,
+      })) {
+        dependentInstances.push(dependent);
+        if (dependent.pageId !== pageId) {
+          this.removedSourceByReference.set(
+            componentNodeAddressKey({
+              pageId: dependent.pageId,
+              nodeId: componentSetId,
+            }),
+            { pageId, nodeId: componentSetId },
+          );
+        }
+      }
+    }
     this.pages.delete(pageId);
-    this.rebuildReverseInstances();
+    this.reverseInstancesDirty = true;
+    this.notify(
+      pageId,
+      undefined,
+      componentSetIds,
+      dependentInstances.length > 0 ? dependentInstances : undefined,
+    );
+  }
+
+  private notify(
+    pageId: string,
+    nodeIds: ReadonlySet<string> | undefined,
+    componentSetIds: ReadonlySet<string>,
+    dependentInstances?: readonly ComponentNodeAddress[],
+  ): void {
+    this.revision += 1;
+    const change: ComponentIndexChange = {
+      pageId,
+      ...(nodeIds ? { nodeIds } : {}),
+      componentSetIds,
+      ...(dependentInstances ? { dependentInstances } : {}),
+    };
+    for (const listener of this.listeners) listener(change);
   }
 
   private ensurePage(pageId: string, graph: SceneGraph): PageComponentIndex {
@@ -211,6 +356,14 @@ export class ComponentRegistry implements ComponentIndexReader {
     return created;
   }
 
+  private componentSetPages(componentSetId: string): readonly string[] {
+    const result: string[] = [];
+    for (const [pageId, page] of this.pages) {
+      if (page.componentSetIds.has(componentSetId)) result.push(pageId);
+    }
+    return result;
+  }
+
   private reindexSubtree(
     pageId: string,
     graph: SceneGraph,
@@ -220,6 +373,13 @@ export class ComponentRegistry implements ComponentIndexReader {
     if (!root) return;
     const page = this.ensurePage(pageId, graph);
     const nodes = [root, ...graph.getDescendants(rootId)];
+    this.reindexNodes(page, nodes);
+  }
+
+  private reindexNodes(
+    page: PageComponentIndex,
+    nodes: readonly BaseNode[],
+  ): void {
     let reverseDirty = false;
     for (const node of nodes) {
       reverseDirty = this.untrackNode(page, node.id) || reverseDirty;
@@ -227,7 +387,7 @@ export class ComponentRegistry implements ComponentIndexReader {
     for (const node of nodes) {
       reverseDirty = this.indexNode(page, node) || reverseDirty;
     }
-    if (reverseDirty) this.rebuildReverseInstances();
+    if (reverseDirty) this.reverseInstancesDirty = true;
   }
 
   private indexNode(page: PageComponentIndex, node: BaseNode): boolean {
@@ -353,12 +513,10 @@ export class ComponentRegistry implements ComponentIndexReader {
         instanceId,
         componentSetId,
       ] of page.instanceComponentSetIdByNodeId) {
-        const sourcePages = setPagesById.get(componentSetId) ?? [];
-        const sourcePageId = sourcePages.includes(instancePageId)
-          ? instancePageId
-          : sourcePages.length === 1
-            ? sourcePages[0]
-            : undefined;
+        const sourcePageId = resolvedPageId(
+          instancePageId,
+          setPagesById.get(componentSetId) ?? [],
+        );
         if (sourcePageId === undefined) continue;
         const bySet = getOrCreate(
           this.reverseInstances,
@@ -370,6 +528,52 @@ export class ComponentRegistry implements ComponentIndexReader {
         nodeIds.add(instanceId);
       }
     }
+    this.reverseInstancesDirty = false;
+  }
+
+  private rebuildReverseInstancesIfDirty(): void {
+    if (this.reverseInstancesDirty) this.rebuildReverseInstances();
+  }
+}
+
+function resolvedPageId(
+  preferredPageId: string,
+  sourcePageIds: readonly string[],
+): string | undefined {
+  return sourcePageIds.includes(preferredPageId)
+    ? preferredPageId
+    : sourcePageIds.length === 1
+      ? sourcePageIds[0]
+      : undefined;
+}
+
+function componentSetAncestors(
+  graph: SceneGraph,
+  node: BaseNode | undefined,
+): Set<string> {
+  const result = new Set<string>();
+  if (node === undefined) return result;
+  if (hasComponent(node, 'componentSet')) result.add(node.id);
+  addEnclosingComponentSet(graph, node.parentId, result);
+  return result;
+}
+
+function addEnclosingComponentSet(
+  graph: SceneGraph,
+  parentId: string | null,
+  result: Set<string>,
+): void {
+  const visited = new Set<string>();
+  let current = parentId === null ? undefined : graph.getNode(parentId);
+  while (current !== undefined) {
+    if (visited.has(current.id)) return;
+    visited.add(current.id);
+    if (hasComponent(current, 'componentSet')) {
+      result.add(current.id);
+      return;
+    }
+    current =
+      current.parentId === null ? undefined : graph.getNode(current.parentId);
   }
 }
 

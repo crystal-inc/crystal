@@ -11,8 +11,6 @@ export type {
 export { createCreationPropertiesResolver } from './types';
 export {
   hoveredNodeId,
-  nodeSceneTarget,
-  nodeSceneTargets,
   selectedNodeIds,
   type RendererSceneSelection,
 } from './selection/projectSceneSelection';

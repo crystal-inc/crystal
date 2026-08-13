@@ -6,8 +6,10 @@ import {
   type InstancePropertyOverride,
 } from '../../src/scene';
 import {
+  createSetPropertyIntent,
   createSwitchVariantIntent,
   planEditIntent,
+  planEditIntents,
   type PlannedEditIntent,
   type PlannedVariantSwitchWrite,
 } from '../../src/operations';
@@ -72,6 +74,12 @@ function fixture() {
   };
 
   const components: ComponentIndexReader = {
+    resolveComponentSet: ({ pageId, nodeId }) => {
+      const node = pageId === PAGE_ID ? sets.get(nodeId) : undefined;
+      return node === undefined
+        ? undefined
+        : { address: { pageId, nodeId }, node, scene: graph };
+    },
     getComponentSet: ({ pageId, nodeId }) =>
       pageId === PAGE_ID ? sets.get(nodeId) : undefined,
     getVariant: ({ pageId, componentSetId, variantId }) =>
@@ -137,8 +145,8 @@ function fixture() {
 }
 
 function variantWriteOf(plan: PlannedEditIntent): PlannedVariantSwitchWrite {
-  if (plan.write.kind !== 'variant-switch') {
-    throw new Error('expected a variant-switch write');
+  if (plan.write.kind !== 'instance-source-switch') {
+    throw new Error('expected an instance-source-switch write');
   }
   return plan.write;
 }
@@ -150,6 +158,153 @@ function overridesOf(
 }
 
 describe('variant switch planning', () => {
+  it('switches and adopts size through a page-qualified component source', () => {
+    const consumer = createStandaloneSceneGraph();
+    const source = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'small', variantAxes: [] },
+    });
+    set.id = 'set';
+    source.addNode(set);
+    const small = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 },
+    });
+    small.id = 'small';
+    source.addNode(small, set.id);
+    const large = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      transform: { x: 0, y: 0, width: 240, height: 120, rotation: 0 },
+    });
+    large.id = 'large';
+    source.addNode(large, set.id);
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: small.id },
+      transform: { x: 50, y: 80, width: 100, height: 60, rotation: 0 },
+      instanceOverrides: { properties: [] },
+    });
+    instance.id = 'instance';
+    consumer.addNode(instance);
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'consumer' && nodeId === set.id
+          ? {
+              address: { pageId: 'source', nodeId },
+              node: set,
+              scene: source,
+            }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'source' && nodeId === set.id ? set : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'source' && componentSetId === set.id
+          ? source.getNode(variantId)
+          : undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+
+    const result = planEditIntent(
+      { pageId: 'consumer', graph: consumer, components },
+      createSwitchVariantIntent(
+        { kind: 'node', nodeId: instance.id },
+        large.id,
+      ),
+    );
+
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected a cross-page switch plan');
+    }
+    expect(result.plan.write).toMatchObject({
+      kind: 'instance-source-switch',
+      rootVariantId: large.id,
+      rootSize: { width: 240, height: 120 },
+    });
+  });
+
+  it.each([
+    ['property before switch', false],
+    ['property after switch', true],
+  ] as const)(
+    'composes a surviving %s against the projected root instance',
+    (_name, switchFirst) => {
+      const { graph, components, instance, large } = fixture();
+      const oldOnlyOverride: InstancePropertyOverride = {
+        layerPath: [OLD_ONLY],
+        property: { kind: 'node-field', field: 'name' },
+        value: { kind: 'value', value: 'Old only' },
+      };
+      graph.updateComponent(instance.id, 'instanceOverrides', {
+        properties: [oldOnlyOverride],
+      });
+      const property = createSetPropertyIntent(
+        {
+          kind: 'instance-layer',
+          instanceId: instance.id,
+          layerPath: [LABEL],
+        },
+        {
+          kind: 'component-field',
+          component: 'appearance',
+          path: ['opacity'],
+        },
+        0.5,
+      );
+      const switching = createSwitchVariantIntent(
+        { kind: 'node', nodeId: instance.id },
+        large.id,
+      );
+
+      const result = planEditIntents(
+        { pageId: PAGE_ID, graph, components },
+        switchFirst ? [switching, property] : [property, switching],
+      );
+
+      if (!result.ok) throw new Error('expected a composed batch');
+      const finalWrite = result.plans.at(-1)?.write;
+      const overrides =
+        finalWrite?.kind === 'instance-source-switch'
+          ? finalWrite.overrides
+          : finalWrite?.kind === 'instance-property-override'
+            ? finalWrite.properties
+            : undefined;
+      expect(overrides).toEqual([
+        expect.objectContaining({
+          layerPath: [LABEL],
+          property: {
+            kind: 'component-field',
+            component: 'appearance',
+            path: ['opacity'],
+          },
+          value: { kind: 'value', value: 0.5 },
+        }),
+      ]);
+    },
+  );
+
+  it('composes repeated root switches against the projected variant', () => {
+    const { graph, components, instance, small, large } = fixture();
+
+    const result = planEditIntents({ pageId: PAGE_ID, graph, components }, [
+      createSwitchVariantIntent(
+        { kind: 'node', nodeId: instance.id },
+        large.id,
+      ),
+      createSwitchVariantIntent(
+        { kind: 'node', nodeId: instance.id },
+        small.id,
+      ),
+    ]);
+
+    if (!result.ok) throw new Error('expected a composed switch batch');
+    expect(result.plans).toHaveLength(2);
+    expect(result.plans.at(-1)?.write).toMatchObject({
+      kind: 'instance-source-switch',
+      rootVariantId: small.id,
+      rootSize: { width: 100, height: 60 },
+    });
+  });
+
   it('preserves placement and valid overrides while adopting an untouched incoming size', () => {
     const { graph, components, instance, large } = fixture();
     instance.components.instanceOverrides = {
@@ -188,10 +343,10 @@ describe('variant switch planning', () => {
     );
 
     if (!result.ok || result.plan === null) {
-      throw new Error('expected a variant-switch plan');
+      throw new Error('expected an instance-source-switch plan');
     }
     expect(result.plan.write).toMatchObject({
-      kind: 'variant-switch',
+      kind: 'instance-source-switch',
       rootInstanceId: instance.id,
       rootVariantId: large.id,
       rootSize: { width: 240, height: 120 },
@@ -250,10 +405,10 @@ describe('variant switch planning', () => {
     );
 
     if (!result.ok || result.plan === null) {
-      throw new Error('expected a variant-switch plan');
+      throw new Error('expected an instance-source-switch plan');
     }
     expect(result.plan.write).toMatchObject({
-      kind: 'variant-switch',
+      kind: 'instance-source-switch',
       rootInstanceId: instance.id,
       rootVariantId: large.id,
     });
@@ -342,10 +497,10 @@ describe('variant switch planning', () => {
     );
 
     if (!result.ok || result.plan === null) {
-      throw new Error('expected a nested variant-switch plan');
+      throw new Error('expected a nested instance-source-switch plan');
     }
     expect(result.plan.write).toMatchObject({
-      kind: 'variant-switch',
+      kind: 'instance-source-switch',
       rootInstanceId: instance.id,
       targetLayerPath: [NESTED],
     });
@@ -383,6 +538,14 @@ describe('variant switch planning', () => {
         }),
       ]),
     );
+    expect(
+      overridesOf(result.plan).some(
+        ({ property }) =>
+          property.kind === 'component-field' &&
+          property.component === 'instance' &&
+          property.path[0] === 'componentSetId',
+      ),
+    ).toBe(false);
     expect(
       overridesOf(result.plan).some(
         ({ layerPath }) => layerPath.length === 2 && layerPath[1] === 'missing',

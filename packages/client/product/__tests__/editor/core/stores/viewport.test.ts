@@ -1,16 +1,14 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { useViewportStore } from '@/features/editor/core/stores/viewport'
-import { useSelectionStore } from '@/features/editor/core/stores/selection'
-import { DEFAULT_VIEWPORT } from '@repo/engine/geometry'
-import {
-  createSceneSelection,
-  nodeSceneTarget,
-} from '@/features/editor/core/selection/sceneSelection'
+import { nodeSceneTarget } from '@repo/engine/scene';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { DEFAULT_VIEWPORT } from '@repo/engine/geometry';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 const hoveredNodeId = () => {
-  const target = useSelectionStore.getState().hoveredTarget
-  return target?.kind === 'node' ? target.nodeId : null
-}
+  const target = useSelectionStore.getState().hoveredTarget;
+  return target?.kind === 'node' ? target.nodeId : null;
+};
 
 /**
  * Any camera move — pan OR zoom — slides content under a stationary cursor, so the
@@ -25,27 +23,29 @@ describe('useViewportStore camera move clears hover', () => {
       hoveredTarget: null,
       dropTargetFrameId: null,
       editingPathId: null,
-    })
-    useViewportStore.setState({ ...DEFAULT_VIEWPORT })
-  })
+    });
+    useViewportStore.setState({ ...DEFAULT_VIEWPORT });
+  });
 
   it('clears hoveredId when the scale changes (zoom)', () => {
-    useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'))
-    useViewportStore.getState().setViewport({ scale: DEFAULT_VIEWPORT.scale * 2 })
-    expect(hoveredNodeId()).toBeNull()
-    expect(useViewportStore.getState().scale).toBe(DEFAULT_VIEWPORT.scale * 2)
-  })
+    useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'));
+    useViewportStore
+      .getState()
+      .setViewport({ scale: DEFAULT_VIEWPORT.scale * 2 });
+    expect(hoveredNodeId()).toBeNull();
+    expect(useViewportStore.getState().scale).toBe(DEFAULT_VIEWPORT.scale * 2);
+  });
 
   it('clears hoveredId when panning (x/y change)', () => {
-    useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'))
-    useViewportStore.getState().setViewport({ x: 100, y: -50 })
-    expect(hoveredNodeId()).toBeNull()
-    expect(useViewportStore.getState().x).toBe(100)
-  })
+    useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'));
+    useViewportStore.getState().setViewport({ x: 100, y: -50 });
+    expect(hoveredNodeId()).toBeNull();
+    expect(useViewportStore.getState().x).toBe(100);
+  });
 
   it('leaves hoveredId alone on a no-op setViewport (nothing changed)', () => {
-    useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'))
-    useViewportStore.getState().setViewport({ scale: DEFAULT_VIEWPORT.scale })
-    expect(hoveredNodeId()).toBe('node-a')
-  })
-})
+    useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'));
+    useViewportStore.getState().setViewport({ scale: DEFAULT_VIEWPORT.scale });
+    expect(hoveredNodeId()).toBe('node-a');
+  });
+});

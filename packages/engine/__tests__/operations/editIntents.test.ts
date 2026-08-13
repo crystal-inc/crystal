@@ -16,6 +16,7 @@ import {
 const PAGE_ID = 'page';
 
 const emptyComponents: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
   getComponentSet: () => undefined,
   getVariant: () => undefined,
   getVariantLayer: () => undefined,
@@ -165,10 +166,9 @@ describe('semantic edit intent planning', () => {
     });
 
     expect(
-      planEditIntents(
-        { pageId: PAGE_ID, graph, components: emptyComponents },
-        [intent(16)],
-      ),
+      planEditIntents({ pageId: PAGE_ID, graph, components: emptyComponents }, [
+        intent(16),
+      ]),
     ).toEqual({ ok: true, plans: [] });
 
     const changed = planEditIntent(
@@ -540,6 +540,92 @@ describe('semantic edit intent planning', () => {
     ).toBe(0.25);
   });
 
+  it('materializes the active variant collection from its resolved source page on first instance edit', () => {
+    const graph = createStandaloneSceneGraph();
+    const sourceGraph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 1, g: 0, b: 0, a: 1 },
+            },
+            opacity: 1,
+            visible: true,
+          },
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 0, g: 0, b: 1, a: 1 },
+            },
+            opacity: 0.5,
+            visible: true,
+          },
+        ],
+      },
+    });
+    variant.id = 'variant';
+    sourceGraph.addNode(set);
+    sourceGraph.addNode(variant, set.id);
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    instance.id = 'instance';
+    delete instance.components.fills;
+    graph.addNode(instance);
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === PAGE_ID && nodeId === set.id
+          ? {
+              address: { pageId: 'components', nodeId },
+              node: set,
+              scene: sourceGraph,
+            }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'components' && nodeId === set.id ? set : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'components' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? variant
+          : undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+
+    const result = planEditIntent(
+      { pageId: PAGE_ID, graph, components },
+      {
+        kind: 'update-collection-item',
+        target: { kind: 'node', nodeId: instance.id },
+        collection: 'fills',
+        itemId: 'first-fill',
+        itemIndex: 0,
+        changes: { opacity: 0.25 },
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an inherited collection edit plan');
+    }
+    expect(result.plan.effectiveNode.components.fills?.fills).toEqual([
+      expect.objectContaining({
+        referenceId: 'first-fill',
+        opacity: 0.25,
+      }),
+      expect.objectContaining({ opacity: 0.5 }),
+    ]);
+  });
+
   it('produces no plan when a collection update changes no semantic value', () => {
     const graph = createStandaloneSceneGraph();
     const node = createTestNode('rect', {
@@ -687,6 +773,10 @@ function instanceLayerFixture(childType: 'rect' | 'path' | 'frame' = 'rect') {
   instance.id = 'instance';
   graph.addNode(instance);
   const components: ComponentIndexReader = {
+    resolveComponentSet: ({ pageId, nodeId }) =>
+      pageId === PAGE_ID && nodeId === set.id
+        ? { address: { pageId, nodeId }, node: set, scene: graph }
+        : undefined,
     getComponentSet: ({ pageId, nodeId }) =>
       pageId === PAGE_ID && nodeId === set.id ? set : undefined,
     getVariant: ({ pageId, componentSetId, variantId }) =>

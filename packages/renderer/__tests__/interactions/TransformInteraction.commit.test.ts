@@ -29,12 +29,12 @@ import {
   WorldTransformCache,
 } from '@repo/engine/geometry';
 import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
-import type { CanvasStateProvider } from '../../src/types';
 import type { DirtyFlags } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { nodeSelection } from '../_sceneSelection';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 
 function makeCtx(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
@@ -43,7 +43,7 @@ function makeCtx(
   let lastPresence: unknown = null;
   const commits: string[] = [];
 
-  const state = {
+  const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
     getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
@@ -59,7 +59,7 @@ function makeCtx(
       fn(graph);
     },
     commitEphemeral: (write: () => void) => write(),
-  } as unknown as CanvasStateProvider;
+  });
 
   const ctx = {
     state,

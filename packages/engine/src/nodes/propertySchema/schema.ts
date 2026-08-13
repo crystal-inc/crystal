@@ -44,6 +44,7 @@ import type {
   TextDocumentDefinition,
   CollectionItemFieldTarget,
   ComponentFieldTarget,
+  NodeFieldTarget,
   TextFieldTarget,
 } from './types';
 import type { TextField } from '../../variables/binding/textFields';
@@ -356,6 +357,85 @@ type StableCollectionItemFieldsFor<
   }
     ? ItemFields
     : never;
+
+type SettablePaths<Fields> = {
+  [Field in keyof Fields]-?: Fields[Field] extends {
+    readonly kind: 'property';
+  }
+    ? readonly [Field]
+    : Fields[Field] extends { readonly kind: 'dynamic-record' }
+      ? readonly [Field, string]
+      : Fields[Field] extends {
+            readonly kind: 'nested';
+            readonly fields: infer NestedFields;
+          }
+        ? Prepend<SettablePaths<NestedFields>, Field>
+        : never;
+}[keyof Fields];
+
+type SettableComponentTargets = {
+  [Component in keyof PropertySchema]-?: Extract<
+    ComponentFieldTarget,
+    {
+      readonly component: Component;
+      readonly path: SettablePaths<PropertySchema[Component]['fields']>;
+    }
+  >;
+}[keyof PropertySchema];
+
+type SemanticInstanceIdentityTarget = Extract<
+  ComponentFieldTarget,
+  {
+    readonly component: 'instance';
+    readonly path: readonly ['componentSetId' | 'variantId'];
+  }
+>;
+
+type SettableCollectionFields<
+  Component extends CollectionItemFieldTarget['component'],
+  Fields,
+> = {
+  [Field in keyof Fields]-?: Fields[Field] extends {
+    readonly kind: 'property';
+  }
+    ? Extract<
+        CollectionItemFieldTarget,
+        { readonly component: Component; readonly field: Field }
+      >
+    : Fields[Field] extends {
+          readonly kind: 'nested';
+          readonly fields: infer NestedFields;
+        }
+      ? {
+          [SubField in keyof NestedFields]-?: NestedFields[SubField] extends {
+            readonly kind: 'property';
+          }
+            ? Extract<
+                CollectionItemFieldTarget,
+                {
+                  readonly component: Component;
+                  readonly field: Field;
+                  readonly subField: SubField;
+                }
+              >
+            : never;
+        }[keyof NestedFields]
+      : never;
+}[keyof Fields];
+
+type SettableCollectionTargets = {
+  [Component in CollectionItemFieldTarget['component']]-?: SettableCollectionFields<
+    Component,
+    StableCollectionItemFieldsFor<Component>
+  >;
+}[CollectionItemFieldTarget['component']];
+
+/** Exact property leaves accepted by ordinary semantic property writes. */
+export type SettablePropertyTarget =
+  | NodeFieldTarget
+  | Exclude<SettableComponentTargets, SemanticInstanceIdentityTarget>
+  | SettableCollectionTargets
+  | TextFieldTarget;
 
 type BindableCollectionFields<
   Component extends CollectionItemFieldTarget['component'],

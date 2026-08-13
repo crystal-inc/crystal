@@ -1,11 +1,9 @@
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import {
-  createSceneSelection,
-  nodeSceneTarget,
-} from '@/features/editor/core/selection/sceneSelection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 const hoveredNodeId = () => {
   const target = useSelectionStore.getState().hoveredTarget;

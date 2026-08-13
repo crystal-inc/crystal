@@ -2,12 +2,9 @@ import {
   prepareDuplicateNodes,
   type PreparedDuplicateNodes,
 } from '@repo/engine/operations';
-import {
-  indexAfter,
-  type OwnedLocalScene,
-} from '@repo/engine/scene';
+import { indexAfter, type OwnedLocalScene } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
-import { nodeSceneTargets } from '../../../selection/projectSceneSelection';
+import { nodeSceneTargets } from '@repo/engine/scene';
 
 export interface StagedDragDuplicate {
   readonly prepared: PreparedDuplicateNodes;

@@ -23,6 +23,10 @@ export function nodeSceneTarget(nodeId: NodeId): SceneTarget {
   return { kind: 'node', nodeId };
 }
 
+export function nodeSceneTargets(nodeIds: Iterable<NodeId>): SceneTarget[] {
+  return [...nodeIds].map(nodeSceneTarget);
+}
+
 export function sceneTargetKey(target: SceneTarget): SceneTargetKey {
   const parts =
     target.kind === 'node'

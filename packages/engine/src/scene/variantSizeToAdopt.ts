@@ -55,7 +55,7 @@ function ownsInstanceSize(
  * A RESIZED instance keeps its own size. That one IS the user's answer, and a
  * switch must not discard it.
  *
- * Asked only by Engine's semantic variant-switch planner. Manual pickers,
+ * Asked only by Engine's semantic instance-source switch planner. Manual pickers,
  * per-axis controls, nested instances, previews, and committed writes therefore
  * cannot disagree about size ownership.
  */

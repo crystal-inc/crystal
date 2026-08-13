@@ -34,6 +34,7 @@ const getCreationProperties: CanvasStateProvider['getCreationProperties'] = (
 ) => creationPropertyMemory.get(type);
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
   getComponentSet: () => undefined,
   getVariant: () => undefined,
   getVariantLayer: () => undefined,

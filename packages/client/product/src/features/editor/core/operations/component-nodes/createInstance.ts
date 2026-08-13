@@ -13,7 +13,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
 import { isValidInstanceParent } from '@repo/engine/scene';
 import { insertAtWorldPoint } from '@repo/engine/operations';
-import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 
 /**
  * Canonical createInstance — exported in TWO forms because the renderer's

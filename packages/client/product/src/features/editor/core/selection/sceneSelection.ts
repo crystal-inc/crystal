@@ -1,11 +1,9 @@
 import {
-  nodeSceneTarget,
   sceneTargetKey,
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
-
-export { nodeSceneTarget } from '@repo/engine/scene';
+import { selectedNodeIdsEligibility } from '@repo/renderer/selection';
 
 export interface SceneSelection {
   readonly targets: ReadonlyMap<SceneTargetKey, SceneTarget>;
@@ -15,10 +13,6 @@ export interface SceneSelection {
 export interface SceneSelectionSnapshot {
   readonly targets: readonly SceneTarget[];
   readonly primaryKey: SceneTargetKey | null;
-}
-
-export function nodeSceneTargets(nodeIds: Iterable<string>): SceneTarget[] {
-  return [...nodeIds].map(nodeSceneTarget);
 }
 
 export function createSceneSelection(
@@ -40,8 +34,7 @@ export function restoreSceneSelection(
   return {
     targets: selection.targets,
     primaryKey:
-      snapshot.primaryKey !== null &&
-      selection.targets.has(snapshot.primaryKey)
+      snapshot.primaryKey !== null && selection.targets.has(snapshot.primaryKey)
         ? snapshot.primaryKey
         : selection.primaryKey,
   };
@@ -93,6 +86,14 @@ export function sceneSelectionNodeIds(
     if (target.kind === 'node') ids.add(target.nodeId);
   }
   return ids;
+}
+
+/** Concrete-node projection for mutations that require every target to qualify. */
+export function eligibleSceneSelectionNodeIds(
+  selection: SceneSelection,
+): ReadonlySet<string> | null {
+  const projection = selectedNodeIdsEligibility(selection);
+  return projection.eligible ? new Set(projection.values) : null;
 }
 
 export function sceneSelectionTargets(

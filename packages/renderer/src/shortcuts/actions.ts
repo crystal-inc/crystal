@@ -14,7 +14,7 @@ import {
   computeSubPathsBounds,
   normalizeSubPaths,
 } from '@repo/engine/paths';
-import { deepCloneSubtree } from '@repo/engine/scene';
+import { deepCloneSubtree, nodeSceneTarget } from '@repo/engine/scene';
 import {
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
@@ -22,10 +22,7 @@ import {
 } from '@repo/engine/operations';
 
 import type { SharedEngineContext } from '../core/EnginePlugin';
-import {
-  nodeSceneTarget,
-  selectedNodeIds,
-} from '../selection/projectSceneSelection';
+import { selectedNodeIdsEligibility } from '../selection/projectSceneSelection';
 
 /**
  * In-memory clipboard for canvas-node copy. The system clipboard is
@@ -51,9 +48,9 @@ export function getInternalClipboard(): readonly string[] {
 
 /** Enter text editing mode on selected text node. */
 export function handleEnterEditing(context: SharedEngineContext): void {
-  const selectedIds = selectedNodeIds(context.state.getSelection());
-  if (selectedIds.size !== 1) return;
-  const nodeId = selectedIds.values().next().value as string;
+  const selection = selectedNodeIdsEligibility(context.state.getSelection());
+  if (!selection.eligible || selection.values.length !== 1) return;
+  const nodeId = selection.values[0]!;
   const node = context.state.getGraph().getNode(nodeId);
   if (isTextEditable(node) && context.textEditing) {
     context.textEditing.enterEditing(nodeId);
@@ -64,8 +61,9 @@ export function handleEnterEditing(context: SharedEngineContext): void {
 export async function handleDelete(
   context: SharedEngineContext,
 ): Promise<void> {
-  const selectedIds = selectedNodeIds(context.state.getSelection());
-  if (selectedIds.size === 0) return;
+  const selection = selectedNodeIdsEligibility(context.state.getSelection());
+  if (!selection.eligible || selection.values.length === 0) return;
+  const selectedIds = new Set(selection.values);
 
   const graph = context.state.getGraph();
   const deletionIds = [...selectedIds];
@@ -108,8 +106,9 @@ export async function handleBooleanOp(
   key: string,
 ): Promise<void> {
   const op = key as 'u' | 's' | 'i' | 'e';
-  const selectedIds = selectedNodeIds(context.state.getSelection());
-  if (selectedIds.size < 2) return;
+  const selection = selectedNodeIdsEligibility(context.state.getSelection());
+  if (!selection.eligible || selection.values.length < 2) return;
+  const selectedIds = new Set(selection.values);
 
   const { nodes } = context.state.getScene();
   const allSubPaths: SubPath[] = [];
@@ -261,8 +260,9 @@ export function pasteNodeIds(
 export async function handleFlatten(
   context: SharedEngineContext,
 ): Promise<void> {
-  const selectedIds = selectedNodeIds(context.state.getSelection());
-  if (selectedIds.size !== 1) return;
+  const selection = selectedNodeIdsEligibility(context.state.getSelection());
+  if (!selection.eligible || selection.values.length !== 1) return;
+  const selectedIds = new Set(selection.values);
 
   const nodeId = [...selectedIds][0]!;
   const node = context.state.getScene().nodes.get(nodeId);

@@ -18,7 +18,7 @@ import {
   zoomTo100,
 } from '@/features/editor/core/operations/viewport/zoomActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 
 vi.mock('@/features/editor/core/operations/viewport/zoomActions', () => ({
   fitCanvas: vi.fn(),
@@ -84,9 +84,9 @@ describe('ZoomPanel', () => {
     }
 
     const separator = panel.querySelector('div[aria-hidden="true"]');
-    expect(
-      separator?.classList.contains('bg-app-inverted-foreground/10'),
-    ).toBe(true);
+    expect(separator?.classList.contains('bg-app-inverted-foreground/10')).toBe(
+      true,
+    );
   });
 
   it.each([

@@ -13,18 +13,13 @@ import {
   DELTA_MAGIC_BYTES,
   DELTA_V2_VERSION,
 } from '../generated/deltaLayoutV2';
-import {
-  sectionsOf,
-  type NodeSections,
-} from './collectNodeSections';
+import { sectionsOf, type NodeSections } from './collectNodeSections';
 import { variantRef } from './nodeWireIdentity';
+import { resolveInstanceWireDependency } from './nodeWireIdentity';
 import { cornerRadiusToWireTuple } from './geometryWire';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
-import {
-  encodeNodeSections,
-  measureNodeSections,
-} from './encodeNodeSections';
+import { encodeNodeSections, measureNodeSections } from './encodeNodeSections';
 
 /** REORDER body header: parent u32 + child count u32. */
 const REORDER_BODY_HEADER_SIZE = 8;
@@ -32,7 +27,13 @@ const REORDER_BODY_HEADER_SIZE = 8;
 const REORDER_CHILD_ID_SIZE = 4;
 
 export type RecordV2 =
-  | { op: typeof OPS.UPSERT; node: BaseNode; parentId: string | null }
+  | {
+      op: typeof OPS.UPSERT;
+      node: BaseNode;
+      parentId: string | null;
+      /** Page that owns this node and therefore scopes raw component refs. */
+      sourcePageId?: string;
+    }
   | { op: typeof OPS.REMOVE; removeId: number }
   | { op: typeof OPS.REORDER; parent: number; childIds: readonly number[] };
 
@@ -69,6 +70,7 @@ function writeCore(
   parentId: string | null,
   sectionMask: number,
   ctx: EncodeContext,
+  sourcePageId?: string,
 ): void {
   const { registry, graph, coreBlendMode } = ctx;
   // C.7 — instance kind override. An instance is
@@ -90,9 +92,22 @@ function writeCore(
   );
   view.setUint8(off + CORE_OFFSETS.kind, kind);
   if (instance !== undefined) {
+    const blocked = ctx.instanceResolution?.blockedInstanceIds?.has(node.id);
+    const dependency =
+      ctx.instanceResolution && !blocked
+        ? resolveInstanceWireDependency(
+            sourcePageId ?? ctx.instanceResolution.pageId,
+            ctx.instanceResolution.components,
+            node,
+          )
+        : undefined;
     view.setUint32(
       off + CORE_OFFSETS._reserved,
-      variantRef(graph, registry, instance.variantId),
+      ctx.instanceResolution === undefined
+        ? variantRef(graph, registry, instance.variantId)
+        : dependency === undefined
+          ? 0
+          : variantRef(dependency.source.scene, registry, instance.variantId),
       true,
     );
   }
@@ -143,11 +158,18 @@ export function encodeRecords(
 ): ArrayBuffer {
   const plans: RecordPlan[] = records.map((record) => {
     if (record.op === OPS.UPSERT) {
+      const instanceResolution =
+        ctx.instanceResolution === undefined
+          ? undefined
+          : {
+              ...ctx.instanceResolution,
+              pageId: record.sourcePageId ?? ctx.instanceResolution.pageId,
+            };
       const sections = sectionsOf(
         record.node,
         ctx.graph,
         ctx.registry,
-        ctx.instanceResolution,
+        instanceResolution,
       );
       return {
         record,
@@ -187,6 +209,7 @@ export function encodeRecords(
         plan.record.parentId,
         plan.sections.mask,
         ctx,
+        plan.record.sourcePageId,
       );
       const end = encodeNodeSections(
         view,

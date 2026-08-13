@@ -264,6 +264,10 @@ describe('CornerRadiusInteraction on an instance layer', () => {
     graph.addNode(instance);
 
     const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: graph }
+          : undefined,
       getComponentSet: ({ nodeId }) => (nodeId === set.id ? set : undefined),
       getVariant: ({ variantId }) =>
         variantId === variant.id ? variant : undefined,

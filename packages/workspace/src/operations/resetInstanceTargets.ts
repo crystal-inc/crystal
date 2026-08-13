@@ -98,9 +98,8 @@ export function planResetInstanceTargets(
   const updates = instanceOrder.flatMap((instanceId) => {
     const original = originalByInstance.get(instanceId)!;
     const properties = nextByInstance.get(instanceId) ?? original;
-    return properties.length === original.length
-      ? []
-      : [{ instanceId, properties }];
+    if (properties.length === original.length) return [];
+    return [{ instanceId, properties }];
   });
   return { pageId: input.pageId, updates };
 }

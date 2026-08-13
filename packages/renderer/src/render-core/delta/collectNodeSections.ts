@@ -91,6 +91,7 @@ export function sectionsOf(
       node,
       graph,
       registry,
+      instanceResolution,
     );
     if (componentProps !== undefined) {
       sections.componentProps = componentProps;

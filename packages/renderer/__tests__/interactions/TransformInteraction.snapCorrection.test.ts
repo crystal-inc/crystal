@@ -16,12 +16,16 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache, type HandlePosition, type Point } from '@repo/engine/geometry';
-import type { CanvasStateProvider } from '../../src/types';
+import {
+  WorldTransformCache,
+  type HandlePosition,
+  type Point,
+} from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { nodeSelection } from '../_sceneSelection';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 
 const RECT = { left: 0, top: 0 } as DOMRect;
 const VIEWPORT = { x: 0, y: 0, scale: 1 };
@@ -46,17 +50,20 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
   const setGuides = vi.fn();
   const clearGuides = vi.fn();
 
-  const state = {
+  const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
     getSelection: () => nodeSelection(selectedIds),
     getViewport: () => VIEWPORT,
     getEditingState: () => ({ nodeId: null }),
-    commit: async (label: string, fn: (scene: Graph) => void): Promise<void> => {
+    commit: async (
+      label: string,
+      fn: (scene: Graph) => void,
+    ): Promise<void> => {
       commits.push(label);
       fn(graph);
     },
     commitEphemeral: (write: () => void) => write(),
-  } as unknown as CanvasStateProvider;
+  });
 
   const ctx = {
     state,
@@ -69,7 +76,8 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
         lastPresence = p;
       },
     },
-    getPlugin: (name: string) => (name === 'snap' ? { setGuides, clearGuides } : undefined),
+    getPlugin: (name: string) =>
+      name === 'snap' ? { setGuides, clearGuides } : undefined,
   } as unknown as SharedEngineContext;
 
   return { ctx, commits, setGuides };
@@ -105,7 +113,9 @@ function handlePoint(
  * edge is at world 433, and the drag below takes the edge to 430 — three units
  * short, inside the six-unit threshold.
  */
-function offsetFrameScene(options: { rotation?: number; target?: boolean } = {}): Graph {
+function offsetFrameScene(
+  options: { rotation?: number; target?: boolean } = {},
+): Graph {
   const graph = createStandaloneSceneGraph();
   graph.addNode({
     ...createNode('frame', {
@@ -116,7 +126,13 @@ function offsetFrameScene(options: { rotation?: number; target?: boolean } = {})
   graph.addNode(
     {
       ...createNode('rect', {
-        transform: { x: 10, y: 10, width: 100, height: 80, rotation: options.rotation ?? 0 },
+        transform: {
+          x: 10,
+          y: 10,
+          width: 100,
+          height: 80,
+          rotation: options.rotation ?? 0,
+        },
       }),
       id: 'a',
     },
@@ -136,7 +152,8 @@ function offsetFrameScene(options: { rotation?: number; target?: boolean } = {})
   return graph;
 }
 
-const transformOf = (graph: Graph, id: string) => graph.getNode(id)!.components.transform;
+const transformOf = (graph: Graph, id: string) =>
+  graph.getNode(id)!.components.transform;
 
 async function dragEastEdge(
   graph: Graph,
@@ -147,9 +164,19 @@ async function dragEastEdge(
   const alt = options.alt ?? false;
   const grab = handlePoint(graph, ctx, selectedIds, 'e');
   const interaction = new TransformInteraction(ctx);
-  expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y, alt), grab, RECT)).toBe(true);
+  expect(
+    interaction.onPointerDown(
+      ptr('pointerdown', grab.x, grab.y, alt),
+      grab,
+      RECT,
+    ),
+  ).toBe(true);
   const target = { x: grab.x + (options.by ?? 20), y: grab.y };
-  interaction.onPointerMove(ptr('pointermove', target.x, target.y, alt), target, RECT);
+  interaction.onPointerMove(
+    ptr('pointermove', target.x, target.y, alt),
+    target,
+    RECT,
+  );
   await interaction.onPointerUp(ptr('pointerup', target.x, target.y, alt));
 }
 
@@ -196,7 +223,9 @@ describe('TransformInteraction resize snapping — the correction lands in the r
     });
     graph.addNode(
       {
-        ...createNode('rect', { transform: { x: 10, y: 10, width: 100, height: 80, rotation: 0 } }),
+        ...createNode('rect', {
+          transform: { x: 10, y: 10, width: 100, height: 80, rotation: 0 },
+        }),
         id: 'a',
       },
       'f',
@@ -205,7 +234,9 @@ describe('TransformInteraction resize snapping — the correction lands in the r
     // element's centre at 360, and far from every edge either box has.
     graph.addNode(
       {
-        ...createNode('rect', { transform: { x: 64, y: 300, width: 2, height: 20, rotation: 0 } }),
+        ...createNode('rect', {
+          transform: { x: 64, y: 300, width: 2, height: 20, rotation: 0 },
+        }),
         id: 'target',
       },
       'f',

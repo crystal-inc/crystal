@@ -1,10 +1,8 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 import type { NodeId } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { toggleAutoLayout } from '@/features/editor/core/operations/toggleAutoLayout';
-import {
-  nodeSceneTargets,
-  sceneSelectionNodeIds,
-} from '@/features/editor/core/selection/sceneSelection';
+import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Interactive Shift+A behavior — reads from the selection store and delegates
@@ -18,10 +16,12 @@ import {
  */
 export async function toggleAutoLayoutFromSelection(): Promise<void> {
   const { selection, setSelection } = useSelectionStore.getState();
-  const selectedIds = sceneSelectionNodeIds(selection);
-  if (selectedIds.size === 0) return;
+  const selectedIds = eligibleSceneSelectionNodeIds(selection);
+  if (!selectedIds || selectedIds.size === 0) return;
 
-  const result = await toggleAutoLayout({ nodeIds: [...selectedIds] as NodeId[] });
+  const result = await toggleAutoLayout({
+    nodeIds: [...selectedIds] as NodeId[],
+  });
   if (result.ok && result.data!.frameIds.length > 0) {
     setSelection(nodeSceneTargets(result.data!.frameIds));
   }

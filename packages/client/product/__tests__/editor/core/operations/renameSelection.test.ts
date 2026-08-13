@@ -1,22 +1,23 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { createTestNode,
-  createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createTestNode } from '@repo/engine/testing';
 import  type { NodeId } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { resolveSceneTarget, type SceneGraph } from '@repo/engine/scene';
 import {
   _renameSelection,
   renameSelection,
 } from '@/features/editor/core/operations/renameSelection';
 
 describe('renameSelection', () => {
-  let graph: ReturnType<typeof createStandaloneSceneGraph>;
+  let graph: SceneGraph;
+  let doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 
   beforeEach(async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
     setCurrentDoc(doc);
-    graph = createStandaloneSceneGraph();
+    graph = doc.getPages()[0]!.sceneGraph;
     useSceneStore.setState({ graph } as never);
   });
 
@@ -121,5 +122,60 @@ describe('renameSelection', () => {
     expect(result.ok).toBe(true);
     expect(graph.getNode('a')!.name).toBe('X 1');
     expect(graph.getNode('b')!.name).toBe('X 2');
+  });
+
+  it('stores multi-renamed instance roots as semantic name overrides', async () => {
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    set.name = 'Card';
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    const first = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    first.id = 'first';
+    first.name = 'stale first';
+    const second = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    second.id = 'second';
+    second.name = 'stale second';
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(first);
+    graph.addNode(second);
+
+    expect(
+      await renameSelection({
+        nodeIds: [first.id, second.id] as NodeId[],
+        pattern: 'Instance %n',
+      }),
+    ).toEqual({ ok: true });
+
+    expect(graph.getNode(first.id)!.name).toBe('stale first');
+    expect(graph.getNode(second.id)!.name).toBe('stale second');
+    const page = doc.getPages()[0]!;
+    expect(
+      resolveSceneTarget({
+        pageId: page.id,
+        graph,
+        components: doc.componentIndex,
+        target: { kind: 'node', nodeId: first.id },
+      })?.node.name,
+    ).toBe('Instance 1');
+    expect(
+      resolveSceneTarget({
+        pageId: page.id,
+        graph,
+        components: doc.componentIndex,
+        target: { kind: 'node', nodeId: second.id },
+      })?.node.name,
+    ).toBe('Instance 2');
   });
 });

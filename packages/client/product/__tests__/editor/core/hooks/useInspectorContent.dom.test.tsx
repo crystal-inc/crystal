@@ -1,11 +1,9 @@
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, renderHook } from '@testing-library/react';
 import { useInspectorContent } from '@/features/editor/core/hooks/useInspectorContent';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import {
-  createSceneSelection,
-  nodeSceneTarget,
-} from '@/features/editor/core/selection/sceneSelection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 
 /** Activates the frame family with one sub-tool, the way `setSubTool` does. */

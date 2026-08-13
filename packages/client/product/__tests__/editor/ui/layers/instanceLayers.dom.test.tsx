@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { createTestNode } from '@repo/engine/testing';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
@@ -71,6 +71,35 @@ describe('instance layers hierarchy', () => {
       },
     ]);
   });
+
+  it('renames an instance root through its semantic empty-path name override', async () => {
+    const { user, graph, firstInstanceId } = await renderInstanceLayers();
+    const rawName = graph.getNode(firstInstanceId)!.name;
+
+    await user.dblClick(
+      screen.getByRole('treeitem', { name: 'Instance Alpha' }),
+    );
+    const input = await screen.findByRole('textbox', { name: 'Layer name' });
+    await user.clear(input);
+    await user.type(input, 'Renamed instance{Enter}');
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('treeitem', { name: 'Renamed instance' }),
+      ).toBeTruthy();
+    });
+    expect(graph.getNode(firstInstanceId)!.name).toBe(rawName);
+    expect(
+      graph
+        .getNode(firstInstanceId)!
+        .components.instanceOverrides?.properties.find(
+          (override) =>
+            override.layerPath.length === 0 &&
+            override.property.kind === 'node-field' &&
+            override.property.field === 'name',
+        )?.value,
+    ).toEqual({ kind: 'value', value: 'Renamed instance' });
+  });
 });
 
 async function renderInstanceLayers() {
@@ -105,8 +134,24 @@ async function renderInstanceLayers() {
 
   const firstInstanceId = first.data!.instanceId;
   const secondInstanceId = second.data!.instanceId;
-  graph.updateNode(firstInstanceId, { name: 'Instance Alpha' });
-  graph.updateNode(secondInstanceId, { name: 'Instance Beta' });
+  graph.updateComponent(firstInstanceId, 'instanceOverrides', {
+    properties: [
+      {
+        layerPath: [],
+        property: { kind: 'node-field', field: 'name' },
+        value: { kind: 'value', value: 'Instance Alpha' },
+      },
+    ],
+  });
+  graph.updateComponent(secondInstanceId, 'instanceOverrides', {
+    properties: [
+      {
+        layerPath: [],
+        property: { kind: 'node-field', field: 'name' },
+        value: { kind: 'value', value: 'Instance Beta' },
+      },
+    ],
+  });
   rendered.rerender(<LayersHarness />);
 
   return { ...rendered, graph, firstInstanceId, secondInstanceId };
