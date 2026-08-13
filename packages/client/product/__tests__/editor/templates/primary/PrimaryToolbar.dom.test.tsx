@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
+import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 
@@ -16,6 +17,7 @@ function menuGroup(label: string) {
 }
 
 beforeEach(() => {
+  useAiModeStore.setState({ aiActive: false });
   useToolStore.setState({
     activeTool: 'move',
     activeSubTools: {
@@ -38,6 +40,139 @@ describe('PrimaryToolbar', () => {
     expect(
       screen.getByRole('button', { name: 'Text' }).closest('[role="toolbar"]'),
     ).toBe(toolbar);
+  });
+
+  it('renders the logo action in a separate matching toolbar surface', () => {
+    render(<PrimaryToolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+
+    expect(logoButton.closest('[role="toolbar"]')).toBe(toolbar);
+    expect(toolbar.children).toHaveLength(2);
+
+    const [toolsSurface, logoSurface] = Array.from(
+      toolbar.children,
+    ) as HTMLElement[];
+    expect(logoSurface.contains(logoButton)).toBe(true);
+    expect(logoSurface.hasAttribute('data-floating-container')).toBe(true);
+    expect(logoSurface.dataset.tone).toBe(toolsSurface.dataset.tone);
+    expect(logoSurface.style.borderRadius).toBe(
+      toolsSurface.style.borderRadius,
+    );
+    expect(logoSurface.style.boxShadow).toBe(toolsSurface.style.boxShadow);
+    expect(logoSurface.classList.contains('h-12')).toBe(true);
+    expect(logoSurface.classList.contains('!p-1')).toBe(true);
+
+    const logo = logoButton.querySelector('svg');
+    expect(logo?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('toggles AI mode and swaps the logo between outline and fill', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
+
+    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+    const logo = logoButton.querySelector('svg');
+
+    expect(logoButton.getAttribute('aria-pressed')).toBe('false');
+    expect(logo?.getAttribute('fill')).toBe('none');
+    expect(logo?.getAttribute('stroke')).toBe('currentColor');
+    expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
+
+    await user.click(logoButton);
+
+    expect(useAiModeStore.getState().aiActive).toBe(true);
+    expect(logoButton.getAttribute('aria-pressed')).toBe('true');
+    expect(logo?.getAttribute('fill')).toBe('currentColor');
+    expect(logo?.getAttribute('stroke')).toBe('none');
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+
+    await user.click(logoButton);
+
+    expect(useAiModeStore.getState().aiActive).toBe(false);
+    expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
+  });
+
+  it('resets the toolbar-local AI draft when AI mode closes', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
+
+    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+    await user.click(logoButton);
+
+    const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    await user.type(prompt, 'Keep this local');
+    expect(prompt.value).toBe('Keep this local');
+
+    await user.click(logoButton);
+    await user.click(logoButton);
+
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .value,
+    ).toBe('');
+  });
+
+  it('shows a matching 96px multiline prompt surface above the toolbar', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const toolbarSurface = toolbar.querySelector<HTMLElement>(
+      '[data-floating-container]',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Glaze' }));
+
+    const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    const promptSurface = prompt.closest<HTMLElement>(
+      '[data-floating-container]',
+    );
+
+    expect(prompt.tagName).toBe('TEXTAREA');
+    expect(prompt.getAttribute('placeholder')).toBe('Ask anything…');
+    expect(document.activeElement).toBe(prompt);
+    expect(promptSurface).not.toBeNull();
+    expect(promptSurface?.classList.contains('h-24')).toBe(true);
+    expect(promptSurface?.classList.contains('w-full')).toBe(true);
+    expect(promptSurface?.dataset.tone).toBe(toolbarSurface?.dataset.tone);
+    expect(promptSurface?.style.borderRadius).toBe(
+      toolbarSurface?.style.borderRadius,
+    );
+    expect(promptSurface?.style.boxShadow).toBe(
+      toolbarSurface?.style.boxShadow,
+    );
+    expect(promptSurface?.nextElementSibling).toBe(toolbar);
+  });
+
+  it('centers the 30px reference-size Send button in a 40px bottom-right alignment slot', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
+
+    await user.click(screen.getByRole('button', { name: 'Glaze' }));
+
+    const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
+    const sendButton = screen.getByRole('button', { name: 'Send' });
+    const alignmentSlot = sendButton.parentElement;
+
+    expect(alignmentSlot?.classList.contains('absolute')).toBe(true);
+    expect(alignmentSlot?.classList.contains('bottom-1')).toBe(true);
+    expect(alignmentSlot?.classList.contains('right-1')).toBe(true);
+    expect(alignmentSlot?.classList.contains('h-10')).toBe(true);
+    expect(alignmentSlot?.classList.contains('w-10')).toBe(true);
+    expect(sendButton.classList.contains('h-[30px]')).toBe(true);
+    expect(sendButton.classList.contains('w-[30px]')).toBe(true);
+    expect(sendButton.classList.contains('rounded-[10px]')).toBe(true);
+    expect(sendButton.classList.contains('bg-[#1A1C1F]')).toBe(true);
+    expect(sendButton.classList.contains('text-white')).toBe(true);
+    expect(sendButton.querySelector('svg')).not.toBeNull();
+    expect(prompt.classList.contains('pb-10')).toBe(true);
+    expect(prompt.classList.contains('pr-10')).toBe(true);
   });
 
   it('names every icon-only menu so tools are reachable without sighted queries', () => {
@@ -145,6 +280,23 @@ describe('PrimaryToolbar', () => {
     expect(
       menuGroup('Move')?.querySelector('[data-toolbar-selection-bubble]'),
     ).not.toBeNull();
+  });
+
+  it('renders the active tool on ink with white controls without restyling Glaze', () => {
+    const { container } = render(<PrimaryToolbar />);
+
+    const selection = container.querySelector<HTMLElement>(
+      '[data-toolbar-selection-bubble]',
+    );
+    const moveButton = screen.getByRole('button', { name: 'Move' });
+    const moveMenuButton = screen.getByRole('button', { name: 'Move menu' });
+    const glazeButton = screen.getByRole('button', { name: 'Glaze' });
+
+    expect(selection?.classList.contains('bg-[#1A1C1F]')).toBe(true);
+    expect(moveButton.classList.contains('text-white')).toBe(true);
+    expect(moveMenuButton.classList.contains('text-white')).toBe(true);
+    expect(glazeButton.classList.contains('bg-[#1A1C1F]')).toBe(false);
+    expect(glazeButton.classList.contains('text-white')).toBe(false);
   });
 
   it('closes an open menu whenever the active tool changes', async () => {
