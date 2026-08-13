@@ -1,3 +1,5 @@
+import type { ComponentIndexReader } from '../scene/ComponentIndexReader';
+
 /**
  * Public types for the engine → SVG serializer. The serializer reports per-ELEMENT
  * fidelity through the shared, source-independent `@repo/engine/export` contract
@@ -56,4 +58,9 @@ export interface SerializeSvgOptions {
   contentsOnly?: boolean;
   /** Decimal places for coordinate output. Default 3. */
   precision?: number;
+  /** Page-qualified component source used to paint instances in a region export. */
+  scene?: {
+    readonly pageId: string;
+    readonly components: ComponentIndexReader;
+  };
 }

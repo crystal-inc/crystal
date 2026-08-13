@@ -8,6 +8,7 @@ vi.mock('@/features/editor/core/operations/textGeometryProvider', () => ({
 
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   createRenderCoreExportChannel,
   type RenderCoreExportExports,
@@ -79,6 +80,21 @@ async function decode(bytes: Uint8Array, type: string): Promise<ImageData> {
   return context.getImageData(0, 0, canvas.width, canvas.height);
 }
 
+async function decodeSvg(svg: string): Promise<ImageData> {
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    return context.getImageData(0, 0, canvas.width, canvas.height);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function expectRedThenBlue(image: ImageData, lossy: boolean): void {
   expect([image.width, image.height]).toEqual([2, 1]);
   if (!lossy) {
@@ -90,7 +106,10 @@ function expectRedThenBlue(image: ImageData, lossy: boolean): void {
   expect(image.data[6]).toBeGreaterThan(image.data[4]! + 100);
 }
 
-async function setup(bytes: Uint8Array) {
+async function setup(
+  bytes: Uint8Array,
+  sliceTransform = { x: 10, y: 20, width: 2, height: 1, rotation: 90 },
+) {
   const doc = await WorkspaceTesting.open({
     workspaceId: `slice-public-${Math.random().toString(36).slice(2)}`,
   });
@@ -99,7 +118,7 @@ async function setup(bytes: Uint8Array) {
   const detach = attachSceneGraph(page.sceneGraph);
   const slice = {
     ...createNode('slice', {
-      transform: { x: 10, y: 20, width: 2, height: 1, rotation: 90 },
+      transform: sliceTransform,
     }),
     id: 'slice',
     name: 'Crop',
@@ -108,15 +127,58 @@ async function setup(bytes: Uint8Array) {
 
   const channel = createRenderCoreExportChannel(
     wasmModule(bytes),
-    (id) => id === slice.id ? { id: 7, generation: page.sceneGraph } : undefined,
+    (id) =>
+      id === slice.id ? { id: 7, generation: page.sceneGraph } : undefined,
     { schedule: (step) => step(), dispose() {} },
   );
-  cleanups.push(publishEditorExportChannel(channel), () => channel.dispose(), () => {
-    detach();
-    setCurrentDoc(null);
-    void doc.destroy();
+  cleanups.push(
+    publishEditorExportChannel(channel),
+    () => channel.dispose(),
+    () => {
+      detach();
+      setCurrentDoc(null);
+      void doc.destroy();
+    },
+  );
+  return { doc, graph: page.sceneGraph, slice };
+}
+
+async function addSvgPixels(
+  doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>,
+  graph: SceneGraphLike,
+): Promise<void> {
+  await doc.atomic('add SVG pixels', () => {
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: -1, y: 0, width: 2, height: 1, rotation: 0 },
+        fills: {
+          fills: [
+            {
+              paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+              opacity: 1,
+              visible: true,
+            },
+          ],
+        },
+      }),
+      id: 'red',
+    });
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 1, y: 0, width: 2, height: 1, rotation: 0 },
+        fills: {
+          fills: [
+            {
+              paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
+              opacity: 1,
+              visible: true,
+            },
+          ],
+        },
+      }),
+      id: 'blue',
+    });
   });
-  return { doc, slice };
 }
 
 beforeEach(() => {
@@ -182,5 +244,46 @@ describe('Slice public raster exports', () => {
     expect(bytes).toBeInstanceOf(Uint8Array);
     const image = await decode(bytes as Uint8Array, 'image/jpeg');
     expectRedThenBlue(image, true);
+  });
+
+  it('editor SVG serializes and renders the composed Slice region', async () => {
+    const { doc, graph, slice } = await setup(PNG_RED_BLUE, {
+      x: 0,
+      y: 0,
+      width: 2,
+      height: 1,
+      rotation: 0,
+    });
+    await addSvgPixels(doc, graph);
+
+    const result = await runExport({
+      nodeId: slice.id,
+      setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.data!.svg).not.toContain('data-node-id="slice"');
+    const image = await decodeSvg(result.data!.svg!);
+    expectRedThenBlue(image, false);
+  });
+
+  it('plugin SVG renders the same composed Slice region as editor export', async () => {
+    const { doc, graph, slice } = await setup(PNG_RED_BLUE, {
+      x: 0,
+      y: 0,
+      width: 2,
+      height: 1,
+      rotation: 0,
+    });
+    await addSvgPixels(doc, graph);
+
+    const svg = await createExportPort(doc).exportNode(slice.id, {
+      format: 'svg',
+      contentsOnly: false,
+    });
+
+    expect(typeof svg).toBe('string');
+    const image = await decodeSvg(svg as string);
+    expectRedThenBlue(image, false);
   });
 });

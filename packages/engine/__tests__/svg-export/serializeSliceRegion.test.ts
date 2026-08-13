@@ -1,0 +1,319 @@
+import { describe, expect, it } from 'vitest';
+import type { Fill } from '@repo/paint';
+import { createInstanceNode, createNode } from '../../src/nodes/factory';
+import { componentLayerId } from '../../src/scene/componentIdentity';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+} from '../../src/testing';
+import { serializeNodeToSvg } from '../../src/svg-export/serialize';
+
+const red: Fill = {
+  paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+  opacity: 1,
+  visible: true,
+};
+const blue: Fill = {
+  paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
+  opacity: 1,
+  visible: true,
+};
+
+describe('serializeNodeToSvg — Slice region', () => {
+  it('uses the Slice box as the exact crop while composing independent scene roots', () => {
+    const graph = createStandaloneSceneGraph();
+    const behind = {
+      ...createNode('rect', {
+        transform: { x: 5, y: 10, width: 30, height: 20, rotation: 0 },
+        fills: { fills: [red] },
+      }),
+      id: 'behind',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 10, y: 20, width: 40, height: 30, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    const above = {
+      ...createNode('rect', {
+        transform: { x: 20, y: 30, width: 50, height: 20, rotation: 0 },
+        fills: { fills: [red] },
+      }),
+      id: 'above',
+    };
+    graph.addNode(behind);
+    graph.addNode(slice);
+    graph.addNode(above);
+
+    const { svg, report } = serializeNodeToSvg(graph, slice.id);
+
+    expect(svg).toContain('width="40" height="30" viewBox="0 0 40 30"');
+    expect(svg).toContain(
+      '<clipPath id="slice-crop0"><rect x="0" y="0" width="40" height="30"/></clipPath>',
+    );
+    expect(svg).toContain('transform="matrix(1 0 0 1 -10 -20)"');
+    expect(svg).toContain('transform="matrix(1 0 0 1 5 10)"');
+    expect(svg).toContain('transform="matrix(1 0 0 1 20 30)"');
+    expect(svg.indexOf('5 10')).toBeLessThan(svg.indexOf('20 30'));
+    expect(svg).not.toContain('data-node-id="slice"');
+    expect(report.outcomes).toEqual([
+      { kind: 'vector', nodeId: behind.id },
+      { kind: 'vector', nodeId: above.id },
+    ]);
+  });
+
+  it('paints an instance as the active variant snapshot', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = {
+      ...createNode('frame', {
+        transform: { x: 500, y: 500, width: 40, height: 40, rotation: 0 },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    };
+    const variant = {
+      ...createNode('frame', {
+        transform: { x: 500, y: 500, width: 40, height: 40, rotation: 0 },
+        componentVariant: { coordinates: {} },
+        fills: { fills: [blue] },
+      }),
+      id: 'variant',
+    };
+    const source = {
+      ...createNode('rect', {
+        transform: { x: 5, y: 6, width: 20, height: 10, rotation: 0 },
+        componentLayer: { id: componentLayerId('art') },
+        fills: { fills: [red] },
+      }),
+      id: 'source-art',
+    };
+    const instance = {
+      ...createInstanceNode({
+        transform: { x: 10, y: 20, width: 40, height: 40, rotation: 0 },
+        componentSetId: set.id,
+        variantId: variant.id,
+      }),
+      id: 'instance',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(source, variant.id);
+    graph.addNode(instance);
+    graph.addNode(slice);
+
+    const { svg } = serializeNodeToSvg(graph, slice.id, {
+      scene: {
+        pageId: 'page',
+        components: createTestComponentIndex(graph),
+      },
+    });
+
+    expect(svg.match(/fill="#ff0000"/g)).toHaveLength(2);
+    expect(svg.match(/fill="#0000ff"/g)).toHaveLength(2);
+    expect(svg).toContain('transform="matrix(1 0 0 1 10 20)"');
+  });
+
+  it('preserves nested transforms, effective visibility, clipping, opacity, blends, and supported effects', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = {
+      ...createNode('frame', {
+        transform: { x: 10, y: 12, width: 60, height: 50, rotation: 0 },
+        appearance: { opacity: 0.5, blendMode: 'multiply' },
+        children: { clipContent: true },
+      }),
+      id: 'parent',
+    };
+    const nested = {
+      ...createNode('frame', {
+        transform: { x: 4, y: 6, width: 40, height: 30, rotation: 15 },
+      }),
+      id: 'nested',
+    };
+    const artwork = {
+      ...createNode('rect', {
+        transform: { x: 3, y: 5, width: 20, height: 10, rotation: 25 },
+        fills: { fills: [blue] },
+        effects: {
+          effects: [
+            {
+              type: 'dropShadow',
+              visible: true,
+              radius: 8,
+              offset: { x: 12, y: 0 },
+            },
+          ],
+        },
+      }),
+      id: 'artwork',
+    };
+    const hiddenParent = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+        appearance: { visible: false },
+      }),
+      id: 'hidden-parent',
+    };
+    const concealed = {
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+        fills: { fills: [red] },
+      }),
+      id: 'concealed',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 80, height: 70, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(parent);
+    graph.addNode(nested, parent.id);
+    graph.addNode(artwork, nested.id);
+    graph.addNode(hiddenParent);
+    graph.addNode(concealed, hiddenParent.id);
+    graph.addNode(slice);
+
+    const { svg, report } = serializeNodeToSvg(graph, slice.id);
+
+    expect(svg).toContain('opacity="0.5"');
+    expect(svg).toContain('style="mix-blend-mode:multiply"');
+    expect(svg).toContain('clip-path="url(#clip');
+    expect(svg).toContain('fill="#0000ff"');
+    expect(svg).toContain('<feDropShadow');
+    expect(svg).not.toContain('fill="#ff0000"');
+    expect(report.outcomes.map((outcome) => outcome.nodeId)).toEqual([
+      parent.id,
+      nested.id,
+      artwork.id,
+    ]);
+    expect(report.outcomes.every((outcome) => outcome.kind === 'vector')).toBe(
+      true,
+    );
+  });
+
+  it('keeps transformed Slice dimensions while mapping document space into its local crop', () => {
+    const graph = createStandaloneSceneGraph();
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 10, y: 20, width: 40, height: 20, rotation: 90 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(slice);
+
+    const { svg } = serializeNodeToSvg(graph, slice.id);
+
+    expect(svg).toContain('width="40" height="20" viewBox="0 0 40 20"');
+    expect(svg).toContain('transform="matrix(0 -1 1 0 -10 40)"');
+  });
+
+  it('emits a valid empty SVG without Slice artwork or guide-only degradation', () => {
+    const graph = createStandaloneSceneGraph();
+    const target = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 32, height: 24, rotation: 0 },
+      }),
+      id: 'target-slice',
+    };
+    const other = {
+      ...createNode('slice', {
+        transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
+      }),
+      id: 'other-slice',
+    };
+    graph.addNode(target);
+    graph.addNode(other);
+
+    const { svg, report } = serializeNodeToSvg(graph, target.id);
+
+    expect(svg.startsWith('<svg ')).toBe(true);
+    expect(svg.endsWith('</svg>')).toBe(true);
+    expect(svg).toContain('viewBox="0 0 32 24"');
+    expect(svg).not.toContain('<rect x="5"');
+    expect(report.outcomes).toEqual([]);
+  });
+
+  it('keeps real SVG limitations in the report while omitting Slice guides silently', () => {
+    const graph = createStandaloneSceneGraph();
+    const frosted = {
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+        fills: { fills: [red] },
+        effects: {
+          effects: [
+            {
+              type: 'backgroundBlur',
+              visible: true,
+              radius: 12,
+            },
+          ],
+        },
+      }),
+      id: 'frosted',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(frosted);
+    graph.addNode(slice);
+
+    const { report } = serializeNodeToSvg(graph, slice.id);
+
+    expect(report.outcomes).toEqual([
+      {
+        kind: 'omitted',
+        nodeId: frosted.id,
+        reason: {
+          code: 'backdrop-unsupported',
+          detail: 'backgroundBlur has no SVG equivalent',
+        },
+      },
+    ]);
+  });
+
+  it('serializes an outside source when its supported effect reaches the Slice', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = {
+      ...createNode('rect', {
+        transform: { x: -120, y: 0, width: 20, height: 20, rotation: 0 },
+        fills: { fills: [red] },
+        effects: {
+          effects: [
+            {
+              type: 'dropShadow',
+              visible: true,
+              radius: 4,
+              offset: { x: 120, y: 0 },
+            },
+          ],
+        },
+      }),
+      id: 'outside-source',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 40, height: 20, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(source);
+    graph.addNode(slice);
+
+    const { svg, report } = serializeNodeToSvg(graph, slice.id);
+
+    expect(svg).toContain('transform="matrix(1 0 0 1 -120 0)"');
+    expect(svg).toContain('<feDropShadow dx="120"');
+    expect(svg).toContain('filterUnits="userSpaceOnUse"');
+    expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: source.id }]);
+  });
+});
