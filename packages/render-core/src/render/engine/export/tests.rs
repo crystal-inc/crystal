@@ -126,22 +126,8 @@ fn solid_rect(id: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape {
 }
 
 fn read_px(surface: &mut Surface, x: i32, y: i32) -> [u8; 4] {
-    let info = skia_safe::ImageInfo::new(
-        (1, 1),
-        skia_safe::ColorType::RGBA8888,
-        skia_safe::AlphaType::Unpremul,
-        None,
-    );
-    let mut px = [0u8; 4];
     let image = surface.image_snapshot();
-    assert!(image.read_pixels(
-        &info,
-        &mut px,
-        4,
-        (x, y),
-        skia_safe::image::CachingHint::Allow
-    ));
-    px
+    read_image_px(&image, x, y)
 }
 
 fn read_image_px(image: &Image, x: i32, y: i32) -> [u8; 4] {
