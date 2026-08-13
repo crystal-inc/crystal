@@ -4,6 +4,10 @@ import {
   DEFAULT_TEXT_CREATION_PROPERTIES,
   TEXT_CREATION_PROPERTY_FIELD_CONFIG,
 } from '../text/textCreationProperties';
+import {
+  DEFAULT_FRAME_CREATION_PROPERTIES,
+  FRAME_CREATION_PROPERTY_FIELD_CONFIG,
+} from '../frame/frameCreationProperties';
 import type { NodeType } from '../types';
 import {
   defineNodeTypeWithCreationProperties,
@@ -68,9 +72,23 @@ const textBoxCreation: DirectCreationInteraction = {
 };
 
 export const NODE_TYPE_DEFINITIONS = {
-  frame: defineNodeTypeWithoutCreationProperties(
+  frame: defineNodeTypeWithCreationProperties(
     FRAME_DEFAULTS,
-    viewportBoxCreation(),
+    {
+      interaction: viewportBoxCreation(),
+      propertyMemory: {
+        kind: 'session-sticky',
+        baseline: DEFAULT_FRAME_CREATION_PROPERTIES,
+        fields: FRAME_CREATION_PROPERTY_FIELD_CONFIG,
+        capture: {
+          kind: 'node-snapshot',
+          snapshot: (node) => ({
+            width: node.components.transform.width,
+            height: node.components.transform.height,
+          }),
+        },
+      },
+    },
     {
       accessibility: { role: 'group' },
       parenting: {
@@ -133,6 +151,7 @@ export const NODE_TYPE_DEFINITIONS = {
         kind: 'session-sticky',
         baseline: DEFAULT_TEXT_CREATION_PROPERTIES,
         fields: TEXT_CREATION_PROPERTY_FIELD_CONFIG,
+        capture: { kind: 'external' },
       },
     },
     {

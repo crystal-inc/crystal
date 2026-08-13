@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { CreationPropertyFieldDefinitions } from '@repo/engine/nodes';
 import type { EditorSessionStorage } from '@/features/editor/core/storage/editorSessionStorage';
@@ -397,6 +398,35 @@ describe('creationPropertyMemory', () => {
     expect(memory.removes()).toEqual(['creationPropertyMemory:text']);
   });
 
+  it('roundtrips every valid frame size through session memory', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 100_000 }),
+        fc.integer({ min: 1, max: 100_000 }),
+        (width, height) => {
+          const memory = createMemoryStorage();
+          const store = createCreationPropertyMemory(memory.port);
+
+          expect(store.capture('frame', { width, height })).toBe(
+            width !== 100 || height !== 100,
+          );
+          expect(store.get('frame')).toEqual({ width, height });
+        },
+      ),
+    );
+  });
+
+  it('resets frame memory without touching non-sticky types', () => {
+    const memory = createMemoryStorage();
+    const creationPropertyMemory = createCreationPropertyMemory(memory.port);
+
+    creationPropertyMemory.capture('frame', { width: 200, height: 300 });
+    creationPropertyMemory.reset('frame');
+    creationPropertyMemory.reset('rect');
+
+    expect(memory.removes()).toEqual(['creationPropertyMemory:frame']);
+  });
+
   it('resets every sticky type without touching non-sticky node types', () => {
     const memory = createMemoryStorage();
     const creationPropertyMemory = createCreationPropertyMemory(memory.port);
@@ -404,7 +434,10 @@ describe('creationPropertyMemory', () => {
     creationPropertyMemory.resetAll();
 
     expect(memory.reads()).toBe(0);
-    expect(memory.removes()).toEqual(['creationPropertyMemory:text']);
+    expect(memory.removes()).toEqual([
+      'creationPropertyMemory:frame',
+      'creationPropertyMemory:text',
+    ]);
   });
 
   it('activates a second sticky type from definitions without facade wiring', () => {
@@ -426,11 +459,13 @@ describe('creationPropertyMemory', () => {
             kind: 'session-sticky',
             baseline: BASELINE,
             fields: FIELDS,
+            capture: { kind: 'external' },
           },
           secondary: {
             kind: 'session-sticky',
             baseline: secondaryBaseline,
             fields: FIELDS,
+            capture: { kind: 'external' },
           },
           none: null,
         },
@@ -465,11 +500,13 @@ describe('creationPropertyMemory', () => {
             kind: 'session-sticky',
             baseline: BASELINE,
             fields: FIELDS,
+            capture: { kind: 'external' },
           },
           secondary: {
             kind: 'session-sticky',
             baseline: { label: 'secondary', scale: 2 },
             fields: FIELDS,
+            capture: { kind: 'external' },
           },
         },
         memory.port,
