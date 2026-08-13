@@ -63,10 +63,11 @@ vi.mock('@/features/editor/ui/editor', async () => {
   };
 });
 
-// The real `Sidebar` renders on purpose: it owns the `Variables` control this
-// suite clicks. Its layer tree is the one piece that cannot come along — it
-// reads a real `WorkspaceDoc` off a provider this file stubs out — so the tree
-// is mocked instead of the whole sidebar, which would take the button with it.
+// The real `SidebarHomeView` renders on purpose: it owns the work-space
+// controls this suite clicks. Its layer tree is the one piece that cannot come
+// along — it reads a real `WorkspaceDoc` off a provider this file stubs out —
+// so the tree is mocked instead of the whole view, which would take the
+// controls with it.
 vi.mock('@/features/editor/ui/layers', () => ({
   Layers: {
     Provider: ({ children }: { children: React.ReactNode }) => children,
@@ -102,11 +103,9 @@ vi.mock('@/features/variables/manager/components/VariableManager', () => ({
   VariableManager: () => null,
 }));
 
-// This suite tests the work row's structure — the space joins the canvas below
-// the shared top bar while the navigation sidebar remains separate. It asserts
-// nothing about what the space contains, and the real surface reads a
-// `WorkspaceDoc` off the provider this file stubs out. Its own contents are
-// covered by `__tests__/features/variables/VariablesSpace.dom.test.tsx`.
+// This suite tests the work row's structure and switching behavior. The deep
+// Variables surface reads a `WorkspaceDoc` off the provider this file stubs
+// out, so only that content is mocked; the real chat surface stays integrated.
 vi.mock('@/features/variables/space', () => ({
   VariablesSpace: () => <div>Variables surface</div>,
 }));
@@ -115,6 +114,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.clearAllMocks();
+  Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
   useViewportStore.getState().resetViewport();
   inspectorVisibility.current = true;
   bootstrap.current = {
@@ -133,7 +133,6 @@ describe('editor work space', () => {
 
     await user.click(screen.getByRole('button', { name: 'Variables' }));
 
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
     const space = screen.getByRole('region', { name: 'Variables' });
     const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
     const canvasFrame = document.querySelector<HTMLElement>(
@@ -146,7 +145,6 @@ describe('editor work space', () => {
     expect(workRow).not.toBeNull();
     expect(space.parentElement).toBe(workRow);
     expect(titlebar.parentElement).toBe(contentColumn);
-    expect(sidebar.parentElement).not.toBe(workRow);
     expect(space.style.backgroundColor).toBe('var(--app-surface-bg)');
     expect(
       titlebar.compareDocumentPosition(space) &
@@ -164,20 +162,48 @@ describe('editor work space', () => {
     expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
   });
 
-  it('keeps an open variables space below the top bar when the sidebar hides', async () => {
+  it('opens a new task as AI chat in the existing work-space slot', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
-    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'New task' }));
 
-    const space = screen.getByRole('region', { name: 'Variables' });
-    const titlebar = screen.getByRole('banner', { name: 'Editor titlebar' });
-
-    expect(screen.queryByRole('complementary', { name: 'Sidebar' })).toBeNull();
+    const chat = screen.getByRole('region', { name: 'AI chat' });
+    const canvasFrame = document.querySelector<HTMLElement>(
+      '[data-work-surface-frame]',
+    );
+    expect(chat.parentElement).toBe(canvasFrame?.parentElement);
+    expect(chat.querySelector('[data-app-shell-work-space-border]')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
     expect(
-      titlebar.compareDocumentPosition(space) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      screen.getByRole('heading', { level: 2, name: 'Untitled task' }),
     ).toBeTruthy();
+  });
+
+  it('switches the same slot to Variables and preserves the task transcript', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: vi.fn(),
+    });
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Keep this message{Enter}',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    const variables = screen.getByRole('region', { name: 'Variables' });
+    expect(
+      variables.querySelector('[data-app-shell-work-space-border]'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Untitled task' }));
+    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
+    expect(screen.getByText('Keep this message')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
   });
 });
