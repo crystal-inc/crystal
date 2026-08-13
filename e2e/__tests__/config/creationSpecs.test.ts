@@ -39,12 +39,6 @@ const CREATION_SPECS = [
     ["lowerThreshold", "wideShortWindow"],
   ],
   [
-    "create-frame.e2e.ts",
-    "CMN-CREATE-005 — Frame",
-    "frame",
-    ["lowerClamp", "panelsClosed"],
-  ],
-  [
     "create-section.e2e.ts",
     "CMN-CREATE-006 — Section",
     "section",
@@ -93,6 +87,20 @@ test("every shape owns one stable spec that delegates to the shared runner", () 
       );
     }
   }
+});
+
+test("frame owns a dedicated sticky-size creation spec", () => {
+  const source = readFileSync(
+    e2eSpec("specs/editor/creation/create-frame.e2e.ts"),
+    "utf8",
+  );
+
+  assert.match(source, /a fresh click creates the baseline 100 × 100 frame/);
+  assert.match(
+    source,
+    /a preset size survives deselection and becomes the next click-created size/,
+  );
+  assert.doesNotMatch(source, /runShapeCreationScenario/);
 });
 
 test("the shared runner executes each spec's assigned shape cases", () => {

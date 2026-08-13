@@ -4,9 +4,18 @@ import test from 'node:test';
 import { _setGlobal } from '@wdio/globals';
 
 import { noopInput } from '../core/input/_fakeInput.ts';
-import { MACOS_MAC2_PROFILE } from '../../../harness/core/runtime/automationProfile.ts';
-import { MACOS_TARGET } from '../../../harness/core/runtime/target.ts';
-import { createCreationActions } from '../../../harness/editor/creation.ts';
+import {
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from '../../../harness/core/runtime/automationProfile.ts';
+import {
+  MACOS_TARGET,
+  WEB_TARGET,
+} from '../../../harness/core/runtime/target.ts';
+import {
+  createCreationActions,
+  selectFramePreset,
+} from '../../../harness/editor/creation.ts';
 import type { CanvasHarness } from '../../../harness/editor/canvas.ts';
 
 /**
@@ -64,4 +73,51 @@ test('Mac2 picks a sub-tool by aiming, because a menu item cannot be named', asy
   const row = activations.at(-1);
   assert.equal(row?.elementId, 'rectangle-row');
   assert.deepEqual(row?.options, { mustBeAimed: 'menu-item' });
+});
+
+test('frame preset selection activates the one button with the exact visible name and size', async () => {
+  const activated: string[] = [];
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector === 'aria/Create Frame') {
+          return [{ elementId: 'create-frame-heading' }];
+        }
+        assert.equal(selector, 'button');
+        return [
+          {
+            elementId: 'other-preset',
+            async getText() {
+              return 'iPhone 16 Pro\n402 × 874';
+            },
+          },
+          {
+            elementId: 'iphone-16-preset',
+            async getText() {
+              return 'iPhone 16\n393 × 852';
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+
+  const input = noopInput();
+  input.clickControl = async (element) => {
+    activated.push(element.elementId);
+  };
+
+  await selectFramePreset(WEB_TARGET, WEB_CHROMIUM_PROFILE, input, {
+    name: 'iPhone 16',
+    width: 393,
+    height: 852,
+  });
+
+  assert.deepEqual(activated, ['iphone-16-preset']);
 });
