@@ -34,6 +34,22 @@ Create a GitLab issue.
 
 Run `glab issue view <number> --comments`.
 
+## Ticket execution operations
+
+- **Manifest**: after publishing the approved tickets, `to-tickets` adds one
+  note to the parent spec listing their exact issue IIDs.
+- **Ticket-set handle**: the parent spec issue IID plus that manifest note's ID
+  or URL and SHA-256 digest of its canonical body.
+- **Membership**: read only the child IIDs from the referenced manifest; never
+  infer a feature set from all related issues, labels, or title search.
+- **Drift**: recompute the digest before execution and on resume; stop on a
+  mismatch rather than accepting an edited note.
+- **Blocking**: use native blocking links where available, otherwise the
+  `Blocked by` line written in each child description.
+- **Active**: assign the issue to the implementing developer, unless the repo
+  config defines a more specific state.
+- **Completed**: close the issue only after independent verification.
+
 ## Wayfinding operations
 
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.

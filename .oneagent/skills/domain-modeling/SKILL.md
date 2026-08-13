@@ -7,6 +7,17 @@ description: Build and sharpen a project's domain model. Use when discussing cod
 
 Actively build and sharpen the project's domain model as you design. This is the *active* discipline — challenging terms, inventing edge-case scenarios, and writing the glossary and decisions down the moment they crystallise. (Merely *reading* `CONTEXT.md` for vocabulary is not this skill — that's a one-line habit any skill can do. This skill is for when you're changing the model, not just consuming it.)
 
+## Writing policy
+
+Record only the shortest durable statement of a term or decision. Prefer one
+sentence; add another only when the meaning or essential rationale would
+otherwise be ambiguous. Omit discussion history, examples, and context that can
+be recovered from the code.
+
+Never name external companies or products in `CONTEXT.md` or ADRs. Describe the
+behavior or constraint directly in project language instead of using another
+product as the reference point.
+
 ## File structure
 
 Most repos have a single context under `.oneagent/context/`:

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ticket-Driven Development"
+  short_description: "Execute approved tickets at the chosen control level"
+  default_prompt: "Use $ticket-driven-development to execute this approved ticket set with the selected control level."
