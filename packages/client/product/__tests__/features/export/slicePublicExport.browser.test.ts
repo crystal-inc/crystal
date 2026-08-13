@@ -25,8 +25,9 @@ import { saveFile } from '@/platform/saveFile';
  * production canvas host supplies a compiled render-core module there; this
  * browser suite cannot build/load that Rust artifact, so it drives the real
  * ExportChannel + WasmExportTransport adapters with known encoded fixtures.
- * RenderState's decoded tests own composition fidelity; these tests prove both
- * product entry points preserve decodable PNG/JPG bytes through the public seam.
+ * RenderState's public decoded tests own actual PNG/JPG scene composition, exact
+ * crop and encoding; its PDF parity suite rasterizes real emitted PDF bytes.
+ * These browser cases prove the editor/plugin adapters preserve those assets.
  */
 function bytesFromBase64(encoded: string): Uint8Array<ArrayBuffer> {
   const raw = atob(encoded);
@@ -191,7 +192,7 @@ afterEach(() => {
 });
 
 describe('Slice public raster exports', () => {
-  it('editor PNG returns an actual decodable asset with the Slice pixels', async () => {
+  it('editor PNG preserves a decodable Slice asset through the public channel', async () => {
     const { slice } = await setup(PNG_RED_BLUE);
 
     const result = await runExport({
@@ -204,7 +205,7 @@ describe('Slice public raster exports', () => {
     expectRedThenBlue(image, false);
   });
 
-  it('editor JPG returns an actual decodable asset with the Slice pixels', async () => {
+  it('editor JPG preserves a decodable Slice asset through the public channel', async () => {
     const { slice } = await setup(JPG_RED_BLUE);
 
     const result = await runExport({
@@ -217,7 +218,7 @@ describe('Slice public raster exports', () => {
     expectRedThenBlue(image, true);
   });
 
-  it('plugin PNG returns an actual decodable asset with the Slice pixels', async () => {
+  it('plugin PNG preserves a decodable Slice asset through the public channel', async () => {
     const { doc, slice } = await setup(PNG_RED_BLUE);
 
     const bytes = await createExportPort(doc).exportNode(slice.id, {
@@ -231,7 +232,7 @@ describe('Slice public raster exports', () => {
     expectRedThenBlue(image, false);
   });
 
-  it('plugin JPG returns an actual decodable asset with the Slice pixels', async () => {
+  it('plugin JPG preserves a decodable Slice asset through the public channel', async () => {
     const { doc, slice } = await setup(JPG_RED_BLUE);
 
     const bytes = await createExportPort(doc).exportNode(slice.id, {
@@ -246,7 +247,7 @@ describe('Slice public raster exports', () => {
     expectRedThenBlue(image, true);
   });
 
-  it('editor PDF returns PDF bytes through the public export channel', async () => {
+  it('editor PDF preserves bytes through the public export channel', async () => {
     const pdf = new TextEncoder().encode('%PDF-1.7\n%%EOF');
     const { slice } = await setup(pdf);
 
@@ -268,7 +269,7 @@ describe('Slice public raster exports', () => {
     const bytes = await createExportPort(doc).exportNode(slice.id, {
       format: 'pdf',
       contentsOnly: true,
-    } as never);
+    });
 
     expect(new TextDecoder().decode(bytes as Uint8Array)).toBe(
       '%PDF-1.7\n%%EOF',

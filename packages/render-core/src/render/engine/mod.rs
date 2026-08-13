@@ -75,7 +75,7 @@ mod frame;
 mod evict;
 mod staleness;
 mod metrics;
-mod export;
+pub(crate) mod export;
 pub mod resources;
 
 #[cfg(test)]

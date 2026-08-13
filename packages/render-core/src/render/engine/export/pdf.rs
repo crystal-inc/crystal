@@ -4,6 +4,7 @@
 use skia_safe::{Color, Image, Matrix};
 
 use super::{export_bounds, parent_world_matrix, slice_region_base};
+use crate::export::framing::{export_paintability, ExportFraming, ExportPaintability};
 use crate::export::pdf::{
     effect_disposition, effect_island_geometry, emit_pdf, emit_slice_region_pdf,
     EffectDisposition, ExportReport, PdfExportError, PdfImageResolver, RasterIsland,
@@ -48,18 +49,18 @@ impl RenderState {
         contents_only: bool,
     ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
         let requested = self.pool.get(id).ok_or(PdfExportError::UnknownNode)?;
-        let slice_region = matches!(requested.kind, Kind::Slice);
-        if !slice_region && !requested.visible {
+        let framing = ExportFraming::for_kind(&requested.kind);
+        if framing == ExportFraming::NodeSubtree && !requested.visible {
             return Err(PdfExportError::HiddenRoot);
         }
         // Slice export is committed document output: live drag/resize overlays,
         // just like pan/zoom and chrome, cannot move either artwork or crop.
-        let export_modifiers = if slice_region {
+        let export_modifiers = if framing == ExportFraming::DocumentRegion {
             crate::scene::modifiers::Modifiers::new()
         } else {
             self.modifiers.clone()
         };
-        let roots = if slice_region {
+        let roots = if framing == ExportFraming::DocumentRegion {
             self.pool.roots().to_vec()
         } else {
             vec![id]
@@ -121,7 +122,7 @@ impl RenderState {
         let effect_islands = self.bake_effect_islands(&roots, &export_modifiers, &text_layouts);
 
         let mut embedder = SkiaTypefaceEmbedder::new();
-        if slice_region {
+        if framing == ExportFraming::DocumentRegion {
             let base = slice_region_base(&self.pool, &export_modifiers, id, 1.0)
                 .ok_or(PdfExportError::EmptyBounds)?;
             // TODO(CRY-89): document masks join this full-scene composition
@@ -202,7 +203,7 @@ impl RenderState {
                 // effect is: its content is its variant's subtree, which has no
                 // vector form here yet. Baking it keeps the node in the export
                 // instead of leaving a hole where a component was.
-                if !matches!(shape.kind, Kind::Slice)
+                if export_paintability(&shape.kind) == ExportPaintability::Artwork
                     && (matches!(effect_disposition(shape), EffectDisposition::Rasterize)
                         || matches!(shape.kind, Kind::Instance))
                 {

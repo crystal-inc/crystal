@@ -16,9 +16,9 @@ export type FigmaExportSettings = ExportSettings | ExportSettingsSVGString;
 /**
  * Map a figma `ExportSettings` onto the neutral {@link ExportNodeOptions}. `PNG`/`JPG`
  * carry a `SCALE` constraint (`WIDTH`/`HEIGHT` are follow-ups → default 1×); `SVG` and
- * `SVG_STRING` both resolve to the neutral `svg`. A `PDF` (or any other host format —
- * `JSON_REST_V1`, …) has NO neutral member, so it throws a never-silent
- * {@link Unavailable} rather than being silently coerced. Omitted settings = figma's
+ * `SVG_STRING` both resolve to the neutral `svg`; `PDF` resolves to neutral `pdf`.
+ * Any other host format (`JSON_REST_V1`, …) throws a never-silent
+ * {@link Unavailable}. Omitted settings = figma's
  * default (`PNG` at 1×, `contentsOnly` true).
  */
 export function mapFigmaExportSettings(settings?: FigmaExportSettings): ExportNodeOptions {
@@ -34,7 +34,7 @@ export function mapFigmaExportSettings(settings?: FigmaExportSettings): ExportNo
     case 'SVG_STRING':
       return { format: 'svg', contentsOnly };
     case 'PDF':
-      throw new Unavailable('node.export.pdf', 'figma', 'PDF export is not available in v1');
+      return { format: 'pdf', contentsOnly };
     default:
       throw new Unavailable(
         'node.export',
@@ -123,11 +123,11 @@ export interface FigmaNode {
   resize(w: number, h: number): void;
 
   /**
-   * figma `node.exportAsync(settings?)` — render THIS node to bytes (PNG/JPG) or a
+   * figma `node.exportAsync(settings?)` — render THIS node to bytes (PNG/JPG/PDF) or a
    * string (SVG / SVG_STRING). Present only on a SESSION run (the export capability
    * is threaded via the {@link import('../runWithFacade').FacadeContext}); on a
    * one-shot run reaching for it throws `Unimplemented('figma.node.exportAsync')`.
-   * A `PDF` request throws a never-silent `Unavailable`.
+   * Unsupported host-only formats fail with a never-silent `Unavailable`.
    */
   exportAsync(settings?: FigmaExportSettings): Promise<Uint8Array | string>;
 
@@ -337,7 +337,7 @@ export function figmaNodeProxy(
   // → `exportAsync` stays ABSENT and the strict proxy throws
   // `Unimplemented('figma.node.exportAsync')` (a one-shot run has no export bridge).
   if (exportCap !== undefined) {
-    // `async` so an unmappable-format throw from the mapper (PDF → Unavailable)
+    // `async` so an unmappable host-only format from the mapper
     // surfaces as a REJECTED promise, matching figma's async `exportAsync`.
     Object.defineProperty(impl, 'exportAsync', {
       value: async (settings?: FigmaExportSettings): Promise<Uint8Array | string> =>

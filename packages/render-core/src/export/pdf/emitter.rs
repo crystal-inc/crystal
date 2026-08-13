@@ -43,10 +43,10 @@ use skia_safe::Matrix;
 
 use std::collections::HashMap;
 
+use crate::export::framing::ExportFraming;
 use crate::export::pdf::font_embed::PdfFontEmbedder;
 use crate::render::text::CachedText;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
 
 use super::convert::matrix_to_krilla;
@@ -68,7 +68,7 @@ fn emit_roots_pdf(
     effects: &dyn PdfEffectRasterizer,
     text_layouts: &mut HashMap<u32, CachedText>,
     embedder: &mut dyn PdfFontEmbedder,
-    region_scene: bool,
+    framing: ExportFraming,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
     let size = Size::from_wh(page_w, page_h).ok_or(PdfExportError::EmptyBounds)?;
 
@@ -86,7 +86,7 @@ fn emit_roots_pdf(
             text_layouts,
             embedder,
             report: &mut report,
-            region_scene,
+            framing,
             hard_error: None,
         };
         for &root in roots {
@@ -169,7 +169,7 @@ pub fn emit_pdf(
         effects,
         text_layouts,
         embedder,
-        false,
+        ExportFraming::NodeSubtree,
     )
 }
 
@@ -190,7 +190,7 @@ pub fn emit_slice_region_pdf(
     embedder: &mut dyn PdfFontEmbedder,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
     let slice = pool.get(slice_id).ok_or(PdfExportError::UnknownNode)?;
-    if !matches!(slice.kind, Kind::Slice) {
+    if ExportFraming::for_kind(&slice.kind) != ExportFraming::DocumentRegion {
         return Err(PdfExportError::Unsupported("region-root-is-not-slice"));
     }
     let effective = modifiers.effective_local(slice);
@@ -205,6 +205,6 @@ pub fn emit_slice_region_pdf(
         effects,
         text_layouts,
         embedder,
-        true,
+        ExportFraming::DocumentRegion,
     )
 }

@@ -3,7 +3,7 @@
 //! bounds/size/matrix helpers in the parent `export` module and the continuation
 //! types in `export::job`.
 
-use skia_safe::{gpu, Color, Image, Matrix};
+use skia_safe::{gpu, ClipOp, Color, Image, Matrix, Rect};
 
 use super::job::{
     ExportJob, ExportPhase, EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP,
@@ -11,11 +11,12 @@ use super::job::{
 };
 use super::{
     export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
-    region_export_geometry, slice_region_base, ExportOutcome, ExportRequest, ExportRequestId,
+    region_export_geometry, slice_raster_geometry, slice_region_base, ExportOutcome, ExportRequest, ExportRequestId,
     ExportStatus, NodeExportRequest, RegionExportRequest, EXPORT_FORMAT_JPEG,
     PREVIEW_JPEG_QUALITY,
 };
 use super::request::AcceptedExport;
+use crate::export::framing::ExportFraming;
 use crate::render::engine::frame::remaining_budget_ms;
 use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
 use crate::render::engine::raster::ensure_cpu_source;
@@ -26,7 +27,6 @@ use crate::render::engine::{
 use crate::render::paint::paint_export_root_slice;
 use crate::render::{Clock, FrameType};
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shape::Kind;
 
 /// Encode a rendered surface `image` to `format` bytes (PNG or JPEG @ `quality`,
 /// clamped to a sane 1..=100). `ctx` is the GPU context (`Some` for a GPU image
@@ -61,6 +61,7 @@ struct ExportStart {
     clear: Color,
     format: u32,
     quality: u32,
+    paint_clip: Option<(f32, f32)>,
 }
 
 impl RenderState {
@@ -173,11 +174,11 @@ impl RenderState {
         if scale <= 0.0 || export_encoded_format(format).is_none() {
             return None;
         }
-        if matches!(pool.get(id)?.kind, Kind::Slice) {
+        if ExportFraming::for_kind(&pool.get(id)?.kind) == ExportFraming::DocumentRegion {
             let shape = pool.get(id)?;
             let committed = Modifiers::new();
             let eff = committed.effective_local(shape);
-            let device = export_device_size(eff.w, eff.h, scale)?;
+            let raster_geometry = slice_raster_geometry(eff.w, eff.h, scale)?;
             let base = slice_region_base(pool, &committed, id, scale)?;
             let clear = if format == EXPORT_FORMAT_JPEG {
                 Color::WHITE
@@ -195,10 +196,11 @@ impl RenderState {
                 modifiers: Modifiers::new(),
                 base,
                 paint_scale: scale,
-                device,
+                device: raster_geometry.device,
                 clear,
                 format,
                 quality,
+                paint_clip: Some(raster_geometry.exact_clip),
             });
         }
         let (origin_x, origin_y, w, h) =
@@ -219,6 +221,7 @@ impl RenderState {
             clear,
             format,
             quality,
+            paint_clip: None,
         })
     }
 
@@ -248,6 +251,7 @@ impl RenderState {
             clear,
             format: EXPORT_FORMAT_JPEG,
             quality: PREVIEW_JPEG_QUALITY,
+            paint_clip: None,
         })
     }
 
@@ -265,6 +269,7 @@ impl RenderState {
     fn build_export_job(&mut self, accepted: AcceptedExport, start: ExportStart) -> Option<ExportJob> {
         let ExportStart {
             roots, modifiers, base, paint_scale, device: (dw, dh), clear, format, quality,
+            paint_clip,
         } = start;
         let surface = alloc_render_target(&mut self.ctx, dw, dh)?;
         let assets = self.assets.export_snapshot(&accepted.pin);
@@ -280,6 +285,7 @@ impl RenderState {
             modifiers,
             format,
             quality,
+            paint_clip,
             phase: ExportPhase::Prepare,
             // The walk pops from the END, so it visits the roots in reverse — the
             // order the pre-job walk used. It only decides the order text nodes
@@ -571,7 +577,7 @@ impl RenderState {
         {
             let shapes = self.pool.pinned(&job.pin);
             let ExportJob {
-                roots, painted_roots, cleared, subtree_text, base, paint_scale, clear,
+                roots, painted_roots, cleared, subtree_text, base, paint_scale, clear, paint_clip,
                 modifiers, assets, fonts, override_text, ..
             } = &mut *job;
             // The job's OWN overlay snapshot, never the live map — see `ExportJob`.
@@ -597,6 +603,13 @@ impl RenderState {
             // resumed paint does not erase the roots it already painted.
             if !*cleared {
                 canvas.clear(*clear);
+                if let Some((width, height)) = paint_clip {
+                    canvas.clip_rect(
+                        Rect::from_xywh(0.0, 0.0, *width, *height),
+                        ClipOp::Intersect,
+                        true,
+                    );
+                }
                 *cleared = true;
             }
             while *painted_roots < roots.len() {

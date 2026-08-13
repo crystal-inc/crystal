@@ -11,6 +11,8 @@ import {
   nodeLocalAffine,
   type Affine2D,
 } from '../geometry/affine';
+import { unionBounds as unionGeometryBounds } from '../geometry/bounds';
+import { boundsFromPoints } from '../geometry/transform';
 import type { SerializeSvgOptions } from './types';
 import type { SerializeContext } from './context';
 import {
@@ -178,11 +180,7 @@ function unionBounds(
   right: EffectBounds,
 ): EffectBounds {
   if (!left) return right;
-  const minX = Math.min(left.x, right.x);
-  const minY = Math.min(left.y, right.y);
-  const maxX = Math.max(left.x + left.width, right.x + right.width);
-  const maxY = Math.max(left.y + left.height, right.y + right.height);
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  return unionGeometryBounds([left, right]) ?? right;
 }
 
 function mapBounds(bounds: EffectBounds, matrix: Affine2D): EffectBounds {
@@ -195,13 +193,7 @@ function mapBounds(bounds: EffectBounds, matrix: Affine2D): EffectBounds {
     }),
     mapAffinePoint(matrix, { x: bounds.x, y: bounds.y + bounds.height }),
   ];
-  const xs = corners.map(({ x }) => x);
-  const ys = corners.map(({ y }) => y);
-  const minX = Math.min(...xs);
-  const minY = Math.min(...ys);
-  const maxX = Math.max(...xs);
-  const maxY = Math.max(...ys);
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  return boundsFromPoints(corners);
 }
 
 function ownPaintBounds(node: BaseNode): EffectBounds {

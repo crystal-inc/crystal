@@ -5,7 +5,7 @@
 //! (`emit_effect_island`); a backdrop is omitted honestly.
 
 use krilla::geom::{Size, Transform as KTransform};
-use krilla::graphics::blend::BlendMode as KBlendMode;
+use krilla::blend::BlendMode as KBlendMode;
 use krilla::image::Image as KImage;
 use krilla::surface::Surface;
 
@@ -32,7 +32,7 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
     };
     // A Slice is editor chrome, not artwork. Region export walks every root, so
     // both its target Slice and every overlapping Slice guide arrive here.
-    if ctx.region_scene && matches!(shape.kind, Kind::Slice) {
+    if !ctx.framing.paints(&shape.kind) {
         return;
     }
     let eff = ctx.modifiers.effective_local(&shape);
@@ -40,16 +40,16 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
 
     surface.push_transform(&matrix_to_krilla(&local));
 
-    let blend = ctx.region_scene.then(|| pdf_blend_mode(shape.blend_mode)).flatten();
+    let blend = ctx.framing.preserves_scene_compositing().then(|| pdf_blend_mode(shape.blend_mode)).flatten();
     let blend_pushed = blend.is_some();
     if let Some(blend) = blend {
         surface.push_blend_mode(blend);
-    } else if ctx.region_scene
+    } else if ctx.framing.preserves_scene_compositing()
         && matches!(shape.blend_mode, BlendMode::LinearDodge | BlendMode::LinearBurn)
     {
         ctx.report.note(DegradationCode::BlendModeUnsupported, id);
     }
-    let isolated_pushed = ctx.region_scene
+    let isolated_pushed = ctx.framing.preserves_scene_compositing()
         && (blend_pushed
             || (shape.blend_mode == BlendMode::Normal
                 && !ctx.pool.children_of(id).is_empty()));
@@ -182,10 +182,10 @@ fn with_paint_blend(
     id: u32,
     draw: impl FnOnce(&mut Surface<'_>),
 ) {
-    let blend = ctx.region_scene.then(|| pdf_blend_mode(mode)).flatten();
+    let blend = ctx.framing.preserves_scene_compositing().then(|| pdf_blend_mode(mode)).flatten();
     if let Some(blend) = blend {
         surface.push_blend_mode(blend);
-    } else if ctx.region_scene && matches!(mode, BlendMode::LinearDodge | BlendMode::LinearBurn) {
+    } else if ctx.framing.preserves_scene_compositing() && matches!(mode, BlendMode::LinearDodge | BlendMode::LinearBurn) {
         ctx.report.note(DegradationCode::BlendModeUnsupported, id);
     }
     draw(surface);

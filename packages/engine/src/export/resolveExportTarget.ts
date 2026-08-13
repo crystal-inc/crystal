@@ -26,6 +26,12 @@ export type ResolvedExportTarget =
   | NodeSubtreeExportTarget
   | SliceRegionExportTarget;
 
+export interface ResolvedExportChannelTarget {
+  readonly target: ResolvedExportTarget;
+  readonly contentsOnly: boolean;
+  readonly bounds?: Readonly<{ width: number; height: number }>;
+}
+
 /** Resolve the shared framing contract used by raster and vector exporters. */
 export function resolveExportTarget(
   graph: SceneGraphLike,
@@ -52,5 +58,29 @@ export function resolveExportTarget(
     width: bounds.width,
     height: bounds.height,
     contentsOnly,
+  };
+}
+
+/**
+ * Adapt the format-independent framing contract to the render channel. Pixel
+ * bounds are present only for raster requests; vector PDF never participates
+ * in the pixel-budget preflight. A Slice always clears `contentsOnly` because
+ * it owns a document crop rather than a subtree-selection policy.
+ */
+export function resolveExportChannelTarget(
+  graph: SceneGraphLike,
+  nodeId: string,
+  contentsOnly: boolean,
+  includePixelBounds: boolean,
+): ResolvedExportChannelTarget | null {
+  const target = resolveExportTarget(graph, nodeId, contentsOnly);
+  if (!target) return null;
+  return {
+    target,
+    contentsOnly:
+      target.kind === 'slice-region' ? false : target.contentsOnly,
+    ...(includePixelBounds
+      ? { bounds: { width: target.width, height: target.height } }
+      : {}),
   };
 }

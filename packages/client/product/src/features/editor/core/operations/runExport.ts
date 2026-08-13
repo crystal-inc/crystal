@@ -1,7 +1,7 @@
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
 import {
-  resolveExportTarget,
+  resolveExportChannelTarget,
   type ExportError,
   type ExportReport,
 } from '@repo/engine/export';
@@ -207,18 +207,24 @@ async function runExportUnsafe(
   // hands the node's world visual bounds so the channel can reject an over-budget
   // surface BEFORE allocation.
   const isRaster = setting.format === 'png' || setting.format === 'jpg';
+  const requestedContentsOnly = setting.contentsOnly ?? true;
   let bounds: { width: number; height: number } | undefined;
-  let contentsOnly = setting.contentsOnly ?? true;
+  let contentsOnly = requestedContentsOnly;
   if (isRaster || setting.format === 'pdf') {
-    const target = resolveExportTarget(graph, nodeId, contentsOnly);
-    if (!target) {
+    const resolved = resolveExportChannelTarget(
+      graph,
+      nodeId,
+      requestedContentsOnly,
+      isRaster,
+    );
+    if (!resolved) {
       return {
         ok: false,
         error: { code: 'no-node', message: `Node ${nodeId} not found` },
       };
     }
-    if (isRaster) bounds = { width: target.width, height: target.height };
-    contentsOnly = target.kind === 'slice-region' ? false : target.contentsOnly;
+    bounds = resolved.bounds;
+    contentsOnly = resolved.contentsOnly;
   }
 
   // Both hosts resolve asynchronously: web steps a budgeted job across frames,
