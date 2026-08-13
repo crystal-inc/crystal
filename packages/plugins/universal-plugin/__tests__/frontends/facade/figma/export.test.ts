@@ -58,11 +58,10 @@ describe('mapFigmaExportSettings (host settings → neutral)', () => {
     );
   });
 });
-
 describe('figma.node.exportAsync → runtime.export (session path)', () => {
-  async function runExport(body: (figma: FigmaSessionLike) => Promise<void>): Promise<ReturnType<typeof makeFakeExportPort>> {
+  async function runExport(body: (figma: FigmaSessionLike) => Promise<void>, kind: 'rect' | 'slice' = 'rect'): Promise<ReturnType<typeof makeFakeExportPort>> {
     const port = makeFakeExportPort();
-    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1', name: 'Hero' })] });
+    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1', name: 'Hero', kind })] });
     backend.export = createExport(port);
     const plugin: PluginModule = { main: (api) => body(api as FigmaSessionLike) };
     const session = await openPluginSession(backend, 'figma', plugin);
@@ -92,11 +91,19 @@ describe('figma.node.exportAsync → runtime.export (session path)', () => {
     let out: Uint8Array | string | undefined;
     const port = await runExport(async (figma) => {
       out = await figma.getNodeById('n1')!.exportAsync({ format: 'PDF' });
-    });
+    }, 'slice');
     expect(out).toBeInstanceOf(Uint8Array);
     expect(port.calls).toEqual([
       { id: 'n1', opts: { format: 'pdf', contentsOnly: true } },
     ]);
+  });
+
+  it('keeps PDF unavailable for ordinary nodes', async () => {
+    await expect(
+      runExport(async (figma) => {
+        await figma.getNodeById('n1')!.exportAsync({ format: 'PDF' });
+      }),
+    ).rejects.toBeInstanceOf(Unavailable);
   });
 });
 

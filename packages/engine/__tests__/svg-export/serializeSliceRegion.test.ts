@@ -314,6 +314,51 @@ describe('serializeNodeToSvg — Slice region', () => {
     );
   });
 
+  it('clips frame descendants without clipping the frame own shadow', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = {
+      ...createNode('frame', {
+        transform: { x: 20, y: 20, width: 30, height: 30, rotation: 0 },
+        fills: { fills: [red] },
+        children: { clipContent: true },
+        effects: {
+          effects: [
+            {
+              type: 'dropShadow',
+              visible: true,
+              radius: 4,
+              offset: { x: 8, y: 0 },
+            },
+          ],
+        },
+      }),
+      id: 'shadowed-frame',
+    };
+    const child = {
+      ...createNode('rect', {
+        transform: { x: 25, y: 5, width: 20, height: 20, rotation: 0 },
+        fills: { fills: [blue] },
+      }),
+      id: 'overflowing-child',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 80, height: 70, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+    graph.addNode(slice);
+
+    const { svg } = serializeNodeToSvg(graph, slice.id);
+
+    expect(svg).not.toMatch(/<g [^>]*filter="[^"]+"[^>]*clip-path=/);
+    expect(svg).toMatch(
+      /<g [^>]*filter="[^"]+"[^>]*>.*<g clip-path="url\(#clip\d+\)">/,
+    );
+  });
+
   it('keeps transformed Slice dimensions while mapping document space into its local crop', () => {
     const graph = createStandaloneSceneGraph();
     const slice = {

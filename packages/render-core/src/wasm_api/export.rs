@@ -4,7 +4,7 @@ use render_core::render::engine::{
 use render_core::render::FrameType;
 
 use super::frame::MonotonicClock;
-use super::state::with_state_mut;
+use super::state::{with_state_detached, with_state_mut};
 
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
 static mut EXPORT_BUF: Vec<u8> = Vec::new();
@@ -107,7 +107,7 @@ pub extern "C" fn export_take_len() -> usize {
 
 #[no_mangle]
 pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
-    let (bytes, report) = with_state_mut(|state| {
+    let (bytes, report) = with_state_detached(|state| {
         state
             .and_then(|state| state.export_node_pdf(id, contents_only != 0).ok())
             .map(|(bytes, report)| (bytes, report.to_json()))

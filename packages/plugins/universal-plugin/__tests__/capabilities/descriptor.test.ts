@@ -5,6 +5,7 @@ import {
   assertRegistryTotal,
   descriptorForConfigField,
   configFields,
+  targetKindsFor,
   type CapabilityDescriptor,
 } from '../../src/capabilities/descriptor';
 import { HOST_IDS } from '../../src/host';
@@ -135,6 +136,11 @@ describe('capability descriptor SSOT', () => {
       expect(d?.configField).toBeNull();
       expect(d?.async).toBe(true);
     }
+  });
+
+  it('owns target-specific export policy in the descriptor', () => {
+    expect(targetKindsFor('node.export.pdf')).toEqual(['slice']);
+    expect(targetKindsFor('node.export.png')).toBeUndefined();
   });
 
   it('node.variantProps: glaze and figma map, penpot is unavailable without a per-instance setter', () => {

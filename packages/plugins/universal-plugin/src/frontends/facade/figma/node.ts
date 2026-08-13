@@ -9,6 +9,7 @@ import { figmaConverter } from '../../../convert/figma';
 import { figmaConstraintToNeutral, neutralConstraintToFigma } from '../../../convert/figma';
 import { makeStrictProxy } from '../unimplemented';
 import { Unavailable } from '../../../errors';
+import { assertExportTargetSupported } from '../../runtime/export';
 
 /** The figma export settings the façade accepts (the host union + the SVG_STRING variant). */
 export type FigmaExportSettings = ExportSettings | ExportSettingsSVGString;
@@ -43,7 +44,6 @@ export function mapFigmaExportSettings(settings?: FigmaExportSettings): ExportNo
       );
   }
 }
-
 /** neutral node kind → the figma `SceneNode['type']` string a plugin reads back. */
 const FIGMA_TYPE: Record<ReadableNodeKind, string | null> = {
   rect: 'RECTANGLE',
@@ -340,8 +340,11 @@ export function figmaNodeProxy(
     // `async` so an unmappable host-only format from the mapper
     // surfaces as a REJECTED promise, matching figma's async `exportAsync`.
     Object.defineProperty(impl, 'exportAsync', {
-      value: async (settings?: FigmaExportSettings): Promise<Uint8Array | string> =>
-        exportCap.exportNode(String(staged.ref), mapFigmaExportSettings(settings)),
+      value: async (settings?: FigmaExportSettings): Promise<Uint8Array | string> => {
+        const options = mapFigmaExportSettings(settings);
+        assertExportTargetSupported(kind, options.format, 'figma');
+        return exportCap.exportNode(String(staged.ref), options);
+      },
       enumerable: true,
     });
   }

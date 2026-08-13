@@ -40,11 +40,10 @@ describe('mapPenpotExportConfig (host config → neutral)', () => {
     expect(() => mapPenpotExportConfig({ type: 'tiff' } as unknown as Export)).toThrow(Unavailable);
   });
 });
-
 describe('penpot.shape.export → runtime.export (session path)', () => {
-  async function runExport(body: (penpot: PenpotSessionLike) => Promise<void>): Promise<ReturnType<typeof makeFakeExportPort>> {
+  async function runExport(body: (penpot: PenpotSessionLike) => Promise<void>, kind: 'rect' | 'slice' = 'rect'): Promise<ReturnType<typeof makeFakeExportPort>> {
     const port = makeFakeExportPort();
-    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1' })] });
+    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1', kind })] });
     backend.export = createExport(port);
     const plugin: PluginModule = { main: (api) => body(api as PenpotSessionLike) };
     const session = await openPluginSession(backend, 'penpot', plugin);
@@ -74,9 +73,17 @@ describe('penpot.shape.export → runtime.export (session path)', () => {
     let out: Uint8Array | string | undefined;
     const port = await runExport(async (penpot) => {
       out = await penpot.currentPage.getShapeById('n1')!.export({ type: 'pdf' });
-    });
+    }, 'slice');
     expect(out).toBeInstanceOf(Uint8Array);
     expect(port.calls).toEqual([{ id: 'n1', opts: { format: 'pdf' } }]);
+  });
+
+  it('keeps pdf unavailable for ordinary shapes', async () => {
+    await expect(
+      runExport(async (penpot) => {
+        await penpot.currentPage.getShapeById('n1')!.export({ type: 'pdf' });
+      }),
+    ).rejects.toBeInstanceOf(Unavailable);
   });
 });
 

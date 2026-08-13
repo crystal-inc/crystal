@@ -1,5 +1,5 @@
 import { HOST_IDS, type HostId, type Tier } from '../host';
-import type { Operation } from '../ir/operation';
+import type { Operation, ReadableNodeKind } from '../ir/operation';
 
 export type Support = 'map' | 'emulate' | 'degrade' | 'unavailable';
 
@@ -12,7 +12,6 @@ export interface AnalyzerCallSelector {
   literals: readonly string[];
   defaultWhenArgumentMissing?: boolean;
 }
-
 /** Syntax the analyzer can use to reach a descriptor without a parallel method registry. */
 export interface AnalyzerSyntax {
   calls?: readonly string[];
@@ -63,6 +62,8 @@ interface CapabilityDescriptorBase {
   /** async on universal.* (async-max: async if async on ANY host). */
   async: boolean;
   hosts: Record<HostId, Support>;
+  /** Optional target predicate when a node method is intentionally narrower. */
+  targetKinds?: readonly ReadableNodeKind[];
   note?: string;
 }
 
@@ -163,7 +164,7 @@ const DESCRIPTORS = [
   { method: 'node.export.png', route: 'runtime', probe: 'runtime.export.png', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['PNG'], defaultWhenArgumentMissing: true }, { call: 'export', option: 'type', literals: ['png'] }] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'render-core raster export through the neutral export port' },
   { method: 'node.export.jpg', route: 'runtime', probe: 'runtime.export.jpg', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['JPG'] }, { call: 'export', option: 'type', literals: ['jpeg'] }] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'render-core raster export through the neutral export port' },
   { method: 'node.export.svg', route: 'runtime', probe: 'runtime.export.svg', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['SVG', 'SVG_STRING'] }, { call: 'export', option: 'type', literals: ['svg'] }] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'serializer export through the neutral export port' },
-  { method: 'node.export.pdf', route: 'runtime', probe: 'runtime.export.pdf', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['PDF'] }, { call: 'export', option: 'type', literals: ['pdf'] }] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'render-core PDF export through the neutral export port' },
+  { method: 'node.export.pdf', route: 'runtime', probe: 'runtime.export.pdf', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['PDF'] }, { call: 'export', option: 'type', literals: ['pdf'] }] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), targetKinds: ['slice'], note: 'Slice document-region PDF export through the neutral export port; ordinary node PDF remains unavailable' },
   { method: 'node.strokeDash', route: 'operation', tier: 'extended', configField: null, op: 'set-strokes', syntax: { writes: ['strokes'], config: ['strokes'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'degrade' }), note: 'carried by the shared stroke replacement operation' },
   { method: 'node.perSideStroke', route: 'operation', tier: 'extended', configField: null, op: 'set-strokes', syntax: { writes: ['strokes'], config: ['strokes'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'degrade' }), note: 'per-side stroke width via the shared stroke replacement operation; figma strokeTop/Right/Bottom/LeftWeight + glaze per-side weight map, penpot has one strokeWidth so it collapses to the max side with a loud degrade' },
   { method: 'node.group', route: 'operation', tier: 'core', configField: null, op: 'group', syntax: { calls: ['group'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }) },
@@ -184,6 +185,13 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = DESCRIPTORS;
 
 export function supportFor(method: string, host: HostId): Support | undefined {
   return CAPABILITIES.find((c) => c.method === method)?.hosts[host];
+}
+
+export function targetKindsFor(
+  method: string,
+): readonly ReadableNodeKind[] | undefined {
+  return CAPABILITIES.find((capability) => capability.method === method)
+    ?.targetKinds;
 }
 
 /**
