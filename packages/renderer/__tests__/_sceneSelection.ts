@@ -41,15 +41,14 @@ export function targetSelection(
   return { targets, primaryKey, hoveredTarget, dropTargetFrameId };
 }
 
-export function nodeIdsFromTargets(
-  targets: readonly SceneTarget[],
-): string[] {
+export function nodeIdsFromTargets(targets: readonly SceneTarget[]): string[] {
   return targets.flatMap((target) =>
     target.kind === 'node' ? [target.nodeId] : [],
   );
 }
 
 export const emptyComponentIndex: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
   getComponentSet: () => undefined,
   getVariant: () => undefined,
   getVariantLayer: () => undefined,

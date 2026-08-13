@@ -1,14 +1,17 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithDoc } from '../../_test-utils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
+import {
+  attachSceneGraph,
+  useSceneStore,
+} from '@/features/editor/core/stores/scene';
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts';
 import { createTestNode } from '@repo/engine/testing';
 import {
   createSceneSelection,
-  nodeSceneTargets,
   sceneSelectionNodeIds,
 } from '@/features/editor/core/selection/sceneSelection';
 
@@ -175,7 +178,9 @@ describe('keyboard shortcuts: selection navigation', () => {
     });
 
     const user = userEvent.setup();
-    const input = document.querySelector('input[aria-label="outside-canvas"]') as HTMLInputElement;
+    const input = document.querySelector(
+      'input[aria-label="outside-canvas"]',
+    ) as HTMLInputElement;
     await user.click(input);
     await user.keyboard(`{${META}>}a{/${META}}`);
 

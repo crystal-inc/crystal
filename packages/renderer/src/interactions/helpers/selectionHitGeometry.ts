@@ -60,6 +60,8 @@ export interface BuildSelectionHitGeometryInputs {
   hoveredId: string | null;
   /** Complete semantic selection; hit zones use its capability intersection. */
   targetContexts?: readonly EditTargetContext[];
+  /** Canonical effective geometry for selected concrete instance roots. */
+  resolvedNodeTargets?: ReadonlyMap<string, ResolvedSceneTarget>;
 }
 
 /** Empty geometry (no selection, or a degenerate / zero-size single selection). */
@@ -120,6 +122,7 @@ export function buildSelectionHitGeometry(
     editingNodeId,
     hoveredId,
     targetContexts,
+    resolvedNodeTargets,
   } = inputs;
 
   const scopes = selectionScopeBoxes({
@@ -127,6 +130,7 @@ export function buildSelectionHitGeometry(
     graph,
     presence,
     worldTransformCache,
+    resolvedNodeTargets,
   });
   if (scopes.length === 0) return EMPTY;
 

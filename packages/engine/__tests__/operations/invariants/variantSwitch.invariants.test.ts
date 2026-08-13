@@ -95,10 +95,10 @@ describe('variant switch invariants', () => {
       );
 
       if (!result.ok || result.plan === null) {
-        throw new Error('expected a variant-switch plan');
+        throw new Error('expected an instance-source-switch plan');
       }
-      if (result.plan.write.kind !== 'variant-switch') {
-        throw new Error('expected a variant-switch write');
+      if (result.plan.write.kind !== 'instance-source-switch') {
+        throw new Error('expected an instance-source-switch write');
       }
       const incomingSet = new Set(incomingIds);
       expect(

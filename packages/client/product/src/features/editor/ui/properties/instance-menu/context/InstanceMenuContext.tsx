@@ -31,6 +31,7 @@ interface InstanceMenuValue {
   // The ids stay OUT of here. Every action is already scoped to them, so
   // publishing them would only invite an item to re-derive what it was handed.
   meta: {
+    canDetach: boolean;
     hasOverrides: boolean;
     hasDirectOverrides: boolean;
     resetLabel: 'Reset instance' | 'Reset layer';
@@ -101,17 +102,21 @@ export function InstanceMenuProvider({
   const resetLabel = targets.some((target) => target.kind === 'instance-layer')
     ? 'Reset layer'
     : 'Reset instance';
+  const canDetach =
+    targets.length > 0 && targets.every((target) => target.kind === 'node');
 
   const value: InstanceMenuValue = {
     state: { rows },
     actions: {
       // Scoped to the ids this menu was handed, NOT to the live selection — the
       // menu names one instance in its header and must act on that one.
-      detach: () =>
+      detach: () => {
+        if (!canDetach) return;
         fireAndReportFailure(
           detachInstances({ instanceIds }),
           DETACH_FAILED_MESSAGE,
-        ),
+        );
+      },
       resetAll: () =>
         fireAndReportFailure(
           resetInstance({ targets, label: resetLabel }),
@@ -128,6 +133,7 @@ export function InstanceMenuProvider({
         ),
     },
     meta: {
+      canDetach,
       hasOverrides,
       hasDirectOverrides: rows.length > 0,
       resetLabel,

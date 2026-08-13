@@ -6,12 +6,14 @@ import type { BaseNode, ComponentPropertyDef } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import {
   findEnclosingComponentSet,
+  componentNodeAddressKey,
   resolveComponentPropertyValue,
   resolveVariantId,
   variantValuesFor,
 } from '@repo/engine/scene';
 import {
   createSetPropertyIntent,
+  createSwitchComponentIntent,
   createSwitchVariantIntent,
 } from '@repo/engine/operations';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
@@ -19,6 +21,7 @@ import { setInstanceProperty } from '@/features/editor/core/operations/component
 import { setComponentPropertyRef } from '@/features/editor/core/operations/component-nodes/setComponentPropertyRef';
 import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
 import { switchInstanceVariant } from '@/features/editor/core/operations/component-nodes/switchInstanceVariant';
+import { createVariantProperties } from '@/features/editor/core/operations/component-nodes/createVariantProperties';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useEditSelection } from './useEditSelection';
@@ -34,26 +37,51 @@ function defsOf(setNode: BaseNode | null): ComponentPropertyDef[] {
 
 /**
  * Options for an instanceSwap picker: the def's `preferredValues` componentSets
- * first (the conventional order), then every other set, each as `{ value: setId, label }`.
+ * first (the conventional order), then every other set. Values are stable,
+ * page-qualified source identities so same-id sets on different pages remain
+ * distinct.
  * Unknown ids are dropped.
  */
 function swapOptionsFor(
   def: ComponentPropertyDef,
-  sets: { id: string; name: string }[],
-): { value: string; label: string }[] {
-  const byId = new Map(sets.map((s) => [s.id, s.name]));
+  sets: {
+    address: { pageId: string; nodeId: string };
+    name: string;
+  }[],
+): { value: string; label: string; componentSetId: string }[] {
+  const byId = new Map<string, typeof sets>();
+  for (const set of sets) {
+    const matches = byId.get(set.address.nodeId);
+    if (matches) matches.push(set);
+    else byId.set(set.address.nodeId, [set]);
+  }
   const preferred = def.preferredValues ?? [];
   const seen = new Set<string>();
-  const options: { value: string; label: string }[] = [];
+  const options: { value: string; label: string; componentSetId: string }[] =
+    [];
   for (const id of preferred) {
-    const name = byId.get(id);
-    if (name !== undefined && !seen.has(id)) {
-      options.push({ value: id, label: name });
-      seen.add(id);
+    for (const set of byId.get(id) ?? []) {
+      const value = componentNodeAddressKey(set.address);
+      if (!seen.has(value)) {
+        options.push({
+          value,
+          label: set.name,
+          componentSetId: set.address.nodeId,
+        });
+        seen.add(value);
+      }
     }
   }
   for (const s of sets) {
-    if (!seen.has(s.id)) options.push({ value: s.id, label: s.name });
+    const value = componentNodeAddressKey(s.address);
+    if (!seen.has(value)) {
+      options.push({
+        value,
+        label: s.name,
+        componentSetId: s.address.nodeId,
+      });
+      seen.add(value);
+    }
   }
   return options;
 }
@@ -70,42 +98,34 @@ export function useComponentSection(selection: PropertyPanelSelection) {
   if (!node || !resolved || !graph) return null;
 
   const pageId = findScenePage(doc, graph)?.id;
-  const componentSets = pageId
-    ? [...doc.componentRegistry.getComponentSetIds(pageId)].flatMap((id) => {
-        const set = doc.componentRegistry.getComponentSet({
-          pageId,
-          nodeId: id,
-        });
-        return set
-          ? [
-              {
-                id: set.id,
-                name: set.name,
-                defaultVariantId: hasComponent(set, 'componentSet')
-                  ? set.components.componentSet.defaultVariantId
-                  : '',
-              },
-            ]
-          : [];
-      })
-    : [];
+  const componentSets = doc.componentRegistry
+    .getAllComponentSets()
+    .flatMap(({ address, node: set }) =>
+      hasComponent(set, 'componentSet')
+        ? [
+            {
+              address,
+              name: set.name,
+              defaultVariantId: set.components.componentSet.defaultVariantId,
+            },
+          ]
+        : [],
+    );
   const nodeId =
     resolved.target.kind === 'node' ? resolved.target.nodeId : null;
 
   if (hasComponent(node, 'instance')) {
     const componentSetId = node.components.instance.componentSetId;
-    const setNode = pageId
-      ? doc.componentRegistry.getComponentSet({
+    const source = pageId
+      ? doc.componentRegistry.resolveComponentSet({
           pageId,
           nodeId: componentSetId,
         })
       : undefined;
+    const setNode = source?.node;
     const variantId = node.components.instance.variantId;
-    const variantNodes = pageId
-      ? doc.componentRegistry.getVariants({
-          pageId,
-          nodeId: componentSetId,
-        })
+    const variantNodes = source
+      ? doc.componentRegistry.getVariants(source.address)
       : [];
     const variants = variantNodes.map((variant) => ({
       id: variant.id,
@@ -121,10 +141,10 @@ export function useComponentSection(selection: PropertyPanelSelection) {
 
     // Current per-axis value comes from the active variant's explicit
     // coordinates, with the axis default as a dangling-reference fallback.
-    const activeVariant = pageId
+    const activeVariant = source
       ? doc.componentRegistry.getVariant({
-          pageId,
-          componentSetId,
+          pageId: source.address.pageId,
+          componentSetId: source.address.nodeId,
           variantId,
         })
       : undefined;
@@ -186,7 +206,18 @@ export function useComponentSection(selection: PropertyPanelSelection) {
             );
             return {
               def: { id: def.id, name: def.name },
-              value: typeof resolved === 'string' ? resolved : '',
+              value:
+                typeof resolved === 'string' && pageId
+                  ? (() => {
+                      const target = doc.componentRegistry.resolveComponentSet({
+                        pageId,
+                        nodeId: resolved,
+                      });
+                      return target
+                        ? componentNodeAddressKey(target.address)
+                        : '';
+                    })()
+                  : '',
               options: swapOptionsFor(def, componentSets),
             };
           })
@@ -238,29 +269,27 @@ export function useComponentSection(selection: PropertyPanelSelection) {
       setVirtualVariant(nextVariantId);
     };
     const swapSource = (componentSetId: string) => {
-      const targetSet = componentSets.find(({ id }) => id === componentSetId);
+      const targetSet = componentSets.find(
+        ({ address }) => componentNodeAddressKey(address) === componentSetId,
+      );
       if (!targetSet?.defaultVariantId) return;
-      edit('Swap component', ({ target }) => [
-        createSetPropertyIntent(
-          target,
-          PROPERTY_TARGET.instance.componentSetId,
-          targetSet.id,
-        ),
-        createSetPropertyIntent(
-          target,
-          PROPERTY_TARGET.instance.variantId,
-          targetSet.defaultVariantId,
-        ),
-      ]);
+      edit('Swap component', ({ target }) =>
+        createSwitchComponentIntent(target, {
+          pageId: targetSet.address.pageId,
+          componentSetId: targetSet.address.nodeId,
+          variantId: targetSet.defaultVariantId,
+        }),
+      );
     };
 
     return {
       type: 'instance' as const,
       componentName: setNode?.name ?? 'Unknown',
-      sourceOptions: virtualInstance
-        ? componentSets.map(({ id, name }) => ({ value: id, label: name }))
-        : [],
-      componentSetId: node.components.instance.componentSetId,
+      sourceOptions: componentSets.map(({ address, name }) => ({
+        value: componentNodeAddressKey(address),
+        label: name,
+      })),
+      componentSetId: source ? componentNodeAddressKey(source.address) : '',
       axes,
       booleans,
       texts,
@@ -272,7 +301,13 @@ export function useComponentSection(selection: PropertyPanelSelection) {
       setAxis,
       setBoolean: setTypedProperty,
       setText: setTypedProperty,
-      setSwap: setTypedProperty,
+      setSwap: (defId: string, optionValue: string) => {
+        const option = allDefs
+          .filter((def) => def.id === defId && def.type === 'instanceSwap')
+          .flatMap((def) => swapOptionsFor(def, componentSets))
+          .find(({ value }) => value === optionValue);
+        if (option) setTypedProperty(defId, option.componentSetId);
+      },
       swapSource,
       bindMainComponent: (defId: string | null) =>
         nodeId === null
@@ -283,7 +318,7 @@ export function useComponentSection(selection: PropertyPanelSelection) {
               defId,
             }),
       switchVariant,
-      goToComponent: setNode?.id ?? null,
+      goToComponent: source?.address ?? null,
     };
   }
 
@@ -300,6 +335,9 @@ export function useComponentSection(selection: PropertyPanelSelection) {
       componentName: node.name,
       setId: nodeId,
       variants,
+      hasVariantProperties: node.components.componentSet.variantAxes.length > 0,
+      createVariantProperties: () =>
+        pageId ? createVariantProperties({ pageId, setId: nodeId }) : undefined,
       addVariant: () => addVariant({ setId: nodeId }),
       rename: (name: string) => renameComponentNode({ nodeId, name }),
     };

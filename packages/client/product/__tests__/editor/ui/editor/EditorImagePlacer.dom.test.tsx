@@ -1,8 +1,12 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { EditorImagePlacer } from '@/features/editor/ui/editor/canvas/EditorImagePlacer';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { useToolStore, type PendingDrop } from '@/features/editor/core/stores/tools';
+import {
+  useToolStore,
+  type PendingDrop,
+} from '@/features/editor/core/stores/tools';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 import { getImageDimensions, readFileAsDataURL } from '@repo/shared';
 import { parseSvg } from '@repo/engine/svg-import';
@@ -11,7 +15,6 @@ import { InteractionLayer } from '@repo/renderer';
 import {
   captureSceneSelection,
   createSceneSelection,
-  nodeSceneTargets,
   sceneSelectionNodeIds,
 } from '@/features/editor/core/selection/sceneSelection';
 
@@ -56,7 +59,11 @@ function deferred<T>() {
 function imageDrop(): PendingDrop {
   return {
     kind: 'image',
-    payload: { src: 'data:image/png;base64,AA==', naturalWidth: 20, naturalHeight: 10 },
+    payload: {
+      src: 'data:image/png;base64,AA==',
+      naturalWidth: 20,
+      naturalHeight: 10,
+    },
   };
 }
 
@@ -140,7 +147,7 @@ describe('EditorImagePlacer', () => {
     useToolStore.getState().setPendingDrop(placement);
     const { getByLabelText } = render(
       <>
-        <input aria-label="Local editor input" onKeyDown={localEscape} />
+        <input aria-label='Local editor input' onKeyDown={localEscape} />
         <EditorImagePlacer />
       </>,
     );
@@ -158,7 +165,7 @@ describe('EditorImagePlacer', () => {
     useToolStore.getState().setPendingDrop(imageDrop());
     const { container, getByRole } = render(
       <>
-        <div role="dialog" tabIndex={-1} onKeyDown={localEscape} />
+        <div role='dialog' tabIndex={-1} onKeyDown={localEscape} />
         <EditorImagePlacer />
       </>,
     );
@@ -193,16 +200,21 @@ describe('EditorImagePlacer', () => {
     mockedReadFileAsDataURL.mockReturnValue(dataUrl.promise);
     mockedGetImageDimensions.mockReturnValue(dimensions.promise);
     const { container } = render(<EditorImagePlacer />);
-    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const input =
+      container.querySelector<HTMLInputElement>('input[type="file"]')!;
 
     fireEvent.change(input, {
-      target: { files: [new File(['image'], 'slow.png', { type: 'image/png' })] },
+      target: {
+        files: [new File(['image'], 'slow.png', { type: 'image/png' })],
+      },
     });
     fireEvent.keyDown(window, { key: 'Escape' });
     dataUrl.resolve('data:image/png;base64,AA==');
     dimensions.resolve({ width: 20, height: 10 });
 
-    await waitFor(() => expect(mockedGetImageDimensions).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(mockedGetImageDimensions).toHaveBeenCalledTimes(1),
+    );
     expect(useToolStore.getState().pendingDrop).toBeNull();
     expect(container.querySelector('.absolute.inset-0')).toBeNull();
   });
@@ -211,7 +223,8 @@ describe('EditorImagePlacer', () => {
     const parsed = deferred<Awaited<ReturnType<typeof parseSvg>>>();
     mockedParseSvg.mockReturnValue(parsed.promise);
     const { container } = render(<EditorImagePlacer />);
-    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const input =
+      container.querySelector<HTMLInputElement>('input[type="file"]')!;
     const file = new File(['<svg/>'], 'slow.svg', { type: 'image/svg+xml' });
     Object.defineProperty(file, 'text', {
       value: vi.fn().mockResolvedValue('<svg/>'),
@@ -243,7 +256,11 @@ describe('EditorImagePlacer', () => {
     expect(useToolStore.getState().pendingDrop).toBeNull();
     expect(container.querySelector('.absolute.inset-0')).toBeNull();
 
-    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    const escape = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
     window.dispatchEvent(escape);
     expect(escape.defaultPrevented).toBe(false);
 
@@ -294,15 +311,11 @@ describe('EditorImagePlacer', () => {
           activeTool: tools.activeTool,
           activeSubTool: tools.activeSubTools[tools.activeTool],
         }).toEqual({ activeTool: 'move', activeSubTool: 'move' });
-        expect(selectedNodeIds()).toEqual(
-          new Set(['existing']),
-        );
+        expect(selectedNodeIds()).toEqual(new Set(['existing']));
 
         insertion.resolve({ ok: true, data: { nodeId: 'inserted-1' } });
         await waitFor(() =>
-          expect(selectedNodeIds()).toEqual(
-            new Set(['inserted-1']),
-          ),
+          expect(selectedNodeIds()).toEqual(new Set(['inserted-1'])),
         );
         expect(mockedInsertNodeAtPoint).toHaveBeenCalledTimes(1);
       } finally {
@@ -313,12 +326,17 @@ describe('EditorImagePlacer', () => {
 
   it('releases placement after a failed insertion without restoring the pending drop', async () => {
     const insertion = deferred<{ ok: true; data: { nodeId: string } }>();
-    const placementError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const placementError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     mockedInsertNodeAtPoint.mockReturnValueOnce(insertion.promise);
     useToolStore.getState().setPendingDrop(imageDrop());
     const { container } = render(<EditorImagePlacer />);
 
-    fireEvent.click(container.querySelector('.absolute.inset-0')!, { clientX: 40, clientY: 60 });
+    fireEvent.click(container.querySelector('.absolute.inset-0')!, {
+      clientX: 40,
+      clientY: 60,
+    });
     insertion.reject(new Error('insert failed'));
 
     await waitFor(() => {
@@ -326,12 +344,18 @@ describe('EditorImagePlacer', () => {
     });
     expect(useToolStore.getState().pendingDrop).toBeNull();
 
-    mockedInsertNodeAtPoint.mockResolvedValueOnce({ ok: true, data: { nodeId: 'image-2' } });
+    mockedInsertNodeAtPoint.mockResolvedValueOnce({
+      ok: true,
+      data: { nodeId: 'image-2' },
+    });
     useToolStore.getState().setPendingDrop(imageDrop());
     await waitFor(() => {
       expect(container.querySelector('.absolute.inset-0')).not.toBeNull();
     });
-    fireEvent.click(container.querySelector('.absolute.inset-0')!, { clientX: 40, clientY: 60 });
+    fireEvent.click(container.querySelector('.absolute.inset-0')!, {
+      clientX: 40,
+      clientY: 60,
+    });
 
     await waitFor(() => {
       expect([...selectedNodeIds()]).toEqual(['image-2']);

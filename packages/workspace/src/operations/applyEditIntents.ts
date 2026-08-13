@@ -58,10 +58,16 @@ function applyPlannedEditIntent(
   plan: PlannedEditIntent,
 ): void {
   const write = plan.write;
-  if (write.kind === 'variant-switch') {
-    if (write.rootVariantId !== undefined) {
+  if (write.kind === 'instance-source-switch') {
+    if (
+      write.rootComponentSetId !== undefined ||
+      write.rootVariantId !== undefined
+    ) {
+      const current = graph.getNode(write.rootInstanceId)?.components.instance;
+      if (current === undefined) return;
       graph.updateComponent(write.rootInstanceId, 'instance', {
-        variantId: write.rootVariantId,
+        componentSetId: write.rootComponentSetId ?? current.componentSetId,
+        variantId: write.rootVariantId ?? current.variantId,
       });
     }
     if (write.rootSize !== undefined) {
@@ -131,7 +137,7 @@ function applyComponentField(
     (property.component === 'strokes' && property.path[0] === 'strokes') ||
     (property.component === 'effects' && property.path[0] === 'effects')
   ) {
-    replacePlannedCollection(graph, nodeId, property.component, plan);
+    applyPlannedCollection(graph, nodeId, property.component, plan);
     return;
   }
   const component = plan.effectiveNode.components[property.component];
@@ -162,12 +168,65 @@ function applyComponentField(
   } as never);
 }
 
-function replacePlannedCollection(
+function applyPlannedCollection(
   graph: SceneGraphLike,
   nodeId: string,
   collection: CollectionKey,
   plan: PlannedEditIntent,
 ): void {
+  const intent = plan.intent;
+  if (
+    intent.kind === 'update-collection-item' ||
+    intent.kind === 'insert-collection-item' ||
+    intent.kind === 'remove-collection-item'
+  ) {
+    if (intent.collection !== collection) return;
+    if (intent.kind === 'insert-collection-item') {
+      graph.insertCollectionItem(
+        nodeId,
+        collection,
+        { ...intent.item, referenceId: intent.itemId } as never,
+        intent.index,
+      );
+      return;
+    }
+    const index = resolveCollectionItemIndex(
+      graph,
+      nodeId,
+      collection,
+      intent.itemId,
+      intent.itemIndex,
+    );
+    if (intent.kind === 'update-collection-item') {
+      if (index < 0) return;
+      const current = graph.getCollectionItem(nodeId, collection, index);
+      if (current === undefined) return;
+      const patch: Record<string, unknown> = {
+        ...intent.changes,
+        ...(current.referenceId === undefined
+          ? { referenceId: intent.itemId }
+          : {}),
+      };
+      for (const [field, value] of Object.entries(patch)) {
+        if (value === undefined) {
+          graph.clearCollectionItemField(
+            nodeId,
+            collection,
+            index,
+            field as never,
+          );
+        } else {
+          graph.updateCollectionItem(nodeId, collection, index, {
+            [field]: value,
+          } as never);
+        }
+      }
+      return;
+    }
+    if (index >= 0) graph.removeCollectionItem(nodeId, collection, index);
+    return;
+  }
+
   switch (collection) {
     case 'fills':
       graph.replaceCollectionItems(
@@ -190,6 +249,21 @@ function replacePlannedCollection(
         collectionItems(plan.effectiveNode.components.effects, collection),
       );
   }
+}
+
+function resolveCollectionItemIndex(
+  graph: SceneGraphLike,
+  nodeId: string,
+  collection: CollectionKey,
+  itemId: string,
+  itemIndex: number | undefined,
+): number {
+  const stableIndex = graph.findCollectionItemIndex(nodeId, collection, itemId);
+  if (stableIndex >= 0 || itemIndex === undefined) return stableIndex;
+  return graph.getCollectionItem(nodeId, collection, itemIndex)?.referenceId ===
+    undefined
+    ? itemIndex
+    : -1;
 }
 
 function applyCollectionItemField(

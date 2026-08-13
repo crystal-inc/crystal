@@ -26,6 +26,7 @@ interface SceneEditRead {
 type SceneEditCommit = (intents: readonly EditIntent[]) => Promise<void>;
 
 export type SceneLiveEditPreview =
+  | { readonly kind: 'none' }
   | {
       readonly kind: 'local-scene';
       readonly scene: OwnedLocalScene;
@@ -85,6 +86,7 @@ class SceneLiveEditProjection implements LiveEditProjection<
   preview(_owner: symbol | string, intents: readonly EditIntent[]): void {
     const plans = this.requirePlans(this.readLatest(), intents);
     const projections = projectPlannedEditIntents(plans);
+    if (this.previewTarget.kind === 'none') return;
     if (this.previewTarget.kind === 'presence') {
       const nodeIds = new Set(this.previewTarget.seedNodeIds);
       for (const nodeId of projections.keys()) nodeIds.add(nodeId);
@@ -129,6 +131,10 @@ class SceneLiveEditProjection implements LiveEditProjection<
   }
 
   release(): void {
+    if (this.previewTarget.kind === 'none') {
+      this.projectedNodeIds.clear();
+      return;
+    }
     if (this.previewTarget.kind === 'local-scene') {
       this.previewTarget.scene.clear();
     } else if (
@@ -182,7 +188,9 @@ export class SceneLiveEditSession {
     const owner =
       options.preview.kind === 'local-scene'
         ? options.preview.scene.owner
-        : (options.preview.owner ?? Symbol('scene-live-edit'));
+        : options.preview.kind === 'presence'
+          ? (options.preview.owner ?? Symbol('scene-live-edit'))
+          : Symbol('scene-live-edit');
     this.session = new LiveEditSession({
       owner,
       projection,

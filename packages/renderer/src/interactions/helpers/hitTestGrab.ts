@@ -11,7 +11,12 @@ import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
 
 /** Inflate an axis-aligned box by `pad` world units on every side. */
 function inflate(b: Bounds, pad: number): Bounds {
-  return { x: b.x - pad, y: b.y - pad, width: b.width + pad * 2, height: b.height + pad * 2 };
+  return {
+    x: b.x - pad,
+    y: b.y - pad,
+    width: b.width + pad * 2,
+    height: b.height + pad * 2,
+  };
 }
 
 /**
@@ -68,6 +73,7 @@ export function hitTestGrab(
   viewport: ViewportState,
   spatialIndex: SpatialIndex,
   selectedIds: ReadonlySet<string>,
+  nodeBounds: (id: string) => Bounds = (id) => getNodeVisualBounds(graph, id),
 ): string | null {
   const pad = screenDistanceToWorld(GRAB_HIT_PADDING, viewport);
   const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
@@ -89,7 +95,7 @@ export function hitTestGrab(
   const boundsOf = (id: string): Bounds => {
     let b = boundsById.get(id);
     if (b === undefined) {
-      b = getNodeVisualBounds(graph, id);
+      b = nodeBounds(id);
       boundsById.set(id, b);
     }
     return b;

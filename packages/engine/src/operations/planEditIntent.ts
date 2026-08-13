@@ -22,6 +22,7 @@ import {
   getInstancePropertyOverride,
   setInstancePropertyOverride,
 } from '../scene/instanceOverrideStorage';
+import { resolveInstanceCollectionItemsFromSource } from '../scene/instanceAppearance';
 import { isInstanceRootOverrideProperty } from '../scene/instanceOverrideGroups';
 import {
   resolveSceneTarget,
@@ -37,8 +38,9 @@ import type {
   SetStructureIntent,
 } from './editIntents';
 import {
+  planInstanceSourceSwitch,
   planVariantSwitch,
-  type PlannedVariantSwitchWrite,
+  type PlannedInstanceSourceSwitchWrite,
 } from './planVariantSwitch';
 import { sceneTargetKey } from '../scene/targets';
 import {
@@ -76,7 +78,7 @@ export type PlannedPropertyWrite =
       readonly bindingKey: string;
       readonly sources: NonNullable<NodeComponents['valueSources']>['sources'];
     }
-  | PlannedVariantSwitchWrite;
+  | PlannedInstanceSourceSwitchWrite;
 
 export interface PlannedEditIntent {
   readonly intent: EditIntent;
@@ -161,6 +163,17 @@ function planResolvedIntent(
   resolved: ResolvedSceneTarget,
   effectiveNode = resolved.node,
 ): PlanEditIntentResult {
+  if (intent.kind === 'switch-component') {
+    return planInstanceSourceSwitch({
+      pageId: context.pageId,
+      graph: context.graph,
+      components: context.components,
+      ...(context.readOnly === undefined ? {} : { readOnly: context.readOnly }),
+      intent,
+      resolved,
+      effectiveNode,
+    });
+  }
   if (intent.kind === 'switch-variant') {
     return planVariantSwitch({
       pageId: context.pageId,
@@ -169,6 +182,7 @@ function planResolvedIntent(
       ...(context.readOnly === undefined ? {} : { readOnly: context.readOnly }),
       intent,
       resolved,
+      effectiveNode,
     });
   }
   if (intent.kind === 'set-property') {
@@ -531,13 +545,18 @@ function withEffectiveCollectionSource(
   collection: CollectionKey,
 ): BaseNode {
   if (node.components[collection] !== undefined) return node;
-  const variantId =
+  const inheritedItems =
     resolved.target.kind === 'node'
-      ? node.components.instance?.variantId
+      ? resolveInstanceCollectionItemsFromSource(
+          context,
+          resolved.sourceNode,
+          collection,
+        )
       : undefined;
-  const inherited = variantId
-    ? context.graph.getNode(variantId)?.components[collection]
-    : undefined;
+  const inherited =
+    inheritedItems === undefined
+      ? undefined
+      : collectionComponent(collection, inheritedItems);
   const component = inherited ?? NODE_PROPERTY_SCHEMA[collection].create?.();
   return component === undefined
     ? node
@@ -545,6 +564,13 @@ function withEffectiveCollectionSource(
         ...node,
         components: { ...node.components, [collection]: component },
       };
+}
+
+function collectionComponent<Key extends CollectionKey>(
+  key: Key,
+  items: readonly CollectionItem<Key>[],
+): NonNullable<NodeComponents[Key]> {
+  return { [key]: items } as unknown as NonNullable<NodeComponents[Key]>;
 }
 
 function applyCollectionIntent<Key extends CollectionKey>(
@@ -687,12 +713,22 @@ export function planEditIntents(
 ): PlanEditIntentsResult {
   const provisional: PlannedEditIntent[] = [];
   const effectiveByTarget = new Map<string, BaseNode>();
+  const projectionByInstance = new Map<
+    string,
+    NonNullable<ResolveSceneTargetInput['projection']>
+  >();
   for (const intent of intents) {
+    const instanceId =
+      intent.target.kind === 'instance-layer'
+        ? intent.target.instanceId
+        : intent.target.nodeId;
+    const projection = projectionByInstance.get(instanceId);
     const resolved = resolveSceneTarget({
       pageId: context.pageId,
       graph: context.graph,
       components: context.components,
       target: intent.target,
+      ...(projection === undefined ? {} : { projection }),
     });
     if (resolved === undefined) {
       return {
@@ -714,25 +750,36 @@ export function planEditIntents(
     if (result.plan === null) continue;
     provisional.push(result.plan);
     effectiveByTarget.set(key, result.plan.effectiveNode);
+    if (result.plan.write.kind === 'instance-source-switch') {
+      const previous =
+        projectionByInstance.get(result.plan.write.rootInstanceId) ?? {};
+      projectionByInstance.set(result.plan.write.rootInstanceId, {
+        ...(result.plan.write.rootComponentSetId === undefined
+          ? previous.rootComponentSetId === undefined
+            ? {}
+            : { rootComponentSetId: previous.rootComponentSetId }
+          : { rootComponentSetId: result.plan.write.rootComponentSetId }),
+        ...(result.plan.write.rootVariantId === undefined
+          ? previous.rootVariantId === undefined
+            ? {}
+            : { rootVariantId: previous.rootVariantId }
+          : { rootVariantId: result.plan.write.rootVariantId }),
+        overrides: result.plan.write.overrides,
+      });
+    } else if (result.plan.write.kind === 'instance-property-override') {
+      const previous =
+        projectionByInstance.get(result.plan.write.instanceId) ?? {};
+      projectionByInstance.set(result.plan.write.instanceId, {
+        ...(previous.rootComponentSetId === undefined
+          ? {}
+          : { rootComponentSetId: previous.rootComponentSetId }),
+        ...(previous.rootVariantId === undefined
+          ? {}
+          : { rootVariantId: previous.rootVariantId }),
+        overrides: result.plan.write.properties,
+      });
+    }
   }
 
-  const propertiesByInstance = new Map<
-    string,
-    readonly InstancePropertyOverride[]
-  >();
-  const plans = provisional.map((plan): PlannedEditIntent => {
-    if (plan.write.kind !== 'instance-property-override') return plan;
-    const previousProperties = propertiesByInstance.get(plan.write.instanceId);
-    const properties =
-      previousProperties === undefined
-        ? plan.write.properties
-        : setInstancePropertyOverride(previousProperties, plan.write.override);
-    propertiesByInstance.set(plan.write.instanceId, properties);
-    return {
-      ...plan,
-      write: { ...plan.write, properties },
-    };
-  });
-
-  return { ok: true, plans };
+  return { ok: true, plans: provisional };
 }

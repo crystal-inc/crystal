@@ -7,10 +7,11 @@ export function projectPlannedEditIntents(
 ): ReadonlyMap<string, Partial<NodeComponents>> {
   const patches = new Map<string, Partial<NodeComponents>>();
   for (const plan of plans) {
-    if (plan.write.kind === 'variant-switch') {
+    if (plan.write.kind === 'instance-source-switch') {
       patches.set(plan.write.rootInstanceId, {
         ...patches.get(plan.write.rootInstanceId),
-        ...(plan.write.rootVariantId === undefined
+        ...(plan.write.rootComponentSetId === undefined &&
+        plan.write.rootVariantId === undefined
           ? {}
           : {
               instance: plan.effectiveNode.components.instance,

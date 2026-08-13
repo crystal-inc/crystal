@@ -1,5 +1,8 @@
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import { DETACH_INSTANCE_SHORTCUT_ID, SHORTCUT_KEYS } from '@/features/editor/core/constants';
+import {
+  DETACH_INSTANCE_SHORTCUT_ID,
+  SHORTCUT_KEYS,
+} from '@/features/editor/core/constants';
 import { formatShortcutKeys } from '@/shared/utils/keyboard';
 import { useInstanceMenu } from '../context/InstanceMenuContext';
 
@@ -9,7 +12,8 @@ import { useInstanceMenu } from '../context/InstanceMenuContext';
  * the same constant the table entry is written with, so the lookup cannot miss.
  */
 export function DetachItem() {
-  const { actions } = useInstanceMenu();
+  const { actions, meta } = useInstanceMenu();
+  if (!meta.canDetach) return null;
   return (
     <ContextMenu.Item
       onSelect={actions.detach}

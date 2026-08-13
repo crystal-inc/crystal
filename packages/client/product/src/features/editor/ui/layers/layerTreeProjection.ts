@@ -112,6 +112,7 @@ export function buildLayerTreeProjection({
   while (stack.length > 0) {
     const current = stack.pop()!;
     const key = sceneTargetKey(current.target);
+    let projectedNode = current.node;
     let children: PendingItem[];
 
     if (current.target.kind === 'instance-layer') {
@@ -123,6 +124,7 @@ export function buildLayerTreeProjection({
         components,
         instanceId: current.node.id,
       });
+      projectedNode = tree?.root.node ?? current.node;
       const grouped = groupLogicalChildren(tree?.layers ?? []);
       children = (grouped.get(key) ?? []).map((child) => ({
         target: child.target,
@@ -137,7 +139,7 @@ export function buildLayerTreeProjection({
     result.push({
       target: current.target,
       key,
-      node: current.node,
+      node: projectedNode,
       depth: current.depth,
       hasChildren: children.length > 0,
       draggable: current.target.kind === 'node',

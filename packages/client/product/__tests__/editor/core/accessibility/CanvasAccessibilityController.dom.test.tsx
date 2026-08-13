@@ -1,7 +1,7 @@
+import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
 import type { BaseNode, NodeType } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
 import {
-  nodeSceneTarget,
   type ComponentIndexReader,
   type SceneGraph,
   type SceneTarget,
@@ -11,10 +11,7 @@ import type { CanvasStateProvider } from '@repo/renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
-import {
-  createSceneSelection,
-  nodeSceneTargets,
-} from '@/features/editor/core/selection/sceneSelection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 type Provider = Pick<
   CanvasStateProvider,
@@ -34,6 +31,7 @@ type Provider = Pick<
 };
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
   getComponentSet: () => undefined,
   getVariant: () => undefined,
   getVariantLayer: () => undefined,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  createSwitchComponentIntent,
   EditIntentRejectedError,
   type EditIntent,
 } from '@repo/engine/operations';
@@ -19,6 +20,22 @@ import type {
 } from '../../src/core/PresenceProvider';
 
 describe('SceneLiveEditSession', () => {
+  it('commits semantic edits when no visual preview surface is available', async () => {
+    const fixture = setup();
+    const session = new SceneLiveEditSession({
+      state: fixture.state,
+      preview: { kind: 'none' },
+    });
+
+    session.begin();
+    session.preview([fixture.opacityIntent]);
+    await session.commit('Opacity');
+
+    expect(fixture.commitEditIntents).toHaveBeenCalledWith('Opacity', [
+      fixture.opacityIntent,
+    ]);
+  });
+
   it('projects an instance-layer intent without changing its component source', async () => {
     const fixture = setup();
     const session = new SceneLiveEditSession({
@@ -49,6 +66,42 @@ describe('SceneLiveEditSession', () => {
     await session.commit('Opacity');
     expect(fixture.commitEditIntents).toHaveBeenCalledWith('Opacity', intents);
     expect(fixture.localScene.isOverridden(fixture.instanceId)).toBe(false);
+  });
+
+  it('previews both root source ids and natural size from one component switch', () => {
+    const fixture = setup();
+    const session = new SceneLiveEditSession({
+      state: fixture.state,
+      preview: {
+        kind: 'local-scene',
+        scene: fixture.localScene.forOwner(Symbol('component-switch')),
+      },
+    });
+
+    session.begin();
+    session.preview([
+      createSwitchComponentIntent(
+        { kind: 'node', nodeId: fixture.instanceId },
+        {
+          pageId: 'page',
+          componentSetId: fixture.nextSetId,
+          variantId: fixture.nextVariantId,
+        },
+      ),
+    ]);
+
+    const preview = fixture.localScene.getEffectiveNode(fixture.instanceId);
+    expect(preview?.components.instance).toEqual({
+      componentSetId: fixture.nextSetId,
+      variantId: fixture.nextVariantId,
+    });
+    expect(preview?.components.transform).toMatchObject({
+      width: 240,
+      height: 120,
+    });
+    expect(
+      fixture.graph.getNode(fixture.instanceId)?.components.instance,
+    ).toEqual({ componentSetId: 'set', variantId: 'variant' });
   });
 
   it('rejects the same restricted intent before preview or commit', async () => {
@@ -172,9 +225,21 @@ function setup() {
   graph.addNode(set);
   const variant = createTestNode('frame', {
     componentVariant: { coordinates: {} },
+    transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 },
   });
   variant.id = 'variant';
   graph.addNode(variant, set.id);
+  const nextSet = createTestNode('frame', {
+    componentSet: { defaultVariantId: 'next-variant', variantAxes: [] },
+  });
+  nextSet.id = 'next-set';
+  graph.addNode(nextSet);
+  const nextVariant = createTestNode('frame', {
+    componentVariant: { coordinates: {} },
+    transform: { x: 0, y: 0, width: 240, height: 120, rotation: 0 },
+  });
+  nextVariant.id = 'next-variant';
+  graph.addNode(nextVariant, nextSet.id);
   const child = createTestNode('rect', {
     componentLayer: { id: layerId },
     appearance: { opacity: 1 },
@@ -196,16 +261,35 @@ function setup() {
   graph.addNode(child, variant.id);
   const instance = createTestNode('frame', {
     instance: { componentSetId: set.id, variantId: variant.id },
+    transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 },
     instanceOverrides: { properties: [] },
   });
   instance.id = 'instance';
   graph.addNode(instance);
   const components: ComponentIndexReader = {
+    resolveComponentSet: ({ pageId, nodeId }) =>
+      pageId === 'page' && (nodeId === set.id || nodeId === nextSet.id)
+        ? {
+            address: { pageId, nodeId },
+            node: nodeId === set.id ? set : nextSet,
+            scene: graph,
+          }
+        : undefined,
     getComponentSet: ({ pageId, nodeId }) =>
-      pageId === 'page' && nodeId === set.id ? set : undefined,
+      pageId === 'page'
+        ? nodeId === set.id
+          ? set
+          : nodeId === nextSet.id
+            ? nextSet
+            : undefined
+        : undefined,
     getVariant: ({ pageId, componentSetId, variantId }) =>
-      pageId === 'page' && componentSetId === set.id && variantId === variant.id
-        ? variant
+      pageId === 'page'
+        ? componentSetId === set.id && variantId === variant.id
+          ? variant
+          : componentSetId === nextSet.id && variantId === nextVariant.id
+            ? nextVariant
+            : undefined
         : undefined,
     getVariantLayer: ({ pageId, componentSetId, variantId, layerPath }) =>
       pageId === 'page' &&
@@ -260,5 +344,7 @@ function setup() {
     layerTarget,
     opacityIntent,
     widthIntent,
+    nextSetId: nextSet.id,
+    nextVariantId: nextVariant.id,
   };
 }

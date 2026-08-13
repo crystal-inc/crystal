@@ -46,7 +46,7 @@ import {
   type Point,
   type WorldTransformCache,
 } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import type { ResolvedSceneTarget, SceneGraphLike } from '@repo/engine/scene';
 import {
   isSingleElementSelection,
   resolveScopes,
@@ -59,6 +59,10 @@ import {
 } from '../../core/effectiveTransform';
 import type { ChromeWorldBox } from './selectionGeometry';
 import { effectiveWorldBox } from './effectiveWorldBox';
+import {
+  resolvedTargetSelectionBox,
+  resolvedTargetWorldCorners,
+} from '../../selection/resolvedSelectionGeometry';
 
 /** One scope together with the world box drawn around it. */
 export interface SelectionScopeBox {
@@ -74,6 +78,8 @@ export interface SelectionScopeBoxInputs {
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
   transformFrame?: ReturnType<typeof createEffectiveTransformFrame>;
+  /** Effective geometry for concrete instance roots in this selection. */
+  resolvedNodeTargets?: ReadonlyMap<string, ResolvedSceneTarget>;
 }
 
 /**
@@ -95,6 +101,7 @@ export function selectionScopeBoxes(
     presence,
     worldTransformCache,
     transformFrame = createEffectiveTransformFrame(presence.getLocalPresence()),
+    resolvedNodeTargets,
   } = inputs;
   if (selectedIds.size === 0) return [];
 
@@ -103,13 +110,17 @@ export function selectionScopeBoxes(
   if (isSingleElementSelection(scopes)) {
     const scope = scopes[0]!;
     if (!isFiniteAffine(scope.parentWorld)) return [];
-    const box = effectiveWorldBox(
-      graph,
-      worldTransformCache,
-      presence,
-      scope.members[0]!.id,
-      transformFrame,
-    );
+    const memberId = scope.members[0]!.id;
+    const resolved = resolvedNodeTargets?.get(memberId);
+    const box = resolved
+      ? (resolvedTargetSelectionBox(resolved)?.box ?? null)
+      : effectiveWorldBox(
+          graph,
+          worldTransformCache,
+          presence,
+          memberId,
+          transformFrame,
+        );
     return box ? [{ scope, box }] : [];
   }
 
@@ -118,13 +129,16 @@ export function selectionScopeBoxes(
   const readCorners = (nodeId: string): WorldCorners | null => {
     const cached = cornerCache.get(nodeId);
     if (cached !== undefined || cornerCache.has(nodeId)) return cached ?? null;
-    const corners = getEffectiveWorldCorners(
-      graph,
-      worldTransformCache,
-      presence,
-      nodeId,
-      transformFrame,
-    );
+    const resolved = resolvedNodeTargets?.get(nodeId);
+    const corners = resolved
+      ? resolvedTargetWorldCorners(resolved)
+      : getEffectiveWorldCorners(
+          graph,
+          worldTransformCache,
+          presence,
+          nodeId,
+          transformFrame,
+        );
     cornerCache.set(nodeId, corners);
     return corners;
   };

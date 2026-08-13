@@ -30,7 +30,7 @@ export function resolveSetInstancePropertyIntent(
   graph: Pick<SceneGraphLike, 'getNode'>,
   components: Pick<
     ComponentRegistry,
-    'getComponentSet' | 'getVariant' | 'getVariants'
+    'resolveComponentSet' | 'getVariant' | 'getVariants'
   >,
   pageId: string,
   input: SetInstancePropertyInput,
@@ -40,10 +40,15 @@ export function resolveSetInstancePropertyIntent(
     throw new Error('node is not an instance');
   }
   const componentSetId = instance.components.instance.componentSetId;
-  const set = components.getComponentSet({ pageId, nodeId: componentSetId });
-  if (!set || !hasComponent(set, 'componentSet')) {
+  const source = components.resolveComponentSet({
+    pageId,
+    nodeId: componentSetId,
+  });
+  const set = source?.node;
+  if (!source || !set || !hasComponent(set, 'componentSet')) {
     throw new Error('instance component set not found');
   }
+  const sourcePageId = source.address.pageId;
   const target = { kind: 'node', nodeId: instance.id } as const;
   const axis = set.components.componentSet.variantAxes.find(
     ({ id }) => id === input.defId,
@@ -53,15 +58,15 @@ export function resolveSetInstancePropertyIntent(
       throw new Error('variant axis value must be a string');
     }
     const active = components.getVariant({
-      pageId,
-      componentSetId,
+      pageId: sourcePageId,
+      componentSetId: source.address.nodeId,
       variantId: instance.components.instance.variantId,
     });
     const coordinates = active?.components.componentVariant?.coordinates ?? {};
     const variantId = resolveVariantId(
       set.components.componentSet.variantAxes,
       { ...coordinates, [axis.id]: input.value },
-      components.getVariants({ pageId, nodeId: componentSetId }),
+      components.getVariants(source.address),
       set.components.componentSet.defaultVariantId,
     );
     return createSwitchVariantIntent(target, variantId);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import { createTestNode } from '@repo/engine/testing';
 import {
   buildTextDocFragment,
@@ -395,6 +396,215 @@ describe('applyEditIntents', () => {
         },
       },
     ]);
+  });
+
+  it('merges a concurrent collection update with an insert at index zero', async () => {
+    const first = await workspaceFixture('edit-intents-concurrent-collection');
+    const initialUpdate = Y.encodeStateAsUpdate(first.doc.ydoc);
+    const secondDoc = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: 'edit-intents-concurrent-collection' },
+      initialUpdate,
+    );
+    const secondPage = secondDoc
+      .getPages()
+      .find(({ id }) => id === first.pageId)!;
+    const secondGraph = secondPage.sceneGraph;
+    const firstState = Y.encodeStateVector(first.doc.ydoc);
+    const secondState = Y.encodeStateVector(secondDoc.ydoc);
+
+    const update = await first.runner.run('Dim source fill', (mutation) =>
+      applyEditIntents(first.doc, mutation, {
+        pageId: first.pageId,
+        intents: [
+          {
+            kind: 'update-collection-item',
+            target: { kind: 'node', nodeId: first.childId },
+            collection: 'fills',
+            itemId: 'source-fill',
+            itemIndex: 0,
+            changes: { opacity: 0.25 },
+          },
+        ],
+      }),
+    );
+    expect(update.ok).toBe(true);
+
+    await secondDoc.atomic('Insert green fill', () => {
+      secondGraph.insertCollectionItem(
+        first.childId,
+        'fills',
+        {
+          referenceId: 'green-fill',
+          paint: {
+            type: 'solid',
+            color: { r: 0, g: 1, b: 0, a: 1 },
+          },
+          opacity: 1,
+          visible: true,
+        },
+        0,
+      );
+    });
+
+    const firstDelta = Y.encodeStateAsUpdate(first.doc.ydoc, secondState);
+    const secondDelta = Y.encodeStateAsUpdate(secondDoc.ydoc, firstState);
+    WorkspaceTesting.applyYUpdate(first.doc, secondDelta);
+    WorkspaceTesting.applyYUpdate(secondDoc, firstDelta);
+
+    const expected = [
+      { id: 'green-fill', opacity: 1 },
+      { id: 'source-fill', opacity: 0.25 },
+    ];
+    for (const graph of [first.graph, secondGraph]) {
+      expect(
+        graph
+          .getNode(first.childId)!
+          .components.fills!.fills.map(({ referenceId, opacity }) => ({
+            id: referenceId,
+            opacity,
+          })),
+      ).toEqual(expected);
+    }
+  });
+
+  it('materializes a stable collection item identity while applying the first edit', async () => {
+    const fixture = await workspaceFixture(
+      'edit-intents-legacy-collection-item',
+    );
+    await fixture.doc.atomic('Drop legacy item identity', () => {
+      fixture.graph.clearCollectionItemField(
+        fixture.childId,
+        'fills',
+        0,
+        'referenceId',
+      );
+    });
+
+    const result = await fixture.runner.run('Dim source fill', (mutation) =>
+      applyEditIntents(fixture.doc, mutation, {
+        pageId: fixture.pageId,
+        intents: [
+          {
+            kind: 'update-collection-item',
+            target: { kind: 'node', nodeId: fixture.childId },
+            collection: 'fills',
+            itemId: 'materialized-fill',
+            itemIndex: 0,
+            changes: { opacity: 0.25 },
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(
+      fixture.graph.getNode(fixture.childId)?.components.fills?.fills[0],
+    ).toMatchObject({ referenceId: 'materialized-fill', opacity: 0.25 });
+  });
+
+  it('commits optional transform clears exactly as planned for preview', async () => {
+    const fixture = await workspaceFixture('edit-intents-clear-transform');
+    await fixture.doc.atomic('Set optional transform fields', () => {
+      fixture.graph.updateComponent(fixture.rectId, 'transform', {
+        skew: 17,
+        flipHorizontal: true,
+      });
+    });
+
+    const result = await fixture.runner.run(
+      'Clear optional transform fields',
+      (mutation) =>
+        applyEditIntents(fixture.doc, mutation, {
+          pageId: fixture.pageId,
+          intents: [
+            {
+              kind: 'set-property',
+              target: { kind: 'node', nodeId: fixture.rectId },
+              property: {
+                kind: 'component-field',
+                component: 'transform',
+                path: ['skew'],
+              },
+              value: undefined,
+            },
+            {
+              kind: 'set-property',
+              target: { kind: 'node', nodeId: fixture.rectId },
+              property: {
+                kind: 'component-field',
+                component: 'transform',
+                path: ['flipHorizontal'],
+              },
+              value: undefined,
+            },
+          ],
+        }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const planned = result.value.at(-1)!.effectiveNode.components.transform;
+    const committed = fixture.graph.getNode(fixture.rectId)!.components
+      .transform;
+    expect(planned).not.toHaveProperty('skew');
+    expect(planned).not.toHaveProperty('flipHorizontal');
+    expect(committed).toEqual(planned);
+  });
+
+  it('commits and undoes both root source ids and natural size as one action', async () => {
+    const fixture = await workspaceFixture('edit-intents-component-switch');
+    const nextSet = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'next-variant', variantAxes: [] },
+    });
+    nextSet.id = 'next-set';
+    const nextVariant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      transform: {
+        x: 0,
+        y: 0,
+        width: 240,
+        height: 120,
+        rotation: 0,
+      },
+    });
+    nextVariant.id = 'next-variant';
+    await fixture.doc.atomic('Add component source', () => {
+      fixture.graph.addNode(nextSet);
+      fixture.graph.addNode(nextVariant, nextSet.id);
+    });
+
+    const result = await fixture.runner.run('Swap component', (mutation) =>
+      applyEditIntents(fixture.doc, mutation, {
+        pageId: fixture.pageId,
+        intents: [
+          {
+            kind: 'switch-component',
+            target: { kind: 'node', nodeId: fixture.instanceId },
+            source: {
+              pageId: fixture.pageId,
+              componentSetId: nextSet.id,
+              variantId: nextVariant.id,
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(
+      fixture.graph.getNode(fixture.instanceId)?.components.instance,
+    ).toEqual({
+      componentSetId: nextSet.id,
+      variantId: nextVariant.id,
+    });
+    expect(
+      fixture.graph.getNode(fixture.instanceId)?.components.transform,
+    ).toMatchObject({ width: 240, height: 120 });
+
+    fixture.doc.undo.undo();
+    expect(
+      fixture.graph.getNode(fixture.instanceId)?.components.instance,
+    ).toEqual({ componentSetId: 'set', variantId: 'variant' });
   });
 });
 

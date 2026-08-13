@@ -2,7 +2,7 @@ import type { NodeId } from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { alignSelection } from '@/features/editor/core/operations/alignSelection';
-import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Interactive "Align …" behavior — reads the current selection from the store
@@ -14,7 +14,9 @@ export async function alignFromSelection(
   axis: AlignAxis,
   anchor: AlignAnchor,
 ): Promise<void> {
-  const selectedIds = sceneSelectionNodeIds(useSelectionStore.getState().selection);
-  if (selectedIds.size < 2) return;
+  const selectedIds = eligibleSceneSelectionNodeIds(
+    useSelectionStore.getState().selection,
+  );
+  if (!selectedIds || selectedIds.size < 2) return;
   await alignSelection({ nodeIds: [...selectedIds] as NodeId[], axis, anchor });
 }

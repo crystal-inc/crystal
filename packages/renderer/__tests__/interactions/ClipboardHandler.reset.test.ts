@@ -7,12 +7,33 @@ import {
 } from '@repo/engine/nodes';
 import type { ImagePaint } from '@repo/paint';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { componentLayerId } from '@repo/engine/scene';
+import { getImageDimensions, readFileAsDataURL } from '@repo/shared';
 import { ClipboardHandler } from '../../src/interactions/handlers/ClipboardHandler';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
-import { setInternalClipboard } from '../../src/shortcuts/actions';
+import {
+  getInternalClipboard,
+  setInternalClipboard,
+} from '../../src/shortcuts/actions';
 import { createCreationPropertiesResolver } from '../../src/types';
-import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
+import {
+  nodeIdsFromTargets,
+  nodeSelection,
+  targetSelection,
+} from '../_sceneSelection';
+
+vi.mock('@repo/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@repo/shared')>();
+  return {
+    ...actual,
+    readFileAsDataURL: vi.fn(),
+    getImageDimensions: vi.fn(),
+  };
+});
+
+const mockedReadFileAsDataURL = vi.mocked(readFileAsDataURL);
+const mockedGetImageDimensions = vi.mocked(getImageDimensions);
 
 describe('ClipboardHandler reset boundary', () => {
   const handlers: ClipboardHandler[] = [];
@@ -20,6 +41,42 @@ describe('ClipboardHandler reset boundary', () => {
   afterEach(() => {
     for (const handler of handlers.splice(0)) handler.destroy();
     setInternalClipboard([]);
+  });
+
+  it('does not partially copy the concrete node in a mixed exact selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    graph.addNode(node);
+    const interactionTasks = new InteractionTaskScope();
+    const canvas = document.createElement('canvas');
+    const setData = vi.fn();
+    const handler = new ClipboardHandler();
+    handlers.push(handler);
+    handler.init({
+      canvas,
+      interactionTasks,
+      state: {
+        getSelection: () =>
+          targetSelection([
+            { kind: 'node', nodeId: node.id },
+            {
+              kind: 'instance-layer',
+              instanceId: 'instance-a',
+              layerPath: [componentLayerId('layer-a')],
+            },
+          ]),
+      },
+    } as unknown as SharedEngineContext);
+    const event = new Event('copy', { cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { setData } });
+
+    window.dispatchEvent(event);
+
+    expect(getInternalClipboard()).toEqual([]);
+    expect(event.defaultPrevented).toBe(false);
+    expect(setData).not.toHaveBeenCalled();
   });
 
   it('pastes an external image into the single selected fill-capable node', async () => {
@@ -53,9 +110,11 @@ describe('ClipboardHandler reset boundary', () => {
     const canvas = document.createElement('canvas');
     canvas.getBoundingClientRect = () =>
       ({ left: 0, top: 0, width: 800, height: 600 }) as DOMRect;
-    const commit = vi.fn(async (_label: string, action: (scene: typeof graph) => void) => {
-      action(graph);
-    });
+    const commit = vi.fn(
+      async (_label: string, action: (scene: typeof graph) => void) => {
+        action(graph);
+      },
+    );
     const select = vi.fn();
     const handler = new ClipboardHandler({ stageImagePaint });
     handlers.push(handler);
@@ -97,6 +156,84 @@ describe('ClipboardHandler reset boundary', () => {
       expect.any(Function),
     );
     expect(select).not.toHaveBeenCalled();
+  });
+
+  it('does not partially replace a node fill in a mixed exact selection', async () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      fills: {
+        fills: [
+          {
+            paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    graph.addNode(rect);
+    const stageImagePaint = vi.fn(
+      async (): Promise<ImagePaint> => ({
+        type: 'image',
+        imageHash: 'pasted-image',
+        scaleMode: 'fill',
+      }),
+    );
+    mockedReadFileAsDataURL.mockResolvedValue('data:image/png;base64,AA==');
+    mockedGetImageDimensions.mockResolvedValue({ width: 40, height: 20 });
+    const commit = vi.fn(async (_label: string, action: () => void) => {
+      action();
+    });
+    const canvas = document.createElement('canvas');
+    canvas.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 800, height: 600 }) as DOMRect;
+    const handler = new ClipboardHandler({ stageImagePaint });
+    handlers.push(handler);
+    handler.init({
+      canvas,
+      interactionTasks: new InteractionTaskScope(),
+      state: {
+        getSelection: () =>
+          targetSelection([
+            { kind: 'node', nodeId: rect.id },
+            {
+              kind: 'instance-layer',
+              instanceId: 'instance-a',
+              layerPath: [componentLayerId('layer-a')],
+            },
+          ]),
+        getGraph: () => graph,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+        commit,
+        select: vi.fn(),
+      },
+    } as unknown as SharedEngineContext);
+
+    const file = new File(['image'], 'paste.png', { type: 'image/png' });
+    const event = new Event('paste', { cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: {
+        items: [
+          {
+            kind: 'file',
+            type: 'image/png',
+            getAsFile: () => file,
+          },
+        ],
+      },
+    });
+    window.dispatchEvent(event);
+
+    await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
+
+    expect(stageImagePaint).not.toHaveBeenCalled();
+    expect(commit).toHaveBeenCalledWith('Add image', expect.any(Function));
+    expect(graph.getNode(rect.id)?.components.fills?.fills[0]?.paint).toEqual({
+      type: 'solid',
+      color: { r: 1, g: 0, b: 0, a: 1 },
+    });
+    expect(graph.getAllNodes().size).toBe(2);
   });
 
   it('tracks delayed paste detection and refuses to commit after its generation is reset', async () => {
@@ -172,10 +309,12 @@ describe('ClipboardHandler reset boundary', () => {
     const commit = vi.fn(async (_label: string, action: () => void) => {
       action();
     });
-    const select = vi.fn((targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
-      selectedIds.clear();
-      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
-    });
+    const select = vi.fn(
+      (targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
+        selectedIds.clear();
+        for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
+      },
+    );
     const getTextProperties = vi.fn(() => properties);
     const getCreationProperties = createCreationPropertiesResolver({
       text: getTextProperties,
@@ -286,9 +425,8 @@ describe('ClipboardHandler reset boundary', () => {
       },
       {
         creationProperties: copiedProperties,
-        content: { textContent: 'Copied',
+        content: { textContent: 'Copied' },
       },
-    },
     );
     graph.addNode(source);
     setInternalClipboard([source.id]);
@@ -311,7 +449,9 @@ describe('ClipboardHandler reset boundary', () => {
           text: () => DEFAULT_TEXT_CREATION_PROPERTIES,
         }),
         commit,
-        select: (targets: Parameters<SharedEngineContext['state']['select']>[0]) => {
+        select: (
+          targets: Parameters<SharedEngineContext['state']['select']>[0],
+        ) => {
           selectedIds.clear();
           for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
         },

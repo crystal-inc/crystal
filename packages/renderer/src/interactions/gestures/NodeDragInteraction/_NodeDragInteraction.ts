@@ -46,11 +46,11 @@ import {
   findDropTargetContainer,
   findClickTarget,
   indexBetween,
+  nodeSceneTarget,
   type OwnedLocalScene,
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
-  nodeSceneTarget,
   resolvedTargetContexts,
   resolveSelectedTargets,
   selectedNodeIds,

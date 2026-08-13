@@ -1,3 +1,4 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getWorldTransform } from '@repo/engine/geometry';
 import { renderWithDoc } from '../../../_test-utils';
@@ -8,7 +9,6 @@ import { wrapInContainer } from '@/features/editor/core/operations/wrapInContain
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import {
   createSceneSelection,
-  nodeSceneTargets,
   sceneSelectionNodeIds,
 } from '@/features/editor/core/selection/sceneSelection';
 
@@ -30,14 +30,26 @@ describe('wrapInContainer (canonical)', () => {
 
     const a = await insertNode({
       parentId: null,
-      node: { type: 'rect', components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } } } as never,
+      node: {
+        type: 'rect',
+        components: {
+          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        },
+      } as never,
     });
     const b = await insertNode({
       parentId: null,
-      node: { type: 'rect', components: { transform: { x: 100, y: 0, width: 50, height: 50, rotation: 0 } } } as never,
+      node: {
+        type: 'rect',
+        components: {
+          transform: { x: 100, y: 0, width: 50, height: 50, rotation: 0 },
+        },
+      } as never,
     });
 
-    const wrap = await wrapInContainer({ nodeIds: [a.data!.nodeId, b.data!.nodeId] });
+    const wrap = await wrapInContainer({
+      nodeIds: [a.data!.nodeId, b.data!.nodeId],
+    });
 
     expect(wrap.ok).toBe(true);
     expect(wrap.data?.containerId).toBeDefined();
@@ -60,7 +72,12 @@ describe('wrapInContainer (canonical)', () => {
 
     const a = await insertNode({
       parentId: null,
-      node: { type: 'rect', components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } } } as never,
+      node: {
+        type: 'rect',
+        components: {
+          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        },
+      } as never,
     });
 
     const wrap = await wrapInContainer({ nodeIds: [a.data!.nodeId] });
@@ -78,19 +95,39 @@ describe('wrapInContainer (canonical)', () => {
     // Two frames at root, each holding one rect (a cross-parent selection).
     const frameA = await insertNode({
       parentId: null,
-      node: { type: 'frame', components: { transform: { x: 10, y: 10, width: 200, height: 200, rotation: 0 } } } as never,
+      node: {
+        type: 'frame',
+        components: {
+          transform: { x: 10, y: 10, width: 200, height: 200, rotation: 0 },
+        },
+      } as never,
     });
     const frameB = await insertNode({
       parentId: null,
-      node: { type: 'frame', components: { transform: { x: 300, y: 10, width: 200, height: 200, rotation: 0 } } } as never,
+      node: {
+        type: 'frame',
+        components: {
+          transform: { x: 300, y: 10, width: 200, height: 200, rotation: 0 },
+        },
+      } as never,
     });
     const a = await insertNode({
       parentId: frameA.data!.nodeId,
-      node: { type: 'rect', components: { transform: { x: 5, y: 5, width: 50, height: 50, rotation: 0 } } } as never,
+      node: {
+        type: 'rect',
+        components: {
+          transform: { x: 5, y: 5, width: 50, height: 50, rotation: 0 },
+        },
+      } as never,
     });
     const b = await insertNode({
       parentId: frameB.data!.nodeId,
-      node: { type: 'rect', components: { transform: { x: 5, y: 5, width: 50, height: 50, rotation: 0 } } } as never,
+      node: {
+        type: 'rect',
+        components: {
+          transform: { x: 5, y: 5, width: 50, height: 50, rotation: 0 },
+        },
+      } as never,
     });
 
     const worldA = getWorldTransform(graph, a.data!.nodeId);
@@ -118,8 +155,14 @@ describe('wrapInContainer (canonical)', () => {
       expect.arrayContaining([a.data!.nodeId, b.data!.nodeId]),
     );
     // …with their on-screen positions preserved.
-    expect(getWorldTransform(graph, a.data!.nodeId)).toMatchObject({ x: worldA.x, y: worldA.y });
-    expect(getWorldTransform(graph, b.data!.nodeId)).toMatchObject({ x: worldB.x, y: worldB.y });
+    expect(getWorldTransform(graph, a.data!.nodeId)).toMatchObject({
+      x: worldA.x,
+      y: worldA.y,
+    });
+    expect(getWorldTransform(graph, b.data!.nodeId)).toMatchObject({
+      x: worldB.x,
+      y: worldB.y,
+    });
 
     // Exactly one undo entry for the whole wrap.
     expect(doc.undo.undoStackLength).toBe(undoBefore + 1);

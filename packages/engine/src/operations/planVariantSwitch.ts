@@ -18,7 +18,12 @@ import {
 } from '../nodes/propertySchema/accessors';
 import type { EditDecision } from '../nodes/propertySchema/types';
 import type { BaseNode } from '../nodes/types';
-import type { SwitchVariantIntent } from './editIntents';
+import { hasComponent } from '../nodes/guards';
+import type { SwitchComponentIntent, SwitchVariantIntent } from './editIntents';
+
+const INSTANCE_COMPONENT_SET_PROPERTY = componentFieldTarget('instance', [
+  'componentSetId',
+]);
 
 const INSTANCE_VARIANT_PROPERTY = componentFieldTarget('instance', [
   'variantId',
@@ -28,10 +33,12 @@ const INSTANCE_WIDTH_PROPERTY = componentFieldTarget('transform', ['width']);
 
 const INSTANCE_HEIGHT_PROPERTY = componentFieldTarget('transform', ['height']);
 
-export interface PlannedVariantSwitchWrite {
-  readonly kind: 'variant-switch';
+export interface PlannedInstanceSourceSwitchWrite {
+  readonly kind: 'instance-source-switch';
   readonly rootInstanceId: string;
   readonly targetLayerPath: ComponentLayerPath;
+  /** Present only when replacing the concrete root instance's component set. */
+  readonly rootComponentSetId?: string;
   /** Present only when switching the concrete root instance. */
   readonly rootVariantId?: string;
   /** Present only when an untouched concrete root adopts its new natural size. */
@@ -40,15 +47,22 @@ export interface PlannedVariantSwitchWrite {
   readonly overrides: readonly InstancePropertyOverride[];
 }
 
-export type PlanVariantSwitchResult =
+/** Backward-compatible type name for the variant-only semantic write. */
+export type PlannedVariantSwitchWrite = PlannedInstanceSourceSwitchWrite;
+
+type InstanceSourceSwitchIntent = SwitchVariantIntent | SwitchComponentIntent;
+
+export type PlanInstanceSourceSwitchResult =
   | {
       readonly ok: true;
       readonly decision: { readonly enabled: true };
       readonly plan: {
-        readonly intent: SwitchVariantIntent;
-        readonly property: typeof INSTANCE_VARIANT_PROPERTY;
+        readonly intent: InstanceSourceSwitchIntent;
+        readonly property:
+          | typeof INSTANCE_COMPONENT_SET_PROPERTY
+          | typeof INSTANCE_VARIANT_PROPERTY;
         readonly effectiveNode: BaseNode;
-        readonly write: PlannedVariantSwitchWrite;
+        readonly write: PlannedInstanceSourceSwitchWrite;
       } | null;
     }
   | {
@@ -56,16 +70,24 @@ export type PlanVariantSwitchResult =
       readonly decision: Extract<EditDecision, { readonly enabled: false }>;
     };
 
-export interface PlanVariantSwitchInput {
+export interface PlanInstanceSourceSwitchInput {
   readonly pageId: string;
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
   readonly readOnly?: boolean;
-  readonly intent: SwitchVariantIntent;
+  readonly intent: InstanceSourceSwitchIntent;
   readonly resolved: ResolvedSceneTarget;
+  readonly effectiveNode: BaseNode;
 }
 
-function unsupported(): PlanVariantSwitchResult {
+export type PlanVariantSwitchInput = Omit<
+  PlanInstanceSourceSwitchInput,
+  'intent'
+> & { readonly intent: SwitchVariantIntent };
+
+export type PlanVariantSwitchResult = PlanInstanceSourceSwitchResult;
+
+function unsupported(): PlanInstanceSourceSwitchResult {
   return {
     ok: false,
     decision: { enabled: false, reason: 'unsupported' },
@@ -82,6 +104,23 @@ function withVariantOverride(
     property: INSTANCE_VARIANT_PROPERTY,
     value: { kind: 'value', value: variantId },
   });
+}
+
+function withComponentSourceOverrides(
+  overrides: readonly InstancePropertyOverride[],
+  layerPath: ComponentLayerPath,
+  componentSetId: string,
+  variantId: string,
+): readonly InstancePropertyOverride[] {
+  return withVariantOverride(
+    setInstancePropertyOverride(overrides, {
+      layerPath,
+      property: INSTANCE_COMPONENT_SET_PROPERTY,
+      value: { kind: 'value', value: componentSetId },
+    }),
+    layerPath,
+    variantId,
+  );
 }
 
 function withSizeOverrides(
@@ -104,9 +143,10 @@ function withSizeOverrides(
 }
 
 function filterOverridesForProjectedTree(
-  input: PlanVariantSwitchInput,
+  input: PlanInstanceSourceSwitchInput,
   rootInstanceId: string,
   targetLayerPath: ComponentLayerPath,
+  rootComponentSetId: string | undefined,
   rootVariantId: string | undefined,
   projected: readonly InstancePropertyOverride[],
 ): readonly InstancePropertyOverride[] {
@@ -129,6 +169,7 @@ function filterOverridesForProjectedTree(
         instanceId: rootInstanceId,
         layerPath: override.layerPath,
         projection: {
+          ...(rootComponentSetId === undefined ? {} : { rootComponentSetId }),
           ...(rootVariantId === undefined ? {} : { rootVariantId }),
           overrides: projected,
         },
@@ -138,11 +179,11 @@ function filterOverridesForProjectedTree(
   });
 }
 
-/** Plan the complete canonical state transition for one root or nested switch. */
-export function planVariantSwitch(
-  input: PlanVariantSwitchInput,
-): PlanVariantSwitchResult {
-  const target = input.resolved.node;
+/** Plan the complete canonical state transition for one root or nested source switch. */
+export function planInstanceSourceSwitch(
+  input: PlanInstanceSourceSwitchInput,
+): PlanInstanceSourceSwitchResult {
+  const target = input.effectiveNode;
   const targetInstance = target.components.instance;
   const rootInstance = input.resolved.rootInstance;
   if (
@@ -151,12 +192,32 @@ export function planVariantSwitch(
   ) {
     return unsupported();
   }
-  if (targetInstance.variantId === input.intent.variantId) {
+  const currentSource = input.components.resolveComponentSet({
+    pageId: input.pageId,
+    nodeId: targetInstance.componentSetId,
+  });
+  if (currentSource === undefined) return unsupported();
+  const incomingAddress =
+    input.intent.kind === 'switch-component'
+      ? input.intent.source
+      : {
+          pageId: currentSource.address.pageId,
+          componentSetId: currentSource.address.nodeId,
+          variantId: input.intent.variantId,
+        };
+  if (
+    targetInstance.componentSetId === incomingAddress.componentSetId &&
+    targetInstance.variantId === incomingAddress.variantId
+  ) {
     return { ok: true, decision: { enabled: true }, plan: null };
   }
 
+  const property =
+    input.intent.kind === 'switch-component'
+      ? INSTANCE_COMPONENT_SET_PROPERTY
+      : INSTANCE_VARIANT_PROPERTY;
   const decision = resolveEditDecision({
-    property: INSTANCE_VARIANT_PROPERTY,
+    property,
     targets: [
       {
         target: input.intent.target,
@@ -167,17 +228,22 @@ export function planVariantSwitch(
   });
   if (!decision.enabled) return { ok: false, decision };
 
-  const address = {
-    pageId: input.pageId,
-    componentSetId: targetInstance.componentSetId,
-  };
+  const incomingSet = input.components.getComponentSet({
+    pageId: incomingAddress.pageId,
+    nodeId: incomingAddress.componentSetId,
+  });
+  if (incomingSet === undefined || !hasComponent(incomingSet, 'componentSet')) {
+    return unsupported();
+  }
   const outgoing = input.components.getVariant({
-    ...address,
+    pageId: currentSource.address.pageId,
+    componentSetId: currentSource.address.nodeId,
     variantId: targetInstance.variantId,
   });
   const incoming = input.components.getVariant({
-    ...address,
-    variantId: input.intent.variantId,
+    pageId: incomingAddress.pageId,
+    componentSetId: incomingAddress.componentSetId,
+    variantId: incomingAddress.variantId,
   });
   if (outgoing === undefined || incoming === undefined) return unsupported();
 
@@ -193,16 +259,33 @@ export function planVariantSwitch(
   const switchesRoot = layerPath.length === 0;
   let projected = switchesRoot
     ? original
-    : withVariantOverride(original, layerPath, input.intent.variantId);
+    : input.intent.kind === 'switch-component'
+      ? withComponentSourceOverrides(
+          original,
+          layerPath,
+          incomingAddress.componentSetId,
+          incomingAddress.variantId,
+        )
+      : withVariantOverride(original, layerPath, incomingAddress.variantId);
   if (!switchesRoot && adoptedSize !== null) {
     projected = withSizeOverrides(projected, layerPath, adoptedSize);
   }
-  const rootVariantId = switchesRoot ? input.intent.variantId : undefined;
+  const rootComponentSetId =
+    switchesRoot &&
+    targetInstance.componentSetId !== incomingAddress.componentSetId
+      ? incomingAddress.componentSetId
+      : undefined;
+  const rootVariantId = switchesRoot ? incomingAddress.variantId : undefined;
+  const projectedRootComponentSetId =
+    rootComponentSetId ?? rootInstance.components.instance.componentSetId;
+  const projectedRootVariantId =
+    rootVariantId ?? rootInstance.components.instance.variantId;
   const overrides = filterOverridesForProjectedTree(
     input,
     rootInstance.id,
     layerPath,
-    rootVariantId,
+    projectedRootComponentSetId,
+    projectedRootVariantId,
     projected,
   );
 
@@ -213,12 +296,13 @@ export function planVariantSwitch(
         ? rootInstance.components.transform
         : { ...rootInstance.components.transform, ...adoptedSize };
     const switched: BaseNode = {
-      ...rootInstance,
+      ...target,
       components: {
-        ...rootInstance.components,
+        ...target.components,
         instance: {
-          ...rootInstance.components.instance,
-          variantId: input.intent.variantId,
+          ...target.components.instance!,
+          componentSetId: incomingAddress.componentSetId,
+          variantId: incomingAddress.variantId,
         },
         transform,
         instanceOverrides: { properties: overrides },
@@ -236,16 +320,21 @@ export function planVariantSwitch(
       components: input.components,
       instanceId: rootInstance.id,
       layerPath,
-      projection: { overrides },
+      projection: {
+        rootComponentSetId: projectedRootComponentSetId,
+        rootVariantId: projectedRootVariantId,
+        overrides,
+      },
     });
     if (resolved === undefined) return unsupported();
     effectiveNode = resolved.node;
   }
 
-  const write: PlannedVariantSwitchWrite = {
-    kind: 'variant-switch',
+  const write: PlannedInstanceSourceSwitchWrite = {
+    kind: 'instance-source-switch',
     rootInstanceId: rootInstance.id,
     targetLayerPath: layerPath,
+    ...(rootComponentSetId === undefined ? {} : { rootComponentSetId }),
     ...(rootVariantId === undefined ? {} : { rootVariantId }),
     ...(switchesRoot && adoptedSize !== null ? { rootSize: adoptedSize } : {}),
     overrides,
@@ -262,9 +351,16 @@ export function planVariantSwitch(
     decision,
     plan: {
       intent: input.intent,
-      property: INSTANCE_VARIANT_PROPERTY,
+      property,
       effectiveNode,
       write,
     },
   };
+}
+
+/** Specialized variant-only entry point kept as the narrow public API. */
+export function planVariantSwitch(
+  input: PlanVariantSwitchInput,
+): PlanVariantSwitchResult {
+  return planInstanceSourceSwitch(input);
 }

@@ -14,11 +14,17 @@ export {
   type CollectionItem,
 } from './SceneGraphLike';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
-export type {
-  ComponentIndexReader,
-  ComponentLayerAddress,
-  ComponentNodeAddress,
-  ComponentVariantAddress,
+export {
+  componentNodeAddressKey,
+  isComponentIndexChangeSource,
+  type ComponentIndexChange,
+  type ComponentIndexChangeSource,
+  type ComponentIndexReader,
+  type ComponentLayerAddress,
+  type ComponentNodeAddress,
+  type ComponentSourceScene,
+  type ResolvedComponentSet,
+  type ComponentVariantAddress,
 } from './ComponentIndexReader';
 export {
   resolveSceneTarget,
@@ -26,6 +32,7 @@ export {
   type ResolveSceneTargetInput,
 } from './resolveSceneTarget';
 export {
+  resolveEffectiveInstanceRoot,
   resolveInstanceLayer,
   resolveInstanceTree,
   type ResolveInstanceTreeInput,
@@ -96,6 +103,7 @@ export {
 export {
   materializeInstanceCollectionOverride,
   resolveInstanceCollectionItems,
+  resolveInstanceCollectionItemsFromSource,
 } from './instanceAppearance';
 export { variantSizeToAdopt } from './variantSizeToAdopt';
 export { getEditingNode, isTextEditingActive } from './editingState';
@@ -112,6 +120,7 @@ export type {
 } from './LocalSceneView';
 export {
   nodeSceneTarget,
+  nodeSceneTargets,
   sceneTargetKey,
   type ComponentLayerId,
   type ComponentLayerPath,

@@ -2,7 +2,9 @@ import { describe, expectTypeOf, it } from 'vitest';
 import {
   createSetPropertyIntent,
   createSetStructureIntent,
+  createSwitchComponentIntent,
   type LayoutEditIntent,
+  type SetPropertyTarget,
   type SetPropertyIntent,
   type SetStructureIntent,
   type StructurePropertyTarget,
@@ -54,5 +56,89 @@ describe('semantic edit intent types', () => {
 
     // @ts-expect-error Structural targets cannot parameterize property intents.
     type _InvalidPropertyIntent = SetPropertyIntent<typeof subPaths>;
+  });
+
+  it('rejects schema-internal and container-only property targets', () => {
+    const node = { kind: 'node', nodeId: 'node-1' } as const;
+
+    createSetPropertyIntent(
+      node,
+      {
+        kind: 'component-field',
+        // @ts-expect-error Component-set identity is internal, not user-settable.
+        component: 'componentSet',
+        // @ts-expect-error Internal component-set fields have no settable path.
+        path: ['defaultVariantId'],
+      },
+      'variant-2',
+    );
+    createSetPropertyIntent(
+      node,
+      {
+        kind: 'collection-item-field',
+        component: 'fills',
+        itemId: 'fill-1',
+        // @ts-expect-error Stable collection identity is internal.
+        field: 'referenceId',
+      },
+      'replacement-id',
+    );
+    createSetPropertyIntent(
+      node,
+      {
+        kind: 'component-field',
+        component: 'children',
+        // @ts-expect-error A nested container is not itself a settable leaf.
+        path: ['layout'],
+      },
+      undefined,
+    );
+    createSetPropertyIntent(
+      node,
+      {
+        kind: 'component-field',
+        component: 'componentProperties',
+        // @ts-expect-error Dynamic records are set through one exact record key.
+        path: ['values'],
+      },
+      {},
+    );
+
+    const _textDocumentTarget: SetPropertyTarget = {
+      kind: 'component-field',
+      component: 'text',
+      // @ts-expect-error Rich-text documents use semantic text-field intents.
+      path: ['doc'],
+    };
+    const _componentSetIdentity: SetPropertyTarget = {
+      kind: 'component-field',
+      // @ts-expect-error Component identity requires an atomic swap intent.
+      component: 'instance',
+      // @ts-expect-error Component identity has no ordinary settable path.
+      path: ['componentSetId'],
+    };
+    const _variantIdentity: SetPropertyTarget = {
+      kind: 'component-field',
+      // @ts-expect-error Variant identity requires semantic switch behavior.
+      component: 'instance',
+      // @ts-expect-error Variant identity has no ordinary settable path.
+      path: ['variantId'],
+    };
+  });
+
+  it('requires an exact page-qualified component variant address for source swaps', () => {
+    const target = { kind: 'node', nodeId: 'instance-1' } as const;
+    createSwitchComponentIntent(target, {
+      pageId: 'library-page',
+      componentSetId: 'button-set',
+      variantId: 'button-primary',
+    });
+
+    const incompleteSource = {
+      componentSetId: 'button-set',
+      variantId: 'button-primary',
+    };
+    // @ts-expect-error Cross-page component choices cannot drop their page.
+    createSwitchComponentIntent(target, incompleteSource);
   });
 });

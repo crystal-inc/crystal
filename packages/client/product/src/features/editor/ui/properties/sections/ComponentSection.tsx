@@ -1,5 +1,8 @@
 import { useComponentSection } from '../hooks/useComponentSection';
-import { useSelectionActions } from '@/features/editor/core/hooks';
+import {
+  usePageActions,
+  useSelectionActions,
+} from '@/features/editor/core/hooks';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Toggle } from '@repo/ui-kit/inputs/Toggle';
@@ -7,7 +10,7 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { Properties } from '../index';
 import { ComponentPropertiesEditor } from './ComponentPropertiesEditor';
-import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
 import { PROPERTY_TARGET } from '../propertyTargets';
@@ -43,6 +46,7 @@ export function ComponentSection({
 }) {
   const data = useComponentSection(selection);
   const { select } = useSelectionActions();
+  const { setActivePage } = usePageActions();
 
   if (!data) return null;
 
@@ -189,7 +193,11 @@ export function ComponentSection({
             <div className='flex gap-1.5'>
               <Button
                 variant='ghost'
-                onClick={() => select(nodeSceneTarget(data.goToComponent!))}
+                onClick={() => {
+                  const source = data.goToComponent!;
+                  setActivePage(source.pageId);
+                  select(nodeSceneTarget(source.nodeId));
+                }}
               >
                 Go to Component
               </Button>
@@ -217,6 +225,15 @@ export function ComponentSection({
             >
               + Add Variant
             </Button>
+            {!data.hasVariantProperties && (
+              <Button
+                variant='ghost'
+                className='justify-start'
+                onClick={() => void data.createVariantProperties()}
+              >
+                Create variant properties
+              </Button>
+            )}
           </Properties.Stack>
         </Properties.Section>
         <ComponentPropertiesEditor setId={data.setId} />

@@ -60,10 +60,9 @@ function _detachInstance(
   instanceId: NodeId,
 ): OperationFailure | null {
   const failure: DetachInstanceFailure | null = detachInstanceInPlace({
-    sourceGraph: graph,
     instanceGraph: graph,
     components,
-    sourcePageId: pageId,
+    instancePageId: pageId,
     instanceId,
   });
   return failure;

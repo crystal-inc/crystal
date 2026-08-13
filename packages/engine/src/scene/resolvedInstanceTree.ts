@@ -11,7 +11,11 @@ import {
   isChildVisibleInInstance,
   resolveComponentPropertyValue,
 } from './componentProperties';
-import type { ComponentIndexReader } from './ComponentIndexReader';
+import type {
+  ComponentIndexReader,
+  ComponentSourceScene,
+  ResolvedComponentSet,
+} from './ComponentIndexReader';
 import type { ComponentLayerPath } from './componentIdentity';
 import type { InstancePropertyOverride } from './componentIdentity';
 import type { ResolvedSceneTarget } from './resolveSceneTarget';
@@ -37,10 +41,14 @@ export interface ResolveInstanceTreeInput {
   readonly components: ComponentIndexReader;
   readonly instanceId: string;
   /** Optional pure projection used to resolve a not-yet-committed switch. */
-  readonly projection?: {
-    readonly rootVariantId?: string;
-    readonly overrides?: readonly InstancePropertyOverride[];
-  };
+  readonly projection?: InstanceTreeProjection;
+}
+
+/** Pure not-yet-committed state shared by target and tree resolution. */
+export interface InstanceTreeProjection {
+  readonly rootComponentSetId?: string;
+  readonly rootVariantId?: string;
+  readonly overrides?: readonly InstancePropertyOverride[];
 }
 
 export interface ResolvedInstanceTree {
@@ -51,7 +59,7 @@ export interface ResolvedInstanceTree {
 
 interface ComponentScope {
   readonly ownerInstance: InstanceNode;
-  readonly componentSetId: string;
+  readonly source: ResolvedComponentSet;
   readonly variantId: string;
   readonly instanceWorld: Affine2D;
   readonly pathPrefix: ComponentLayerPath;
@@ -70,9 +78,9 @@ function instanceNode(node: BaseNode | undefined): InstanceNode | undefined {
   return node && hasComponent(node, 'instance') ? node : undefined;
 }
 
-function projectRootInstance(
+export function projectInstanceRoot(
   source: InstanceNode,
-  projection: ResolveInstanceTreeInput['projection'],
+  projection: InstanceTreeProjection | undefined,
 ): InstanceNode {
   if (projection === undefined) return source;
   return {
@@ -80,11 +88,17 @@ function projectRootInstance(
     components: {
       ...source.components,
       instance:
+        projection.rootComponentSetId === undefined &&
         projection.rootVariantId === undefined
           ? source.components.instance
           : {
               ...source.components.instance,
-              variantId: projection.rootVariantId,
+              ...(projection.rootComponentSetId === undefined
+                ? {}
+                : { componentSetId: projection.rootComponentSetId }),
+              ...(projection.rootVariantId === undefined
+                ? {}
+                : { variantId: projection.rootVariantId }),
             },
       instanceOverrides:
         projection.overrides === undefined
@@ -117,6 +131,68 @@ function effectiveNode(
   );
 }
 
+export interface ResolveEffectiveInstanceRootInput {
+  readonly pageId: string;
+  readonly components: ComponentIndexReader;
+  readonly rootInstance: InstanceNode;
+}
+
+export interface EffectiveInstanceRoot {
+  readonly node: InstanceNode;
+  readonly source: ResolvedComponentSet | undefined;
+}
+
+/** Resolve source-owned root fields, then layer canonical explicit overrides. */
+export function resolveEffectiveInstanceRoot(
+  input: ResolveEffectiveInstanceRootInput,
+): EffectiveInstanceRoot {
+  const source = input.components.resolveComponentSet({
+    pageId: input.pageId,
+    nodeId: input.rootInstance.components.instance.componentSetId,
+  });
+  const variant =
+    source === undefined
+      ? undefined
+      : input.components.getVariant({
+          pageId: source.address.pageId,
+          componentSetId: source.address.nodeId,
+          variantId: input.rootInstance.components.instance.variantId,
+        });
+  const inherited =
+    source === undefined || variant === undefined
+      ? input.rootInstance
+      : {
+          ...input.rootInstance,
+          name: source.node.name,
+          components: {
+            ...input.rootInstance.components,
+            transform: {
+              ...input.rootInstance.components.transform,
+              width: variant.components.transform.width,
+              height: variant.components.transform.height,
+            },
+          },
+        };
+  return {
+    source,
+    node: materializeInstancePropertyOverrides(
+      inherited,
+      [],
+      input.rootInstance.components.instanceOverrides?.properties ?? [],
+    ) as InstanceNode,
+  };
+}
+
+export function effectiveInstanceRootWorldAffine(
+  graph: SceneGraphLike,
+  root: InstanceNode,
+): Affine2D {
+  const local = nodeLocalAffine(root);
+  return root.parentId === null
+    ? local
+    : concatAffine(nodeWorldAffine(graph, root.parentId), local);
+}
+
 function clipRegion(
   node: BaseNode,
   worldAffine: Affine2D,
@@ -140,23 +216,18 @@ function appendClip(
 }
 
 function componentDefinitions(
-  context: ResolveContext,
-  componentSetId: string,
+  scope: ComponentScope,
 ): readonly ComponentPropertyDef[] {
-  return (
-    context.components.getComponentSet({
-      pageId: context.pageId,
-      nodeId: componentSetId,
-    })?.components.componentPropertyDefs?.definitions ?? []
-  );
+  return scope.source.node.components.componentPropertyDefs?.definitions ?? [];
 }
 
 function nestedComponentScope(
   context: ResolveContext,
+  sourcePageId: string,
   ownerInstance: InstanceNode,
   definitions: readonly ComponentPropertyDef[],
   nestedSource: InstanceNode,
-): { componentSetId: string; variantId: string } {
+): { source: ResolvedComponentSet; variantId: string } | undefined {
   const swapRef = nestedSource.components.componentPropertyRefs?.mainComponent;
   if (swapRef !== undefined) {
     const value = resolveComponentPropertyValue(
@@ -165,35 +236,42 @@ function nestedComponentScope(
       definitions,
     );
     if (typeof value === 'string') {
-      const targetSet = context.components.getComponentSet({
-        pageId: context.pageId,
+      const targetSet = context.components.resolveComponentSet({
+        pageId: sourcePageId,
         nodeId: value,
       });
-      if (targetSet && hasComponent(targetSet, 'componentSet')) {
+      if (targetSet && hasComponent(targetSet.node, 'componentSet')) {
         return {
-          componentSetId: targetSet.id,
-          variantId: targetSet.components.componentSet.defaultVariantId,
+          source: targetSet,
+          variantId: targetSet.node.components.componentSet.defaultVariantId,
         };
       }
     }
   }
-  return nestedSource.components.instance;
+  const component = nestedSource.components.instance;
+  const source = context.components.resolveComponentSet({
+    pageId: sourcePageId,
+    nodeId: component.componentSetId,
+  });
+  return source === undefined
+    ? undefined
+    : { source, variantId: component.variantId };
 }
 
 function sourceChain(
-  graph: SceneGraphLike,
+  scene: ComponentSourceScene,
   variantId: string,
   sourceId: string,
 ): readonly BaseNode[] | undefined {
   const reversed: BaseNode[] = [];
   const visited = new Set<string>();
-  let current = graph.getNode(sourceId);
+  let current = scene.getNode(sourceId);
   while (current) {
     if (visited.has(current.id)) return undefined;
     visited.add(current.id);
     reversed.push(current);
     if (current.id === variantId) return reversed.reverse();
-    current = current.parentId ? graph.getNode(current.parentId) : undefined;
+    current = current.parentId ? scene.getNode(current.parentId) : undefined;
   }
   return undefined;
 }
@@ -239,8 +317,8 @@ function variantNode(
   scope: ComponentScope,
 ): BaseNode | undefined {
   return context.components.getVariant({
-    pageId: context.pageId,
-    componentSetId: scope.componentSetId,
+    pageId: scope.source.address.pageId,
+    componentSetId: scope.source.address.nodeId,
     variantId: scope.variantId,
   });
 }
@@ -265,8 +343,8 @@ function findLongestLayerPrefix(
 ): { readonly source: BaseNode; readonly consumed: number } | undefined {
   for (let length = remaining.length; length > 0; length--) {
     const source = context.components.getVariantLayer({
-      pageId: context.pageId,
-      componentSetId: scope.componentSetId,
+      pageId: scope.source.address.pageId,
+      componentSetId: scope.source.address.nodeId,
       variantId: scope.variantId,
       layerPath: remaining.slice(0, length),
     });
@@ -282,18 +360,19 @@ export function resolveInstanceLayer(
   if (input.layerPath.length === 0) return undefined;
   const sourceRoot = instanceNode(input.graph.getNode(input.instanceId));
   if (!sourceRoot) return undefined;
-  const rootInstance = projectRootInstance(sourceRoot, input.projection);
+  const rootInstance = projectInstanceRoot(sourceRoot, input.projection);
   const context: ResolveContext = { ...input, rootInstance };
-  const effectiveRoot = materializeInstancePropertyOverrides(
+  const { source, node: effectiveRoot } = resolveEffectiveInstanceRoot({
+    pageId: context.pageId,
+    components: context.components,
     rootInstance,
-    [],
-    rootInstance.components.instanceOverrides?.properties ?? [],
-  );
+  });
+  if (source === undefined) return undefined;
   let scope: ComponentScope = {
     ownerInstance: instanceNode(effectiveRoot)!,
-    componentSetId: rootInstance.components.instance.componentSetId,
+    source,
     variantId: rootInstance.components.instance.variantId,
-    instanceWorld: nodeWorldAffine(input.graph, rootInstance.id),
+    instanceWorld: effectiveInstanceRootWorldAffine(input.graph, effectiveRoot),
     pathPrefix: [],
     visible: effectiveRoot.components.appearance.visible,
     clipChain: [],
@@ -302,7 +381,7 @@ export function resolveInstanceLayer(
   const activeVariants = new Set<string>();
 
   while (remaining.length > 0) {
-    const cycleKey = `${scope.componentSetId}:${scope.variantId}`;
+    const cycleKey = `${scope.source.address.pageId}:${scope.source.address.nodeId}:${scope.variantId}`;
     if (activeVariants.has(cycleKey)) return undefined;
     activeVariants.add(cycleKey);
 
@@ -310,10 +389,10 @@ export function resolveInstanceLayer(
     if (!variant) return undefined;
     const found = findLongestLayerPrefix(context, scope, remaining);
     if (!found) return undefined;
-    const chain = sourceChain(input.graph, variant.id, found.source.id);
+    const chain = sourceChain(scope.source.scene, variant.id, found.source.id);
     if (!chain) return undefined;
 
-    const definitions = componentDefinitions(context, scope.componentSetId);
+    const definitions = componentDefinitions(scope);
     const completePath = [
       ...scope.pathPrefix,
       ...remaining.slice(0, found.consumed),
@@ -371,13 +450,15 @@ export function resolveInstanceLayer(
     if (!nested) return undefined;
     const nestedSource = nestedComponentScope(
       context,
+      scope.source.address.pageId,
       scope.ownerInstance,
       definitions,
       nested,
     );
+    if (nestedSource === undefined) return undefined;
     scope = {
       ownerInstance: nested,
-      componentSetId: nestedSource.componentSetId,
+      source: nestedSource.source,
       variantId: nestedSource.variantId,
       instanceWorld: world,
       pathPrefix: completePath,
@@ -399,11 +480,10 @@ function walkPhysicalChildren(
   layers: ResolvedSceneTarget[],
   activeVariants: ReadonlySet<string>,
 ): void {
-  const definitions = componentDefinitions(context, scope.componentSetId);
-  for (const childId of context.graph.getChildIds(parentId)) {
-    const source = context.graph.getNode(childId);
-    const logicalId = source?.components.componentLayer?.id;
-    if (!source || logicalId === undefined) continue;
+  const definitions = componentDefinitions(scope);
+  for (const source of scope.source.scene.getChildren(parentId)) {
+    const logicalId = source.components.componentLayer?.id;
+    if (logicalId === undefined) continue;
 
     const layerPath = [...parentPath, logicalId];
     const propertyVisible =
@@ -427,15 +507,17 @@ function walkPhysicalChildren(
     if (nested) {
       const nestedSource = nestedComponentScope(
         context,
+        scope.source.address.pageId,
         scope.ownerInstance,
         definitions,
         nested,
       );
+      if (nestedSource === undefined) continue;
       walkComponentScope(
         context,
         {
           ownerInstance: nested,
-          componentSetId: nestedSource.componentSetId,
+          source: nestedSource.source,
           variantId: nestedSource.variantId,
           instanceWorld: world,
           pathPrefix: layerPath,
@@ -468,7 +550,7 @@ function walkComponentScope(
   layers: ResolvedSceneTarget[],
   activeVariants: ReadonlySet<string>,
 ): void {
-  const cycleKey = `${scope.componentSetId}:${scope.variantId}`;
+  const cycleKey = `${scope.source.address.pageId}:${scope.source.address.nodeId}:${scope.variantId}`;
   if (activeVariants.has(cycleKey)) return;
   const variant = variantNode(context, scope);
   if (!variant) return;
@@ -502,12 +584,16 @@ export function resolveInstanceTree(
 ): ResolvedInstanceTree | undefined {
   const sourceRoot = instanceNode(input.graph.getNode(input.instanceId));
   if (!sourceRoot) return undefined;
-  const rootInstance = projectRootInstance(sourceRoot, input.projection);
-  const rootWorld = nodeWorldAffine(input.graph, rootInstance.id);
-  const effectiveRoot = materializeInstancePropertyOverrides(
+  const rootInstance = projectInstanceRoot(sourceRoot, input.projection);
+  const context: ResolveContext = { ...input, rootInstance };
+  const { source, node: effectiveRoot } = resolveEffectiveInstanceRoot({
+    pageId: context.pageId,
+    components: context.components,
     rootInstance,
-    [],
-    rootInstance.components.instanceOverrides?.properties ?? [],
+  });
+  const rootWorld = effectiveInstanceRootWorldAffine(
+    input.graph,
+    effectiveRoot,
   );
   const root: ResolvedSceneTarget = {
     target: nodeSceneTarget(rootInstance.id),
@@ -522,21 +608,22 @@ export function resolveInstanceTree(
     worldAffine: rootWorld,
     clipChain: [],
   };
-  const context: ResolveContext = { ...input, rootInstance };
   const layers: ResolvedSceneTarget[] = [];
-  walkComponentScope(
-    context,
-    {
-      ownerInstance: instanceNode(effectiveRoot)!,
-      componentSetId: rootInstance.components.instance.componentSetId,
-      variantId: rootInstance.components.instance.variantId,
-      instanceWorld: rootWorld,
-      pathPrefix: [],
-      visible: effectiveRoot.components.appearance.visible,
-      clipChain: [],
-    },
-    layers,
-    new Set(),
-  );
+  if (source !== undefined) {
+    walkComponentScope(
+      context,
+      {
+        ownerInstance: instanceNode(effectiveRoot)!,
+        source,
+        variantId: rootInstance.components.instance.variantId,
+        instanceWorld: rootWorld,
+        pathPrefix: [],
+        visible: effectiveRoot.components.appearance.visible,
+        clipChain: [],
+      },
+      layers,
+      new Set(),
+    );
+  }
   return { root, layers };
 }

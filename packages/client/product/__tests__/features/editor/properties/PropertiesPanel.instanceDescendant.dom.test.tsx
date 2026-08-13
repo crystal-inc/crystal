@@ -201,6 +201,9 @@ describe('PropertiesPanel — instance descendant', () => {
     await rendered.user.click(
       screen.getByRole('button', { name: 'Instance options' }),
     );
+    expect(
+      screen.queryByRole('menuitem', { name: 'Detach instance' }),
+    ).toBeNull();
     await rendered.user.click(
       await screen.findByRole('menuitem', { name: 'Reset layer' }),
     );
@@ -297,9 +300,10 @@ describe('PropertiesPanel — instance descendant', () => {
     await rendered.user.type(size, '24{Enter}');
 
     await waitFor(() => {
-      const properties = rendered.doc.getPages()[0]!.sceneGraph.getNode(
-        rootInstanceId,
-      )!.components.instanceOverrides!.properties;
+      const properties = rendered.doc
+        .getPages()[0]!
+        .sceneGraph.getNode(rootInstanceId)!.components.instanceOverrides!
+        .properties;
       expect(properties).toContainEqual({
         layerPath: [textLayerId],
         property: { kind: 'text-field', field: 'fontSize' },
@@ -311,9 +315,10 @@ describe('PropertiesPanel — instance descendant', () => {
       screen.getByRole('button', { name: 'Horizontal alignment: center' }),
     );
     await waitFor(() => {
-      const properties = rendered.doc.getPages()[0]!.sceneGraph.getNode(
-        rootInstanceId,
-      )!.components.instanceOverrides!.properties;
+      const properties = rendered.doc
+        .getPages()[0]!
+        .sceneGraph.getNode(rootInstanceId)!.components.instanceOverrides!
+        .properties;
       expect(properties).toContainEqual({
         layerPath: [textLayerId],
         property: { kind: 'text-field', field: 'textAlign' },
@@ -328,9 +333,10 @@ describe('PropertiesPanel — instance descendant', () => {
       screen.getByRole('button', { name: 'List style: Bullet list' }),
     );
     await waitFor(() => {
-      const properties = rendered.doc.getPages()[0]!.sceneGraph.getNode(
-        rootInstanceId,
-      )!.components.instanceOverrides!.properties;
+      const properties = rendered.doc
+        .getPages()[0]!
+        .sceneGraph.getNode(rootInstanceId)!.components.instanceOverrides!
+        .properties;
       expect(properties).toContainEqual({
         layerPath: [textLayerId],
         property: { kind: 'text-field', field: 'listStyle' },

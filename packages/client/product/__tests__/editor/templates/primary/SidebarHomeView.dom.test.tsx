@@ -9,7 +9,7 @@ import {
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 
 const toggleWorkSpace = vi.hoisted(() => vi.fn());
 const workSpaceOpen = vi.hoisted(() => ({ value: false }));

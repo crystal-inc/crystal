@@ -1,6 +1,6 @@
 import type { EditTargetContext } from '@repo/engine/nodes';
+import type { Bounds } from '@repo/engine/geometry';
 import {
-  nodeSceneTarget,
   resolveSceneTarget,
   type ComponentIndexReader,
   type ResolvedSceneTarget,
@@ -8,12 +8,7 @@ import {
   type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
-
-export { nodeSceneTarget } from '@repo/engine/scene';
-
-export function nodeSceneTargets(nodeIds: Iterable<string>): SceneTarget[] {
-  return [...nodeIds].map(nodeSceneTarget);
-}
+import { resolvedTargetVisualBounds } from './resolvedSelectionGeometry';
 
 /** Renderer-facing read model; Product owns mutation and ordering semantics. */
 export interface RendererSceneSelection {
@@ -21,6 +16,45 @@ export interface RendererSceneSelection {
   readonly primaryKey: SceneTargetKey | null;
   readonly hoveredTarget: SceneTarget | null;
   readonly dropTargetFrameId: string | null;
+}
+
+export interface RendererSceneRead {
+  readonly pageId: string;
+  readonly graph: SceneGraphLike;
+  readonly components: ComponentIndexReader;
+}
+
+export type SelectionEligibility<T> =
+  | { readonly eligible: true; readonly values: readonly T[] }
+  | { readonly eligible: false; readonly unsupportedTarget: SceneTarget };
+
+/**
+ * Project an exact selection only when every member can be represented by the
+ * target consumer. Legacy node-only actions must not silently operate on the
+ * representable subset of a mixed exact selection.
+ */
+export function projectSelectionEligibility<T>(
+  selection: Pick<RendererSceneSelection, 'targets'>,
+  project: (target: SceneTarget) => T | undefined,
+): SelectionEligibility<T> {
+  const values: T[] = [];
+  for (const target of selection.targets.values()) {
+    const value = project(target);
+    if (value === undefined) {
+      return { eligible: false, unsupportedTarget: target };
+    }
+    values.push(value);
+  }
+  return { eligible: true, values };
+}
+
+/** All-or-nothing projection for legacy actions that address concrete nodes. */
+export function selectedNodeIdsEligibility(
+  selection: Pick<RendererSceneSelection, 'targets'>,
+): SelectionEligibility<string> {
+  return projectSelectionEligibility(selection, (target) =>
+    target.kind === 'node' ? target.nodeId : undefined,
+  );
 }
 
 /** Local projection for legacy algorithms that operate on materialized nodes. */
@@ -66,6 +100,35 @@ export function resolveSelectedTargets(
     if (value) resolved.push(value);
   }
   return resolved;
+}
+
+/** Effective instance roots keyed by their concrete selected node id. */
+export function resolvedInstanceRootTargets(
+  targets: readonly ResolvedSceneTarget[],
+): ReadonlyMap<string, ResolvedSceneTarget> {
+  const roots = new Map<string, ResolvedSceneTarget>();
+  for (const target of targets) {
+    if (target.target.kind === 'node' && target.rootInstance !== undefined) {
+      roots.set(target.target.nodeId, target);
+    }
+  }
+  return roots;
+}
+
+/** Add canonical effective instance geometry to any node-bounds consumer. */
+export function instanceAwareNodeBounds(
+  input: RendererSceneRead,
+  fallback: (nodeId: string) => Bounds,
+): (nodeId: string) => Bounds {
+  return (nodeId) => {
+    const resolved = resolveSceneTarget({
+      ...input,
+      target: { kind: 'node', nodeId },
+    });
+    return resolved?.rootInstance === undefined
+      ? fallback(nodeId)
+      : resolvedTargetVisualBounds(resolved);
+  };
 }
 
 /** Domain-policy contexts projected from an already resolved selection. */

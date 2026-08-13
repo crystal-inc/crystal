@@ -2,8 +2,10 @@ import type {
   PropertyTarget,
   PropertyValue,
 } from '../nodes/propertySchema/types';
+import type { SettablePropertyTarget } from '../nodes/propertySchema/schema';
 import { propertyTargetKey } from '../nodes/propertySchema/accessors';
 import type { CollectionItem, CollectionKey } from '../scene/SceneGraphLike';
+import type { ComponentVariantAddress } from '../scene/ComponentIndexReader';
 import { sceneTargetKey, type SceneTarget } from '../scene/targets';
 import type { BindingTarget } from '../variables/binding/targets';
 import { bindingTargetKey } from '../variables/binding/targets';
@@ -27,10 +29,7 @@ export type StructurePropertyTarget =
       }
     >;
 
-export type SetPropertyTarget = Exclude<
-  PropertyTarget,
-  StructurePropertyTarget
->;
+export type SetPropertyTarget = SettablePropertyTarget;
 
 export type LayoutPropertyTarget = Extract<
   SetPropertyTarget,
@@ -200,13 +199,32 @@ export function createSwitchVariantIntent(
   return { kind: 'switch-variant', target, variantId };
 }
 
+/**
+ * Atomically replace one concrete or nested instance's component source.
+ * The incoming variant address stays page-qualified through planning so a
+ * caller never has to collapse a cross-page choice into an ambiguous raw id.
+ */
+export interface SwitchComponentIntent {
+  readonly kind: 'switch-component';
+  readonly target: SceneTarget;
+  readonly source: ComponentVariantAddress;
+}
+
+export function createSwitchComponentIntent(
+  target: SceneTarget,
+  source: ComponentVariantAddress,
+): SwitchComponentIntent {
+  return { kind: 'switch-component', target, source };
+}
+
 /** Exact semantic editor vocabulary. */
 export type EditIntent =
   | SetPropertyIntent
   | SetStructureIntent
   | CollectionEditIntent
   | BindingEditIntent
-  | SwitchVariantIntent;
+  | SwitchVariantIntent
+  | SwitchComponentIntent;
 
 /** Canonical logical slot replaced by the next preview of the same gesture. */
 export function editIntentKey(intent: EditIntent): string {
@@ -214,6 +232,8 @@ export function editIntentKey(intent: EditIntent): string {
   switch (intent.kind) {
     case 'switch-variant':
       return JSON.stringify(['variant', target]);
+    case 'switch-component':
+      return JSON.stringify(['component', target]);
     case 'set-property':
     case 'set-structure':
       return JSON.stringify([

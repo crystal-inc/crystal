@@ -11,8 +11,12 @@ import { useCallback } from 'react';
 import { useKeyDown } from '@repo/shared/react';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes';
-import { isTypingInInput, matchesShortcut, type KeyCombo } from '@/shared/utils/keyboard';
-import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+import {
+  isTypingInInput,
+  matchesShortcut,
+  type KeyCombo,
+} from '@/shared/utils/keyboard';
+import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 const DUPLICATE_SHORTCUT: KeyCombo = { key: 'd', modifiers: ['ctrl'] };
 
@@ -21,8 +25,10 @@ export function useDuplicateKeyboard(): void {
     if (!matchesShortcut(e, DUPLICATE_SHORTCUT)) return;
     if (isTypingInInput(e.target)) return;
     e.preventDefault(); // suppress bookmark when keychord matches in canvas focus
-    const ids = sceneSelectionNodeIds(useSelectionStore.getState().selection);
-    if (ids.size === 0) return;
+    const ids = eligibleSceneSelectionNodeIds(
+      useSelectionStore.getState().selection,
+    );
+    if (!ids || ids.size === 0) return;
     duplicateNodes({ nodeIds: [...ids] });
   }, []);
 

@@ -71,7 +71,8 @@ export class RenderCoreGraphBinding {
       });
       this.pendingDeltaApplications.add(tracked);
     },
-    signalReloadRequired: (code: number, reason: string) => this.host.signalReloadRequired(code, reason),
+    signalReloadRequired: (code: number, reason: string) =>
+      this.host.signalReloadRequired(code, reason),
   };
 
   constructor(host: RenderCoreGraphBindingHost) {
@@ -109,6 +110,7 @@ export class RenderCoreGraphBinding {
             components: this.context.state.getComponentIndex(),
           }
         : undefined,
+      () => this.host.markDirty(),
     );
     this.serializer = serializer;
     this.graph = graph;
@@ -145,8 +147,10 @@ export class RenderCoreGraphBinding {
             };
           },
           (id) => effectiveBodyParentOffset(graph, localScene, id),
-          (id) => graph.getNode(id) ? getWorldTransform(graph, id) : undefined,
-          (id) => getParentWorldOffset(graph, graph.getNode(id)?.parentId ?? null),
+          (id) =>
+            graph.getNode(id) ? getWorldTransform(graph, id) : undefined,
+          (id) =>
+            getParentWorldOffset(graph, graph.getNode(id)?.parentId ?? null),
         )
       : null;
   }
@@ -157,14 +161,26 @@ export class RenderCoreGraphBinding {
     if (!core || !serializer || this.host.isReloadRequired()) return;
 
     if (this.needsBulk) {
-      const status = applyDeltaWithRecovery(this.recoveryHost, core, serializer, serializer.serializeBulk(), true);
+      const status = applyDeltaWithRecovery(
+        this.recoveryHost,
+        core,
+        serializer,
+        serializer.serializeBulk(),
+        true,
+      );
       this.needsBulk = status !== DELTA_APPLY_OK;
       return;
     }
 
     const buffer = serializer.serializeIncremental(changedNodeIds);
     if (isEmptyIncrementalDelta(buffer)) return;
-    const status = applyDeltaWithRecovery(this.recoveryHost, core, serializer, buffer, false);
+    const status = applyDeltaWithRecovery(
+      this.recoveryHost,
+      core,
+      serializer,
+      buffer,
+      false,
+    );
     if (status !== DELTA_APPLY_OK && !this.host.isReloadRequired()) {
       this.needsBulk = true;
     }
@@ -186,7 +202,9 @@ export class RenderCoreGraphBinding {
     return this.serializer?.internedId(id);
   }
 
-  resolvedExportNode(id: string): { id: number; generation: object } | undefined {
+  resolvedExportNode(
+    id: string,
+  ): { id: number; generation: object } | undefined {
     const internedId = this.internedId(id);
     return internedId === undefined
       ? undefined

@@ -88,7 +88,10 @@ export function isComponentSetVariant(
 }
 
 export function deepCloneSubtree(
-  graph: SceneGraphLike,
+  graph: {
+    getNode(nodeId: string): BaseNode | undefined;
+    getDescendants(rootId: string): readonly BaseNode[];
+  },
   rootId: string,
   mode: CloneMode,
 ): BaseNode[] {
@@ -125,7 +128,7 @@ export function deepCloneSubtree(
 }
 
 function componentLayerIdentityScope(
-  graph: SceneGraphLike,
+  graph: Pick<SceneGraphLike, 'getNode'>,
   node: BaseNode,
 ): string {
   let current: BaseNode | undefined = node;

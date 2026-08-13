@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
+import { componentLayerId, type SceneTarget } from '@repo/engine/scene';
 import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
@@ -9,11 +10,16 @@ import {
 import {
   handleBooleanOp,
   handleDelete,
+  handleEnterEditing,
   handleFlatten,
 } from '../../src/shortcuts/actions';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { selectedNodeIds } from '../../src/selection/projectSceneSelection';
-import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
+import {
+  nodeIdsFromTargets,
+  nodeSelection,
+  targetSelection,
+} from '../_sceneSelection';
 
 function sceneWithUsedVariant() {
   const graph = createStandaloneSceneGraph();
@@ -42,12 +48,16 @@ function sceneWithUsedVariant() {
 function deleteContext(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
   selectedIds: Set<string>,
-  options: { rejectCommit?: boolean; beforeAction?: () => void } = {},
+  options: {
+    rejectCommit?: boolean;
+    beforeAction?: () => void;
+    selection?: ReturnType<typeof targetSelection>;
+  } = {},
 ) {
   const commitLabels: string[] = [];
   const clearedLocks: string[] = [];
   const state = {
-    getSelection: () => nodeSelection(selectedIds),
+    getSelection: () => options.selection ?? nodeSelection(selectedIds),
     getGraph: () => graph,
     getActivePageId: () => 'page',
     getComponentIndex: () => createTestComponentIndex(graph),
@@ -80,11 +90,14 @@ function deleteContext(
 function replacementContext(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
   selectedIds: Set<string>,
-  options: { rejectCommit?: boolean } = {},
+  options: {
+    rejectCommit?: boolean;
+    selection?: ReturnType<typeof targetSelection>;
+  } = {},
 ) {
   const commitLabels: string[] = [];
   const state = {
-    getSelection: () => nodeSelection(selectedIds),
+    getSelection: () => options.selection ?? nodeSelection(selectedIds),
     getScene: () => ({
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
@@ -120,7 +133,54 @@ function replacementContext(
   };
 }
 
+describe('handleEnterEditing', () => {
+  it('does not partially enter text editing in a mixed exact selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const text = createTestNode('text');
+    graph.addNode(text);
+    const enterEditing = vi.fn();
+    const context = {
+      state: {
+        getSelection: () =>
+          targetSelection([
+            { kind: 'node', nodeId: text.id },
+            {
+              kind: 'instance-layer',
+              instanceId: 'instance-a',
+              layerPath: [componentLayerId('layer-a')],
+            },
+          ]),
+        getGraph: () => graph,
+      },
+      textEditing: { enterEditing },
+    } as unknown as SharedEngineContext;
+
+    handleEnterEditing(context);
+
+    expect(enterEditing).not.toHaveBeenCalled();
+  });
+});
+
 describe('handleDelete', () => {
+  it('does not partially delete the concrete node in a mixed exact selection', async () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect');
+    graph.addNode(node);
+    const layer: SceneTarget = {
+      kind: 'instance-layer',
+      instanceId: 'instance-a',
+      layerPath: [componentLayerId('layer-a')],
+    };
+    const fixture = deleteContext(graph, new Set([node.id]), {
+      selection: targetSelection([{ kind: 'node', nodeId: node.id }, layer]),
+    });
+
+    await handleDelete(fixture.context);
+
+    expect(fixture.commitLabels).toEqual([]);
+    expect(graph.getNode(node.id)).toBeDefined();
+  });
+
   it('commits source deletion and dependent-instance detach as one Delete action', async () => {
     const { graph, variant, child, instance } = sceneWithUsedVariant();
     const fixture = deleteContext(graph, new Set([variant.id]));
@@ -169,6 +229,56 @@ describe('handleDelete', () => {
 });
 
 describe('path replacement shortcuts', () => {
+  it('does not partially Boolean-replace concrete nodes in a mixed exact selection', async () => {
+    const graph = createStandaloneSceneGraph();
+    const first = createTestNode('rect');
+    const second = createTestNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 100 },
+    });
+    graph.addNode(first);
+    graph.addNode(second);
+    const selectedIds = new Set([first.id, second.id]);
+    const fixture = replacementContext(graph, selectedIds, {
+      selection: targetSelection([
+        { kind: 'node', nodeId: first.id },
+        { kind: 'node', nodeId: second.id },
+        {
+          kind: 'instance-layer',
+          instanceId: 'instance-a',
+          layerPath: [componentLayerId('layer-a')],
+        },
+      ]),
+    });
+
+    await handleBooleanOp(fixture.context, 'u');
+
+    expect(fixture.commitLabels).toEqual([]);
+    expect(graph.getNode(first.id)).toBeDefined();
+    expect(graph.getNode(second.id)).toBeDefined();
+  });
+
+  it('does not partially Flatten the concrete node in a mixed exact selection', async () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect');
+    graph.addNode(node);
+    const selectedIds = new Set([node.id]);
+    const fixture = replacementContext(graph, selectedIds, {
+      selection: targetSelection([
+        { kind: 'node', nodeId: node.id },
+        {
+          kind: 'instance-layer',
+          instanceId: 'instance-a',
+          layerPath: [componentLayerId('layer-a')],
+        },
+      ]),
+    });
+
+    await handleFlatten(fixture.context);
+
+    expect(fixture.commitLabels).toEqual([]);
+    expect(graph.getNode(node.id)).toBeDefined();
+  });
+
   it('commits Boolean replacement and component-instance detach atomically', async () => {
     const { graph, set, variant, instance } = sceneWithUsedVariant();
     const second = createTestNode('rect', {

@@ -1,5 +1,14 @@
-import type { BaseNode, TransformComponent } from '@repo/engine/nodes';
-import type { LocalSceneView, SceneGraphLike } from '@repo/engine/scene';
+import {
+  hasComponent,
+  type BaseNode,
+  type TransformComponent,
+} from '@repo/engine/nodes';
+import {
+  resolveEffectiveInstanceRoot,
+  type ComponentIndexReader,
+  type LocalSceneView,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 
 export type EffectiveTransformPatches = ReadonlyMap<
   string,
@@ -82,5 +91,71 @@ export function effectiveSceneGraph(
     getAncestors,
     getDescendants,
     getRootIds: () => getChildIds(null),
+  });
+}
+
+/**
+ * Read-only graph view whose concrete instance roots expose the same effective
+ * source-owned fields and canonical overrides as target resolution. Topology is
+ * unchanged; only node reads are projected.
+ */
+export function effectiveInstanceRootGraph(input: {
+  readonly pageId: string;
+  readonly graph: SceneGraphLike;
+  readonly components: ComponentIndexReader;
+}): SceneGraphLike {
+  const project = (node: BaseNode | undefined): BaseNode | undefined =>
+    node && hasComponent(node, 'instance')
+      ? resolveEffectiveInstanceRoot({
+          pageId: input.pageId,
+          components: input.components,
+          rootInstance: node,
+        }).node
+      : node;
+  const getNode = (id: string): BaseNode | undefined =>
+    project(input.graph.getNode(id));
+  const getChildren = (parentId: string): BaseNode[] =>
+    input.graph
+      .getChildIds(parentId)
+      .map(getNode)
+      .filter((node): node is BaseNode => node !== undefined);
+  const getParent = (id: string): BaseNode | null => {
+    const parentId = getNode(id)?.parentId;
+    return parentId ? (getNode(parentId) ?? null) : null;
+  };
+  const getAncestors = (id: string): BaseNode[] => {
+    const ancestors: BaseNode[] = [];
+    let current = getParent(id);
+    while (current) {
+      ancestors.push(current);
+      current = getParent(current.id);
+    }
+    return ancestors;
+  };
+  const getDescendants = (id: string): BaseNode[] => {
+    const descendants: BaseNode[] = [];
+    const visit = (parentId: string): void => {
+      for (const child of getChildren(parentId)) {
+        descendants.push(child);
+        visit(child.id);
+      }
+    };
+    visit(id);
+    return descendants;
+  };
+  return Object.assign(Object.create(input.graph) as SceneGraphLike, {
+    getNode,
+    getNodeLive: getNode,
+    getChildren,
+    getParent,
+    getAncestors,
+    getDescendants,
+    getAllNodes: () =>
+      new Map(
+        [...input.graph.getAllNodes()].flatMap(([id, node]) => {
+          const projected = project(node);
+          return projected ? [[id, projected] as const] : [];
+        }),
+      ),
   });
 }

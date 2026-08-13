@@ -7,18 +7,22 @@ import {
 import type { FlatComponentProps, FlatPropValue } from './encodeSections';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import { variantRef } from './nodeWireIdentity';
+import type { ComponentWireResolution } from './componentWireResolution';
 
 export function instanceComponentPropsSection(
   instance: BaseNode,
   graph: SceneGraph,
   registry: DeltaWireRegistry,
+  resolution?: ComponentWireResolution,
 ): FlatComponentProps | undefined {
+  if (resolution?.blockedInstanceIds?.has(instance.id)) return undefined;
   const refs = instance.components.componentPropertyRefs;
   const values = flattenInstanceComponentProps(
     instance,
     instance.components.componentProperties?.values ?? {},
     graph,
     registry,
+    resolution,
   );
   const hasRefs =
     refs !== undefined &&
@@ -49,8 +53,9 @@ export function flattenInstanceComponentProps(
   values: Record<string, string | boolean>,
   graph: SceneGraph,
   registry: DeltaWireRegistry,
+  resolution?: ComponentWireResolution,
 ): { defId: number; value: FlatPropValue }[] {
-  const defs = instanceDefs(instance, graph);
+  const defs = instanceDefs(instance, graph, resolution);
   const defTypes = new Map(defs.map((def) => [def.id, def.type]));
   const effectiveValues: Record<string, string | boolean> = {};
   for (const def of defs) effectiveValues[def.id] = def.defaultValue;
@@ -63,7 +68,7 @@ export function flattenInstanceComponentProps(
     } else if (defTypes.get(defId) === 'instanceSwap') {
       flat = {
         kind: 'ref',
-        target: swapTargetVariantRef(value, graph, registry),
+        target: swapTargetVariantRef(value, graph, registry, resolution),
       };
     } else {
       flat = { kind: 'text', text: value };
@@ -76,9 +81,22 @@ export function flattenInstanceComponentProps(
 function instanceDefs(
   instance: BaseNode,
   graph: SceneGraph,
+  resolution?: ComponentWireResolution,
 ): ComponentPropertyDef[] {
   const setId = instance.components.instance?.componentSetId;
-  const set = setId === undefined ? undefined : graph.getNode(setId);
+  const resolved =
+    setId === undefined || resolution === undefined
+      ? undefined
+      : resolution.components.resolveComponentSet({
+          pageId: resolution.pageId,
+          nodeId: setId,
+        });
+  const set =
+    resolution === undefined
+      ? setId === undefined
+        ? undefined
+        : graph.getNode(setId)
+      : resolved?.node;
   return set !== undefined && hasComponent(set, 'componentPropertyDefs')
     ? set.components.componentPropertyDefs.definitions
     : [];
@@ -88,9 +106,19 @@ function swapTargetVariantRef(
   targetSetId: string,
   graph: SceneGraph,
   registry: DeltaWireRegistry,
+  resolution?: ComponentWireResolution,
 ): number {
-  const set = graph.getNode(targetSetId);
+  const resolved = resolution?.components.resolveComponentSet({
+    pageId: resolution.pageId,
+    nodeId: targetSetId,
+  });
+  const set =
+    resolution === undefined ? graph.getNode(targetSetId) : resolved?.node;
   return set !== undefined && hasComponent(set, 'componentSet')
-    ? variantRef(graph, registry, set.components.componentSet.defaultVariantId)
+    ? variantRef(
+        resolved?.scene ?? graph,
+        registry,
+        set.components.componentSet.defaultVariantId,
+      )
     : 0;
 }

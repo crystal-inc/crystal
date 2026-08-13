@@ -3,7 +3,7 @@ import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 import type { PreviewPayload } from '@repo/ai/bridge';
 import { ComponentRegistry } from '@repo/workspace';
 

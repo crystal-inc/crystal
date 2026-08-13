@@ -62,10 +62,10 @@ function componentPropertyLabel(
 ): string {
   const instance = resolved.node.components.instance;
   if (!instance) return humanize(definitionId);
-  const componentSet = doc.componentIndex.getComponentSet({
+  const componentSet = doc.componentIndex.resolveComponentSet({
     pageId,
     nodeId: instance.componentSetId,
-  });
+  })?.node;
   const definition =
     componentSet?.components.componentPropertyDefs?.definitions.find(
       ({ id }) => id === definitionId,

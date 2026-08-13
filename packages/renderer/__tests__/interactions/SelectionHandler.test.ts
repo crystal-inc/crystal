@@ -2111,6 +2111,10 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     graph.addNode(innerFrame, outerFrame.id);
     graph.addNode(instance, innerFrame.id);
     const componentIndex: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page-1' && nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: graph }
+          : undefined,
       getComponentSet: ({ pageId, nodeId }) =>
         pageId === 'page-1' && nodeId === set.id
           ? graph.getNode(set.id)

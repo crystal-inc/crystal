@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { componentLayerId, sceneTargetKey } from '@repo/engine/scene';
-import type { SceneTarget } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  sceneTargetKey,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import {
   createSceneSelection,
+  eligibleSceneSelectionNodeIds,
   restoreSceneSelection,
   sceneSelectionTargets,
   toggleSceneSelectionTarget,
@@ -16,6 +20,15 @@ const layer = (instanceId: string, id: string): SceneTarget => ({
 });
 
 describe('SceneSelection', () => {
+  it('does not expose a partial concrete-node set for mixed exact targets', () => {
+    const selection = createSceneSelection([
+      node('a'),
+      layer('instance', 'label'),
+    ]);
+
+    expect(eligibleSceneSelectionNodeIds(selection)).toBeNull();
+  });
+
   it('deduplicates independently-created target objects by canonical value identity', () => {
     const first = layer('instance', 'label');
     const sameValue = layer('instance', 'label');

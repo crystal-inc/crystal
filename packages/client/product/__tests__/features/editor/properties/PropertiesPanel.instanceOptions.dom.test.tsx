@@ -1,3 +1,4 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,7 +13,6 @@ import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/Prop
 import { renderWithDoc } from '../../../_test-utils';
 import {
   createSceneSelection,
-  nodeSceneTargets,
   sceneSelectionNodeIds,
 } from '@/features/editor/core/selection/sceneSelection';
 
@@ -112,9 +112,6 @@ describe('PropertiesPanel — instance options', () => {
     });
     expect([
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
-    ]).toEqual([
-      'instance-a',
-      'instance-b',
-    ]);
+    ]).toEqual(['instance-a', 'instance-b']);
   });
 });

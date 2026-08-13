@@ -1,11 +1,12 @@
 import { memo } from 'react';
 import { nodeSceneTarget } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
 import { DraggableRow } from '@/shared/components/DraggableRow';
-import { useSceneNode } from '@/features/editor/core/stores/scene';
 import { LayersRow } from './Row';
 
 export interface LayersDragRowProps {
   nodeId: string;
+  node: BaseNode;
   depth: number;
   hasChildren: boolean;
   isDropTarget?: boolean;
@@ -20,15 +21,13 @@ export interface LayersDragRowProps {
  */
 export const LayersDragRow = memo(function LayersDragRow({
   nodeId,
+  node,
   depth,
   hasChildren,
   isDropTarget,
   insertLineBefore,
   insertLineAfter,
 }: LayersDragRowProps) {
-  const node = useSceneNode(nodeId);
-  if (!node) return null;
-
   return (
     <DraggableRow
       id={nodeId}

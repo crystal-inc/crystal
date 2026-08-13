@@ -1,13 +1,10 @@
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { useState, useMemo, useCallback } from 'react';
 import { useWindowEvent } from '@repo/shared/react';
 import type { DragEndEvent } from '@repo/ui-kit/list/drag';
 import { canAcceptChildInGraph, getParentingConfig } from '@repo/engine/nodes';
 import type { NodeId } from '@repo/engine/nodes';
-import {
-  nodeSceneTarget,
-  sceneTargetKey,
-  type SceneTargetKey,
-} from '@repo/engine/scene';
+import { sceneTargetKey, type SceneTargetKey } from '@repo/engine/scene';
 import {
   moveNodePreservingWorldPosition,
   maybeAbsorbAfterPlace,
@@ -30,7 +27,7 @@ import {
   LayerDragController,
   type DropIntent,
 } from '@/features/editor/core/utils/LayerDragController';
-import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 type SetCollapsedKeys = (
   fn: (prev: Set<SceneTargetKey>) => Set<SceneTargetKey>,
@@ -41,10 +38,11 @@ type SetCollapsedKeys = (
  * fall back to the single grabbed id. Centralises the "multi vs single" call
  * so getDragGroup / getDescendantIds / applyIntent stay consistent.
  */
-function resolveMultiSelectionIds(sourceId: string): readonly string[] {
-  const selected = sceneSelectionNodeIds(
+function resolveMultiSelectionIds(sourceId: string): readonly string[] | null {
+  const selected = eligibleSceneSelectionNodeIds(
     useSelectionStore.getState().selection,
   );
+  if (!selected) return null;
   if (selected.size > 1 && selected.has(sourceId)) return [...selected];
   return [sourceId];
 }
@@ -232,6 +230,7 @@ function applyIntent(
   setCollapsedKeys: SetCollapsedKeys,
 ): void {
   const ids = resolveMultiSelectionIds(sourceId);
+  if (!ids) return;
   if (ids.length > 1) {
     runWorkspaceAction(doc, 'Move layers', () =>
       applyMultiIntent(sourceId, ids, intent, setCollapsedKeys),
@@ -260,6 +259,7 @@ export function useLayerDrag(setCollapsedKeys: SetCollapsedKeys) {
         getDescendantIds: (id) => {
           const state = useSceneStore.getState();
           const ids = resolveMultiSelectionIds(id);
+          if (!ids) return [];
           // Multi-drag: combine descendants of every selected id PLUS the
           // selected ids themselves (a selected id is never a valid drop
           // target — only the anchor is excluded by the controller's
@@ -275,12 +275,13 @@ export function useLayerDrag(setCollapsedKeys: SetCollapsedKeys) {
           return state.getDescendants(id).map((d) => d.id);
         },
         canDrop: (sourceId, newParentId) => {
+          const ids = resolveMultiSelectionIds(sourceId);
+          if (!ids) return false;
           if (newParentId === null) return true; // root always accepts
           const graph = requireGraph();
           const parent = graph.getNode(newParentId);
           if (!parent) return false;
           // Multi-drag: every selected id must be accepted by the target.
-          const ids = resolveMultiSelectionIds(sourceId);
           for (const id of ids) {
             const node = graph.getNode(id);
             if (!node) return false;
@@ -320,6 +321,7 @@ export function useLayerDrag(setCollapsedKeys: SetCollapsedKeys) {
   const getDragGroup = useCallback((sourceId: string) => {
     const state = useSceneStore.getState();
     const ids = resolveMultiSelectionIds(sourceId);
+    if (!ids) return [];
     // The DragManager already includes `sourceId` itself in the group, so
     // we only return the *extras*: other selected ids (when multi-drag) and
     // every selected id's descendants. Dedup via a Set.

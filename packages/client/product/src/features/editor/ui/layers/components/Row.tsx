@@ -1,3 +1,4 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { useRef } from 'react';
 import {
   ChevronDown,
@@ -16,10 +17,7 @@ import { useLayersContext } from '../context/LayersContext';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
-import {
-  nodeSceneTargets,
-  sceneSelectionNodeIds,
-} from '@/features/editor/core/selection/sceneSelection';
+import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 
 interface NodeIcon {
@@ -80,10 +78,10 @@ export function LayersRow({
 
   const handlePointerDown = () => {
     if (nodeId === null) return;
-    const current = sceneSelectionNodeIds(
+    const current = eligibleSceneSelectionNodeIds(
       useSelectionStore.getState().selection,
     );
-    if (current.size >= 2 && current.has(nodeId)) {
+    if (current && current.size >= 2 && current.has(nodeId)) {
       preClickSelectionRef.current = [...current];
     }
   };
@@ -231,9 +229,13 @@ function RenameInput({
         onComplete();
         return;
       }
-      const selectedIds = sceneSelectionNodeIds(
+      const selectedIds = eligibleSceneSelectionNodeIds(
         useSelectionStore.getState().selection,
       );
+      if (!selectedIds) {
+        onComplete();
+        return;
+      }
       if (selectedIds.size >= 2) {
         renameFromSelection(trimmed).catch((err) =>
           console.error('Failed to rename layers', err),

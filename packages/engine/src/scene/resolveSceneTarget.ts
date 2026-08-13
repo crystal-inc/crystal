@@ -1,20 +1,25 @@
 import { nodeWorldAffine, type Affine2D } from '../geometry';
+import { hasComponent } from '../nodes/guards';
 import type { BaseNode } from '../nodes/types';
 import type { ComponentIndexReader } from './ComponentIndexReader';
 import type { ComponentLayerPath } from './componentIdentity';
 import {
+  projectInstanceRoot,
+  effectiveInstanceRootWorldAffine,
+  resolveEffectiveInstanceRoot,
   resolveInstanceLayer,
+  type InstanceTreeProjection,
   type ResolvedClipRegion,
 } from './resolvedInstanceTree';
 import type { SceneGraphLike } from './SceneGraphLike';
 import type { SceneTarget } from './targets';
-import { materializeInstancePropertyOverrides } from './instanceOverrideStorage';
 
 export interface ResolveSceneTargetInput {
   readonly pageId: string;
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
   readonly target: SceneTarget;
+  readonly projection?: InstanceTreeProjection;
 }
 
 export interface ResolvedSceneTarget {
@@ -39,18 +44,24 @@ export function resolveSceneTarget(
       components: input.components,
       instanceId: input.target.instanceId,
       layerPath: input.target.layerPath,
+      ...(input.projection === undefined
+        ? {}
+        : { projection: input.projection }),
     });
   }
   const node = input.graph.getNode(input.target.nodeId);
   if (node === undefined) return undefined;
-  const rootInstance = node.components.instance ? node : undefined;
-  const effectiveNode = rootInstance
-    ? materializeInstancePropertyOverrides(
+  const rootInstance = hasComponent(node, 'instance')
+    ? projectInstanceRoot(node, input.projection)
+    : undefined;
+  const effectiveRoot = rootInstance
+    ? resolveEffectiveInstanceRoot({
+        pageId: input.pageId,
+        components: input.components,
         rootInstance,
-        [],
-        rootInstance.components.instanceOverrides?.properties ?? [],
-      )
-    : node;
+      }).node
+    : undefined;
+  const effectiveNode = effectiveRoot ?? node;
   return {
     target: input.target,
     node: effectiveNode,
@@ -59,7 +70,9 @@ export function resolveSceneTarget(
     layerPath: [],
     parentTarget:
       node.parentId === null ? null : { kind: 'node', nodeId: node.parentId },
-    worldAffine: nodeWorldAffine(input.graph, node.id),
+    worldAffine: effectiveRoot
+      ? effectiveInstanceRootWorldAffine(input.graph, effectiveRoot)
+      : nodeWorldAffine(input.graph, node.id),
     clipChain: [],
   };
 }

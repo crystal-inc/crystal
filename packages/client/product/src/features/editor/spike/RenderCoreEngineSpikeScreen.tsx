@@ -36,10 +36,8 @@ import {
   type LoadedRenderCore,
 } from '@/features/editor/core/render-core/loadRenderCore';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
-import {
-  createSceneSelection,
-  nodeSceneTarget,
-} from '@/features/editor/core/selection/sceneSelection';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 const getDefaultCreationProperties = createCreationPropertiesResolver({
   text: () => DEFAULT_TEXT_CREATION_PROPERTIES,

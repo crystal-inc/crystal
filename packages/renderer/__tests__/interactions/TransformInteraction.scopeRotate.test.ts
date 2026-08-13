@@ -40,6 +40,7 @@ import {
 } from '../../src/interactions/SelectionRotationSession';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { nodeSelection } from '../_sceneSelection';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
 
 // ── Frozen audit values ─────────────────────────────────────────────────────
@@ -123,7 +124,7 @@ function makeCtx(
   let lastPresence: unknown = null;
   const commits: string[] = [];
 
-  const state = {
+  const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
     getSelection: () => nodeSelection(selectedIds),
     getViewport: () => VIEWPORT,
@@ -136,7 +137,7 @@ function makeCtx(
       fn(graph, createTestSceneGraphsByPage(graph));
     },
     commitEphemeral: (write: () => void) => write(),
-  } as unknown as CanvasStateProvider;
+  });
 
   const presence = {
     getLocalPresence: () => lastPresence,

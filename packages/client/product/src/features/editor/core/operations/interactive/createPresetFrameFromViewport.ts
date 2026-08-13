@@ -3,7 +3,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { createPresetFrame } from '@/features/editor/core/operations/createPresetFrame';
-import { nodeSceneTarget } from '@/features/editor/core/selection/sceneSelection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 
 /**
  * Interactive "Add preset frame" — reads viewport for placement, delegates to

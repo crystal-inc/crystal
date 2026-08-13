@@ -9,7 +9,7 @@ import { creationPropertyMemory } from '@/features/editor/core/creation-property
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { nodeSceneTargets } from '@/features/editor/core/selection/sceneSelection';
+import { nodeSceneTargets } from '@repo/engine/scene';
 
 import { createTestNode } from '@repo/engine/testing';
 import { createSetPropertyIntent } from '@repo/engine/operations';

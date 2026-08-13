@@ -670,16 +670,21 @@ export function applyOpToLocalScene(
       );
       if (!result.ok || result.plan === null) return;
       const write = result.plan.write;
-      if (write.kind === 'variant-switch') {
+      if (write.kind === 'instance-source-switch') {
         const root = mainScene.getNode(write.rootInstanceId);
         if (!root || !hasComponent(root, 'instance')) return;
         localScene.overrideNode(write.rootInstanceId, {
-          ...(write.rootVariantId === undefined
+          ...(write.rootComponentSetId === undefined &&
+          write.rootVariantId === undefined
             ? {}
             : {
                 instance: {
                   ...root.components.instance,
-                  variantId: write.rootVariantId,
+                  componentSetId:
+                    write.rootComponentSetId ??
+                    root.components.instance.componentSetId,
+                  variantId:
+                    write.rootVariantId ?? root.components.instance.variantId,
                 },
                 transform: {
                   ...root.components.transform,

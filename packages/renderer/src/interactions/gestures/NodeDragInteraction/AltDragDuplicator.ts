@@ -17,7 +17,7 @@ import {
   type StagedDragDuplicate,
 } from './DuplicateOnDrag';
 import { DragTracker } from '../../helpers/DragTracker';
-import { nodeSceneTargets } from '../../../selection/projectSceneSelection';
+import { nodeSceneTargets } from '@repo/engine/scene';
 
 export interface AltDragTerminalPlacement {
   readonly finalPrimaryParentId: string | null;

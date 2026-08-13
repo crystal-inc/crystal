@@ -3,7 +3,6 @@ import {
   materializeInstancePropertyOverrides,
   normalizedInstanceOverridesHash,
   resolveInstanceLayer,
-  type ComponentIndexReader,
   type ComponentLayerPath,
   type SceneGraph,
 } from '@repo/engine/scene';
@@ -21,19 +20,14 @@ import { flattenTextDoc } from '../readback/flattenTextDoc';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import type { NodeSections } from './collectNodeSections';
 import { borderContourFor, cornerRadiusToWireTuple } from './geometryWire';
-import {
-  encodeBaseSections,
-  measureBaseSections,
-} from './encodeBaseSections';
+import { encodeBaseSections, measureBaseSections } from './encodeBaseSections';
 import { instanceComponentPropsSection } from './componentPropsWire';
 import { coreBlendMode } from './coreBlendWire';
-import { variantRef } from './nodeWireIdentity';
+import { resolveInstanceWireDependency, variantRef } from './nodeWireIdentity';
 import { assertU16Count } from './encodeSections';
+import type { ComponentWireResolution } from './componentWireResolution';
 
-export interface InstanceOverrideResolutionContext {
-  readonly pageId: string;
-  readonly components: ComponentIndexReader;
-}
+export type InstanceOverrideResolutionContext = ComponentWireResolution;
 
 export interface FlatInstanceOverrideRecord {
   readonly sourceId: number;
@@ -62,17 +56,34 @@ function sourceForPath(
   path: ComponentLayerPath,
   graph: SceneGraph,
   resolution: InstanceOverrideResolutionContext,
-): BaseNode | undefined {
+): { readonly node: BaseNode; readonly sourcePageId: string } | undefined {
   const component = instance.components.instance;
   if (!component) return undefined;
-  if (path.length === 0) return graph.getNode(component.variantId);
-  return resolveInstanceLayer({
+  const componentSet = resolution.components.resolveComponentSet({
+    pageId: resolution.pageId,
+    nodeId: component.componentSetId,
+  });
+  if (componentSet === undefined) return undefined;
+  if (path.length === 0) {
+    const variant = resolution.components.getVariant({
+      pageId: componentSet.address.pageId,
+      componentSetId: componentSet.address.nodeId,
+      variantId: component.variantId,
+    });
+    return variant === undefined
+      ? undefined
+      : { node: variant, sourcePageId: componentSet.address.pageId };
+  }
+  const node = resolveInstanceLayer({
     pageId: resolution.pageId,
     graph,
     components: resolution.components,
     instanceId: instance.id,
     layerPath: path,
   })?.sourceNode;
+  return node === undefined
+    ? undefined
+    : { node, sourcePageId: componentSet.address.pageId };
 }
 
 function scopeForPath(
@@ -99,7 +110,9 @@ function scopeForPath(
 }
 
 function coreMaskFor(
-  properties: NonNullable<BaseNode['components']['instanceOverrides']>['properties'],
+  properties: NonNullable<
+    BaseNode['components']['instanceOverrides']
+  >['properties'],
 ): number {
   let mask = 0;
   for (const { property } of properties) {
@@ -117,10 +130,7 @@ function coreMaskFor(
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.INSTANCE_VARIANT;
     if (property.component === 'cornerRadius' && field === 'cornerRadius')
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.CORNER_RADIUS;
-    if (
-      property.component === 'cornerSmoothing' &&
-      field === 'cornerSmoothing'
-    )
+    if (property.component === 'cornerSmoothing' && field === 'cornerSmoothing')
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.CORNER_SMOOTHING;
     if (property.component === 'transform' && field === 'width')
       mask |= INSTANCE_OVERRIDE_CORE_FLAGS.WIDTH;
@@ -134,16 +144,18 @@ function sectionDomain(
   property: NonNullable<
     BaseNode['components']['instanceOverrides']
   >['properties'][number]['property'],
-): keyof Pick<
-  NodeSections,
-  | 'fills'
-  | 'strokes'
-  | 'effects'
-  | 'points'
-  | 'image'
-  | 'text'
-  | 'componentProps'
-> | null {
+):
+  | keyof Pick<
+      NodeSections,
+      | 'fills'
+      | 'strokes'
+      | 'effects'
+      | 'points'
+      | 'image'
+      | 'text'
+      | 'componentProps'
+    >
+  | null {
   if (property.kind === 'collection-item-field') return property.component;
   if (property.kind === 'text-field') return 'text';
   if (property.kind !== 'component-field') return null;
@@ -170,8 +182,11 @@ function overrideSections(
   >['properties'],
   graph: SceneGraph,
   registry: DeltaWireRegistry,
+  resolution: InstanceOverrideResolutionContext,
 ): NodeSections {
-  const domains = new Set(direct.map(({ property }) => sectionDomain(property)));
+  const domains = new Set(
+    direct.map(({ property }) => sectionDomain(property)),
+  );
   const sections: NodeSections = { mask: 0 };
   if (domains.has('fills') && effective.components.fills !== undefined) {
     sections.fills = effective.components.fills.fills;
@@ -200,13 +215,17 @@ function overrideSections(
   if (domains.has('text') && effective.components.text !== undefined) {
     sections.text = flattenTextDoc(
       effective.components.text,
-      (family, weight, italic) =>
-        registry.fontIdFor(family, weight, italic),
+      (family, weight, italic) => registry.fontIdFor(family, weight, italic),
     );
     sections.mask |= SECTION_BITS.text;
   }
   if (domains.has('componentProps')) {
-    const props = instanceComponentPropsSection(effective, graph, registry);
+    const props = instanceComponentPropsSection(
+      effective,
+      graph,
+      registry,
+      resolution,
+    );
     if (props !== undefined) {
       sections.componentProps = props;
       sections.mask |= SECTION_BITS.componentProps;
@@ -221,6 +240,7 @@ export function collectInstanceOverrideWire(
   registry: DeltaWireRegistry,
   resolution: InstanceOverrideResolutionContext | undefined,
 ): FlatInstanceOverrides | undefined {
+  if (resolution?.blockedInstanceIds?.has(instance.id)) return undefined;
   const properties = instance.components.instanceOverrides?.properties ?? [];
   if (properties.length === 0) return undefined;
   if (!resolution) {
@@ -232,9 +252,7 @@ export function collectInstanceOverrideWire(
   const paths: ComponentLayerPath[] = [];
   for (const override of properties) {
     if (
-      !paths.some((path) =>
-        componentLayerPathsEqual(path, override.layerPath),
-      )
+      !paths.some((path) => componentLayerPathsEqual(path, override.layerPath))
     ) {
       paths.push(override.layerPath);
     }
@@ -244,8 +262,9 @@ export function collectInstanceOverrideWire(
     const direct = properties.filter((override) =>
       componentLayerPathsEqual(path, override.layerPath),
     );
-    const source = sourceForPath(instance, path, graph, resolution);
-    if (!source) continue;
+    const resolvedSource = sourceForPath(instance, path, graph, resolution);
+    if (!resolvedSource) continue;
+    const source = resolvedSource.node;
     const effective = materializeInstancePropertyOverrides(
       source,
       path,
@@ -253,15 +272,15 @@ export function collectInstanceOverrideWire(
     );
     records.push({
       sourceId: registry.intern(source.id),
-      scope: scopeForPath(
-        instance,
-        path,
+      scope: scopeForPath(instance, path, graph, registry, resolution),
+      coreMask: coreMaskFor(direct),
+      sections: overrideSections(
+        effective,
+        direct,
         graph,
         registry,
         resolution,
       ),
-      coreMask: coreMaskFor(direct),
-      sections: overrideSections(effective, direct, graph, registry),
       opacity: effective.components.appearance.opacity,
       visible: effective.components.appearance.visible,
       clipContent: effective.components.children?.clipContent ?? false,
@@ -274,14 +293,21 @@ export function collectInstanceOverrideWire(
       instanceVariant:
         effective.components.instance === undefined
           ? 0
-          : variantRef(
-              graph,
-              registry,
-              effective.components.instance.variantId,
-            ),
-      cornerRadius: cornerRadiusToWireTuple(
-        effective.components.cornerRadius,
-      ),
+          : (() => {
+              const dependency = resolveInstanceWireDependency(
+                resolvedSource.sourcePageId,
+                resolution.components,
+                effective,
+              );
+              return dependency === undefined
+                ? 0
+                : variantRef(
+                    dependency.source.scene,
+                    registry,
+                    effective.components.instance.variantId,
+                  );
+            })(),
+      cornerRadius: cornerRadiusToWireTuple(effective.components.cornerRadius),
       cornerSmoothing:
         effective.components.cornerSmoothing?.cornerSmoothing ?? 0,
       width: effective.components.transform.width,
@@ -289,7 +315,9 @@ export function collectInstanceOverrideWire(
     });
   }
 
-  const hex = normalizedInstanceOverridesHash(properties).slice('sha256:'.length);
+  const hex = normalizedInstanceOverridesHash(properties).slice(
+    'sha256:'.length,
+  );
   return {
     hashHigh: Number.parseInt(hex.slice(0, 8), 16) >>> 0,
     hashLow: Number.parseInt(hex.slice(8, 16), 16) >>> 0,

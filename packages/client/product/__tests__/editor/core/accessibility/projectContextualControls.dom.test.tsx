@@ -1,3 +1,4 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import {
   componentLayerId,
@@ -16,12 +17,10 @@ import { describe, expect, it } from 'vitest';
 import type { AccessibilityStateProvider } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import { projectContextualControls } from '@/features/editor/core/accessibility/projectContextualControls';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
-import {
-  createSceneSelection,
-  nodeSceneTargets,
-} from '@/features/editor/core/selection/sceneSelection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
   getComponentSet: () => undefined,
   getVariant: () => undefined,
   getVariantLayer: () => undefined,
@@ -282,6 +281,10 @@ describe('projectContextualControls', () => {
     graph.addNode(instance);
 
     const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: graph }
+          : undefined,
       getComponentSet: ({ nodeId }) => (nodeId === set.id ? set : undefined),
       getVariant: ({ variantId }) =>
         variantId === variant.id ? variant : undefined,

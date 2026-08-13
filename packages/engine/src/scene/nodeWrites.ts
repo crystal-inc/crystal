@@ -541,12 +541,12 @@ function writeTransformPartial(
 ): void {
   const type = yNode.get(SYS_TYPE) as NodeType;
   const r = transformForWrite(p, type);
-  const changesBasis = r.rotation !== undefined || r.skew !== undefined;
+  const changesBasis = r.rotation !== undefined || 'skew' in p;
   const nextBasis = changesBasis
     ? decodeCanonicalTransformBasis({
         ...decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS)),
         ...(r.rotation === undefined ? {} : { rotation: r.rotation }),
-        ...(r.skew === undefined ? {} : { skew: r.skew }),
+        ...(!('skew' in p) ? {} : { skew: r.skew ?? 0 }),
       })
     : undefined;
   if (r.x !== undefined) yNode.set(TRANSFORM_X, r.x);
@@ -554,8 +554,8 @@ function writeTransformPartial(
   if (r.width !== undefined) yNode.set(TRANSFORM_WIDTH, r.width);
   if (r.height !== undefined) yNode.set(TRANSFORM_HEIGHT, r.height);
   if (nextBasis !== undefined) yNode.set(TRANSFORM_BASIS, nextBasis);
-  if (r.flipHorizontal !== undefined)
-    yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal);
+  if ('flipHorizontal' in p)
+    yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal ?? false);
 }
 
 function transformForWrite<T extends Partial<NodeComponents['transform']>>(

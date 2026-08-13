@@ -1,13 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
-import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
-import { LocalScene, type ComponentIndexReader } from "@repo/engine/scene";
+import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import { LocalScene, type ComponentIndexReader } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import type { CanvasStateProvider } from "../../src/types";
-import { LayoutLiveEditSession } from "../../src/systems/SceneGeometryProjection";
+import type { CanvasStateProvider } from '../../src/types';
+import { LayoutLiveEditSession } from '../../src/systems/SceneGeometryProjection';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
   getComponentSet: () => undefined,
   getVariant: () => undefined,
   getVariantLayer: () => undefined,
@@ -28,27 +29,27 @@ function setLayoutGap(nodeId: string, value: number) {
 
 function setup() {
   const graph = createStandaloneSceneGraph();
-  const frame = createNode("frame", {
+  const frame = createNode('frame', {
     transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
     children: {
       layout: {
         ...DEFAULT_LAYOUT_CONFIG,
-        mode: "horizontal",
+        mode: 'horizontal',
         gap: 8,
         paddingTop: 0,
         paddingRight: 0,
         paddingBottom: 0,
         paddingLeft: 0,
-        widthSizing: "fixed",
-        heightSizing: "fixed",
+        widthSizing: 'fixed',
+        heightSizing: 'fixed',
       },
     },
   });
   graph.addNode(frame);
-  const first = createNode("rect", {
+  const first = createNode('rect', {
     transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
   });
-  const second = createNode("rect", {
+  const second = createNode('rect', {
     transform: { x: 18, y: 0, width: 10, height: 10, rotation: 0 },
   });
   graph.addNode(first, frame.id);
@@ -73,18 +74,16 @@ function setup() {
   return { graph, frame, first, second, localScene, state, commit, notify };
 }
 
-describe("LayoutLiveEditSession", () => {
-  it("reflows through the effective view without graph writes and commits the matching plan once", async () => {
+describe('LayoutLiveEditSession', () => {
+  it('reflows through the effective view without graph writes and commits the matching plan once', async () => {
     const { graph, frame, second, localScene, state, commit } = setup();
     const session = new LayoutLiveEditSession({
       state,
       localScene,
-      owner: Symbol("layout"),
+      owner: Symbol('layout'),
     });
     session.begin();
-    session.preview([
-      setLayoutGap(frame.id, 20),
-    ]);
+    session.preview([setLayoutGap(frame.id, 20)]);
 
     expect(graph.getNode(frame.id)?.components.children?.layout?.gap).toBe(8);
     expect(graph.getNode(second.id)?.components.transform.x).toBe(18);
@@ -95,7 +94,7 @@ describe("LayoutLiveEditSession", () => {
       30,
     );
 
-    await session.commit("Edit gap");
+    await session.commit('Edit gap');
 
     expect(commit).toHaveBeenCalledTimes(1);
     expect(graph.getNode(frame.id)?.components.children?.layout?.gap).toBe(20);
@@ -103,17 +102,17 @@ describe("LayoutLiveEditSession", () => {
     expect(localScene.isEmpty()).toBe(true);
   });
 
-  it("recomputes from the latest canonical node and preserves a remote layout-field update", async () => {
+  it('recomputes from the latest canonical node and preserves a remote layout-field update', async () => {
     const { graph, frame, first, localScene, state, notify } = setup();
     const session = new LayoutLiveEditSession({
       state,
       localScene,
-      owner: Symbol("layout"),
+      owner: Symbol('layout'),
     });
     session.begin();
     session.preview([setLayoutGap(frame.id, 20)]);
 
-    graph.updateComponent(frame.id, "children", {
+    graph.updateComponent(frame.id, 'children', {
       layout: {
         ...graph.getNode(frame.id)!.components.children!.layout!,
         paddingTop: 7,
@@ -127,7 +126,7 @@ describe("LayoutLiveEditSession", () => {
     expect(localScene.getEffectiveNode(first.id)?.components.transform.y).toBe(
       7,
     );
-    await session.commit("Edit gap");
+    await session.commit('Edit gap');
 
     expect(graph.getNode(frame.id)?.components.children?.layout).toMatchObject({
       gap: 20,
@@ -135,12 +134,12 @@ describe("LayoutLiveEditSession", () => {
     });
   });
 
-  it("cleans every source and derived override on cancel", () => {
+  it('cleans every source and derived override on cancel', () => {
     const { frame, second, localScene, state } = setup();
     const session = new LayoutLiveEditSession({
       state,
       localScene,
-      owner: Symbol("layout"),
+      owner: Symbol('layout'),
     });
     session.begin();
     session.preview([setLayoutGap(frame.id, 20)]);
@@ -172,34 +171,34 @@ describe("LayoutLiveEditSession", () => {
     session.cancel();
   });
 
-  it("cancels without an empty commit when every edited target is deleted", async () => {
+  it('cancels without an empty commit when every edited target is deleted', async () => {
     const { graph, frame, localScene, state, commit, notify } = setup();
     const session = new LayoutLiveEditSession({
       state,
       localScene,
-      owner: Symbol("layout"),
+      owner: Symbol('layout'),
     });
     session.begin();
     session.preview([setLayoutGap(frame.id, 20)]);
 
     graph.removeNode(frame.id);
     notify();
-    await session.commit("Edit gap");
+    await session.commit('Edit gap');
 
     expect(localScene.isEmpty()).toBe(true);
     expect(commit).not.toHaveBeenCalled();
   });
 
-  it("previews the complete geometry pipeline for a fill group", () => {
+  it('previews the complete geometry pipeline for a fill group', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode("frame", {
+    const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 300, height: 100, rotation: 0 },
       children: {
         layout: {
           ...DEFAULT_LAYOUT_CONFIG,
-          mode: "horizontal",
-          widthSizing: "fixed",
-          heightSizing: "fixed",
+          mode: 'horizontal',
+          widthSizing: 'fixed',
+          heightSizing: 'fixed',
           paddingTop: 0,
           paddingRight: 0,
           paddingBottom: 0,
@@ -208,18 +207,18 @@ describe("LayoutLiveEditSession", () => {
         },
       },
     });
-    const group = createNode("group", {
+    const group = createNode('group', {
       transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
       layoutChild: {
-        sizingAlongPrimary: "fill",
-        sizingAlongCross: "fixed",
+        sizingAlongPrimary: 'fill',
+        sizingAlongCross: 'fixed',
         isAbsolute: false,
       },
     });
-    const first = createNode("rect", {
+    const first = createNode('rect', {
       transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
     });
-    const second = createNode("rect", {
+    const second = createNode('rect', {
       transform: { x: 60, y: 0, width: 40, height: 40, rotation: 0 },
     });
     graph.addNode(frame);
