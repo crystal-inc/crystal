@@ -45,13 +45,17 @@ export type {
   SelectionConfig,
   SelectionVisualState,
   CreationDefinition,
+  CreationPropertyViewportBoxClickSize,
   CreationPropertyFieldDefinition,
   CreationPropertyFieldDefinitions,
+  CreationSize,
   DirectCreationInteraction,
   NodeTypeDefinition,
   NodeTypeDefinitionMap,
+  ResponsiveViewportBoxClickSize,
   ValidatorContext,
   ValidatorFn,
+  ViewportBoxClickSize,
 } from './types';
 
 export type {
