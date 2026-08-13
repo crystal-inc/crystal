@@ -9,8 +9,9 @@ import type { SceneTarget } from '@repo/engine/scene';
 import { captureTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureTextCreationProperties';
 import { creationPropertyMemory } from './creationPropertyMemory';
 import {
-  currentCreationPropertyNodes,
-  isCurrentVariableResolvable,
+  creationPropertyNodes,
+  currentCreationPropertyCaptureContext,
+  type CreationPropertyCaptureContext,
 } from './currentCreationPropertyContext';
 
 export interface CreationPropertyCaptureTarget {
@@ -93,26 +94,37 @@ export function captureCreationPropertiesFromNodes(
   }
 }
 
-const CURRENT_EXTERNAL_CAPTURE_ADAPTERS: ExternalCreationPropertyCaptureAdapters =
-  {
+function externalCaptureAdapters(
+  context: CreationPropertyCaptureContext,
+): ExternalCreationPropertyCaptureAdapters {
+  return {
     text: (nodes, target) =>
       captureTextCreationProperties(
         {
           nodes,
-          isVariableResolvable: isCurrentVariableResolvable,
+          isVariableResolvable: context.isVariableResolvable,
         },
         {
           capture: (_type, value) => target.capture('text', value),
         },
       ),
   };
+}
+
+export function captureCreationProperties(
+  targets: Iterable<SceneTarget>,
+  context: CreationPropertyCaptureContext,
+): void {
+  captureCreationPropertiesFromNodes(
+    creationPropertyNodes(targets, context),
+    creationPropertyMemory,
+    externalCaptureAdapters(context),
+  );
+}
 
 export function captureCurrentCreationProperties(
   targets: Iterable<SceneTarget>,
 ): void {
-  captureCreationPropertiesFromNodes(
-    currentCreationPropertyNodes(targets),
-    creationPropertyMemory,
-    CURRENT_EXTERNAL_CAPTURE_ADAPTERS,
-  );
+  const context = currentCreationPropertyCaptureContext();
+  if (context) captureCreationProperties(targets, context);
 }

@@ -8,7 +8,8 @@ import { applyEditIntents } from '@repo/workspace';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
-import { captureCurrentCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
+import { captureCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
+import { createCreationPropertyCaptureContext } from '@/features/editor/core/creation-property-memory/currentCreationPropertyContext';
 import { runWorkspaceAction } from './workspaceActions';
 
 /** Commit exact editor intents against the workspace page owning `graph`. */
@@ -26,6 +27,11 @@ export async function commitEditIntents(
       'Edit target scene does not belong to the current workspace document',
     );
   }
+  const captureContext = createCreationPropertyCaptureContext(
+    doc,
+    page,
+    graph,
+  );
 
   const planned = planEditIntents(
     {
@@ -43,5 +49,8 @@ export async function commitEditIntents(
   await runWorkspaceAction(doc, label, (mutation) =>
     applyEditIntents(doc, mutation, { pageId: page.id, intents }),
   );
-  captureCurrentCreationProperties(intents.map((intent) => intent.target));
+  captureCreationProperties(
+    intents.map((intent) => intent.target),
+    captureContext,
+  );
 }

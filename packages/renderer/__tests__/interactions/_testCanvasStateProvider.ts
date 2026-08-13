@@ -11,6 +11,7 @@ export function testCanvasStateProvider(
   return {
     getActivePageId: () => pageId,
     getComponentIndex: () => createTestComponentIndex(graph, pageId),
+    captureCreationProperties: () => {},
     ...state,
-  } as CanvasStateProvider;
+  } as unknown as CanvasStateProvider;
 }
