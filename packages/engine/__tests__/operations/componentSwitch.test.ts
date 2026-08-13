@@ -218,7 +218,7 @@ describe('semantic component switch planning', () => {
     });
   });
 
-  it('stores both source ids and natural size as overrides for a nested instance', () => {
+  it('stores nested source identity while inheriting its natural size', () => {
     const value = fixture();
     value.addLayer(
       value.oldSet.id,
@@ -303,26 +303,22 @@ describe('semantic component switch planning', () => {
           },
           value: { kind: 'value', value: value.newVariant.id },
         }),
-        expect.objectContaining({
-          layerPath: [NESTED_INSTANCE],
-          property: {
-            kind: 'component-field',
-            component: 'transform',
-            path: ['width'],
-          },
-          value: { kind: 'value', value: 240 },
-        }),
-        expect.objectContaining({
-          layerPath: [NESTED_INSTANCE],
-          property: {
-            kind: 'component-field',
-            component: 'transform',
-            path: ['height'],
-          },
-          value: { kind: 'value', value: 120 },
-        }),
       ]),
     );
+    expect(result.plan.effectiveNode.components.transform).toMatchObject({
+      width: 240,
+      height: 120,
+    });
+    expect(
+      write.overrides.some(
+        ({ layerPath, property }) =>
+          layerPath.length === 1 &&
+          layerPath[0] === NESTED_INSTANCE &&
+          property.kind === 'component-field' &&
+          property.component === 'transform' &&
+          (property.path[0] === 'width' || property.path[0] === 'height'),
+      ),
+    ).toBe(false);
     expect(write.overrides).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
