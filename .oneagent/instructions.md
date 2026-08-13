@@ -93,9 +93,10 @@ This repo is building a professional design tool — most "single-use" helpers a
 
 ## Planning documents stay local
 
-`docs/` is gitignored. Design docs, implementation plans and handoffs — anything
-under `docs/superpowers/` — live on the author's machine and are **never
-committed**, even though the work they describe is.
+Only `docs/superpowers/` is gitignored. Design docs, implementation plans and
+handoffs under that directory live on the author's machine and are **never
+committed**, even though the work they describe is. Other project documentation
+under `docs/` is committed normally.
 
 This repository is public, and a planning document describes intent, tradeoffs
 and unshipped direction that nobody has decided to publish. The code is the
@@ -108,6 +109,18 @@ history rather than from the tip, or it stays published in the commits.
 
 Documentation that belongs to the code — a package README, a rule, a test
 catalogue — is a different thing and is committed as normal.
+
+## Agent skills
+
+### Issue tracker
+
+Linear is the source of truth for planned product work; GitHub Issues is the
+repository-facing intake. See `.oneagent/context/issue-tracker.md`.
+
+### Domain docs
+
+Use the single shared domain context under `.oneagent/context/`. See
+`.oneagent/context/domain.md`.
 
 ## Guidelines
 

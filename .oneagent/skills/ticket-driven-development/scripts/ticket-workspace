@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "$#" -ne 1 ] || [ -z "$1" ]; then
+  echo "usage: ticket-workspace TICKET_SET_HANDLE" >&2
+  exit 2
+fi
+
+source_handle=$1
+root=$(git rev-parse --show-toplevel)
+slug=$(printf '%s' "$source_handle" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-//; s/-$//' | cut -c1-48)
+[ -n "$slug" ] || slug=tickets
+hash=$(printf '%s' "$source_handle" | shasum -a 256 | cut -c1-10)
+base="$root/.superpowers/ticket-driven"
+dir="$base/$slug-$hash"
+
+mkdir -p "$dir/tickets" "$dir/reports"
+printf '*\n' > "$base/.gitignore"
+cd "$dir"
+pwd
