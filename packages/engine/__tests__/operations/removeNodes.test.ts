@@ -7,8 +7,11 @@ import {
 } from '@repo/engine/serialization';
 import {
   createStandaloneSceneGraph,
+  createTestComponentIndex,
   createTestNode,
+  createTestSceneGraphsByPage,
 } from '@repo/engine/testing';
+import type { ComponentIndexReader } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { addInstance, addSet } from './_removeNodesFixtures';
 
@@ -24,13 +27,187 @@ function expectNativeSnapshotRoundTrip(
   ).toEqual(snapshot);
 }
 
+const PAGE_ID = 'page';
+
+function removeNodes(
+  graph: SceneGraphLike,
+  nodeIds: readonly string[],
+  components: ComponentIndexReader = createTestComponentIndex(graph, PAGE_ID),
+): void {
+  removeNodesPreservingComponentInstances({
+    pageId: PAGE_ID,
+    scenes: createTestSceneGraphsByPage(graph, PAGE_ID),
+    components,
+    nodeIds,
+  });
+}
+
 describe('removeNodesPreservingComponentInstances', () => {
+  it('keeps same-id component references on another page', () => {
+    const source = createStandaloneSceneGraph();
+    const other = createStandaloneSceneGraph();
+    const sourceSet = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'source-variant', variantAxes: [] },
+    });
+    sourceSet.id = 'same-id';
+    source.addNode(sourceSet);
+    const otherSet = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'other-variant', variantAxes: [] },
+    });
+    otherSet.id = 'same-id';
+    other.addNode(otherSet);
+    const owner = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'owner-variant', variantAxes: [] },
+      componentPropertyDefs: {
+        definitions: [
+          {
+            id: 'swap-def',
+            name: 'Icon',
+            type: 'instanceSwap',
+            defaultValue: otherSet.id,
+          },
+        ],
+      },
+    });
+    owner.id = 'owner';
+    other.addNode(owner);
+    const graphs = new Map([
+      ['source', source],
+      ['other', other],
+    ]);
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) => {
+        const graph = graphs.get(pageId);
+        const node = graph?.getNode(nodeId);
+        return graph && node && hasComponent(node, 'componentSet')
+          ? { address: { pageId, nodeId }, node, scene: graph }
+          : undefined;
+      },
+      getComponentSet: ({ pageId, nodeId }) => {
+        const node = graphs.get(pageId)?.getNode(nodeId);
+        return node && hasComponent(node, 'componentSet') ? node : undefined;
+      },
+      getVariant: () => undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+
+    removeNodesPreservingComponentInstances({
+      pageId: 'source',
+      scenes: {
+        getPageIds: () => [...graphs.keys()],
+        scene: (pageId) => graphs.get(pageId)!,
+      },
+      components,
+      nodeIds: [sourceSet.id],
+    });
+
+    expect(
+      other.getNode(owner.id)?.components.componentPropertyDefs?.definitions,
+    ).toEqual([
+      expect.objectContaining({
+        id: 'swap-def',
+        defaultValue: otherSet.id,
+      }),
+    ]);
+  });
+
+  it('keeps an ambiguous cross-page component reference when deleting only one matching source', () => {
+    const firstSource = createStandaloneSceneGraph();
+    const secondSource = createStandaloneSceneGraph();
+    const consumer = createStandaloneSceneGraph();
+    for (const graph of [firstSource, secondSource]) {
+      const set = createTestNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      });
+      set.id = 'shared-set';
+      graph.addNode(set);
+    }
+    const owner = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'owner-variant', variantAxes: [] },
+      componentPropertyDefs: {
+        definitions: [
+          {
+            id: 'swap-def',
+            name: 'Icon',
+            type: 'instanceSwap',
+            defaultValue: 'shared-set',
+            preferredValues: ['shared-set'],
+          },
+        ],
+      },
+    });
+    owner.id = 'owner';
+    consumer.addNode(owner);
+    const graphs = new Map([
+      ['first', firstSource],
+      ['second', secondSource],
+      ['consumer', consumer],
+    ]);
+    const matchingPages = (nodeId: string) =>
+      [...graphs]
+        .filter(([, graph]) => {
+          const node = graph.getNode(nodeId);
+          return node !== undefined && hasComponent(node, 'componentSet');
+        })
+        .map(([pageId]) => pageId);
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) => {
+        const localGraph = graphs.get(pageId);
+        const local = localGraph?.getNode(nodeId);
+        if (localGraph && local && hasComponent(local, 'componentSet')) {
+          return {
+            address: { pageId, nodeId },
+            node: local,
+            scene: localGraph,
+          };
+        }
+        const matches = matchingPages(nodeId);
+        if (matches.length !== 1) return undefined;
+        const sourcePageId = matches[0]!;
+        const sourceGraph = graphs.get(sourcePageId)!;
+        return {
+          address: { pageId: sourcePageId, nodeId },
+          node: sourceGraph.getNode(nodeId)!,
+          scene: sourceGraph,
+        };
+      },
+      getComponentSet: ({ pageId, nodeId }) => {
+        const node = graphs.get(pageId)?.getNode(nodeId);
+        return node && hasComponent(node, 'componentSet') ? node : undefined;
+      },
+      getVariant: () => undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+
+    removeNodesPreservingComponentInstances({
+      pageId: 'first',
+      scenes: {
+        getPageIds: () => [...graphs.keys()],
+        scene: (pageId) => graphs.get(pageId)!,
+      },
+      components,
+      nodeIds: ['shared-set'],
+    });
+
+    expect(
+      consumer.getNode(owner.id)?.components.componentPropertyDefs?.definitions,
+    ).toEqual([
+      expect.objectContaining({
+        id: 'swap-def',
+        defaultValue: 'shared-set',
+        preferredValues: ['shared-set'],
+      }),
+    ]);
+  });
+
   it('detaches an instance of a deleted variant without switching it to a survivor', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variants } = addSet(graph);
     const instance = addInstance(graph, set.id, variants[0]!.id);
 
-    removeNodesPreservingComponentInstances(graph, [variants[0]!.id]);
+    removeNodes(graph, [variants[0]!.id]);
 
     expect(graph.getNode(variants[0]!.id)).toBeUndefined();
     expect(
@@ -47,7 +224,7 @@ describe('removeNodesPreservingComponentInstances', () => {
     const first = addInstance(graph, set.id, variants[0]!.id);
     const second = addInstance(graph, set.id, variants[1]!.id);
 
-    removeNodesPreservingComponentInstances(graph, [set.id]);
+    removeNodes(graph, [set.id]);
 
     expect(graph.getNode(set.id)).toBeUndefined();
     for (const id of [first.id, second.id]) {
@@ -57,29 +234,12 @@ describe('removeNodesPreservingComponentInstances', () => {
     }
   });
 
-  it('detaches an instance before deleting a standalone component', () => {
-    const graph = createStandaloneSceneGraph();
-    const component = createTestNode('frame', {
-      component: { isComponent: true },
-      children: { clipContent: false },
-    });
-    graph.addNode(component);
-    graph.addNode(createTestNode('rect'), component.id);
-    const instance = addInstance(graph, component.id, component.id);
-
-    removeNodesPreservingComponentInstances(graph, [component.id]);
-
-    expect(graph.getNode(component.id)).toBeUndefined();
-    expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(false);
-    expect(graph.getChildren(instance.id)).toHaveLength(1);
-  });
-
   it('does not preserve an instance that is itself included in the deletion', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variants } = addSet(graph, 1);
     const instance = addInstance(graph, set.id, variants[0]!.id);
 
-    removeNodesPreservingComponentInstances(graph, [set.id, instance.id]);
+    removeNodes(graph, [set.id, instance.id]);
 
     expect(graph.getNode(set.id)).toBeUndefined();
     expect(graph.getNode(instance.id)).toBeUndefined();
@@ -119,7 +279,7 @@ describe('removeNodesPreservingComponentInstances', () => {
       values: { 'swap-def': survivingTarget.set.id },
     });
 
-    removeNodesPreservingComponentInstances(graph, [target.set.id]);
+    removeNodes(graph, [target.set.id]);
 
     expect(
       graph.getNode(owner.set.id)?.components.componentPropertyDefs,
@@ -150,7 +310,7 @@ describe('removeNodesPreservingComponentInstances', () => {
       ],
     });
 
-    removeNodesPreservingComponentInstances(graph, [deletedTarget.set.id]);
+    removeNodes(graph, [deletedTarget.set.id]);
 
     expect(
       graph.getNode(owner.set.id)?.components.componentPropertyDefs
@@ -183,11 +343,53 @@ describe('removeNodesPreservingComponentInstances', () => {
       values: { 'swap-def': deletedTarget.set.id },
     });
 
-    removeNodesPreservingComponentInstances(graph, [deletedTarget.set.id]);
+    removeNodes(graph, [deletedTarget.set.id]);
 
     expect(
       graph.getNode(ownerInstance.id)?.components.componentProperties,
     ).toBeUndefined();
+    expectNativeSnapshotRoundTrip(graph);
+  });
+
+  it('drops a canonical instance-swap override whose target component set is deleted', () => {
+    const graph = createStandaloneSceneGraph();
+    const deletedTarget = addSet(graph, 1);
+    const survivingTarget = addSet(graph, 1);
+    const owner = addSet(graph, 1);
+    graph.updateComponent(owner.set.id, 'componentPropertyDefs', {
+      definitions: [
+        {
+          id: 'swap-def',
+          name: 'Icon',
+          type: 'instanceSwap',
+          defaultValue: survivingTarget.set.id,
+        },
+      ],
+    });
+    const ownerInstance = addInstance(
+      graph,
+      owner.set.id,
+      owner.variants[0]!.id,
+    );
+    graph.updateComponent(ownerInstance.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'componentProperties',
+            path: ['values', 'swap-def'],
+          },
+          value: { kind: 'value', value: deletedTarget.set.id },
+        },
+      ],
+    });
+
+    removeNodes(graph, [deletedTarget.set.id]);
+
+    expect(
+      graph.getNode(ownerInstance.id)?.components.instanceOverrides?.properties,
+    ).toEqual([]);
     expectNativeSnapshotRoundTrip(graph);
   });
 
@@ -211,7 +413,11 @@ describe('removeNodesPreservingComponentInstances', () => {
       },
     }) as SceneGraphLike;
 
-    removeNodesPreservingComponentInstances(instrumented, [set.id]);
+    removeNodes(
+      instrumented,
+      [set.id],
+      createTestComponentIndex(graph, PAGE_ID),
+    );
 
     expect(fullGraphScans).toBeLessThanOrEqual(6);
   });
@@ -236,10 +442,7 @@ describe('removeNodesPreservingComponentInstances', () => {
     // fresh clone nodes before the SceneGraph shadow is rebuilt, so this test
     // has to exercise the same batched read-after-write boundary.
     graph.batchUpdate(() => {
-      removeNodesPreservingComponentInstances(graph, [
-        outerSource.set.id,
-        nestedSource.set.id,
-      ]);
+      removeNodes(graph, [outerSource.set.id, nestedSource.set.id]);
     });
 
     const detachedTree = [

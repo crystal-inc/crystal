@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { hasComponent } from '@repo/engine/nodes';
 import { PencilCreationHandler } from '../../src/interactions/handlers/PencilCreationHandler';
@@ -107,7 +107,9 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     expect(hasComponent(real, 'path')).toBe(true);
     expect(real.components.path!.subPaths[0]!.vertices.length).toBeGreaterThanOrEqual(2);
 
-    expect(harness.state.select).toHaveBeenCalledWith([real.id]);
+    expect(harness.state.select).toHaveBeenCalledWith([
+      nodeSceneTarget(real.id),
+    ]);
     expect(harness.state.commit).toHaveBeenCalledTimes(1);
     expect(harness.state.setActiveTool).toHaveBeenCalledWith('move');
   });

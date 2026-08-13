@@ -10,9 +10,10 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
-import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { nodeSelection } from '../_sceneSelection';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 
 function setup() {
   const graph = createStandaloneSceneGraph();
@@ -27,16 +28,12 @@ function setup() {
   const selectedIds = new Set<string>(['a']);
   let lastPresence: unknown = null;
 
-  const state = {
+  const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
-  } as unknown as CanvasStateProvider;
+  });
 
   const ctx = {
     state,
@@ -76,7 +73,11 @@ describe('TransformInteraction handle grab from projected selection geometry', (
     const { ctx, getPresence } = setup();
     const interaction = new TransformInteraction(ctx);
     // Grab the 'e' handle at screen (200,90).
-    const grabbed = interaction.onPointerDown(downAt(200, 90), { x: 200, y: 90 }, RECT);
+    const grabbed = interaction.onPointerDown(
+      downAt(200, 90),
+      { x: 200, y: 90 },
+      RECT,
+    );
     expect(grabbed).toBe(true);
     expect(interaction.isActive).toBe(true);
     // Presence seeded with a resize gesture for the selected node.
@@ -92,7 +93,11 @@ describe('TransformInteraction handle grab from projected selection geometry', (
     const { ctx } = setup();
     const interaction = new TransformInteraction(ctx);
     // Dead center of the node (world/screen 150,90) — no handle there.
-    const grabbed = interaction.onPointerDown(downAt(150, 90), { x: 150, y: 90 }, RECT);
+    const grabbed = interaction.onPointerDown(
+      downAt(150, 90),
+      { x: 150, y: 90 },
+      RECT,
+    );
     expect(grabbed).toBe(false);
     expect(interaction.isActive).toBe(false);
   });
@@ -102,7 +107,11 @@ describe('TransformInteraction handle grab from projected selection geometry', (
     const interaction = new TransformInteraction(ctx);
     // Just outside the nw corner (world 100,50 → screen 100,50), diagonally
     // outward into the rotate band.
-    const grabbed = interaction.onPointerDown(downAt(94, 44), { x: 94, y: 44 }, RECT);
+    const grabbed = interaction.onPointerDown(
+      downAt(94, 44),
+      { x: 94, y: 44 },
+      RECT,
+    );
     expect(grabbed).toBe(true);
     const presence = getPresence() as { kind: string } | null;
     expect(presence?.kind).toBe('rotate');

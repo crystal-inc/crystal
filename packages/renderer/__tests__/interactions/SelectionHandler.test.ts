@@ -16,7 +16,10 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestSceneGraphsByPage,
+} from '@repo/engine/testing';
 import {
   buildTextDocFragment,
   createNode,
@@ -29,7 +32,18 @@ import {
   WorldTransformCache,
   SpatialIndex,
 } from '@repo/engine/geometry';
-import { LocalScene, SceneGraph } from '@repo/engine/scene';
+import {
+  EditIntentRejectedError,
+  planEditIntents,
+  type EditIntent,
+} from '@repo/engine/operations';
+import {
+  componentLayerId,
+  LocalScene,
+  nodeSceneTarget,
+  SceneGraph,
+  type ComponentIndexReader,
+} from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
@@ -44,6 +58,11 @@ import {
 } from '../../src/interactions/InteractionLayer';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { uniformValue } from '@repo/shared';
+import {
+  emptyComponentIndex,
+  nodeIdsFromTargets,
+  nodeSelection,
+} from '../_sceneSelection';
 
 function makeProvider(
   graph: SceneGraph,
@@ -60,17 +79,32 @@ function makeProvider(
   // Mirror that ordering so interaction commits, remote edits, topology, and
   // undo/redo all exercise SelectionHandler's real continuous observer.
   graph.subscribeAll(notify);
+  const commit: CanvasStateProvider['commit'] = vi.fn((_label, fn) => {
+    // WorkspaceActionRunner groups synchronous transactions into one undo
+    // action via the UndoManager capture window, but it does not batch graph
+    // notifications. Mirror both facts: keep the real per-write observer
+    // ordering while preserving one fake-provider action in undo history.
+    undo?.stopCapturing();
+    const captureTimeout = undo?.captureTimeout;
+    if (undo) undo.captureTimeout = Number.POSITIVE_INFINITY;
+    try {
+      fn(graph, createTestSceneGraphsByPage(graph, 'page-1'));
+    } finally {
+      if (undo && captureTimeout !== undefined) {
+        undo.captureTimeout = captureTimeout;
+        undo.stopCapturing();
+      }
+    }
+    return Promise.resolve();
+  });
   const provider: CanvasStateProvider = {
     getScene: () => ({
       nodes: graph.getAllNodes(),
       rootIds: graph.getRootIds(),
     }),
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getComponentIndex: () => emptyComponentIndex,
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
@@ -104,37 +138,23 @@ function makeProvider(
       graph.insertCollectionItem(id, c, item, i),
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
     toggleAutoLayoutOnSelection: vi.fn(),
-    commit: vi.fn((_label, fn) => {
-      // WorkspaceActionRunner groups synchronous transactions into one undo
-      // action via the UndoManager capture window, but it does not batch graph
-      // notifications. Mirror both facts: keep the real per-write observer
-      // ordering while preserving one fake-provider action in undo history.
-      undo?.stopCapturing();
-      const captureTimeout = undo?.captureTimeout;
-      if (undo) undo.captureTimeout = Number.POSITIVE_INFINITY;
-      try {
-        fn(graph);
-      } finally {
-        if (undo && captureTimeout !== undefined) {
-          undo.captureTimeout = captureTimeout;
-          undo.stopCapturing();
-        }
-      }
-      return Promise.resolve();
-    }),
+    commit,
+    commitEditIntents: (label, intents) =>
+      commit(label, () => applySemanticNodeEdits(graph, intents)),
     commitEphemeral: (fn) => fn(),
-    select: vi.fn((ids: string[]) => {
+    select: vi.fn((targets) => {
       selectedIds.clear();
-      for (const id of ids) selectedIds.add(id);
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
       notify();
     }),
-    deselect: vi.fn((id: string) => {
-      selectedIds.delete(id);
+    deselect: vi.fn((target) => {
+      if (target.kind === 'node') selectedIds.delete(target.nodeId);
       notify();
     }),
-    toggleSelect: vi.fn((id: string) => {
-      if (selectedIds.has(id)) selectedIds.delete(id);
-      else selectedIds.add(id);
+    toggleSelect: vi.fn((target) => {
+      if (target.kind !== 'node') return;
+      if (selectedIds.has(target.nodeId)) selectedIds.delete(target.nodeId);
+      else selectedIds.add(target.nodeId);
       notify();
     }),
     clearSelection: vi.fn(() => {
@@ -176,6 +196,51 @@ function makeProvider(
   };
 }
 
+/**
+ * Renderer tests own no WorkspaceDoc, so their provider applies the Engine's
+ * already-planned node writes through the same fake transaction as legacy
+ * gesture commits. Planning first keeps rejection and no-op behavior aligned
+ * with production instead of teaching the harness individual gestures.
+ */
+function applySemanticNodeEdits(
+  graph: SceneGraph,
+  intents: readonly EditIntent[],
+): void {
+  const result = planEditIntents(
+    { pageId: 'page-1', graph, components: emptyComponentIndex },
+    intents,
+  );
+  if (!result.ok) {
+    throw new EditIntentRejectedError(result.intent, result.decision);
+  }
+  for (const plan of result.plans) {
+    if (
+      plan.write.kind !== 'node-property' &&
+      plan.write.kind !== 'node-structure'
+    ) {
+      throw new Error(
+        'SelectionHandler test provider only owns concrete nodes',
+      );
+    }
+    if (plan.property.kind === 'node-field') {
+      graph.updateNode(plan.write.nodeId, { name: plan.effectiveNode.name });
+      continue;
+    }
+    if (plan.property.kind !== 'component-field') {
+      throw new Error(
+        'SelectionHandler test provider cannot write this property',
+      );
+    }
+    const component = plan.effectiveNode.components[plan.property.component];
+    if (component === undefined) continue;
+    graph.updateComponent(
+      plan.write.nodeId,
+      plan.property.component as never,
+      component as never,
+    );
+  }
+}
+
 interface Setup {
   graph: SceneGraph;
   handler: SelectionHandler;
@@ -205,9 +270,10 @@ function setup(
   const ydoc = opts.undoable ? new Y.Doc() : null;
   const yNodes = ydoc?.getMap<Y.Map<unknown>>('nodes') ?? null;
   const graphOrigin = { kind: 'selection-handler-test' };
-  const graph = ydoc && yNodes
-    ? new SceneGraph(ydoc, yNodes, graphOrigin)
-    : createStandaloneSceneGraph();
+  const graph =
+    ydoc && yNodes
+      ? new SceneGraph(ydoc, yNodes, graphOrigin)
+      : createStandaloneSceneGraph();
   const undo = yNodes
     ? new Y.UndoManager(yNodes, {
         trackedOrigins: new Set([graphOrigin]),
@@ -245,9 +311,27 @@ function setup(
           subPaths: [
             {
               vertices: [
-                { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
-                { x: 50, y: 50, handleIn: null, handleOut: null, vertexType: 'straight' },
-                { x: 100, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+                {
+                  x: 0,
+                  y: 0,
+                  handleIn: null,
+                  handleOut: null,
+                  vertexType: 'straight',
+                },
+                {
+                  x: 50,
+                  y: 50,
+                  handleIn: null,
+                  handleOut: null,
+                  vertexType: 'straight',
+                },
+                {
+                  x: 100,
+                  y: 0,
+                  handleIn: null,
+                  handleOut: null,
+                  vertexType: 'straight',
+                },
               ],
               closed: false,
             },
@@ -265,7 +349,7 @@ function setup(
   const providerHarness = makeProvider(
     graph,
     selectedIds,
-    () => opts.editingPath ? 'path-1' : null,
+    () => (opts.editingPath ? 'path-1' : null),
     undo,
   );
   const state = providerHarness.provider;
@@ -390,10 +474,11 @@ function escapeContext(
   };
 }
 
-function rotationSessionOf(handler: SelectionHandler): SelectionRotationSession {
-  return (
-    handler as unknown as { rotationSession: SelectionRotationSession }
-  ).rotationSession;
+function rotationSessionOf(
+  handler: SelectionHandler,
+): SelectionRotationSession {
+  return (handler as unknown as { rotationSession: SelectionRotationSession })
+    .rotationSession;
 }
 
 function cursorAfterRotation(
@@ -674,7 +759,10 @@ describe('SelectionHandler — rotation session ownership', () => {
   it('clears an armed receipt when the transaction rejects after writing', async () => {
     const harness = setup(['a', 'b']);
     harness.state.commit = async (_label, finalize) => {
-      finalize(harness.graph);
+      finalize(
+        harness.graph,
+        createTestSceneGraphsByPage(harness.graph, 'page-1'),
+      );
       throw new Error('commit rejected after write');
     };
 
@@ -692,10 +780,9 @@ describe('SelectionHandler — async transform terminal serialization', () => {
   it.each(['pointerup', 'pointercancel'] as const)(
     'does not let a second %s stream replace a transform whose commit is pending',
     async (secondTerminal) => {
-      const { graph, handler, state, canvas, presence, ctx } = setup(
-        ['a'],
-        { initializeHandler: false },
-      );
+      const { graph, handler, state, canvas, presence, ctx } = setup(['a'], {
+        initializeHandler: false,
+      });
       const layer = new InteractionLayer();
       layer.register(handler);
       layer.initAll(ctx);
@@ -711,7 +798,9 @@ describe('SelectionHandler — async transform terminal serialization', () => {
       const commit: CanvasStateProvider['commit'] = vi.fn(
         async (_label, finalize) => {
           commitCount += 1;
-          graph.batchUpdate(() => finalize(graph));
+          graph.batchUpdate(() =>
+            finalize(graph, createTestSceneGraphsByPage(graph, 'page-1')),
+          );
           if (commitCount === 1) {
             firstApplied();
             await gate;
@@ -841,7 +930,9 @@ describe('SelectionHandler — async transform terminal serialization', () => {
     const commit: CanvasStateProvider['commit'] = vi.fn(
       async (_label, finalize) => {
         commitCount += 1;
-        graph.batchUpdate(() => finalize(graph));
+        graph.batchUpdate(() =>
+          finalize(graph, createTestSceneGraphsByPage(graph, 'page-1')),
+        );
         if (commitCount === 1) {
           firstApplied();
           await gate;
@@ -975,7 +1066,9 @@ describe('SelectionHandler — async transform terminal serialization', () => {
       _label,
       finalize,
     ) => {
-      graph.batchUpdate(() => finalize(graph));
+      graph.batchUpdate(() =>
+        finalize(graph, createTestSceneGraphsByPage(graph, 'page-1')),
+      );
     };
     Object.assign(state, { commit: successfulCommit });
     handler.onPointerDown(
@@ -996,14 +1089,8 @@ describe('SelectionHandler — async transform terminal serialization', () => {
   });
 
   it('dispose during a pending terminal releases presence and stays inert on late completion', async () => {
-    const {
-      graph,
-      handler,
-      state,
-      canvas,
-      presence,
-      stateSubscriberCount,
-    } = setup(['a']);
+    const { graph, handler, state, canvas, presence, stateSubscriberCount } =
+      setup(['a']);
     let commitApplied!: () => void;
     let releaseCommit!: () => void;
     const applied = new Promise<void>((resolve) => {
@@ -1013,7 +1100,9 @@ describe('SelectionHandler — async transform terminal serialization', () => {
       releaseCommit = resolve;
     });
     const commit: CanvasStateProvider['commit'] = async (_label, finalize) => {
-      graph.batchUpdate(() => finalize(graph));
+      graph.batchUpdate(() =>
+        finalize(graph, createTestSceneGraphsByPage(graph, 'page-1')),
+      );
       commitApplied();
       await gate;
     };
@@ -1063,7 +1152,7 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     );
 
     expect(state.toggleSelect).toHaveBeenCalledTimes(1);
-    expect(state.toggleSelect).toHaveBeenCalledWith('a');
+    expect(state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('a'));
     expect(selectedIds.has('a')).toBe(true);
   });
 
@@ -1079,7 +1168,7 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
       canvas,
     );
 
-    expect(state.toggleSelect).toHaveBeenCalledWith('a');
+    expect(state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('a'));
     expect(selectedIds.has('a')).toBe(false);
     expect(selectedIds.has('b')).toBe(true);
   });
@@ -1167,7 +1256,7 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
       canvas,
     );
 
-    expect(state.select).toHaveBeenCalledWith(['a']);
+    expect(state.select).toHaveBeenCalledWith([nodeSceneTarget('a')]);
     expect(state.toggleSelect).not.toHaveBeenCalled();
     expect(selectedIds.has('a')).toBe(true);
     expect(selectedIds.has('b')).toBe(false);
@@ -1211,7 +1300,7 @@ describe('SelectionHandler — container label is a grab surface', () => {
 
     // grab the label...
     handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
-    expect(state.select).toHaveBeenCalledWith(['f']);
+    expect(state.select).toHaveBeenCalledWith([nodeSceneTarget('f')]);
 
     // ...and drag +50,+50 (well past MIN_DRAG_THRESHOLD)
     handler.onPointerMove(
@@ -1237,7 +1326,7 @@ describe('SelectionHandler — container label is a grab surface', () => {
     handler.onPointerDown(pointerEvent('pointerdown', labelPoint), canvas);
     await handler.onPointerUp(pointerEvent('pointerup', labelPoint), canvas);
 
-    expect(state.select).toHaveBeenCalledWith(['f']);
+    expect(state.select).toHaveBeenCalledWith([nodeSceneTarget('f')]);
     // a click that never moved leaves the frame exactly where it was
     expect(graph.getNode('f')!.components.transform.x).toBe(400);
     expect(graph.getNode('f')!.components.transform.y).toBe(400);
@@ -1247,16 +1336,8 @@ describe('SelectionHandler — container label is a grab surface', () => {
 describe('SelectionHandler — Escape finalizes visible gestures', () => {
   it('Alt-dragging rich text finalized by Escape preserves content in one undoable commit and ignores late pointerup', async () => {
     const sourceId = 'source-text';
-    const {
-      graph,
-      handler,
-      state,
-      selectedIds,
-      canvas,
-      ctx,
-      ydoc,
-      undo,
-    } = setup([sourceId], { initializeHandler: false, undoable: true });
+    const { graph, handler, state, selectedIds, canvas, ctx, ydoc, undo } =
+      setup([sourceId], { initializeHandler: false, undoable: true });
     const source = createNode('text', {
       transform: {
         x: 300,
@@ -1412,16 +1493,8 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
   it('Alt-drag overlapping staged absorbers stay acyclic', async () => {
     const sourceIds = ['source-section-a', 'source-section-b'];
     const ordinaryTargetId = 'ordinary-target';
-    const {
-      graph,
-      handler,
-      state,
-      selectedIds,
-      canvas,
-      ctx,
-      ydoc,
-      undo,
-    } = setup(sourceIds, { initializeHandler: false, undoable: true });
+    const { graph, handler, state, selectedIds, canvas, ctx, ydoc, undo } =
+      setup(sourceIds, { initializeHandler: false, undoable: true });
     graph.addNode({
       ...createNode('section', {
         transform: {
@@ -1513,9 +1586,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
 
       const copyIds = [...selectedIds];
       expect(copyIds).toHaveLength(2);
-      expect(copyIds.every((id) => graph.getNode(id) === undefined)).toBe(
-        true,
-      );
+      expect(copyIds.every((id) => graph.getNode(id) === undefined)).toBe(true);
 
       nodeDrag.onPointerMove(
         pointerEvent('pointermove', {
@@ -1543,7 +1614,8 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       expect(
         moveNodeSpy.mock.calls.filter(
           ([movedId, parentId]) =>
-            movedId === ordinaryTargetId && copyIds.includes(parentId as string),
+            movedId === ordinaryTargetId &&
+            copyIds.includes(parentId as string),
         ),
       ).toHaveLength(1);
       expect(graph.getRootIds()).toEqual(
@@ -1590,10 +1662,11 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       pressKeydown,
       ydoc,
       undo,
-    } = setup(
-      ['source-section'],
-      { hitTestLabel, initializeHandler: false, undoable: true },
-    );
+    } = setup(['source-section'], {
+      hitTestLabel,
+      initializeHandler: false,
+      undoable: true,
+    });
     const sourceSection = {
       ...createNode('section', {
         transform: {
@@ -1708,10 +1781,11 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       pressKeydown,
       ydoc,
       undo,
-    } = setup(
-      ['f'],
-      { hitTestLabel, initializeHandler: false, undoable: true },
-    );
+    } = setup(['f'], {
+      hitTestLabel,
+      initializeHandler: false,
+      undoable: true,
+    });
     const layer = new InteractionLayer();
     layer.register(handler);
     layer.initAll(ctx);
@@ -1724,16 +1798,26 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
         canvas,
       );
       layer.route(
-        pointerEvent('pointermove', { clientX: 470, clientY: 410, altKey: true }),
+        pointerEvent('pointermove', {
+          clientX: 470,
+          clientY: 410,
+          altKey: true,
+        }),
         canvas,
       );
       layer.route(
-        pointerEvent('pointermove', { clientX: 650, clientY: 650, altKey: true }),
+        pointerEvent('pointermove', {
+          clientX: 650,
+          clientY: 650,
+          altKey: true,
+        }),
         canvas,
       );
 
       const stagedCopyId = [...selectedIds][0]!;
-      const preview = vi.mocked(presence.setLocalPresence).mock.calls.at(-1)?.[0];
+      const preview = vi
+        .mocked(presence.setLocalPresence)
+        .mock.calls.at(-1)?.[0];
       expect(preview?.overrides.get(stagedCopyId)?.transform).toMatchObject({
         x: 580,
         y: 640,
@@ -1813,10 +1897,9 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
   });
 
   it('routes Escape through InteractionLayer and finishes scale at its visible preview', async () => {
-    const { graph, handler, state, canvas, ctx, pressKeydown } = setup(
-      ['a'],
-      { initializeHandler: false },
-    );
+    const { graph, handler, state, canvas, ctx, pressKeydown } = setup(['a'], {
+      initializeHandler: false,
+    });
     const layer = new InteractionLayer();
     layer.register(handler);
     layer.initAll(ctx);
@@ -1843,7 +1926,10 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
         new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
       );
       await vi.waitFor(() =>
-        expect(state.commit).toHaveBeenCalledWith('Scale', expect.any(Function)),
+        expect(state.commit).toHaveBeenCalledWith(
+          'Scale',
+          expect.any(Function),
+        ),
       );
 
       expect(graph.getNode('a')?.components.transform.width).toBe(120);
@@ -1855,45 +1941,84 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
   it('finishes a node drag at the current preview instead of reverting it', async () => {
     const { graph, handler, canvas } = setup(['a']);
 
-    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 50, clientY: 50 }), canvas);
-    handler.onPointerMove(pointerEvent('pointermove', { clientX: 90, clientY: 70 }), canvas);
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 50, clientY: 50 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 90, clientY: 70 }),
+      canvas,
+    );
 
     const resolution = handler.onEscape(escapeContext(canvas, 90, 70));
     await resolution.task;
 
-    expect(graph.getNode('a')?.components.transform).toMatchObject({ x: 40, y: 20 });
+    expect(graph.getNode('a')?.components.transform).toMatchObject({
+      x: 40,
+      y: 20,
+    });
     expect(resolution.releasePointer).toBe(true);
   });
 
   it('finishes resize and rotate gestures at their visible previews', async () => {
     const resize = setup(['a']);
-    resize.handler.onPointerDown(pointerEvent('pointerdown', { clientX: 100, clientY: 50 }), resize.canvas);
-    resize.handler.onPointerMove(pointerEvent('pointermove', { clientX: 120, clientY: 50 }), resize.canvas);
+    resize.handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 100, clientY: 50 }),
+      resize.canvas,
+    );
+    resize.handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 120, clientY: 50 }),
+      resize.canvas,
+    );
     await resize.handler.onEscape(escapeContext(resize.canvas, 120, 50)).task;
     expect(resize.graph.getNode('a')?.components.transform.width).toBe(120);
 
     const rotate = setup(['a']);
-    rotate.handler.onPointerDown(pointerEvent('pointerdown', { clientX: -6, clientY: -6 }), rotate.canvas);
-    rotate.handler.onPointerMove(pointerEvent('pointermove', { clientX: 50, clientY: -50 }), rotate.canvas);
+    rotate.handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: -6, clientY: -6 }),
+      rotate.canvas,
+    );
+    rotate.handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 50, clientY: -50 }),
+      rotate.canvas,
+    );
     await rotate.handler.onEscape(escapeContext(rotate.canvas, 50, -50)).task;
-    expect(rotate.graph.getNode('a')?.components.transform.rotation).not.toBe(0);
+    expect(rotate.graph.getNode('a')?.components.transform.rotation).not.toBe(
+      0,
+    );
   });
 
   it('finishes a corner-radius adjustment at the visible preview', async () => {
     const { graph, handler, canvas } = setup(['a']);
-    graph.updateComponent('a', 'cornerRadius', { cornerRadius: uniformValue(0) });
+    graph.updateComponent('a', 'cornerRadius', {
+      cornerRadius: uniformValue(0),
+    });
 
-    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 16, clientY: 16 }), canvas);
-    handler.onPointerMove(pointerEvent('pointermove', { clientX: 36, clientY: 36 }), canvas);
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 16, clientY: 16 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 36, clientY: 36 }),
+      canvas,
+    );
     await handler.onEscape(escapeContext(canvas, 36, 36)).task;
 
-    expect(graph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(36));
+    expect(graph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(
+      uniformValue(36),
+    );
   });
 
   it('consumes Escape without ending an active marquee', () => {
     const { handler, canvas } = setup();
-    handler.onPointerDown(pointerEvent('pointerdown', { clientX: 700, clientY: 500 }), canvas);
-    handler.onPointerMove(pointerEvent('pointermove', { clientX: 750, clientY: 550 }), canvas);
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 700, clientY: 500 }),
+      canvas,
+    );
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 750, clientY: 550 }),
+      canvas,
+    );
 
     const resolution = handler.onEscape(escapeContext(canvas, 750, 550));
 
@@ -1912,7 +2037,146 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
 
     expect(resolution).toEqual({ handled: true, releasePointer: true });
     expect(selectedIds).toEqual(new Set(['b']));
-    handler.onPointerUp(pointerEvent('pointerup', { clientX: 50, clientY: 50 }), canvas);
+    handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 50, clientY: 50 }),
+      canvas,
+    );
     expect(selectedIds).toEqual(new Set(['b']));
+  });
+
+  it('opens concrete parents, the instance root, and a logical child one level at a time', async () => {
+    const harness = setup();
+    const { graph, handler, state, canvas, ctx } = harness;
+    const layerId = componentLayerId('label');
+    const set = {
+      ...createNode('frame', {
+        transform: {
+          x: 1000,
+          y: 1000,
+          width: 100,
+          height: 100,
+          rotation: 0,
+        },
+        componentSet: {
+          defaultVariantId: 'component-variant',
+          variantAxes: [],
+        },
+      }),
+      id: 'component-set',
+    };
+    const variant = {
+      ...createNode('frame', {
+        transform: {
+          x: 1000,
+          y: 1000,
+          width: 100,
+          height: 100,
+          rotation: 0,
+        },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'component-variant',
+    };
+    const source = {
+      ...createNode('rect', {
+        transform: { x: 10, y: 10, width: 40, height: 40, rotation: 0 },
+        componentLayer: { id: layerId },
+      }),
+      id: 'component-label',
+    };
+    const instance = {
+      ...createNode('frame', {
+        transform: { x: 50, y: 0, width: 100, height: 100, rotation: 0 },
+        instance: { componentSetId: set.id, variantId: variant.id },
+        instanceOverrides: { properties: [] },
+      }),
+      id: 'component-instance',
+    };
+    const outerFrame = {
+      ...createNode('frame', {
+        transform: { x: 400, y: 0, width: 220, height: 140, rotation: 0 },
+      }),
+      id: 'outer-frame',
+    };
+    const innerFrame = {
+      ...createNode('frame', {
+        transform: { x: 50, y: 0, width: 150, height: 120, rotation: 0 },
+      }),
+      id: 'inner-frame',
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(source, variant.id);
+    graph.addNode(outerFrame);
+    graph.addNode(innerFrame, outerFrame.id);
+    graph.addNode(instance, innerFrame.id);
+    const componentIndex: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page-1' && nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: graph }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page-1' && nodeId === set.id
+          ? graph.getNode(set.id)
+          : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'page-1' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? graph.getNode(variant.id)
+          : undefined,
+      getVariantLayer: ({ pageId, componentSetId, variantId, layerPath }) =>
+        pageId === 'page-1' &&
+        componentSetId === set.id &&
+        variantId === variant.id &&
+        layerPath.length === 1 &&
+        layerPath[0] === layerId
+          ? graph.getNode(source.id)
+          : undefined,
+      getInstances: () => [],
+    };
+    state.getComponentIndex = () => componentIndex;
+    reconcileSpatialIndex(graph, ctx.spatialIndex, new Set(['__all__']));
+    const target = {
+      kind: 'instance-layer' as const,
+      instanceId: instance.id,
+      layerPath: [layerId],
+    };
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    await handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    expect(state.select).toHaveBeenLastCalledWith([
+      nodeSceneTarget(innerFrame.id),
+    ]);
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    await handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    expect(state.select).toHaveBeenLastCalledWith([
+      nodeSceneTarget(instance.id),
+    ]);
+
+    handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    expect(state.setHovered).toHaveBeenLastCalledWith(target);
+
+    handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: 530, clientY: 30 }),
+      canvas,
+    );
+    expect(state.select).toHaveBeenLastCalledWith([target]);
   });
 });

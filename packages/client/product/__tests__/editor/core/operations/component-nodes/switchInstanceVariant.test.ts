@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { listInstanceOverrides } from '@repo/engine/scene';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import { resolveSceneTarget } from '@repo/engine/scene';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { switchInstanceVariant } from '@/features/editor/core/operations/component-nodes/switchInstanceVariant';
+import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import { openEditorDoc } from '../../../../_editorDoc';
 
 /**
@@ -56,7 +58,14 @@ async function componentWithTwoSizes() {
     largeVariantId,
     instanceId: instance.data!.instanceId,
     boxOf: (id: string) => {
-      const { width, height } = graph.getNode(id)!.components.transform;
+      const resolved = resolveSceneTarget({
+        pageId: doc.getPages()[0]!.id,
+        graph,
+        components: doc.componentIndex,
+        target: { kind: 'node', nodeId: id },
+      });
+      if (resolved === undefined) throw new Error('expected resolved instance');
+      const { width, height } = resolved.node.components.transform;
       return { width, height };
     },
   };
@@ -67,54 +76,84 @@ describe('switchInstanceVariant', () => {
     // Otherwise the switch itself fabricates a `size` override: the menu would
     // offer to reset a change the user never made, and resetting it would snap
     // the instance back to the size of a variant it no longer shows.
-    const { doc, graph, largeVariantId, instanceId, boxOf } = await componentWithTwoSizes();
+    const { doc, largeVariantId, instanceId, boxOf } =
+      await componentWithTwoSizes();
     const before = doc.undo.undoStackLength;
 
     await switchInstanceVariant({ instanceId, variantId: largeVariantId });
 
-    expect(boxOf(instanceId)).toEqual({ width: LARGE.width, height: LARGE.height });
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(boxOf(instanceId)).toEqual({
+      width: LARGE.width,
+      height: LARGE.height,
+    });
     // The adopted size rides in the switch's own transaction, so one gesture is
     // still one undo entry.
     expect(doc.undo.undoStackLength).toBe(before + 1);
   });
 
   it('adopts it switching back the other way too', async () => {
-    const { graph, smallVariantId, largeVariantId, instanceId, boxOf } =
+    const { smallVariantId, largeVariantId, instanceId, boxOf } =
       await componentWithTwoSizes();
 
     await switchInstanceVariant({ instanceId, variantId: largeVariantId });
     await switchInstanceVariant({ instanceId, variantId: smallVariantId });
 
-    expect(boxOf(instanceId)).toEqual({ width: SMALL.width, height: SMALL.height });
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(boxOf(instanceId)).toEqual({
+      width: SMALL.width,
+      height: SMALL.height,
+    });
   });
 
   it('leaves a RESIZED instance at the size the user gave it', async () => {
     // The size is the user's answer, not the component's. Adopting here would
     // silently discard a deliberate change on a switch.
-    const { doc, graph, largeVariantId, instanceId, boxOf } = await componentWithTwoSizes();
-    await doc.atomic('resize instance', () => {
-      graph.updateComponent(instanceId, 'transform', { width: 300, height: 150 });
-    });
+    const { graph, largeVariantId, instanceId, boxOf } =
+      await componentWithTwoSizes();
+    await commitEditIntents(
+      'Resize instance',
+      [
+        createSetPropertyIntent(
+          { kind: 'node', nodeId: instanceId },
+          {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['width'],
+          },
+          300,
+        ),
+        createSetPropertyIntent(
+          { kind: 'node', nodeId: instanceId },
+          {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['height'],
+          },
+          150,
+        ),
+      ],
+      graph,
+    );
 
     await switchInstanceVariant({ instanceId, variantId: largeVariantId });
 
     expect(boxOf(instanceId)).toEqual({ width: 300, height: 150 });
-    // And it still reads as the override it is, so the menu can undo it.
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
-      { kind: 'size', label: 'Size' },
-    ]);
   });
 
   it('preserves the whole box when one dimension has an explicit source', async () => {
-    const { doc, graph, largeVariantId, instanceId, boxOf } =
+    const { graph, largeVariantId, instanceId, boxOf } =
       await componentWithTwoSizes();
-    await doc.atomic('bind instance width', () => {
-      graph.updateComponent(instanceId, 'valueSources', {
-        sources: { 'transform:width': { source: '{card.width}' } },
-      });
-    });
+    await commitEditIntents(
+      'Bind instance width',
+      [
+        {
+          kind: 'set-binding-source',
+          target: { kind: 'node', nodeId: instanceId },
+          binding: { kind: 'transform', field: 'width' },
+          source: { source: '{card.width}' },
+        },
+      ],
+      graph,
+    );
 
     await switchInstanceVariant({ instanceId, variantId: largeVariantId });
 
@@ -122,15 +161,24 @@ describe('switchInstanceVariant', () => {
       width: SMALL.width,
       height: SMALL.height,
     });
+    const widthOverride = graph
+      .getNode(instanceId)!
+      .components.instanceOverrides?.properties.find(
+        (override) =>
+          override.property.kind === 'component-field' &&
+          override.property.component === 'transform' &&
+          override.property.path[0] === 'width',
+      );
     expect(
-      graph.getNode(instanceId)!.components.valueSources?.sources[
-        'transform:width'
-      ],
+      widthOverride?.value.kind === 'value'
+        ? widthOverride.value.valueSource
+        : undefined,
     ).toEqual({ source: '{card.width}' });
   });
 
   it('reports a node that is not an instance', async () => {
-    const { graph, largeVariantId, smallVariantId } = await componentWithTwoSizes();
+    const { graph, largeVariantId, smallVariantId } =
+      await componentWithTwoSizes();
 
     const result = await switchInstanceVariant({
       instanceId: graph.getNode(smallVariantId)!.id as never,

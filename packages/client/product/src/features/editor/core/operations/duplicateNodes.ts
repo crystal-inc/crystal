@@ -1,9 +1,13 @@
-import type { DuplicateNodesInput, OperationResult } from '@repo/workspace/operations';
+import type {
+  DuplicateNodesInput,
+  OperationResult,
+} from '@repo/workspace/operations';
 import { duplicateNodes as engineDuplicateNodes } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTargets } from '@repo/engine/scene';
 
 export interface DuplicateNodesData {
   rootIds: string[];
@@ -20,13 +24,16 @@ async function _duplicateNodes(
       (id): id is string => id !== null,
     );
     if (rootIds.length > 0) {
-      useSelectionStore.getState().setSelection(rootIds);
+      useSelectionStore.getState().setSelection(nodeSceneTargets(rootIds));
     }
     return { ok: true, data: { rootIds } };
   } catch (e) {
     return {
       ok: false,
-      error: { code: 'duplicate-failed', message: e instanceof Error ? e.message : String(e) },
+      error: {
+        code: 'duplicate-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
     };
   }
 }
@@ -40,7 +47,10 @@ export async function duplicateNodes(
 ): Promise<OperationResult<DuplicateNodesData>> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
   return runWorkspaceAction(doc, 'Duplicate', () => _duplicateNodes(input));
 }

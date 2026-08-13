@@ -10,8 +10,13 @@ import {
   UnlinkCornersIcon,
   SmoothingIcon,
 } from '@repo/ui-kit/icons';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
-export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
+export function CornerRadiusInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
   const {
     perCorner,
     supportsPerCorner,
@@ -23,8 +28,8 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
     setUniform,
     setCorner,
     setSmoothing,
-  } = useCornerRadius(ids);
-  const nodeId = ids.length === 1 ? ids[0] : undefined;
+  } = useCornerRadius(selection.targets);
+  const nodeId = selection.bindingNodeId;
   // Radial shapes (polygon/star) are uniform-radius-only — never show the
   // per-corner grid or the link/unlink toggle for them (per-corner values would
   // silently drop all rounding in the kernel).
@@ -36,7 +41,7 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
   // pattern, no effect).
   const [showSmoothing, setShowSmoothing] = useState(false);
   const [showRadiusEditor, setShowRadiusEditor] = useState(hasRadius);
-  const idsKey = ids.join(',');
+  const idsKey = selection.key;
   const [prevIdsKey, setPrevIdsKey] = useState(idsKey);
   if (idsKey !== prevIdsKey) {
     setPrevIdsKey(idsKey);
@@ -98,7 +103,7 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
       showDisclosure={radiusVisible}
       empty={!radiusVisible}
       action={
-        ids.length >= 1 && !radiusVisible ? (
+        selection.targets.length >= 1 && !radiusVisible ? (
           <SectionAddButton
             label='Add corner radius'
             onClick={() => setShowRadiusEditor(true)}

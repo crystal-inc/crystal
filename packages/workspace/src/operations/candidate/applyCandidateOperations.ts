@@ -539,7 +539,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           nodeId: operation.nodeId,
           componentSetId: component.id,
           componentSetName: component.name,
-          activeVariantId: variant.id,
+          variantId: variant.id,
           width: variant.components.transform.width,
           height: variant.components.transform.height,
         };

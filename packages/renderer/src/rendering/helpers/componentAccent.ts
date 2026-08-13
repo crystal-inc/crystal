@@ -13,7 +13,7 @@ export interface NodeInteractionColors {
 
 function nodeHasComponentAccent(node: BaseNode): boolean {
   return (
-    hasComponent(node, 'component') ||
+    hasComponent(node, 'componentVariant') ||
     hasComponent(node, 'componentSet') ||
     hasComponent(node, 'instance')
   );

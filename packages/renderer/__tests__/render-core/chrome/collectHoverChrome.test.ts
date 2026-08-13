@@ -126,9 +126,12 @@ describe('collectHoverChrome', () => {
   });
 
   it.each([
-    ['component', { component: { isComponent: true } }],
-    ['component set', { componentSet: { defaultVariantId: 'variant' } }],
-    ['instance', { instance: { mainComponentId: 'component' } }],
+    ['componentVariant', { componentVariant: { coordinates: {} } }],
+    [
+      'component set',
+      { componentSet: { defaultVariantId: 'variant', variantAxes: [] } },
+    ],
+    ['instance', { instance: { componentSetId: 'componentVariant' } }],
   ] as const)(
     'marks a hovered %s for the component accent',
     (_family, components) => {
@@ -143,8 +146,8 @@ describe('collectHoverChrome', () => {
   );
 
   it.each([
-    ['component', { component: { isComponent: true } }],
-    ['instance', { instance: { mainComponentId: 'component' } }],
+    ['componentVariant', { componentVariant: { coordinates: {} } }],
+    ['instance', { instance: { componentSetId: 'componentVariant' } }],
   ] as const)(
     'marks a deeply nested child of a %s for the component accent',
     (_family, components) => {

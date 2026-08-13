@@ -11,4 +11,9 @@ export interface NodeLifecycleHooks {
   onNodeAdded?(node: BaseNode): void;
   onNodeRemoved?(nodeId: string, node: BaseNode): void;
   onComponentChanged?(nodeId: string, componentKey: keyof NodeComponents): void;
+  onNodeReparented?(
+    nodeId: string,
+    previousParentId: string | null,
+    parentId: string | null,
+  ): void;
 }

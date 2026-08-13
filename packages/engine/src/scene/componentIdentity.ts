@@ -1,0 +1,170 @@
+import { generateId } from '@repo/shared';
+import type {
+  PropertyTarget,
+  PropertyValue,
+} from '../nodes/propertySchema/types';
+import type { ValueSource } from '../nodes/types';
+
+declare const componentLayerIdBrand: unique symbol;
+declare const variantAxisIdBrand: unique symbol;
+
+/** Persistent logical identity of a layer within one component family. */
+export type ComponentLayerId = string & {
+  readonly [componentLayerIdBrand]: true;
+};
+
+/** A logical route from an instance root to a rendered component layer. */
+export type ComponentLayerPath = readonly ComponentLayerId[];
+
+/** Persistent identity of one variant dimension on a component set. */
+export type VariantAxisId = string & {
+  readonly [variantAxisIdBrand]: true;
+};
+
+export interface VariantAxis {
+  readonly id: VariantAxisId;
+  readonly name: string;
+  readonly values: readonly string[];
+  readonly defaultValue: string;
+}
+
+/**
+ * Brand a validated persistence value at an Engine boundary. Identity remains
+ * independent from mutable display names.
+ */
+export function componentLayerId(value: string): ComponentLayerId {
+  if (value.length === 0)
+    throw new Error('Component layer id must not be empty');
+  return value as ComponentLayerId;
+}
+
+/** Brand a validated persisted variant-axis identity. */
+export function variantAxisId(value: string): VariantAxisId {
+  if (value.length === 0) throw new Error('Variant axis id must not be empty');
+  return value as VariantAxisId;
+}
+
+export function generateComponentLayerId(): ComponentLayerId {
+  return componentLayerId(generateId());
+}
+
+export function generateVariantAxisId(): VariantAxisId {
+  return variantAxisId(generateId());
+}
+
+export interface NamedVariantBoundaryValue {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface EstablishedVariantIdentity {
+  readonly axes: readonly VariantAxis[];
+  readonly coordinatesByVariantId: Readonly<
+    Record<string, Readonly<Record<VariantAxisId, string>>>
+  >;
+}
+
+function parseBoundaryVariantName(name: string): Record<string, string> {
+  const coordinates: Record<string, string> = {};
+  for (const segment of name.split(',')) {
+    const separator = segment.indexOf('=');
+    if (separator === -1) continue;
+    const axis = segment.slice(0, separator).trim();
+    const value = segment.slice(separator + 1).trim();
+    if (axis.length > 0 && value.length > 0) coordinates[axis] = value;
+  }
+  return coordinates;
+}
+
+/**
+ * Establish explicit identity once at an import/create boundary. Runtime code
+ * consumes only the returned axes and coordinates and never reparses names.
+ */
+export function establishVariantIdentityFromNames(
+  variants: readonly NamedVariantBoundaryValue[],
+  defaultVariantId: string,
+  createAxisId: (axisName: string) => VariantAxisId = () =>
+    generateVariantAxisId(),
+): EstablishedVariantIdentity {
+  const parsed = variants.map((variant) =>
+    parseBoundaryVariantName(variant.name),
+  );
+  const names: string[] = [];
+  const valuesByName = new Map<string, string[]>();
+  for (const coordinates of parsed) {
+    for (const [name, value] of Object.entries(coordinates)) {
+      const values = valuesByName.get(name);
+      if (values) {
+        if (!values.includes(value)) values.push(value);
+      } else {
+        names.push(name);
+        valuesByName.set(name, [value]);
+      }
+    }
+  }
+
+  const defaultIndex = Math.max(
+    0,
+    variants.findIndex((variant) => variant.id === defaultVariantId),
+  );
+  const defaultCoordinates = parsed[defaultIndex] ?? {};
+  const axes = names.map((name): VariantAxis => {
+    const values = valuesByName.get(name)!;
+    return {
+      id: createAxisId(name),
+      name,
+      values,
+      defaultValue: defaultCoordinates[name] ?? values[0]!,
+    };
+  });
+  const coordinatesByVariantId = Object.fromEntries(
+    variants.map((variant, index) => [
+      variant.id,
+      Object.fromEntries(
+        axes.map((axis) => [
+          axis.id,
+          parsed[index]?.[axis.name] ?? axis.defaultValue,
+        ]),
+      ),
+    ]),
+  ) as Record<string, Record<VariantAxisId, string>>;
+
+  return { axes, coordinatesByVariantId };
+}
+
+/**
+ * Current normalized value for one canonical property on one logical layer.
+ * The distributive conditional keeps property and value correlated.
+ */
+export type InstancePropertyOverride<
+  Property extends PropertyTarget = PropertyTarget,
+> = Property extends PropertyTarget
+  ? {
+      readonly layerPath: ComponentLayerPath;
+      readonly property: Property;
+      readonly value: SerializedPropertyValue<Property>;
+    }
+  : never;
+
+/**
+ * The complete current value owned by an instance override.
+ *
+ * `valueSource` is ownership metadata rather than edit history. Keeping it
+ * beside the resolved value means a binding remains an explicit override even
+ * when its current number happens to equal the component source.
+ */
+export type SerializedPropertyValue<
+  Property extends PropertyTarget = PropertyTarget,
+> =
+  | {
+      readonly kind: 'value';
+      readonly value: Exclude<PropertyValue<Property>, undefined>;
+      readonly valueSource?: ValueSource;
+    }
+  | (undefined extends PropertyValue<Property>
+      ? { readonly kind: 'absent' }
+      : never);
+
+export interface InstanceOverridesComponent {
+  readonly properties: readonly InstancePropertyOverride[];
+}

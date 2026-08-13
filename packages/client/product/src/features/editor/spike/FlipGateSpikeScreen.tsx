@@ -88,6 +88,7 @@ import {
   type LoadedRenderCore,
 } from '@/features/editor/core/render-core/loadRenderCore';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 const getDefaultCreationProperties = createCreationPropertiesResolver({
   text: () => DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -177,7 +178,7 @@ export function FlipGateSpikeScreen() {
     // path the minimal provider otherwise omits — see the wiring below).
     let graphUnsub: (() => void) | null = null;
     let viewport: ViewportState = { x: 0, y: 0, scale: 1 };
-    const selectedIds = new Set<string>();
+    let sceneSelection = createSceneSelection();
     const subs = new Set<() => void>();
     const fire = (): void => subs.forEach((c) => c());
 
@@ -213,9 +214,11 @@ export function FlipGateSpikeScreen() {
         rootIds: activeGraph?.getRootIds() ?? [],
       }),
       getGraph: () => activeGraph!,
+      getComponentIndex: () => doc!.componentIndex,
       getSelection: () => ({
-        selectedIds,
-        hoveredId: null,
+        targets: sceneSelection.targets,
+        primaryKey: sceneSelection.primaryKey,
+        hoveredTarget: null,
         dropTargetFrameId: null,
       }),
       getViewport: () => viewport,
@@ -246,17 +249,22 @@ export function FlipGateSpikeScreen() {
       insertCollectionItem: () => {},
       removeCollectionItem: () => {},
       commit: (_label, fn) =>
-        Promise.resolve(fn(doc!.getPage(activePageId)!.sceneGraph)),
+        Promise.resolve(
+          fn(doc!.getPage(activePageId)!.sceneGraph, {
+            getPageIds: () => doc!.getPages().map(({ id }) => id),
+            scene: (pageId) => doc!.getPage(pageId)!.sceneGraph,
+          }),
+        ),
+      commitEditIntents: async () => undefined,
       commitEphemeral: (fn) => fn(),
-      select: (ids) => {
-        selectedIds.clear();
-        ids.forEach((id) => selectedIds.add(id));
+      select: (targets) => {
+        sceneSelection = createSceneSelection(targets);
         fire();
       },
       deselect: () => {},
       toggleSelect: () => {},
       clearSelection: () => {
-        selectedIds.clear();
+        sceneSelection = createSceneSelection();
         fire();
       },
       setHovered: () => {},

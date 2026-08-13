@@ -1,16 +1,16 @@
 import { flipTransform, type FlipAxis } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
-import type { BaseNode, TransformComponent } from '@repo/engine/nodes';
-import type { NodeLiveEditIntent } from '@repo/renderer';
-import { EDIT_LABEL } from '@/features/editor/core/constants';
+import type { ResolvedSceneTarget, SceneTarget } from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
 import {
-  useSceneNodes,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
+  createSetPropertyIntent,
+  type EditIntent,
+} from '@repo/engine/operations';
+import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
 import { flipSelection } from '@/features/editor/core/operations/flipSelection';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 /**
  * The transform fields a panel field writes ONE NUMBER onto.
@@ -21,24 +21,30 @@ import { flipSelection } from '@/features/editor/core/operations/flipSelection';
  * checker saying a word.
  */
 type PerElementField = 'x' | 'y' | 'width' | 'height' | 'rotation';
+type NumericTransformField = PerElementField | 'skew';
+
+const NUMERIC_TRANSFORM_PROPERTIES = {
+  x: PROPERTY_TARGET.transform.x,
+  y: PROPERTY_TARGET.transform.y,
+  width: PROPERTY_TARGET.transform.width,
+  height: PROPERTY_TARGET.transform.height,
+  rotation: PROPERTY_TARGET.transform.rotation,
+  skew: PROPERTY_TARGET.transform.skew,
+} as const;
 
 const QUARTER_TURN_DEGREES = 90;
 
 /**
  * Reactive transform bindings for a selection.
  *
- * Every write — single or multi, scrub or typed — produces per-id FULL-transform
- * component PATCHES and hands them to the live-edit binding (`useLiveEditSession().write`):
- * a scrub-drag previews each patch on the presence overlay every frame and
+ * Every write — single or multi, scrub or typed — produces exact transform
+ * property intents and hands them to the live-edit binding: a scrub previews
+ * each batch on the LocalScene overlay every frame and
  * collapses to ONE labeled undo entry on release (pause-proof); a typed edit
- * writes a single atomic. The hook never mutates the graph itself — the gesture's
- * commit applies the patches.
- *
- * A panel transform patch is explicitly parent-local. Preview and commit carry
- * the same full local component, so an affine parent never needs to be reduced
- * to an offset or reconstructed at the product boundary. For a line/arrow, X/Y
- * are the minimum endpoint coordinates; changing either translates the stored
- * canonical transform without changing its length or rotation.
+ * writes a single atomic. Semantic values are canonical LOCAL component values;
+ * projection and commit share that contract. For a line/arrow, X/Y are the
+ * minimum endpoint coordinates; changing either translates the stored canonical
+ * transform without changing its length or rotation.
  *
  * EVERY FIELD WRITES PER ELEMENT, AND SO DOES A MULTI-SELECTION. Typing a number
  * sets it on each selected element independently: three elements at 10°, 45° and
@@ -82,10 +88,10 @@ const QUARTER_TURN_DEGREES = 90;
  *   per-element behavior for one node. From two nodes upward it reflects each
  *   renderer-published selection scope around that scope's visible box.
  */
-export function useTransform(ids: readonly string[]) {
+export function useTransform(targets: readonly ResolvedSceneTarget[]) {
   const { write } = useLiveEditSession();
-  const nodes = useSceneNodes(ids);
-  const read = useNodeReader(ids, nodes);
+  const nodes = targets.map(({ node }) => node);
+  const read = useNodeReader(nodes);
 
   const isLineOrArrow =
     nodes.length > 0 &&
@@ -94,49 +100,23 @@ export function useTransform(ids: readonly string[]) {
   const rotation = read((n) => n.components.transform.rotation);
 
   /**
-   * Build a per-id FULL-transform LOCAL patch from a LOCAL partial: spread the
-   * node's current transform and apply the change. Returns
-   * `null` when the node is gone.
-   *
-   * The partial arrives as a FUNCTION OF THE NODE, so this is the one place that
-   * looks the node up. Callers need it — the X/Y write reads the node's panel
-   * position, the flip reads its rotation and skew — and taking a plain object
-   * would make each of them repeat the lookup and the missing-node guard.
-   *
-   * The partial is typed against the transform COMPONENT — the one vocabulary
-   * for "some fields of a node's placement", shared with the canvas gestures.
-   * `flipTransform` produces `flipHorizontal` and `skew` as well as the box
-   * fields, and those have to be part of the checked contract rather than
-   * surviving on the spread alone.
+   * Build one exact transform property intent from a canonical local value.
    */
-  const transformTarget = (
-    graph: SceneGraphLike,
-    id: string,
-    localPartial: (node: BaseNode) => Partial<TransformComponent>,
-  ): NodeLiveEditIntent | null => {
-    const node = graph.getNode(id);
-    if (!node) return null;
-    const merged = { ...node.components.transform, ...localPartial(node) };
-    return {
-      kind: 'node',
-      id,
-      patch: { transform: merged },
-      transformSpace: 'local',
-    };
-  };
+  const transformIntent = (
+    target: SceneTarget,
+    field: NumericTransformField,
+    value: number,
+  ): EditIntent =>
+    createSetPropertyIntent(target, NUMERIC_TRANSFORM_PROPERTIES[field], value);
 
-  /** Read the graph, build per-id targets, dispatch to the gesture (no-op if empty). */
-  const emit = (
-    label: string,
-    build: (graph: SceneGraphLike) => (NodeLiveEditIntent | null)[],
-  ) => {
-    if (ids.length === 0) return;
-    const graph = requireGraph();
-    const targets = build(graph).filter(
-      (t): t is NodeLiveEditIntent => t !== null,
-    );
+  /** Build exact target intents and dispatch to the gesture (no-op if empty). */
+  const emit = (label: string, build: () => (EditIntent | null)[]) => {
     if (targets.length === 0) return;
-    write(label, targets);
+    const intents = build().filter(
+      (intent): intent is EditIntent => intent !== null,
+    );
+    if (intents.length === 0) return;
+    write(label, intents);
   };
 
   /**
@@ -152,9 +132,9 @@ export function useTransform(ids: readonly string[]) {
     field: PerElementField,
     valueFor: (node: BaseNode) => number,
   ) =>
-    emit(label, (g) =>
-      ids.map((id) =>
-        transformTarget(g, id, (node) => ({ [field]: valueFor(node) })),
+    emit(label, () =>
+      targets.map(({ target, node }) =>
+        transformIntent(target, field, valueFor(node)),
       ),
     );
 
@@ -180,23 +160,33 @@ export function useTransform(ids: readonly string[]) {
   };
 
   const writeFlip = (label: string, axis: FlipAxis) => {
-    if (ids.length >= 2) {
-      void flipSelection(ids, axis);
+    const nodeIds = targets.flatMap(({ target }) =>
+      target.kind === 'node' ? [target.nodeId] : [],
+    );
+    if (targets.length >= 2 && nodeIds.length === targets.length) {
+      void flipSelection(nodeIds, axis);
       return;
     }
-    emit(label, (g) =>
-      ids.map((id) =>
-        transformTarget(g, id, ({ components: { transform: t } }) =>
-          flipTransform(
-            {
-              flipHorizontal: t.flipHorizontal ?? false,
-              rotation: t.rotation,
-              skew: t.skew,
-            },
-            axis,
+    emit(label, () =>
+      targets.flatMap(({ target, node }) => {
+        const next = flipTransform(
+          {
+            flipHorizontal: node.components.transform.flipHorizontal ?? false,
+            rotation: node.components.transform.rotation,
+            skew: node.components.transform.skew,
+          },
+          axis,
+        );
+        return [
+          createSetPropertyIntent(
+            target,
+            PROPERTY_TARGET.transform.flipHorizontal,
+            next.flipHorizontal,
           ),
-        ),
-      ),
+          transformIntent(target, 'rotation', next.rotation),
+          transformIntent(target, 'skew', next.skew),
+        ];
+      }),
     );
   };
 

@@ -1,7 +1,7 @@
 import { hasComponent } from '../guards';
 import type { NodeComponents, NodeType } from '../types';
 import { DEFAULT_COMPONENT_CONFIG } from './baseDefinition';
-import type { ComponentConfig } from './types';
+import type { ComponentConfig, ComponentConfigMap } from './types';
 
 const DEFAULT = DEFAULT_COMPONENT_CONFIG;
 
@@ -45,8 +45,7 @@ const ROUNDED_BOX_TYPES: NodeType[] = [
   'image',
 ];
 
-/** Frame is the only type the component system materializes onto — a variant,
- *  a set and an instance are all frame-typed nodes carrying a marker. */
+/** Frame is the only type the component system materializes onto. */
 const COMPONENT_HOST_TYPES: NodeType[] = ['frame'];
 
 /** Declarative per-component node-type support. Only components whose meaning
@@ -69,19 +68,23 @@ const ALLOWED_NODE_TYPES: Partial<Record<keyof NodeComponents, NodeType[]>> = {
   image: ['image'],
   path: ['path'],
   radialShape: ['polygon', 'star'],
-  component: COMPONENT_HOST_TYPES,
   componentSet: COMPONENT_HOST_TYPES,
+  componentVariant: COMPONENT_HOST_TYPES,
+  componentLayer: LAID_OUT_TYPES,
   instance: COMPONENT_HOST_TYPES,
+  instanceOverrides: COMPONENT_HOST_TYPES,
   componentPropertyDefs: COMPONENT_HOST_TYPES,
   componentProperties: COMPONENT_HOST_TYPES,
 };
 
 /** Data carrier whose only non-default field is its node-type support. */
-function carrier(key: keyof NodeComponents): ComponentConfig {
+function carrier<Key extends keyof NodeComponents>(
+  key: Key,
+): ComponentConfig<Key> {
   return { ...DEFAULT, allowedNodeTypes: ALLOWED_NODE_TYPES[key] ?? null };
 }
 
-export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
+export const COMPONENT_CONFIG: ComponentConfigMap = {
   // ── Data carriers (no behavior beyond node-type support) ──
   transform: DEFAULT,
   appearance: DEFAULT,
@@ -104,25 +107,20 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   componentPropertyDefs: carrier('componentPropertyDefs'),
   componentPropertyRefs: DEFAULT,
   componentProperties: carrier('componentProperties'),
+  componentLayer: carrier('componentLayer'),
+  instanceOverrides: carrier('instanceOverrides'),
   valueSources: DEFAULT,
   variableModeOverrides: DEFAULT,
 
-  // ── Behavioral markers ──
-  // Variant marker: must live inside a componentSet, UNLESS this node IS a
-  // componentSet (which carries both markers — `component` + `componentSet`).
-  // Variants are hover-selected as a whole regardless of children, so we
-  // force `'body'` here; the componentSet-root case is carved out by
-  // `componentSet.suppressesHoverOverride` so the root falls back to frame's
-  // own `'body-when-empty'`.
-  component: {
+  // ── Component roles ──
+  // A variant is an explicit role and must be a direct ComponentSet child.
+  componentVariant: {
     ...DEFAULT,
     allowedNodeTypes: COMPONENT_HOST_TYPES,
     hoverBehaviorOverride: 'body',
     validate: ({ parent, child }) => {
-      if (!hasComponent(child, 'component')) return false; // gate: only variants are constrained
-      if (hasComponent(child, 'componentSet')) return false; // self is a componentSet → OK
-      if (!hasComponent(parent, 'componentSet')) return true; // parent lacks componentSet → block
-      return false;
+      if (!hasComponent(child, 'componentVariant')) return false;
+      return !hasComponent(parent, 'componentSet');
     },
   },
   // Accepts only nodes that are ALREADY its variants (parentId === own id).
@@ -161,12 +159,12 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
     validate: ({ parent, child, getAncestors, getDescendants }) => {
       const referencedSetIds = new Set<string>();
       if (hasComponent(child, 'instance')) {
-        referencedSetIds.add(child.components.instance.mainComponentId);
+        referencedSetIds.add(child.components.instance.componentSetId);
       }
       if (getDescendants) {
         for (const desc of getDescendants(child.id)) {
           if (hasComponent(desc, 'instance')) {
-            referencedSetIds.add(desc.components.instance.mainComponentId);
+            referencedSetIds.add(desc.components.instance.componentSetId);
           }
         }
       }

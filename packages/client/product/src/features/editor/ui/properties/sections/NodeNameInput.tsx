@@ -2,30 +2,48 @@ import { useRef, useState } from 'react';
 import { Component } from '@repo/ui-kit/icons';
 import type { NodeType } from '@repo/engine/nodes';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
-import { usePages } from '@/features/editor/core/hooks';
+import { usePages, useSceneWithVersion } from '@/features/editor/core/hooks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
-import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
+import { PROPERTY_TARGET } from '../propertyTargets';
+import { useEditSelection } from '../hooks/useEditSelection';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import { InstanceOptionsMenu } from '../instance-menu';
 
 /** Selected-node header — a compact panel header with a leading 24×24 icon,
  *  name, subtitle, and trailing action. Subtitle → the node's location
  *  (page › ancestor frames); right slot → a create-component action. */
-export function NodeNameInput({ nodeId }: { nodeId: string }) {
-  const nodeName = useSceneStore((s) => s.getNode(nodeId)?.name);
-  const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);
+export function NodeNameInput({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
+  const resolved = selection.targets[0];
+  const nodeName = resolved?.node.name;
+  const nodeType = resolved?.node.type;
+  const sceneNodeId =
+    resolved?.target.kind === 'node'
+      ? resolved.target.nodeId
+      : resolved?.target.instanceId;
+  const edit = useEditSelection(selection.targets);
+  const { getAncestors, getNode } = useSceneWithVersion();
 
   // Ancestor frames, top-down ("Hero › Card"). Returned as a string so the
   // selector re-renders only when the path text actually changes.
-  const ancestorPath = useSceneStore((s) => {
-    const g = s.graph;
-    if (!g) return '';
-    return g
-      .getAncestors(nodeId)
-      .map((a) => a.name)
-      .reverse()
-      .join(' › ');
-  });
+  const ancestorPath = sceneNodeId
+    ? (() => {
+        const ancestors = getAncestors(sceneNodeId)
+          .map((a) => a.name)
+          .reverse();
+        if (resolved?.target.kind === 'instance-layer') {
+          const rootName = getNode(sceneNodeId)?.name;
+          if (rootName) ancestors.push(rootName);
+        }
+        return ancestors.join(' › ');
+      })()
+    : '';
   const { pages, activePageId } = usePages();
   const pageName = pages.find((p) => p.id === activePageId)?.name ?? '';
   const location = [pageName, ancestorPath].filter(Boolean).join(' › ');
@@ -45,27 +63,31 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
       <ShapePreview type={nodeType} />
 
       <div className='flex min-w-0 flex-1 flex-col'>
-        {isEditing ? (
-          <NameInput
-            inputRef={inputRef}
-            name={nodeName}
-            onCommit={(next) => {
-              renameComponentNode({ nodeId, name: next }).catch(
-                (err: unknown) => console.error('Failed to rename node', err),
-              );
-              setIsEditing(false);
-            }}
-          />
-        ) : (
-          <button
-            type='button'
-            aria-label='Rename selected layer'
-            onClick={handleStartEdit}
-            className='max-w-full cursor-text truncate text-left text-section-label font-medium text-foreground group-hover:border-b group-hover:border-foreground-muted/20'
-          >
-            {nodeName}
-          </button>
-        )}
+        <PropertyDecisionBoundary
+          availability={selection.property(PROPERTY_TARGET.name)}
+        >
+          {isEditing ? (
+            <NameInput
+              inputRef={inputRef}
+              name={nodeName}
+              onCommit={(next) => {
+                edit('Rename node', ({ target }) =>
+                  createSetPropertyIntent(target, PROPERTY_TARGET.name, next),
+                );
+                setIsEditing(false);
+              }}
+            />
+          ) : (
+            <button
+              type='button'
+              aria-label='Rename selected layer'
+              onClick={handleStartEdit}
+              className='max-w-full cursor-text truncate text-left text-section-label font-medium text-foreground group-hover:border-b group-hover:border-foreground-muted/20'
+            >
+              {nodeName}
+            </button>
+          )}
+        </PropertyDecisionBoundary>
         {location && (
           <span className='truncate text-caption font-[350] text-foreground-subtle'>
             {location}
@@ -73,15 +95,24 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
         )}
       </div>
 
-      <button
-        type='button'
-        onClick={() => void createComponentFromSelection()}
-        aria-label='Create component'
-        title='Create component'
-        className='shrink-0 cursor-pointer text-editor-label-muted transition-colors hover:text-foreground-secondary'
-      >
-        <Component size={16} />
-      </button>
+      {(resolved?.rootInstance || resolved?.target.kind === 'node') && (
+        <div className='flex shrink-0 items-center gap-1'>
+          {resolved?.rootInstance && (
+            <InstanceOptionsMenu targets={[resolved.target]} />
+          )}
+          {resolved?.target.kind === 'node' && (
+            <button
+              type='button'
+              onClick={() => void createComponentFromSelection()}
+              aria-label='Create component'
+              title='Create component'
+              className='shrink-0 cursor-pointer text-editor-label-muted transition-colors hover:text-foreground-secondary'
+            >
+              <Component size={16} />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

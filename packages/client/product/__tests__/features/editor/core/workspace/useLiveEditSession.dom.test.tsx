@@ -18,19 +18,18 @@
  *
  * Asserts against the real graph, undo stack, and LocalScene overlay.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import type { NodeLiveEditIntent } from '@repo/renderer';
+import type { EditIntent } from '@repo/engine/operations';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import {
   useLiveEditSession,
   useOwnedLiveEditSession,
@@ -49,9 +48,14 @@ async function setup(): Promise<{
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
   useCanvasPreferencesStore.setState(DEFAULT_CANVAS_PREFERENCES);
-  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `t-${crypto.randomUUID()}`,
+  });
   const page = doc.getPages()[0];
-  page.sceneGraph.addNode({ ...createTestNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
+  page.sceneGraph.addNode({
+    ...createTestNode('rect', { appearance: { opacity: 1 } }),
+    id: 'a',
+  });
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
   // Publish a LocalScene bound to the active graph — the same handle production
@@ -69,15 +73,15 @@ const graphOf = (doc: WorkspaceDoc) => doc.getPages()[0].sceneGraph;
 const opacity = (doc: WorkspaceDoc) =>
   graphOf(doc).getNode('a')?.components.appearance.opacity;
 
-/**
- * A full-appearance node override that changes only opacity. Reads the CURRENT
- * committed appearance — which, mid-gesture, is still the pristine value — so the
- * spread doubles as a check that previews never mutate the committed node.
- */
-const previewOpacity = (doc: WorkspaceDoc, v: number): NodeLiveEditIntent => ({
-  kind: 'node',
-  id: 'a',
-  patch: { appearance: { ...graphOf(doc).getNode('a')!.components.appearance, opacity: v } },
+const previewOpacity = (value: number): EditIntent => ({
+  kind: 'set-property',
+  target: { kind: 'node', nodeId: 'a' },
+  property: {
+    kind: 'component-field',
+    component: 'appearance',
+    path: ['opacity'],
+  },
+  value,
 });
 
 describe('useLiveEditSession', () => {
@@ -90,7 +94,9 @@ describe('useLiveEditSession', () => {
 
     act(() => {
       result.current.begin();
-      for (const v of [0.9, 0.8, 0.7, 0.6]) result.current.preview(previewOpacity(doc, v));
+      for (const v of [0.9, 0.8, 0.7, 0.6]) {
+        result.current.preview([previewOpacity(v)]);
+      }
     });
 
     // The committed graph is untouched: no value change, no version bump, no
@@ -99,7 +105,9 @@ describe('useLiveEditSession', () => {
     expect(graph.getVersion()).toBe(versionBefore);
     expect(doc.undo.undoStackLength).toBe(base);
     expect(localScene.isOverridden('a')).toBe(true);
-    expect(localScene.getEffectiveNode('a')!.components.appearance.opacity).toBe(0.6);
+    expect(
+      localScene.getEffectiveNode('a')!.components.appearance.opacity,
+    ).toBe(0.6);
 
     await act(async () => {
       await result.current.commit('Opacity');
@@ -123,14 +131,14 @@ describe('useLiveEditSession', () => {
 
     act(() => {
       result.current.begin();
-      result.current.preview(previewOpacity(doc, 0.8));
+      result.current.preview([previewOpacity(0.8)]);
     });
     // Hold longer than the UndoManager's 500ms capture window, then preview
     // again. REAL time (lib0's clock captured Date.now at import, so fake timers
     // can't move it).
     await new Promise((r) => setTimeout(r, 600));
     act(() => {
-      result.current.preview(previewOpacity(doc, 0.6));
+      result.current.preview([previewOpacity(0.6)]);
     });
     await act(async () => {
       await result.current.commit('Opacity');
@@ -148,7 +156,7 @@ describe('useLiveEditSession', () => {
 
     act(() => {
       result.current.begin();
-      result.current.preview(previewOpacity(doc, 0.3));
+      result.current.preview([previewOpacity(0.3)]);
     });
     expect(opacity(doc)).toBe(1);
     expect(localScene.isOverridden('a')).toBe(true);
@@ -167,7 +175,7 @@ describe('useLiveEditSession', () => {
     const { result } = renderHook(() => useLiveEditSession(), { wrapper });
     act(() => {
       result.current.begin();
-      result.current.preview(previewOpacity(doc, 0.3));
+      result.current.preview([previewOpacity(0.3)]);
     });
     expect(localScene.isOverridden('a')).toBe(true);
 
@@ -188,7 +196,7 @@ describe('useLiveEditSession', () => {
     await act(async () => {
       const owner = result.current.begin();
       for (const v of [0.9, 0.8, 0.7, 0.6]) {
-        result.current.write('Opacity', [previewOpacity(doc, v)], owner);
+        result.current.write('Opacity', [previewOpacity(v)], owner);
       }
       await result.current.commit('Opacity', owner);
     });
@@ -208,9 +216,9 @@ describe('useLiveEditSession', () => {
 
     act(() => {
       firstOwner = result.current.begin();
-      result.current.preview(previewOpacity(doc, 0.3), firstOwner);
+      result.current.preview([previewOpacity(0.3)], firstOwner);
       secondOwner = result.current.begin();
-      result.current.preview(previewOpacity(doc, 0.6), secondOwner);
+      result.current.preview([previewOpacity(0.6)], secondOwner);
 
       // The first input can unmount after the second input has taken ownership.
       // Its cleanup must not release the second input's overlay.
@@ -218,7 +226,9 @@ describe('useLiveEditSession', () => {
     });
 
     expect(localScene.isOverridden('a')).toBe(true);
-    expect(localScene.getEffectiveNode('a')!.components.appearance.opacity).toBe(0.6);
+    expect(
+      localScene.getEffectiveNode('a')!.components.appearance.opacity,
+    ).toBe(0.6);
 
     await act(async () => {
       await result.current.commit('Opacity', secondOwner);
@@ -235,140 +245,23 @@ describe('useLiveEditSession', () => {
 
     act(() => {
       first.result.current.begin();
-      first.result.current.preview(previewOpacity(doc, 0.3));
+      first.result.current.preview([previewOpacity(0.3)]);
       second.result.current.begin();
-      second.result.current.preview(previewOpacity(doc, 0.6));
+      second.result.current.preview([previewOpacity(0.6)]);
       first.unmount();
     });
 
-    expect(localScene.getEffectiveNode('a')!.components.appearance.opacity).toBe(0.6);
+    expect(
+      localScene.getEffectiveNode('a')!.components.appearance.opacity,
+    ).toBe(0.6);
     await act(async () => second.result.current.commit('Opacity'));
     expect(opacity(doc)).toBe(0.6);
   });
 
-  it('a nested-node local-transform scrub previews and commits the identical local box', async () => {
+  it('a nested-node transform scrub previews and commits canonical local coordinates', async () => {
     const { doc, wrapper } = await setup();
     const graph = graphOf(doc);
     // Frame at world (200, 100); child at local (10, 20) → world (210, 120).
-    graph.addNode({ ...createNode('frame', { transform: { x: 200, y: 100, width: 400, height: 400 , rotation: 0 } }), id: 'f' });
-    graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50 , rotation: 0 } }), id: 'c' }, 'f');
-    doc.undo.stopCapturing();
-    const base = doc.undo.undoStackLength;
-
-    // Intent: move the child to LOCAL x = 55. The panel transport carries the
-    // complete parent-local box unchanged through preview and commit.
-    const localTargetX = 55;
-    const target: NodeLiveEditIntent = {
-      kind: 'node',
-      id: 'c',
-      patch: {
-        transform: { x: localTargetX, y: 20, width: 50, height: 50, rotation: 0 },
-      },
-      transformSpace: 'local',
-    };
-
-    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
-    act(() => {
-      result.current.begin('local-transform');
-      result.current.preview(target);
-    });
-    expect(presenceProvider.getLocalPresence()?.kind).toBe('local-transform');
-    expect(presenceProvider.getLocalPresence()?.overrides.get('c')?.transform).toEqual(
-      target.patch.transform,
-    );
-    // Committed graph is pristine during the preview.
-    expect(graph.getNode('c')?.components.transform.x).toBe(10);
-
-    await act(async () => {
-      await result.current.commit('Move');
-    });
-
-    // Commit writes the same parent-local component previewed above.
-    expect(doc.undo.undoStackLength).toBe(base + 1);
-    expect(graph.getNode('c')?.components.transform.x).toBe(localTargetX);
-    expect(graph.getNode('c')?.components.transform.y).toBe(20);
-  });
-
-  it('rejects active and discrete writes that mix local and world transform spaces', async () => {
-    const { doc, wrapper } = await setup();
-    const graph = graphOf(doc);
-    graph.addNode({ ...createTestNode('rect'), id: 'b' });
-    doc.undo.stopCapturing();
-    const undoBefore = doc.undo.undoStackLength;
-    const a = graph.getNode('a')!.components.transform;
-    const b = graph.getNode('b')!.components.transform;
-    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
-    const mixedIntents: readonly NodeLiveEditIntent[] = [
-      {
-        kind: 'node',
-        id: 'a',
-        patch: { transform: { ...a, x: 10 } },
-        transformSpace: 'local',
-      },
-      {
-        kind: 'node',
-        id: 'b',
-        patch: { transform: { ...b, x: 20 } },
-        transformSpace: 'world',
-      },
-    ];
-
-    const owner = result.current.begin('local-transform');
-    expect(() => result.current.write('Mixed spaces', mixedIntents, owner))
-      .toThrow(/transform space/i);
-    expect(presenceProvider.getLocalPresence()).toBeNull();
-    result.current.cancel(owner);
-
-    expect(() => result.current.write('Mixed spaces', mixedIntents))
-      .toThrow(/mixes transform spaces/i);
-
-    expect(graph.getNode('a')?.components.transform).toEqual(a);
-    expect(graph.getNode('b')?.components.transform).toEqual(b);
-    expect(doc.undo.undoStackLength).toBe(undoBefore);
-  });
-
-  it('validates the entire active batch against its transform space before any preview', async () => {
-    const { doc, localScene, wrapper } = await setup();
-    const graph = graphOf(doc);
-    const original = graph.getNode('a')!.components.transform;
-    const undoBefore = doc.undo.undoStackLength;
-    const atomic = vi.spyOn(doc, 'atomic');
-    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
-    const owner = result.current.begin('local-transform');
-
-    expect(() =>
-      result.current.write(
-        'Rejected batch',
-        [
-          previewOpacity(doc, 0.25),
-          {
-            kind: 'node',
-            id: 'a',
-            patch: { transform: { ...original, x: 99 } },
-            transformSpace: 'world',
-          },
-        ],
-        owner,
-      ),
-    ).toThrow(/transform space/i);
-
-    expect(presenceProvider.getLocalPresence()).toBeNull();
-    expect(localScene.isOverridden('a')).toBe(false);
-    expect(opacity(doc)).toBe(1);
-
-    await act(async () => {
-      await result.current.commit('Rejected batch', owner);
-    });
-
-    expect(atomic).not.toHaveBeenCalled();
-    expect(graph.getNode('a')?.components.transform).toEqual(original);
-    expect(doc.undo.undoStackLength).toBe(undoBefore);
-    atomic.mockRestore();
-  });
-
-  it('treats an omitted transform space as world for a discrete nested-node write', async () => {
-    const { doc, wrapper } = await setup();
-    const graph = graphOf(doc);
     graph.addNode({
       ...createNode('frame', {
         transform: { x: 200, y: 100, width: 400, height: 400, rotation: 0 },
@@ -385,39 +278,53 @@ describe('useLiveEditSession', () => {
       'f',
     );
     doc.undo.stopCapturing();
+    const base = doc.undo.undoStackLength;
+
+    const localTargetX = 55;
+    const target: EditIntent = {
+      kind: 'set-property',
+      target: { kind: 'node', nodeId: 'c' },
+      property: {
+        kind: 'component-field',
+        component: 'transform',
+        path: ['x'],
+      },
+      value: localTargetX,
+    };
+
     const { result } = renderHook(() => useLiveEditSession(), { wrapper });
-
     act(() => {
-      result.current.write('World transform', [
-        {
-          kind: 'node',
-          id: 'c',
-          patch: {
-            transform: { x: 255, y: 120, width: 50, height: 50, rotation: 0 },
-          },
-        },
-      ]);
+      result.current.begin();
+      result.current.preview([target]);
+    });
+    // Committed graph is pristine during the preview.
+    expect(graph.getNode('c')?.components.transform.x).toBe(10);
+
+    await act(async () => {
+      await result.current.commit('Move');
     });
 
-    await vi.waitFor(() => {
-      expect(graph.getNode('c')?.components.transform).toMatchObject({
-        x: 55,
-        y: 20,
-      });
-    });
+    // Preview and commit share the same canonical local value.
+    expect(doc.undo.undoStackLength).toBe(base + 1);
+    expect(graph.getNode('c')?.components.transform.x).toBe(localTargetX);
+    expect(graph.getNode('c')?.components.transform.y).toBe(20);
   });
 
   it('a canvas-background drag previews locally and commits only the user preference', async () => {
     const { doc, wrapper } = await setup();
     const base = doc.undo.undoStackLength;
     const before = useCanvasPreferencesStore.getState().background;
-    const { result } = renderHook(() => useOwnedCanvasBackgroundLiveEditSession(), { wrapper });
+    const { result } = renderHook(
+      () => useOwnedCanvasBackgroundLiveEditSession(),
+      { wrapper },
+    );
 
     const bgAt = (color: string) => ({ ...before, color });
 
     act(() => {
       result.current.begin();
-      for (const c of ['#111111', '#222222', '#333333']) result.current.preview(bgAt(c));
+      for (const c of ['#111111', '#222222', '#333333'])
+        result.current.preview(bgAt(c));
     });
 
     expect(useCanvasPreferencesStore.getState().background).toEqual(before);
@@ -428,14 +335,19 @@ describe('useLiveEditSession', () => {
     });
 
     expect(doc.undo.undoStackLength).toBe(base);
-    expect(useCanvasPreferencesStore.getState().background.color).toBe('#333333');
+    expect(useCanvasPreferencesStore.getState().background.color).toBe(
+      '#333333',
+    );
   });
 
   it('cancel on a canvas-background scrub leaves the local preference unchanged', async () => {
     const { doc, wrapper } = await setup();
     const base = doc.undo.undoStackLength;
     const before = useCanvasPreferencesStore.getState().background;
-    const { result } = renderHook(() => useOwnedCanvasBackgroundLiveEditSession(), { wrapper });
+    const { result } = renderHook(
+      () => useOwnedCanvasBackgroundLiveEditSession(),
+      { wrapper },
+    );
 
     act(() => {
       result.current.begin();
@@ -446,5 +358,4 @@ describe('useLiveEditSession', () => {
     expect(useCanvasPreferencesStore.getState().background).toEqual(before);
     expect(doc.undo.undoStackLength).toBe(base);
   });
-
 });

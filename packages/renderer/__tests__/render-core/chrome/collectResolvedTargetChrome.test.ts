@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import {
+  mapAffinePoint,
+  transformAffine,
+  type Affine2D,
+} from '@repo/engine/geometry';
+import { createTestNode } from '@repo/engine/testing';
+import {
+  componentLayerId,
+  nodeSceneTarget,
+  type ResolvedSceneTarget,
+} from '@repo/engine/scene';
+import {
+  resolvedTargetHoverChrome,
+  resolvedTargetSelectionChrome,
+} from '../../../src/render-core/chrome/collectResolvedTargetChrome';
+import type { FlatChromeBox } from '../../../src/render-core/chrome/encodeChrome';
+
+function resolvedLayer(worldAffine?: Affine2D): ResolvedSceneTarget {
+  const root = createTestNode('frame', {
+    instance: { componentSetId: 'set', variantId: 'variant' },
+    instanceOverrides: { properties: [] },
+  });
+  root.id = 'instance';
+  const id = componentLayerId('label');
+  const source = createTestNode('rect', {
+    transform: { x: 0, y: 0, width: 40, height: 20, rotation: 0 },
+    componentLayer: { id },
+  });
+  source.id = 'source-label';
+  return {
+    target: { kind: 'instance-layer', instanceId: root.id, layerPath: [id] },
+    node: source,
+    sourceNode: source,
+    rootInstance: root,
+    layerPath: [id],
+    parentTarget: nodeSceneTarget(root.id),
+    worldAffine:
+      worldAffine ??
+      transformAffine({
+        x: 120,
+        y: 80,
+        width: 40,
+        height: 20,
+        rotation: 30,
+      }),
+    clipChain: [],
+  };
+}
+
+function chromeCorners(box: FlatChromeBox): readonly { x: number; y: number }[] {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const cos = Math.cos(box.rotation);
+  const sin = Math.sin(box.rotation);
+  const sinSkew = Math.sin(box.skew);
+  const cosSkew = Math.cos(box.skew);
+  return [
+    [box.x, box.y],
+    [box.x + box.w, box.y],
+    [box.x + box.w, box.y + box.h],
+    [box.x, box.y + box.h],
+  ].map(([x, y]) => {
+    const ox = x! - cx;
+    const oy = y! - cy;
+    const sx = ox + oy * sinSkew;
+    const sy = oy * cosSkew;
+    return {
+      x: cx + sx * cos - sy * sin,
+      y: cy + sx * sin + sy * cos,
+    };
+  });
+}
+
+describe('resolved instance target chrome', () => {
+  it('draws a component-accent selection outline without concrete-node controls', () => {
+    const chrome = resolvedTargetSelectionChrome(resolvedLayer(), true);
+
+    expect(chrome).toMatchObject({
+      usesComponentAccent: true,
+      isPrimary: true,
+      showHandles: false,
+      isDropTarget: false,
+      handleMask: 0,
+      bbox: { x: 120, y: 80, w: 40, h: 20 },
+    });
+  });
+
+  it('suppresses hover when the same logical target is selected', () => {
+    const target = resolvedLayer();
+
+    expect(resolvedTargetHoverChrome(target, false)).not.toBeNull();
+    expect(resolvedTargetHoverChrome(target, true)).toBeNull();
+  });
+
+  it('projects a mirrored and skewed resolved layer without losing its flip geometry', () => {
+    const affine = transformAffine({
+      x: 120,
+      y: 80,
+      width: 40,
+      height: 20,
+      rotation: 30,
+      skew: 18,
+      flipHorizontal: true,
+    });
+    const chrome = resolvedTargetSelectionChrome(resolvedLayer(affine), true);
+    const actual = chromeCorners(chrome.bbox);
+    const expected = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 20 },
+      { x: 0, y: 20 },
+    ].map((point) => mapAffinePoint(affine, point));
+
+    for (const point of expected) {
+      expect(
+        actual.some(
+          (candidate) =>
+            Math.abs(candidate.x - point.x) < 1e-9 &&
+            Math.abs(candidate.y - point.y) < 1e-9,
+        ),
+      ).toBe(true);
+    }
+  });
+});

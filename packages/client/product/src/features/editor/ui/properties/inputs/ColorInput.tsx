@@ -10,16 +10,14 @@ import { Input } from '@repo/ui-kit/inputs/Input';
 import {
   applyColorModifier,
   asPureReference,
-  bindingTargetKey,
   makeEvalContext,
   type BindingTarget,
 } from '@repo/engine/variables';
 import { useVariablePicker } from '@/features/editor/core/values/hooks';
-import type { NodeLiveEditIntent } from '@repo/renderer';
+import type { BindingEditIntent } from '@repo/engine/operations';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setColorBase } from '@/features/editor/core/operations/values';
-import { useSceneNode } from '@/features/editor/core/stores/scene';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
 import { ColorAdvancedSection } from '@/features/editor/ui/values/color/ColorAdvancedSection';
 import { EditorColorPickerPopover } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
@@ -61,7 +59,6 @@ export function ColorInput({
   ariaLabel = 'Edit color',
 }: ColorInputProps) {
   const doc = useWorkspaceDoc();
-  const node = useSceneNode(nodeId ?? '');
   // A color drag fires onChange every frame; open a batch-on-release session so
   // the whole drag lands as one undo entry. Both the source and resolved paint
   // are written into the active gesture overlay.
@@ -98,17 +95,12 @@ export function ColorInput({
     setColorAnchor(e.currentTarget as HTMLElement);
   }
 
-  function bindingRemovalIntent(): NodeLiveEditIntent | null {
-    if (!binding || !target || !nodeId || !node) return null;
-    const key = bindingTargetKey(target);
-    const current = node.components.valueSources?.sources;
-    if (!current?.[key]) return null;
-    const sources = { ...current };
-    delete sources[key];
+  function bindingRemovalIntent(): BindingEditIntent | null {
+    if (!binding || !target || !nodeId) return null;
     return {
-      kind: 'node',
-      id: nodeId,
-      patch: { valueSources: { sources } },
+      kind: 'clear-binding',
+      target: { kind: 'node', nodeId },
+      binding: target,
     };
   }
 
@@ -119,17 +111,12 @@ export function ColorInput({
         // the modifier-resolved paint. The node live-edit projection merges these component keys
         // and commits their final values in one atomic on pointer-up.
         const source = rgbaToHex8(p.color);
-        const sourceKey = bindingTargetKey(target);
-        const sources = node?.components.valueSources?.sources ?? {};
         write('Edit color modifier', [
           {
-            kind: 'node',
-            id: nodeId,
-            patch: {
-              valueSources: {
-                sources: { ...sources, [sourceKey]: { ...binding, source } },
-              },
-            },
+            kind: 'set-binding-source',
+            target: { kind: 'node', nodeId },
+            binding: target,
+            source: { ...binding, source },
           },
         ]);
         const resolved =

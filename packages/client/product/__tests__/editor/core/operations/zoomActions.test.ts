@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextZoomLevel, zoomViewportToPoint } from '@repo/engine/geometry';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { focusNodes } from '@/features/editor/core/operations/interactive';
-import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
+import {
+  attachSceneGraph,
+  useSceneStore,
+} from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import {
@@ -55,7 +59,11 @@ describe('zoom actions', () => {
       if (detachScene) detachScene();
     } finally {
       try {
-        useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+        useSceneStore.setState({
+          graph: null,
+          version: 0,
+          structuralVersion: 0,
+        });
         if (doc) await doc.destroy();
       } finally {
         detachScene = null;
@@ -72,7 +80,9 @@ describe('zoom actions', () => {
 
     zoomIn();
 
-    expect(viewport()).toEqual(zoomViewportToPoint(before, 400, 300, nextZoomLevel(1.25, 1)));
+    expect(viewport()).toEqual(
+      zoomViewportToPoint(before, 400, 300, nextZoomLevel(1.25, 1)),
+    );
   });
 
   it('zooms out around the canvas centre using the previous discrete level', () => {
@@ -82,7 +92,9 @@ describe('zoom actions', () => {
 
     zoomOut();
 
-    expect(viewport()).toEqual(zoomViewportToPoint(before, 400, 300, nextZoomLevel(1.25, -1)));
+    expect(viewport()).toEqual(
+      zoomViewportToPoint(before, 400, 300, nextZoomLevel(1.25, -1)),
+    );
   });
 
   it('zooms to 100% while preserving the canvas-centre world point', () => {
@@ -98,18 +110,21 @@ describe('zoom actions', () => {
   it.each([
     { width: 0, height: 600 },
     { width: 800, height: 0 },
-  ])('does not change the viewport when the canvas is unmeasured ($width×$height)', ({ width, height }) => {
-    useCanvasViewportSizeStore.getState().setSize(width, height);
+  ])(
+    'does not change the viewport when the canvas is unmeasured ($width×$height)',
+    ({ width, height }) => {
+      useCanvasViewportSizeStore.getState().setSize(width, height);
 
-    for (const action of [zoomIn, zoomOut, zoomTo100]) {
-      useViewportStore.getState().setViewport({ x: 120, y: 80, scale: 1.25 });
-      const before = viewport();
+      for (const action of [zoomIn, zoomOut, zoomTo100]) {
+        useViewportStore.getState().setViewport({ x: 120, y: 80, scale: 1.25 });
+        const before = viewport();
 
-      action();
+        action();
 
-      expect(viewport()).toEqual(before);
-    }
-  });
+        expect(viewport()).toEqual(before);
+      }
+    },
+  );
 
   it('fits the active scene roots', () => {
     fitCanvas();
@@ -118,7 +133,9 @@ describe('zoom actions', () => {
   });
 
   it('fits the current selection', () => {
-    useSelectionStore.getState().setSelection(['root-b', 'root-a']);
+    useSelectionStore
+      .getState()
+      .setSelection(nodeSceneTargets(['root-b', 'root-a']));
 
     fitSelection();
 

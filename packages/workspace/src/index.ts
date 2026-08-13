@@ -129,6 +129,19 @@ export {
 } from './plugin-data/PluginDataStore';
 export { atomicWithStackItemMeta } from './atomic/atomicWithStackItemMeta';
 export * from './operations/candidate';
+export {
+  applyEditIntents,
+  type ApplyEditIntentsInput,
+} from './operations/applyEditIntents';
+export {
+  planResetInstanceTargets,
+  resetInstanceTargets,
+  type PlanResetInstanceTargetsInput,
+  type ResetInstanceTargetRequest,
+  type ResetInstanceTargetUpdate,
+  type ResetInstanceTargetsPlan,
+} from './operations/resetInstanceTargets';
+export { resolveSetInstancePropertyIntent } from './operations/resolveSetInstancePropertyIntent';
 export * from './snapshots';
 export {
   propagateValueSources,

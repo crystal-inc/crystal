@@ -40,7 +40,7 @@ export class StagedPathCreation {
 
   preview(node: BaseNode, parentId: string | null): void {
     if (this.terminal) throw new Error('StagedPathCreation is already terminal');
-    const snapshot = cloneNode(node);
+    const snapshot = cloneNode(node, 'variant');
     const previous = this.staged;
     if (previous && previous.node.id !== snapshot.id) {
       throw new Error('StagedPathCreation cannot change node identity');

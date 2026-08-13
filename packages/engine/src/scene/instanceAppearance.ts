@@ -4,6 +4,7 @@ import type {
   CollectionKey,
   SceneGraphLike,
 } from './SceneGraphLike';
+import type { ComponentIndexReader } from './ComponentIndexReader';
 
 /**
  * Resolve one appearance collection as it is presented by a node.
@@ -23,7 +24,7 @@ function resolveInstanceCollection<K extends CollectionKey>(
 
   const instance = node.components.instance;
   if (instance === undefined) return undefined;
-  return graph.getNode(instance.activeVariantId)?.components[key] as
+  return graph.getNode(instance.variantId)?.components[key] as
     | NonNullable<NodeComponents[K]>
     | undefined;
 }
@@ -44,6 +45,49 @@ export function resolveInstanceCollectionItems<K extends CollectionKey>(
   key: K,
 ): readonly CollectionItem<K>[] | undefined {
   const collection = resolveInstanceCollection(graph, node, key);
+  return collection === undefined
+    ? undefined
+    : (collection as Record<K, readonly CollectionItem<K>[]>)[key];
+}
+
+export interface ResolveInstanceCollectionItemsInput {
+  readonly pageId: string;
+  readonly graph: Pick<SceneGraphLike, 'getNode'>;
+  readonly components: ComponentIndexReader;
+}
+
+/**
+ * Resolve one effective instance collection through the page-qualified
+ * component index. The active graph remains the fallback for detached or
+ * legacy source-less instances, while a resolved source scene is authoritative
+ * for cross-page components.
+ */
+export function resolveInstanceCollectionItemsFromSource<
+  K extends CollectionKey,
+>(
+  input: ResolveInstanceCollectionItemsInput,
+  node: BaseNode,
+  key: K,
+): readonly CollectionItem<K>[] | undefined {
+  const own = node.components[key];
+  if (own !== undefined) {
+    return (own as Record<K, readonly CollectionItem<K>[]>)[key];
+  }
+
+  const instance = node.components.instance;
+  if (instance === undefined) return undefined;
+  const source = input.components.resolveComponentSet({
+    pageId: input.pageId,
+    nodeId: instance.componentSetId,
+  });
+  const variant = source
+    ? input.components.getVariant({
+        pageId: source.address.pageId,
+        componentSetId: source.address.nodeId,
+        variantId: instance.variantId,
+      })
+    : input.graph.getNode(instance.variantId);
+  const collection = variant?.components[key];
   return collection === undefined
     ? undefined
     : (collection as Record<K, readonly CollectionItem<K>[]>)[key];

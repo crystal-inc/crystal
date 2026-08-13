@@ -255,14 +255,39 @@ test("rejects source symlinks instead of silently skipping them", () => {
   ]);
 });
 
-test("allows only the validated packages/ai workspace link", () => {
+test("allows validated workspace links declared in the link manifest", () => {
   const root = mkdtempSync(
-    join(tmpdir(), "platform-boundaries-approved-ai-link-"),
+    join(tmpdir(), "platform-boundaries-approved-workspace-links-"),
   );
   const aiTarget = join(root, ".private", "glaze-ai", "packages", "ai");
+  const serverTarget = join(
+    root,
+    ".private",
+    "glaze-server",
+    "apps",
+    "server",
+  );
   mkdirSync(aiTarget, { recursive: true });
+  mkdirSync(serverTarget, { recursive: true });
   mkdirSync(join(root, "packages"), { recursive: true });
+  mkdirSync(join(root, "apps"), { recursive: true });
+  mkdirSync(join(root, "scripts"), { recursive: true });
+  writeFileSync(
+    join(root, "scripts", "links.manifest.sh"),
+    [
+      "LINKS=(",
+      "  # private workspace links (validated by their resolved targets)",
+      '  "packages/ai|../.private/glaze-ai/packages/ai"',
+      '  "apps/server|../.private/glaze-server/apps/server"',
+      ")",
+      "",
+    ].join("\n"),
+  );
   symlinkSync("../.private/glaze-ai/packages/ai", join(root, "packages", "ai"));
+  symlinkSync(
+    "../.private/glaze-server/apps/server",
+    join(root, "apps", "server"),
+  );
 
   const result = runChecker(root);
 
@@ -275,7 +300,17 @@ test("rejects unapproved and repointed top-level workspace links", () => {
     join(tmpdir(), "platform-boundaries-invalid-workspace-links-"),
   );
   mkdirSync(join(root, "packages"), { recursive: true });
+  mkdirSync(join(root, "scripts"), { recursive: true });
   writeFileSync(join(root, "outside.ts"), "export {};\n");
+  writeFileSync(
+    join(root, "scripts", "links.manifest.sh"),
+    [
+      "LINKS=(",
+      '  "packages/ai|../.private/glaze-ai/packages/ai"',
+      ")",
+      "",
+    ].join("\n"),
+  );
   symlinkSync("../outside.ts", join(root, "packages", "ai"));
   symlinkSync("../outside.ts", join(root, "packages", "other"));
 

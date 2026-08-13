@@ -119,14 +119,14 @@ function prepareVariantAsInstance(
 
   const instance = createInstanceNode({
     transform,
-    mainComponentId: setId,
-    activeVariantId: variant.id,
+    componentSetId: setId,
+    variantId: variant.id,
   });
   return [{ ...instance, parentId: targetParentId }];
 }
 
 function prepareGeneric(graph: SceneGraphLike, source: BaseNode): BaseNode[] {
-  const clones = deepCloneSubtree(graph, source.id);
+  const clones = deepCloneSubtree(graph, source.id, 'independent');
   if (clones.length === 0) return [];
   // deepCloneSubtree returns root at index 0 with parentId=null; reparent to source's parent.
   const root: BaseNode = { ...clones[0]!, parentId: source.parentId };

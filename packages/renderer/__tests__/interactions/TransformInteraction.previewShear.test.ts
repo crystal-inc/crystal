@@ -34,8 +34,13 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache, type HandlePosition, type Point } from '@repo/engine/geometry';
-import type { CanvasStateProvider } from '../../src/types';
+import {
+  WorldTransformCache,
+  type HandlePosition,
+  type Point,
+} from '@repo/engine/geometry';
+import { nodeSelection } from '../_sceneSelection';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
@@ -79,16 +84,19 @@ function ptr(type: string, x: number, y: number): PointerEvent {
 function makeCtx(graph: Graph, selectedIds: Set<string>) {
   let lastPresence: GesturePresence | null = null;
 
-  const state = {
+  const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => VIEWPORT,
     getEditingState: () => ({ nodeId: null }),
-    commit: async (_label: string, fn: (scene: Graph) => void): Promise<void> => {
+    commit: async (
+      _label: string,
+      fn: (scene: Graph) => void,
+    ): Promise<void> => {
       fn(graph);
     },
     commitEphemeral: (write: () => void) => write(),
-  } as unknown as CanvasStateProvider;
+  });
 
   const presence = {
     getLocalPresence: () => lastPresence,
@@ -104,7 +112,9 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
     worldTransformCache: new WorldTransformCache(),
     presence,
     getPlugin: (name: string) =>
-      name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined,
+      name === 'snap'
+        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        : undefined,
   } as unknown as SharedEngineContext;
 
   return { ctx, presence };
@@ -115,7 +125,10 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
  * ids interned by insertion order, committed local boxes read straight off the
  * graph, and the root as every node's effective parent.
  */
-function wireBridge(graph: Graph): { apply: (p: GesturePresence | null) => void; boxes: BoxCall[] } {
+function wireBridge(graph: Graph): {
+  apply: (p: GesturePresence | null) => void;
+  boxes: BoxCall[];
+} {
   const boxes: BoxCall[] = [];
   const interned = new Map<string, number>();
   const sink: ModifierSink = {
@@ -179,7 +192,10 @@ function addFrame(
   id: string,
   box: { x: number; y: number; width: number; height: number },
 ): void {
-  graph.addNode({ ...createNode('frame', { transform: { ...box, rotation: 0 } }), id });
+  graph.addNode({
+    ...createNode('frame', { transform: { ...box, rotation: 0 } }),
+    id,
+  });
 }
 
 /** The world point of the handle the selection chrome ADVERTISES. */
@@ -218,20 +234,27 @@ function previewDrag(
   const wired = wireBridge(graph);
   const grab = handlePoint(graph, ctx, selectedIds, position);
   const interaction = new TransformInteraction(ctx);
-  expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+  expect(
+    interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+  ).toBe(true);
   const target = { x: grab.x + delta.x, y: grab.y + delta.y };
-  interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+  interaction.onPointerMove(
+    ptr('pointermove', target.x, target.y),
+    target,
+    RECT,
+  );
   wired.apply(presence.getLocalPresence());
   return { boxes: wired.boxes, interaction, target };
 }
 
-const transformOf = (graph: Graph, id: string) => graph.getNode(id)!.components.transform;
+const transformOf = (graph: Graph, id: string) =>
+  graph.getNode(id)!.components.transform;
 
 describe('the live preview of a multi-selection resize carries the shear', () => {
   const ANGLE = 30;
   const ORIGIN = { x: 500, y: 300 };
   /** Hand-derived union of the two turned members, in the frame's space. */
-  const HULL = { x: -18.301270, width: 211.961524 };
+  const HULL = { x: -18.30127, width: 211.961524 };
   const DRAG = 100;
   const MEMBERS: readonly RectSpec[] = [
     { id: 'square', x: 0, y: 0, width: 100, height: 100, rotation: ANGLE },
@@ -264,7 +287,8 @@ describe('the live preview of a multi-selection resize carries the shear', () =>
     const f = (HULL.width + DRAG) / HULL.width;
     const sin = Math.sin(ANGLE * DEG);
     const cos = Math.cos(ANGLE * DEG);
-    const expectedSkew = (Math.atan2(sin, f * cos) - Math.atan2(f * sin, cos)) / DEG;
+    const expectedSkew =
+      (Math.atan2(sin, f * cos) - Math.atan2(f * sin, cos)) / DEG;
     expect(expectedSkew).toBeLessThan(-1); // the case is not vacuous
 
     expect(boxes).toHaveLength(MEMBERS.length);
@@ -322,24 +346,41 @@ describe('the live preview of a multi-selection resize carries the shear', () =>
    */
   it('previews the shear the gesture produces, not the committed one', async () => {
     const graph = createStandaloneSceneGraph();
-    addRect(graph, { id: 'lone', x: 0, y: 0, width: 100, height: 100, rotation: ANGLE });
-    graph.updateComponent('lone', 'transform', { skew: -20, flipHorizontal: true });
+    addRect(graph, {
+      id: 'lone',
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      rotation: ANGLE,
+    });
+    graph.updateComponent('lone', 'transform', {
+      skew: -20,
+      flipHorizontal: true,
+    });
     const committed = transformOf(graph, 'lone');
     expect(committed.skew).toBe(-20);
     expect(committed.flipHorizontal).toBe(true);
 
     const selectedIds = new Set(['lone']);
     const { ctx, presence } = makeCtx(graph, selectedIds);
-    const { boxes, interaction, target } = previewDrag(graph, ctx, presence, selectedIds, 'e', {
-      x: DRAG * Math.cos(ANGLE * DEG),
-      y: DRAG * Math.sin(ANGLE * DEG),
-    });
+    const { boxes, interaction, target } = previewDrag(
+      graph,
+      ctx,
+      presence,
+      selectedIds,
+      'e',
+      {
+        x: DRAG * Math.cos(ANGLE * DEG),
+        y: DRAG * Math.sin(ANGLE * DEG),
+      },
+    );
 
     expect(boxes).toHaveLength(1);
     const previewed = boxes[0]!;
     // Non-vacuous: the gesture MOVED the shear, so a stale committed value is
     // distinguishable from the live one.
-    expect(Math.abs(previewed.skew - (-20))).toBeGreaterThan(1);
+    expect(Math.abs(previewed.skew - -20)).toBeGreaterThan(1);
 
     // …and the preview is what the commit writes.
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));

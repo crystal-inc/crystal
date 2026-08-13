@@ -9,11 +9,16 @@ import type {
   TextCreationProperties,
 } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
+import type { EditIntent } from '@repo/engine/operations';
 import type {
+  ComponentIndexReader,
   SceneGraphLike,
+  SceneGraphsByPage,
   CollectionKey,
   CollectionItem,
+  SceneTarget,
 } from '@repo/engine/scene';
+import type { RendererSceneSelection } from './selection/projectSceneSelection';
 
 type StickyCreationPropertySources = {
   [Type in NodeType as CreationPropertiesFor<Type> extends null
@@ -97,11 +102,8 @@ export interface CanvasStateProvider {
   getGraph(): SceneGraphLike;
 
   // Selection reads
-  getSelection(): {
-    selectedIds: Set<string>;
-    hoveredId: string | null;
-    dropTargetFrameId: string | null;
-  };
+  getSelection(): RendererSceneSelection;
+  getComponentIndex(): ComponentIndexReader;
 
   // Other reads
   getViewport(): ViewportState;
@@ -177,7 +179,16 @@ export interface CanvasStateProvider {
    */
   commit(
     label: string,
-    fn: (scene: SceneGraphLike) => void | Promise<void>,
+    fn: (
+      scene: SceneGraphLike,
+      scenes: SceneGraphsByPage,
+    ) => void | Promise<void>,
+  ): Promise<void>;
+
+  /** Commit exact semantic edits as one undoable workspace action. */
+  commitEditIntents(
+    label: string,
+    intents: readonly EditIntent[],
   ): Promise<void>;
 
   /**
@@ -190,11 +201,11 @@ export interface CanvasStateProvider {
   commitEphemeral(fn: () => void): void;
 
   // Selection mutations
-  select(ids: string[]): void;
-  deselect(id: string): void;
-  toggleSelect(id: string): void;
+  select(targets: readonly SceneTarget[]): void;
+  deselect(target: SceneTarget): void;
+  toggleSelect(target: SceneTarget): void;
   clearSelection(): void;
-  setHovered(id: string | null): void;
+  setHovered(target: SceneTarget | null): void;
   setDropTargetFrame(id: string | null): void;
 
   // Other mutations

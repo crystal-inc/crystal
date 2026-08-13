@@ -15,6 +15,7 @@ import { createDefaultFill, type Fill } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { renderWithDoc } from '../../../_test-utils';
 
@@ -61,7 +62,7 @@ async function setupGroupSelection(
       page.sceneGraph.addNode(rectB, group.id);
 
       attachSceneGraph(page.sceneGraph);
-      useSelectionStore.getState().setSelection([group.id]);
+      useSelectionStore.getState().setSelection([nodeSceneTarget(group.id)]);
 
       // Close the seed's capture window so each edit is a fresh discrete action.
       doc.undo.stopCapturing();

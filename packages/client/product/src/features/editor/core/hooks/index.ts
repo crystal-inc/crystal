@@ -3,6 +3,7 @@ export { useToolShortcuts } from './useToolShortcuts';
 export { useSelectionShortcuts } from './useSelectionShortcuts';
 export {
   useSelectedIds,
+  useSceneSelection,
   useHoveredId,
   useEditingPathId,
   useDropTargetFrameId,
@@ -32,5 +33,12 @@ export { useDisableBrowserZoom } from './useDisableBrowserZoom';
 export { useZoomKeyboard } from './useZoomKeyboard';
 export { useAiMode } from './useAiMode';
 export { useCanvasAccessibility } from './useCanvasAccessibility';
-export { useInstanceOverrideRows } from './useInstanceOverrideRows';
-export { useSelectedScene } from './useSelectedScene';
+export {
+  useInstanceOverrideRows,
+  type InstanceOverrideRow,
+} from './useInstanceOverrideRows';
+export {
+  useResolvedSceneTargets,
+  useSceneGraph,
+  useSelectedScene,
+} from './useSelectedScene';

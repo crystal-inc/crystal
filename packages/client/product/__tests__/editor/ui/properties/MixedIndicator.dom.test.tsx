@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -19,15 +20,30 @@ afterEach(() => cleanup());
 // the input's accessible name → `getByLabelText('X')` works idiomatically.
 describe('TransformInputs — Mixed indicator', () => {
   it('renders "Mixed" placeholder on X when two rects have different X', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `t-${crypto.randomUUID()}`,
+    });
     const page = doc.getPages()[0];
     attachSceneGraph(page.sceneGraph);
-    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 10 , y: 0, width: 100, height: 100, rotation: 0 } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 50 , y: 0, width: 100, height: 100, rotation: 0 } }), id: 'b' });
+    page.sceneGraph.addNode({
+      ...createNode('rect', {
+        transform: { x: 10, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'a',
+    });
+    page.sceneGraph.addNode({
+      ...createNode('rect', {
+        transform: { x: 50, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'b',
+    });
 
     render(
       <WorkspaceDocProvider value={doc}>
-        <TransformInputs ids={['a', 'b']} />
+        <PropertyPanelSelectionHarness
+          ids={['a', 'b']}
+          component={TransformInputs}
+        />
       </WorkspaceDocProvider>,
     );
 
@@ -37,15 +53,30 @@ describe('TransformInputs — Mixed indicator', () => {
   });
 
   it('renders common value without "Mixed" when two rects share the same X', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `t-${crypto.randomUUID()}`,
+    });
     const page = doc.getPages()[0];
     attachSceneGraph(page.sceneGraph);
-    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 99 , y: 0, width: 100, height: 100, rotation: 0 } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect', { transform: { x: 99 , y: 0, width: 100, height: 100, rotation: 0 } }), id: 'b' });
+    page.sceneGraph.addNode({
+      ...createNode('rect', {
+        transform: { x: 99, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'a',
+    });
+    page.sceneGraph.addNode({
+      ...createNode('rect', {
+        transform: { x: 99, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'b',
+    });
 
     render(
       <WorkspaceDocProvider value={doc}>
-        <TransformInputs ids={['a', 'b']} />
+        <PropertyPanelSelectionHarness
+          ids={['a', 'b']}
+          component={TransformInputs}
+        />
       </WorkspaceDocProvider>,
     );
 
@@ -90,7 +121,10 @@ describe('TransformInputs — Mixed indicator', () => {
 
     render(
       <WorkspaceDocProvider value={doc}>
-        <TransformInputs ids={[first.id, second.id]} />
+        <PropertyPanelSelectionHarness
+          ids={[first.id, second.id]}
+          component={TransformInputs}
+        />
       </WorkspaceDocProvider>,
     );
 
@@ -143,7 +177,10 @@ describe('TransformInputs — Mixed indicator', () => {
 
     render(
       <WorkspaceDocProvider value={doc}>
-        <TransformInputs ids={['alpha', 'beta']} />
+        <PropertyPanelSelectionHarness
+          ids={['alpha', 'beta']}
+          component={TransformInputs}
+        />
       </WorkspaceDocProvider>,
     );
 
@@ -188,40 +225,42 @@ describe('TransformInputs — linear position display', () => {
       start: { x: 15.2, y: 95.7 },
       end: { x: 75.9, y: 25.4 },
     },
-  ])('renders whole-number endpoint X/Y for a $name', async ({
-    type,
-    start,
-    end,
-  }) => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: `t-${crypto.randomUUID()}`,
-    });
-    const page = doc.getPages()[0];
-    attachSceneGraph(page.sceneGraph);
-    const geometry = canonicalLinearSegment(start, end);
-    const node = {
-      ...createNode(type, {
-        transform: geometry.transform,
-        points: { points: geometry.points },
-      }),
-      id: 'linear',
-    };
-    page.sceneGraph.addNode(node);
+  ])(
+    'renders whole-number endpoint X/Y for a $name',
+    async ({ type, start, end }) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: `t-${crypto.randomUUID()}`,
+      });
+      const page = doc.getPages()[0];
+      attachSceneGraph(page.sceneGraph);
+      const geometry = canonicalLinearSegment(start, end);
+      const node = {
+        ...createNode(type, {
+          transform: geometry.transform,
+          points: { points: geometry.points },
+        }),
+        id: 'linear',
+      };
+      page.sceneGraph.addNode(node);
 
-    render(
-      <WorkspaceDocProvider value={doc}>
-        <TransformInputs ids={[node.id]} />
-      </WorkspaceDocProvider>,
-    );
+      render(
+        <WorkspaceDocProvider value={doc}>
+          <PropertyPanelSelectionHarness
+            ids={[node.id]}
+            component={TransformInputs}
+          />
+        </WorkspaceDocProvider>,
+      );
 
-    expect((screen.getByLabelText('X') as HTMLInputElement).value).toBe(
-      String(Math.round(Math.min(start.x, end.x))),
-    );
-    expect((screen.getByLabelText('Y') as HTMLInputElement).value).toBe(
-      String(Math.round(Math.min(start.y, end.y))),
-    );
-    expect((screen.getByLabelText('Rotation') as HTMLInputElement).value).toBe(
-      String(Math.round(geometry.transform.rotation)),
-    );
-  });
+      expect((screen.getByLabelText('X') as HTMLInputElement).value).toBe(
+        String(Math.round(Math.min(start.x, end.x))),
+      );
+      expect((screen.getByLabelText('Y') as HTMLInputElement).value).toBe(
+        String(Math.round(Math.min(start.y, end.y))),
+      );
+      expect(
+        (screen.getByLabelText('Rotation') as HTMLInputElement).value,
+      ).toBe(String(Math.round(geometry.transform.rotation)));
+    },
+  );
 });

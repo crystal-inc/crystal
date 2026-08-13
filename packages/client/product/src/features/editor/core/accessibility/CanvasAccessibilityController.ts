@@ -1,14 +1,29 @@
 import { describeAccessibleNode } from '@repo/engine/accessibility';
-import type { BaseNode } from '@repo/engine/nodes';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import {
+  nodeSceneTarget,
+  componentIndexChangeInstances,
+  resolveSceneTarget,
+  sceneTargetKey,
+  isComponentIndexChangeSource,
+  type ComponentIndexReader,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
+import { selectedNodeIds } from '@repo/renderer/selection';
 import { AccessibilityBuildScheduler } from './AccessibilityBuildScheduler';
 import { projectContextualControls } from './projectContextualControls';
 import { SpatialMirrorDom } from './SpatialMirrorDom';
 
 export type AccessibilityStateProvider = Pick<
   CanvasStateProvider,
-  'getViewport' | 'getSelection' | 'getEditingState' | 'getEditingPathId' | 'subscribe'
+  | 'getViewport'
+  | 'getSelection'
+  | 'getEditingState'
+  | 'getEditingPathId'
+  | 'getComponentIndex'
+  | 'getActivePageId'
+  | 'subscribe'
 > & {
   /**
    * The active page's scene graph. Typed as `ObservableGraph` — not the renderer
@@ -46,13 +61,21 @@ export class CanvasAccessibilityController {
   private readonly provider: AccessibilityStateProvider;
   private mirror: SpatialMirrorDom | null = null;
   private graph: ObservableGraph | null = null;
+  private components: ComponentIndexReader | null = null;
   private unsubscribeGraph: (() => void) | null = null;
+  private unsubscribeComponents: (() => void) | null = null;
   private unsubscribeProvider: (() => void) | null = null;
   private pendingDirtyIds = new Set<string>();
   private scheduledFrame: ScheduledFrame | null = null;
   private frameGeneration = 0;
-  private viewport: ReturnType<AccessibilityStateProvider['getViewport']> | null = null;
+  private viewport: ReturnType<
+    AccessibilityStateProvider['getViewport']
+  > | null = null;
   private selectedIds: ReadonlySet<string> = new Set();
+  private selectionTargets: ReturnType<
+    AccessibilityStateProvider['getSelection']
+  >['targets'] = new Map();
+  private hoveredTargetKey: string | null = null;
   private editingId: string | null = null;
   private editingPathId: string | null = null;
   private started = false;
@@ -62,10 +85,7 @@ export class CanvasAccessibilityController {
     scheduleChunk: (run) => requestAnimationFrame(() => run()),
   });
 
-  constructor(
-    host: HTMLElement,
-    provider: AccessibilityStateProvider,
-  ) {
+  constructor(host: HTMLElement, provider: AccessibilityStateProvider) {
     this.host = host;
     this.provider = provider;
   }
@@ -78,8 +98,11 @@ export class CanvasAccessibilityController {
     this.mirror.setViewport(this.viewport);
     this.captureRuntimeState();
     this.connectGraph(this.provider.getGraph());
+    this.connectComponents(this.provider.getComponentIndex());
     this.reprojectContextualControls();
-    this.unsubscribeProvider = this.provider.subscribe(this.handleProviderChange);
+    this.unsubscribeProvider = this.provider.subscribe(
+      this.handleProviderChange,
+    );
   }
 
   destroy(): void {
@@ -89,6 +112,7 @@ export class CanvasAccessibilityController {
     this.unsubscribeProvider?.();
     this.unsubscribeProvider = null;
     this.disconnectGraph();
+    this.disconnectComponents();
     this.cancelPendingFrame();
     this.buildScheduler.cancel();
     this.mirror?.destroy();
@@ -99,6 +123,10 @@ export class CanvasAccessibilityController {
     if (!this.started || this.destroyed || !this.mirror) return;
 
     const nextGraph = this.provider.getGraph();
+    const nextComponents = this.provider.getComponentIndex();
+    if (nextComponents !== this.components) {
+      this.connectComponents(nextComponents);
+    }
     if (nextGraph !== this.graph) {
       this.cancelPendingFrame();
       this.disconnectGraph();
@@ -125,19 +153,34 @@ export class CanvasAccessibilityController {
       shouldReproject = true;
     }
 
-    const nextSelection = this.provider.getSelection().selectedIds;
+    const nextSceneSelection = this.provider.getSelection();
+    const selectionChanged =
+      this.selectionTargets !== nextSceneSelection.targets;
+    const nextHoveredTargetKey = nextSceneSelection.hoveredTarget
+      ? sceneTargetKey(nextSceneSelection.hoveredTarget)
+      : null;
+    const hoverChanged = this.hoveredTargetKey !== nextHoveredTargetKey;
+    if (hoverChanged) {
+      this.hoveredTargetKey = nextHoveredTargetKey;
+      shouldReproject = true;
+    }
+    const nextSelection = selectionChanged
+      ? selectedNodeIds(nextSceneSelection)
+      : this.selectedIds;
     const nextEditingId = this.provider.getEditingState().nodeId;
-    if (this.selectedIds !== nextSelection || this.editingId !== nextEditingId) {
+    const editingChanged = this.editingId !== nextEditingId;
+    if (this.selectedIds !== nextSelection || editingChanged) {
       const runtimeDirtyIds = new Set<string>(this.selectedIds);
       for (const id of nextSelection) runtimeDirtyIds.add(id);
       if (this.editingId) runtimeDirtyIds.add(this.editingId);
       if (nextEditingId) runtimeDirtyIds.add(nextEditingId);
-      const selectionChanged = this.selectedIds !== nextSelection;
       this.selectedIds = nextSelection;
+      this.selectionTargets = nextSceneSelection.targets;
       this.editingId = nextEditingId;
       this.queueDirty(runtimeDirtyIds);
-      // Selection drives which contextual controls exist.
-      if (selectionChanged) shouldReproject = true;
+      // Selection and inline-edit presentation both drive which contextual
+      // controls exist (text editing hides resize while keeping rotation).
+      if (selectionChanged || editingChanged) shouldReproject = true;
     }
 
     const nextEditingPathId = this.provider.getEditingPathId();
@@ -164,6 +207,31 @@ export class CanvasAccessibilityController {
     this.unsubscribeGraph = null;
     this.buildScheduler.cancel();
     this.graph = null;
+  }
+
+  private connectComponents(components: ComponentIndexReader): void {
+    this.disconnectComponents();
+    this.components = components;
+    if (!isComponentIndexChangeSource(components)) return;
+    this.unsubscribeComponents = components.subscribeComponentIndex(
+      (change) => {
+        if (!this.started || this.destroyed) return;
+        const activePageId = this.provider.getActivePageId();
+        this.queueDirty(
+          new Set(
+            componentIndexChangeInstances(components, change)
+              .filter((instance) => instance.pageId === activePageId)
+              .map((instance) => instance.nodeId),
+          ),
+        );
+      },
+    );
+  }
+
+  private disconnectComponents(): void {
+    this.unsubscribeComponents?.();
+    this.unsubscribeComponents = null;
+    this.components = null;
   }
 
   /**
@@ -204,7 +272,8 @@ export class CanvasAccessibilityController {
   private queueDirty(dirtyIds: ReadonlySet<string>): void {
     if (!this.started || this.destroyed) return;
     for (const id of dirtyIds) this.pendingDirtyIds.add(id);
-    if (this.pendingDirtyIds.size === 0 || this.scheduledFrame || !this.graph) return;
+    if (this.pendingDirtyIds.size === 0 || this.scheduledFrame || !this.graph)
+      return;
     const generation = ++this.frameGeneration;
     const graph = this.graph;
     const id = requestAnimationFrame(() => this.flushDirty(generation, graph));
@@ -213,9 +282,15 @@ export class CanvasAccessibilityController {
 
   private flushDirty(generation: number, graph: ObservableGraph): void {
     const scheduled = this.scheduledFrame;
-    if (!scheduled || scheduled.generation !== generation || scheduled.graph !== graph) return;
+    if (
+      !scheduled ||
+      scheduled.generation !== generation ||
+      scheduled.graph !== graph
+    )
+      return;
     this.scheduledFrame = null;
-    if (!this.started || this.destroyed || this.graph !== graph || !this.mirror) return;
+    if (!this.started || this.destroyed || this.graph !== graph || !this.mirror)
+      return;
     const dirtyIds = this.pendingDirtyIds;
     this.pendingDirtyIds = new Set();
 
@@ -306,7 +381,10 @@ export class CanvasAccessibilityController {
     }
   }
 
-  private visibleAncestry(id: string, runtime: RuntimeState): BaseNode[] | null {
+  private visibleAncestry(
+    id: string,
+    runtime: RuntimeState,
+  ): BaseNode[] | null {
     if (!this.graph) return null;
     const ancestry: BaseNode[] = [];
     let node = this.graph.getNode(id);
@@ -341,21 +419,35 @@ export class CanvasAccessibilityController {
   }
 
   private describe(node: BaseNode, runtime: RuntimeState) {
-    return describeAccessibleNode(node, {
+    const effectiveNode =
+      this.graph && hasComponent(node, 'instance')
+        ? (resolveSceneTarget({
+            pageId: this.provider.getActivePageId(),
+            graph: this.graph,
+            components: this.provider.getComponentIndex(),
+            target: nodeSceneTarget(node.id),
+          })?.node ?? node)
+        : node;
+    return describeAccessibleNode(effectiveNode, {
       selected: runtime.selection.has(node.id),
       editing: runtime.editingId === node.id,
     });
   }
 
   private captureRuntimeState(): void {
-    this.selectedIds = this.provider.getSelection().selectedIds;
+    const selection = this.provider.getSelection();
+    this.selectionTargets = selection.targets;
+    this.hoveredTargetKey = selection.hoveredTarget
+      ? sceneTargetKey(selection.hoveredTarget)
+      : null;
+    this.selectedIds = selectedNodeIds(selection);
     this.editingId = this.provider.getEditingState().nodeId;
     this.editingPathId = this.provider.getEditingPathId();
   }
 
   private readRuntimeState(): RuntimeState {
     return {
-      selection: this.provider.getSelection().selectedIds,
+      selection: selectedNodeIds(this.provider.getSelection()),
       editingId: this.provider.getEditingState().nodeId,
     };
   }

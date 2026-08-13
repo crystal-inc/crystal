@@ -1,7 +1,10 @@
 import { uniformValue } from '@repo/shared';
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
-import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import {
+  yXmlFragmentToProsemirrorJSON,
+  prosemirrorJSONToYXmlFragment,
+} from 'y-prosemirror';
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { rebuildShadow } from '../../src/scene/shadow';
 import { SceneSchemaError } from '../../src/scene/errors';
@@ -49,7 +52,12 @@ function makeRect(id: string, parentId: string | null = null): BaseNode {
     parentId,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
@@ -62,7 +70,12 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
     parentId,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       children: { clipContent: false, layout: null },
     },
   };
@@ -77,7 +90,11 @@ describe('SceneGraph MVP', () => {
       expect(node?.id).toBe('a');
       expect(node?.type).toBe('rect');
       expect(node?.components.transform).toEqual({
-        x: 0, y: 0, width: 100, height: 50, rotation: 0,
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 50,
+        rotation: 0,
       });
     });
 
@@ -171,7 +188,9 @@ describe('SceneGraph MVP', () => {
       graph.updateComponent('a', 'transform', { x: 42 });
       const second = graph.getNode('a')!;
       expect(Object.is(first, second)).toBe(false);
-      expect(Object.is(first.components.appearance, second.components.appearance)).toBe(true);
+      expect(
+        Object.is(first.components.appearance, second.components.appearance),
+      ).toBe(true);
     });
 
     it('rounds ordinary updates', () => {
@@ -194,20 +213,18 @@ describe('SceneGraph MVP', () => {
 
     it('preserves exact line transform updates by node-type policy', () => {
       const { graph } = freshGraph();
-      const line = createNode('line', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const line = createNode('line', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
       graph.addNode(line);
-      graph.updateComponent(
-        line.id,
-        'transform',
-        {
-          x: 11.25,
-          y: 21.75,
-          width: 100.4,
-          height: 1.25,
-          rotation: 26.56505117707799,
-          flipHorizontal: true,
-        },
-      );
+      graph.updateComponent(line.id, 'transform', {
+        x: 11.25,
+        y: 21.75,
+        width: 100.4,
+        height: 1.25,
+        rotation: 26.56505117707799,
+        flipHorizontal: true,
+      });
       const transform = graph.getNode(line.id)!.components.transform;
       expect(transform).toMatchObject({
         x: 11.25,
@@ -276,6 +293,23 @@ describe('SceneGraph MVP', () => {
       expect(graph.getParent('c')?.id).toBe('b');
       expect(graph.getChildren('a')).toHaveLength(0);
       expect(graph.getChildren('b').map((n) => n.id)).toEqual(['c']);
+    });
+
+    it('reports the previous and current parent to lifecycle indexes', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeFrame('a'));
+      graph.addNode(makeFrame('b'));
+      graph.addNode(makeRect('c'), 'a');
+      const moves: Array<readonly [string, string | null, string | null]> = [];
+      graph.setHooks({
+        onNodeReparented: (id, previousParentId, parentId) => {
+          moves.push([id, previousParentId, parentId]);
+        },
+      });
+
+      graph.moveNode('c', 'b');
+
+      expect(moves).toEqual([['c', 'a', 'b']]);
     });
 
     it('preserves caller-provided order when several moves into a freshly added parent run inside one batchUpdate', () => {
@@ -446,7 +480,9 @@ describe('SceneGraph MVP', () => {
       });
       expect(cb).toHaveBeenCalledTimes(1);
       const [dirty] = cb.mock.calls[0]!;
-      expect([...(dirty as Set<string>)]).toEqual(expect.arrayContaining(['a', 'b']));
+      expect([...(dirty as Set<string>)]).toEqual(
+        expect.arrayContaining(['a', 'b']),
+      );
     });
   });
 
@@ -454,10 +490,37 @@ describe('SceneGraph MVP', () => {
     it('cornerRadius write + clear', () => {
       const { graph } = freshGraph();
       graph.addNode(makeRect('a'));
-      graph.updateComponent('a', 'cornerRadius', { cornerRadius: uniformValue(8) });
-      expect(graph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(8));
+      graph.updateComponent('a', 'cornerRadius', {
+        cornerRadius: uniformValue(8),
+      });
+      expect(graph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(
+        uniformValue(8),
+      );
       graph.removeComponent('a', 'cornerRadius');
       expect(graph.getNode('a')?.components.cornerRadius).toBeUndefined();
+    });
+
+    it('layoutChild partial updates preserve sibling fields', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('a'),
+        components: {
+          ...makeRect('a').components,
+          layoutChild: {
+            sizingAlongPrimary: 'fill',
+            sizingAlongCross: 'hug',
+            isAbsolute: false,
+          },
+        },
+      });
+
+      graph.updateComponent('a', 'layoutChild', { isAbsolute: true });
+
+      expect(graph.getNode('a')?.components.layoutChild).toEqual({
+        sizingAlongPrimary: 'fill',
+        sizingAlongCross: 'hug',
+        isAbsolute: true,
+      });
     });
 
     it('constraints — addNode carries it, updateComponent patches, removeComponent clears', () => {
@@ -469,10 +532,19 @@ describe('SceneGraph MVP', () => {
           constraints: { horizontal: 'stretch', vertical: 'scale' },
         },
       });
-      expect(graph.getNode('a')?.components.constraints).toEqual({ horizontal: 'stretch', vertical: 'scale' });
+      expect(graph.getNode('a')?.components.constraints).toEqual({
+        horizontal: 'stretch',
+        vertical: 'scale',
+      });
 
-      graph.updateComponent('a', 'constraints', { horizontal: 'center', vertical: 'max' });
-      expect(graph.getNode('a')?.components.constraints).toEqual({ horizontal: 'center', vertical: 'max' });
+      graph.updateComponent('a', 'constraints', {
+        horizontal: 'center',
+        vertical: 'max',
+      });
+      expect(graph.getNode('a')?.components.constraints).toEqual({
+        horizontal: 'center',
+        vertical: 'max',
+      });
 
       graph.removeComponent('a', 'constraints');
       expect(graph.getNode('a')?.components.constraints).toBeUndefined();
@@ -491,15 +563,18 @@ describe('SceneGraph MVP', () => {
       graph.updateComponent('a', 'transform', { x: 42 });
       const second = graph.getNode('a')!;
       expect(Object.is(first, second)).toBe(false);
-      expect(Object.is(first.components.constraints, second.components.constraints)).toBe(true);
+      expect(
+        Object.is(first.components.constraints, second.components.constraints),
+      ).toBe(true);
     });
 
     it('constraints — fails closed when the first write omits an axis', () => {
       const { graph } = freshGraph();
       graph.addNode(makeRect('a'));
 
-      expect(() => graph.updateComponent('a', 'constraints', { horizontal: 'center' }))
-        .toThrow(SceneSchemaError);
+      expect(() =>
+        graph.updateComponent('a', 'constraints', { horizontal: 'center' }),
+      ).toThrow(SceneSchemaError);
       expect(graph.getNode('a')?.components.constraints).toBeUndefined();
     });
 
@@ -551,12 +626,16 @@ describe('SceneGraph MVP', () => {
           layoutGrids: { grids: [columns] },
         },
       });
-      expect(graph.getNode('a')?.components.layoutGrids).toEqual({ grids: [columns] });
+      expect(graph.getNode('a')?.components.layoutGrids).toEqual({
+        grids: [columns],
+      });
 
       const rows = { ...columns, pattern: 'rows' as const };
       graph.updateComponent('a', 'layoutGrids', { grids: [columns, rows] });
       expect(graph.getNode('a')?.components.layoutGrids?.grids).toHaveLength(2);
-      expect(graph.getNode('a')?.components.layoutGrids?.grids[1]?.pattern).toBe('rows');
+      expect(
+        graph.getNode('a')?.components.layoutGrids?.grids[1]?.pattern,
+      ).toBe('rows');
 
       graph.removeComponent('a', 'layoutGrids');
       expect(graph.getNode('a')?.components.layoutGrids).toBeUndefined();
@@ -588,7 +667,9 @@ describe('SceneGraph MVP', () => {
       graph.updateComponent('a', 'transform', { x: 42 });
       const second = graph.getNode('a')!;
       expect(Object.is(first, second)).toBe(false);
-      expect(Object.is(first.components.layoutGrids, second.components.layoutGrids)).toBe(true);
+      expect(
+        Object.is(first.components.layoutGrids, second.components.layoutGrids),
+      ).toBe(true);
     });
 
     it('text doc is stored as Y.XmlFragment under the hood', () => {
@@ -597,9 +678,14 @@ describe('SceneGraph MVP', () => {
       // round-trip survives the SceneGraph write.
       const tempDoc = new Y.Doc();
       const sourceFragment = tempDoc.get('src', Y.XmlFragment);
-      const pmJson = textSchema.nodes.doc!.create(null, [
-        textSchema.nodes.paragraph!.create(null, textSchema.text('Hello world')),
-      ]).toJSON();
+      const pmJson = textSchema.nodes
+        .doc!.create(null, [
+          textSchema.nodes.paragraph!.create(
+            null,
+            textSchema.text('Hello world'),
+          ),
+        ])
+        .toJSON();
       prosemirrorJSONToYXmlFragment(textSchema, pmJson, sourceFragment);
 
       graph.addNode({
@@ -607,7 +693,12 @@ describe('SceneGraph MVP', () => {
         type: 'text',
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           text: {
             autoResize: 'auto-both',
             verticalAlign: 'top',
@@ -648,9 +739,9 @@ describe('SceneGraph MVP', () => {
       const sourceFragment = tempDoc.get('src', Y.XmlFragment);
       prosemirrorJSONToYXmlFragment(
         textSchema,
-        textSchema.nodes.doc!.create(null, [
-          textSchema.nodes.paragraph!.create(null),
-        ]).toJSON(),
+        textSchema.nodes
+          .doc!.create(null, [textSchema.nodes.paragraph!.create(null)])
+          .toJSON(),
         sourceFragment,
       );
 
@@ -661,7 +752,12 @@ describe('SceneGraph MVP', () => {
         parentId: null,
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           text: {
             autoResize: 'fixed',
             verticalAlign: 'middle',
@@ -691,9 +787,9 @@ describe('SceneGraph MVP', () => {
       const sourceFragment = tempDoc.get('src', Y.XmlFragment);
       prosemirrorJSONToYXmlFragment(
         textSchema,
-        textSchema.nodes.doc!.create(null, [
-          textSchema.nodes.paragraph!.create(null),
-        ]).toJSON(),
+        textSchema.nodes
+          .doc!.create(null, [textSchema.nodes.paragraph!.create(null)])
+          .toJSON(),
         sourceFragment,
       );
       graph.addNode({
@@ -703,7 +799,12 @@ describe('SceneGraph MVP', () => {
         parentId: null,
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           text: {
             autoResize: 'auto-both',
             verticalAlign: 'top',
@@ -717,7 +818,10 @@ describe('SceneGraph MVP', () => {
         },
       });
 
-      graph.updateComponent('t-partial', 'text', { textTruncation: 'ending', maxLines: 2 });
+      graph.updateComponent('t-partial', 'text', {
+        textTruncation: 'ending',
+        maxLines: 2,
+      });
       let t = graph.getNode('t-partial')!.components.text!;
       expect(t.textTruncation).toBe('ending');
       expect(t.maxLines).toBe(2);
@@ -725,7 +829,10 @@ describe('SceneGraph MVP', () => {
       expect(t.leadingTrim).toBe('none');
       expect(t.hangingPunctuation).toBe(false);
 
-      graph.updateComponent('t-partial', 'text', { leadingTrim: 'cap-height', hangingList: true });
+      graph.updateComponent('t-partial', 'text', {
+        leadingTrim: 'cap-height',
+        hangingList: true,
+      });
       t = graph.getNode('t-partial')!.components.text!;
       expect(t.leadingTrim).toBe('cap-height');
       expect(t.hangingList).toBe(true);
@@ -738,9 +845,9 @@ describe('SceneGraph MVP', () => {
 
       const tempDoc = new Y.Doc();
       const sourceFragment = tempDoc.get('src', Y.XmlFragment);
-      const pmJson = textSchema.nodes.doc!.create(null, [
-        textSchema.nodes.paragraph!.create(null),
-      ]).toJSON();
+      const pmJson = textSchema.nodes
+        .doc!.create(null, [textSchema.nodes.paragraph!.create(null)])
+        .toJSON();
       prosemirrorJSONToYXmlFragment(textSchema, pmJson, sourceFragment);
 
       graph.addNode({
@@ -750,7 +857,12 @@ describe('SceneGraph MVP', () => {
         parentId: null,
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           text: {
             autoResize: 'auto-both',
             verticalAlign: 'top',
@@ -779,17 +891,30 @@ describe('SceneGraph MVP', () => {
         ...makeRect('n'),
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           image: { src: 'data:png', fit: 'fill' },
           arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
-          points: { points: [[0, 0], [10, 10]] },
+          points: {
+            points: [
+              [0, 0],
+              [10, 10],
+            ],
+          },
           path: { subPaths: [], fillRule: 'nonzero' },
         },
       });
       const n = graph.getNode('n')!;
       expect(n.components.image?.src).toBe('data:png');
       expect(n.components.arrowheads?.endArrowhead).toBe('arrow');
-      expect(n.components.points?.points).toEqual([[0, 0], [10, 10]]);
+      expect(n.components.points?.points).toEqual([
+        [0, 0],
+        [10, 10],
+      ]);
       expect(n.components.path?.fillRule).toBe('nonzero');
     });
 
@@ -799,7 +924,12 @@ describe('SceneGraph MVP', () => {
         ...makeRect('n'),
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           exportSettings: {
             settings: [
               { format: 'png', scale: 2, suffix: '@2x' },
@@ -821,8 +951,15 @@ describe('SceneGraph MVP', () => {
         ...makeRect('n'),
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-          exportSettings: { settings: [{ format: 'png', scale: 1, suffix: '' }] },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
+          exportSettings: {
+            settings: [{ format: 'png', scale: 1, suffix: '' }],
+          },
         },
       });
       graph.updateComponent('n', 'exportSettings', {
@@ -851,7 +988,12 @@ describe('SceneGraph MVP', () => {
         type: 'image',
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           image: {
             src: 'data:png',
             fit: 'crop',
@@ -864,7 +1006,9 @@ describe('SceneGraph MVP', () => {
       const n = graph.getNode('img')!;
       expect(n.components.image?.fit).toBe('crop');
       expect(n.components.image?.adjustments).toEqual(adjustments);
-      expect(n.components.image?.cropTransform).toEqual([0.5, 0, 0.25, 0, 0.5, 0.1]);
+      expect(n.components.image?.cropTransform).toEqual([
+        0.5, 0, 0.25, 0, 0.5, 0.1,
+      ]);
       expect(n.components.image?.tileScale).toBe(2);
     });
 
@@ -875,7 +1019,12 @@ describe('SceneGraph MVP', () => {
         type: 'image',
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           image: { src: 'data:png', fit: 'cover' },
         },
       });
@@ -907,7 +1056,12 @@ describe('SceneGraph MVP', () => {
         type: 'image',
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           image: {
             src: 'data:png',
             fit: 'cover',
@@ -931,14 +1085,18 @@ describe('SceneGraph MVP', () => {
       const afterFit = graph.getNode('img')!;
       expect(afterFit.components.image?.fit).toBe('fill');
       expect(afterFit.components.image?.adjustments?.exposure).toBe(0.2);
-      expect(afterFit.components.image?.cropTransform).toEqual([0.5, 0, 0.25, 0, 0.5, 0.1]);
+      expect(afterFit.components.image?.cropTransform).toEqual([
+        0.5, 0, 0.25, 0, 0.5, 0.1,
+      ]);
       expect(afterFit.components.image?.tileScale).toBe(2);
 
       // An explicit `undefined` CLEARS just that field, leaving the others intact.
       graph.updateComponent('img', 'image', { adjustments: undefined });
       const afterClear = graph.getNode('img')!;
       expect(afterClear.components.image?.adjustments).toBeUndefined();
-      expect(afterClear.components.image?.cropTransform).toEqual([0.5, 0, 0.25, 0, 0.5, 0.1]);
+      expect(afterClear.components.image?.cropTransform).toEqual([
+        0.5, 0, 0.25, 0, 0.5, 0.1,
+      ]);
       expect(afterClear.components.image?.tileScale).toBe(2);
     });
   });
@@ -983,11 +1141,18 @@ describe('SceneGraph MVP', () => {
         ...makeRect('r'),
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           cornerRadius: { cornerRadius: uniformValue(4) },
         },
       });
-      expect(graph.getNode('r')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(4));
+      expect(graph.getNode('r')?.components.cornerRadius?.cornerRadius).toEqual(
+        uniformValue(4),
+      );
 
       // Simulate tombstone-then-recreate in one txn (e.g. remote merge).
       ydoc.transact(() => {
@@ -1014,7 +1179,9 @@ describe('SceneGraph MVP', () => {
       const node = graph.getNode('r');
       expect(node).toBeDefined();
       expect(node?.components.transform.width).toBe(200);
-      expect(node?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(16));
+      expect(node?.components.cornerRadius?.cornerRadius).toEqual(
+        uniformValue(16),
+      );
     });
   });
 
@@ -1026,7 +1193,12 @@ describe('SceneGraph MVP', () => {
         type: 'frame',
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           children: { clipContent: false },
         },
       });
@@ -1043,7 +1215,12 @@ describe('SceneGraph MVP', () => {
         type: 'frame',
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           children: { clipContent: false },
         },
       });
@@ -1070,11 +1247,19 @@ describe('SceneGraph MVP', () => {
   describe('getChildEntries', () => {
     it('returns id + fractional index for each child, sorted by index', () => {
       const graph = createStandaloneSceneGraph();
-      const parent = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const parent = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
       graph.addNode(parent);
-      const childA = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-      const childB = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-      const childC = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const childA = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      const childB = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      const childC = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
       graph.addNode(childA, parent.id);
       graph.addNode(childB, parent.id);
       graph.addNode(childC, parent.id);
@@ -1082,23 +1267,35 @@ describe('SceneGraph MVP', () => {
       const entries = graph.getChildEntries(parent.id);
 
       expect(entries).toHaveLength(3);
-      expect(entries.map((e) => e.id)).toEqual([childA.id, childB.id, childC.id]);
-      expect(entries.every((e) => typeof e.index === 'string' && e.index.length > 0)).toBe(true);
+      expect(entries.map((e) => e.id)).toEqual([
+        childA.id,
+        childB.id,
+        childC.id,
+      ]);
+      expect(
+        entries.every((e) => typeof e.index === 'string' && e.index.length > 0),
+      ).toBe(true);
       expect(entries[0]!.index < entries[1]!.index).toBe(true);
       expect(entries[1]!.index < entries[2]!.index).toBe(true);
     });
 
     it('returns empty array for a node with no children', () => {
       const graph = createStandaloneSceneGraph();
-      const leaf = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const leaf = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
       graph.addNode(leaf);
       expect(graph.getChildEntries(leaf.id)).toEqual([]);
     });
 
     it('returns root entries when parentId is null', () => {
       const graph = createStandaloneSceneGraph();
-      const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-      const b = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+      const a = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
+      const b = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
       graph.addNode(a);
       graph.addNode(b);
       const entries = graph.getChildEntries(null);
@@ -1112,11 +1309,13 @@ describe('SceneGraph.replaceCollectionItems', () => {
     const { graph } = freshGraph();
     const node = makeRect('replace-fills');
     node.components.fills = {
-      fills: [{
-        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
-        opacity: 1,
-        visible: true,
-      }],
+      fills: [
+        {
+          paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+          opacity: 1,
+          visible: true,
+        },
+      ],
     };
     graph.addNode(node);
     const blue = {
@@ -1126,7 +1325,9 @@ describe('SceneGraph.replaceCollectionItems', () => {
     };
 
     graph.replaceCollectionItems('replace-fills', 'fills', [blue]);
-    expect(graph.getNode('replace-fills')?.components.fills?.fills).toEqual([blue]);
+    expect(graph.getNode('replace-fills')?.components.fills?.fills).toEqual([
+      blue,
+    ]);
 
     graph.replaceCollectionItems('replace-fills', 'fills', []);
     expect(graph.getNode('replace-fills')?.components.fills?.fills).toEqual([]);
@@ -1145,7 +1346,12 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     const t0 = performance.now();
     graph.batchUpdate(() => {
       for (let i = 0; i < 10_000; i++) {
-        graph.addNode(createNode('rect', { transform: { x: i, y: 0, width: 10, height: 10, rotation: 0 } }), null);
+        graph.addNode(
+          createNode('rect', {
+            transform: { x: i, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
+          null,
+        );
       }
     });
     const elapsed = performance.now() - t0;
@@ -1161,15 +1367,20 @@ describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () 
     const run = (batched: boolean) => {
       const g = createStandaloneSceneGraph();
       const node = (id: string) =>
-        ({ ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } }), id }) as BaseNode;
+        ({
+          ...createNode('rect', {
+            transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
+          id,
+        }) as BaseNode;
       const body = () => {
         g.addNode(node('a'), null);
         g.addNode(node('b'), null);
-        g.addNode(node('c'), null, 1);        // between a and b
-        g.addNode(node('d'), null, 0);        // at the front
+        g.addNode(node('c'), null, 1); // between a and b
+        g.addNode(node('d'), null, 0); // at the front
         g.removeNode('b');
-        g.addNode(node('e'), null, 2);        // positional AFTER the removal
-        g.moveNode('a', null, 0);             // reposition within the same parent
+        g.addNode(node('e'), null, 2); // positional AFTER the removal
+        g.moveNode('a', null, 0); // reposition within the same parent
       };
       if (batched) g.batchUpdate(body);
       else body();

@@ -5,6 +5,7 @@ import {
   DETACH_FAILED_MESSAGE,
   detachInstances,
 } from '@/features/editor/core/operations/component-nodes/detachInstance';
+import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * Interactive ⌥⌘B behavior — detach whatever instances the selection holds.
@@ -18,10 +19,14 @@ import {
  * dispatcher does not await this call, so a rejection would go unhandled.
  */
 export async function detachInstanceFromSelection(): Promise<void> {
-  const { selectedIds } = useSelectionStore.getState();
-  if (selectedIds.size === 0) return;
+  const selectedIds = eligibleSceneSelectionNodeIds(
+    useSelectionStore.getState().selection,
+  );
+  if (!selectedIds || selectedIds.size === 0) return;
 
-  const result = await detachInstances({ instanceIds: [...selectedIds] as NodeId[] });
+  const result = await detachInstances({
+    instanceIds: [...selectedIds] as NodeId[],
+  });
   // A keystroke has no other channel: nothing on screen moved, so a silent
   // failure is indistinguishable from a shortcut that never fired.
   if (!result.ok) notify(DETACH_FAILED_MESSAGE, { error: true });

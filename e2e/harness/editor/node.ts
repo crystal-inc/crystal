@@ -1,11 +1,9 @@
 import {
-  domElementBounds,
-  elementBounds,
+  accessibleElementBounds,
 } from "../core/accessibility/element.ts";
 import { type PointerInput, type Rect } from "../core/input/input.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
 import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
-import { accessibilityAdapterKey } from "../core/runtime/adapters.ts";
 import { resolveCanvasNode } from "./canvas.ts";
 import {
   createPointerTarget,
@@ -22,9 +20,7 @@ async function nodeBounds(
   name: string,
 ): Promise<Rect> {
   const element = await resolveCanvasNode(target, automationProfile, name);
-  return accessibilityAdapterKey(target, automationProfile) === "web-aria"
-    ? domElementBounds(element)
-    : elementBounds(element);
+  return accessibleElementBounds(target, automationProfile, element);
 }
 
 export async function createEditorNode(

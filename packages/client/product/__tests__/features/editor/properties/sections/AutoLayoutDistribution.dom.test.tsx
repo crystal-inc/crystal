@@ -1,9 +1,10 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
-import  type { LayoutConfig } from '@repo/engine/layout';
+import type { LayoutConfig } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 
@@ -24,17 +25,22 @@ const baseLayout: LayoutConfig = {
 };
 
 async function renderDetails() {
-  const utils = await renderWithDoc(<AutoLayoutDetails ids={['a']} />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0];
-      attachSceneGraph(page.sceneGraph);
-      setCurrentLocalScene(new LocalScene(page.sceneGraph));
-      page.sceneGraph.addNode({
-        ...createTestNode('frame', { children: { clipContent: true, layout: baseLayout } }),
-        id: 'a',
-      });
+  const utils = await renderWithDoc(
+    <PropertyPanelSelectionHarness ids={['a']} component={AutoLayoutDetails} />,
+    {
+      setup: (doc) => {
+        const page = doc.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        setCurrentLocalScene(new LocalScene(page.sceneGraph));
+        page.sceneGraph.addNode({
+          ...createTestNode('frame', {
+            children: { clipContent: true, layout: baseLayout },
+          }),
+          id: 'a',
+        });
+      },
     },
-  });
+  );
   const page = utils.doc.getPages()[0];
   const readAlign = () =>
     page.sceneGraph.getNode('a')?.components.children?.layout?.primaryAxisAlign;

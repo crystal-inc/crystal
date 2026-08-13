@@ -483,7 +483,7 @@ fn a_component_edited_while_nothing_used_it_still_renders_its_new_caption() {
         update_subtree_tiles(&mut state, id);
     }
     let clock = InstantClock::new();
-    let mut settle = |state: &mut RenderState| {
+    let settle = |state: &mut RenderState| {
         for _ in 0..40 {
             if matches!(state.render(1000.0, &clock), FrameType::Full) {
                 break;

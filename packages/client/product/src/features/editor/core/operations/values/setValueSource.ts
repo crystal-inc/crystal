@@ -29,7 +29,9 @@ import {
   writeValueSourceEntries,
   clearValueSourceEntries,
   resolveAndWriteSource,
+  resolveNumericBindingSource,
   type BindingTarget,
+  type ResolvedNumericBindingSource,
   type Variable,
   type VariableType,
 } from '@repo/engine/variables';
@@ -52,11 +54,29 @@ interface ResolveEnv {
   baseFontSize: number;
 }
 
+/** Resolve a numeric field source against the active document without writing. */
+export function resolveNumericValueSource(
+  target: BindingTarget,
+  text: string,
+): ResolvedNumericBindingSource | null {
+  const doc = getCurrentDoc();
+  if (!doc) return null;
+  return resolveNumericBindingSource(
+    target,
+    text,
+    doc.variableStore.getFlatContext(),
+    doc.variableStore.getBaseFontSize(),
+  );
+}
+
 /**
  * Internal logic for `setValueSource` — pure work, no atomic boundary. Use
  * `setValueSource` (without underscore) from external callers.
  */
-function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): OperationResult {
+function _setValueSource(
+  input: SetValueSourceInput,
+  env: ResolveEnv,
+): OperationResult {
   const { nodeId, target, text } = input;
   const graph = requireGraph();
   const type = expectedTypeForTarget(target) as VariableType;
@@ -77,11 +97,22 @@ function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): Operation
     parsed.value.type === 'dimension' &&
     parsed.value.unit === null;
 
-  const materialized = materializeInheritedTargetCollection(graph, nodeId, target);
+  const materialized = materializeInheritedTargetCollection(
+    graph,
+    nodeId,
+    target,
+  );
 
   if (isTrivial) {
     clearValueSourceEntries(graph, nodeId, [bindingTargetKey(target)]);
-    resolveAndWriteSource(graph, nodeId, target, text, env.context, env.baseFontSize);
+    resolveAndWriteSource(
+      graph,
+      nodeId,
+      target,
+      text,
+      env.context,
+      env.baseFontSize,
+    );
     // Committing the value already shown is not an edit, and an override is
     // forever: nothing in the UI distinguishes an instance that owns its
     // appearance from one still following its component, so a stray focus and
@@ -99,7 +130,14 @@ function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): Operation
 
   // Non-trivial: keep the source string, then resolve + write the px.
   writeValueSourceEntries(graph, nodeId, [{ target, source: text }]);
-  const wrote = resolveAndWriteSource(graph, nodeId, target, text, env.context, env.baseFontSize);
+  const wrote = resolveAndWriteSource(
+    graph,
+    nodeId,
+    target,
+    text,
+    env.context,
+    env.baseFontSize,
+  );
   if (!wrote) {
     // The source parsed but couldn't resolve (e.g. a reference to a variable
     // that doesn't exist). The op RETURNS rather than throws, so doc.atomic
@@ -120,7 +158,9 @@ function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): Operation
  * plain number (no entry) or a `valueSources` entry + resolved px. One labeled
  * undo step.
  */
-export async function setValueSource(input: SetValueSourceInput): Promise<OperationResult> {
+export async function setValueSource(
+  input: SetValueSourceInput,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return {

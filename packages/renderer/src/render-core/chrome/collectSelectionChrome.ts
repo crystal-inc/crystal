@@ -15,16 +15,18 @@
  * render-side.
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { getSelectionCapabilityVisibility } from '@repo/engine/nodes';
+import type { EditTargetContext } from '@repo/engine/nodes';
+import type { ResolvedSceneTarget, SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
 import { scopeUsesComponentAccent } from '../../rendering/helpers/componentAccent';
 import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
-import {
-  ALL_HANDLES_MASK,
-  handleMaskForNode,
-} from '../../rendering/helpers/selectionGeometry';
 import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
+import {
+  resolveNodeSelectionAffordances,
+  selectionVisibilityFromCapabilities,
+} from '../../selection/selectionAffordances';
 import {
   degToRad,
   type FlatChromeLabel,
@@ -42,6 +44,12 @@ export interface CollectSelectionChromeInputs {
   worldTransformCache: WorldTransformCache;
   /** Theme selection accent in 0xRRGGBBAA straight wire format. */
   selectionColor: number;
+  editingNodeId?: string | null;
+  hoveredId?: string | null;
+  /** Complete semantic selection; scopes use its capability intersection. */
+  targetContexts?: readonly EditTargetContext[];
+  /** Canonical effective geometry for selected concrete instance roots. */
+  resolvedNodeTargets?: ReadonlyMap<string, ResolvedSceneTarget>;
 }
 
 export interface CollectedSelectionChrome {
@@ -85,6 +93,10 @@ export function collectSelectionChrome(
     presence,
     worldTransformCache,
     selectionColor,
+    editingNodeId = null,
+    hoveredId = null,
+    targetContexts,
+    resolvedNodeTargets,
   } = inputs;
   const selection: FlatChromeSelection[] = [];
   const sizeBadges: FlatChromeLabel[] = [];
@@ -97,6 +109,7 @@ export function collectSelectionChrome(
     presence,
     worldTransformCache,
     transformFrame,
+    resolvedNodeTargets,
   });
   const componentAccentByMember = new Map<string, boolean>();
   for (const { scope } of scopeBoxes) {
@@ -184,6 +197,22 @@ export function collectSelectionChrome(
     // text node's auto-resize restricts which edges it may be dragged by, and
     // that restriction belongs to the node, not to a box drawn over several.
     const soleNode = single ? graph.getNode(scope.members[0]!.id) : null;
+    const visibility = soleNode
+      ? selectionVisibilityFromCapabilities(
+          getSelectionCapabilityVisibility({
+            node: soleNode,
+            isSelected: true,
+            isHovered: hoveredId === soleNode.id,
+            isEditing: editingNodeId === soleNode.id,
+          }),
+        )
+      : undefined;
+    const affordances = resolveNodeSelectionAffordances(
+      graph,
+      scope.members.map(({ id }) => id),
+      visibility,
+      targetContexts,
+    );
     selection.push({
       bbox: {
         x: box.x,
@@ -196,11 +225,13 @@ export function collectSelectionChrome(
       usesComponentAccent:
         componentAccentByMember.get(scope.members[0]!.id) ?? false,
       isPrimary: true,
-      showHandles: true,
+      showHandles: affordances.resize.visible,
       isDropTarget: false,
-      handleMask: soleNode ? handleMaskForNode(soleNode) : ALL_HANDLES_MASK,
+      handleMask: affordances.resize.handleMask,
     });
-    sizeBadges.push(sizeBadge(box, selectionColor));
+    if (affordances.sizeBadge.visible) {
+      sizeBadges.push(sizeBadge(box, selectionColor));
+    }
   }
 
   return { selection, sizeBadges };

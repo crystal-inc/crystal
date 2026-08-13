@@ -17,7 +17,11 @@
 import { fc } from '@fast-check/vitest';
 
 import { createNode } from '@repo/engine/nodes';
-import type { AppearanceComponent, NodeComponents, TransformComponent } from '@repo/engine/nodes';
+import type {
+  AppearanceComponent,
+  NodeComponents,
+  TransformComponent,
+} from '@repo/engine/nodes';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { BlendMode, Fill, RGBA } from '@repo/paint';
@@ -41,7 +45,12 @@ import type { CanvasStateProvider } from '../../../src/types';
 /** Ids the harness seeds into every fresh graph. Property arbitraries pick
  *  preview targets from these (plus a couple of ghost ids that were never
  *  seeded, to prove a preview of a non-existent node still never writes). */
-export const SEEDED_NODE_IDS = ['seed-a', 'seed-b', 'seed-c', 'seed-d'] as const;
+export const SEEDED_NODE_IDS = [
+  'seed-a',
+  'seed-b',
+  'seed-c',
+  'seed-d',
+] as const;
 
 /** The default opacity every seeded node starts at — used to assert that ids
  *  NOT previewed keep their committed value after a commit. */
@@ -116,7 +125,9 @@ export type OverlayBackend = 'presence' | 'localScene';
  * so the guardian runs for BOTH (LocalScene's `override` writes an overlay map,
  * NOT `mainScene`).
  */
-export function setupGesture(overlay: OverlayBackend = 'localScene'): GestureHarness {
+export function setupGesture(
+  overlay: OverlayBackend = 'localScene',
+): GestureHarness {
   const graph = createStandaloneSceneGraph();
   for (const id of SEEDED_NODE_IDS) {
     const base = createNode('rect', {
@@ -133,7 +144,10 @@ export function setupGesture(overlay: OverlayBackend = 'localScene'): GestureHar
 
   let commits = 0;
   const state = {
-    commit: async (_label: string, fn: (scene: SceneGraph) => void): Promise<void> => {
+    commit: async (
+      _label: string,
+      fn: (scene: SceneGraph) => void,
+    ): Promise<void> => {
       commits++;
       graph.batchUpdate(() => fn(graph));
     },
@@ -223,7 +237,10 @@ const richNodePatchArb: fc.Arbitrary<NodeComponentOverride> = fc.oneof(
 
 /** Any preview target id — mostly seeded, sometimes a ghost id (never seeded),
  *  so the guardian proves even a preview of a non-existent node never writes. */
-const previewNodeIdArb = fc.constantFrom<string>(...SEEDED_NODE_IDS, ...GHOST_NODE_IDS);
+const previewNodeIdArb = fc.constantFrom<string>(
+  ...SEEDED_NODE_IDS,
+  ...GHOST_NODE_IDS,
+);
 
 const nodeTargetArb: fc.Arbitrary<NodeLiveEditIntent> = fc.record({
   kind: fc.constant<'node'>('node'),
@@ -232,48 +249,17 @@ const nodeTargetArb: fc.Arbitrary<NodeLiveEditIntent> = fc.record({
 });
 
 /** Broad node-domain mix, including ids absent from the canonical graph. */
-export const previewSeqArb: fc.Arbitrary<NodeLiveEditIntent[]> = fc.array(nodeTargetArb, {
-  minLength: 1,
-  maxLength: 12,
-});
+export const previewSeqArb: fc.Arbitrary<NodeLiveEditIntent[]> = fc.array(
+  nodeTargetArb,
+  {
+    minLength: 1,
+    maxLength: 12,
+  },
+);
 
 /** Same mix, but allowed to be empty — for the degenerate-input guard. */
-export const maybeEmptyPreviewSeqArb: fc.Arbitrary<NodeLiveEditIntent[]> = fc.array(nodeTargetArb, {
-  minLength: 0,
-  maxLength: 12,
-});
-
-// ---------------------------------------------------------------------------
-// Opacity-scoped preview arbitrary — a node target whose patch is a full
-// appearance component with a generated opacity that is ALWAYS below the seed
-// default. That makes property 2's "final override applied" assertion both
-// exact (no float arithmetic) AND meaningful (a passing assertion proves the
-// commit actually wrote — the value can never coincide with the seed default).
-// ---------------------------------------------------------------------------
-
-export interface OpacityPreview {
-  kind: 'node';
-  id: (typeof SEEDED_NODE_IDS)[number];
-  patch: { appearance: AppearanceComponent };
-}
-
-const belowDefaultOpacity = fc.double({ min: 0, max: 0.95, noNaN: true });
-
-const opacityTargetArb: fc.Arbitrary<OpacityPreview> = fc.record({
-  kind: fc.constant<'node'>('node'),
-  id: fc.constantFrom(...SEEDED_NODE_IDS),
-  patch: fc
-    .record({
-      opacity: belowDefaultOpacity,
-      visible: fc.boolean(),
-      locked: fc.boolean(),
-      blendMode: fc.constantFrom(...BLEND_MODES),
-    })
-    .map((appearance) => ({ appearance })),
-});
-
-/** Non-empty sequence of appearance-opacity previews over seeded ids only. */
-export const opacityPreviewSeqArb: fc.Arbitrary<OpacityPreview[]> = fc.array(opacityTargetArb, {
-  minLength: 1,
-  maxLength: 12,
-});
+export const maybeEmptyPreviewSeqArb: fc.Arbitrary<NodeLiveEditIntent[]> =
+  fc.array(nodeTargetArb, {
+    minLength: 0,
+    maxLength: 12,
+  });

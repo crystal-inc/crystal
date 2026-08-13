@@ -1,6 +1,3 @@
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
-
 import type { Options } from '@wdio/types';
 import type { VisualServiceOptions } from '@wdio/visual-service';
 
@@ -8,6 +5,7 @@ import {
   executionArtifactRoot,
   type ExecutionContext,
 } from './executionProfile.ts';
+import { artifactPath, e2eRoot, repoRoot } from './paths.ts';
 import {
   visualAdapterKey,
   type VisualAdapterKey,
@@ -40,8 +38,7 @@ import { parseWdioSpecPlan, WDIO_SPEC_PLAN_ENV } from './wdioSpecPlan.ts';
 import { initializeApplicationViewport } from '../harness/core/viewport.ts';
 import { FontFixtureService } from '../services/fontFixture/FontFixtureServer.ts';
 
-export const e2eRoot = fileURLToPath(new URL('..', import.meta.url));
-export const repoRoot = resolve(e2eRoot, '..');
+export { artifactPath, e2eRoot, repoRoot } from './paths.ts';
 
 /**
  * Opt-in native screen recording for retried/failing native attempts. Selected
@@ -53,13 +50,6 @@ const NATIVE_VIDEO_FLAG = '--native-video';
 
 function isNativeVideoCapture(): boolean {
   return process.argv.includes(NATIVE_VIDEO_FLAG);
-}
-
-export function artifactPath(
-  execution: ExecutionContext,
-  ...segments: string[]
-): string {
-  return resolve(executionArtifactRoot(e2eRoot, execution), ...segments);
 }
 
 function concreteSpecsForSuite(

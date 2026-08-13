@@ -1,3 +1,6 @@
+import type { SceneTarget } from '@repo/engine/scene';
+import type { SceneSelectionSnapshot } from '@/features/editor/core/selection/sceneSelection';
+
 /**
  * Shape and meta keys for the selection sidecar that rides on Y.UndoManager
  * stack items. Owned by `useUndoSelectionSidecar` (the global capture +
@@ -29,8 +32,7 @@ export const SELECTION_KEY = 'selectionSnapshot';
  */
 export const SKIP_GLOBAL_SELECTION_KEY = 'skipGlobalSelectionSnapshot';
 
-export interface SelectionSnapshot {
-  selectedIds: string[];
-  hoveredId: string | null;
+export interface SelectionSnapshot extends SceneSelectionSnapshot {
+  hoveredTarget: SceneTarget | null;
   editingPathId: string | null;
 }

@@ -1,3 +1,4 @@
+import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
 /**
  * fast-check arbitraries and test harness for product invariant suites.
  *
@@ -15,12 +16,14 @@
 import fc from 'fast-check';
 
 import type { BaseNode } from '@repo/engine/nodes';
+import { createTestComponentIndex } from '@repo/engine/testing';
 import type { SceneGraph, WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { attachSelectionPruning } from '@/features/editor/core/workspace/selectionPruning';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 // ---------------------------------------------------------------------------
 // Store wiring
@@ -43,7 +46,11 @@ let lastPruningUnsubscribe: (() => void) | null = null;
 export function installFreshGraph(): SceneGraph {
   lastPruningUnsubscribe?.();
   const graph = WorkspaceTesting.createStandaloneSceneGraph();
-  lastPruningUnsubscribe = attachSelectionPruning(graph);
+  lastPruningUnsubscribe = attachSelectionPruning({
+    pageId: 'page',
+    sceneGraph: graph,
+    components: createTestComponentIndex(graph),
+  });
   useSceneStore.setState({
     graph,
     version: 0,
@@ -57,13 +64,22 @@ export function installFreshGraph(): SceneGraph {
  * and call setCurrentDoc so ops that use doc.atomic work correctly.
  * Use this in beforeEach for tests that call surface ops.
  */
-export async function installFreshDoc(): Promise<{ doc: WorkspaceDoc; graph: SceneGraph }> {
+export async function installFreshDoc(): Promise<{
+  doc: WorkspaceDoc;
+  graph: SceneGraph;
+}> {
   lastPruningUnsubscribe?.();
-  const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `test-${crypto.randomUUID()}`,
+  });
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
   const graph = page.sceneGraph;
-  lastPruningUnsubscribe = attachSelectionPruning(graph);
+  lastPruningUnsubscribe = attachSelectionPruning({
+    pageId: page.id,
+    sceneGraph: graph,
+    components: doc.componentIndex,
+  });
   useSceneStore.setState({
     graph,
     version: 0,
@@ -74,8 +90,8 @@ export async function installFreshDoc(): Promise<{ doc: WorkspaceDoc; graph: Sce
 
 export function resetSelection(): void {
   useSelectionStore.setState({
-    selectedIds: new Set(),
-    hoveredId: null,
+    selection: createSceneSelection(),
+    hoveredTarget: null,
     dropTargetFrameId: null,
     editingPathId: null,
   });
@@ -93,12 +109,20 @@ export function makeRect(id: string, parentId: string | null = null): BaseNode {
     parentId,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
 
-export function makeFrame(id: string, parentId: string | null = null): BaseNode {
+export function makeFrame(
+  id: string,
+  parentId: string | null = null,
+): BaseNode {
   return {
     id,
     type: 'frame',
@@ -106,7 +130,12 @@ export function makeFrame(id: string, parentId: string | null = null): BaseNode 
     parentId,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       children: { clipContent: false },
     },
   };
@@ -252,26 +281,26 @@ export function applyAppOps(graph: SceneGraph, ops: AppOp[]): void {
         case 'select': {
           const id = pickLive(graph, op.targetHint);
           if (!id) break;
-          selection.getState().select(id);
+          selection.getState().select(nodeSceneTarget(id));
           break;
         }
         case 'setSelection': {
           const ids = op.targetHints
             .map((h) => pickLive(graph, h))
             .filter((id): id is string => id !== undefined);
-          selection.getState().setSelection(ids);
+          selection.getState().setSelection(nodeSceneTargets(ids));
           break;
         }
         case 'toggleSelect': {
           const id = pickLive(graph, op.targetHint);
           if (!id) break;
-          selection.getState().toggleSelect(id);
+          selection.getState().toggleSelect(nodeSceneTarget(id));
           break;
         }
         case 'deselect': {
           const id = pickLive(graph, op.targetHint);
           if (!id) break;
-          selection.getState().deselect(id);
+          selection.getState().deselect(nodeSceneTarget(id));
           break;
         }
         case 'clearSelection': {
@@ -279,12 +308,20 @@ export function applyAppOps(graph: SceneGraph, ops: AppOp[]): void {
           break;
         }
         case 'setHovered': {
-          const id = op.targetHint !== null ? pickLive(graph, op.targetHint) ?? null : null;
-          selection.getState().setHovered(id);
+          const id =
+            op.targetHint !== null
+              ? (pickLive(graph, op.targetHint) ?? null)
+              : null;
+          selection
+            .getState()
+            .setHovered(id === null ? null : nodeSceneTarget(id));
           break;
         }
         case 'setEditingPathId': {
-          const id = op.targetHint !== null ? pickLive(graph, op.targetHint) ?? null : null;
+          const id =
+            op.targetHint !== null
+              ? (pickLive(graph, op.targetHint) ?? null)
+              : null;
           selection.getState().setEditingPathId(id);
           break;
         }

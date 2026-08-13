@@ -1,11 +1,20 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithDoc } from '../../_test-utils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
+import {
+  attachSceneGraph,
+  useSceneStore,
+} from '@/features/editor/core/stores/scene';
 import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts';
 import { createNode } from '@repo/engine/nodes';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+
+const selectionState = (ids: Iterable<string> = []) => ({
+  selection: createSceneSelection(nodeSceneTargets(ids)),
+});
 
 /** Bare host that just installs the shortcut listener. */
 function ShortcutHost() {
@@ -20,7 +29,7 @@ const META = navigator.platform.startsWith('Mac') ? 'Meta' : 'Control';
 
 afterEach(() => {
   cleanup();
-  useSelectionStore.setState({ selectedIds: new Set() });
+  useSelectionStore.setState(selectionState());
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
@@ -31,14 +40,18 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 10, y: 0, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 10, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 100, y: 0, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 100, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'b',
         });
-        useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
+        useSelectionStore.setState(selectionState(['a', 'b']));
       },
     });
 
@@ -57,14 +70,18 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 50, y: 0, width: 20, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 50, y: 0, width: 20, height: 10, rotation: 0 },
+          }),
           id: 'b',
         });
-        useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
+        useSelectionStore.setState(selectionState(['a', 'b']));
       },
     });
 
@@ -83,14 +100,18 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 0, y: 10, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 0, y: 10, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 0, y: 100, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 0, y: 100, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'b',
         });
-        useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
+        useSelectionStore.setState(selectionState(['a', 'b']));
       },
     });
 
@@ -107,18 +128,24 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 50, y: 0, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 50, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'b',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 100, y: 0, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 100, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'c',
         });
-        useSelectionStore.setState({ selectedIds: new Set(['a', 'b', 'c']) });
+        useSelectionStore.setState(selectionState(['a', 'b', 'c']));
       },
     });
 
@@ -137,14 +164,18 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 5, y: 0, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 5, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 50, y: 0, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 50, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'b',
         });
-        useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
+        useSelectionStore.setState(selectionState(['a', 'b']));
       },
     });
 
@@ -162,19 +193,25 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 5, y: 0, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 5, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'a',
         });
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 50, y: 0, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 50, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'b',
         });
-        useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
+        useSelectionStore.setState(selectionState(['a', 'b']));
       },
     });
 
     const user = userEvent.setup();
-    const input = document.querySelector('input[aria-label="outside-canvas"]') as HTMLInputElement;
+    const input = document.querySelector(
+      'input[aria-label="outside-canvas"]',
+    ) as HTMLInputElement;
     await user.click(input);
     await user.keyboard('{Alt>}a{/Alt}');
 
@@ -189,10 +226,12 @@ describe('keyboard shortcuts: align/distribute', () => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
-          ...createNode('rect', { transform: { x: 5, y: 0, width: 10, height: 10 , rotation: 0 } }),
+          ...createNode('rect', {
+            transform: { x: 5, y: 0, width: 10, height: 10, rotation: 0 },
+          }),
           id: 'a',
         });
-        useSelectionStore.setState({ selectedIds: new Set(['a']) });
+        useSelectionStore.setState(selectionState(['a']));
       },
     });
 

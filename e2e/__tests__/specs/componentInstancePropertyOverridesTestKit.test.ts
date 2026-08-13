@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { _setGlobal } from '@wdio/globals';
 
 import type { Harness } from '../../harness/index.ts';
+import { WEB_CHROMIUM_PROFILE } from '../../harness/core/runtime/automationProfile.ts';
+import { WEB_TARGET } from '../../harness/core/runtime/target.ts';
 import {
   expectFills,
   setEffectItem,
@@ -105,10 +108,60 @@ test('a stable wrong expected row count is reported without a harness timeout', 
   );
 });
 
+test('a partially materialized collection waits for the remaining inherited rows', async () => {
+  let complete = false;
+  let waitCalls = 0;
+  const harness = asHarness({
+    editor: {
+      async selectedNames() {
+        return ['Instance A'];
+      },
+      appearance() {
+        return {
+          async count() {
+            return complete ? 2 : 1;
+          },
+          async waitForCount(expected: number) {
+            assert.equal(expected, 2);
+            waitCalls += 1;
+            complete = true;
+          },
+          item() {
+            assert.equal(complete, true);
+            throw new Error('rows are read only after the partial render settles');
+          },
+        };
+      },
+    },
+  });
+
+  await assert.rejects(
+    expectFills(harness, [
+      { color: '#ff0000', opacity: 100 },
+      { color: '#ffffff', opacity: 20 },
+    ]),
+    /rows are read only after the partial render settles/,
+  );
+
+  assert.equal(waitCalls, 1);
+});
+
 test('effect numeric edits reopen details after a color edit remounts the row', async () => {
   let expanded = false;
   let detailsClicks = 0;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        assert.equal(selector, 'aria/Hex color');
+        return [];
+      },
+    },
+    false,
+  );
   const harness = asHarness({
+    target: WEB_TARGET,
+    automationProfile: WEB_CHROMIUM_PROFILE,
     editor: {
       async selectedNames() {
         return ['Instance A'];

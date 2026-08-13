@@ -1,5 +1,11 @@
 import type { BaseNode } from '@repo/engine/nodes';
+import {
+  nodeSceneTarget,
+  resolveSceneTarget,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
 import { captureTextCreationProperties } from './captureTextCreationProperties';
@@ -15,28 +21,41 @@ function isCurrentVariableResolvable(reference: string): boolean {
   }
 }
 
-function currentNodes(nodeIds: Iterable<string>): readonly BaseNode[] {
+function currentNodes(targets: Iterable<SceneTarget>): readonly BaseNode[] {
   const graph = useSceneStore.getState().graph;
   if (!graph) return [];
+  const doc = getCurrentDoc();
+  const page = doc ? findScenePage(doc, graph) : undefined;
 
   const nodes: BaseNode[] = [];
-  for (const nodeId of nodeIds) {
-    const node = graph.getNode(nodeId);
-    if (node) nodes.push(node);
+  for (const target of targets) {
+    if (target.kind === 'node') {
+      const node = graph.getNode(target.nodeId);
+      if (node) nodes.push(node);
+      continue;
+    }
+    if (!doc || !page) continue;
+    const resolved = resolveSceneTarget({
+      pageId: page.id,
+      graph,
+      components: doc.componentIndex,
+      target,
+    });
+    if (resolved) nodes.push(resolved.node);
   }
   return nodes;
 }
 
 /**
- * Capture a local canvas selection. Non-text nodes are ignored by the
+ * Capture an exact local canvas selection. Non-text targets are ignored by the
  * resolver; a selection with no text, mixed values, or an invalid variable
  * binding therefore preserves the previous sticky snapshot.
  */
 export function captureCanvasTextCreationProperties(
-  nodeIds: Iterable<string>,
+  targets: Iterable<SceneTarget>,
 ): TextCreationPropertiesResolution {
   return captureTextCreationProperties({
-    nodes: currentNodes(nodeIds),
+    nodes: currentNodes(targets),
     isVariableResolvable: isCurrentVariableResolvable,
   });
 }
@@ -51,7 +70,7 @@ export function captureActiveTextCreationProperties(): TextCreationPropertiesRes
   if (!context) return { status: 'unsupported' };
 
   return captureTextCreationProperties({
-    nodes: currentNodes([context.nodeId]),
+    nodes: currentNodes([nodeSceneTarget(context.nodeId)]),
     activeEditor: {
       nodeId: context.nodeId,
       state: context.view.state,
@@ -77,5 +96,5 @@ export function captureEditedTextCreationProperties(
       return captureActiveTextCreationProperties();
     }
   }
-  return captureCanvasTextCreationProperties(nodeIds);
+  return captureCanvasTextCreationProperties(nodeIds.map(nodeSceneTarget));
 }

@@ -3,11 +3,12 @@ import type {
   AppearanceComponent,
   ArrowheadComponent,
   ChildrenComponent,
-  ComponentComponent,
+  ComponentLayerComponent,
   ComponentPropertiesComponent,
   ComponentPropertyDefsComponent,
   ComponentPropertyRefsComponent,
   ComponentSetComponent,
+  ComponentVariantComponent,
   ConstraintsComponent,
   CornerRadiusComponent,
   CornerSmoothingComponent,
@@ -26,6 +27,7 @@ import type {
   ValueSourcesComponent,
   VariableModeOverridesComponent,
 } from '../nodes/types';
+import type { InstanceOverridesComponent } from '../scene/componentIdentity';
 import type { RadialShapeComponent } from '../nodes/radialShape';
 import type { TextDocJson } from '../nodes/text/textDocFragment';
 
@@ -40,13 +42,20 @@ export const NATIVE_SCENE_SNAPSHOT_LIMITS = Object.freeze({
 });
 
 /** Recursive readonly projection used by the public wire DTOs. */
-export type NativeSceneReadonly<T> = T extends (...args: never[]) => unknown
-  ? never
-  : T extends readonly (infer Item)[]
-    ? readonly NativeSceneReadonly<Item>[]
-    : T extends object
-      ? { readonly [Key in keyof T]: NativeSceneReadonly<T[Key]> }
-      : T;
+export type NativeSceneReadonly<T> = T extends
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  ? T
+  : T extends (...args: never[]) => unknown
+    ? never
+    : T extends readonly (infer Item)[]
+      ? readonly NativeSceneReadonly<Item>[]
+      : T extends object
+        ? { readonly [Key in keyof T]: NativeSceneReadonly<T[Key]> }
+        : T;
 
 /**
  * `TextComponent` minus its one non-portable field. `doc` is a live
@@ -80,9 +89,11 @@ export interface NativeSceneNodeComponentsSnapshot {
   readonly image?: NativeSceneReadonly<ImageComponent>;
   readonly path?: NativeSceneReadonly<PathComponent>;
   readonly exportSettings?: NativeSceneReadonly<ExportSettingsComponent>;
-  readonly component?: NativeSceneReadonly<ComponentComponent>;
   readonly componentSet?: NativeSceneReadonly<ComponentSetComponent>;
+  readonly componentVariant?: NativeSceneReadonly<ComponentVariantComponent>;
+  readonly componentLayer?: NativeSceneReadonly<ComponentLayerComponent>;
   readonly instance?: NativeSceneReadonly<InstanceComponent>;
+  readonly instanceOverrides?: NativeSceneReadonly<InstanceOverridesComponent>;
   readonly componentPropertyDefs?: NativeSceneReadonly<ComponentPropertyDefsComponent>;
   readonly componentPropertyRefs?: NativeSceneReadonly<ComponentPropertyRefsComponent>;
   readonly componentProperties?: NativeSceneReadonly<ComponentPropertiesComponent>;
@@ -102,9 +113,11 @@ export interface NativeSceneNodeSnapshot {
   readonly components: NativeSceneNodeComponentsSnapshot;
 }
 
-export interface NativeSceneSnapshotV1 {
-  readonly schemaVersion: 1;
+export interface NativeSceneSnapshotV3 {
+  readonly schemaVersion: 3;
   readonly nodes: readonly NativeSceneNodeSnapshot[];
   /** The roots to render. Detached dependency roots are intentionally omitted. */
   readonly rootIds: readonly string[];
 }
+
+export type NativeSceneSnapshot = NativeSceneSnapshotV3;

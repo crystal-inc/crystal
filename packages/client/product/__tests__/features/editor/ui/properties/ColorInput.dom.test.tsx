@@ -312,13 +312,9 @@ describe('ColorInput live-edit lifecycle', () => {
 
     expect(gesture.write).toHaveBeenCalledWith('Edit color', [
       {
-        kind: 'node',
-        id: 'node-1',
-        patch: {
-          valueSources: {
-            sources: { 'transform:width': { source: '100' } },
-          },
-        },
+        kind: 'clear-binding',
+        target: { kind: 'node', nodeId: 'node-1' },
+        binding: target,
       },
     ]);
     expect(onPaintChange).toHaveBeenCalledWith(paint, 0.5);

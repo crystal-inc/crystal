@@ -14,12 +14,15 @@ export function ResetSpecificSubmenu() {
   const { state, actions, meta } = useInstanceMenu();
   return (
     <ContextMenu.Sub>
-      <ContextMenu.SubTrigger disabled={!meta.hasOverrides}>
+      <ContextMenu.SubTrigger disabled={!meta.hasDirectOverrides}>
         Reset specific changes
       </ContextMenu.SubTrigger>
       <ContextMenu.SubContent>
         {state.rows.map((row) => (
-          <ContextMenu.Item key={row.key} onSelect={() => actions.resetRow(row)}>
+          <ContextMenu.Item
+            key={row.key}
+            onSelect={() => actions.resetRow(row)}
+          >
             {row.label}
           </ContextMenu.Item>
         ))}

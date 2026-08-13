@@ -1,8 +1,7 @@
 import { browser } from '@wdio/globals';
 
 import {
-  domElementBounds,
-  elementBounds,
+  accessibleElementBounds,
   findAllByAccessibleName,
   isRetryableElementLookupError,
   readElementFocused,
@@ -172,9 +171,7 @@ export function createTextEditor(
       automationProfile,
       'Text editor',
     );
-    return accessibilityAdapterKey(target, automationProfile) === 'web-aria'
-      ? domElementBounds(element)
-      : elementBounds(element);
+    return accessibleElementBounds(target, automationProfile, element);
   }
 
   async function readContent(): Promise<string> {

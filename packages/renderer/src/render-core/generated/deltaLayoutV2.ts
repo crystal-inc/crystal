@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 6;
+export const DELTA_V2_VERSION = 7;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -19,6 +19,43 @@ export const RADIAL_OFFSETS = {
   innerRatio: 4,
 } as const;
 export const RADIAL_FLAG_HAS_INNER_RATIO = 0x01;
+
+// Fixed normalized instance-override section records.
+export const INSTANCE_OVERRIDE_HEADER_SIZE = 10;
+export const INSTANCE_OVERRIDE_HEADER_OFFSETS = {
+  hashHigh: 0,
+  hashLow: 4,
+  count: 8,
+} as const;
+export const INSTANCE_OVERRIDE_RECORD_SIZE = 52;
+export const INSTANCE_OVERRIDE_RECORD_OFFSETS = {
+  sourceId: 0,
+  coreMask: 4,
+  sectionMask: 6,
+  scopeCount: 8,
+  _scopePad: 10,
+  opacity: 12,
+  visible: 16,
+  clipContent: 17,
+  blendMode: 18,
+  _pad: 19,
+  instanceVariant: 20,
+  cornerRadius: 24,
+  cornerSmoothing: 40,
+  width: 44,
+  height: 48,
+} as const;
+export const INSTANCE_OVERRIDE_CORE_FLAGS = {
+  OPACITY: 0x01,
+  VISIBLE: 0x02,
+  CLIP_CONTENT: 0x04,
+  BLEND_MODE: 0x08,
+  INSTANCE_VARIANT: 0x10,
+  CORNER_RADIUS: 0x20,
+  CORNER_SMOOTHING: 0x40,
+  WIDTH: 0x80,
+  HEIGHT: 0x100,
+} as const;
 
 export const OPS = {
   UPSERT: 1,
@@ -92,6 +129,7 @@ export const SECTION_BITS = {
   text: 64,
   componentProps: 128,
   radial: 256,
+  instanceOverrides: 512,
 } as const;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill

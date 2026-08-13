@@ -543,12 +543,16 @@ describe('SourceablePropertyInput', () => {
         target={WIDTH_TARGET}
         value={width}
         onChange={(n) => {
-          const cur = requireGraph().getNode(nodeId)!.components.transform;
           write('Width', [
             {
-              kind: 'node',
-              id: nodeId,
-              patch: { transform: { ...cur, width: n } },
+              kind: 'set-property',
+              target: { kind: 'node', nodeId },
+              property: {
+                kind: 'component-field',
+                component: 'transform',
+                path: ['width'],
+              },
+              value: n,
             },
           ]);
         }}

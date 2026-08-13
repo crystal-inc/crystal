@@ -92,6 +92,7 @@ const W3C_NAMED_KEYS = new Map<string, string>([
   ["ArrowRight", "\uE014"],
   ["ArrowUp", "\uE013"],
   ["ArrowDown", "\uE015"],
+  ["F2", "\uE032"],
 ]);
 
 function encodePhysicalKey(key: string): string {

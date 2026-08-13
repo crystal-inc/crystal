@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 /**
  * Integration test — structured color modifiers in the property-panel COLOR
  * PICKER popover (the swatch popover), available on ANY solid color: variable
@@ -103,7 +104,9 @@ async function setupBoundFill(): Promise<Seeded> {
     paint: { type: 'solid', color: DOCUMENT_GREEN },
   });
 
-  rendered.rerender(<FillInputs ids={[rect.id]} />);
+  rendered.rerender(
+    <PropertyPanelSelectionHarness ids={[rect.id]} component={FillInputs} />,
+  );
 
   return { doc, user, nodeId: rect.id };
 }
@@ -133,7 +136,9 @@ async function setupPlainFill({
     opacity,
   });
 
-  rendered.rerender(<FillInputs ids={[rect.id]} />);
+  rendered.rerender(
+    <PropertyPanelSelectionHarness ids={[rect.id]} component={FillInputs} />,
+  );
 
   return { doc, user, nodeId: rect.id };
 }

@@ -1,7 +1,9 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { createNode, type NodeType } from '@repo/engine/nodes';
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { renderWithDoc } from '../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -40,14 +42,21 @@ async function renderNode(
       node.id = 'node';
       page.sceneGraph.addNode(node);
       attachSceneGraph(page.sceneGraph);
-      if (selected) useSelectionStore.getState().setSelection(['node']);
+      if (selected) {
+        useSelectionStore.getState().setSelection([nodeSceneTarget('node')]);
+      }
     },
   });
 }
 
 describe('inspector product spacing', () => {
   it('does not add top padding inside Effects', async () => {
-    const { user } = await renderNode(<EffectsInputs ids={['node']} />);
+    const { user } = await renderNode(
+      <PropertyPanelSelectionHarness
+        ids={['node']}
+        component={EffectsInputs}
+      />,
+    );
     await user.click(screen.getByRole('button', { name: 'Add effect' }));
     await user.click(screen.getByRole('menuitem', { name: 'Drop Shadow' }));
 

@@ -98,7 +98,12 @@ function lineNumber(content: string, offset: number): number {
   return line;
 }
 
-function walk(directory: string, root: string, files: ScannedFile[]): void {
+function walk(
+  directory: string,
+  root: string,
+  approvedWorkspaceLinks: ReadonlyMap<string, string>,
+  files: ScannedFile[],
+): void {
   if (!existsSync(directory)) return;
 
   for (const entry of readdirSync(directory, { withFileTypes: true }).sort(
@@ -109,11 +114,17 @@ function walk(directory: string, root: string, files: ScannedFile[]): void {
     const path = resolve(directory, entry.name);
     if (entry.isSymbolicLink()) {
       const relativePath = toPosix(relative(root, path));
-      if (!isApprovedWorkspacePackageLink(root, relativePath, path)) {
+      if (
+        !isApprovedWorkspaceLink(
+          relativePath,
+          path,
+          approvedWorkspaceLinks,
+        )
+      ) {
         files.push({ path, relativePath, isSymbolicLink: true });
       }
     } else if (entry.isDirectory()) {
-      walk(path, root, files);
+      walk(path, root, approvedWorkspaceLinks, files);
     } else if (entry.isFile()) {
       files.push({
         path,
@@ -128,24 +139,34 @@ function isSourceFile(path: string): boolean {
   return SOURCE_EXTENSIONS.has(extname(path));
 }
 
-function isApprovedWorkspacePackageLink(
-  root: string,
+function isApprovedWorkspaceLink(
   relativePath: string,
   path: string,
+  approvedWorkspaceLinks: ReadonlyMap<string, string>,
 ): boolean {
-  if (relativePath !== "packages/ai") return false;
-  const expectedTarget = resolve(
-    root,
-    ".private",
-    "glaze-ai",
-    "packages",
-    "ai",
-  );
+  const expectedTarget = approvedWorkspaceLinks.get(relativePath);
+  if (expectedTarget === undefined) return false;
   try {
     return realpathSync(path) === realpathSync(expectedTarget);
   } catch {
     return false;
   }
+}
+
+function readApprovedWorkspaceLinks(root: string): ReadonlyMap<string, string> {
+  const manifestPath = resolve(root, "scripts", "links.manifest.sh");
+  if (!existsSync(manifestPath)) return new Map();
+
+  const manifest = readFileSync(manifestPath, "utf8");
+  const links = new Map<string, string>();
+  for (const match of manifest.matchAll(
+    /^[ \t]*"([^"|]+)\|([^"]+)"[ \t]*$/gm,
+  )) {
+    const relativePath = toPosix(match[1]);
+    const linkPath = resolve(root, relativePath);
+    links.set(relativePath, resolve(dirname(linkPath), match[2]));
+  }
+  return links;
 }
 
 function isTauriSpecifier(specifier: string): boolean {
@@ -549,8 +570,9 @@ function readManifest(
 
 export function checkPlatformBoundaries(root = process.cwd()): Violation[] {
   const files: ScannedFile[] = [];
-  walk(resolve(root, "apps"), root, files);
-  walk(resolve(root, "packages"), root, files);
+  const approvedWorkspaceLinks = readApprovedWorkspaceLinks(root);
+  walk(resolve(root, "apps"), root, approvedWorkspaceLinks, files);
+  walk(resolve(root, "packages"), root, approvedWorkspaceLinks, files);
   files.sort((left, right) =>
     left.relativePath.localeCompare(right.relativePath),
   );

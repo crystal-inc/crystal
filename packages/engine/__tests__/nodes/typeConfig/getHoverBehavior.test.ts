@@ -8,7 +8,16 @@ import { getHoverBehavior } from '@repo/engine/nodes';
 describe('getHoverBehavior', () => {
   it('returns "body" for leaves', () => {
     const graph = createStandaloneSceneGraph();
-    for (const type of ['rect', 'ellipse', 'text', 'line', 'arrow', 'image', 'path', 'slice'] as const) {
+    for (const type of [
+      'rect',
+      'ellipse',
+      'text',
+      'line',
+      'arrow',
+      'image',
+      'path',
+      'slice',
+    ] as const) {
       const node = createTestNode(type);
       graph.addNode(node);
       expect(getHoverBehavior(graph, node)).toBe('body');
@@ -60,11 +69,13 @@ describe('getHoverBehavior', () => {
   it('returns "body" for a variant frame even when it has children', () => {
     const graph = createStandaloneSceneGraph();
     const set = createTestNode('frame', {
-      componentSet: { defaultVariantId: 'v1' },
-      component: { isComponent: true },
+      componentSet: { defaultVariantId: 'v1', variantAxes: [] },
+      componentVariant: { coordinates: {} },
     });
     graph.addNode(set);
-    const variant = createTestNode('frame', { component: { isComponent: true } });
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
     graph.addNode(variant, set.id);
     graph.addNode(createTestNode('rect'), variant.id);
     expect(getHoverBehavior(graph, variant)).toBe('body');
@@ -74,7 +85,7 @@ describe('getHoverBehavior', () => {
   it('returns "body" for an instance', () => {
     const graph = createStandaloneSceneGraph();
     const instance = createTestNode('frame', {
-      instance: { mainComponentId: 'cs1', activeVariantId: 'v1' },
+      instance: { componentSetId: 'cs1', variantId: 'v1' },
     });
     graph.addNode(instance);
     expect(getHoverBehavior(graph, instance)).toBe('body');

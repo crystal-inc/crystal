@@ -12,7 +12,7 @@ export function ResetAllItem() {
   const { actions, meta } = useInstanceMenu();
   return (
     <ContextMenu.Item onSelect={actions.resetAll} disabled={!meta.hasOverrides}>
-      Reset instance
+      {meta.resetLabel}
     </ContextMenu.Item>
   );
 }

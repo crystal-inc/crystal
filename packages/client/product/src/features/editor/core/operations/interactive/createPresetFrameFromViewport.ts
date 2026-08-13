@@ -3,6 +3,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { createPresetFrame } from '@/features/editor/core/operations/createPresetFrame';
+import { nodeSceneTarget } from '@repo/engine/scene';
 
 /**
  * Interactive "Add preset frame" — reads viewport for placement, delegates to
@@ -13,7 +14,9 @@ import { createPresetFrame } from '@/features/editor/core/operations/createPrese
  * `createPresetFrame({ preset, position })` directly with an explicit world
  * position.
  */
-export async function createPresetFrameFromViewport(preset: FramePreset): Promise<void> {
+export async function createPresetFrameFromViewport(
+  preset: FramePreset,
+): Promise<void> {
   const { x: vpX, y: vpY, scale } = useViewportStore.getState();
   const centerX = (window.innerWidth / 2 - vpX) / scale;
   const centerY = (window.innerHeight / 2 - vpY) / scale;
@@ -24,7 +27,7 @@ export async function createPresetFrameFromViewport(preset: FramePreset): Promis
   });
 
   if (result.ok) {
-    useSelectionStore.getState().select(result.data!.frameId);
+    useSelectionStore.getState().select(nodeSceneTarget(result.data!.frameId));
     // Return to move so the inspector flips from the size list to the new
     // frame's properties. Without this the frame tool stays active and
     // `useInspectorContent` — which now ranks the tool above selection —

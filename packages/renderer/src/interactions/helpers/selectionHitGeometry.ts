@@ -1,8 +1,3 @@
-import {
-  cornersToTuple,
-  expandCornerValue,
-  uniformValue,
-} from '@repo/shared';
 /**
  * Build the screen-space `SelectionHitGeometry` (8 resize handles + 4 rotate
  * corners PER SCOPE BOX) for the current selection — render-AGNOSTICALLY. This
@@ -19,26 +14,32 @@ import {
  */
 import {
   affineBoxCenter,
-  visualToStoredCorner,
   type HandlePosition,
   type Point,
 } from '@repo/engine/geometry';
-import { hasComponent, shouldHideSelectionHandles } from '@repo/engine/nodes';
+import {
+  getSelectionCapabilityVisibility,
+  type EditTargetContext,
+} from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { PresenceProvider } from '../../core/PresenceProvider';
-import { CORNER_RADIUS_MIN_SIZE } from '../../config';
-import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
-import { effectiveWorldBoxProjection } from '../../rendering/helpers/effectiveWorldBox';
 import {
-  ALL_HANDLES_MASK,
   HANDLE_BIT,
-  handleMaskForNode,
   handlePointsFromCorners,
   rotatedScreenCorners,
   screenBoxFromWorld,
 } from '../../rendering/helpers/selectionGeometry';
 import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
+import {
+  resolveNodeSelectionAffordances,
+  selectionVisibilityFromCapabilities,
+} from '../../selection/selectionAffordances';
+import {
+  effectiveNodeCornerGeometry,
+  resolvedTargetCornerGeometry,
+} from '../../selection/cornerGeometry';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import {
   cornerHandleScreenPositions,
   type CornerHandleScreenInfo,
@@ -53,10 +54,14 @@ export interface BuildSelectionHitGeometryInputs {
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
   viewport: { x: number; y: number; scale: number };
-  /** The node id being text-edited, if any (gates `shouldHideSelectionHandles`). */
+  /** The node id being text-edited, if any (feeds capability visibility). */
   editingNodeId: string | null;
-  /** The currently hovered node id, if any (gates `shouldHideSelectionHandles`). */
+  /** The currently hovered node id, if any (feeds capability visibility). */
   hoveredId: string | null;
+  /** Complete semantic selection; hit zones use its capability intersection. */
+  targetContexts?: readonly EditTargetContext[];
+  /** Canonical effective geometry for selected concrete instance roots. */
+  resolvedNodeTargets?: ReadonlyMap<string, ResolvedSceneTarget>;
 }
 
 /** Empty geometry (no selection, or a degenerate / zero-size single selection). */
@@ -99,19 +104,34 @@ function cornersFrom(
  * the gesture can turn the scope whose control was grabbed about ITS centre.
  *
  * The single-selection gates are the node's, and stay: a zero-dimension node
- * advertises nothing, `shouldHideSelectionHandles` suppresses the resize handles
- * (rotate corners are ALWAYS computed — "hide handles" is not "freeze rotation"),
- * and `handleMaskForNode` restricts which edges a text node may be dragged by.
+ * advertises nothing, the node visibility profile can suppress a specific
+ * capability without changing the others, and `handleMaskForNode` restricts
+ * which edges a text node may be dragged by.
  * From two elements upward the box belongs to no single node, so it shows all
  * eight.
  */
 export function buildSelectionHitGeometry(
   inputs: BuildSelectionHitGeometryInputs,
 ): SelectionHitGeometry {
-  const { selectedIds, graph, presence, worldTransformCache, viewport, editingNodeId, hoveredId } =
-    inputs;
+  const {
+    selectedIds,
+    graph,
+    presence,
+    worldTransformCache,
+    viewport,
+    editingNodeId,
+    hoveredId,
+    targetContexts,
+    resolvedNodeTargets,
+  } = inputs;
 
-  const scopes = selectionScopeBoxes({ selectedIds, graph, presence, worldTransformCache });
+  const scopes = selectionScopeBoxes({
+    selectedIds,
+    graph,
+    presence,
+    worldTransformCache,
+    resolvedNodeTargets,
+  });
   if (scopes.length === 0) return EMPTY;
 
   const single = selectedIds.size === 1;
@@ -126,22 +146,30 @@ export function buildSelectionHitGeometry(
     const cx = worldCentre.x * viewport.scale + viewport.x;
     const cy = worldCentre.y * viewport.scale + viewport.y;
     const boxCorners = rotatedScreenCorners(screenBox);
-    corners.push(...cornersFrom(boxCorners, cx, cy, scopeIndex));
-
     const soleNode = single ? graph.getNode(scope.members[0]!.id) : null;
-    if (
-      soleNode &&
-      shouldHideSelectionHandles({
-        node: soleNode,
-        isSelected: true,
-        isHovered: hoveredId === soleNode.id,
-        isEditing: editingNodeId === soleNode.id,
-      })
-    ) {
-      continue;
-    }
+    const visibility = soleNode
+      ? selectionVisibilityFromCapabilities(
+          getSelectionCapabilityVisibility({
+            node: soleNode,
+            isSelected: true,
+            isHovered: hoveredId === soleNode.id,
+            isEditing: editingNodeId === soleNode.id,
+          }),
+        )
+      : undefined;
+    const affordances = resolveNodeSelectionAffordances(
+      graph,
+      scope.members.map(({ id }) => id),
+      visibility,
+      targetContexts,
+    );
 
-    const mask = soleNode ? handleMaskForNode(soleNode) : ALL_HANDLES_MASK;
+    if (affordances.rotation.visible) {
+      corners.push(...cornersFrom(boxCorners, cx, cy, scopeIndex));
+    }
+    if (!affordances.resize.visible) continue;
+
+    const mask = affordances.resize.handleMask;
     const pts = handlePointsFromCorners(boxCorners);
     for (const position of ALL_HANDLE_POSITIONS) {
       if ((mask & HANDLE_BIT[position]) === 0) continue;
@@ -175,49 +203,26 @@ export interface BuildCornerRadiusHitHandlesInputs {
 export function buildCornerRadiusHitHandles(
   inputs: BuildCornerRadiusHitHandlesInputs,
 ): CornerHandleScreenInfo[] {
-  const { selectedIds, graph, presence, worldTransformCache, viewport } = inputs;
+  const { selectedIds, graph, presence, worldTransformCache, viewport } =
+    inputs;
   if (selectedIds.size !== 1) return [];
 
   const id = selectedIds.values().next().value!;
-  const node = graph.getNode(id);
-  if (!node || !hasComponent(node, 'cornerRadius')) return [];
-
-  const transformFrame = createEffectiveTransformFrame(
-    presence.getLocalPresence(),
-  );
-  const projection = effectiveWorldBoxProjection(
+  const geometry = effectiveNodeCornerGeometry({
     graph,
-    worldTransformCache,
     presence,
-    id,
-    transformFrame,
-  );
-  if (!projection) return [];
-  const { box, flipHorizontal } = projection;
-  const { width, height } = box;
-  const screenW = width * viewport.scale;
-  const screenH = height * viewport.scale;
-  if (screenW < CORNER_RADIUS_MIN_SIZE || screenH < CORNER_RADIUS_MIN_SIZE) return [];
-
-  // Prefer the live presence radii (mid-gesture preview) over the committed value,
-  // matching the renderer so the handle inset tracks the live rounding.
-  const presenceOverride = transformFrame.presence?.overrides.get(id);
-  const cr = presenceOverride?.cornerRadius?.cornerRadius
-    ?? node.components.cornerRadius?.cornerRadius
-    ?? uniformValue(0);
-  const stored = cornersToTuple(expandCornerValue(cr));
-
-  // `cornerHandleScreenPositions` places handle i at box-corner i (frac order).
-  // For a flipped node the radius painted at box-corner i is the STORED radius at
-  // `visualToStoredCorner(i)`, so the handle inset uses the radius actually drawn
-  // there — keeping the handle hugging its rounded corner.
-  const radii = toVisualCornerOrder(stored, flipHorizontal);
+    worldTransformCache,
+    nodeId: id,
+    scale: viewport.scale,
+  });
+  if (geometry === null) return [];
+  const { box, radii } = geometry;
 
   return cornerHandleScreenPositions({
     x: box.x,
     y: box.y,
-    width,
-    height,
+    width: box.width,
+    height: box.height,
     rotation: box.rotation,
     skew: box.skew,
     radii,
@@ -225,19 +230,12 @@ export function buildCornerRadiusHitHandles(
   });
 }
 
-/**
- * Re-order STORED corner radii ([TL, TR, BR, BL]) into VISUAL box-corner order
- * for a (possibly flipped) node — `visual[i] = stored[visualToStoredCorner(i)]`.
- * Identity when not flipped.
- */
-export function toVisualCornerOrder(
-  stored: readonly [number, number, number, number],
-  flipHorizontal: boolean,
-): [number, number, number, number] {
-  return [
-    stored[visualToStoredCorner(0, flipHorizontal)],
-    stored[visualToStoredCorner(1, flipHorizontal)],
-    stored[visualToStoredCorner(2, flipHorizontal)],
-    stored[visualToStoredCorner(3, flipHorizontal)],
-  ];
+export function buildResolvedCornerRadiusHitHandles(
+  target: ResolvedSceneTarget,
+  viewport: { x: number; y: number; scale: number },
+): CornerHandleScreenInfo[] {
+  const geometry = resolvedTargetCornerGeometry(target, viewport.scale);
+  if (geometry === null) return [];
+  const { box, radii } = geometry;
+  return cornerHandleScreenPositions({ ...box, radii, viewport });
 }

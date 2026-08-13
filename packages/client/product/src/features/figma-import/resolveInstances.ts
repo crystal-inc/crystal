@@ -13,12 +13,14 @@ export function guidKey(guid: FigmaGUID | undefined): string | null {
  * `symbolData.symbolID` (Sketch-era naming); we fall back to a top-level
  * `componentID` for any source format that uses it.
  */
-export function instanceComponentGuid(nc: FigmaNodeChange | undefined): FigmaGUID | undefined {
+export function instanceComponentGuid(
+  nc: FigmaNodeChange | undefined,
+): FigmaGUID | undefined {
   return nc?.symbolData?.symbolID ?? nc?.componentID;
 }
 
 /**
- * Fills `instance.mainComponentId` + `activeVariantId` on every node carrying
+ * Fills `instance.componentSetId` + `variantId` on every node carrying
  * the `instance` component, using the supplied guid map to resolve the
  * Figma `componentID` reference to an engine variant id. Instances whose
  * reference is missing or unresolvable stay dangling (empty refs).
@@ -41,10 +43,13 @@ export function resolveInstances(
     const variant = byId.get(variantId);
     if (!variant) continue;
     const found = findEnclosingComponentSet(variant, (n) =>
-      n.parentId ? byId.get(n.parentId) ?? null : null,
+      n.parentId ? (byId.get(n.parentId) ?? null) : null,
     );
     if (!found) continue;
 
-    node.components.instance = { mainComponentId: found.set.id, activeVariantId: variantId };
+    node.components.instance = {
+      componentSetId: found.set.id,
+      variantId: variantId,
+    };
   }
 }

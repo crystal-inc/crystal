@@ -1,3 +1,4 @@
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
@@ -12,7 +13,6 @@ import { useText } from '@/features/editor/ui/properties/hooks/useText';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import {
-
   applyMarkToYFragment,
   applyParagraphAttrToYFragment,
   textSchema,
@@ -41,7 +41,9 @@ async function setup(): Promise<{
   graph: SceneGraph;
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `t-${crypto.randomUUID()}`,
+  });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -56,18 +58,33 @@ async function setup(): Promise<{
  * paragraph (no inline runs) — `applyMarkToYFragment` over an empty doc has
  * no characters to attach the mark to, so we have to put text in first.
  */
-function seedText(doc: WorkspaceDoc, graph: SceneGraph, id: string, text: string) {
+function seedText(
+  doc: WorkspaceDoc,
+  graph: SceneGraph,
+  id: string,
+  text: string,
+) {
   doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
     const docNode = textSchema.nodes.doc!.create(null, [
       textSchema.nodes.paragraph!.create(null, textSchema.text(text)),
     ]);
-    prosemirrorJSONToYXmlFragment(textSchema, docNode.toJSON(), node.components.text.doc);
+    prosemirrorJSONToYXmlFragment(
+      textSchema,
+      docNode.toJSON(),
+      node.components.text.doc,
+    );
   });
 }
 
-function setMarkOnAll(doc: WorkspaceDoc, graph: SceneGraph, id: string, mark: string, value: unknown) {
+function setMarkOnAll(
+  doc: WorkspaceDoc,
+  graph: SceneGraph,
+  id: string,
+  mark: string,
+  value: unknown,
+) {
   doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
@@ -75,7 +92,13 @@ function setMarkOnAll(doc: WorkspaceDoc, graph: SceneGraph, id: string, mark: st
   });
 }
 
-function setParagraphAttrOnAll(doc: WorkspaceDoc, graph: SceneGraph, id: string, attr: string, value: unknown) {
+function setParagraphAttrOnAll(
+  doc: WorkspaceDoc,
+  graph: SceneGraph,
+  id: string,
+  attr: string,
+  value: unknown,
+) {
   doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
@@ -90,11 +113,19 @@ function setParagraphAttrOnAll(doc: WorkspaceDoc, graph: SceneGraph, id: string,
  * `{ from: 1, to: 4 }` covers "hel" (the first paragraph opens at pos 0, so
  * actual chars start at pos 1).
  */
-function makeWithinNodeMixed(doc: WorkspaceDoc, graph: SceneGraph, id: string, mark: string, value: unknown) {
+function makeWithinNodeMixed(
+  doc: WorkspaceDoc,
+  graph: SceneGraph,
+  id: string,
+  mark: string,
+  value: unknown,
+) {
   doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
-    applyMarkToYFragment(node.components.text.doc, mark, value, { range: { from: 1, to: 4 } });
+    applyMarkToYFragment(node.components.text.doc, mark, value, {
+      range: { from: 1, to: 4 },
+    });
   });
 }
 
@@ -102,14 +133,20 @@ describe('useText', () => {
   it('returns null when no selected node has a text component', async () => {
     const { graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('rect'), id: 'r1' });
-    const { result } = renderHook(() => useText(['r1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['r1'])),
+      { wrapper },
+    );
     expect(result.current).toBeNull();
   });
 
   it('returns the common value for a single text node with uniform marks', async () => {
     const { graph, wrapper } = await setup();
     graph.addNode({ ...createTestNode('text'), id: 't1' });
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current).not.toBeNull();
     expect(result.current!.fontSize).toBe(16);
     expect(result.current!.textAlign).toBe('left');
@@ -143,7 +180,10 @@ describe('useText', () => {
       fragment: node.components.text.doc,
     });
 
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(16);
 
     act(() => {
@@ -167,7 +207,10 @@ describe('useText', () => {
     seedText(doc, graph, 't1', 'hello world');
     makeWithinNodeMixed(doc, graph, 't1', 'fontSize', 24);
 
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(MIXED);
   });
 
@@ -186,7 +229,10 @@ describe('useText', () => {
       );
     });
 
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
 
     expect(result.current!.letterSpacing).toEqual({
       unit: 'percent',
@@ -203,7 +249,10 @@ describe('useText', () => {
     setMarkOnAll(doc, graph, 't1', 'fontSize', 24);
     setMarkOnAll(doc, graph, 't2', 'fontSize', 24);
 
-    const { result } = renderHook(() => useText(['t1', 't2']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1', 't2'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(24);
   });
 
@@ -216,7 +265,10 @@ describe('useText', () => {
     setMarkOnAll(doc, graph, 't1', 'fontSize', 16);
     setMarkOnAll(doc, graph, 't2', 'fontSize', 24);
 
-    const { result } = renderHook(() => useText(['t1', 't2']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1', 't2'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(MIXED);
   });
 
@@ -229,7 +281,10 @@ describe('useText', () => {
     setMarkOnAll(doc, graph, 't1', 'fontSize', 16);
     makeWithinNodeMixed(doc, graph, 't2', 'fontSize', 24);
 
-    const { result } = renderHook(() => useText(['t1', 't2']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1', 't2'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(MIXED);
   });
 
@@ -240,7 +295,10 @@ describe('useText', () => {
     setParagraphAttrOnAll(doc, graph, 't1', 'textAlign', 'left');
     setParagraphAttrOnAll(doc, graph, 't2', 'textAlign', 'right');
 
-    const { result } = renderHook(() => useText(['t1', 't2']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1', 't2'])),
+      { wrapper },
+    );
     expect(result.current!.textAlign).toBe(MIXED);
   });
 
@@ -251,7 +309,10 @@ describe('useText', () => {
     graph.updateComponent('t1', 'text', { autoResize: 'auto-width' });
     graph.updateComponent('t2', 'text', { autoResize: 'fixed' });
 
-    const { result } = renderHook(() => useText(['t1', 't2']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1', 't2'])),
+      { wrapper },
+    );
     expect(result.current!.autoResize).toBe(MIXED);
   });
 
@@ -263,26 +324,51 @@ describe('useText', () => {
       // Bold (fontWeight 700) just "hello" (positions 1..6 in doc with one paragraph wrapper).
       doc.ephemeralLive(() => {
         const node = graph.getNode('t1');
-        applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, { range: { from: 1, to: 6 } });
+        applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, {
+          range: { from: 1, to: 6 },
+        });
       });
 
       // No active editing — whole-doc reduction sees both 700 ("hello") and 400 ("world") → MIXED.
-      useEditingStore.setState({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
-      const { result, rerender } = renderHook(() => useText(['t1']), { wrapper });
+      useEditingStore.setState({
+        nodeId: null,
+        cursorPos: 0,
+        selectionStart: null,
+        selectionEnd: null,
+      });
+      const { result, rerender } = renderHook(
+        () => useText(useResolvedNodeTargets(['t1'])),
+        { wrapper },
+      );
       expect(result.current!.fontWeight).toBe(MIXED);
 
       // Active editing with PM selection over just "hello" — read narrows, MIXED → 700.
-      useEditingStore.setState({ nodeId: 't1', cursorPos: 6, selectionStart: 1, selectionEnd: 6 });
+      useEditingStore.setState({
+        nodeId: 't1',
+        cursorPos: 6,
+        selectionStart: 1,
+        selectionEnd: 6,
+      });
       rerender();
       expect(result.current!.fontWeight).toBe(700);
 
       // Move selection over just "world" — should read 400.
-      useEditingStore.setState({ nodeId: 't1', cursorPos: 12, selectionStart: 7, selectionEnd: 12 });
+      useEditingStore.setState({
+        nodeId: 't1',
+        cursorPos: 12,
+        selectionStart: 7,
+        selectionEnd: 12,
+      });
       rerender();
       expect(result.current!.fontWeight).toBe(400);
 
       // Selection spanning the boundary — MIXED again.
-      useEditingStore.setState({ nodeId: 't1', cursorPos: 9, selectionStart: 3, selectionEnd: 9 });
+      useEditingStore.setState({
+        nodeId: 't1',
+        cursorPos: 9,
+        selectionStart: 3,
+        selectionEnd: 9,
+      });
       rerender();
       expect(result.current!.fontWeight).toBe(MIXED);
     });
@@ -293,19 +379,34 @@ describe('useText', () => {
       seedText(doc, graph, 't1', 'hello world');
       doc.ephemeralLive(() => {
         const node = graph.getNode('t1');
-        applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, { range: { from: 1, to: 6 } });
+        applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, {
+          range: { from: 1, to: 6 },
+        });
       });
 
       // Cursor inside the bold "hello" run — `$pos.marks()` reports bold,
       // matching the design-tool convention "what the caret is sitting in
       // wins". Whole-doc reduction is *not* used for cursor mode.
-      useEditingStore.setState({ nodeId: 't1', cursorPos: 3, selectionStart: 3, selectionEnd: 3 });
-      const { result, rerender } = renderHook(() => useText(['t1']), { wrapper });
+      useEditingStore.setState({
+        nodeId: 't1',
+        cursorPos: 3,
+        selectionStart: 3,
+        selectionEnd: 3,
+      });
+      const { result, rerender } = renderHook(
+        () => useText(useResolvedNodeTargets(['t1'])),
+        { wrapper },
+      );
       expect(result.current!.fontWeight).toBe(700);
 
       // Move the caret into the non-bold " world" run — panel now reports
       // the default weight 400.
-      useEditingStore.setState({ nodeId: 't1', cursorPos: 9, selectionStart: 9, selectionEnd: 9 });
+      useEditingStore.setState({
+        nodeId: 't1',
+        cursorPos: 9,
+        selectionStart: 9,
+        selectionEnd: 9,
+      });
       rerender();
       expect(result.current!.fontWeight).toBe(400);
     });
@@ -317,12 +418,22 @@ describe('useText', () => {
       seedText(doc, graph, 't1', 'hello world');
       doc.ephemeralLive(() => {
         const node = graph.getNode('t1');
-        applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, { range: { from: 1, to: 6 } });
+        applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, {
+          range: { from: 1, to: 6 },
+        });
       });
 
       // Editing t1 with selection over "hello" — but the panel is selecting t2.
-      useEditingStore.setState({ nodeId: 't1', cursorPos: 6, selectionStart: 1, selectionEnd: 6 });
-      const { result } = renderHook(() => useText(['t2']), { wrapper });
+      useEditingStore.setState({
+        nodeId: 't1',
+        cursorPos: 6,
+        selectionStart: 1,
+        selectionEnd: 6,
+      });
+      const { result } = renderHook(
+        () => useText(useResolvedNodeTargets(['t2'])),
+        { wrapper },
+      );
       // t2 is unedited with the default fontWeight 400 (no marks at all in the default doc).
       expect(result.current!.fontWeight).toBe(400);
     });
@@ -335,7 +446,10 @@ describe('useText', () => {
     seedText(doc, graph, 't1', 'hello');
     setMarkOnAll(doc, graph, 't1', 'fontSize', 24);
 
-    const { result } = renderHook(() => useText(['r1', 't1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['r1', 't1'])),
+      { wrapper },
+    );
     expect(result.current!.fontSize).toBe(24);
   });
 });

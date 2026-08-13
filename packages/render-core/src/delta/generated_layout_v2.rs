@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 6;
+pub const DELTA_V2_VERSION: u16 = 7;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -18,6 +18,37 @@ pub const RADIAL_OFFSET_FLAGS: usize = 2;
 pub const RADIAL_OFFSET__PAD: usize = 3;
 pub const RADIAL_OFFSET_INNER_RATIO: usize = 4;
 pub const RADIAL_FLAG_HAS_INNER_RATIO: u8 = 0x01;
+
+// Fixed normalized instance-override section records.
+pub const INSTANCE_OVERRIDE_HEADER_SIZE: usize = 10;
+pub const INSTANCE_OVERRIDE_HEADER_OFFSET_HASH_HIGH: usize = 0;
+pub const INSTANCE_OVERRIDE_HEADER_OFFSET_HASH_LOW: usize = 4;
+pub const INSTANCE_OVERRIDE_HEADER_OFFSET_COUNT: usize = 8;
+pub const INSTANCE_OVERRIDE_RECORD_SIZE: usize = 52;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_SOURCE_ID: usize = 0;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_CORE_MASK: usize = 4;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_SECTION_MASK: usize = 6;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_SCOPE_COUNT: usize = 8;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET__SCOPE_PAD: usize = 10;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_OPACITY: usize = 12;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_VISIBLE: usize = 16;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_CLIP_CONTENT: usize = 17;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_BLEND_MODE: usize = 18;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET__PAD: usize = 19;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_INSTANCE_VARIANT: usize = 20;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_CORNER_RADIUS: usize = 24;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_CORNER_SMOOTHING: usize = 40;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_WIDTH: usize = 44;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_HEIGHT: usize = 48;
+pub const INSTANCE_OVERRIDE_CORE_FLAG_OPACITY: u16 = 0x01;
+pub const INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE: u16 = 0x02;
+pub const INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT: u16 = 0x04;
+pub const INSTANCE_OVERRIDE_CORE_FLAG_BLEND_MODE: u16 = 0x08;
+pub const INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT: u16 = 0x10;
+pub const INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS: u16 = 0x20;
+pub const INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING: u16 = 0x40;
+pub const INSTANCE_OVERRIDE_CORE_FLAG_WIDTH: u16 = 0x80;
+pub const INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT: u16 = 0x100;
 
 pub const OP_UPSERT: u8 = 1;
 pub const OP_REMOVE: u8 = 2;
@@ -80,6 +111,7 @@ pub const SECTION_BIT_IMAGE: u16 = 32;
 pub const SECTION_BIT_TEXT: u16 = 64;
 pub const SECTION_BIT_COMPONENT_PROPS: u16 = 128;
 pub const SECTION_BIT_RADIAL: u16 = 256;
+pub const SECTION_BIT_INSTANCE_OVERRIDES: u16 = 512;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
@@ -407,7 +439,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 6);
+        assert_eq!(DELTA_V2_VERSION, 7);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer

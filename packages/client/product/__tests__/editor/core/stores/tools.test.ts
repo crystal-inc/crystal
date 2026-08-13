@@ -1,13 +1,20 @@
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+
+const hoveredNodeId = () => {
+  const target = useSelectionStore.getState().hoveredTarget;
+  return target?.kind === 'node' ? target.nodeId : null;
+};
 
 describe('useToolStore tool change clears hover', () => {
   beforeEach(() => {
     useSelectionStore.setState({
-      selectedIds: new Set(),
-      hoveredId: null,
+      selection: createSceneSelection(),
+      hoveredTarget: null,
       dropTargetFrameId: null,
       editingPathId: null,
     });
@@ -32,23 +39,23 @@ describe('useToolStore tool change clears hover', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('clears hoveredId when changing tool away from move', () => {
-    useSelectionStore.getState().setHovered('node-a');
+    useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'));
     useToolStore.getState().setTool('frame');
-    expect(useSelectionStore.getState().hoveredId).toBeNull();
+    expect(hoveredNodeId()).toBeNull();
     expect(useToolStore.getState().activeTool).toBe('frame');
   });
 
   it('does not clear hoveredId when staying on move', () => {
-    useSelectionStore.getState().setHovered('node-a');
+    useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'));
     useToolStore.getState().setTool('move');
     // No-op for activeTool — still 'move' — and hover preserved.
-    expect(useSelectionStore.getState().hoveredId).toBe('node-a');
+    expect(hoveredNodeId()).toBe('node-a');
   });
 
   it('clears hoveredId via setSubTool when parent tool is not move', () => {
-    useSelectionStore.getState().setHovered('node-a');
+    useSelectionStore.getState().setHovered(nodeSceneTarget('node-a'));
     useToolStore.getState().setSubTool('shapes', 'ellipse');
-    expect(useSelectionStore.getState().hoveredId).toBeNull();
+    expect(hoveredNodeId()).toBeNull();
     expect(useToolStore.getState().activeTool).toBe('shapes');
     expect(useToolStore.getState().activeSubTools.shapes).toBe('ellipse');
   });

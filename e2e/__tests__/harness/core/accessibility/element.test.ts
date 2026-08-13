@@ -7,6 +7,7 @@ import {
   findAllByAccessibleName,
   findUniqueByAccessibleName,
   isCheckboxChecked,
+  readElementEnabled,
   selectorForAccessibleName,
   selectorForSelectedMarker,
   waitForAbsentByAccessibleName,
@@ -202,6 +203,38 @@ test("checkbox state fails closed on an unknown accessibility value", async () =
     isCheckboxChecked(WEB_TARGET, WEB_CHROMIUM_PROFILE, element),
     /must be boolean.*"mixed"/,
   );
+});
+
+test("enabled state uses inherited DOM semantics on web and native accessibility elsewhere", async () => {
+  const calls: string[] = [];
+  const element = {
+    async isEnabled() {
+      calls.push("native");
+      return true;
+    },
+  } as unknown as WebdriverIO.Element;
+
+  _setGlobal(
+    "browser",
+    {
+      async execute(_script: unknown, received: WebdriverIO.Element) {
+        assert.equal(received, element);
+        calls.push("dom");
+        return true;
+      },
+    },
+    false,
+  );
+
+  assert.equal(
+    await readElementEnabled(WEB_TARGET, WEB_CHROMIUM_PROFILE, element),
+    false,
+  );
+  assert.equal(
+    await readElementEnabled(MACOS_TARGET, MACOS_MAC2_PROFILE, element),
+    true,
+  );
+  assert.deepEqual(calls, ["dom", "native"]);
 });
 
 test("accessible-name transport routes to a registered platform strategy", () => {

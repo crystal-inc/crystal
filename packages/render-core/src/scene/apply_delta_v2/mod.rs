@@ -24,6 +24,7 @@
 
 mod component_props;
 mod error;
+mod instance_overrides;
 mod reader;
 mod sections;
 mod text;

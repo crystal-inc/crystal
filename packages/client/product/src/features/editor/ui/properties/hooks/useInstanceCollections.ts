@@ -1,49 +1,86 @@
-import { useMemo } from 'react';
-import type { BaseNode } from '@repo/engine/nodes';
+import { useMemo, useSyncExternalStore } from 'react';
 import {
-  resolveInstanceCollectionItems,
+  resolveInstanceCollectionItemsFromSource,
+  sceneTargetKey,
   type CollectionItem,
   type CollectionKey,
+  type ResolvedSceneTarget,
 } from '@repo/engine/scene';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
-
+import { generateId } from '@repo/shared';
+import { useSceneGraph } from '@/features/editor/core/hooks';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 /**
  * Subscribe to selected nodes and to every active variant that can supply an
  * inherited appearance collection for them.
  */
 export function useInstanceCollections<K extends CollectionKey>(
-  ids: readonly string[],
+  targets: readonly ResolvedSceneTarget[],
   key: K,
 ): {
-  readonly nodes: readonly BaseNode[];
+  readonly nodes: readonly ResolvedSceneTarget['node'][];
   /** The EFFECTIVE items each selected node displays — its own override when it
    *  has one, else the collection inherited from its active variant. */
-  readonly itemsById: ReadonlyMap<string, readonly CollectionItem<K>[]>;
+  readonly itemsByTarget: ReadonlyMap<string, readonly CollectionItem<K>[]>;
+  /** Stable intent identity for each rendered row. Missing persisted handles
+   *  are allocated once for the current effective collection and materialized
+   *  by the first semantic collection edit. */
+  readonly itemIdsByTarget: ReadonlyMap<string, readonly string[]>;
 } {
-  const nodes = useSceneNodes(ids);
-  const variantIds = useMemo(
-    () => [
-      ...new Set(
-        nodes.flatMap((node) =>
-          node.components.instance ? [node.components.instance.activeVariantId] : [],
-        ),
-      ),
-    ],
-    [nodes],
+  const doc = useWorkspaceDoc();
+  const graph = useSceneGraph();
+  const activePageId = useActivePageStore((state) => state.activePageId);
+  const pageId =
+    activePageId ?? (graph ? findScenePage(doc, graph)?.id : undefined);
+  const componentIndexRevision = useSyncExternalStore(
+    (notify) => doc.componentRegistry.subscribeComponentIndex(notify),
+    () => doc.componentRegistry.getRevision(),
   );
-  const variants = useSceneNodes(variantIds);
+  const nodes = targets.map(({ node }) => node);
 
-  const itemsById = useMemo(() => {
-    const variantsById = new Map(variants.map((variant) => [variant.id, variant]));
-    const lookup = { getNode: (id: string) => variantsById.get(id) };
+  const itemsByTarget = useMemo(() => {
     const resolved = new Map<string, readonly CollectionItem<K>[]>();
-    for (const node of nodes) {
-      const items = resolveInstanceCollectionItems(lookup, node, key);
-      if (items !== undefined) resolved.set(node.id, items);
+    for (const target of targets) {
+      const items =
+        target.target.kind === 'instance-layer'
+          ? ((
+              target.node.components[key] as
+                | Record<K, readonly CollectionItem<K>[]>
+                | undefined
+            )?.[key] ?? undefined)
+          : graph && pageId
+            ? resolveInstanceCollectionItemsFromSource(
+                {
+                  pageId,
+                  graph,
+                  components: doc.componentRegistry,
+                },
+                target.node,
+                key,
+              )
+            : undefined;
+      if (items !== undefined) {
+        resolved.set(sceneTargetKey(target.target), items);
+      }
     }
     return resolved;
-  }, [key, nodes, variants]);
+    // The registry object is stable; its scalar revision represents source-page
+    // node changes that can alter an inherited collection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [componentIndexRevision, doc, graph, key, pageId, targets]);
 
-  return { nodes, itemsById };
+  const itemIdsByTarget = useMemo(
+    () =>
+      new Map(
+        [...itemsByTarget].map(([targetKey, items]) => [
+          targetKey,
+          items.map((item) => item.referenceId ?? generateId()),
+        ]),
+      ),
+    [itemsByTarget],
+  );
+
+  return { nodes, itemsByTarget, itemIdsByTarget };
 }

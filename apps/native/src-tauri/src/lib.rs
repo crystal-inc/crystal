@@ -101,6 +101,17 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
 /// `RunEvent` — recorded as a follow-up, not built for the simulator-verified v1.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    #[cfg(feature = "e2e-runtime")]
+    for window in &mut context.config_mut().app.windows {
+        // A packaged E2E build changes frequently while keeping the production
+        // bundle identifier. A non-persistent store makes each launched test
+        // process read the assets embedded in that exact binary instead of a
+        // prior WKWebView network cache. Product builds retain their normal
+        // persistent store and application data.
+        window.incognito = true;
+    }
+
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e-webdriver")]
     let builder = builder
@@ -244,7 +255,7 @@ pub fn run() {
             platform::macos::sandbox::plugin_sandbox_execute,
             plugin_network::plugin_network_request,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             // Tauri applies its configured development icon during its own

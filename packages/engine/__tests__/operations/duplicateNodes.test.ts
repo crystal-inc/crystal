@@ -75,7 +75,9 @@ function createRichTextNode() {
   return node;
 }
 
-function localCorners(transform: Pick<TransformComponent, 'width' | 'height'>): Point[] {
+function localCorners(
+  transform: Pick<TransformComponent, 'width' | 'height'>,
+): Point[] {
   return [
     { x: 0, y: 0 },
     { x: transform.width, y: 0 },
@@ -100,18 +102,30 @@ describe('duplicateNodes', () => {
   it.each([
     ['rotation', 41, { rotation: 41, skew: -13 }],
     ['skew', 22, { rotation: 17, skew: 22 }],
-  ] as const)('preserves both transform basis fields after a partial %s update', (field, value, expected) => {
-    const graph = createStandaloneSceneGraph();
-    const source = createNode('rect', {
-      transform: { x: 1, y: 2, width: 30, height: 40, rotation: 17, skew: -13 },
-    });
-    graph.addNode(source);
-    graph.updateComponent(source.id, 'transform', { [field]: value });
+  ] as const)(
+    'preserves both transform basis fields after a partial %s update',
+    (field, value, expected) => {
+      const graph = createStandaloneSceneGraph();
+      const source = createNode('rect', {
+        transform: {
+          x: 1,
+          y: 2,
+          width: 30,
+          height: 40,
+          rotation: 17,
+          skew: -13,
+        },
+      });
+      graph.addNode(source);
+      graph.updateComponent(source.id, 'transform', { [field]: value });
 
-    const [duplicateId] = duplicateNodes(graph, [source.id]);
+      const [duplicateId] = duplicateNodes(graph, [source.id]);
 
-    expect(graph.getNode(duplicateId!)?.components.transform).toMatchObject(expected);
-  });
+      expect(graph.getNode(duplicateId!)?.components.transform).toMatchObject(
+        expected,
+      );
+    },
+  );
 
   it('duplicates a text node with an independent equivalent text document', () => {
     const graph = createStandaloneSceneGraph();
@@ -122,7 +136,9 @@ describe('duplicateNodes', () => {
     const original = graph.getNode(source.id)!;
     const duplicate = graph.getNode(duplicateId!)!;
 
-    expect(duplicate.components.text!.doc).not.toBe(original.components.text!.doc);
+    expect(duplicate.components.text!.doc).not.toBe(
+      original.components.text!.doc,
+    );
     expect(textFragmentToPmJson(original.components.text!.doc)).toEqual(
       RICH_TEXT_DOC_JSON,
     );
@@ -145,7 +161,9 @@ describe('duplicateNodes', () => {
     const original = graph.getNode(text.id)!;
     const duplicate = graph.getNode(duplicateTextId!)!;
 
-    expect(duplicate.components.text!.doc).not.toBe(original.components.text!.doc);
+    expect(duplicate.components.text!.doc).not.toBe(
+      original.components.text!.doc,
+    );
     expect(textFragmentToPmJson(original.components.text!.doc)).toEqual(
       RICH_TEXT_DOC_JSON,
     );
@@ -228,14 +246,13 @@ describe('duplicateNodes', () => {
     });
     graph.addNode(set);
     graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    graph.updateComponent(set.id, 'component', { isComponent: true });
     graph.updateComponent(set.id, 'children', {});
 
     const variant = createNode('frame', {
       transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
     });
     graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
     graph.updateComponent(set.id, 'componentSet', {
       defaultVariantId: variant.id,
     });
@@ -245,8 +262,8 @@ describe('duplicateNodes', () => {
 
     const newNode = graph.getNode(newId!)!;
     expect(newNode.components.instance).toBeDefined();
-    expect(newNode.components.instance?.mainComponentId).toBe(set.id);
-    expect(newNode.components.instance?.activeVariantId).toBe(variant.id);
+    expect(newNode.components.instance?.componentSetId).toBe(set.id);
+    expect(newNode.components.instance?.variantId).toBe(variant.id);
     expect(newNode.components.fills).toBeUndefined();
     expect(newNode.components.strokes).toBeUndefined();
     expect(newNode.components.effects).toBeUndefined();
@@ -264,7 +281,6 @@ describe('duplicateNodes', () => {
       });
       graph.addNode(set);
       graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-      graph.updateComponent(set.id, 'component', { isComponent: true });
       graph.updateComponent(set.id, 'children', {});
 
       const variant = createNode('frame', {
@@ -278,7 +294,9 @@ describe('duplicateNodes', () => {
         },
       });
       graph.addNode(variant, set.id);
-      graph.updateComponent(variant.id, 'component', { isComponent: true });
+      graph.updateComponent(variant.id, 'componentVariant', {
+        coordinates: {},
+      });
       graph.updateComponent(set.id, 'componentSet', {
         defaultVariantId: variant.id,
       });
@@ -287,8 +305,14 @@ describe('duplicateNodes', () => {
 
       const [instanceId] = duplicateNodes(graph, [variant.id]);
 
-      expectSamePoints(worldCorners(graph, instanceId!), before, PIXEL_SNAP_TOLERANCE);
-      expect(graph.getNode(instanceId!)?.components.transform).toMatchObject(expected);
+      expectSamePoints(
+        worldCorners(graph, instanceId!),
+        before,
+        PIXEL_SNAP_TOLERANCE,
+      );
+      expect(graph.getNode(instanceId!)?.components.transform).toMatchObject(
+        expected,
+      );
     },
   );
 
@@ -309,14 +333,13 @@ describe('duplicateNodes', () => {
     });
     graph.addNode(set, rotated.id);
     graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    graph.updateComponent(set.id, 'component', { isComponent: true });
     graph.updateComponent(set.id, 'children', {});
 
     const variant = createNode('frame', {
       transform: { x: 10, y: 20, width: 100, height: 100, rotation: 25 },
     });
     graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
     graph.updateComponent(set.id, 'componentSet', {
       defaultVariantId: variant.id,
     });
@@ -358,7 +381,6 @@ describe('duplicateNodes', () => {
     });
     graph.addNode(set, outer.id);
     graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    graph.updateComponent(set.id, 'component', { isComponent: true });
     graph.updateComponent(set.id, 'children', {});
 
     const variant = createNode('frame', {
@@ -373,21 +395,26 @@ describe('duplicateNodes', () => {
       },
     });
     graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
     graph.updateComponent(set.id, 'componentSet', {
       defaultVariantId: variant.id,
     });
 
     const sourceCorners = worldCorners(graph, variant.id);
     const targetParentId = outer.id;
-    const oldLocal = localPositionUnderParent(graph, variant.id, targetParentId);
+    const oldLocal = localPositionUnderParent(
+      graph,
+      variant.id,
+      targetParentId,
+    );
     const oldManualTransform: TransformComponent = {
       x: oldLocal.x,
       y: oldLocal.y,
       width: variant.components.transform.width,
       height: variant.components.transform.height,
       rotation:
-        variant.components.transform.rotation + set.components.transform.rotation,
+        variant.components.transform.rotation +
+        set.components.transform.rotation,
       skew: variant.components.transform.skew ?? 0,
     };
     const oldManualWorld = concatAffine(
@@ -405,7 +432,9 @@ describe('duplicateNodes', () => {
       oldManualCorners,
     );
 
-    expect(maxCornerDistance(sourceCorners, instanceCorners)).toBeLessThan(1e-8);
+    expect(maxCornerDistance(sourceCorners, instanceCorners)).toBeLessThan(
+      1e-8,
+    );
     expect(oldManualPlacementDistance).toBeGreaterThan(60);
   });
 
@@ -419,14 +448,13 @@ describe('duplicateNodes', () => {
     });
     graph.addNode(set);
     graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    graph.updateComponent(set.id, 'component', { isComponent: true });
     graph.updateComponent(set.id, 'children', {});
 
     const variant = createNode('frame', {
       transform: { x: 10, y: 20, width: 100, height: 100, rotation: -30 },
     });
     graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
     graph.updateComponent(set.id, 'componentSet', {
       defaultVariantId: variant.id,
     });
@@ -448,7 +476,6 @@ describe('duplicateNodes', () => {
     });
     graph.addNode(set);
     graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    graph.updateComponent(set.id, 'component', { isComponent: true });
     graph.updateComponent(set.id, 'children', {});
 
     // Variant at local (10, 20) → world (110, 70)
@@ -456,7 +483,7 @@ describe('duplicateNodes', () => {
       transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
     });
     graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
     graph.updateComponent(set.id, 'componentSet', {
       defaultVariantId: variant.id,
     });
@@ -486,14 +513,13 @@ describe('duplicateNodes', () => {
     });
     graph.addNode(set, outerFrame.id);
     graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    graph.updateComponent(set.id, 'component', { isComponent: true });
     graph.updateComponent(set.id, 'children', {});
 
     const variant = createNode('frame', {
       transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
     });
     graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
     graph.updateComponent(set.id, 'componentSet', {
       defaultVariantId: variant.id,
     });
@@ -526,14 +552,13 @@ describe('duplicateNodes', () => {
     });
     graph.addNode(set, outerFrame.id);
     graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-    graph.updateComponent(set.id, 'component', { isComponent: true });
     graph.updateComponent(set.id, 'children', {});
 
     const variant = createNode('frame', {
       transform: { x: 5, y: 15, width: 100, height: 100, rotation: 0 },
     });
     graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'component', { isComponent: true });
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
     graph.updateComponent(set.id, 'componentSet', {
       defaultVariantId: variant.id,
     });

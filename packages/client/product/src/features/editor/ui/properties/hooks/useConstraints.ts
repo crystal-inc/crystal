@@ -3,9 +3,11 @@ import { getParentingConfig, type ConstraintValue } from '@repo/engine/nodes';
 import { getNodeConstraints, hasAutoLayout } from '@repo/engine/layout';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
-import { setConstraints } from '@/features/editor/core/operations/setConstraints';
-import { reportOpFailure } from '@/features/editor/core/operations/reportOpFailure';
 import type { WithMixed } from '@/features/editor/core/utils/mixed';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import { useEditSelection } from './useEditSelection';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 /**
  * Reactive constraint bindings for a selection.
@@ -17,20 +19,26 @@ import type { WithMixed } from '@/features/editor/core/utils/mixed';
  * parent's `children.layout` (toggling auto-layout on the parent flips the gate
  * without a re-selection). Writes fan out to every id through `setConstraints`.
  */
-export function useConstraints(ids: readonly string[]) {
-  const nodes = useSceneNodes(ids);
-  const read = useNodeReader(ids, nodes);
+export function useConstraints(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const nodes = targets.map(({ node }) => node);
+  const read = useNodeReader(nodes);
 
   // Subscribe to the parents so a parent's layout toggle re-derives the gate.
   const parentIds = useMemo(
     () =>
       Array.from(
-        new Set(nodes.map((n) => n.parentId).filter((p): p is string => p !== null)),
+        new Set(
+          nodes.map((n) => n.parentId).filter((p): p is string => p !== null),
+        ),
       ),
     [nodes],
   );
   const parents = useSceneNodes(parentIds);
-  const parentById = useMemo(() => new Map(parents.map((p) => [p.id, p])), [parents]);
+  const parentById = useMemo(
+    () => new Map(parents.map((p) => [p.id, p])),
+    [parents],
+  );
 
   // A node is constrainable only when EVERY selected node's parent is a
   // resizable, non-auto-layout container that CONSTRAINS its children (frame /
@@ -45,21 +53,39 @@ export function useConstraints(ids: readonly string[]) {
       const parent = parentById.get(n.parentId);
       if (!parent) return false;
       const parenting = getParentingConfig(parent);
-      return parenting.acceptsChildren && parenting.constrainsChildren && !hasAutoLayout(parent);
+      return (
+        parenting.acceptsChildren &&
+        parenting.constrainsChildren &&
+        !hasAutoLayout(parent)
+      );
     });
 
-  const horizontal: WithMixed<ConstraintValue> | undefined = read((n) => getNodeConstraints(n).horizontal);
-  const vertical: WithMixed<ConstraintValue> | undefined = read((n) => getNodeConstraints(n).vertical);
+  const horizontal: WithMixed<ConstraintValue> | undefined = read(
+    (n) => getNodeConstraints(n).horizontal,
+  );
+  const vertical: WithMixed<ConstraintValue> | undefined = read(
+    (n) => getNodeConstraints(n).vertical,
+  );
 
   return {
     canConstrain,
     horizontal,
     vertical,
-    setHorizontal: (v: ConstraintValue) => {
-      reportOpFailure(setConstraints({ nodeIds: ids, patch: { horizontal: v } }), 'Update constraints');
-    },
-    setVertical: (v: ConstraintValue) => {
-      reportOpFailure(setConstraints({ nodeIds: ids, patch: { vertical: v } }), 'Update constraints');
-    },
+    setHorizontal: (value: ConstraintValue) =>
+      edit('Update constraints', ({ target }) =>
+        createSetPropertyIntent(
+          target,
+          PROPERTY_TARGET.constraints.horizontal,
+          value,
+        ),
+      ),
+    setVertical: (value: ConstraintValue) =>
+      edit('Update constraints', ({ target }) =>
+        createSetPropertyIntent(
+          target,
+          PROPERTY_TARGET.constraints.vertical,
+          value,
+        ),
+      ),
   };
 }

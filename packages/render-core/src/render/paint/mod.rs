@@ -100,14 +100,20 @@ use std::collections::HashSet;
 use skia_safe::Rect;
 
 use crate::delta::generated_layout_v2::{
-    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, SECTION_BIT_STROKES,
+    INSTANCE_OVERRIDE_CORE_FLAG_BLEND_MODE, INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT,
+    INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS, INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING,
+    INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT,
+    INSTANCE_OVERRIDE_CORE_FLAG_OPACITY, INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE,
+    INSTANCE_OVERRIDE_CORE_FLAG_WIDTH, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS,
+    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_RADIAL,
+    SECTION_BIT_STROKES, SECTION_BIT_TEXT,
 };
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::TextLayoutProvider;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{Effect, Fill, Stroke};
-use crate::scene::shape::{PropValue, Shape};
+use crate::scene::shape::{scoped_instance_override_hash, InstanceNodeOverride, PropValue, Shape};
 use crate::scene::shapes_pool::ShapeSource;
 use crate::text::fonts::FontStore;
 
@@ -138,10 +144,16 @@ pub use telemetry::{reset_save_layer_count, save_layer_count};
 /// READ-ONLY OVER THE SCENE (the load-bearing invariant): this is a paint-time
 /// lens, never a materialized override-applied clone — nothing here mutates the
 /// mirror, so the "render-core never mutates the scene" rule holds by construction.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct OverrideContext<'a> {
     values: &'a [(u32, PropValue)],
     appearance: Option<InstanceAppearanceOverride<'a>>,
+    normalized: &'a [InstanceNodeOverride],
+    normalized_hash: u64,
+    parent: Option<&'a OverrideContext<'a>>,
+    inherited_root: Option<(u32, u32)>,
+    scope: Vec<u32>,
+    scope_start: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -156,7 +168,24 @@ struct InstanceAppearanceOverride<'a> {
 impl<'a> OverrideContext<'a> {
     /// Wrap an instance's `componentProperties` values as an override lens.
     pub fn new(values: &'a [(u32, PropValue)]) -> Self {
-        Self { values, appearance: None }
+        Self::from_parts(values, &[], 0)
+    }
+
+    pub(crate) fn from_parts(
+        values: &'a [(u32, PropValue)],
+        normalized: &'a [InstanceNodeOverride],
+        normalized_hash: u64,
+    ) -> Self {
+        Self {
+            values,
+            appearance: None,
+            normalized,
+            normalized_hash,
+            parent: None,
+            inherited_root: None,
+            scope: Vec::new(),
+            scope_start: 0,
+        }
     }
 
     /// Build the complete paint-time lens for one instance. Component-property
@@ -166,7 +195,17 @@ impl<'a> OverrideContext<'a> {
     pub fn for_instance(instance: &'a Shape, root_id: u32) -> Option<Self> {
         let values = instance.component_props.as_deref().unwrap_or(&[]);
         let mask = instance.instance_appearance_overrides;
-        if values.is_empty() && mask == 0 {
+        let normalized = instance
+            .instance_overrides
+            .as_ref()
+            .map(|overrides| overrides.records.as_slice())
+            .unwrap_or(&[]);
+        let normalized_hash = instance
+            .instance_overrides
+            .as_ref()
+            .map(|overrides| overrides.hash)
+            .unwrap_or(0);
+        if values.is_empty() && mask == 0 && normalized.is_empty() {
             return None;
         }
         Some(Self {
@@ -178,27 +217,136 @@ impl<'a> OverrideContext<'a> {
                 strokes: &instance.strokes,
                 effects: &instance.effects,
             }),
+            normalized,
+            normalized_hash,
+            parent: None,
+            inherited_root: None,
+            scope: Vec::new(),
+            scope_start: 0,
         })
     }
 
-    /// Return an effective variant-root shape when this lens carries appearance
-    /// overrides. The scene mirror stays untouched; the short-lived clone exists
-    /// only for the current paint walk.
-    fn apply_appearance(&self, id: u32, base: &Shape) -> Option<Shape> {
-        let appearance = self.appearance?;
-        if id != appearance.root_id {
+    fn for_nested_instance(
+        instance: &'a Shape,
+        appearance_source: &'a Shape,
+        source_id: u32,
+        root_id: u32,
+        parent: Option<&'a OverrideContext<'a>>,
+    ) -> Option<Self> {
+        let values = instance.component_props.as_deref().unwrap_or(&[]);
+        let mask = appearance_source.instance_appearance_overrides;
+        let normalized = instance
+            .instance_overrides
+            .as_ref()
+            .map(|overrides| overrides.records.as_slice())
+            .unwrap_or(&[]);
+        let normalized_hash = instance
+            .instance_overrides
+            .as_ref()
+            .map(|overrides| overrides.hash)
+            .unwrap_or(0);
+        if values.is_empty() && mask == 0 && normalized.is_empty() && parent.is_none() {
             return None;
         }
+        let mut scope = parent
+            .map(|context| context.scope.clone())
+            .unwrap_or_default();
+        scope.push(source_id);
+        let scope_start = scope.len();
+        Some(Self {
+            values,
+            appearance: (mask != 0).then_some(InstanceAppearanceOverride {
+                root_id,
+                mask,
+                fills: &appearance_source.fills,
+                strokes: &appearance_source.strokes,
+                effects: &appearance_source.effects,
+            }),
+            normalized,
+            normalized_hash,
+            parent,
+            inherited_root: parent.map(|_| (source_id, root_id)),
+            scope,
+            scope_start,
+        })
+    }
+
+    /// Return the effective source shape when this lens carries values for it.
+    /// The shared source remains immutable and only the one shape currently
+    /// visited by the paint walk is cloned.
+    fn apply_shape(&self, id: u32, base: &Shape) -> Option<Shape> {
+        self.apply_shape_in_scope(id, base, &self.scope)
+    }
+
+    fn apply_shape_in_scope(&self, id: u32, base: &Shape, current_scope: &[u32]) -> Option<Shape> {
+        let mut inherited = self
+            .parent
+            .and_then(|parent| parent.apply_shape_in_scope(id, base, current_scope));
+        if let (Some(parent), Some((source_id, root_id))) = (self.parent, self.inherited_root) {
+            if id == root_id {
+                let inherited_base = inherited.as_ref().unwrap_or(base);
+                let parent_scope = &current_scope[..current_scope.len().saturating_sub(1)];
+                if let Some(aliased) =
+                    parent.apply_instance_body_in_scope(source_id, inherited_base, parent_scope)
+                {
+                    inherited = Some(aliased);
+                }
+            }
+        }
+        let inherited_base = inherited.as_ref().unwrap_or(base);
+        let appearance = self.appearance.filter(|override_| id == override_.root_id);
+        let normalized = self.normalized.iter().find(|override_| {
+            override_.source_id == id
+                && override_.scope.as_slice() == &current_scope[self.scope_start..]
+        });
+        if appearance.is_none() && normalized.is_none() {
+            return inherited;
+        }
+        let mut effective = inherited_base.clone();
+        if let Some(appearance) = appearance {
+            if appearance.mask & SECTION_BIT_FILLS != 0 {
+                effective.fills = appearance.fills.to_vec();
+            }
+            if appearance.mask & SECTION_BIT_STROKES != 0 {
+                effective.strokes = appearance.strokes.to_vec();
+            }
+            if appearance.mask & SECTION_BIT_EFFECTS != 0 {
+                effective.effects = appearance.effects.to_vec();
+            }
+        }
+        if let Some(override_) = normalized {
+            apply_normalized_record(&mut effective, override_);
+        }
+        Some(effective)
+    }
+
+    fn apply_instance_body_in_scope(
+        &self,
+        id: u32,
+        base: &Shape,
+        current_scope: &[u32],
+    ) -> Option<Shape> {
+        let inherited = self
+            .parent
+            .and_then(|parent| parent.apply_instance_body_in_scope(id, base, current_scope));
+        let base = inherited.as_ref().unwrap_or(base);
+        let Some(override_) = self.normalized.iter().find(|override_| {
+            override_.source_id == id
+                && override_.scope.as_slice() == &current_scope[self.scope_start..]
+        }) else {
+            return inherited;
+        };
+        let body_core_mask = INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT
+            | INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS
+            | INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING;
+        let body_section_mask = SECTION_BIT_FILLS | SECTION_BIT_STROKES | SECTION_BIT_EFFECTS;
+        if override_.core_mask & body_core_mask == 0
+            && override_.section_mask & body_section_mask == 0
+        {
+            return inherited;
+        }
         let mut effective = base.clone();
-        if appearance.mask & SECTION_BIT_FILLS != 0 {
-            effective.fills = appearance.fills.to_vec();
-        }
-        if appearance.mask & SECTION_BIT_STROKES != 0 {
-            effective.strokes = appearance.strokes.to_vec();
-        }
-        if appearance.mask & SECTION_BIT_EFFECTS != 0 {
-            effective.effects = appearance.effects.to_vec();
-        }
+        apply_instance_body_record(&mut effective, override_);
         Some(effective)
     }
 
@@ -236,12 +384,32 @@ impl<'a> OverrideContext<'a> {
         })
     }
 
+    fn normalized_text_hash(&self, id: u32) -> Option<u64> {
+        self.normalized_text_hash_in_scope(id, &self.scope)
+    }
+
+    fn normalized_text_hash_in_scope(&self, id: u32, current_scope: &[u32]) -> Option<u64> {
+        self.normalized
+            .iter()
+            .find(|override_| {
+                override_.source_id == id
+                    && override_.scope.as_slice() == &current_scope[self.scope_start..]
+                    && override_.section_mask & SECTION_BIT_TEXT != 0
+                    && override_.text.is_some()
+            })
+            .map(|override_| scoped_instance_override_hash(self.normalized_hash, &override_.scope))
+            .or_else(|| {
+                self.parent
+                    .and_then(|parent| parent.normalized_text_hash_in_scope(id, current_scope))
+            })
+    }
+
     /// CP-E — INSTANCE-SWAP. Resolve the target variant a nested instance's
     /// `mainComponent` ref (`swap_def`) selects in THIS instance's values. The
     /// wire carries an instanceSwap value as `Ref(target)` where `target` is the
     /// engine-resolved DEFAULT variant of the chosen componentSet — the serializer
     /// resolves set → defaultVariant exactly as it resolves an instance's own
-    /// `activeVariantId`, so render-core stays read-only and never has to
+    /// `variantId`, so render-core stays read-only and never has to
     /// understand "default variant of a set". Returns `None` when the instance
     /// didn't override this swap (keep the nested instance's own variant), the
     /// value isn't a ref, or the target is unresolvable (`0`) — so an un-swapped
@@ -252,6 +420,85 @@ impl<'a> OverrideContext<'a> {
             PropValue::Ref(target) if *d == swap_def && *target != 0 => Some(*target),
             _ => None,
         })
+    }
+}
+
+fn apply_normalized_record(effective: &mut Shape, override_: &InstanceNodeOverride) {
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_OPACITY != 0 {
+        effective.opacity = override_.opacity;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE != 0 {
+        effective.visible = override_.visible;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT != 0 {
+        effective.clip_content = override_.clip_content;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_BLEND_MODE != 0 {
+        effective.blend_mode = override_.blend_mode;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT != 0 {
+        effective.instance_variant = override_.instance_variant;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS != 0 {
+        effective.corner_radius = override_.corner_radius;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING != 0 {
+        effective.corner_smoothing = override_.corner_smoothing;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_WIDTH != 0 {
+        effective.w = override_.width;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT != 0 {
+        effective.h = override_.height;
+    }
+    if override_.section_mask & SECTION_BIT_FILLS != 0 {
+        effective.fills = override_.fills.clone();
+    }
+    if override_.section_mask & SECTION_BIT_STROKES != 0 {
+        effective.strokes = override_.strokes.clone();
+    }
+    if override_.section_mask & SECTION_BIT_EFFECTS != 0 {
+        effective.effects = override_.effects.clone();
+    }
+    if override_.section_mask & SECTION_BIT_POINTS != 0 {
+        effective.points = override_.points.clone();
+    }
+    if override_.section_mask & SECTION_BIT_PATH != 0 {
+        effective.path = override_.path.clone();
+    }
+    if override_.section_mask & SECTION_BIT_IMAGE != 0 {
+        effective.image = override_.image;
+    }
+    if override_.section_mask & SECTION_BIT_TEXT != 0 {
+        effective.text = override_.text.clone();
+    }
+    if override_.section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
+        effective.component_prop_refs = override_.component_prop_refs;
+        effective.component_props = override_.component_props.clone();
+    }
+    if override_.section_mask & SECTION_BIT_RADIAL != 0 {
+        effective.radial = override_.radial;
+    }
+}
+
+fn apply_instance_body_record(effective: &mut Shape, override_: &InstanceNodeOverride) {
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT != 0 {
+        effective.clip_content = override_.clip_content;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS != 0 {
+        effective.corner_radius = override_.corner_radius;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING != 0 {
+        effective.corner_smoothing = override_.corner_smoothing;
+    }
+    if override_.section_mask & SECTION_BIT_FILLS != 0 {
+        effective.fills = override_.fills.clone();
+    }
+    if override_.section_mask & SECTION_BIT_STROKES != 0 {
+        effective.strokes = override_.strokes.clone();
+    }
+    if override_.section_mask & SECTION_BIT_EFFECTS != 0 {
+        effective.effects = override_.effects.clone();
     }
 }
 
