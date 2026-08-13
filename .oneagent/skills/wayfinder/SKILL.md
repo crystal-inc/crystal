@@ -25,7 +25,9 @@ The map is an **index**, not a store. It lists the decisions made and points at 
 **Where the map, its child tickets, blocking, and frontier queries physically
 live is tracker-specific.** Read `.oneagent/context/issue-tracker.md` and run
 `/setup-matt-pocock-skills` if it is missing. Follow that routing before using
-any tracker-specific fallback.
+any tracker-specific fallback. Apply its publication metadata contract: select
+the map's project once, then give every child the same project and provenance
+metadata in addition to its `wayfinder:<type>` label.
 
 ### The map body
 

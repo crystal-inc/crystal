@@ -9,8 +9,31 @@ Linear is the source of truth for planned product work, prioritization, and
 internal status. Use the connected Linear integration and the `crystal-design`
 team.
 
-There is no dedicated Linear project for this repository yet. Do not invent one;
-use the team backlog unless the user selects or creates a project later.
+## Publication metadata
+
+Every planned issue created by `to-spec`, `to-tickets`, or `wayfinder` carries
+the `ai-generated` label. This is provenance metadata, independent of triage
+labels and workflow-specific labels. Apply it only during issue creation. An
+existing parent is treated as manually created and is never labelled
+retroactively; newly created children still receive the label.
+
+Before publishing an issue family, fetch the team's current non-archived
+projects and route the family by its primary delivery surface:
+
+- `front` — product UI, editor, canvas, and client behaviour.
+- `backend` — server, API, persistence, infrastructure, and operations.
+- `ai` — model, prompt, agent, and AI-system behaviour.
+
+Choose by the dominant user outcome, not by changed-file count. If two projects
+fit equally or none fits, ask one concise question before publishing. Resolve
+the project from the live tracker each time; never cache project IDs or create a
+new project implicitly.
+
+Select the project once for the family root: a spec or wayfinder map. Every
+child ticket inherits that exact project. When tickets attach to a pre-existing
+parent, inherit its project; if it has none, route the ticket family once from
+the parent scope without modifying the parent. After creation, verify both the
+label and project on every new issue.
 
 ## GitHub Issues
 
@@ -31,8 +54,8 @@ Use the connected GitHub integration or `gh`.
   user explicitly asks to keep one private in Linear.
 - Implementation and review skills should follow whichever existing issue owns
   the work; they should not move it merely because both trackers are available.
-- No triage-label mapping is configured. Do not create or apply triage labels
-  unless the user explicitly opts into that workflow later.
+- No triage-label mapping is configured. `ai-generated` is still required
+  because it records provenance rather than triage state.
 
 ## Ticket execution operations
 
