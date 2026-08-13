@@ -32,7 +32,7 @@ export {
   canNodeTypeCarryComponent,
 } from './accessors';
 
-export { NODE_TYPES } from './nodeDefinitions';
+export { NODE_TYPE_DEFINITIONS, NODE_TYPES } from './nodeDefinitions';
 
 export type {
   AccessibilityConfig,
@@ -57,6 +57,7 @@ export type {
 export type {
   CreationPropertiesByNodeType,
   CreationPropertiesFor,
+  CreationPropertyCapture,
   CreationPropertyMemoryByNodeType,
   CreationPropertyMemoryFor,
   NodeCreationContentByType,

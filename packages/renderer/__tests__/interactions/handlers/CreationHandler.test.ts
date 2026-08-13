@@ -9,6 +9,7 @@ import {
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
+  DEFAULT_FRAME_CREATION_PROPERTIES,
   DEFAULT_TEXT_CREATION_PROPERTIES,
   createNode,
   hasComponent,
@@ -84,6 +85,8 @@ function makeHarness(options: HarnessOptions = {}) {
     <Type extends NodeType>(type: Type): CreationPropertiesFor<Type> =>
       (type === 'text'
         ? textCreationProperties
+        : type === 'frame'
+          ? DEFAULT_FRAME_CREATION_PROPERTIES
         : null) as CreationPropertiesFor<Type>,
   );
 

@@ -125,6 +125,11 @@ export type {
   TextCreationProperties,
 } from './text/textCreationProperties';
 export {
+  DEFAULT_FRAME_CREATION_PROPERTIES,
+  FRAME_CREATION_PROPERTY_FIELD_CONFIG,
+} from './frame/frameCreationProperties';
+export type { FrameCreationProperties } from './frame/frameCreationProperties';
+export {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_WEIGHT,
   DEFAULT_FONT_STYLE,
