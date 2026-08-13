@@ -1,7 +1,10 @@
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
-import type { ExportError, ExportReport } from '@repo/engine/export';
-import { getNodeVisualBounds } from '@repo/engine/geometry';
+import {
+  resolveExportTarget,
+  type ExportError,
+  type ExportReport,
+} from '@repo/engine/export';
 import { serializeNodeToSvg } from '@repo/engine/svg-export';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { requireGraph } from '@/features/editor/core/stores/scene';
@@ -202,9 +205,19 @@ async function runExportUnsafe(
   // surface BEFORE allocation.
   const isRaster = setting.format === 'png' || setting.format === 'jpg';
   let bounds: { width: number; height: number } | undefined;
+  let contentsOnly = setting.contentsOnly ?? true;
   if (isRaster) {
-    const visual = getNodeVisualBounds(graph, nodeId);
-    bounds = { width: visual.width, height: visual.height };
+    const target = resolveExportTarget(graph, nodeId, contentsOnly);
+    if (!target) {
+      return {
+        ok: false,
+        error: { code: 'no-node', message: `Node ${nodeId} not found` },
+      };
+    }
+    bounds = { width: target.width, height: target.height };
+    contentsOnly = target.kind === 'slice-region'
+      ? false
+      : target.contentsOnly;
   }
 
   // Both hosts resolve asynchronously: web steps a budgeted job across frames,
@@ -227,7 +240,7 @@ async function runExportUnsafe(
     : channel.exportNode(nodeId, {
         scale: setting.scale,
         format: setting.format,
-        contentsOnly: setting.contentsOnly ?? true,
+        contentsOnly,
         bounds,
         limits: requestedLimits,
       }));

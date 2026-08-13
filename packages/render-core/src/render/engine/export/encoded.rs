@@ -11,8 +11,9 @@ use super::job::{
 };
 use super::{
     export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
-    region_export_geometry, ExportRequest, ExportOutcome, ExportRequestId, ExportStatus,
-    NodeExportRequest, RegionExportRequest, EXPORT_FORMAT_JPEG, PREVIEW_JPEG_QUALITY,
+    region_export_geometry, slice_region_base, ExportOutcome, ExportRequest, ExportRequestId,
+    ExportStatus, NodeExportRequest, RegionExportRequest, EXPORT_FORMAT_JPEG,
+    PREVIEW_JPEG_QUALITY,
 };
 use super::request::AcceptedExport;
 use crate::render::engine::frame::remaining_budget_ms;
@@ -25,6 +26,7 @@ use crate::render::engine::{
 use crate::render::paint::paint_export_root_slice;
 use crate::render::{Clock, FrameType};
 use crate::scene::modifiers::Modifiers;
+use crate::scene::shape::Kind;
 
 /// Encode a rendered surface `image` to `format` bytes (PNG or JPEG @ `quality`,
 /// clamped to a sane 1..=100). `ctx` is the GPU context (`Some` for a GPU image
@@ -170,6 +172,32 @@ impl RenderState {
         } = request;
         if scale <= 0.0 || export_encoded_format(format).is_none() {
             return None;
+        }
+        if matches!(pool.get(id)?.kind, Kind::Slice) {
+            let shape = pool.get(id)?;
+            let committed = Modifiers::new();
+            let eff = committed.effective_local(shape);
+            let device = export_device_size(eff.w, eff.h, scale)?;
+            let base = slice_region_base(pool, &committed, id, scale)?;
+            let clear = if format == EXPORT_FORMAT_JPEG {
+                Color::WHITE
+            } else {
+                Color::TRANSPARENT
+            };
+            return Some(ExportStart {
+                // Slice owns a crop region, not content: preserve complete root
+                // order and let the surface boundary perform the final crop.
+                roots: pool.roots().to_vec(),
+                // Editor drag/resize previews, selection, pan, zoom, and chrome
+                // are not document content and cannot affect an exported asset.
+                modifiers: Modifiers::new(),
+                base,
+                paint_scale: scale,
+                device,
+                clear,
+                format,
+                quality,
+            });
         }
         let (origin_x, origin_y, w, h) =
             export_bounds(pool, modifiers, id, contents_only)?;

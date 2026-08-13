@@ -583,6 +583,104 @@
         assert_eq!(pixel, [255, 0, 0, 255]);
     }
 
+    #[test]
+    fn public_slice_png_and_jpg_export_compose_the_scene_into_the_transformed_crop_region() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("public_slice_png_and_jpg_export_compose_the_scene_into_the_transformed_crop_region: no Metal device; skipping");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(solid_rect_shape(
+            1,
+            15.0,
+            5.0,
+            10.0,
+            20.0,
+            0xFF0000FF,
+        ));
+        state.pool.upsert(Shape {
+            id: 2,
+            parent: ROOT_PARENT,
+            kind: Kind::Slice,
+            x: 10.0,
+            y: 10.0,
+            w: 20.0,
+            h: 10.0,
+            rotation: 90.0,
+            ..Shape::default()
+        });
+        state.pool.upsert(solid_rect_shape(
+            3,
+            15.0,
+            15.0,
+            10.0,
+            10.0,
+            0x0000FFFF,
+        ));
+
+        // Deliberately unrelated pan/zoom and live gesture state. A Slice export
+        // reads committed document geometry, not the editor's camera or chrome.
+        state.set_viewport(900.0, -700.0, 3.0, 128.0, 128.0, 2.0);
+        state.set_modifier(2, 400.0, 300.0);
+        for (format, label) in [
+            (EXPORT_FORMAT_PNG, "PNG"),
+            (EXPORT_FORMAT_JPEG, "JPG"),
+        ] {
+            let bytes = export_node_bytes(&mut state, 2, 1.0, format, 100, true);
+            let image = Image::from_encoded(Data::new_copy(&bytes))
+                .unwrap_or_else(|| panic!("decode Slice {label}"));
+            assert_eq!((image.width(), image.height()), (20, 10), "{label} bounds");
+
+            let info = ImageInfo::new(
+                (1, 1),
+                ColorType::RGBA8888,
+                AlphaType::Unpremul,
+                None,
+            );
+            let mut left = [0u8; 4];
+            let mut right = [0u8; 4];
+            assert!(image.read_pixels(&info, &mut left, 4, (5, 5), CachingHint::Allow));
+            assert!(image.read_pixels(&info, &mut right, 4, (15, 5), CachingHint::Allow));
+            assert!(
+                left[0] > left[2].saturating_add(100),
+                "{label} left half must remain red, got {left:?}",
+            );
+            assert!(
+                right[2] > right[0].saturating_add(100),
+                "{label} right half must remain blue, got {right:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn public_empty_slice_png_has_requested_dimensions_and_no_guide_pixels() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("public_empty_slice_png_has_requested_dimensions_and_no_guide_pixels: no Metal device; skipping");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(Shape {
+            id: 8,
+            parent: ROOT_PARENT,
+            kind: Kind::Slice,
+            x: 400.0,
+            y: -200.0,
+            w: 31.0,
+            h: 17.0,
+            ..Shape::default()
+        });
+
+        let png = export_node_bytes(&mut state, 8, 2.0, EXPORT_FORMAT_PNG, 100, true);
+        let image = Image::from_encoded(Data::new_copy(&png)).expect("decode empty Slice PNG");
+        assert_eq!((image.width(), image.height()), (62, 34));
+        let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut pixel = [1u8; 4];
+        assert!(image.read_pixels(&info, &mut pixel, 4, (31, 17), CachingHint::Allow));
+        assert_eq!(pixel, [0, 0, 0, 0], "the Slice guide must contribute no pixels");
+    }
+
     /// THE MODIFIER SNAPSHOT, stepped. `ExportJob` documents its overlay map as a
     /// snapshot rather than a live borrow, because a node export's `base` matrix
     /// was computed THROUGH the overlays at start — so a job that re-read the live

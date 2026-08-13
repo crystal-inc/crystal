@@ -83,4 +83,47 @@ describe('createExportPort', () => {
       },
     ]);
   });
+
+  it('routes a Slice raster export as a transformed document crop region', async () => {
+    const calls: unknown[] = [];
+    const graph = createStandaloneSceneGraph();
+    const slice = createNode('slice', {
+      transform: { x: 10, y: 20, width: 120, height: 80, rotation: 90 },
+    });
+    graph.addNode(slice);
+    const port = createExportPort({} as never, {
+      dependencies: {
+        getGraph: () => graph,
+        serializeSvg: () => ({ svg: '<svg/>', report: { outcomes: [] } }),
+        createText: () => ({ getPositionedText: () => null }),
+        getRasterChannel: () => ({
+          exportNode: async (id, opts) => {
+            calls.push({ id, opts });
+            return exportOk(
+              new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+              createExportReportBuilder().build(),
+            );
+          },
+        }),
+      },
+    });
+
+    await port.exportNode(slice.id, {
+      format: 'png',
+      scale: 2,
+      contentsOnly: true,
+    });
+
+    expect(calls).toEqual([
+      {
+        id: slice.id,
+        opts: expect.objectContaining({
+          format: 'png',
+          scale: 2,
+          contentsOnly: false,
+          bounds: { width: 120, height: 80 },
+        }),
+      },
+    ]);
+  });
 });

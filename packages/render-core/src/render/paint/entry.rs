@@ -96,6 +96,7 @@ pub fn paint_tile(
         },
         show_shadows: lod.show_shadows,
         screen_scale: viewport.scale,
+        paint_slice_guides: true,
         images,
         instances,
         relevant,
@@ -195,6 +196,7 @@ pub fn snapshot_variant(
         // every variant element well above the near-dot threshold.
         show_shadows: true,
         screen_scale: 1.0,
+        paint_slice_guides: true,
         images,
         instances: &crate::render::instances::EmptyInstanceProvider,
         // A snapshot wants the WHOLE variant subtree (no tile prune).
@@ -258,7 +260,19 @@ pub fn paint_export_subtree(
     factor: f32,
     clear: Color,
 ) {
-    paint_export_roots(canvas, pool, modifiers, images, instances, fonts, text_layout, &[id], base, factor, clear);
+    paint_export_roots(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        &[id],
+        base,
+        factor,
+        clear,
+    );
 }
 
 /// Paint ordered export roots with one clear and one shared full-fidelity pass.
@@ -278,7 +292,16 @@ pub fn paint_export_roots(
 ) {
     canvas.clear(clear);
     paint_export_root_slice(
-        canvas, pool, modifiers, images, instances, fonts, text_layout, roots, base, factor,
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        roots,
+        base,
+        factor,
     );
 }
 
@@ -319,6 +342,7 @@ pub fn paint_export_root_slice(
         // An export is a crisp, full-fidelity result: shadows on, no LOD skips.
         show_shadows: true,
         screen_scale: factor,
+        paint_slice_guides: false,
         images,
         // Whatever the caller supplies. Both export callers pass an EMPTY map,
         // so every instance takes the walk's inline fallback and paints its
