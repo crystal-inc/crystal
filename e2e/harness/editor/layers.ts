@@ -23,6 +23,7 @@ import {
   waitUntilValue,
 } from '../core/wait.ts';
 import { createPropertyControl } from './properties.ts';
+import { waitForSelectedNames } from './selection.ts';
 
 export type LayerPath = readonly [string, ...string[]];
 
@@ -176,6 +177,10 @@ export async function waitForSelectedLayerName(
   automationProfile: Readonly<AutomationProfile>,
   expected: string,
 ): Promise<void> {
+  if (accessibilityAdapterKey(target, automationProfile) === 'macos-xctest') {
+    await waitForSelectedNames(target, automationProfile, [expected]);
+    return;
+  }
   await waitUntilValue(
     async () => {
       try {

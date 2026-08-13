@@ -323,7 +323,7 @@ test('Mac2 renames the selected layer through the visible Inspector UI', async (
   const rename = {
     elementId: 'rename-selected-layer',
     async getText() {
-      return selected.name;
+      return 'Rename selected layer';
     },
   } as WebdriverIO.Element;
   const inspector = { elementId: 'inspector' } as WebdriverIO.Element;
@@ -340,11 +340,26 @@ test('Mac2 renames the selected layer through the visible Inspector UI', async (
       return [row];
     },
   };
+  const canvas = {
+    async $$(selector: string) {
+      assert.equal(selector, '-ios predicate string:selected == 1');
+      return [
+        {
+          elementId: 'selected-canvas-node',
+          async getAttribute(name: string) {
+            assert.equal(name, 'title');
+            return selected.name;
+          },
+        },
+      ];
+    },
+  };
   _setGlobal(
     'browser',
     {
       async $$(selector: string) {
         if (selector.includes("title == 'Layer tree'")) return [tree];
+        if (selector.includes("title == 'Canvas'")) return [canvas];
         if (selector.includes("title == 'Inspector'")) return [inspector];
         if (selector.includes("title == 'Rename selected layer'"))
           return [rename];
