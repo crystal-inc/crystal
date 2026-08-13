@@ -1,4 +1,8 @@
 import type { ExportNodeOptions, NeutralExportFormat, PluginExport } from '../session/types';
+import type { HostId } from '../../host';
+import type { ReadableNodeKind } from '../../ir/operation';
+import { Unavailable } from '../../errors';
+import { targetKindsFor } from '../../capabilities/descriptor';
 
 /**
  * The EXPORT capability (layer D, neutral). Wraps a host-injected {@link ExportPort}
@@ -26,7 +30,6 @@ export class ExportEmptyError extends Error {
     this.name = 'ExportEmptyError';
   }
 }
-
 /**
  * The host port the export capability drives. `svg` → a STRING (X1's serializer);
  * `png`/`jpg`/`pdf` → BYTES (render-core). The SDK never calls wasm directly —
@@ -34,6 +37,21 @@ export class ExportEmptyError extends Error {
  */
 export interface ExportPort {
   exportNode(id: string, opts: ExportNodeOptions): Promise<Uint8Array | string>;
+}
+
+export function assertExportTargetSupported(
+  kind: ReadableNodeKind | undefined,
+  format: NeutralExportFormat,
+  host: HostId,
+): void {
+  const targetKinds = targetKindsFor(`node.export.${format}`);
+  if (targetKinds && (kind === undefined || !targetKinds.includes(kind))) {
+    throw new Unavailable(
+      `node.export.${format}`,
+      host,
+      `export is available only for ${targetKinds.join(', ')} targets`,
+    );
+  }
 }
 
 /** A payload is empty when it's a zero-length string or a zero-byte buffer. */

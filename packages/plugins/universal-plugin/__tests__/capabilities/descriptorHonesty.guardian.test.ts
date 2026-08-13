@@ -143,7 +143,10 @@ async function probeExport(
   host: HostId,
 ): Promise<void> {
   const { runtime } = makeSideChannelRuntime();
-  const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'node' })], selection: ['node'] });
+  const { backend } = makeFakeSessionBackend({
+    nodes: [rich({ id: 'node', kind: format === 'pdf' ? 'slice' : 'rect' })],
+    selection: ['node'],
+  });
   backend.export = runtime.export;
   const plugin: PluginModule = host === 'penpot'
     ? {

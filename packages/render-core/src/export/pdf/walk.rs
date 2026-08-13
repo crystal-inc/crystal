@@ -40,15 +40,7 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
 
     surface.push_transform(&matrix_to_krilla(&local));
 
-    let blend = ctx.framing.preserves_scene_compositing().then(|| pdf_blend_mode(shape.blend_mode)).flatten();
-    let blend_pushed = blend.is_some();
-    if let Some(blend) = blend {
-        surface.push_blend_mode(blend);
-    } else if ctx.framing.preserves_scene_compositing()
-        && matches!(shape.blend_mode, BlendMode::LinearDodge | BlendMode::LinearBurn)
-    {
-        ctx.report.note(DegradationCode::BlendModeUnsupported, id);
-    }
+    let blend_pushed = push_blend_scope(surface, ctx, shape.blend_mode, id);
     let isolated_pushed = ctx.framing.preserves_scene_compositing()
         && (blend_pushed
             || (shape.blend_mode == BlendMode::Normal
@@ -173,6 +165,25 @@ fn pdf_blend_mode(mode: BlendMode) -> Option<KBlendMode> {
     }
 }
 
+fn push_blend_scope(
+    surface: &mut Surface<'_>,
+    ctx: &mut EmitCtx<'_>,
+    mode: BlendMode,
+    id: u32,
+) -> bool {
+    if !ctx.framing.preserves_scene_compositing() {
+        return false;
+    }
+    if let Some(blend) = pdf_blend_mode(mode) {
+        surface.push_blend_mode(blend);
+        return true;
+    }
+    if matches!(mode, BlendMode::LinearDodge | BlendMode::LinearBurn) {
+        ctx.report.note(DegradationCode::BlendModeUnsupported, id);
+    }
+    false
+}
+
 /// Run one PDF drawing operation under its authored fill/stroke blend. The
 /// two paint kinds share this scope so support/reporting cannot drift.
 fn with_paint_blend(
@@ -182,14 +193,9 @@ fn with_paint_blend(
     id: u32,
     draw: impl FnOnce(&mut Surface<'_>),
 ) {
-    let blend = ctx.framing.preserves_scene_compositing().then(|| pdf_blend_mode(mode)).flatten();
-    if let Some(blend) = blend {
-        surface.push_blend_mode(blend);
-    } else if ctx.framing.preserves_scene_compositing() && matches!(mode, BlendMode::LinearDodge | BlendMode::LinearBurn) {
-        ctx.report.note(DegradationCode::BlendModeUnsupported, id);
-    }
+    let blend_pushed = push_blend_scope(surface, ctx, mode, id);
     draw(surface);
-    if blend.is_some() {
+    if blend_pushed {
         surface.pop();
     }
 }

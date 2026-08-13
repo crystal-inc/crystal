@@ -295,7 +295,7 @@ describe('runExport', () => {
     expect(mime).toBe('image/jpeg');
   });
 
-  it('PNG Slice → exports the transformed crop region instead of Slice content', async () => {
+  it('PNG Slice → exports the transformed document region instead of a node subtree', async () => {
     const { graph, doc } = await setup();
     await doc.atomic('add slice', () =>
       graph.addNode({

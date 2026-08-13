@@ -46,7 +46,11 @@ async function findAvailablePort() {
   });
 }
 
-const port = await findAvailablePort();
+const inheritedPort = process.env.PLAYWRIGHT_WEB_SERVER_PORT;
+const port = inheritedPort
+  ? Number.parseInt(inheritedPort, 10)
+  : await findAvailablePort();
+if (!inheritedPort) process.env.PLAYWRIGHT_WEB_SERVER_PORT = String(port);
 const baseUrl = `http://${HOST}:${port}`;
 
 export default defineConfig({
@@ -114,7 +118,7 @@ export default defineConfig({
   webServer: {
     // Every run owns a fresh Vite server on an OS-assigned port. This keeps
     // parallel worktrees isolated and prevents attaching to an unrelated app.
-    command: `pnpm --filter web exec vite --host ${HOST} --port ${port} --strictPort`,
+    command: `pnpm --filter web exec vite --mode e2e --host ${HOST} --port ${port} --strictPort`,
     url: baseUrl,
     timeout: 120_000,
     env: {

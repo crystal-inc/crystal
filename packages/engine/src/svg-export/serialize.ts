@@ -29,8 +29,7 @@ import {
 import { nodeTransformAttr } from './svgTransform';
 import { emitShapeBody } from './emitShape';
 import { emitEffectsFilter } from './emitEffects';
-import { fmt } from './format';
-import { coef } from './format';
+import { coef, fmt } from './format';
 import { emitMarkupTree, type MarkupTreeNode } from './emitMarkupTree';
 import { emitRegionScene } from './emitRegionScene';
 
@@ -211,6 +210,7 @@ function emitOneNodeParts(
       readonly width: number;
       readonly height: number;
     };
+    readonly clipDescendantsOnly?: boolean;
   } = {},
 ): NodeMarkupParts {
   const appearance = node.components.appearance;
@@ -252,24 +252,32 @@ function emitOneNodeParts(
     if (filter) attrs.push(`filter="${filter}"`);
   }
 
+  const childCount = overrides.childCount ?? graph.getChildIds(node.id).length;
+  let descendantClip = '';
   if (hasComponent(node, 'children') && node.components.children.clipContent) {
     const clipId = ctx.nextId('clip');
     const t = node.components.transform;
     ctx.defs.push(
       `<clipPath id="${clipId}"><rect x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}"/></clipPath>`,
     );
-    attrs.push(`clip-path="url(#${clipId})"`);
+    const clip = `clip-path="url(#${clipId})"`;
+    if (overrides.clipDescendantsOnly) descendantClip = clip;
+    else attrs.push(clip);
   }
-
-  const childCount = overrides.childCount ?? graph.getChildIds(node.id).length;
 
   const inner = emitShapeBody(node, ctx);
 
   // A leaf with an identity transform (e.g. the root) needs no group wrapper.
-  if (attrs.length === 0 && childCount === 0)
+  if (attrs.length === 0 && childCount === 0 && !descendantClip)
     return { prefix: inner, suffix: '', visible: true };
   const open = attrs.length > 0 ? `<g ${attrs.join(' ')}>` : '<g>';
-  return { prefix: open + inner, suffix: '</g>', visible: true };
+  const childOpen = descendantClip ? `<g ${descendantClip}>` : '';
+  const childClose = descendantClip ? '</g>' : '';
+  return {
+    prefix: open + inner + childOpen,
+    suffix: childClose + '</g>',
+    visible: true,
+  };
 }
 
 /** Iterative post-order traversal: valid deeply nested documents must not rely

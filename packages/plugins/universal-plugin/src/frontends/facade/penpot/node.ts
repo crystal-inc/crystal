@@ -16,6 +16,7 @@ import {
 } from '../../../convert/penpot';
 import { makeStrictProxy } from '../unimplemented';
 import { Unavailable } from '../../../errors';
+import { assertExportTargetSupported } from '../../runtime/export';
 
 /**
  * The RICH read context an existing-shape proxy closes over: the neutral snapshot
@@ -26,7 +27,6 @@ export interface PenpotRichCtx {
   rich: RichNodeSnapshot;
   resolve(id: NodeId): PenpotShape | null;
 }
-
 /**
  * neutral node kind → the penpot `Shape['type']` string a plugin reads back.
  * Penpot has NO line primitive (its frame is a board), so this is the four
@@ -361,8 +361,11 @@ export function penpotShapeProxy(
     // `async` so an unmappable host-only type from the mapper
     // surfaces as a REJECTED promise, matching penpot's async `export`.
     Object.defineProperty(impl, 'export', {
-      value: async (config: Export): Promise<Uint8Array | string> =>
-        exportCap.exportNode(String(staged.ref), mapPenpotExportConfig(config)),
+      value: async (config: Export): Promise<Uint8Array | string> => {
+        const options = mapPenpotExportConfig(config);
+        assertExportTargetSupported(kind, options.format, 'penpot');
+        return exportCap.exportNode(String(staged.ref), options);
+      },
       enumerable: true,
     });
   }

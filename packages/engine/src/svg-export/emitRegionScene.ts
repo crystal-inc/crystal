@@ -36,6 +36,7 @@ export interface RegionNodeOverrides {
   readonly transform: Affine2D;
   readonly childCount: number;
   readonly effectBounds: EffectBounds;
+  readonly clipDescendantsOnly: true;
 }
 
 type EmitNodeParts = (
@@ -229,6 +230,9 @@ export function emitRegionScene(
   recordOutcome: (nodeId: string) => void,
   emitNodeParts: EmitNodeParts,
 ): string {
+  // TODO(CRY-89): Apply document mask compositing here once masks are part of
+  // the retained scene model; Slice region export must use the same mask
+  // semantics as the visible canvas.
   const roots = graph
     .getRootIds()
     .map((id) => graph.getNode(id))
@@ -300,6 +304,7 @@ export function emitRegionScene(
         transform: current.transform,
         childCount: children.length,
         effectBounds: inputBounds.get(current.key)!,
+        clipDescendantsOnly: true,
       }),
     );
     recordOutcome(current.outcomeNodeId);

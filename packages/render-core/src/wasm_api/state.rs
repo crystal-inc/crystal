@@ -22,6 +22,35 @@ pub(super) fn with_state_mut<R>(write: impl FnOnce(Option<&mut RenderState>) -> 
     STATE.with(|slot| write(slot.borrow_mut().as_mut()))
 }
 
+struct DetachedState {
+    state: Option<RenderState>,
+}
+
+impl Drop for DetachedState {
+    fn drop(&mut self) {
+        STATE.with(|slot| {
+            let reentrant_state = slot.replace(self.state.take());
+            debug_assert!(
+                reentrant_state.is_none(),
+                "renderer state was replaced while a synchronous operation was detached"
+            );
+        });
+    }
+}
+
+/// Runs a synchronous operation without holding the thread-local `RefCell`
+/// borrow. Browser graphics work may synchronously re-enter exported WASM
+/// functions; those calls must observe an unavailable renderer instead of
+/// panicking on a second mutable borrow. The guard restores the state on every
+/// normal or unwinding exit.
+pub(super) fn with_state_detached<R>(
+    write: impl FnOnce(Option<&mut RenderState>) -> R,
+) -> R {
+    let state = STATE.with(|slot| slot.borrow_mut().take());
+    let mut detached = DetachedState { state };
+    write(detached.state.as_mut())
+}
+
 fn replace_state(next: Option<RenderState>) {
     STATE.with(|slot| *slot.borrow_mut() = next);
 }

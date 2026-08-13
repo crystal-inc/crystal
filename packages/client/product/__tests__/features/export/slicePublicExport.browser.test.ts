@@ -316,4 +316,79 @@ describe('Slice public raster exports', () => {
     const image = await decodeSvg(svg as string);
     expectRedThenBlue(image, false);
   });
+
+  it('editor SVG keeps a clipping frame shadow outside its descendant clip', async () => {
+    const { doc, graph, slice } = await setup(PNG_RED_BLUE, {
+      x: 0,
+      y: 0,
+      width: 60,
+      height: 40,
+      rotation: 0,
+    });
+    await doc.atomic('add clipping frame with shadow', () => {
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
+          fills: {
+            fills: [
+              {
+                paint: {
+                  type: 'solid',
+                  color: { r: 1, g: 0, b: 0, a: 1 },
+                },
+                opacity: 1,
+                visible: true,
+              },
+            ],
+          },
+          children: { clipContent: true },
+          effects: {
+            effects: [
+              {
+                type: 'dropShadow',
+                visible: true,
+                color: { r: 0, g: 0, b: 0, a: 1 },
+                offset: { x: 10, y: 0 },
+                radius: 2,
+                spread: 0,
+              },
+            ],
+          },
+        }),
+        id: 'clipping-frame',
+      });
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 15, y: 5, width: 20, height: 10, rotation: 0 },
+            fills: {
+              fills: [
+                {
+                  paint: {
+                    type: 'solid',
+                    color: { r: 0, g: 0, b: 1, a: 1 },
+                  },
+                  opacity: 1,
+                  visible: true,
+                },
+              ],
+            },
+          }),
+          id: 'clipped-child',
+        },
+        'clipping-frame',
+      );
+    });
+
+    const result = await runExport({
+      nodeId: slice.id,
+      setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+    });
+
+    expect(result.ok).toBe(true);
+    const image = await decodeSvg(result.data!.svg!);
+    const outsideFrame = (20 * image.width + 35) * 4;
+    expect(image.data[outsideFrame + 3]).toBeGreaterThan(0);
+    expect(image.data[outsideFrame + 2]).toBeLessThan(20);
+  });
 });
