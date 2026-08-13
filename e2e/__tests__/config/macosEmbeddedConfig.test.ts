@@ -87,6 +87,16 @@ function findNativeRuntimeServiceOptions(
   return undefined;
 }
 
+function findTauriServiceOptions(services: readonly unknown[]): unknown {
+  for (const service of services) {
+    if (isServiceTuple(service) && service[0] === "tauri") {
+      return service[1];
+    }
+  }
+
+  return undefined;
+}
+
 test("macOS embedded execution uses one retry-free session", () => {
   assert.equal(config.maxInstances, 1);
   assert.equal(config.connectionRetryCount, 0);
@@ -158,6 +168,13 @@ test("macOS embedded execution composes Tauri with one local native E2E runtime 
 
 test("macOS embedded services use the WDIO runtime-compatible tuple form", () => {
   assert.equal((config.services ?? []).every(Array.isArray), true);
+});
+
+test("macOS embedded ignores persisted AppKit window state", () => {
+  assert.deepEqual(findTauriServiceOptions(config.services ?? []), {
+    appArgs: ["-ApplePersistenceIgnoreState", "YES"],
+    driverProvider: "embedded",
+  });
 });
 
 test("macOS embedded activates the same packaged app used by Tauri", () => {

@@ -14,9 +14,11 @@ Deeper background for a group lives in a README beside its specs — currently
 
 ## editor / creation — making a shape
 
-Each spec runs the same 12-case contract for one node type: click and drag
-creation, resulting geometry, selection, naming, tool reset, and undo. The case
-labels come from `creation.contracts.ts`, so all types are held to one matrix.
+The shared runner defines a 12-case creation matrix for ordinary shapes and
+containers: click and drag creation, resulting geometry, selection, naming,
+tool reset, and undo. Each matching spec runs its assigned cases from
+`creation.contracts.ts`. Frame is separate because its click size is
+session-sticky rather than responsive.
 
 | test                              | what it checks                                                              |
 | --------------------------------- | --------------------------------------------------------------------------- |

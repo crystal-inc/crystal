@@ -572,7 +572,7 @@ export class TransformInteraction implements CanvasInteraction {
     const creationPropertyCapture =
       mode === 'rotate'
         ? null
-        : this.context.state.createCreationPropertyCapture();
+        : (this.context.state.createCreationPropertyCapture?.() ?? null);
     const gesture = new NodeLiveEditSession({
       presence: this.context.presence,
       state: this.context.state,

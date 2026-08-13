@@ -39,8 +39,8 @@ pnpm e2e:web --spec specs/editor/creation/create-frame.e2e.ts
 pnpm e2e:web --suite creation --grep "Rectangle"
 ```
 
-`smoke` runs the complete 12-case Frame creation contract. It reduces the
-number of node types, not the behavioral matrix for the selected node type.
+`smoke` runs the dedicated two-case Frame sticky-size creation contract: a
+fresh-session 100 × 100 click and a remembered preset after deselection.
 `creation`, `editor`, and `full` run all seven shape and container specs.
 
 `--suite` without a value opens the interactive nested checkbox selector:
