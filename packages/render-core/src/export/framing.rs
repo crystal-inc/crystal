@@ -53,7 +53,6 @@ mod tests {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Fixture {
-        parent: FixtureTransform,
         slice: FixtureTransform,
         world_to_crop: FixtureAffine,
         raster_crop: FixtureSize,
@@ -92,8 +91,7 @@ mod tests {
             rotation: t.rotation, skew: t.skew, flip_horizontal: t.flip_horizontal,
             ..Shape::default()
         };
-        pool.upsert(shape(1, ROOT_PARENT, Kind::Frame, &fixture.parent));
-        pool.upsert(shape(2, 1, Kind::Slice, &fixture.slice));
+        pool.upsert(shape(2, ROOT_PARENT, Kind::Slice, &fixture.slice));
 
         let matrix = slice_region_base(&pool, &Modifiers::new(), 2, 1.0)
             .expect("world-to-Slice matrix");

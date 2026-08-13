@@ -122,14 +122,11 @@ describe('capability descriptor SSOT', () => {
     }
   });
 
-  it('node.export.* (D): png/jpg/svg map on all hosts, pdf UNAVAILABLE everywhere (v1) — descriptor-honest', () => {
+  it('node.export.* (D): every encoded format maps on all hosts — descriptor-honest', () => {
     // A row per format so the per-host cell reflects what the adapter ACTUALLY does.
-    for (const fmt of ['png', 'jpg', 'svg'] as const) {
+    for (const fmt of ['png', 'jpg', 'svg', 'pdf'] as const) {
       for (const h of HOST_IDS) expect(supportFor(`node.export.${fmt}`, h)).toBe('map');
     }
-    // PDF has no neutral pipeline (glaze produces no PDF; the per-host settings
-    // mapper throws Unavailable) → never over-reported as mapped.
-    for (const h of HOST_IDS) expect(supportFor('node.export.pdf', h)).toBe('unavailable');
     // Export is a READ — extended tier, no write op, no create-config field.
     for (const fmt of ['png', 'jpg', 'svg', 'pdf'] as const) {
       const d = CAPABILITIES.find((c) => c.method === `node.export.${fmt}`);

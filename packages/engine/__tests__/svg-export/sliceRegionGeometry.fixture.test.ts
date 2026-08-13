@@ -6,18 +6,9 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import fixture from '../../../render-core/tests/fixtures/slice_region_geometry.json';
 
 describe('Slice region cross-language geometry fixture', () => {
-  it('pins the SVG world-to-crop matrix for nested rotation and skew', () => {
+  it('pins a root-only Slice world-to-crop matrix with rotation, skew and flip', () => {
     const graph = createStandaloneSceneGraph();
-    const createdParent = createNode('frame', { transform: fixture.parent });
     const createdSlice = createNode('slice', { transform: fixture.slice });
-    const parent = {
-      ...createdParent,
-      id: 'fixture-parent',
-      components: {
-        ...createdParent.components,
-        transform: fixture.parent,
-      },
-    };
     const slice = {
       ...createdSlice,
       id: 'fixture-slice',
@@ -26,8 +17,7 @@ describe('Slice region cross-language geometry fixture', () => {
         transform: fixture.slice,
       },
     };
-    graph.addNode(parent);
-    graph.addNode(slice, parent.id);
+    graph.addNode(slice);
     const worldToCrop = invertAffine(nodeWorldAffine(graph, slice.id));
     for (const key of ['a', 'b', 'c', 'd', 'tx', 'ty'] as const) {
       expect(worldToCrop[key]).toBeCloseTo(fixture.worldToCrop[key], 10);

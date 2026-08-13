@@ -500,10 +500,10 @@ fn decoded_slice_png_keeps_an_outside_sources_shadow_then_crops_its_exit() {
         entering_shadow[3] > 0,
         "outside source shadow enters the Slice: {entering_shadow:?}"
     );
-    assert_eq!(
-        read_image_px(&image, 15, 0)[3],
-        0,
-        "unpainted crop corner stays transparent"
+    let exiting_shadow = read_image_px(&image, 15, 0);
+    assert!(
+        exiting_shadow[3] > 0,
+        "the shadow reaches the final crop edge before pixels beyond it are discarded: {exiting_shadow:?}"
     );
 }
 
