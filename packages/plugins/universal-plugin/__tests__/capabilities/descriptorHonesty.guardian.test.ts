@@ -195,6 +195,7 @@ const NON_OPERATION_PROBES = {
   'runtime.export.png': probeContract('runtime.export.png', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'PNG' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'png' })`),
   'runtime.export.jpg': probeContract('runtime.export.jpg', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'JPG' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'jpeg' })`),
   'runtime.export.svg': probeContract('runtime.export.svg', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'SVG' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'svg' })`),
+  'runtime.export.pdf': probeContract('runtime.export.pdf', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'PDF' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'pdf' })`),
 } satisfies Record<NonOperationProbe, NonOperationProbeContract>;
 
 type AuditedRoute = 'operation' | 'read' | 'runtime' | 'unavailable';

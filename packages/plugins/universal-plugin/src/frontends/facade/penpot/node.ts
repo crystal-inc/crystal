@@ -134,11 +134,10 @@ export interface PenpotShape {
   resize(w: number, h: number): void;
 
   /**
-   * penpot `shape.export(config)` — render THIS shape to bytes (png/jpeg) or a
+   * penpot `shape.export(config)` — render THIS shape to bytes (png/jpeg/pdf) or a
    * string (svg). Present only on a SESSION run (the export capability is threaded
    * via the {@link import('../runWithFacade').FacadeContext}); on a one-shot run
-   * reaching for it throws `Unimplemented('penpot.node.export')`. A `pdf` config
-   * throws a never-silent `Unavailable`.
+   * reaching for it throws `Unimplemented('penpot.node.export')`.
    */
   export(config: Export): Promise<Uint8Array | string>;
 
