@@ -1,6 +1,8 @@
 import { canonicalJsonStringify } from '@repo/shared';
 import {
   componentLayerPathsEqual,
+  getInstancePropertyOverride,
+  instanceOwnsSize,
   isComponentLayerPathPrefix,
   materializeInstancePropertyOverrides,
   resolveInstanceLayer,
@@ -142,6 +144,41 @@ function withSizeOverrides(
   );
 }
 
+function withCompleteOwnedSize(
+  overrides: readonly InstancePropertyOverride[],
+  layerPath: ComponentLayerPath,
+  size: { readonly width: number; readonly height: number },
+): readonly InstancePropertyOverride[] {
+  let complete = overrides;
+  if (
+    getInstancePropertyOverride(
+      complete,
+      layerPath,
+      INSTANCE_WIDTH_PROPERTY,
+    ) === undefined
+  ) {
+    complete = setInstancePropertyOverride(complete, {
+      layerPath,
+      property: INSTANCE_WIDTH_PROPERTY,
+      value: { kind: 'value', value: size.width },
+    });
+  }
+  if (
+    getInstancePropertyOverride(
+      complete,
+      layerPath,
+      INSTANCE_HEIGHT_PROPERTY,
+    ) === undefined
+  ) {
+    complete = setInstancePropertyOverride(complete, {
+      layerPath,
+      property: INSTANCE_HEIGHT_PROPERTY,
+      value: { kind: 'value', value: size.height },
+    });
+  }
+  return complete;
+}
+
 function filterOverridesForProjectedTree(
   input: PlanInstanceSourceSwitchInput,
   rootInstanceId: string,
@@ -256,6 +293,7 @@ export function planInstanceSourceSwitch(
     original,
     layerPath,
   );
+  const ownsSize = instanceOwnsSize(target, original, layerPath);
   const switchesRoot = layerPath.length === 0;
   let projected = switchesRoot
     ? original
@@ -267,7 +305,13 @@ export function planInstanceSourceSwitch(
           incomingAddress.variantId,
         )
       : withVariantOverride(original, layerPath, incomingAddress.variantId);
-  if (!switchesRoot && adoptedSize !== null) {
+  if (ownsSize) {
+    projected = withCompleteOwnedSize(
+      projected,
+      layerPath,
+      target.components.transform,
+    );
+  } else if (!switchesRoot && adoptedSize !== null) {
     projected = withSizeOverrides(projected, layerPath, adoptedSize);
   }
   const rootComponentSetId =

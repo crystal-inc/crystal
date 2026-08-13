@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
+import { createSetPropertyIntent } from '@repo/engine/operations';
 import { resolveSceneTarget, variantAxisId } from '@repo/engine/scene';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty';
+import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import { openEditorDoc } from '../../../../_editorDoc';
 
 /**
@@ -83,7 +85,14 @@ async function componentWithASizedAxis() {
     activeVariantOf: (id: string) =>
       graph.getNode(id)!.components.instance!.variantId,
     boxOf: (id: string) => {
-      const { width, height } = graph.getNode(id)!.components.transform;
+      const resolved = resolveSceneTarget({
+        pageId: doc.getPages()[0]!.id,
+        graph,
+        components: doc.componentIndex,
+        target: { kind: 'node', nodeId: id },
+      });
+      if (resolved === undefined) throw new Error('expected resolved instance');
+      const { width, height } = resolved.node.components.transform;
       return { width, height };
     },
   };
@@ -124,14 +133,32 @@ describe('setInstanceProperty — a VARIANT axis', () => {
   it('leaves a RESIZED instance at the size the user gave it', async () => {
     // The size is the user's answer, not the component's. Adopting here would
     // silently discard a deliberate change on a dropdown pick.
-    const { doc, graph, largeVariantId, instanceId, activeVariantOf, boxOf } =
+    const { graph, largeVariantId, instanceId, activeVariantOf, boxOf } =
       await componentWithASizedAxis();
-    await doc.atomic('resize instance', () => {
-      graph.updateComponent(instanceId, 'transform', {
-        width: 300,
-        height: 150,
-      });
-    });
+    await commitEditIntents(
+      'Resize instance',
+      [
+        createSetPropertyIntent(
+          { kind: 'node', nodeId: instanceId },
+          {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['width'],
+          },
+          300,
+        ),
+        createSetPropertyIntent(
+          { kind: 'node', nodeId: instanceId },
+          {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['height'],
+          },
+          150,
+        ),
+      ],
+      graph,
+    );
 
     await setInstanceProperty({ instanceId, defId: SIZE_AXIS, value: 'Large' });
 

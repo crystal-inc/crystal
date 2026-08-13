@@ -26,7 +26,7 @@ function isSizeProperty(override: InstancePropertyOverride): boolean {
   );
 }
 
-function ownsInstanceSize(
+export function instanceOwnsSize(
   node: BaseNode,
   overrides: readonly InstancePropertyOverride[],
   layerPath: ComponentLayerPath,
@@ -66,7 +66,7 @@ export function variantSizeToAdopt(
   overrides: readonly InstancePropertyOverride[],
   layerPath: ComponentLayerPath,
 ): { width: number; height: number } | null {
-  if (ownsInstanceSize(instance, overrides, layerPath)) return null;
+  if (instanceOwnsSize(instance, overrides, layerPath)) return null;
   const own = instance.components.transform;
   const theirs = outgoing.components.transform;
   if (own.width !== theirs.width || own.height !== theirs.height) return null;

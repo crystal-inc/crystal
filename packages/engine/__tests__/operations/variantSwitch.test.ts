@@ -420,6 +420,21 @@ describe('variant switch planning', () => {
       height: 60,
       rotation: 15,
     });
+    expect(overridesOf(result.plan)).toHaveLength(2);
+    expect(overridesOf(result.plan)).toEqual(
+      expect.arrayContaining([
+        instance.components.instanceOverrides.properties[0],
+        expect.objectContaining({
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['height'],
+          },
+          value: { kind: 'value', value: 60 },
+        }),
+      ]),
+    );
   });
 
   it('switches a nested instance and keeps only overrides whose full nested path survives', () => {

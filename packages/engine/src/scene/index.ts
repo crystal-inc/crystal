@@ -106,7 +106,7 @@ export {
   resolveInstanceCollectionItems,
   resolveInstanceCollectionItemsFromSource,
 } from './instanceAppearance';
-export { variantSizeToAdopt } from './variantSizeToAdopt';
+export { instanceOwnsSize, variantSizeToAdopt } from './variantSizeToAdopt';
 export { getEditingNode, isTextEditingActive } from './editingState';
 export { LocalScene, type NodeId } from './LocalScene';
 export type {
