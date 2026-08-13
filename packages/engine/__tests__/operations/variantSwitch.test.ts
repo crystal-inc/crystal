@@ -533,26 +533,12 @@ describe('variant switch planning', () => {
           },
           value: { kind: 'value', value: nestedB.id },
         }),
-        expect.objectContaining({
-          layerPath: [NESTED],
-          property: {
-            kind: 'component-field',
-            component: 'transform',
-            path: ['width'],
-          },
-          value: { kind: 'value', value: 32 },
-        }),
-        expect.objectContaining({
-          layerPath: [NESTED],
-          property: {
-            kind: 'component-field',
-            component: 'transform',
-            path: ['height'],
-          },
-          value: { kind: 'value', value: 32 },
-        }),
       ]),
     );
+    expect(result.plan.effectiveNode.components.transform).toMatchObject({
+      width: 32,
+      height: 32,
+    });
     expect(
       overridesOf(result.plan).some(
         ({ property }) =>
@@ -566,6 +552,65 @@ describe('variant switch planning', () => {
         ({ layerPath }) => layerPath.length === 2 && layerPath[1] === 'missing',
       ),
     ).toBe(false);
+  });
+
+  it('keeps untouched nested size inherited when switching there and back', () => {
+    const fixtureValue = fixture();
+    const { graph, components, instance, small, addSet, addVariant, addLayer } =
+      fixtureValue;
+    const nestedSet = addSet('nested-set', 'nested-a');
+    const nestedA = addVariant(nestedSet.id, 'nested-a', {
+      width: 20,
+      height: 20,
+    });
+    const nestedB = addVariant(nestedSet.id, 'nested-b', {
+      width: 32,
+      height: 32,
+    });
+    addLayer(
+      fixtureValue.sets.get('set')!.id,
+      small.id,
+      [NESTED],
+      createTestNode('frame', {
+        componentLayer: { id: NESTED },
+        instance: {
+          componentSetId: nestedSet.id,
+          variantId: nestedA.id,
+        },
+        transform: { x: 8, y: 8, width: 20, height: 20, rotation: 0 },
+      }),
+    );
+    const target = {
+      kind: 'instance-layer' as const,
+      instanceId: instance.id,
+      layerPath: [NESTED],
+    };
+
+    const there = planEditIntents({ pageId: PAGE_ID, graph, components }, [
+      createSwitchVariantIntent(target, nestedB.id),
+      createSwitchVariantIntent(target, nestedA.id),
+    ]);
+
+    if (!there.ok) throw new Error('expected a composed nested switch');
+    expect(there.plans).toHaveLength(2);
+    expect(there.plans[0]?.effectiveNode.components.transform).toMatchObject({
+      width: 32,
+      height: 32,
+    });
+    expect(there.plans[1]?.effectiveNode.components.transform).toMatchObject({
+      width: 20,
+      height: 20,
+    });
+    for (const plan of there.plans) {
+      expect(overridesOf(plan)).not.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            layerPath: [NESTED],
+            property: expect.objectContaining({ component: 'transform' }),
+          }),
+        ]),
+      );
+    }
   });
 
   it('does not resurrect an absent-path override when switching back', () => {

@@ -110,6 +110,7 @@ export function projectInstanceRoot(
 
 function effectiveNode(
   context: ResolveContext,
+  referencePageId: string,
   source: BaseNode,
   layerPath: ComponentLayerPath,
   visible: boolean,
@@ -124,11 +125,21 @@ function effectiveNode(
             appearance: { ...source.components.appearance, visible },
           },
         };
-  return materializeInstancePropertyOverrides(
+  const overrides =
+    context.rootInstance.components.instanceOverrides?.properties ?? [];
+  const propertyEffective = materializeInstancePropertyOverrides(
     visibilityResolved,
     layerPath,
-    context.rootInstance.components.instanceOverrides?.properties ?? [],
+    overrides,
   );
+  const nested = instanceNode(propertyEffective);
+  if (nested === undefined) return propertyEffective;
+  const inherited = resolveEffectiveInstanceRoot({
+    pageId: referencePageId,
+    components: context.components,
+    rootInstance: nested,
+  }).node;
+  return materializeInstancePropertyOverrides(inherited, layerPath, overrides);
 }
 
 export interface ResolveEffectiveInstanceRootInput {
@@ -422,6 +433,7 @@ export function resolveInstanceLayer(
           : isChildVisibleInInstance(source, scope.ownerInstance, definitions));
       const effective = effectiveNode(
         context,
+        scope.source.address.pageId,
         source,
         sourcePath,
         propertyVisible,
@@ -489,7 +501,13 @@ function walkPhysicalChildren(
     const propertyVisible =
       parentVisible &&
       isChildVisibleInInstance(source, scope.ownerInstance, definitions);
-    const node = effectiveNode(context, source, layerPath, propertyVisible);
+    const node = effectiveNode(
+      context,
+      scope.source.address.pageId,
+      source,
+      layerPath,
+      propertyVisible,
+    );
     const world = concatAffine(parentWorld, nodeLocalAffine(node));
     const resolved = resolvedLayer(
       context,
@@ -559,6 +577,7 @@ function walkComponentScope(
   const world = variantWorld(scope.instanceWorld, variant);
   const effectiveVariant = effectiveNode(
     context,
+    scope.source.address.pageId,
     variant,
     scope.pathPrefix,
     scope.visible && variant.components.appearance.visible,
