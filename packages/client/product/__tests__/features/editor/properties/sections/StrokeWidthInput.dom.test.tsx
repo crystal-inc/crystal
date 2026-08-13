@@ -1,4 +1,8 @@
-import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
+import {
+  attachLiveTestScene,
+  clearLiveTestScene,
+  PropertyPanelSelectionHarness,
+} from '@test/_sceneTargetTestUtils';
 /**
  * Regression: typing a new stroke WIDTH and pressing Enter/blur used to revert
  * to 1. Stroke width is a collection target (`{ kind:'stroke', strokeKey,
@@ -25,30 +29,20 @@ import {
 import { renderWithDoc } from '../../../../_test-utils';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import {
-  attachSceneGraph,
   useSceneNode,
 } from '@/features/editor/core/stores/scene';
 import { StrokeInputs } from '@/features/editor/ui/properties/sections/StrokeInputs';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createNode } from '@repo/engine/nodes';
-import { LocalScene } from '@repo/engine/scene';
 import { createDefaultStroke, strokeScalarWidth } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-
-function attachTestScene(doc: WorkspaceDoc) {
-  const page = doc.getPages()[0]!;
-  attachSceneGraph(page.sceneGraph);
-  setCurrentLocalScene(new LocalScene(page.sceneGraph));
-  return page;
-}
 
 async function setupStroke() {
   const rendered = await renderWithDoc(<div />);
   const { doc, user } = rendered;
   setCurrentDoc(doc);
-  const page = attachTestScene(doc);
+  const page = attachLiveTestScene(doc);
 
   const rect = createNode('rect', {
     transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -94,7 +88,7 @@ async function setupTwoStrokes() {
   const rendered = await renderWithDoc(<div />);
   const { doc, user } = rendered;
   setCurrentDoc(doc);
-  const page = attachTestScene(doc);
+  const page = attachLiveTestScene(doc);
 
   const rect = createNode('rect', {
     transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -116,7 +110,7 @@ async function setupTwoStrokes() {
 describe('StrokeInputs — width commit', () => {
   afterEach(() => {
     cleanup();
-    setCurrentLocalScene(null);
+    clearLiveTestScene();
   });
 
   it('uses the same color and opacity surfaces as Fill', async () => {
@@ -271,7 +265,7 @@ describe('StrokeInputs — width commit', () => {
 describe('SourceablePropertyInput — stroke width scrub (onChange path)', () => {
   afterEach(() => {
     cleanup();
-    setCurrentLocalScene(null);
+    clearLiveTestScene();
   });
 
   it('scrubbing the label writes width through onChange (index-based, still works)', async () => {
@@ -289,8 +283,7 @@ describe('SourceablePropertyInput — stroke width scrub (onChange path)', () =>
     try {
       const { doc } = await renderWithDoc(<div />);
       setCurrentDoc(doc);
-      const page = doc.getPages()[0]!;
-      attachSceneGraph(page.sceneGraph);
+      const page = attachLiveTestScene(doc);
       const rect = createNode('rect', {
         transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
         strokes: { strokes: [createDefaultStroke()] },

@@ -1,4 +1,8 @@
-import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
+import {
+  attachLiveTestScene,
+  clearLiveTestScene,
+  PropertyPanelSelectionHarness,
+} from '@test/_sceneTargetTestUtils';
 /**
  * Per-side rectangle stroke authoring — the property-panel UI that mirrors the
  * per-corner radius toggle. A rect stroke can flip its uniform width into four
@@ -15,7 +19,6 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { StrokeInputs } from '@/features/editor/ui/properties/sections/StrokeInputs';
 import { createNode } from '@repo/engine/nodes';
 import {
@@ -51,8 +54,7 @@ async function setupStroke(
   const rendered = await renderWithDoc(<div />);
   const { doc, user } = rendered;
   setCurrentDoc(doc);
-  const page = doc.getPages()[0]!;
-  attachSceneGraph(page.sceneGraph);
+  const page = attachLiveTestScene(doc);
 
   const node = createNode(type, {
     transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -67,7 +69,10 @@ async function setupStroke(
 }
 
 describe('StrokeInputs — per-side rectangle stroke', () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    clearLiveTestScene();
+  });
 
   it('toggling per-side on a uniform rect stroke expands to {4,4,4,4}', async () => {
     const { doc, user, nodeId } = await setupStroke('rect', uniformValue(4));
@@ -157,8 +162,7 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
     const rendered = await renderWithDoc(<div />);
     const { doc } = rendered;
     setCurrentDoc(doc);
-    const page = doc.getPages()[0]!;
-    attachSceneGraph(page.sceneGraph);
+    const page = attachLiveTestScene(doc);
 
     // Two rects with DIFFERENT stroke lists → the section reads Mixed, so no
     // per-side toggle (nor any width input) is offered.
