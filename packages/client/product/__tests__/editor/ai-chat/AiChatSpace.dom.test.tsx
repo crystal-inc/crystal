@@ -79,9 +79,7 @@ describe('AiChatSpace', () => {
         ?.getAttribute('data-message-role'),
     ).toBe('assistant');
     expect(
-      userMessage
-        .closest('[data-message-role]')
-        ?.classList.contains('ml-auto'),
+      userMessage.closest('[data-message-role]')?.classList.contains('ml-auto'),
     ).toBe(true);
     expect(
       assistantMessage

@@ -100,11 +100,7 @@ export function useWorkSpaceValue({
           id: `message-${generateId()}`,
         })),
       };
-      setTasks([
-        ...tasks.slice(0, index + 1),
-        copy,
-        ...tasks.slice(index + 1),
-      ]);
+      setTasks([...tasks.slice(0, index + 1), copy, ...tasks.slice(index + 1)]);
     },
     [tasks],
   );

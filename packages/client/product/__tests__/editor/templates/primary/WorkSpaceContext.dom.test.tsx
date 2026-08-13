@@ -2,9 +2,7 @@ import { useState } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  useWorkSpaceValue,
-} from '@/features/editor/templates/primary/WorkSpaceContext';
+import { useWorkSpaceValue } from '@/features/editor/templates/primary/WorkSpaceContext';
 
 function Harness() {
   const [open, setOpen] = useState(false);
@@ -14,7 +12,7 @@ function Harness() {
   });
   const activeTask =
     value.view.kind === 'chat'
-      ? value.tasks.find((task) => task.id === value.view.taskId) ?? null
+      ? (value.tasks.find((task) => task.id === value.view.taskId) ?? null)
       : null;
 
   return (
@@ -25,8 +23,12 @@ function Harness() {
       <output aria-label='Message count'>
         {String(activeTask?.messages.length ?? 0)}
       </output>
-      <button type='button' onClick={value.createTask}>New task</button>
-      <button type='button' onClick={value.showVariables}>Variables</button>
+      <button type='button' onClick={value.createTask}>
+        New task
+      </button>
+      <button type='button' onClick={value.showVariables}>
+        Variables
+      </button>
       <button
         type='button'
         onClick={() => {
@@ -65,7 +67,9 @@ describe('useWorkSpaceValue', () => {
     await user.click(screen.getByRole('button', { name: 'New task' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
     expect(screen.getByLabelText('Workspace view').textContent).toBe('chat');
-    expect(screen.getByLabelText('Task title').textContent).toBe('Untitled task');
+    expect(screen.getByLabelText('Task title').textContent).toBe(
+      'Untitled task',
+    );
 
     await user.click(screen.getByRole('button', { name: 'Rename active' }));
     expect(screen.getByLabelText('Task title').textContent).toBe('Hero polish');
@@ -74,7 +78,9 @@ describe('useWorkSpaceValue', () => {
     expect(screen.getByLabelText('Message count').textContent).toBe('1');
 
     await user.click(screen.getByRole('button', { name: 'Delete active' }));
-    expect(screen.getByLabelText('Workspace view').textContent).toBe('variables');
+    expect(screen.getByLabelText('Workspace view').textContent).toBe(
+      'variables',
+    );
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'Variables' }));
