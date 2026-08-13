@@ -22,7 +22,7 @@ describe('editor component instance property overrides — presence', () => {
       await setFillItem(harness, 1, { color: '#ff0000' });
       await harness.input.keyboard.press('Meta+z');
       await selectHistorySentinel(harness);
-      await (await harness.editor.property('W')).waitForValue('120');
+      await (await harness.editor.property('Width')).waitForValue('120');
       await selectMain(harness);
       await setFills(harness, OVERRIDE_COLLECTIONS.greenFills);
       await selectInstance(harness, 'Instance A');

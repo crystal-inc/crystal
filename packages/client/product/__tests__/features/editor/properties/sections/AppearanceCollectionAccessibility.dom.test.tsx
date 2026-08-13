@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
@@ -12,7 +13,11 @@ import { renderWithDoc } from '../../../../_test-utils';
 afterEach(() => cleanup());
 
 function isVisible(element: HTMLElement): boolean {
-  for (let current: HTMLElement | null = element; current; current = current.parentElement) {
+  for (
+    let current: HTMLElement | null = element;
+    current;
+    current = current.parentElement
+  ) {
     const style = getComputedStyle(current);
     if (
       current.hidden ||
@@ -36,13 +41,16 @@ expect.extend({
     };
   },
   toHaveValue(received: unknown, expected: string | number) {
-    const actual = received instanceof HTMLInputElement || received instanceof HTMLButtonElement
-      ? received.value
-      : undefined;
+    const actual =
+      received instanceof HTMLInputElement ||
+      received instanceof HTMLButtonElement
+        ? received.value
+        : undefined;
     const pass = actual === String(expected);
     return {
       pass,
-      message: () => `expected element value ${pass ? 'not ' : ''}to be ${String(expected)}`,
+      message: () =>
+        `expected element value ${pass ? 'not ' : ''}to be ${String(expected)}`,
     };
   },
 });
@@ -85,15 +93,23 @@ describe('appearance collection accessibility', () => {
 
     rendered.rerender(
       <>
-        <FillInputs ids={[rect.id]} />
-        <StrokeInputs ids={[rect.id]} />
-        <EffectsInputs ids={[rect.id]} />
+        <PropertyPanelSelectionHarness ids={[rect.id]} component={FillInputs} />
+        <PropertyPanelSelectionHarness
+          ids={[rect.id]}
+          component={StrokeInputs}
+        />
+        <PropertyPanelSelectionHarness
+          ids={[rect.id]}
+          component={EffectsInputs}
+        />
       </>,
     );
 
     expect(screen.getByRole('group', { name: 'Fill 1' })).toBeVisible();
     expect(screen.getByRole('group', { name: 'Fill 2' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Fill 1 color' })).toHaveValue('#ff0000');
+    expect(screen.getByRole('button', { name: 'Fill 1 color' })).toHaveValue(
+      '#ff0000',
+    );
     expect(screen.getByLabelText('Fill 1 opacity')).toHaveValue(100);
     expect(screen.getByRole('button', { name: 'Hide fill 1' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Remove fill 1' })).toBeVisible();
@@ -103,11 +119,17 @@ describe('appearance collection accessibility', () => {
     expect(screen.getByLabelText('Stroke 2 width')).toHaveValue(2);
 
     expect(screen.getByRole('group', { name: 'Effect 1' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Effect 1 details' })).toHaveValue('Drop Shadow');
-    expect(screen.getByRole('button', { name: 'Remove effect 1' })).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Effect 1 details' }),
+    ).toHaveValue('Drop Shadow');
+    expect(
+      screen.getByRole('button', { name: 'Remove effect 1' }),
+    ).toBeVisible();
 
     await user.click(screen.getByRole('button', { name: 'Effect 1 details' }));
-    expect(screen.getByRole('button', { name: 'Effect 1 color' })).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Effect 1 color' }),
+    ).toBeVisible();
     expect(screen.getByLabelText('Effect 1 offset x')).toBeVisible();
     expect(screen.getByLabelText('Effect 1 offset y')).toBeVisible();
     expect(screen.getByLabelText('Effect 1 radius')).toBeVisible();

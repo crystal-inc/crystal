@@ -45,12 +45,17 @@ type ResizeState = (typeof RESIZE_STATES)[keyof typeof RESIZE_STATES];
 type FlipMember = (typeof FLIP_MEMBERS)[number];
 
 async function prepare(harness: Harness): Promise<void> {
-  await harness.app.prepareScenario('selection-transforms', { viewport: VIEWPORT });
+  await harness.app.prepareScenario('selection-transforms', {
+    viewport: VIEWPORT,
+  });
   await harness.editor.setPanels('open');
   await harness.editor.waitForSelectedNames([]);
 }
 
-async function select(harness: Harness, names: readonly string[]): Promise<void> {
+async function select(
+  harness: Harness,
+  names: readonly string[],
+): Promise<void> {
   const [first, ...rest] = names;
   if (first === undefined) {
     throw new Error('Selection requires a public node name');
@@ -59,7 +64,9 @@ async function select(harness: Harness, names: readonly string[]): Promise<void>
   await harness.editor.waitForSelectedNames([first]);
   for (const name of rest) {
     await (await harness.editor.node(name)).click({ whileHolding: ['Shift'] });
-    await harness.editor.waitForSelectedNames(names.slice(0, names.indexOf(name) + 1));
+    await harness.editor.waitForSelectedNames(
+      names.slice(0, names.indexOf(name) + 1),
+    );
   }
 }
 
@@ -89,8 +96,10 @@ async function waitForResizeState(
   state: ResizeState,
 ): Promise<void> {
   await harness.editor.waitForPosition({ x: state.x, y: state.y });
-  await (await harness.editor.property('W')).waitForValue(`${state.width}`);
-  await (await harness.editor.property('H')).waitForValue(`${state.height}`);
+  await (await harness.editor.property('Width')).waitForValue(`${state.width}`);
+  await (
+    await harness.editor.property('Height')
+  ).waitForValue(`${state.height}`);
 }
 
 async function readFlipMemberBounds(
@@ -121,7 +130,11 @@ describe('editor selection transform contracts', () => {
     await waitForResizeState(harness, RESIZE_STATES.baseline);
 
     for (const variant of [
-      { keys: ['Shift'] as const, state: RESIZE_STATES.shift, anchor: 'opposite' },
+      {
+        keys: ['Shift'] as const,
+        state: RESIZE_STATES.shift,
+        anchor: 'opposite',
+      },
       { keys: ['Alt'] as const, state: RESIZE_STATES.alt, anchor: 'centre' },
       {
         keys: ['Shift', 'Alt'] as const,
@@ -138,7 +151,9 @@ describe('editor selection transform contracts', () => {
                 )
               ).bounds(),
             )
-          : center(await (await harness.editor.node(MODIFIER_RESIZE_RECT)).bounds());
+          : center(
+              await (await harness.editor.node(MODIFIER_RESIZE_RECT)).bounds(),
+            );
 
       await (
         await harness.editor.handle(
@@ -156,7 +171,9 @@ describe('editor selection transform contracts', () => {
                 )
               ).bounds(),
             )
-          : center(await (await harness.editor.node(MODIFIER_RESIZE_RECT)).bounds());
+          : center(
+              await (await harness.editor.node(MODIFIER_RESIZE_RECT)).bounds(),
+            );
       expectPointClose(anchorAfter, anchorBefore);
 
       await harness.input.keyboard.press('Meta+z');
@@ -175,13 +192,23 @@ describe('editor selection transform contracts', () => {
       union(await readFlipMemberBounds(harness, FLIP_MEMBERS.slice(0, 2))),
       union(await readFlipMemberBounds(harness, FLIP_MEMBERS.slice(2))),
     ].sort((left, right) => left.x - right.x);
-    const actualBoxes = await Promise.all([1, 2].map(async (selection) => {
-      const [topLeft, bottomRight] = await Promise.all([
-        (await harness.editor.handle(`Selection ${selection} — top left resize handle`)).bounds(),
-        (await harness.editor.handle(`Selection ${selection} — bottom right resize handle`)).bounds(),
-      ]);
-      return { topLeft: center(topLeft), bottomRight: center(bottomRight) };
-    }));
+    const actualBoxes = await Promise.all(
+      [1, 2].map(async (selection) => {
+        const [topLeft, bottomRight] = await Promise.all([
+          (
+            await harness.editor.handle(
+              `Selection ${selection} — top left resize handle`,
+            )
+          ).bounds(),
+          (
+            await harness.editor.handle(
+              `Selection ${selection} — bottom right resize handle`,
+            )
+          ).bounds(),
+        ]);
+        return { topLeft: center(topLeft), bottomRight: center(bottomRight) };
+      }),
+    );
     actualBoxes.sort((left, right) => left.topLeft.x - right.topLeft.x);
 
     for (const [index, expected] of expectedBoxes.entries()) {

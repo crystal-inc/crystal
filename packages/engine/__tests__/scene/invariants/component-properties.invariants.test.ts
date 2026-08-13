@@ -4,23 +4,32 @@
  *  - I-CP1: `resolveVariantId` is a TOTAL function — for ANY axis-value combo
  *    (including combos that don't exist and bogus values) it returns a REAL
  *    variant id. This is the load-bearing guarantee the UI relies on.
- *  - I-CP2: `deriveVariantAxes` round-trips `variantValuesFor` — every variant's
- *    projected coordinates match the axis value carried in its name.
- *  - I-CP3: parse ∘ derive is inverse on well-formed names — an exact combo
- *    resolves back to the variant built from it.
+ *  - I-CP2: boundary-established coordinates round-trip through
+ *    `variantValuesFor` without consulting names at runtime.
+ *  - I-CP3: every exact explicit coordinate combo resolves to its variant.
  */
 import { describe, expect } from 'vitest';
 import { it, fc } from '@fast-check/vitest';
 import type { BaseNode } from '../../../src/nodes/types';
 import {
-  parseVariantName,
-  deriveVariantAxes,
   variantValuesFor,
   resolveVariantId,
 } from '../../../src/scene/componentProperties';
+import {
+  establishVariantIdentityFromNames,
+  variantAxisId,
+} from '../../../src/scene/componentIdentity';
 
 const AXIS_POOL = ['Size', 'State', 'Type', 'Theme', 'Kind'] as const;
-const VALUE_POOL = ['Small', 'Large', 'Hover', 'On', 'Off', 'Primary', 'Ghost'] as const;
+const VALUE_POOL = [
+  'Small',
+  'Large',
+  'Hover',
+  'On',
+  'Off',
+  'Primary',
+  'Ghost',
+] as const;
 
 interface AxisSpec {
   name: string;
@@ -36,7 +45,10 @@ const arbSet = fc
       .tuple(
         ...axisNames.map((name) =>
           fc
-            .uniqueArray(fc.constantFrom(...VALUE_POOL), { minLength: 1, maxLength: 3 })
+            .uniqueArray(fc.constantFrom(...VALUE_POOL), {
+              minLength: 1,
+              maxLength: 3,
+            })
             .map((values) => ({ name, values }) as AxisSpec),
         ),
       )
@@ -46,7 +58,8 @@ const arbSet = fc
         for (const axis of axisSpec) {
           const next: Record<string, string>[] = [];
           for (const combo of combos) {
-            for (const value of axis.values) next.push({ ...combo, [axis.name]: value });
+            for (const value of axis.values)
+              next.push({ ...combo, [axis.name]: value });
           }
           combos = next;
         }
@@ -56,29 +69,42 @@ const arbSet = fc
       }),
   );
 
-function buildVariants(combos: Record<string, string>[], axisSpec: AxisSpec[]): BaseNode[] {
-  return combos.map((combo, i) => ({
+function buildVariants(combos: Record<string, string>[], axisSpec: AxisSpec[]) {
+  const named = combos.map((combo, i) => ({
     id: `v${i}`,
-    type: 'frame' as const,
     name: axisSpec.map((a) => `${a.name}=${combo[a.name]}`).join(', '),
+  }));
+  const identity = establishVariantIdentityFromNames(
+    named,
+    named[0]!.id,
+    (name) => variantAxisId(`axis:${name}`),
+  );
+  const variants: BaseNode[] = named.map(({ id, name }) => ({
+    id,
+    type: 'frame' as const,
+    name,
     parentId: 'set',
     components: {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' as const },
-      component: { isComponent: true as const },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal' as const,
+      },
+      componentVariant: {
+        coordinates: identity.coordinatesByVariantId[id]!,
+      },
     },
   }));
+  return { variants, axes: identity.axes };
 }
-
-const childrenOf = (variants: BaseNode[]) => (parentId: string): BaseNode[] =>
-  parentId === 'set' ? variants : [];
 
 describe('component-properties invariants', () => {
   it.prop([arbSet])(
     'I-CP1: resolveVariantId always returns a real variant id for any combo',
     ({ axisSpec, combos }) => {
-      const variants = buildVariants(combos, axisSpec);
-      const axes = deriveVariantAxes('set', childrenOf(variants));
+      const { variants, axes } = buildVariants(combos, axisSpec);
       const ids = new Set(variants.map((v) => v.id));
       const defaultVariantId = variants[0]!.id;
 
@@ -86,33 +112,49 @@ describe('component-properties invariants', () => {
       // force closest-match), OR omit the axis entirely (default fallback).
       const values: Record<string, string> = {};
       for (const axis of axisSpec) {
-        const pick = (combos[combos.length - 1]![axis.name] ?? axis.values[0]!);
-        values[`variant:${axis.name}`] = `${pick}__maybe_bogus`;
+        const pick = combos[combos.length - 1]![axis.name] ?? axis.values[0]!;
+        values[`axis:${axis.name}`] = `${pick}__maybe_bogus`;
       }
       // Also test with real values + partials by intersecting a few combos.
-      const resolvedBogus = resolveVariantId(axes, values, variants, defaultVariantId);
+      const resolvedBogus = resolveVariantId(
+        axes,
+        values,
+        variants,
+        defaultVariantId,
+      );
       expect(ids.has(resolvedBogus)).toBe(true);
 
-      const resolvedEmpty = resolveVariantId(axes, {}, variants, defaultVariantId);
+      const resolvedEmpty = resolveVariantId(
+        axes,
+        {},
+        variants,
+        defaultVariantId,
+      );
       expect(ids.has(resolvedEmpty)).toBe(true);
 
       // Real value for the first axis only (partial), bogus/absent for the rest.
       const partial: Record<string, string> = {
-        [`variant:${axisSpec[0]!.name}`]: axisSpec[0]!.values[0]!,
+        [`axis:${axisSpec[0]!.name}`]: axisSpec[0]!.values[0]!,
       };
-      const resolvedPartial = resolveVariantId(axes, partial, variants, defaultVariantId);
+      const resolvedPartial = resolveVariantId(
+        axes,
+        partial,
+        variants,
+        defaultVariantId,
+      );
       expect(ids.has(resolvedPartial)).toBe(true);
     },
   );
 
   it.prop([arbSet])(
-    'I-CP2: deriveVariantAxes round-trips variantValuesFor',
+    'I-CP2: established coordinates round-trip through variantValuesFor',
     ({ axisSpec, combos }) => {
-      const variants = buildVariants(combos, axisSpec);
-      const axes = deriveVariantAxes('set', childrenOf(variants));
+      const { variants, axes } = buildVariants(combos, axisSpec);
 
       // Axis names are exactly the spec's axis names.
-      expect(new Set(axes.map((a) => a.name))).toEqual(new Set(axisSpec.map((a) => a.name)));
+      expect(new Set(axes.map((a) => a.name))).toEqual(
+        new Set(axisSpec.map((a) => a.name)),
+      );
 
       for (let i = 0; i < variants.length; i++) {
         const coords = variantValuesFor(variants[i]!, axes);
@@ -126,18 +168,16 @@ describe('component-properties invariants', () => {
   it.prop([arbSet])(
     'I-CP3: an exact combo resolves back to the variant built from it',
     ({ axisSpec, combos }) => {
-      const variants = buildVariants(combos, axisSpec);
-      const axes = deriveVariantAxes('set', childrenOf(variants));
+      const { variants, axes } = buildVariants(combos, axisSpec);
 
       combos.forEach((combo, i) => {
-        // parse ∘ build is identity on well-formed names.
-        expect(parseVariantName(variants[i]!.name)).toEqual(combo);
-
         const desired: Record<string, string> = {};
         for (const def of axes) desired[def.id] = combo[def.name]!;
         // Combos are unique in the subarray, so the exact coordinate set is
         // unique → resolveVariantId returns exactly this variant.
-        expect(resolveVariantId(axes, desired, variants, variants[0]!.id)).toBe(variants[i]!.id);
+        expect(resolveVariantId(axes, desired, variants, variants[0]!.id)).toBe(
+          variants[i]!.id,
+        );
       });
     },
   );

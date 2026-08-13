@@ -20,9 +20,13 @@ import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { ComponentSection } from '@/features/editor/ui/properties/sections/ComponentSection';
-import { resolveTextOverride } from '@repo/engine/scene';
+import { nodeSceneTarget, resolveTextOverride } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
+import {
+  PropertyPanelSelectionHarness,
+  resolveTestSceneTarget,
+} from '../../../_sceneTargetTestUtils';
 
 afterEach(cleanup);
 
@@ -36,7 +40,9 @@ async function seed(doc: WorkspaceDoc) {
     parentId: null,
     node: {
       type: 'frame',
-      components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      },
     } as never,
   });
   const c = await createComponent({ nodeIds: [f.data!.nodeId] });
@@ -49,14 +55,22 @@ async function seed(doc: WorkspaceDoc) {
     node: {
       type: 'text',
       name: 'Label',
-      components: { transform: { x: 10, y: 10, width: 60, height: 20, rotation: 0 } },
+      components: {
+        transform: { x: 10, y: 10, width: 60, height: 20, rotation: 0 },
+      },
     } as never,
   });
   const childId = child.data!.nodeId as string;
 
   // Two instances of the same set.
-  const ia = await createInstance({ componentSetId: setId, position: { x: 300, y: 0 } });
-  const ib = await createInstance({ componentSetId: setId, position: { x: 500, y: 0 } });
+  const ia = await createInstance({
+    componentSetId: setId,
+    position: { x: 300, y: 0 },
+  });
+  const ib = await createInstance({
+    componentSetId: setId,
+    position: { x: 500, y: 0 },
+  });
 
   return {
     setId,
@@ -67,7 +81,8 @@ async function seed(doc: WorkspaceDoc) {
 }
 
 const defsOf = (doc: WorkspaceDoc, setId: string) =>
-  doc.getPages()[0]!.sceneGraph.getNode(setId)!.components.componentPropertyDefs?.definitions ?? [];
+  doc.getPages()[0]!.sceneGraph.getNode(setId)!.components.componentPropertyDefs
+    ?.definitions ?? [];
 
 describe('CP-D — text (characters) component property', () => {
   it('author on set → apply to text child → override per instance → delete cascades', async () => {
@@ -77,10 +92,23 @@ describe('CP-D — text (characters) component property', () => {
     const page = doc.getPages()[0]!;
 
     // 1. Create the text property on the SET (name "Label", default "Button").
-    rendered.rerender(<ComponentSection nodeId={setId} />);
-    await user.click(await screen.findByRole('button', { name: '+ Text property' }));
-    await user.type(await screen.findByRole('textbox', { name: 'Text property name' }), 'Label');
-    await user.type(await screen.findByRole('textbox', { name: 'Default value' }), 'Button');
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[setId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: '+ Text property' }),
+    );
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Text property name' }),
+      'Label',
+    );
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Default value' }),
+      'Button',
+    );
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() => {
@@ -95,40 +123,85 @@ describe('CP-D — text (characters) component property', () => {
     });
 
     // 2. Apply it to the TEXT CHILD's content (characters).
-    rendered.rerender(<ComponentSection nodeId={childId} />);
-    await user.click(await screen.findByRole('combobox', { name: 'Apply text property' }));
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[childId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('combobox', { name: 'Apply text property' }),
+    );
     await user.click(await screen.findByRole('option', { name: 'Label' }));
 
     await waitFor(() => {
-      expect(page.sceneGraph.getNode(childId)!.components.componentPropertyRefs?.characters).toBe(defId);
+      expect(
+        page.sceneGraph.getNode(childId)!.components.componentPropertyRefs
+          ?.characters,
+      ).toBe(defId);
     });
 
     // 3. Override the text on instance A → "Submit" (commit on Enter).
-    rendered.rerender(<ComponentSection nodeId={iaId} />);
-    const input = (await screen.findByRole('textbox', { name: 'Label' })) as HTMLInputElement;
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[iaId]}
+        component={ComponentSection}
+      />,
+    );
+    const input = (await screen.findByRole('textbox', {
+      name: 'Label',
+    })) as HTMLInputElement;
     expect(input.value).toBe('Button'); // shows the def default before override
     await user.clear(input);
     await user.type(input, 'Submit{Enter}');
 
     await waitFor(() => {
-      expect(page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[defId]).toBe('Submit');
+      expect(
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+          .componentProperties?.values[defId],
+      ).toBe('Submit');
     });
 
     // 4. Instance A resolves to "Submit"; instance B (untouched) → the default "Button".
     const defs = defsOf(doc, setId);
     const childNode = page.sceneGraph.getNode(childId)!;
-    expect(resolveTextOverride(page.sceneGraph.getNode(iaId)!, childNode, defs)).toBe('Submit');
-    expect(resolveTextOverride(page.sceneGraph.getNode(ibId)!, childNode, defs)).toBe('Button');
+    expect(
+      resolveTextOverride(
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node,
+        childNode,
+        defs,
+      ),
+    ).toBe('Submit');
+    expect(
+      resolveTextOverride(
+        resolveTestSceneTarget(doc, nodeSceneTarget(ibId)).node,
+        childNode,
+        defs,
+      ),
+    ).toBe('Button');
 
     // 5. Delete the property → child ref + instance value cascade away.
-    rendered.rerender(<ComponentSection nodeId={setId} />);
-    await user.click(await screen.findByRole('button', { name: 'Delete Label' }));
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[setId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Label' }),
+    );
 
     await waitFor(() => {
       expect(defsOf(doc, setId).some((d) => d.id === defId)).toBe(false);
     });
     // No dangling ref on the child, no dangling value on the instance.
-    expect(page.sceneGraph.getNode(childId)!.components.componentPropertyRefs?.characters).toBeUndefined();
-    expect(page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[defId]).toBeUndefined();
+    expect(
+      page.sceneGraph.getNode(childId)!.components.componentPropertyRefs
+        ?.characters,
+    ).toBeUndefined();
+    expect(
+      resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+        .componentProperties?.values[defId],
+    ).toBeUndefined();
   });
 });

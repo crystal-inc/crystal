@@ -22,7 +22,7 @@ export {
   getSelectionConfig,
   getCleanupConfig,
   getDisplayConfig,
-  shouldHideSelectionHandles,
+  getSelectionCapabilityVisibility,
   isInertContainer,
   isAutoFittingContainer,
   getAutoFitPadding,
@@ -38,7 +38,10 @@ export type {
   AccessibilityConfig,
   AccessibleSceneRole,
   CleanupConfig,
+  ComponentConfig,
+  ComponentConfigMap,
   DisplayConfig,
+  SelectionCapabilityVisibility,
   SelectionConfig,
   SelectionVisualState,
   CreationDefinition,
@@ -47,6 +50,8 @@ export type {
   DirectCreationInteraction,
   NodeTypeDefinition,
   NodeTypeDefinitionMap,
+  ValidatorContext,
+  ValidatorFn,
 } from './types';
 
 export type {

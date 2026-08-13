@@ -160,7 +160,7 @@ export class InteractionLayer extends EngineLayer {
       state.setActiveSubTool('move', 'move');
       return;
     }
-    if (state.getSelection().selectedIds.size > 0) state.clearSelection();
+    if (state.getSelection().targets.size > 0) state.clearSelection();
   };
 
   initAll(context: SharedEngineContext): void {

@@ -23,7 +23,6 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
-import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import {
   createEffectiveTransformFrame,
@@ -31,6 +30,8 @@ import {
 } from '../../src/core/effectiveTransform';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import { nodeSelection } from '../_sceneSelection';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 import {
   expectPointWithin,
   fixtureChildCorners,
@@ -77,7 +78,13 @@ function setup(containerType: 'group' | 'frame') {
   graph.addNode(container);
   const child = {
     ...createNode('rect', {
-      transform: { x: CHILD.x, y: CHILD.y, width: CHILD.width, height: CHILD.height, rotation: 0 },
+      transform: {
+        x: CHILD.x,
+        y: CHILD.y,
+        width: CHILD.width,
+        height: CHILD.height,
+        rotation: 0,
+      },
     }),
     id: 'k',
   };
@@ -86,16 +93,12 @@ function setup(containerType: 'group' | 'frame') {
   const selectedIds = new Set<string>(['c']);
   let lastPresence: Presence | null = null;
 
-  const state = {
+  const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
-  } as unknown as CanvasStateProvider;
+  });
 
   const ctx = {
     state,
@@ -111,7 +114,10 @@ function setup(containerType: 'group' | 'frame') {
         lastPresence = p;
       },
     },
-    getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+    getPlugin: (name: string) =>
+      name === 'snap'
+        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        : undefined,
   } as unknown as SharedEngineContext;
 
   return { graph, selectedIds, ctx, getPresence: () => lastPresence };
@@ -136,18 +142,21 @@ function setupRotatedGroup() {
     height: small.height,
     rotation: 0,
   });
-  fixture.graph.addNode({
-    ...createNode('rect', {
-      transform: {
-        x: large.x,
-        y: large.y,
-        width: large.width,
-        height: large.height,
-        rotation: 0,
-      },
-    }),
-    id: ROTATED_CHILD_IDS[1],
-  }, 'c');
+  fixture.graph.addNode(
+    {
+      ...createNode('rect', {
+        transform: {
+          x: large.x,
+          y: large.y,
+          width: large.width,
+          height: large.height,
+          rotation: 0,
+        },
+      }),
+      id: ROTATED_CHILD_IDS[1],
+    },
+    'c',
+  );
   return fixture;
 }
 

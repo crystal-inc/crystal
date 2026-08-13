@@ -85,12 +85,16 @@ describe('editor text creation properties — exact values', () => {
 
   it('TXT-DEF-022 — captures horizontal center and vertical middle independently', async () => {
     await editBaselineText(async (harness) => {
-      await (
-        await harness.editor.property('Horizontal alignment: center')
-      ).click();
-      await (
-        await harness.editor.property('Vertical alignment: middle')
-      ).click();
+      const horizontal = await harness.editor.property(
+        'Horizontal alignment: center',
+      );
+      await horizontal.click();
+      await horizontal.waitForValue('selected');
+      const vertical = await harness.editor.property(
+        'Vertical alignment: middle',
+      );
+      await vertical.click();
+      await vertical.waitForValue('selected');
 
       await createTextAndExpectProperties(
         harness,
@@ -109,10 +113,16 @@ describe('editor text creation properties — exact values', () => {
 
   it('TXT-DEF-022 — captures horizontal right and vertical top independently', async () => {
     await editBaselineText(async (harness) => {
-      await (
-        await harness.editor.property('Horizontal alignment: right')
-      ).click();
-      await (await harness.editor.property('Vertical alignment: top')).click();
+      const horizontal = await harness.editor.property(
+        'Horizontal alignment: right',
+      );
+      await horizontal.click();
+      await horizontal.waitForValue('selected');
+      const vertical = await harness.editor.property(
+        'Vertical alignment: top',
+      );
+      await vertical.click();
+      await vertical.waitForValue('selected');
 
       await createTextAndExpectProperties(
         harness,

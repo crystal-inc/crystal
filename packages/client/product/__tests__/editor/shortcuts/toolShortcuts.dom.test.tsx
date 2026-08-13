@@ -1,9 +1,11 @@
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useInspectorContent } from '@/features/editor/core/hooks/useInspectorContent';
 import { useToolShortcuts } from '@/features/editor/core/hooks/useToolShortcuts';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 
 /**
@@ -22,7 +24,10 @@ function ShortcutHost() {
 
 afterEach(() => {
   cleanup();
-  useSelectionStore.setState({ selectedIds: new Set(), editingPathId: null });
+  useSelectionStore.setState({
+    selection: createSceneSelection(),
+    editingPathId: null,
+  });
   useToolStore.setState({
     activeTool: 'move',
     activeSubTools: {
@@ -67,7 +72,7 @@ describe('keyboard shortcuts: tool switching', () => {
   });
 
   it('shows the frame presets after S then F, even with a node selected', async () => {
-    useSelectionStore.setState({ selectedIds: new Set(['node-1']) });
+    useSelectionStore.getState().select(nodeSceneTarget('node-1'));
     render(<ShortcutHost />);
 
     const user = userEvent.setup();

@@ -8,6 +8,7 @@ export {
 } from './apply';
 export { planCompositeBindings, type CompositeBindingLeg } from './composite';
 export {
+  resolveNumericValueSource,
   setValueSource,
   type SetValueSourceInput,
 } from './setValueSource';

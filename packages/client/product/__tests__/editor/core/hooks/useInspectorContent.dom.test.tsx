@@ -1,7 +1,9 @@
+import { nodeSceneTarget } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, renderHook } from '@testing-library/react';
 import { useInspectorContent } from '@/features/editor/core/hooks/useInspectorContent';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 
 /** Activates the frame family with one sub-tool, the way `setSubTool` does. */
@@ -17,7 +19,10 @@ function setFrameSubTool(subTool: string): void {
 
 afterEach(() => {
   cleanup();
-  useSelectionStore.setState({ selectedIds: new Set(), editingPathId: null });
+  useSelectionStore.setState({
+    selection: createSceneSelection(),
+    editingPathId: null,
+  });
   useToolStore.setState({
     activeTool: 'move',
     // These cases mutate `activeSubTools`, so restore the store's seed —
@@ -33,7 +38,7 @@ afterEach(() => {
 
 describe('useInspectorContent', () => {
   it('shows frame presets while the frame tool is active even with a selection', () => {
-    useSelectionStore.setState({ selectedIds: new Set(['node-1']) });
+    useSelectionStore.getState().select(nodeSceneTarget('node-1'));
     setFrameSubTool('frame');
 
     const { result } = renderHook(() => useInspectorContent());
@@ -42,7 +47,7 @@ describe('useInspectorContent', () => {
   });
 
   it('shows the selection inspector for the slice sub-tool with a selection', () => {
-    useSelectionStore.setState({ selectedIds: new Set(['node-1']) });
+    useSelectionStore.getState().select(nodeSceneTarget('node-1'));
     setFrameSubTool('slice');
 
     const { result } = renderHook(() => useInspectorContent());
@@ -68,7 +73,7 @@ describe('useInspectorContent', () => {
   });
 
   it('shows the selection inspector for a selection under the move tool', () => {
-    useSelectionStore.setState({ selectedIds: new Set(['node-1']) });
+    useSelectionStore.getState().select(nodeSceneTarget('node-1'));
 
     const { result } = renderHook(() => useInspectorContent());
 

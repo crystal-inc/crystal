@@ -1,4 +1,6 @@
 import type { NodeType } from '../nodes/types';
+import { getPropertyDefinition } from '../nodes/propertySchema/accessors';
+import type { PropertyTarget } from '../nodes/propertySchema/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
 import { isPersistableSkew, MAX_ABS_SKEW_DEG } from '../geometry/affine';
 import {
@@ -72,6 +74,116 @@ const EXPORT_RESOURCE_LIMIT_KEYS = Object.keys(
   EXPORT_RESOURCE_LIMIT_FIELDS,
 ) as readonly (keyof ExportResourceLimits)[];
 
+function validatePropertyTarget(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  switch (value.kind) {
+    case 'node-field':
+      assertExactKeys(value, new Set(['kind', 'field']), label);
+      if (value.field !== 'name')
+        throw new Error(`${label} is not a canonical property target`);
+      break;
+    case 'component-field':
+      assertExactKeys(value, new Set(['kind', 'component', 'path']), label);
+      assertNonEmptyString(value.component, `${label}.component`);
+      assertArray(value.path, `${label}.path`);
+      if (value.path.length < 1 || value.path.length > 2)
+        throw new Error(`${label} is not a canonical property target`);
+      value.path.forEach((field, index) =>
+        assertNonEmptyString(field, `${label}.path[${index}]`),
+      );
+      break;
+    case 'collection-item-field': {
+      const hasSubField = Object.hasOwn(value, 'subField');
+      assertExactKeys(
+        value,
+        new Set([
+          'kind',
+          'component',
+          'itemId',
+          'field',
+          ...(hasSubField ? ['subField'] : []),
+        ]),
+        label,
+      );
+      assertNonEmptyString(value.component, `${label}.component`);
+      assertNonEmptyString(value.itemId, `${label}.itemId`);
+      assertNonEmptyString(value.field, `${label}.field`);
+      if (hasSubField)
+        assertNonEmptyString(value.subField, `${label}.subField`);
+      break;
+    }
+    case 'text-field':
+      assertExactKeys(value, new Set(['kind', 'field']), label);
+      assertNonEmptyString(value.field, `${label}.field`);
+      break;
+    default:
+      throw new Error(`${label} is not a canonical property target`);
+  }
+
+  try {
+    const definition = getPropertyDefinition(
+      value as unknown as PropertyTarget,
+    );
+    if (!definition)
+      throw new Error(
+        'Property target does not resolve to a schema definition',
+      );
+  } catch (cause) {
+    throw new Error(`${label} is not a canonical property target`, { cause });
+  }
+}
+
+function validateOverrideValueSource(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertExactKeys(
+    value,
+    new Set(['source', 'subField', 'modifier']),
+    label,
+  );
+  assertRequiredKeys(value, ['source'], label);
+  assertString(value.source, `${label}.source`);
+  if (value.subField !== undefined)
+    assertNonEmptyString(value.subField, `${label}.subField`);
+  if (value.modifier !== undefined) {
+    const modifierLabel = `${label}.modifier`;
+    assertPlainObject(value.modifier, modifierLabel);
+    assertString(value.modifier.type, `${modifierLabel}.type`);
+    const isMix = value.modifier.type === 'mix';
+    assertEnum(
+      value.modifier.type,
+      ['lighten', 'darken', 'alpha', 'mix'],
+      `${modifierLabel}.type`,
+    );
+    assertExactKeys(
+      value.modifier,
+      new Set(['type', 'value', 'space', ...(isMix ? ['color'] : [])]),
+      modifierLabel,
+    );
+    assertString(value.modifier.value, `${modifierLabel}.value`);
+    assertEnum(
+      value.modifier.space,
+      ['srgb', 'hsl', 'lch', 'p3'],
+      `${modifierLabel}.space`,
+    );
+    if (isMix) assertString(value.modifier.color, `${modifierLabel}.color`);
+  }
+}
+
+function validateInstanceOverrideValue(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertString(value.kind, `${label}.kind`);
+  if (value.kind === 'absent') {
+    assertExactKeys(value, new Set(['kind']), label);
+    return;
+  }
+  assertEnum(value.kind, ['value', 'absent'], `${label}.kind`);
+  assertExactKeys(value, new Set(['kind', 'value', 'valueSource']), label);
+  assertRequiredKeys(value, ['kind', 'value'], label);
+  if (value.valueSource !== undefined) {
+    validateOverrideValueSource(value.valueSource, `${label}.valueSource`);
+  }
+}
+
 const COMPONENT_FIELD_KEYS: Record<
   Exclude<keyof NativeSceneNodeComponentsSnapshot, 'text'>,
   ReadonlySet<string>
@@ -111,9 +223,11 @@ const COMPONENT_FIELD_KEYS: Record<
   image: new Set(['src', 'fit', 'adjustments', 'cropTransform', 'tileScale']),
   path: new Set(['subPaths', 'fillRule']),
   exportSettings: new Set(['settings']),
-  component: new Set(['isComponent']),
-  componentSet: new Set(['defaultVariantId']),
-  instance: new Set(['mainComponentId', 'activeVariantId']),
+  componentSet: new Set(['defaultVariantId', 'variantAxes']),
+  componentVariant: new Set(['coordinates']),
+  componentLayer: new Set(['id']),
+  instance: new Set(['componentSetId', 'variantId']),
+  instanceOverrides: new Set(['properties']),
   componentPropertyDefs: new Set(['definitions']),
   componentPropertyRefs: new Set(['visible', 'characters', 'mainComponent']),
   componentProperties: new Set(['values']),
@@ -782,16 +896,82 @@ function validateComponentPayload(
         }
       });
       return;
-    case 'component':
-      if (value.isComponent !== true)
-        throw new Error(`${label}.isComponent must be true`);
-      return;
-    case 'componentSet':
+    case 'componentSet': {
       assertNonEmptyString(value.defaultVariantId, `${label}.defaultVariantId`);
+      assertArray(value.variantAxes, `${label}.variantAxes`);
+      if (
+        value.variantAxes.length >
+        NATIVE_SCENE_SNAPSHOT_LIMITS.maxComponentItems
+      )
+        throw new Error(`${label}.variantAxes has too many items`);
+      const axisIds = new Set<string>();
+      value.variantAxes.forEach((axis, index) => {
+        const axisLabel = `${label}.variantAxes[${index}]`;
+        assertPlainObject(axis, axisLabel);
+        assertExactKeys(
+          axis,
+          new Set(['id', 'name', 'values', 'defaultValue']),
+          axisLabel,
+        );
+        assertNonEmptyString(axis.id, `${axisLabel}.id`);
+        assertNonEmptyString(axis.name, `${axisLabel}.name`);
+        if (axisIds.has(axis.id))
+          throw new Error(`${label}.variantAxes has duplicate id "${axis.id}"`);
+        axisIds.add(axis.id);
+        assertArray(axis.values, `${axisLabel}.values`);
+        const values = new Set<string>();
+        axis.values.forEach((option, optionIndex) => {
+          assertNonEmptyString(option, `${axisLabel}.values[${optionIndex}]`);
+          if (values.has(option))
+            throw new Error(
+              `${axisLabel}.values has duplicate value "${option}"`,
+            );
+          values.add(option);
+        });
+        assertNonEmptyString(axis.defaultValue, `${axisLabel}.defaultValue`);
+        if (!values.has(axis.defaultValue))
+          throw new Error(`${axisLabel}.defaultValue must be one of values`);
+      });
+      return;
+    }
+    case 'componentVariant':
+      assertPlainObject(value.coordinates, `${label}.coordinates`);
+      for (const [axisId, coordinate] of Object.entries(value.coordinates)) {
+        assertNonEmptyString(axisId, `${label}.coordinates key`);
+        assertNonEmptyString(coordinate, `${label}.coordinates.${axisId}`);
+      }
+      return;
+    case 'componentLayer':
+      assertNonEmptyString(value.id, `${label}.id`);
       return;
     case 'instance':
-      assertNonEmptyString(value.mainComponentId, `${label}.mainComponentId`);
-      assertNonEmptyString(value.activeVariantId, `${label}.activeVariantId`);
+      assertNonEmptyString(value.componentSetId, `${label}.componentSetId`);
+      assertNonEmptyString(value.variantId, `${label}.variantId`);
+      return;
+    case 'instanceOverrides':
+      assertArray(value.properties, `${label}.properties`);
+      if (
+        value.properties.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxComponentItems
+      )
+        throw new Error(`${label}.properties has too many items`);
+      value.properties.forEach((override, index) => {
+        const overrideLabel = `${label}.properties[${index}]`;
+        assertPlainObject(override, overrideLabel);
+        assertExactKeys(
+          override,
+          new Set(['layerPath', 'property', 'value']),
+          overrideLabel,
+        );
+        assertArray(override.layerPath, `${overrideLabel}.layerPath`);
+        override.layerPath.forEach((id, pathIndex) =>
+          assertNonEmptyString(id, `${overrideLabel}.layerPath[${pathIndex}]`),
+        );
+        validatePropertyTarget(override.property, `${overrideLabel}.property`);
+        validateInstanceOverrideValue(
+          override.value,
+          `${overrideLabel}.value`,
+        );
+      });
       return;
     case 'componentPropertyDefs':
       return;
@@ -919,13 +1099,10 @@ export function validateComponents(
     );
   if (instance !== undefined) {
     assertNonEmptyString(
-      instance.mainComponentId,
-      `${label}.instance.mainComponentId`,
+      instance.componentSetId,
+      `${label}.instance.componentSetId`,
     );
-    assertNonEmptyString(
-      instance.activeVariantId,
-      `${label}.instance.activeVariantId`,
-    );
+    assertNonEmptyString(instance.variantId, `${label}.instance.variantId`);
   }
   if (image !== undefined)
     assertNonEmptyString(image.src, `${label}.image.src`);
@@ -948,22 +1125,13 @@ export function validateComponents(
       assertPlainObject(definition, definitionLabel);
       assertExactKeys(
         definition,
-        new Set([
-          'id',
-          'name',
-          'type',
-          'defaultValue',
-          'variantOptions',
-          'preferredValues',
-        ]),
+        new Set(['id', 'name', 'type', 'defaultValue', 'preferredValues']),
         definitionLabel,
       );
       assertNonEmptyString(definition.id, `${definitionLabel}.id`);
       assertNonEmptyString(definition.name, `${definitionLabel}.name`);
       if (
-        !['variant', 'boolean', 'text', 'instanceSwap'].includes(
-          definition.type as string,
-        )
+        !['boolean', 'text', 'instanceSwap'].includes(definition.type as string)
       ) {
         throw new Error(`${definitionLabel}.type is invalid`);
       }
@@ -983,18 +1151,6 @@ export function validateComponents(
           `${definitionLabel}.defaultValue does not match its type`,
         );
       }
-      if (definition.type === 'variant') {
-        if (!Array.isArray(definition.variantOptions))
-          throw new Error(`${definitionLabel}.variantOptions is required`);
-        if (!definition.variantOptions.includes(definition.defaultValue))
-          throw new Error(
-            `${definitionLabel}.defaultValue must be one of variantOptions`,
-          );
-      } else if (definition.variantOptions !== undefined) {
-        throw new Error(
-          `${definitionLabel}.variantOptions is only valid for variant definitions`,
-        );
-      }
       if (
         definition.type !== 'instanceSwap' &&
         definition.preferredValues !== undefined
@@ -1003,7 +1159,7 @@ export function validateComponents(
           `${definitionLabel}.preferredValues is only valid for instanceSwap definitions`,
         );
       }
-      for (const field of ['variantOptions', 'preferredValues']) {
+      for (const field of ['preferredValues']) {
         if (definition[field] === undefined) continue;
         assertArray(definition[field], `${definitionLabel}.${field}`);
         definition[field].forEach((option, optionIndex) =>
@@ -1029,7 +1185,7 @@ export function referencedNodeIds(
   const refs: string[] = [];
   const { componentSet, instance, componentPropertyDefs } = node.components;
   if (componentSet) refs.push(componentSet.defaultVariantId);
-  if (instance) refs.push(instance.mainComponentId, instance.activeVariantId);
+  if (instance) refs.push(instance.componentSetId, instance.variantId);
   for (const definition of componentPropertyDefs?.definitions ?? []) {
     if (definition.type !== 'instanceSwap') continue;
     if (typeof definition.defaultValue === 'string')
@@ -1043,7 +1199,7 @@ export function referencedNodeIds(
     if (owner && owner.id !== node.id) refs.push(owner.id);
   }
   if (lookup && instance && node.components.componentProperties) {
-    const main = lookup(instance.mainComponentId);
+    const main = lookup(instance.componentSetId);
     const definitionOwner = main?.components.componentPropertyDefs
       ? main
       : main?.parentId

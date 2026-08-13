@@ -139,7 +139,8 @@ export const NODE_TYPE_DEFINITIONS = {
       geometry: { primitive: 'none' },
       editing: { textEditable: true },
       selection: {
-        hideHandles: (state) => state.isEditing,
+        capabilityVisibility: (state) =>
+          state.isEditing ? { resize: false } : {},
       },
       cleanup: {
         shouldRemove: (node) =>

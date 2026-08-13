@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { listInstanceOverrides } from '@repo/engine/scene';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { openEditorDoc } from '../../../../_editorDoc';
@@ -29,7 +28,9 @@ async function componentWithInstance(containerName?: string) {
   const frame = createTestNode('frame', {
     transform: { x: 0, y: 0, width: 240, height: 140, rotation: 0 },
   });
-  graph.addNode(containerName === undefined ? frame : { ...frame, name: containerName });
+  graph.addNode(
+    containerName === undefined ? frame : { ...frame, name: containerName },
+  );
 
   const component = await createComponent({ nodeIds: [frame.id] });
   expect(component.ok).toBe(true);
@@ -40,7 +41,12 @@ async function componentWithInstance(containerName?: string) {
   });
   expect(instance.ok).toBe(true);
 
-  return { doc, graph, setId: component.data!.setId, instanceId: instance.data!.instanceId };
+  return {
+    doc,
+    graph,
+    setId: component.data!.setId,
+    instanceId: instance.data!.instanceId,
+  };
 }
 
 describe('createInstance', () => {
@@ -50,14 +56,18 @@ describe('createInstance', () => {
     // they never did.
     const { graph, instanceId } = await componentWithInstance();
 
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    const instance = graph.getNode(instanceId)!;
+    expect(instance.components.instanceOverrides?.properties).toEqual([]);
+    expect(instance.components.fills).toBeUndefined();
+    expect(instance.components.strokes).toBeUndefined();
+    expect(instance.components.effects).toBeUndefined();
   });
 
   it('names the instance after the component, not after the variant', async () => {
     // The coupling the enumeration reads. Stated here so a future rename of
     // either node fails in the operation that owns the naming.
     const { graph, setId, instanceId } = await componentWithInstance('Card');
-    const variantId = graph.getNode(instanceId)!.components.instance!.activeVariantId;
+    const variantId = graph.getNode(instanceId)!.components.instance!.variantId;
 
     expect(graph.getNode(instanceId)!.name).toBe(graph.getNode(setId)!.name);
     expect(graph.getNode(variantId)!.name).not.toBe(graph.getNode(setId)!.name);
@@ -70,6 +80,8 @@ describe('createInstance', () => {
     const { graph, setId, instanceId } = await componentWithInstance();
 
     expect(graph.getNode(setId)!.name).toBe('Component');
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]);
+    expect(
+      graph.getNode(instanceId)!.components.instanceOverrides?.properties,
+    ).toEqual([]);
   });
 });

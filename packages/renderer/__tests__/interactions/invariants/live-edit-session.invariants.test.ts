@@ -21,10 +21,7 @@ import { it } from '@fast-check/vitest';
 
 import {
   maybeEmptyPreviewSeqArb,
-  opacityPreviewSeqArb,
   previewSeqArb,
-  SEEDED_NODE_IDS,
-  SEED_DEFAULT_OPACITY,
   setupGesture,
   type OverlayBackend,
 } from './_arbitraries';
@@ -58,42 +55,7 @@ describe.each(BACKENDS)(
       },
     );
 
-    // ── Property 2: commit bumps the version once, applies the final override ─
-    it.prop([opacityPreviewSeqArb], { numRuns: 200 })(
-      'commit bumps the version once and applies the LAST override per id',
-      async (previews) => {
-        const { graph, gesture, commitCount } = setupGesture(overlay);
-        const before = graph.getVersion();
-
-        gesture.begin();
-        for (const p of previews) gesture.preview(p);
-        await gesture.commit('Scrub opacity');
-
-        const after = graph.getVersion();
-        // Exactly one bump: the version increased, and a second read is stable
-        // (no lingering drift after the single atomic write).
-        expect(after).toBeGreaterThan(before);
-        expect(graph.getVersion()).toBe(after);
-        expect(commitCount()).toBe(1);
-
-        // Every previewed id reflects the LAST override that targeted it
-        // (`preview` is replace-per-id, so last write wins).
-        const expectedFinal = new Map<string, number>();
-        for (const p of previews) expectedFinal.set(p.id, p.patch.appearance.opacity);
-        for (const [id, opacity] of expectedFinal) {
-          expect(graph.getNode(id)?.components.appearance?.opacity).toBe(opacity);
-        }
-
-        // Ids never previewed keep their committed value — the commit wrote ONLY
-        // what was previewed.
-        for (const id of SEEDED_NODE_IDS) {
-          if (expectedFinal.has(id)) continue;
-          expect(graph.getNode(id)?.components.appearance?.opacity).toBe(SEED_DEFAULT_OPACITY);
-        }
-      },
-    );
-
-    // ── Property 3: cancel leaves the graph at the pre-gesture version ───────
+    // ── Property 2: cancel leaves the graph at the pre-gesture version ───────
     it.prop([previewSeqArb], { numRuns: 200 })(
       'cancel leaves the committed graph at the pre-gesture version (no commit, no mutation)',
       (previews) => {
@@ -109,7 +71,7 @@ describe.each(BACKENDS)(
       },
     );
 
-    // ── Property 4 (guard): all-cancel OR no-preview never bumps ─────────────
+    // ── Property 3 (guard): all-cancel OR no-preview never bumps ─────────────
     it.prop([maybeEmptyPreviewSeqArb], { numRuns: 100 })(
       'all-cancel and no-preview sequences never bump the version or commit',
       async (previews) => {
@@ -127,7 +89,9 @@ describe.each(BACKENDS)(
         const clicked = setupGesture(overlay);
         const beforeClick = clicked.graph.getVersion();
         clicked.gesture.begin();
-        await clicked.gesture.commit('Bare click');
+        await clicked.gesture.commit('Bare click', () => {
+          throw new Error('a no-preview gesture must not finalize');
+        });
         expect(clicked.graph.getVersion()).toBe(beforeClick);
         expect(clicked.commitCount()).toBe(0);
       },

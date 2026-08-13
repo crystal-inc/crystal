@@ -13,6 +13,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
 import { isValidInstanceParent } from '@repo/engine/scene';
 import { insertAtWorldPoint } from '@repo/engine/operations';
+import { nodeSceneTarget } from '@repo/engine/scene';
 
 /**
  * Canonical createInstance — exported in TWO forms because the renderer's
@@ -49,8 +50,9 @@ export function createInstanceSync(
       };
     }
 
-    const activeVariantId = input.variantId ?? setNode.components.componentSet.defaultVariantId;
-    const variant = graph.getNode(activeVariantId);
+    const variantId =
+      input.variantId ?? setNode.components.componentSet.defaultVariantId;
+    const variant = graph.getNode(variantId);
     if (!variant) {
       return {
         ok: false,
@@ -68,8 +70,8 @@ export function createInstanceSync(
         height,
         rotation: 0,
       },
-      mainComponentId: input.componentSetId,
-      activeVariantId,
+      componentSetId: input.componentSetId,
+      variantId,
     });
 
     // Instances must not parent into component sets, components, or anything
@@ -80,7 +82,7 @@ export function createInstanceSync(
     });
 
     scene.updateNode(instance.id, { name: setNode.name });
-    selection.setSelection([instance.id]);
+    selection.setSelection([nodeSceneTarget(instance.id)]);
 
     return { ok: true, data: { instanceId: instance.id as NodeId } };
   } catch (e) {

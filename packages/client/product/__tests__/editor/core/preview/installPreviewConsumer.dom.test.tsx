@@ -3,7 +3,9 @@ import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 import type { PreviewPayload } from '@repo/ai/bridge';
+import { ComponentRegistry } from '@repo/workspace';
 
 const realNode = {
   id: 'pframe',
@@ -12,7 +14,12 @@ const realNode = {
   parentId: null,
   components: {
     transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' as const },
+    appearance: {
+      opacity: 1,
+      visible: true,
+      locked: false,
+      blendMode: 'normal' as const,
+    },
   },
 };
 
@@ -48,7 +55,10 @@ function fakeMainScene(): SceneGraphLike {
 }
 
 function setup() {
-  const subscribers = new Map<string, (uid: string, key: string, payload: unknown) => void>();
+  const subscribers = new Map<
+    string,
+    (uid: string, key: string, payload: unknown) => void
+  >();
   const presence = {
     subscribeKeyed: (pattern: string, cb: never) => {
       subscribers.set(pattern, cb);
@@ -65,13 +75,19 @@ function setup() {
 
   const mainScene = fakeMainScene();
   // Capture structure listeners so tests can fire them.
-  let structureListener: ((event: { added: string[]; removed: string[] }) => void) | null = null;
+  let structureListener:
+    | ((event: { added: string[]; removed: string[] }) => void)
+    | null = null;
   const sceneGraph = {
     ...mainScene,
-    subscribeStructure: vi.fn((cb: (event: { added: string[]; removed: string[] }) => void) => {
-      structureListener = cb;
-      return () => { structureListener = null; };
-    }),
+    subscribeStructure: vi.fn(
+      (cb: (event: { added: string[]; removed: string[] }) => void) => {
+        structureListener = cb;
+        return () => {
+          structureListener = null;
+        };
+      },
+    ),
     subscribeNode: vi.fn(() => () => {}),
   } as never;
 
@@ -83,6 +99,8 @@ function setup() {
     presence,
     sceneGraph,
     localScene,
+    pageId: 'page',
+    components: new ComponentRegistry(),
     signal: ctrl.signal,
     keyPattern: 'ai/preview/*',
     onPreviewActiveChange,
@@ -93,7 +111,8 @@ function setup() {
     ctrl,
     localScene,
     onPreviewActiveChange,
-    fireStructure: (removed: string[]) => structureListener?.({ added: [], removed }),
+    fireStructure: (removed: string[]) =>
+      structureListener?.({ added: [], removed }),
   };
 }
 
@@ -170,7 +189,7 @@ describe('installPreviewConsumer', () => {
     expect(localScene.size().ghosts).toBe(1);
 
     // User selects something — only this consumer's owner is released.
-    useSelectionStore.getState().setSelection(['pframe']);
+    useSelectionStore.getState().setSelection([nodeSceneTarget('pframe')]);
     expect(localScene.size().ghosts).toBe(0);
     expect(onPreviewActiveChange).toHaveBeenLastCalledWith(false);
   });

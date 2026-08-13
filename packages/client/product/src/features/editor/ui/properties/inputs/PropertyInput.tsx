@@ -12,7 +12,7 @@ import { VariableBindingPill } from '@/features/editor/ui/values/binding/Variabl
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 import type { NumberEditBinding } from './NumberEditBinding';
-import type { GestureKind } from '@repo/renderer';
+import type { SceneTarget } from '@repo/engine/scene';
 
 interface PropertyInputProps {
   label?: ReactNode;
@@ -27,6 +27,7 @@ interface PropertyInputProps {
   variant?: 'default' | 'inline';
   className?: string;
   nodeId?: string;
+  sceneTarget?: SceneTarget;
   target?: BindingTarget;
   /** Multi-selection: render empty value with `"Mixed"` placeholder. */
   mixed?: boolean;
@@ -40,25 +41,43 @@ interface PropertyInputProps {
   ariaLabel?: string;
   /** Domain-owned lifecycle for fields whose preview is not a node patch. */
   editBinding?: NumberEditBinding;
-  /** Presence gesture used for this field's owned scrub session. */
-  liveEditKind?: GestureKind;
 }
 
 export function PropertyInput({
-  label, value, onChange, suffix, min, max, step, precision,
-  readOnly, variant, className, nodeId, target, mixed, mixedDetails,
+  label,
+  value,
+  onChange,
+  suffix,
+  min,
+  max,
+  step,
+  precision,
+  readOnly,
+  variant,
+  className,
+  nodeId,
+  sceneTarget,
+  target,
+  mixed,
+  mixedDetails,
   ariaLabel,
   editBinding,
-  liveEditKind,
 }: PropertyInputProps) {
   const inputId = useId();
-  const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
-    useVariablePicker(nodeId, target);
+  const {
+    binding,
+    anchorRect,
+    openPicker,
+    closePicker,
+    bind,
+    detach: detachBinding,
+  } = useVariablePicker(nodeId, target);
   const { begin, end, cancel } = useOwnedLiveEditSession();
   const stringLabel = typeof label === 'string' ? label : undefined;
-  const inputAriaLabel = ariaLabel !== undefined && ariaLabel !== stringLabel
-    ? ariaLabel
-    : undefined;
+  const inputAriaLabel =
+    ariaLabel !== undefined && ariaLabel !== stringLabel
+      ? ariaLabel
+      : undefined;
 
   // A field is "sourceable" only when it carries both a node id and a binding
   // target — then advanced values (math, units, refs) + the variable picker
@@ -80,14 +99,14 @@ export function PropertyInput({
         aria-label={bindingAccessibleName}
         value={boundPath}
         onClick={openPicker}
-        className="max-w-[60px]"
+        className='max-w-[60px]'
       >
         <VariableBindingPill path={boundPath} />
       </Input.Action>
     ) : (
       <Input.HoverAction
         aria-label={bindingAccessibleName}
-        value="unbound"
+        value='unbound'
         onClick={openPicker}
       >
         <Braces size={10} />
@@ -117,6 +136,7 @@ export function PropertyInput({
       <>
         <SourceablePropertyInput
           nodeId={nodeId}
+          sceneTarget={sceneTarget ?? { kind: 'node', nodeId }}
           target={target}
           value={value}
           onChange={onChange}
@@ -133,7 +153,6 @@ export function PropertyInput({
           ariaLabel={inputAriaLabel}
           affordance={affordance}
           editBinding={editBinding}
-          liveEditKind={liveEditKind}
         />
         {picker}
       </>
@@ -148,7 +167,7 @@ export function PropertyInput({
       <Input.Provider
         value={value}
         onChange={editBinding?.write ?? onChange}
-        onScrubStart={editBinding?.begin ?? (() => begin(liveEditKind))}
+        onScrubStart={editBinding?.begin ?? begin}
         onScrubEnd={editBinding?.end ?? end}
         onScrubCancel={editBinding?.cancel ?? cancel}
         min={min}
@@ -161,7 +180,9 @@ export function PropertyInput({
       >
         <Input.Root variant={variant} className={className}>
           {label && (
-            <Input.DragLabel htmlFor={stringLabel === undefined ? undefined : inputId}>
+            <Input.DragLabel
+              htmlFor={stringLabel === undefined ? undefined : inputId}
+            >
               {label}
             </Input.DragLabel>
           )}

@@ -1,3 +1,4 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 /**
  * Multi-rename in the layers panel: F2 (or double-click) on a row while
  * 2+ nodes are selected opens an inline input on the last-interacted row.
@@ -14,9 +15,13 @@ import userEvent from '@testing-library/user-event';
 import { Layers } from '@/features/editor/ui/layers';
 import { renderWithDoc } from '../../../_test-utils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
+import {
+  attachSceneGraph,
+  useSceneStore,
+} from '@/features/editor/core/stores/scene';
 
 import { createTestNode } from '@repo/engine/testing';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 function LayersHarness() {
   return (
@@ -29,8 +34,8 @@ function LayersHarness() {
 afterEach(() => {
   cleanup();
   useSelectionStore.setState({
-    selectedIds: new Set(),
-    hoveredId: null,
+    selection: createSceneSelection(),
+    hoveredTarget: null,
     dropTargetFrameId: null,
     editingPathId: null,
   });
@@ -50,7 +55,9 @@ async function setupLastInteracted(
   const row = screen.getByRole('treeitem', { name });
   await user.click(row);
   act(() => {
-    useSelectionStore.setState({ selectedIds: new Set(selectedIds) });
+    useSelectionStore.setState({
+      selection: createSceneSelection(nodeSceneTargets(selectedIds)),
+    });
   });
 }
 
@@ -86,9 +93,21 @@ describe('layers multi-rename', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a', name: 'Old A' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b', name: 'Old B' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'c', name: 'Old C' });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'a',
+          name: 'Old A',
+        });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'b',
+          name: 'Old B',
+        });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'c',
+          name: 'Old C',
+        });
       },
     });
 
@@ -100,6 +119,7 @@ describe('layers multi-rename', () => {
     // its current name.
     const input = await screen.findByDisplayValue('Old B');
     expect(input).toBeInstanceOf(HTMLInputElement);
+    expect(input.closest('button')).toBeNull();
 
     await user.clear(input);
     await user.type(input, 'Card %n of 3{Enter}');
@@ -117,8 +137,16 @@ describe('layers multi-rename', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a', name: 'A' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b', name: 'B' });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'a',
+          name: 'A',
+        });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'b',
+          name: 'B',
+        });
       },
     });
 
@@ -142,8 +170,16 @@ describe('layers multi-rename', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a', name: 'Original A' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b', name: 'Original B' });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'a',
+          name: 'Original A',
+        });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'b',
+          name: 'Original B',
+        });
       },
     });
 
@@ -166,9 +202,19 @@ describe('layers multi-rename', () => {
       setup: (d) => {
         const page = d.getPages()[0];
         attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'a', name: 'A' });
-        page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b', name: 'B' });
-        useSelectionStore.setState({ selectedIds: new Set(['b', 'a']) });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'a',
+          name: 'A',
+        });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'b',
+          name: 'B',
+        });
+        useSelectionStore.setState({
+          selection: createSceneSelection(nodeSceneTargets(['b', 'a'])),
+        });
       },
     });
 
@@ -187,5 +233,37 @@ describe('layers multi-rename', () => {
       expect(page.sceneGraph.getNode('a')?.name).toBe('X 1');
     });
     expect(page.sceneGraph.getNode('b')?.name).toBe('X 2');
+  });
+
+  it('single-selection F2 renames the selected row instead of a stale last-interacted row', async () => {
+    const { doc, user } = await renderWithDoc(<LayersHarness />, {
+      setup: (d) => {
+        const page = d.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'source',
+          name: 'Default',
+        });
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'instance',
+          name: 'Frame',
+        });
+      },
+    });
+
+    await setupLastInteracted(user, 'Default', ['instance']);
+    await user.keyboard('{F2}');
+
+    const input = await screen.findByDisplayValue('Frame');
+    await user.clear(input);
+    await user.type(input, 'Instance D{Enter}');
+
+    const graph = doc.getPages()[0].sceneGraph;
+    await waitFor(() => {
+      expect(graph.getNode('instance')?.name).toBe('Instance D');
+    });
+    expect(graph.getNode('source')?.name).toBe('Default');
   });
 });

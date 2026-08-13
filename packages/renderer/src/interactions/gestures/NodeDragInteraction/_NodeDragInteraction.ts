@@ -46,14 +46,21 @@ import {
   findDropTargetContainer,
   findClickTarget,
   indexBetween,
+  nodeSceneTarget,
   type OwnedLocalScene,
   type SceneGraphLike,
 } from '@repo/engine/scene';
+import {
+  resolvedTargetContexts,
+  resolveSelectedTargets,
+  selectedNodeIds,
+} from '../../../selection/projectSceneSelection';
 import { hitTestGrab } from '../../helpers/hitTestGrab';
 import {
+  componentFieldTarget,
   getAutoLayoutConfig,
   hasComponent,
-  type BaseNode,
+  resolveEditDecision,
 } from '@repo/engine/nodes';
 import {
   applyPreparedSiblingAbsorption,
@@ -62,9 +69,14 @@ import {
   pruneEmptyAncestors,
   type PreparedSiblingAbsorption,
 } from '@repo/engine/operations';
-import { resolveAutoLayout, type LayoutChildInput, type LayoutConfig } from '@repo/engine/layout';
+import {
+  resolveAutoLayout,
+  type LayoutChildInput,
+  type LayoutConfig,
+} from '@repo/engine/layout';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
+import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
 import type { CanvasInteraction } from '../../CanvasInteraction';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { FrameEnterDwell } from './FrameEnterDwell';
@@ -89,6 +101,8 @@ interface ReorderIntent {
   parentId: string;
   order: readonly string[];
 }
+
+const MOVE_PROPERTY = componentFieldTarget('transform', ['x']);
 
 interface MoveState {
   /** The live-edit session owns presence previews and the single atomic commit. */
@@ -163,14 +177,28 @@ export class NodeDragInteraction implements CanvasInteraction {
     });
   }
 
-  private findDropTarget(draggedBounds: Bounds, excludeIds: Set<string>): string | null {
+  private findDropTarget(
+    draggedBounds: Bounds,
+    excludeIds: Set<string>,
+  ): string | null {
     const graph = this.context.state.getGraph();
     const { isEscapeLocked } = this.context.state.getLocks();
     const nodeId = this.moveState?.nodeId;
-    return findDropTargetContainer(graph, draggedBounds, excludeIds, DROP_OVERLAP_THRESHOLD, isEscapeLocked, nodeId);
+    return findDropTargetContainer(
+      graph,
+      draggedBounds,
+      excludeIds,
+      DROP_OVERLAP_THRESHOLD,
+      isEscapeLocked,
+      nodeId,
+    );
   }
 
-  onPointerDown(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): boolean {
+  onPointerDown(
+    e: PointerEvent,
+    worldPoint: Point,
+    _canvasRect: DOMRect,
+  ): boolean {
     const { activeTool } = this.context.state.getActiveTool();
     if (activeTool !== 'move') return false;
 
@@ -180,15 +208,20 @@ export class NodeDragInteraction implements CanvasInteraction {
     const viewport = this.context.state.getViewport();
     // Body grab resolver: a selected slice is grabbable from its interior and
     // every element's hit region is widened by GRAB_HIT_PADDING.
-    const { selectedIds } = state.getSelection();
-    const rawHitId = hitTestGrab(graph, worldPoint, viewport, this.context.spatialIndex, selectedIds);
+    const selectedIds = selectedNodeIds(state.getSelection());
+    const rawHitId = hitTestGrab(
+      graph,
+      worldPoint,
+      viewport,
+      this.context.spatialIndex,
+      selectedIds,
+    );
     if (!rawHitId) return false;
 
     const nodeId = this.resolveDragTarget(e, rawHitId, graph, state);
     if (!nodeId) return false;
 
-    this.beginDragFor(e, nodeId, worldPoint);
-    return true;
+    return this.beginDragFor(e, nodeId, worldPoint);
   }
 
   /**
@@ -199,7 +232,8 @@ export class NodeDragInteraction implements CanvasInteraction {
    * name LABEL sitting above the frame (SelectionHandler). A pointerup with no
    * movement stays a pure select: `onPointerUp` commits only on a real delta.
    */
-  beginDragFor(e: PointerEvent, nodeId: string, grabPoint: Point): void {
+  beginDragFor(e: PointerEvent, nodeId: string, grabPoint: Point): boolean {
+    if (!this.canMoveSelection()) return false;
     this.beginDrag(nodeId, grabPoint);
 
     // Subscribe to modifier keys for the gesture's lifetime so Shift press/release
@@ -210,9 +244,28 @@ export class NodeDragInteraction implements CanvasInteraction {
     // Alt+drag: arm with ALL selected nodes so the entire selection is
     // duplicated once the pointer crosses the drag threshold.
     if (e.altKey) {
-      const { selectedIds } = this.context.state.getSelection();
+      const selectedIds = selectedNodeIds(this.context.state.getSelection());
       this.altDuplicate.arm([...selectedIds], nodeId, grabPoint);
     }
+    return true;
+  }
+
+  /** Canvas movement follows the same Engine property decision as every edit path. */
+  private canMoveSelection(): boolean {
+    const selection = this.context.state.getSelection();
+    const targets = resolveSelectedTargets(selection, {
+      pageId: this.context.state.getActivePageId(),
+      graph: effectiveSceneGraph(
+        this.context.state.getGraph(),
+        this.context.localScene,
+      ),
+      components: this.context.state.getComponentIndex(),
+    });
+    if (targets.length !== selection.targets.size) return false;
+    return resolveEditDecision({
+      property: MOVE_PROPERTY,
+      targets: resolvedTargetContexts(targets),
+    }).enabled;
   }
 
   /**
@@ -230,7 +283,11 @@ export class NodeDragInteraction implements CanvasInteraction {
     return this.cursor.hasCrossedThreshold;
   }
 
-  onPointerMove(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {
+  onPointerMove(
+    e: PointerEvent,
+    worldPoint: Point,
+    _canvasRect: DOMRect,
+  ): void {
     if (!this.moveState) return;
 
     // Resolve pending alt-drag duplication once the pointer crosses threshold.
@@ -278,7 +335,13 @@ export class NodeDragInteraction implements CanvasInteraction {
     const ms = this.moveState;
     if (!ms) return;
 
-    const { nodeId, nodeStartWorldX, nodeStartWorldY, excludeIds, cursorStartWorld } = ms;
+    const {
+      nodeId,
+      nodeStartWorldX,
+      nodeStartWorldY,
+      excludeIds,
+      cursorStartWorld,
+    } = ms;
     const worldPoint = ms.lastWorldPoint;
     let dx = worldPoint.x - cursorStartWorld.x;
     let dy = worldPoint.y - cursorStartWorld.y;
@@ -313,7 +376,11 @@ export class NodeDragInteraction implements CanvasInteraction {
         lockedCursor,
         effectiveGraph,
       );
-      const snapDelta = this.snap.computeSnap(combinedBounds, this.multiSelect.getAllDraggedIds(), graph);
+      const snapDelta = this.snap.computeSnap(
+        combinedBounds,
+        this.multiSelect.getAllDraggedIds(),
+        graph,
+      );
       targetWorldX += snapDelta.dx;
       targetWorldY += snapDelta.dy;
     } else {
@@ -326,10 +393,19 @@ export class NodeDragInteraction implements CanvasInteraction {
     // Auto-layout fast path: when the node's committed parent is an auto-layout
     // frame, drag reorders siblings along the layout axis via the owned overlay
     // instead of free-positioning + reparent. No graph mutation.
-    const parentNode = node.parentId ? effectiveGraph.getNode(node.parentId) : null;
+    const parentNode = node.parentId
+      ? effectiveGraph.getNode(node.parentId)
+      : null;
     const parentLayout = parentNode?.components.children?.layout;
     if (parentLayout) {
-      this.reorderInAutoLayout(nodeId, targetWorldX, targetWorldY, node.parentId!, parentLayout, graph);
+      this.reorderInAutoLayout(
+        nodeId,
+        targetWorldX,
+        targetWorldY,
+        node.parentId!,
+        parentLayout,
+        graph,
+      );
       this.publishPresence();
       return;
     }
@@ -450,7 +526,10 @@ export class NodeDragInteraction implements CanvasInteraction {
       // case matters here; a reparent already set `reparented` above.)
       const ovT = ov.transform;
       const off = getParentWorldOffset(effectiveGraph, node.parentId);
-      return (ovT?.x !== undefined && ovT.x !== t.x + off.x) || (ovT?.y !== undefined && ovT.y !== t.y + off.y);
+      return (
+        (ovT?.x !== undefined && ovT.x !== t.x + off.x) ||
+        (ovT?.y !== undefined && ovT.y !== t.y + off.y)
+      );
     });
     if (!reparented && !reorderIntent && !transformChanged) {
       // Pure click / no-op gesture: release the lock + clear overlays (presence,
@@ -479,10 +558,7 @@ export class NodeDragInteraction implements CanvasInteraction {
         ...this.altDuplicate.stagedSourceNodeIds,
       ]);
       for (const stagedRootId of stagedRootIds) {
-        const prepared = prepareSiblingAbsorption(
-          terminalGraph,
-          stagedRootId,
-        );
+        const prepared = prepareSiblingAbsorption(terminalGraph, stagedRootId);
         if (!prepared) continue;
         const children = prepared.children.filter(({ id }) => {
           if (unavailableChildIds.has(id)) return false;
@@ -533,10 +609,11 @@ export class NodeDragInteraction implements CanvasInteraction {
         // 4. Apply the recorded auto-layout reorder (if the parent still holds
         // exactly the recorded sibling set — guards against a stale order).
         if (reorderIntent) {
-          const live = new Set(
-            graph.getChildIdsLive(reorderIntent.parentId),
-          );
-          if (live.size === reorderIntent.order.length && reorderIntent.order.every((id) => live.has(id))) {
+          const live = new Set(graph.getChildIdsLive(reorderIntent.parentId));
+          if (
+            live.size === reorderIntent.order.length &&
+            reorderIntent.order.every((id) => live.has(id))
+          ) {
             graph.reorderChildren(reorderIntent.parentId, reorderIntent.order);
           }
         }
@@ -589,7 +666,9 @@ export class NodeDragInteraction implements CanvasInteraction {
     const parentOffset = getParentWorldOffset(graph, parentId);
 
     // Convert world position to parent-local along the layout axis.
-    const localPos = isHorizontal ? worldX - parentOffset.x : worldY - parentOffset.y;
+    const localPos = isHorizontal
+      ? worldX - parentOffset.x
+      : worldY - parentOffset.y;
 
     // Find insertion index based on sibling midpoints.
     let newIndex = siblings.length;
@@ -623,9 +702,11 @@ export class NodeDragInteraction implements CanvasInteraction {
     // Derive a fractional index that places the node between its new neighbours
     // in the renderer's merged child sort. Read the live committed indices of
     // the surrounding siblings.
-    const indexOf = (id: string): string | null => entries.find((entry) => entry.id === id)?.index ?? null;
+    const indexOf = (id: string): string | null =>
+      entries.find((entry) => entry.id === id)?.index ?? null;
     const prevId = insertAt > 0 ? newOrder[insertAt - 1]! : null;
-    const nextId = insertAt + 1 < newOrder.length ? newOrder[insertAt + 1]! : null;
+    const nextId =
+      insertAt + 1 < newOrder.length ? newOrder[insertAt + 1]! : null;
     const prevIndex = prevId ? indexOf(prevId) : null;
     const nextIndex = nextId ? indexOf(nextId) : null;
     const fractional = indexBetween(prevIndex, nextIndex);
@@ -655,7 +736,12 @@ export class NodeDragInteraction implements CanvasInteraction {
    * sibling shift, and resizing the frame would require a graph write the
    * read-only-core model forbids.
    */
-  private publishSiblingReflow(draggedId: string, parentId: string, layout: LayoutConfig, graph: SceneGraphLike): void {
+  private publishSiblingReflow(
+    draggedId: string,
+    parentId: string,
+    layout: LayoutConfig,
+    graph: SceneGraphLike,
+  ): void {
     const ms = this.moveState;
     if (!ms) return;
     const frame = graph.getNode(parentId);
@@ -663,7 +749,8 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     // Build childInputs from the merged (reorder-aware) order, mirroring
     // Auto-layout projection: skip children that don't participate in flow.
-    const mergedEntries = this.context.localScene.getEffectiveChildEntries(parentId);
+    const mergedEntries =
+      this.context.localScene.getEffectiveChildEntries(parentId);
     const childInputs: LayoutChildInput[] = [];
     for (const entry of mergedEntries) {
       const child = entry.node;
@@ -675,7 +762,11 @@ export class NodeDragInteraction implements CanvasInteraction {
       });
     }
 
-    const { children: results } = resolveAutoLayout(frame.components.transform, layout, childInputs);
+    const { children: results } = resolveAutoLayout(
+      frame.components.transform,
+      layout,
+      childInputs,
+    );
 
     const reflow = new Map<string, { x: number; y: number }>();
     for (const [childId, result] of results) {
@@ -751,7 +842,11 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     // Emit a full-transform translation override: committed transform (local
     // width/height/rotation) with WORLD x/y overlaid. Skips a vanished node.
-    const setTranslation = (id: string, worldX: number, worldY: number): void => {
+    const setTranslation = (
+      id: string,
+      worldX: number,
+      worldY: number,
+    ): void => {
       const node = graph.getNode(id);
       if (!node) return;
       overrides.set(id, {
@@ -766,7 +861,11 @@ export class NodeDragInteraction implements CanvasInteraction {
     const correctedDx = ms.lastTargetX - ms.nodeStartWorldX;
     const correctedDy = ms.lastTargetY - ms.nodeStartWorldY;
     for (const [id, startWorld] of this.multiSelect.getStartPositions()) {
-      setTranslation(id, startWorld.x + correctedDx, startWorld.y + correctedDy);
+      setTranslation(
+        id,
+        startWorld.x + correctedDx,
+        startWorld.y + correctedDy,
+      );
     }
 
     // Displaced-sibling reflow during an auto-layout reorder drag: resolved flow
@@ -858,69 +957,10 @@ export class NodeDragInteraction implements CanvasInteraction {
   private effectiveGraph(
     rootTransforms: ReadonlyMap<string, { x: number; y: number }> = new Map(),
   ): SceneGraphLike {
-    const localScene = this.context.localScene;
-    const getNode = (id: string): BaseNode | undefined => {
-      const node = localScene.getEffectiveNode(id);
-      const parentId = localScene.getEffectiveParentId(id);
-      if (!node || parentId === undefined) return undefined;
-      const transform = rootTransforms.get(id);
-      if (!transform && node.parentId === parentId) return node;
-      return {
-        ...node,
-        parentId,
-        components: transform
-          ? {
-              ...node.components,
-              transform: { ...node.components.transform, ...transform },
-            }
-          : node.components,
-      };
-    };
-    const getChildIds = (parentId: string | null): readonly string[] =>
-      localScene.getEffectiveChildEntries(parentId).map(({ id }) => id);
-    const getChildren = (parentId: string): BaseNode[] =>
-      getChildIds(parentId)
-        .map(getNode)
-        .filter((node): node is BaseNode => node !== undefined);
-    const getParent = (id: string): BaseNode | null => {
-      const parentId = getNode(id)?.parentId;
-      return parentId ? (getNode(parentId) ?? null) : null;
-    };
-    const getAncestors = (id: string): BaseNode[] => {
-      const ancestors: BaseNode[] = [];
-      let current = getParent(id);
-      while (current) {
-        ancestors.push(current);
-        current = getParent(current.id);
-      }
-      return ancestors;
-    };
-    const getDescendants = (id: string): BaseNode[] => {
-      const descendants: BaseNode[] = [];
-      const visit = (parentId: string): void => {
-        for (const child of getChildren(parentId)) {
-          descendants.push(child);
-          visit(child.id);
-        }
-      };
-      visit(id);
-      return descendants;
-    };
-    return Object.assign(
-      Object.create(this.context.state.getGraph()) as SceneGraphLike,
-      {
-        getNode,
-        getParent,
-        getChildren,
-        getChildIds,
-        getChildEntries: (parentId: string | null) =>
-          localScene
-            .getEffectiveChildEntries(parentId)
-            .map(({ id, index }) => ({ id, index })),
-        getAncestors,
-        getDescendants,
-        getRootIds: () => getChildIds(null),
-      },
+    return effectiveSceneGraph(
+      this.context.state.getGraph(),
+      this.context.localScene,
+      rootTransforms,
     );
   }
 
@@ -941,7 +981,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     graph: ReturnType<SharedEngineContext['state']['getGraph']>,
     state: SharedEngineContext['state'],
   ): string | null {
-    const { selectedIds } = state.getSelection();
+    const selectedIds = selectedNodeIds(state.getSelection());
 
     // An already-selected node is grabbed as ITSELF rather than drilled into —
     // no press on a selected element resolves to something else. The interior of
@@ -949,14 +989,16 @@ export class NodeDragInteraction implements CanvasInteraction {
     // selection-box grab; what still arrives here is the reach OUTSIDE the drawn
     // box that `hitTestGrab` covers — the grab padding, and the stroke or effect
     // spill a node's visual bounds carry past its transform box.
-    const nodeId: string | null = selectedIds.has(rawHitId) ? rawHitId : findClickTarget(graph, rawHitId, selectedIds);
+    const nodeId: string | null = selectedIds.has(rawHitId)
+      ? rawHitId
+      : findClickTarget(graph, rawHitId, selectedIds);
 
     if (!nodeId) return null;
 
     if (e.shiftKey) {
-      state.toggleSelect(nodeId);
+      state.toggleSelect(nodeSceneTarget(nodeId));
     } else if (!selectedIds.has(nodeId)) {
-      state.select([nodeId]);
+      state.select([nodeSceneTarget(nodeId)]);
     }
 
     return graph.getNode(nodeId) ? nodeId : null;

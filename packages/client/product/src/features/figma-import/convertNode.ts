@@ -6,7 +6,11 @@ import {
   perCornerValue,
   uniformValue,
 } from '@repo/shared';
-import type { FigmaBlob, FigmaGUID, FigmaNodeChange as NodeChange } from './parseFigFile';
+import type {
+  FigmaBlob,
+  FigmaGUID,
+  FigmaNodeChange as NodeChange,
+} from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
 import {
@@ -27,8 +31,12 @@ import { decodeVectorCommands } from './decodeVectorCommands';
 import { convertArrowheads } from './convertArrowheads';
 import { convertExportSettings } from './convertExportSettings';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
-import { resolveInstances, guidKey, instanceComponentGuid } from './resolveInstances';
-import { resolveDefaultVariants } from './resolveDefaultVariants';
+import {
+  resolveInstances,
+  guidKey,
+  instanceComponentGuid,
+} from './resolveInstances';
+import { establishImportedComponentIdentity } from './establishImportedComponentIdentity';
 import {
   applyComponentPropertyRefs,
   applyComponentPropertyDefs,
@@ -47,7 +55,10 @@ import {
   type RadialShapeComponent,
   type SubPath,
 } from '@repo/engine/nodes';
-import { RADIAL_MAX_POINT_COUNT, RADIAL_MIN_POINT_COUNT } from '@repo/engine/geometry';
+import {
+  RADIAL_MAX_POINT_COUNT,
+  RADIAL_MIN_POINT_COUNT,
+} from '@repo/engine/geometry';
 
 // figma variables not yet imported
 
@@ -90,17 +101,31 @@ function scaleFlattenedSubtree(
   instanceSize: { x: number; y: number } | undefined,
   componentSize: { x: number; y: number } | undefined,
 ): void {
-  if (!instanceSize || !componentSize || componentSize.x === 0 || componentSize.y === 0) return;
+  if (
+    !instanceSize ||
+    !componentSize ||
+    componentSize.x === 0 ||
+    componentSize.y === 0
+  )
+    return;
   const sx = instanceSize.x / componentSize.x;
   const sy = instanceSize.y / componentSize.y;
   if (Math.abs(sx - 1) < 1e-6 && Math.abs(sy - 1) < 1e-6) return;
 
-  const scaleVec = (v: { x: number; y: number } | null): { x: number; y: number } | null =>
+  const scaleVec = (
+    v: { x: number; y: number } | null,
+  ): { x: number; y: number } | null =>
     v ? { x: v.x * sx, y: v.y * sy } : null;
 
   for (const node of nodes) {
     const t = node.components.transform;
-    node.components.transform = { ...t, x: t.x * sx, y: t.y * sy, width: t.width * sx, height: t.height * sy };
+    node.components.transform = {
+      ...t,
+      x: t.x * sx,
+      y: t.y * sy,
+      width: t.width * sx,
+      height: t.height * sy,
+    };
 
     const p = node.components.path;
     if (p) {
@@ -158,7 +183,11 @@ function deepGuidKey(guids: readonly FigmaGUID[] | undefined): string {
  * no transform/size.
  */
 function geomSignature(subPaths: readonly SubPath[]): string {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, n = 0;
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity,
+    n = 0;
   for (const sp of subPaths) {
     for (const v of sp.vertices) {
       if (v.x < minX) minX = v.x;
@@ -213,7 +242,8 @@ function applyInstanceOverrides(
   if (!overrides || overrides.length === 0) return;
 
   // Attach the instance id to any loss recorded while recoloring its overrides.
-  const pushForInstance: PushWarning = (feature, reason) => push(feature, reason, instanceId);
+  const pushForInstance: PushWarning = (feature, reason) =>
+    push(feature, reason, instanceId);
 
   // override guid → shape signature (via the derived entry that shares the guid space)
   const sigByGuid = new Map<string, string>();
@@ -244,12 +274,17 @@ function applyInstanceOverrides(
     // override is legitimately common (a boolean-op operand isn't drawn), so it
     // stays silent, matching the pre-existing behavior.
     if (ov.fillPaints && target?.components.fills) {
-      target.components.fills = { fills: convertFills(ov.fillPaints, pushForInstance) };
+      target.components.fills = {
+        fills: convertFills(ov.fillPaints, pushForInstance),
+      };
     }
 
     // Visibility — hide the matched node.
     if (ov.visible === false && target) {
-      target.components.appearance = { ...target.components.appearance, visible: false };
+      target.components.appearance = {
+        ...target.components.appearance,
+        visible: false,
+      };
     }
 
     // Text / swap overrides can't be matched to flattened content — never-silent.
@@ -271,7 +306,9 @@ function applyInstanceOverrides(
 }
 
 /** Component/symbol guids defined within a single canvas (its own page). */
-function collectComponentGuids(children: readonly FigmaTreeNode[]): Set<string> {
+function collectComponentGuids(
+  children: readonly FigmaTreeNode[],
+): Set<string> {
   const set = new Set<string>();
   const walk = (t: FigmaTreeNode): void => {
     if (t.type === 'COMPONENT' || t.type === 'SYMBOL') {
@@ -305,10 +342,17 @@ const SKIP_TYPES = new Set(['CONNECTOR', 'NONE']);
  * were actually present but unrepresentable. Returns `null` for non-radial types.
  */
 type RadialDecision =
-  | { kind: 'parametric'; nodeType: 'polygon' | 'star'; params: RadialShapeComponent }
+  | {
+      kind: 'parametric';
+      nodeType: 'polygon' | 'star';
+      params: RadialShapeComponent;
+    }
   | { kind: 'static-path'; feature: string | null; reason: string | null };
 
-function resolveRadial(figmaType: string, nc: NodeChange): RadialDecision | null {
+function resolveRadial(
+  figmaType: string,
+  nc: NodeChange,
+): RadialDecision | null {
   if (figmaType !== 'STAR' && figmaType !== 'REGULAR_POLYGON') return null;
   const isStar = figmaType === 'STAR';
   const feature = isStar ? 'Star' : 'Polygon';
@@ -316,7 +360,8 @@ function resolveRadial(figmaType: string, nc: NodeChange): RadialDecision | null
 
   // No parametric count ⇒ Figma omitted the params for this shape; the flattened
   // fillGeometry path is the faithful representation, so there is no loss to report.
-  if (count === undefined) return { kind: 'static-path', feature: null, reason: null };
+  if (count === undefined)
+    return { kind: 'static-path', feature: null, reason: null };
 
   if (!isValidRadialPointCount(count)) {
     return {
@@ -332,16 +377,29 @@ function resolveRadial(figmaType: string, nc: NodeChange): RadialDecision | null
       return {
         kind: 'static-path',
         feature,
-        reason: 'Star inner ratio was missing or out of range; imported as a static path',
+        reason:
+          'Star inner ratio was missing or out of range; imported as a static path',
       };
     }
-    return { kind: 'parametric', nodeType: 'star', params: { pointCount: count, innerRatio } };
+    return {
+      kind: 'parametric',
+      nodeType: 'star',
+      params: { pointCount: count, innerRatio },
+    };
   }
 
-  return { kind: 'parametric', nodeType: 'polygon', params: { pointCount: count } };
+  return {
+    kind: 'parametric',
+    nodeType: 'polygon',
+    params: { pointCount: count },
+  };
 }
 
-function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): NodeType | null {
+function mapNodeType(
+  figmaType: string,
+  nc: NodeChange,
+  hasChildren: boolean,
+): NodeType | null {
   // CONNECTOR / NONE: engine has no equivalent
   if (SKIP_TYPES.has(figmaType)) return null;
 
@@ -367,11 +425,13 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   // an image-filled rectangle with a text child keeps its text.
   if (hasChildren) return 'frame';
 
-  if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints)) return 'image';
+  if (hasImageFill(nc.fillPaints) || hasImageFill(nc.backgroundPaints))
+    return 'image';
 
   if (figmaType === 'SLICE') return 'slice';
 
-  if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE') return 'rect';
+  if (figmaType === 'RECTANGLE' || figmaType === 'ROUNDED_RECTANGLE')
+    return 'rect';
   // A plain ellipse renders via the ellipse primitive; an arc/donut ellipse
   // (progress ring, pie) has its real shape only in `fillGeometry`, so route
   // it to a path. The primitive can't express the inner radius / partial sweep.
@@ -395,7 +455,6 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   return null;
 }
 
-
 /**
  * An ellipse is an arc/donut (not a plain disc) when its `arcData` carries a
  * non-zero inner radius or a sweep narrower than a full turn. Such shapes only
@@ -410,9 +469,7 @@ function isArcEllipse(nc: NodeChange): boolean {
   return arc.innerRadius > 1e-4 || Math.abs(sweep - FULL_TURN) > 1e-3;
 }
 
-function resolveCornerRadius(
-  nc: NodeChange,
-): CornerRadius {
+function resolveCornerRadius(nc: NodeChange): CornerRadius {
   if (nc.rectangleCornerRadiiIndependent) {
     return perCornerValue({
       topLeft: nc.rectangleTopLeftCornerRadius ?? 0,
@@ -430,14 +487,17 @@ function resolveImageSrc(
   zipImages: Map<string, Uint8Array>,
   push?: PushWarning,
 ): ImageComponent | null {
-  const imgPaint = hasImageFill(nc.fillPaints) ?? hasImageFill(nc.backgroundPaints);
+  const imgPaint =
+    hasImageFill(nc.fillPaints) ?? hasImageFill(nc.backgroundPaints);
   if (!imgPaint) return null;
   const fit = convertImageFit(imgPaint.imageScaleMode);
   const extras = convertImageCropTile(imgPaint, fit, push);
 
   // Try ZIP images first (modern .fig format) — match by image hash
   if (imgPaint.image?.hash) {
-    const hashHex = Array.from(imgPaint.image.hash).map(b => b.toString(16).padStart(2, '0')).join('');
+    const hashHex = Array.from(imgPaint.image.hash)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
     const imgBytes = zipImages.get(hashHex);
     if (imgBytes) {
       return { src: encodeImageDataUrl(imgBytes), fit, ...extras };
@@ -457,7 +517,10 @@ function resolveImageSrc(
   // (no matching hash in the zip images, no valid blob). The layer still imports
   // as an image node, but with an empty box — surface why instead of leaving a
   // silent blank.
-  push?.('Image', 'The image data was missing from the imported file, so this layer imported empty');
+  push?.(
+    'Image',
+    'The image data was missing from the imported file, so this layer imported empty',
+  );
   return null;
 }
 
@@ -481,7 +544,10 @@ function processNode(
   if (!nodeType) {
     // CONNECTOR / NONE, or any type with no engine equivalent — the whole layer
     // (and its subtree) is skipped. Surface it instead of dropping silently.
-    push('Layer type', `"${nc.name ?? treeNode.type}" (${treeNode.type}) isn't a supported layer type and was skipped`);
+    push(
+      'Layer type',
+      `"${nc.name ?? treeNode.type}" (${treeNode.type}) isn't a supported layer type and was skipped`,
+    );
     return null;
   }
 
@@ -494,7 +560,8 @@ function processNode(
 
   // Node-scoped warning pusher — attaches this node's id to every loss recorded
   // by the per-component converters below.
-  const pushForNode: PushWarning = (feature, reason) => push(feature, reason, node.id);
+  const pushForNode: PushWarning = (feature, reason) =>
+    push(feature, reason, node.id);
 
   // Radial parametric shapes (polygon / star): preserve the params as an
   // editable `radialShape` (the contour is DERIVED, never stored), or surface
@@ -503,7 +570,11 @@ function processNode(
   const radial = resolveRadial(treeNode.type, nc);
   if (radial?.kind === 'parametric') {
     node.components.radialShape = radial.params;
-  } else if (radial?.kind === 'static-path' && radial.feature && radial.reason) {
+  } else if (
+    radial?.kind === 'static-path' &&
+    radial.feature &&
+    radial.reason
+  ) {
     pushForNode(radial.feature, radial.reason);
   }
 
@@ -566,18 +637,29 @@ function processNode(
   // swallowing it.
   if (isBoxlessContainer) {
     if (nc.fillPaints?.length || nc.backgroundPaints?.length) {
-      pushForNode('Group fill', 'a group carried a fill (a group has no box) — dropped');
+      pushForNode(
+        'Group fill',
+        'a group carried a fill (a group has no box) — dropped',
+      );
     }
   } else if (nodeType !== 'image' && nodeType !== 'line') {
-    const paintSource = ((nodeType === 'frame' || nodeType === 'section') && nc.backgroundPaints?.length)
-      ? nc.backgroundPaints
-      : nc.fillPaints;
-    if ((nodeType === 'frame' || nodeType === 'section') && hasImageFill(paintSource)) {
+    const paintSource =
+      (nodeType === 'frame' || nodeType === 'section') &&
+      nc.backgroundPaints?.length
+        ? nc.backgroundPaints
+        : nc.fillPaints;
+    if (
+      (nodeType === 'frame' || nodeType === 'section') &&
+      hasImageFill(paintSource)
+    ) {
       // Figma frames may use image fills as backgrounds. The engine's frame
       // paint carrier cannot render one without replacing the container (and
       // therefore losing its children), so retain the frame and surface the
       // dropped background through the common warning channel.
-      pushForNode('Image background', 'A frame image background could not be represented and was dropped');
+      pushForNode(
+        'Image background',
+        'A frame image background could not be represented and was dropped',
+      );
     }
     const fills = convertFills(paintSource, pushForNode);
     if (fills.length > 0 || node.components.fills) {
@@ -591,7 +673,10 @@ function processNode(
   // A box-less container (group) has no box to stroke — drop + warn if present.
   if (isBoxlessContainer) {
     if (nc.strokePaints?.length) {
-      pushForNode('Group stroke', 'a group carried a stroke (a group has no box) — dropped');
+      pushForNode(
+        'Group stroke',
+        'a group carried a stroke (a group has no box) — dropped',
+      );
     }
   } else {
     const strokes = convertStrokes(
@@ -664,7 +749,9 @@ function processNode(
     if (geometrySource === 'stroke') {
       // strokeGeometry is an already-outlined region: paint it with the stroke
       // color as a fill, and drop the stroke so the outline isn't re-stroked.
-      node.components.fills = { fills: convertFills(nc.strokePaints, pushForNode) };
+      node.components.fills = {
+        fills: convertFills(nc.strokePaints, pushForNode),
+      };
       if (node.components.strokes) node.components.strokes = { strokes: [] };
     }
   }
@@ -685,16 +772,13 @@ function processNode(
     node.components.exportSettings = { settings: exportSettings };
   }
 
-  // Component / ComponentSet flags. ComponentSet also gets the component
-  // flag (matches the editor's createComponent invariant: an outer Set is
-  // itself a component). INSTANCE handled in Pass 2.
+  // Explicit component roles. INSTANCE is resolved in Pass 2.
   const figmaType = treeNode.type;
   if (figmaType === 'COMPONENT_SET') {
-    node.components.componentSet = { defaultVariantId: '' }; // filled by Pass 3
-    node.components.component = { isComponent: true };
+    node.components.componentSet = { defaultVariantId: '', variantAxes: [] }; // filled by Pass 3
   }
   if (figmaType === 'COMPONENT' || figmaType === 'SYMBOL') {
-    node.components.component = { isComponent: true };
+    node.components.componentVariant = { coordinates: {} };
   }
   // Instance flatten → EDITABLE content. Imported component instances are
   // inlined as their real vector children instead of being kept as instances
@@ -723,9 +807,13 @@ function processNode(
   }
 
   // Fallback only: a childless instance whose component we couldn't inline.
-  if (figmaType === 'INSTANCE' && !flattenedInstance && treeNode.children.length === 0) {
+  if (
+    figmaType === 'INSTANCE' &&
+    !flattenedInstance &&
+    treeNode.children.length === 0
+  ) {
     // Pass 2 (resolveInstances) fills these with real ids.
-    node.components.instance = { mainComponentId: '', activeVariantId: '' };
+    node.components.instance = { componentSetId: '', variantId: '' };
   }
 
   // Frame-like: recurse children. Each child's parentId is set inside
@@ -738,7 +826,21 @@ function processNode(
     };
     const flattenStart = allNodes.length;
     for (const child of childrenTree) {
-      processNode(child, node.id, childWorldOffset, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, childFlattenChain, push);
+      processNode(
+        child,
+        node.id,
+        childWorldOffset,
+        treeNode.type,
+        blobs,
+        zipImages,
+        allNodes,
+        guidMap,
+        ncMap,
+        componentLibrary,
+        currentCanvasGuids,
+        childFlattenChain,
+        push,
+      );
     }
     if (flattenedInstance) {
       const flattened = allNodes.slice(flattenStart);
@@ -755,7 +857,10 @@ function processNode(
       // auto-layout, no grids). Figma groups don't clip or host layout; if this
       // one requested clipping (a mask) we DROP it — never-silent.
       if (nc.frameMaskDisabled === false) {
-        pushForNode('Group clip', 'a group requested clipping (a group never clips) — dropped');
+        pushForNode(
+          'Group clip',
+          'a group requested clipping (a group never clips) — dropped',
+        );
       }
     } else {
       const layout = convertLayout(nc);
@@ -821,7 +926,21 @@ export function convertFigmaTree(
   // Pass 1 — build engine nodes, register Figma guids against engine ids,
   // synthetically wrap standalone COMPONENT/SYMBOL in a ComponentSet.
   for (const child of canvasChildren) {
-    const id = processNode(child, null, { x: 0, y: 0 }, null, blobs, zipImages, nodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, new Set(), push);
+    const id = processNode(
+      child,
+      null,
+      { x: 0, y: 0 },
+      null,
+      blobs,
+      zipImages,
+      nodes,
+      guidMap,
+      ncMap,
+      componentLibrary,
+      currentCanvasGuids,
+      new Set(),
+      push,
+    );
     if (id) {
       rootIds.push(id);
     }
@@ -842,13 +961,13 @@ export function convertFigmaTree(
     }
   }
 
-  // Pass 2 — resolve INSTANCE.mainComponentId/activeVariantId by walking
+  // Pass 2 — resolve INSTANCE.componentSetId/variantId by walking
   // from the variant up to its enclosing ComponentSet.
   resolveInstances(nodes, guidMap, ncMap);
 
   // Pass 3 — fill defaultVariantId on real ComponentSets (synthetic Sets
   // already had it set during Pass 1's wrap step).
-  resolveDefaultVariants(nodes);
+  establishImportedComponentIdentity(nodes);
 
   // Pass 4-6 — component properties (CP-F). Refs first (independent); defs after
   // Pass 3 so variant axes see the default variant; assignments resolve swap

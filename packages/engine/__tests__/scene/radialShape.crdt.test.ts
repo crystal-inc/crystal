@@ -81,14 +81,14 @@ describe('radialShape — CRDT round-trip', () => {
 describe('radialShape — clone', () => {
   it('deep-clones the radialShape bag independently', () => {
     const star = createNode('star', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 5, innerRatio: 0.3 } });
-    const clone = cloneNode(star);
+    const clone = cloneNode(star, 'variant');
     expect(clone.components.radialShape).toEqual({ pointCount: 5, innerRatio: 0.3 });
     expect(clone.components.radialShape).not.toBe(star.components.radialShape);
   });
 
   it('deep-clones a polygon (no innerRatio) independently', () => {
     const poly = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 6 } });
-    const clone = cloneNode(poly);
+    const clone = cloneNode(poly, 'variant');
     expect(clone.components.radialShape).toEqual({ pointCount: 6 });
     expect(clone.components.radialShape).not.toBe(poly.components.radialShape);
   });
@@ -189,7 +189,7 @@ describe('radialShape — variable bindings on radial params + corner radius / s
       expect(s['cornerSmoothing']?.source).toBe('{smooth.default}');
     }
 
-    const clone = cloneNode(read);
+    const clone = cloneNode(read, 'variant');
     expect(clone.components.valueSources).toEqual(read.components.valueSources);
     expect(clone.components.valueSources).not.toBe(read.components.valueSources);
   });

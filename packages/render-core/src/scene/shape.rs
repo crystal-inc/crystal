@@ -9,6 +9,8 @@ use crate::delta::generated_layout_v2::{
 
 use super::paint_data::{BlendMode, Effect, Fill, ImageRef, Paint, PathData, PointsData, Stroke};
 use crate::text::doc::TextData;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
 /// Supported node kinds. Maps from the `KIND_*` byte constants in the
 /// generated layout. An unknown kind value is a hard error upstream
@@ -103,6 +105,88 @@ pub enum PropValue {
     Ref(u32),
 }
 
+/// Canonical per-instance values projected onto source nodes while painting an
+/// instance's active variant. The source tree remains immutable; records are a
+/// compact read lens keyed by the source node's interned id.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InstanceOverrides {
+    pub hash: u64,
+    pub records: Vec<InstanceNodeOverride>,
+}
+
+pub fn scoped_instance_override_hash(hash: u64, scope: &[u32]) -> u64 {
+    if scope.is_empty() {
+        return hash;
+    }
+    let mut hasher = DefaultHasher::new();
+    "instance-override-scope".hash(&mut hasher);
+    hash.hash(&mut hasher);
+    scope.hash(&mut hasher);
+    let scoped = hasher.finish();
+    if scoped == 0 {
+        1
+    } else {
+        scoped
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct InstanceNodeOverride {
+    pub source_id: u32,
+    pub scope: Vec<u32>,
+    pub core_mask: u16,
+    pub section_mask: u16,
+    pub opacity: f32,
+    pub visible: bool,
+    pub clip_content: bool,
+    pub blend_mode: BlendMode,
+    pub instance_variant: Option<u32>,
+    pub corner_radius: [f32; 4],
+    pub corner_smoothing: f32,
+    pub width: f32,
+    pub height: f32,
+    pub fills: Vec<Fill>,
+    pub strokes: Vec<Stroke>,
+    pub effects: Vec<Effect>,
+    pub points: Option<PointsData>,
+    pub path: Option<PathData>,
+    pub radial: Option<RadialShapeData>,
+    pub image: Option<ImageRef>,
+    pub text: Option<TextData>,
+    pub component_prop_refs: Option<[Option<u32>; 3]>,
+    pub component_props: Option<Vec<(u32, PropValue)>>,
+}
+
+impl Default for InstanceNodeOverride {
+    fn default() -> Self {
+        Self {
+            source_id: 0,
+            scope: Vec::new(),
+            core_mask: 0,
+            section_mask: 0,
+            opacity: 1.0,
+            visible: true,
+            clip_content: false,
+            blend_mode: BlendMode::Normal,
+            instance_variant: None,
+            corner_radius: [0.0; 4],
+            corner_smoothing: 0.0,
+            width: 0.0,
+            height: 0.0,
+            fills: Vec::new(),
+            strokes: Vec::new(),
+            effects: Vec::new(),
+            points: None,
+            path: None,
+            radial: None,
+            image: None,
+            text: None,
+            component_prop_refs: None,
+            component_props: None,
+        }
+    }
+}
+
 /// A single mirrored shape. `parent == 0` means root (no parent).
 ///
 /// Paint sections (`fills` / `strokes` / `effects` / `points` / `path` /
@@ -174,6 +258,11 @@ pub struct Shape {
     /// `visible` ref against these; `props_hash` (the snapshot cache key) is a
     /// stable digest of the REFERENCED subset (see `snapshot_variants`).
     pub component_props: Option<Vec<(u32, PropValue)>>,
+    /// Descendant-aware canonical override lens for this instance. The hash is
+    /// the deterministic digest authored by Engine and participates in the
+    /// snapshot cache identity; records carry effective values for exactly the
+    /// source nodes and fields named by their masks.
+    pub instance_overrides: Option<InstanceOverrides>,
 }
 
 impl Shape {
@@ -241,6 +330,7 @@ impl Default for Shape {
             instance_variant: None,
             component_prop_refs: None,
             component_props: None,
+            instance_overrides: None,
         }
     }
 }

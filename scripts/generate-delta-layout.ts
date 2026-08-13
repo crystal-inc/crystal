@@ -189,6 +189,8 @@ interface SchemaV2 {
   removeRecord: Field[];
   upsertCore: Field[];
   radialRecord: Field[];
+  instanceOverrideHeader: Field[];
+  instanceOverrideRecord: Field[];
   kinds: Record<string, number>;
   paintTypes: Record<string, number>;
   effectTypes: Record<string, number>;
@@ -249,12 +251,16 @@ const recordTagV2 = layout(schemaV2.recordTag);
 const upsertCoreV2 = layout(schemaV2.upsertCore);
 const removeV2 = layout(schemaV2.removeRecord);
 const radialRecord = layout(schemaV2.radialRecord);
+const instanceOverrideHeader = layout(schemaV2.instanceOverrideHeader);
+const instanceOverrideRecord = layout(schemaV2.instanceOverrideRecord);
 
 const HEADER_V2_SIZE = headerV2.size;
 const RECORD_TAG_V2_SIZE = recordTagV2.size;
 const UPSERT_CORE_SIZE = upsertCoreV2.size;
 const REMOVE_V2_SIZE = removeV2.size;
 const RADIAL_RECORD_SIZE = radialRecord.size;
+const INSTANCE_OVERRIDE_HEADER_SIZE = instanceOverrideHeader.size;
+const INSTANCE_OVERRIDE_RECORD_SIZE = instanceOverrideRecord.size;
 
 // TEXT section sub-records — fixed layouts (the trailing UTF-8 blob is variable
 // and hand-walked by the reader). Each lays out back-to-back from offset 0.
@@ -357,6 +363,16 @@ function emitTsV2(): string {
   const radialOffsetEntries = radialRecord.fields
     .map((f) => `  ${f.name}: ${f.offset},`)
     .join("\n");
+  const instanceOverrideHeaderOffsetEntries = instanceOverrideHeader.fields
+    .map((f) => `  ${f.name}: ${f.offset},`)
+    .join("\n");
+  const instanceOverrideRecordOffsetEntries = instanceOverrideRecord.fields
+    .map((f) => `  ${f.name}: ${f.offset},`)
+    .join("\n");
+  const instanceOverrideCoreFlags = tsFlagConsts(
+    "INSTANCE_OVERRIDE_CORE",
+    schemaV2.instanceOverrideRecord,
+  );
 
   const magicLiteral = magicBytesV2
     .map((b) => `0x${b.toString(16)}`)
@@ -439,6 +455,17 @@ export const RADIAL_OFFSETS = {
 ${radialOffsetEntries}
 } as const;
 ${radialFlagConsts}
+
+// Fixed normalized instance-override section records.
+export const INSTANCE_OVERRIDE_HEADER_SIZE = ${INSTANCE_OVERRIDE_HEADER_SIZE};
+export const INSTANCE_OVERRIDE_HEADER_OFFSETS = {
+${instanceOverrideHeaderOffsetEntries}
+} as const;
+export const INSTANCE_OVERRIDE_RECORD_SIZE = ${INSTANCE_OVERRIDE_RECORD_SIZE};
+export const INSTANCE_OVERRIDE_RECORD_OFFSETS = {
+${instanceOverrideRecordOffsetEntries}
+} as const;
+${instanceOverrideCoreFlags}
 
 export const OPS = {
 ${tsDictEntries(schemaV2.ops)}
@@ -690,6 +717,22 @@ function emitRustV2(): string {
         `pub const RADIAL_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`,
     )
     .join("\n");
+  const instanceOverrideHeaderOffsetConsts = instanceOverrideHeader.fields
+    .map(
+      (f) =>
+        `pub const INSTANCE_OVERRIDE_HEADER_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`,
+    )
+    .join("\n");
+  const instanceOverrideRecordOffsetConsts = instanceOverrideRecord.fields
+    .map(
+      (f) =>
+        `pub const INSTANCE_OVERRIDE_RECORD_OFFSET_${upperSnake(f.name)}: usize = ${f.offset};`,
+    )
+    .join("\n");
+  const instanceOverrideCoreFlagConsts = rustFlagConsts(
+    "INSTANCE_OVERRIDE_CORE",
+    schemaV2.instanceOverrideRecord,
+  );
 
   const magicLiteral = magicBytesV2
     .map((b) => `0x${b.toString(16)}`)
@@ -809,6 +852,13 @@ pub const REMOVE_SIZE: usize = ${REMOVE_V2_SIZE};
 pub const RADIAL_RECORD_SIZE: usize = ${RADIAL_RECORD_SIZE};
 ${radialOffsetConsts}
 ${radialFlagConsts}
+
+// Fixed normalized instance-override section records.
+pub const INSTANCE_OVERRIDE_HEADER_SIZE: usize = ${INSTANCE_OVERRIDE_HEADER_SIZE};
+${instanceOverrideHeaderOffsetConsts}
+pub const INSTANCE_OVERRIDE_RECORD_SIZE: usize = ${INSTANCE_OVERRIDE_RECORD_SIZE};
+${instanceOverrideRecordOffsetConsts}
+${instanceOverrideCoreFlagConsts}
 
 ${opConsts}
 
@@ -961,7 +1011,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 5);
+        assert_eq!(DELTA_V2_VERSION, ${schemaV2.version});
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer

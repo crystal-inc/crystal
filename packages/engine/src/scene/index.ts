@@ -9,10 +9,37 @@ export {
   COLLECTION_KEYS,
   type AddNodeOptions,
   type SceneGraphLike,
+  type SceneGraphsByPage,
   type CollectionKey,
   type CollectionItem,
 } from './SceneGraphLike';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
+export {
+  componentIndexChangeInstances,
+  componentNodeAddressKey,
+  isComponentIndexChangeSource,
+  type ComponentIndexChange,
+  type ComponentIndexChangeSource,
+  type ComponentIndexReader,
+  type ComponentLayerAddress,
+  type ComponentNodeAddress,
+  type ComponentSourceScene,
+  type ResolvedComponentSet,
+  type ComponentVariantAddress,
+} from './ComponentIndexReader';
+export {
+  resolveSceneTarget,
+  type ResolvedSceneTarget,
+  type ResolveSceneTargetInput,
+} from './resolveSceneTarget';
+export {
+  resolveEffectiveInstanceRoot,
+  resolveInstanceLayer,
+  resolveInstanceTree,
+  type ResolveInstanceTreeInput,
+  type ResolvedClipRegion,
+  type ResolvedInstanceTree,
+} from './resolvedInstanceTree';
 export {
   transact,
   type LocalOrigin,
@@ -67,8 +94,6 @@ export {
   hasMultipleVariants,
 } from './componentHelpers';
 export {
-  parseVariantName,
-  deriveVariantAxes,
   variantValuesFor,
   resolveVariantId,
   resolveComponentPropertyValue,
@@ -79,17 +104,9 @@ export {
 export {
   materializeInstanceCollectionOverride,
   resolveInstanceCollectionItems,
+  resolveInstanceCollectionItemsFromSource,
 } from './instanceAppearance';
-export {
-  clearInstanceOverride,
-  isInstanceSizedLike,
-  listInstanceOverrides,
-  mergeInstanceOverrides,
-  overrideRowKey,
-  type InstanceOverride,
-  type InstanceOverrideRow,
-} from './instanceOverrides';
-export { variantSizeToAdopt } from './variantSizeToAdopt';
+export { instanceOwnsSize, variantSizeToAdopt } from './variantSizeToAdopt';
 export { getEditingNode, isTextEditingActive } from './editingState';
 export { LocalScene, type NodeId } from './LocalScene';
 export type {
@@ -102,3 +119,55 @@ export type {
   OverlayOwner,
   OwnedLocalScene,
 } from './LocalSceneView';
+export {
+  nodeSceneTarget,
+  nodeSceneTargets,
+  sceneTargetKey,
+  type ComponentLayerId,
+  type ComponentLayerPath,
+  type SceneTarget,
+  type SceneTargetKey,
+} from './targets';
+export {
+  componentLayerId,
+  establishVariantIdentityFromNames,
+  generateComponentLayerId,
+  generateVariantAxisId,
+  variantAxisId,
+  type InstanceOverridesComponent,
+  type InstancePropertyOverride,
+  type SerializedPropertyValue,
+  type EstablishedVariantIdentity,
+  type NamedVariantBoundaryValue,
+  type VariantAxis,
+  type VariantAxisId,
+} from './componentIdentity';
+export {
+  componentLayerPathsEqual,
+  getInstancePropertyOverride,
+  instanceOverrideKey,
+  isComponentLayerPathPrefix,
+  listInstancePropertyOverridesAtPath,
+  materializeInstancePropertyOverrides,
+  normalizeInstancePropertyOverrides,
+  normalizedInstanceOverridesHash,
+  removeInstancePropertyOverride,
+  setInstancePropertyOverride,
+  type InstanceOverridePathScope,
+} from './instanceOverrideStorage';
+export {
+  propertyOverrideValuesEqual,
+  materializePropertyOverrideOnNode,
+  propertyTargetKey,
+  serializePropertyOverrideValue,
+} from '../nodes/propertySchema/accessors';
+export {
+  instanceOverrideGroupKey,
+  isInstanceRootOverrideProperty,
+  listInstanceOverrideGroups,
+  propertyOverrideGroup,
+  removeInstancePropertyOverrideGroup,
+  resetInstancePropertyOverrides,
+  type InstanceOverrideGroup,
+  type InstanceOverrideReset,
+} from './instanceOverrideGroups';

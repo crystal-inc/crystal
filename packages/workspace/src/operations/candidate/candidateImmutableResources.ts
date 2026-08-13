@@ -7,24 +7,24 @@ import {
   hashNativeSceneSnapshot,
   parseNativeSceneSnapshot,
   type NativeSceneResourceBundleV1,
-  type NativeSceneSnapshotV1,
-} from "@repo/engine/serialization";
-import { canBindVariable, type Variable } from "@repo/engine/variables";
-import { validateNativeSnapshotResourceClosure } from "../../snapshots/createWorkspaceFromNativeSnapshot";
-import { resourceShapeFromSet } from "../../snapshots/variableSetResourceShape";
+  type NativeSceneSnapshotV3,
+} from '@repo/engine/serialization';
+import { canBindVariable, type Variable } from '@repo/engine/variables';
+import { validateNativeSnapshotResourceClosure } from '../../snapshots/createWorkspaceFromNativeSnapshot';
+import { resourceShapeFromSet } from '../../snapshots/variableSetResourceShape';
 import {
   CandidateSemanticError,
   type ApplyCandidateOperationsInput,
   type CandidateImmutableResourceContext,
   type CreateCandidateImmutableResourceContextInput,
-} from "./candidateApplyTypes";
+} from './candidateApplyTypes';
 import type {
   CandidateCollectionItem,
   CandidateCollectionItemPatch,
   CandidateNodeInput,
   CandidateTextMark,
-} from "./candidateOperation";
-import { variableKey } from "./candidateValidationHelpers";
+} from './candidateOperation';
+import { variableKey } from './candidateValidationHelpers';
 
 export function createCandidateImmutableResourceContext(
   input: CreateCandidateImmutableResourceContextInput,
@@ -49,7 +49,7 @@ export interface ValidatedImmutableContext {
   readonly nodeIds: ReadonlySet<string>;
   readonly nodesById: ReadonlyMap<
     string,
-    NativeSceneSnapshotV1["nodes"][number]
+    NativeSceneSnapshotV3['nodes'][number]
   >;
   readonly variableSetIds: ReadonlySet<string>;
   readonly variablePaths: readonly {
@@ -69,51 +69,51 @@ export function validateImmutableContext(
 ): ValidatedImmutableContext {
   if (
     !input.resources ||
-    typeof input.resources !== "object" ||
+    typeof input.resources !== 'object' ||
     Array.isArray(input.resources)
   ) {
     throw new CandidateSemanticError(
-      "invalid-operation",
+      'invalid-operation',
       null,
-      "resources must be an object",
+      'resources must be an object',
     );
   }
   const resourceKeys = Object.keys(input.resources);
   const expectedResourceKeys = [
-    "snapshot",
-    "snapshotHash",
-    "resources",
-    "resourceBundleHash",
+    'snapshot',
+    'snapshotHash',
+    'resources',
+    'resourceBundleHash',
   ];
   if (
     resourceKeys.length !== expectedResourceKeys.length ||
     expectedResourceKeys.some((key) => !resourceKeys.includes(key))
   ) {
     throw new CandidateSemanticError(
-      "invalid-operation",
+      'invalid-operation',
       null,
-      "resources must contain exactly snapshot, snapshotHash, resources, and resourceBundleHash",
+      'resources must contain exactly snapshot, snapshotHash, resources, and resourceBundleHash',
     );
   }
   const graph = input.page.sceneGraph;
   const store = input.workspace.variableStore;
-  let snapshot: NativeSceneSnapshotV1;
+  let snapshot: NativeSceneSnapshotV3;
   let resources: NativeSceneResourceBundleV1;
   try {
     snapshot = parseNativeSceneSnapshot(input.resources.snapshot);
     resources = decodeNativeSceneResourceBundle(input.resources.resources);
   } catch (cause) {
     throw new CandidateSemanticError(
-      "invalid-operation",
+      'invalid-operation',
       null,
       cause instanceof Error ? cause.message : String(cause),
     );
   }
   if (input.resources.snapshotHash !== hashNativeSceneSnapshot(snapshot)) {
     throw new CandidateSemanticError(
-      "invalid-operation",
+      'invalid-operation',
       null,
-      "Immutable snapshot hash mismatch",
+      'Immutable snapshot hash mismatch',
     );
   }
   if (
@@ -121,30 +121,30 @@ export function validateImmutableContext(
     hashNativeSceneResourceBundle(resources)
   ) {
     throw new CandidateSemanticError(
-      "invalid-operation",
+      'invalid-operation',
       null,
-      "Immutable resource bundle hash mismatch",
+      'Immutable resource bundle hash mismatch',
     );
   }
 
   const nodeIds = new Set(snapshot.nodes.map(({ id }) => id));
   const nodesById = new Map(snapshot.nodes.map((node) => [node.id, node]));
   if (snapshot.rootIds.length > 0) {
-    let actual: NativeSceneSnapshotV1;
+    let actual: NativeSceneSnapshotV3;
     try {
       actual = encodeNativeSceneSnapshot(graph, snapshot.rootIds);
     } catch (cause) {
       throw new CandidateSemanticError(
-        "invalid-reference",
+        'invalid-reference',
         null,
         cause instanceof Error ? cause.message : String(cause),
       );
     }
     if (hashNativeSceneSnapshot(actual) !== input.resources.snapshotHash) {
       throw new CandidateSemanticError(
-        "frozen-definition",
+        'frozen-definition',
         null,
-        "Workspace component definitions do not match the immutable snapshot",
+        'Workspace component definitions do not match the immutable snapshot',
       );
     }
   }
@@ -161,7 +161,7 @@ export function validateImmutableContext(
     const actual = store.getSet(set.id);
     if (!actual) {
       throw new CandidateSemanticError(
-        "invalid-reference",
+        'invalid-reference',
         null,
         `Immutable variable set "${set.id}" does not exist`,
       );
@@ -171,12 +171,12 @@ export function validateImmutableContext(
     // authorized set would read as "changed".
     if (
       hashNativeSceneResourceEntry(
-        "variable-set",
+        'variable-set',
         omitUndefined(resourceShapeFromSet(actual)),
       ) !== set.contentHash
     ) {
       throw new CandidateSemanticError(
-        "frozen-definition",
+        'frozen-definition',
         null,
         `Immutable variable set "${set.id}" has changed`,
       );
@@ -192,11 +192,11 @@ export function validateImmutableContext(
     const actual = store.getVariableMode(mode.id);
     if (
       !actual ||
-      hashNativeSceneResourceEntry("variable-mode", omitUndefined(actual)) !==
+      hashNativeSceneResourceEntry('variable-mode', omitUndefined(actual)) !==
         mode.contentHash
     ) {
       throw new CandidateSemanticError(
-        "frozen-definition",
+        'frozen-definition',
         null,
         `Immutable variable mode "${mode.id}" is missing or changed`,
       );
@@ -207,12 +207,12 @@ export function validateImmutableContext(
     if (
       !actual ||
       hashNativeSceneResourceEntry(
-        "variable-collection",
+        'variable-collection',
         omitUndefined(actual),
       ) !== collection.contentHash
     ) {
       throw new CandidateSemanticError(
-        "frozen-definition",
+        'frozen-definition',
         null,
         `Immutable variable collection "${collection.id}" is missing or changed`,
       );
@@ -223,7 +223,7 @@ export function validateImmutableContext(
       store.getActiveVariableModes().get(active.collectionId) !== active.modeId
     ) {
       throw new CandidateSemanticError(
-        "frozen-definition",
+        'frozen-definition',
         null,
         `Immutable active mode for "${active.collectionId}" has changed`,
       );
@@ -239,7 +239,7 @@ export function validateImmutableContext(
       !bytesEqual(actual.bytes, font.bytes)
     ) {
       throw new CandidateSemanticError(
-        "frozen-definition",
+        'frozen-definition',
         null,
         `Immutable font "${font.id}" is missing or changed`,
       );
@@ -248,7 +248,7 @@ export function validateImmutableContext(
   for (const image of resources.images) {
     if (!bytesEqual(input.workspace.getImage(image.id), image.bytes)) {
       throw new CandidateSemanticError(
-        "frozen-definition",
+        'frozen-definition',
         null,
         `Immutable image "${image.id}" is missing or changed`,
       );
@@ -293,37 +293,37 @@ export function canBindVariableToTextMark(
   mark: CandidateTextMark,
 ): boolean {
   switch (mark.type) {
-    case "fontSize":
-    case "fontFamily":
-    case "fontWeight":
-    case "lineHeight":
-    case "letterSpacing":
-    case "textCase":
-    case "textDecoration":
-      return canBindVariable(variable, { kind: "text", field: mark.type });
-    case "color":
-    case "textDecorationColor":
-      return variable.type === "color";
-    case "fontStyle":
-    case "textDecorationStyle":
-    case "hyperlink":
-      return variable.type === "string";
-    case "textDecorationOffset":
-    case "textDecorationThickness":
-      return variable.type === "number";
-    case "textDecorationSkipInk":
-      return variable.type === "boolean";
+    case 'fontSize':
+    case 'fontFamily':
+    case 'fontWeight':
+    case 'lineHeight':
+    case 'letterSpacing':
+    case 'textCase':
+    case 'textDecoration':
+      return canBindVariable(variable, { kind: 'text', field: mark.type });
+    case 'color':
+    case 'textDecorationColor':
+      return variable.type === 'color';
+    case 'fontStyle':
+    case 'textDecorationStyle':
+    case 'hyperlink':
+      return variable.type === 'string';
+    case 'textDecorationOffset':
+    case 'textDecorationThickness':
+      return variable.type === 'number';
+    case 'textDecorationSkipInk':
+      return variable.type === 'boolean';
   }
 }
 
 export function validateCollectionResourceReference(
   value:
-    | CandidateCollectionItem["value"]
-    | CandidateCollectionItemPatch["value"],
+    | CandidateCollectionItem['value']
+    | CandidateCollectionItemPatch['value'],
   resources: ValidatedImmutableContext,
   operationIndex: number,
 ): void {
-  if ("paint" in value && value.paint.type === "image") {
+  if ('paint' in value && value.paint.type === 'image') {
     requireAuthorizedImage(value.paint.imageHash, resources, operationIndex);
   }
 }
@@ -335,7 +335,7 @@ export function requireAuthorizedImage(
 ): void {
   if (!resources.imageIds.has(id)) {
     throw new CandidateSemanticError(
-      "invalid-reference",
+      'invalid-reference',
       operationIndex,
       `Image "${id}" is not an authorized immutable resource`,
     );
@@ -357,7 +357,7 @@ function omitUndefined<T extends object>(value: T): object;
 function omitUndefined(value: unknown): unknown;
 function omitUndefined(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(omitUndefined);
-  if (!value || typeof value !== "object") return value;
+  if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(
     Object.entries(value)
       .filter(([, child]) => child !== undefined)

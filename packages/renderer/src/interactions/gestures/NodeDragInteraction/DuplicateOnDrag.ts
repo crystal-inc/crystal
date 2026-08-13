@@ -2,11 +2,9 @@ import {
   prepareDuplicateNodes,
   type PreparedDuplicateNodes,
 } from '@repo/engine/operations';
-import {
-  indexAfter,
-  type OwnedLocalScene,
-} from '@repo/engine/scene';
+import { indexAfter, type OwnedLocalScene } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
+import { nodeSceneTargets } from '@repo/engine/scene';
 
 export interface StagedDragDuplicate {
   readonly prepared: PreparedDuplicateNodes;
@@ -46,7 +44,7 @@ export function duplicateAllForDrag(
     }
   });
 
-  context.state.select(rootIds);
+  context.state.select(nodeSceneTargets(rootIds));
 
   const primaryIndex = nodeIds.indexOf(primaryId);
   const stagedPrimaryId =

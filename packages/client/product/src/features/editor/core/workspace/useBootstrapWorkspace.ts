@@ -395,7 +395,16 @@ function attachPagesPruning(doc: WorkspaceDoc): () => void {
   const pruningByPageId = new Map<string, () => void>();
 
   for (const page of doc.getPages()) {
-    pruningByPageId.set(page.id, attachSelectionPruning(page.sceneGraph));
+    pruningByPageId.set(
+      page.id,
+      attachSelectionPruning({
+        pageId: page.id,
+        sceneGraph: page.sceneGraph,
+        components: doc.componentIndex,
+        isSelectionScope: () =>
+          useActivePageStore.getState().activePageId === page.id,
+      }),
+    );
   }
 
   const pagesUnsub = doc.subscribePages(() => {
@@ -408,7 +417,16 @@ function attachPagesPruning(doc: WorkspaceDoc): () => void {
     }
     for (const page of doc.getPages()) {
       if (!pruningByPageId.has(page.id)) {
-        pruningByPageId.set(page.id, attachSelectionPruning(page.sceneGraph));
+        pruningByPageId.set(
+          page.id,
+          attachSelectionPruning({
+            pageId: page.id,
+            sceneGraph: page.sceneGraph,
+            components: doc.componentIndex,
+            isSelectionScope: () =>
+              useActivePageStore.getState().activePageId === page.id,
+          }),
+        );
       }
     }
   });

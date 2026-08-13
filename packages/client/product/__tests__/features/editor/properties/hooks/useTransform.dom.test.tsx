@@ -1,3 +1,4 @@
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
@@ -71,7 +72,10 @@ describe('useTransform', () => {
       id: 'a',
     });
 
-    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     expect(result.current.x).toBe(10);
     expect(result.current.y).toBe(20);
     expect(result.current.width).toBe(30);
@@ -95,7 +99,10 @@ describe('useTransform', () => {
     };
     page.sceneGraph.addNode(line);
 
-    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
 
     expect(result.current.x).toBeCloseTo(20.5, 12);
     expect(result.current.y).toBeCloseTo(10.25, 12);
@@ -131,7 +138,10 @@ describe('useTransform', () => {
     };
     page.sceneGraph.addNode(line);
 
-    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.setX(100);
     });
@@ -175,11 +185,14 @@ describe('useTransform', () => {
     page.sceneGraph.addNode(line);
 
     const { result } = renderHook(
-      () => ({ t: useTransform(['a']), g: useLiveEditSession() }),
+      () => ({
+        t: useTransform(useResolvedNodeTargets(['a'])),
+        g: useLiveEditSession(),
+      }),
       { wrapper },
     );
     act(() => {
-      result.current.g.begin('local-transform');
+      result.current.g.begin();
       result.current.t.setX(100);
     });
     expect(
@@ -223,7 +236,10 @@ describe('useTransform', () => {
       id: 'b',
     });
 
-    const { result } = renderHook(() => useTransform(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     expect(result.current.x).toBe(MIXED);
     expect(result.current.y).toBe(MIXED);
     expect(result.current.width).toBe(10);
@@ -241,7 +257,10 @@ describe('useTransform', () => {
     doc.undo.stopCapturing();
 
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     // Outside a scrub, a setter is a discrete `doc.atomic` — async (drained by
     // `await act`), one undo entry.
     await act(async () => {
@@ -272,7 +291,10 @@ describe('useTransform', () => {
     doc.undo.stopCapturing();
 
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useTransform(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.setX(100);
     });
@@ -333,9 +355,12 @@ describe('useTransform', () => {
     page.sceneGraph.addNode(line, firstParent.id);
     page.sceneGraph.addNode(arrow, secondParent.id);
 
-    const { result } = renderHook(() => useTransform([line.id, arrow.id]), {
-      wrapper,
-    });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets([line.id, arrow.id])),
+      {
+        wrapper,
+      },
+    );
     await act(async () => {
       result.current.setX(500);
     });
@@ -434,9 +459,12 @@ describe('useTransform', () => {
         getNodePositionBoundsInWorld(page.sceneGraph, id),
       ]),
     );
-    const { result } = renderHook(() => useTransform([line.id, arrow.id]), {
-      wrapper,
-    });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets([line.id, arrow.id])),
+      {
+        wrapper,
+      },
+    );
 
     const beforePanel = new Map(
       [line.id, arrow.id].map((id) => [
@@ -505,9 +533,12 @@ describe('useTransform', () => {
     page.sceneGraph.addNode(line);
     page.sceneGraph.addNode(rect);
 
-    const { result } = renderHook(() => useTransform([line.id, rect.id]), {
-      wrapper,
-    });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets([line.id, rect.id])),
+      {
+        wrapper,
+      },
+    );
     await act(async () => {
       result.current.setX(250);
     });
@@ -549,21 +580,25 @@ describe('useTransform', () => {
     const version = page.sceneGraph.getVersion();
 
     const { result } = renderHook(
-      () => ({ t: useTransform(['a']), g: useLiveEditSession() }),
+      () => ({
+        t: useTransform(useResolvedNodeTargets(['a'])),
+        g: useLiveEditSession(),
+      }),
       { wrapper },
     );
 
     act(() => {
-      result.current.g.begin('local-transform');
+      result.current.g.begin();
       for (const v of [20, 40, 60, 80]) result.current.t.setX(v);
     });
 
-    // Committed graph pristine during the scrub; the transform previews on the
-    // presence overlay (localScene stays pass-through for transform).
+    // Committed graph pristine during the scrub; the semantic transform
+    // previews on the shared LocalScene overlay.
     expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(0);
     expect(page.sceneGraph.getVersion()).toBe(version);
     expect(doc.undo.undoStackLength).toBe(baseline);
-    expect(localScene.isOverridden('a')).toBe(false);
+    expect(localScene.isOverridden('a')).toBe(true);
+    expect(localScene.getEffectiveNode('a')?.components.transform.x).toBe(80);
 
     await act(async () => {
       await result.current.g.commit('X');
@@ -595,7 +630,10 @@ describe('useTransform', () => {
     const baseline = doc.undo.undoStackLength;
 
     const { result } = renderHook(
-      () => ({ t: useTransform(['a', 'b']), g: useLiveEditSession() }),
+      () => ({
+        t: useTransform(useResolvedNodeTargets(['a', 'b'])),
+        g: useLiveEditSession(),
+      }),
       { wrapper },
     );
 
@@ -607,7 +645,7 @@ describe('useTransform', () => {
     // `properties/sections/TransformInputs.perElementFields.dom.test.tsx`,
     // driving the real field.)
     act(() => {
-      result.current.g.begin('local-transform');
+      result.current.g.begin();
       for (const v of [40, 50, 60]) result.current.t.setWidth(v);
     });
     // Nothing committed mid-scrub.
@@ -634,7 +672,10 @@ describe('useTransform', () => {
       }),
       id: 'a',
     });
-    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.toggleFlipHorizontal();
       await Promise.resolve();
@@ -725,7 +766,10 @@ describe('useTransform', () => {
       for (const id of dirtyIds) notifiedIds.add(id);
     });
 
-    const { result } = renderHook(() => useTransform(ids), { wrapper });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets(ids)),
+      { wrapper },
+    );
     await act(async () => {
       result.current.toggleFlipHorizontal();
       await awaitWorkspaceActionsIdle(doc);
@@ -790,7 +834,10 @@ describe('useTransform', () => {
       id: 'a',
     });
 
-    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.toggleFlipHorizontal();
       await Promise.resolve();
@@ -839,7 +886,10 @@ describe('useTransform', () => {
       id: 'a',
     });
 
-    const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useTransform(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.rotate90();
       await Promise.resolve();

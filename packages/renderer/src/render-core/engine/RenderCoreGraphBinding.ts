@@ -35,6 +35,7 @@ export class RenderCoreGraphBinding {
   private readonly host: RenderCoreGraphBindingHost;
   private localScene: LocalScene | null = null;
   private graph: SceneGraph | null = null;
+  private context: SharedEngineContext | null = null;
   private serializer: DeltaSerializerV2 | null = null;
   private chromeProducer: ChromeProducer | null = null;
   private bridge: ReturnType<typeof createPresenceModifierBridge> | null = null;
@@ -70,7 +71,8 @@ export class RenderCoreGraphBinding {
       });
       this.pendingDeltaApplications.add(tracked);
     },
-    signalReloadRequired: (code: number, reason: string) => this.host.signalReloadRequired(code, reason),
+    signalReloadRequired: (code: number, reason: string) =>
+      this.host.signalReloadRequired(code, reason),
   };
 
   constructor(host: RenderCoreGraphBindingHost) {
@@ -78,6 +80,7 @@ export class RenderCoreGraphBinding {
   }
 
   initialize(context: SharedEngineContext, graph: SceneGraph): void {
+    this.context = context;
     this.localScene = context.localScene;
     this.chromeProducer = new ChromeProducer(context);
     this.bindGraph(graph);
@@ -98,7 +101,17 @@ export class RenderCoreGraphBinding {
     const localScene = this.localScene ?? new LocalScene(graph);
     this.localScene = localScene;
     localScene.rebind(graph);
-    const serializer = new DeltaSerializerV2(graph, localScene);
+    const serializer = new DeltaSerializerV2(
+      graph,
+      localScene,
+      this.context
+        ? {
+            pageId: this.context.state.getActivePageId(),
+            components: this.context.state.getComponentIndex(),
+          }
+        : undefined,
+      () => this.host.markDirty(),
+    );
     this.serializer = serializer;
     this.graph = graph;
     this.needsBulk = true;
@@ -134,8 +147,10 @@ export class RenderCoreGraphBinding {
             };
           },
           (id) => effectiveBodyParentOffset(graph, localScene, id),
-          (id) => graph.getNode(id) ? getWorldTransform(graph, id) : undefined,
-          (id) => getParentWorldOffset(graph, graph.getNode(id)?.parentId ?? null),
+          (id) =>
+            graph.getNode(id) ? getWorldTransform(graph, id) : undefined,
+          (id) =>
+            getParentWorldOffset(graph, graph.getNode(id)?.parentId ?? null),
         )
       : null;
   }
@@ -146,14 +161,26 @@ export class RenderCoreGraphBinding {
     if (!core || !serializer || this.host.isReloadRequired()) return;
 
     if (this.needsBulk) {
-      const status = applyDeltaWithRecovery(this.recoveryHost, core, serializer, serializer.serializeBulk(), true);
+      const status = applyDeltaWithRecovery(
+        this.recoveryHost,
+        core,
+        serializer,
+        serializer.serializeBulk(),
+        true,
+      );
       this.needsBulk = status !== DELTA_APPLY_OK;
       return;
     }
 
     const buffer = serializer.serializeIncremental(changedNodeIds);
     if (isEmptyIncrementalDelta(buffer)) return;
-    const status = applyDeltaWithRecovery(this.recoveryHost, core, serializer, buffer, false);
+    const status = applyDeltaWithRecovery(
+      this.recoveryHost,
+      core,
+      serializer,
+      buffer,
+      false,
+    );
     if (status !== DELTA_APPLY_OK && !this.host.isReloadRequired()) {
       this.needsBulk = true;
     }
@@ -175,7 +202,9 @@ export class RenderCoreGraphBinding {
     return this.serializer?.internedId(id);
   }
 
-  resolvedExportNode(id: string): { id: number; generation: object } | undefined {
+  resolvedExportNode(
+    id: string,
+  ): { id: number; generation: object } | undefined {
     const internedId = this.internedId(id);
     return internedId === undefined
       ? undefined

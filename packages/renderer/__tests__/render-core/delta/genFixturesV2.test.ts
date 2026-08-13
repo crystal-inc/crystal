@@ -580,14 +580,13 @@ function buildInstanceSnapshot(): Fixture {
   });
   g.addNode(set, null);
   g.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
-  g.updateComponent(set.id, 'component', { isComponent: true });
 
   const variant = createNode('frame', {
     transform: { x: 0, y: 0, width: 80, height: 60, rotation: 0 },
     children: {},
   });
   g.addNode(variant, set.id);
-  g.updateComponent(variant.id, 'component', { isComponent: true });
+  g.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
   g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
 
   const variantChild = createNode('rect', {
@@ -600,8 +599,8 @@ function buildInstanceSnapshot(): Fixture {
 
   const instance = createInstanceNode({
     transform: { x: 300, y: 200, width: 80, height: 60, rotation: 0 },
-    mainComponentId: set.id,
-    activeVariantId: variant.id,
+    componentSetId: set.id,
+    variantId: variant.id,
   });
   g.addNode(instance, null);
 
@@ -757,14 +756,14 @@ function buildAdvancedSections(): Fixture {
   g.addNode(swapVariant, null);
   const swapTarget = createNode('frame', {
     transform: { x: 500, y: 0, width: 20, height: 20, rotation: 0 },
-    componentSet: { defaultVariantId: swapVariant.id },
+    componentSet: { defaultVariantId: swapVariant.id, variantAxes: [] },
   });
   g.addNode(swapTarget, null);
 
   // 4. Source componentSet with three property defs (boolean, text, instanceSwap).
   const set = createNode('frame', {
     transform: { x: 200, y: 0, width: 80, height: 60, rotation: 0 },
-    componentSet: { defaultVariantId: '' },
+    componentSet: { defaultVariantId: '', variantAxes: [] },
     componentPropertyDefs: {
       definitions: [
         { id: 'showLabel', name: 'Show', type: 'boolean', defaultValue: true },
@@ -779,13 +778,12 @@ function buildAdvancedSections(): Fixture {
     },
   });
   g.addNode(set, null);
-  g.updateComponent(set.id, 'component', { isComponent: true });
 
   const variant = createNode('frame', {
     transform: { x: 200, y: 0, width: 80, height: 60, rotation: 0 },
   });
   g.addNode(variant, set.id);
-  g.updateComponent(variant.id, 'component', { isComponent: true });
+  g.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
   g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
 
   // Variant-CHILD binding its visibility to `showLabel` → the componentProps REFS role.
@@ -799,8 +797,8 @@ function buildAdvancedSections(): Fixture {
   // INSTANCE carrying values for all three defs — bool + text + swap (→ ref).
   const instance = createInstanceNode({
     transform: { x: 300, y: 200, width: 80, height: 60, rotation: 0 },
-    mainComponentId: set.id,
-    activeVariantId: variant.id,
+    componentSetId: set.id,
+    variantId: variant.id,
   });
   g.addNode(instance, null);
   g.updateComponent(instance.id, 'componentProperties', {

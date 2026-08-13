@@ -20,9 +20,13 @@ import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { ComponentSection } from '@/features/editor/ui/properties/sections/ComponentSection';
-import { isChildVisibleInInstance } from '@repo/engine/scene';
+import { isChildVisibleInInstance, nodeSceneTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
+import {
+  PropertyPanelSelectionHarness,
+  resolveTestSceneTarget,
+} from '../../../_sceneTargetTestUtils';
 
 afterEach(cleanup);
 
@@ -36,7 +40,9 @@ async function seed(doc: WorkspaceDoc) {
     parentId: null,
     node: {
       type: 'frame',
-      components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      },
     } as never,
   });
   const c = await createComponent({ nodeIds: [f.data!.nodeId] });
@@ -49,14 +55,22 @@ async function seed(doc: WorkspaceDoc) {
     node: {
       type: 'rect',
       name: 'Icon',
-      components: { transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 } },
+      components: {
+        transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
+      },
     } as never,
   });
   const childId = child.data!.nodeId as string;
 
   // Two instances of the same set.
-  const ia = await createInstance({ componentSetId: setId, position: { x: 300, y: 0 } });
-  const ib = await createInstance({ componentSetId: setId, position: { x: 500, y: 0 } });
+  const ia = await createInstance({
+    componentSetId: setId,
+    position: { x: 300, y: 0 },
+  });
+  const ib = await createInstance({
+    componentSetId: setId,
+    position: { x: 500, y: 0 },
+  });
 
   return {
     setId,
@@ -67,7 +81,8 @@ async function seed(doc: WorkspaceDoc) {
 }
 
 const defsOf = (doc: WorkspaceDoc, setId: string) =>
-  doc.getPages()[0]!.sceneGraph.getNode(setId)!.components.componentPropertyDefs?.definitions ?? [];
+  doc.getPages()[0]!.sceneGraph.getNode(setId)!.components.componentPropertyDefs
+    ?.definitions ?? [];
 
 describe('CP-C — boolean (child-visibility) component property', () => {
   it('author on set → apply to child → toggle per instance → delete cascades', async () => {
@@ -77,9 +92,19 @@ describe('CP-C — boolean (child-visibility) component property', () => {
     const page = doc.getPages()[0]!;
 
     // 1. Create the boolean property on the SET.
-    rendered.rerender(<ComponentSection nodeId={setId} />);
-    await user.click(await screen.findByRole('button', { name: '+ Boolean property' }));
-    await user.type(await screen.findByRole('textbox', { name: 'Property name' }), 'Show icon');
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[setId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: '+ Boolean property' }),
+    );
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Property name' }),
+      'Show icon',
+    );
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() => {
@@ -94,39 +119,82 @@ describe('CP-C — boolean (child-visibility) component property', () => {
     });
 
     // 2. Apply it to the CHILD's visibility.
-    rendered.rerender(<ComponentSection nodeId={childId} />);
-    await user.click(await screen.findByRole('combobox', { name: 'Apply boolean property' }));
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[childId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('combobox', { name: 'Apply boolean property' }),
+    );
     await user.click(await screen.findByRole('option', { name: 'Show icon' }));
 
     await waitFor(() => {
-      expect(page.sceneGraph.getNode(childId)!.components.componentPropertyRefs?.visible).toBe(defId);
+      expect(
+        page.sceneGraph.getNode(childId)!.components.componentPropertyRefs
+          ?.visible,
+      ).toBe(defId);
     });
 
     // 3. Toggle the property OFF on instance A.
-    rendered.rerender(<ComponentSection nodeId={iaId} />);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[iaId]}
+        component={ComponentSection}
+      />,
+    );
     const toggle = await screen.findByRole('checkbox', { name: 'Show icon' });
     expect((toggle as HTMLInputElement).checked).toBe(true); // default on
     await user.click(toggle);
 
     await waitFor(() => {
-      expect(page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[defId]).toBe(false);
+      expect(
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+          .componentProperties?.values[defId],
+      ).toBe(false);
     });
 
     // 4. Instance A's child is hidden; instance B (untouched) stays shown.
     const defs = defsOf(doc, setId);
     const childNode = page.sceneGraph.getNode(childId)!;
-    expect(isChildVisibleInInstance(childNode, page.sceneGraph.getNode(iaId)!, defs)).toBe(false);
-    expect(isChildVisibleInInstance(childNode, page.sceneGraph.getNode(ibId)!, defs)).toBe(true);
+    expect(
+      isChildVisibleInInstance(
+        childNode,
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node,
+        defs,
+      ),
+    ).toBe(false);
+    expect(
+      isChildVisibleInInstance(
+        childNode,
+        resolveTestSceneTarget(doc, nodeSceneTarget(ibId)).node,
+        defs,
+      ),
+    ).toBe(true);
 
     // 5. Delete the property → child ref + instance value cascade away.
-    rendered.rerender(<ComponentSection nodeId={setId} />);
-    await user.click(await screen.findByRole('button', { name: 'Delete Show icon' }));
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[setId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Show icon' }),
+    );
 
     await waitFor(() => {
       expect(defsOf(doc, setId).some((d) => d.id === defId)).toBe(false);
     });
     // No dangling ref on the child, no dangling value on the instance.
-    expect(page.sceneGraph.getNode(childId)!.components.componentPropertyRefs?.visible).toBeUndefined();
-    expect(page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[defId]).toBeUndefined();
+    expect(
+      page.sceneGraph.getNode(childId)!.components.componentPropertyRefs
+        ?.visible,
+    ).toBeUndefined();
+    expect(
+      resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+        .componentProperties?.values[defId],
+    ).toBeUndefined();
   });
 });

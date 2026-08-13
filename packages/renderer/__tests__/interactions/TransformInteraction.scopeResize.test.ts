@@ -28,7 +28,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { DEFAULT_LAYOUT_CONFIG, type LayoutChildConfig } from '@repo/engine/layout';
+import {
+  DEFAULT_LAYOUT_CONFIG,
+  type LayoutChildConfig,
+} from '@repo/engine/layout';
 import {
   IDENTITY_AFFINE,
   SpatialIndex,
@@ -47,7 +50,6 @@ import {
   type Point,
 } from '@repo/engine/geometry';
 import type { ConstraintsComponent } from '@repo/engine/nodes';
-import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
@@ -56,6 +58,8 @@ import {
   getEffectiveWorldTransform,
 } from '../../src/core/effectiveTransform';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import { nodeSelection } from '../_sceneSelection';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 import { selectionBoxPlacement } from '../../src/interactions/selectionBoxPlacement';
 import { createPresenceModifierBridge } from '../../src/render-core/preview/PresenceModifierBridge';
 import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
@@ -96,17 +100,20 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
   let lastPresence: unknown = null;
   const commits: string[] = [];
 
-  const state = {
+  const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => VIEWPORT,
     getEditingState: () => ({ nodeId: null }),
-    commit: async (label: string, fn: (scene: Graph) => void): Promise<void> => {
+    commit: async (
+      label: string,
+      fn: (scene: Graph) => void,
+    ): Promise<void> => {
       commits.push(label);
       fn(graph);
     },
     commitEphemeral: (write: () => void) => write(),
-  } as unknown as CanvasStateProvider;
+  });
 
   const presence = {
     getLocalPresence: () => lastPresence,
@@ -122,7 +129,9 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
     worldTransformCache: new WorldTransformCache(),
     presence,
     getPlugin: (name: string) =>
-      name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined,
+      name === 'snap'
+        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        : undefined,
   } as unknown as SharedEngineContext;
 
   return { ctx, presence, commits };
@@ -157,8 +166,10 @@ function addRect(graph: Graph, spec: RectSpec, parentId?: string): void {
     },
     parentId,
   );
-  if (spec.layoutChild) graph.updateComponent(spec.id, 'layoutChild', spec.layoutChild);
-  if (spec.constraints) graph.updateComponent(spec.id, 'constraints', spec.constraints);
+  if (spec.layoutChild)
+    graph.updateComponent(spec.id, 'layoutChild', spec.layoutChild);
+  if (spec.constraints)
+    graph.updateComponent(spec.id, 'constraints', spec.constraints);
 }
 
 function addFrame(
@@ -247,9 +258,15 @@ async function resize(
 ): Promise<void> {
   const grab = handlePoint(graph, ctx, selectedIds, position);
   const interaction = new TransformInteraction(ctx);
-  expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+  expect(
+    interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+  ).toBe(true);
   const target = { x: grab.x + delta.x, y: grab.y + delta.y };
-  interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+  interaction.onPointerMove(
+    ptr('pointermove', target.x, target.y),
+    target,
+    RECT,
+  );
   await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 }
 
@@ -262,7 +279,8 @@ function expectPointClose(
   expect(Math.abs(received.y - expected.y)).toBeLessThanOrEqual(tolerance);
 }
 
-const transformOf = (graph: Graph, id: string) => graph.getNode(id)!.components.transform;
+const transformOf = (graph: Graph, id: string) =>
+  graph.getNode(id)!.components.transform;
 
 function expectCornersClose(
   received: readonly Point[],
@@ -283,13 +301,15 @@ function cornersForLocalTransform(
   transform: ReturnType<typeof transformOf>,
 ): readonly Point[] {
   const world = concatAffine(
-    parentId ? nodeWorldAffine(graph, parentId) : transformAffine({
-      x: 0,
-      y: 0,
-      width: 0,
-      height: 0,
-      rotation: 0,
-    }),
+    parentId
+      ? nodeWorldAffine(graph, parentId)
+      : transformAffine({
+          x: 0,
+          y: 0,
+          width: 0,
+          height: 0,
+          rotation: 0,
+        }),
     transformAffine(transform),
   );
   return [
@@ -340,13 +360,14 @@ function presenceBodyCorners(
   const bridge = createPresenceModifierBridge(
     sink,
     (candidate: string) => (candidate === id ? 1 : undefined),
-    (candidate: string) => candidate === id
-      ? {
-          ...committedLocal,
-          skew: committedLocal.skew ?? 0,
-          flipHorizontal: committedLocal.flipHorizontal ?? false,
-        }
-      : undefined,
+    (candidate: string) =>
+      candidate === id
+        ? {
+            ...committedLocal,
+            skew: committedLocal.skew ?? 0,
+            flipHorizontal: committedLocal.flipHorizontal ?? false,
+          }
+        : undefined,
     () => parentOffset,
     committedWorldResolver,
   );
@@ -383,7 +404,16 @@ function presenceBodyBoxes(
   const bridge = createPresenceModifierBridge(
     {
       setModifier: () => {},
-      setModifierBox: (internedId, x, y, width, height, rotation, skew, flipHorizontal) => {
+      setModifierBox: (
+        internedId,
+        x,
+        y,
+        width,
+        height,
+        rotation,
+        skew,
+        flipHorizontal,
+      ) => {
         const id = idsByInterned.get(internedId);
         if (!id) throw new Error(`unknown interned id ${internedId}`);
         boxes.set(id, { x, y, width, height, rotation, skew, flipHorizontal });
@@ -403,7 +433,8 @@ function presenceBodyBoxes(
         : undefined;
     },
     (id) => getParentWorldOffset(graph, graph.getNode(id)?.parentId ?? null),
-    (id) => graph.getNode(id) ? worldTransformCache.get(graph, id) : undefined,
+    (id) =>
+      graph.getNode(id) ? worldTransformCache.get(graph, id) : undefined,
     (id) => getParentWorldOffset(graph, graph.getNode(id)?.parentId ?? null),
   );
   bridge.apply(presence);
@@ -480,42 +511,59 @@ function selectionCorners(
 
 describe('TransformInteraction resize — parent-owned fill axes', () => {
   it.each([
-    ['primary', 'e', { sizingAlongPrimary: 'fill', sizingAlongCross: 'fixed' }, 'width'],
-    ['cross', 's', { sizingAlongPrimary: 'fixed', sizingAlongCross: 'fill' }, 'height'],
+    [
+      'primary',
+      'e',
+      { sizingAlongPrimary: 'fill', sizingAlongCross: 'fixed' },
+      'width',
+    ],
+    [
+      'cross',
+      's',
+      { sizingAlongPrimary: 'fixed', sizingAlongCross: 'fill' },
+      'height',
+    ],
   ] satisfies readonly [
     string,
     HandlePosition,
     Pick<LayoutChildConfig, 'sizingAlongPrimary' | 'sizingAlongCross'>,
     'width' | 'height',
-  ][])('does not persist a manual resize along the horizontal %s fill axis', async (
-    _axis,
-    handle,
-    sizing,
-    field,
-  ) => {
-    const graph = createStandaloneSceneGraph();
-    addAutoLayoutFrame(graph, 'parent', { x: 0, y: 0, width: 400, height: 400 });
-    addRect(graph, {
-      id: 'child',
-      x: 0,
-      y: 0,
-      width: 100,
-      height: 100,
-      layoutChild: { ...sizing, isAbsolute: false },
-    }, 'parent');
-    const selectedIds = new Set(['child']);
-    const { ctx } = makeCtx(graph, selectedIds);
+  ][])(
+    'does not persist a manual resize along the horizontal %s fill axis',
+    async (_axis, handle, sizing, field) => {
+      const graph = createStandaloneSceneGraph();
+      addAutoLayoutFrame(graph, 'parent', {
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 400,
+      });
+      addRect(
+        graph,
+        {
+          id: 'child',
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 100,
+          layoutChild: { ...sizing, isAbsolute: false },
+        },
+        'parent',
+      );
+      const selectedIds = new Set(['child']);
+      const { ctx } = makeCtx(graph, selectedIds);
 
-    await resize(
-      graph,
-      ctx,
-      selectedIds,
-      handle,
-      handle === 'e' ? { x: 80, y: 0 } : { x: 0, y: 80 },
-    );
+      await resize(
+        graph,
+        ctx,
+        selectedIds,
+        handle,
+        handle === 'e' ? { x: 80, y: 0 } : { x: 0, y: 80 },
+      );
 
-    expect(transformOf(graph, 'child')[field]).toBe(100);
-  });
+      expect(transformOf(graph, 'child')[field]).toBe(100);
+    },
+  );
 });
 
 // ── Change #2: the same frame reflows its children in both contexts ─────────
@@ -537,7 +585,14 @@ describe('TransformInteraction resize — a frame reflows its children the same 
     addFrame(graph, 'f', { x: 0, y: 0, width: 200, height: 200 });
     addRect(
       graph,
-      { id: 'kid', x: 150, y: 150, width: 50, height: 50, constraints: { horizontal: 'max', vertical: 'min' } },
+      {
+        id: 'kid',
+        x: 150,
+        y: 150,
+        width: 50,
+        height: 50,
+        constraints: { horizontal: 'max', vertical: 'min' },
+      },
       'f',
     );
   }
@@ -668,13 +723,20 @@ describe('TransformInteraction resize — a lone turned element grows along its 
   it('keeps it a rectangle and grows it by exactly the drag', async () => {
     expect(ANGLE % 45).not.toBe(0);
     const graph = createStandaloneSceneGraph();
-    addRect(graph, { id: 'r', x: 0, y: 0, width: 100, height: 100, rotation: ANGLE });
+    addRect(graph, {
+      id: 'r',
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      rotation: ANGLE,
+    });
     const selectedIds = new Set(['r']);
     const { ctx, commits } = makeCtx(graph, selectedIds);
 
     // The chrome puts the east handle on the element's own east edge.
     const grab = handlePoint(graph, ctx, selectedIds, 'e');
-    expect(grab.x).toBeCloseTo(93.301270, 5);
+    expect(grab.x).toBeCloseTo(93.30127, 5);
     expect(grab.y).toBeCloseTo(75, 5);
 
     await resize(graph, ctx, selectedIds, 'e', turn({ x: 100, y: 0 }, ANGLE));
@@ -686,7 +748,7 @@ describe('TransformInteraction resize — a lone turned element grows along its 
     expect(box.rotation).toBeCloseTo(ANGLE, 9);
     // NOT sheared — the drag ran along an axis the element is aligned with.
     expect(box.skew ?? 0).toBeCloseTo(0, 9);
-    expect(box.x).toBeCloseTo(-6.698730, 0);
+    expect(box.x).toBeCloseTo(-6.69873, 0);
     expect(box.y).toBeCloseTo(25, 0);
   });
 });
@@ -716,11 +778,21 @@ describe('TransformInteraction resize — an element inside a turned frame', () 
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'turned', { x: 500, y: 300, width: 2000, height: 2000 });
     graph.updateComponent('turned', 'transform', { rotation: FRAME_ROTATION });
-    addRect(graph, { id: 'child', x: 100, y: 100, width: 100, height: 100 }, 'turned');
+    addRect(
+      graph,
+      { id: 'child', x: 100, y: 100, width: 100, height: 100 },
+      'turned',
+    );
 
     const selectedIds = new Set(['child']);
     const { ctx, commits } = makeCtx(graph, selectedIds);
-    await resize(graph, ctx, selectedIds, 'e', turn({ x: 100, y: 0 }, FRAME_ROTATION));
+    await resize(
+      graph,
+      ctx,
+      selectedIds,
+      'e',
+      turn({ x: 100, y: 0 }, FRAME_ROTATION),
+    );
 
     expect(commits).toEqual(['Resize']);
     const box = transformOf(graph, 'child');
@@ -750,7 +822,11 @@ describe('TransformInteraction resize — an element inside a turned frame', () 
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'turned', { x: 500, y: 300, width: 2000, height: 2000 });
     graph.updateComponent('turned', 'transform', { rotation: FRAME_ROTATION });
-    addRect(graph, { id: 'child', x: 100, y: 100, width: 100, height: 100 }, 'turned');
+    addRect(
+      graph,
+      { id: 'child', x: 100, y: 100, width: 100, height: 100 },
+      'turned',
+    );
 
     const selectedIds = new Set(['child']);
     const { ctx, presence } = makeCtx(graph, selectedIds);
@@ -759,11 +835,18 @@ describe('TransformInteraction resize — an element inside a turned frame', () 
     interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT);
     const drag = turn({ x: 100, y: 0 }, FRAME_ROTATION);
     const target = { x: grab.x + drag.x, y: grab.y + drag.y };
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
 
     const preview = (
       presence.getLocalPresence() as {
-        overrides: Map<string, { transform?: { rotation: number; width: number } }>;
+        overrides: Map<
+          string,
+          { transform?: { rotation: number; width: number } }
+        >;
       }
     ).overrides.get('child')!.transform!;
     expect(preview.width).toBe(200);
@@ -852,11 +935,9 @@ describe('TransformInteraction resize — an element inside a turned frame', () 
       editingNodeId: null,
       hoveredId: null,
     }).handles.find((handle) => handle.position === 'w');
-    if (!fixedAfter) throw new Error('selection advertises no west handle after resize');
-    expectPointClose(
-      { x: fixedAfter.screenX, y: fixedAfter.screenY },
-      fixed,
-    );
+    if (!fixedAfter)
+      throw new Error('selection advertises no west handle after resize');
+    expectPointClose({ x: fixedAfter.screenX, y: fixedAfter.screenY }, fixed);
   });
 });
 
@@ -865,7 +946,12 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'outer', { x: 85, y: -40, width: 900, height: 700 });
     graph.updateComponent('outer', 'transform', { rotation: 17, skew: 31 });
-    addFrame(graph, 'parent', { x: 130, y: 95, width: 460, height: 360 }, 'outer');
+    addFrame(
+      graph,
+      'parent',
+      { x: 130, y: 95, width: 460, height: 360 },
+      'outer',
+    );
     graph.updateComponent('parent', 'transform', { rotation: -23, skew: -19 });
     addRect(
       graph,
@@ -899,9 +985,7 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
               x: parentLocal.x + parentOffset.x,
               y: parentLocal.y + parentOffset.y,
               rotation:
-                parentWorld.rotation -
-                parentLocal.rotation +
-                targetRotation,
+                parentWorld.rotation - parentLocal.rotation + targetRotation,
             },
           },
         ],
@@ -952,8 +1036,16 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'outer', { x: 85, y: -40, width: 900, height: 700 });
     graph.updateComponent('outer', 'transform', { rotation: 17, skew: 31 });
-    addFrame(graph, 'selected', { x: 130, y: 95, width: 460, height: 360 }, 'outer');
-    graph.updateComponent('selected', 'transform', { rotation: -23, skew: -19 });
+    addFrame(
+      graph,
+      'selected',
+      { x: 130, y: 95, width: 460, height: 360 },
+      'outer',
+    );
+    graph.updateComponent('selected', 'transform', {
+      rotation: -23,
+      skew: -19,
+    });
     addRect(
       graph,
       {
@@ -1032,7 +1124,8 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
 
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y, mod));
     const committedCorners = getNodeWorldCorners(graph, 'carried');
-    if (!committedCorners) throw new Error('carried child has no committed corners');
+    if (!committedCorners)
+      throw new Error('carried child has no committed corners');
     expectCornersClose(bodyCorners, committedCorners);
     expectCornersClose(liveCorners, committedCorners);
     const committedWorld = getWorldTransform(graph, 'carried');
@@ -1046,7 +1139,12 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'outer', { x: 85, y: -40, width: 900, height: 700 });
     graph.updateComponent('outer', 'transform', { rotation: 17, skew: 31 });
-    addFrame(graph, 'parent', { x: 130, y: 95, width: 460, height: 360 }, 'outer');
+    addFrame(
+      graph,
+      'parent',
+      { x: 130, y: 95, width: 460, height: 360 },
+      'outer',
+    );
     graph.updateComponent('parent', 'transform', { rotation: -23, skew: -19 });
     addRect(
       graph,
@@ -1069,9 +1167,15 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
     const startAnchor = selectionCorners(graph, ctx, 'child').fixedAnchor;
     const grab = handlePoint(graph, ctx, selectedIds, 'e');
     const interaction = new TransformInteraction(ctx);
-    expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
     const target = { x: grab.x + 83, y: grab.y - 27 };
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
 
     const livePresence = presence.getLocalPresence() as GesturePresence;
     const override = livePresence.overrides.get('child')!.transform!;
@@ -1086,8 +1190,7 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
         committedLocal.rotation +
         wrapSignedDegrees(override.rotation - committedWorld.rotation),
       skew: override.skew ?? committedLocal.skew,
-      flipHorizontal:
-        override.flipHorizontal ?? committedLocal.flipHorizontal,
+      flipHorizontal: override.flipHorizontal ?? committedLocal.flipHorizontal,
     };
     expect(recoveredLocal.width).not.toBe(committedLocal.width);
     expect(recoveredLocal.width / committedLocal.width).not.toBeCloseTo(
@@ -1117,7 +1220,12 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'outer', { x: -70, y: 55, width: 900, height: 700 });
     graph.updateComponent('outer', 'transform', { rotation: 21 });
-    addFrame(graph, 'frame', { x: 140, y: 90, width: 240, height: 180 }, 'outer');
+    addFrame(
+      graph,
+      'frame',
+      { x: 140, y: 90, width: 240, height: 180 },
+      'outer',
+    );
     addRect(
       graph,
       {
@@ -1139,10 +1247,16 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
     const committedWorld = ctx.worldTransformCache.get(graph, 'stretch');
     const grab = handlePoint(graph, ctx, selectedIds, 'e');
     const interaction = new TransformInteraction(ctx);
-    expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
     const drag = turn({ x: 91, y: 0 }, 21);
     const target = { x: grab.x + drag.x, y: grab.y + drag.y };
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
 
     const livePresence = presence.getLocalPresence() as GesturePresence;
     const override = livePresence.overrides.get('stretch')!.transform!;
@@ -1177,7 +1291,8 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
     expect(liveCompatibilityWorld.y).not.toBeCloseTo(override.y, 7);
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
     const committedCorners = getNodeWorldCorners(graph, 'stretch');
-    if (!committedCorners) throw new Error('constraint child has no committed corners');
+    if (!committedCorners)
+      throw new Error('constraint child has no committed corners');
 
     expect(transformOf(graph, 'stretch').x).toBe(committedLocal.x);
     expect(transformOf(graph, 'stretch').y).toBe(committedLocal.y);
@@ -1217,7 +1332,12 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
 describe('TransformInteraction resize — a turned multi-selection is stretched along world axes', () => {
   const ANGLE = 30;
   const ORIGIN = { x: 500, y: 300 };
-  const HULL = { x: -18.301270, y: -18.301270, width: 211.961524, height: 303.205081 };
+  const HULL = {
+    x: -18.30127,
+    y: -18.30127,
+    width: 211.961524,
+    height: 303.205081,
+  };
   const DRAG = 100;
   const MEMBERS: readonly RectSpec[] = [
     { id: 'square', x: 0, y: 0, width: 100, height: 100, rotation: ANGLE },
@@ -1255,8 +1375,14 @@ describe('TransformInteraction resize — a turned multi-selection is stretched 
     for (const m of MEMBERS) {
       const box = transformOf(graph, m.id);
       expect(box.skew, m.id).toBeCloseTo(expectedSkew, 6);
-      expect(box.width, m.id).toBeCloseTo(m.width * Math.hypot(f * cos, sin), 0);
-      expect(box.height, m.id).toBeCloseTo(m.height * Math.hypot(f * sin, cos), 0);
+      expect(box.width, m.id).toBeCloseTo(
+        m.width * Math.hypot(f * cos, sin),
+        0,
+      );
+      expect(box.height, m.id).toBeCloseTo(
+        m.height * Math.hypot(f * sin, cos),
+        0,
+      );
     }
 
     // …and the west edge of the hull did not move, while the east edge moved by
@@ -1331,14 +1457,22 @@ describe('TransformInteraction resize — each scope grows from its own anchor',
   it('shears two turned single-member scopes rather than turning each box', async () => {
     const ANGLE = 30;
     const DRAG = 100;
-    const WIDTH_A = 136.602540;
+    const WIDTH_A = 136.60254;
     const WIDTH_D = 223.205081;
 
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
     addFrame(graph, 'f2', { x: 1000, y: 700, width: 2000, height: 2000 });
-    addRect(graph, { id: 'a', x: 100, y: 100, width: 100, height: 100, rotation: ANGLE }, 'f1');
-    addRect(graph, { id: 'd', x: 150, y: 150, width: 200, height: 100, rotation: ANGLE }, 'f2');
+    addRect(
+      graph,
+      { id: 'a', x: 100, y: 100, width: 100, height: 100, rotation: ANGLE },
+      'f1',
+    );
+    addRect(
+      graph,
+      { id: 'd', x: 150, y: 150, width: 200, height: 100, rotation: ANGLE },
+      'f2',
+    );
 
     const selectedIds = new Set(['a', 'd']);
     const { ctx, commits } = makeCtx(graph, selectedIds);
@@ -1361,8 +1495,14 @@ describe('TransformInteraction resize — each scope grows from its own anchor',
       const box = transformOf(graph, c.id);
       expect(box.skew, c.id).toBeCloseTo(skewUnder(c.f), 6);
       expect(box.skew, c.id).toBeLessThan(-1); // not vacuously zero
-      expect(box.width, c.id).toBeCloseTo(c.width * Math.hypot(c.f * cos, sin), 0);
-      expect(box.height, c.id).toBeCloseTo(c.height * Math.hypot(c.f * sin, cos), 0);
+      expect(box.width, c.id).toBeCloseTo(
+        c.width * Math.hypot(c.f * cos, sin),
+        0,
+      );
+      expect(box.height, c.id).toBeCloseTo(
+        c.height * Math.hypot(c.f * sin, cos),
+        0,
+      );
     }
   });
 });
@@ -1384,7 +1524,14 @@ describe('TransformInteraction resize — collapsing the selection onto its anch
     // member sits at an angle inside a box that is not turned with it and takes
     // the full shear.
     addRect(graph, { id: 'flat', x: 0, y: 0, width: 400, height: 100 });
-    addRect(graph, { id: 'turned', x: 150, y: 0, width: 100, height: 100, rotation: 30 });
+    addRect(graph, {
+      id: 'turned',
+      x: 150,
+      y: 0,
+      width: 100,
+      height: 100,
+      rotation: 30,
+    });
 
     const selectedIds = new Set(['flat', 'turned']);
     const { ctx, commits } = makeCtx(graph, selectedIds);
@@ -1417,8 +1564,16 @@ describe('TransformInteraction resize — it consumes the box the chrome publish
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'turned', { x: 500, y: 300, width: 2000, height: 2000 });
     graph.updateComponent('turned', 'transform', { rotation: 37 });
-    addRect(graph, { id: 'wide', x: 100, y: 80, width: 260, height: 70 }, 'turned');
-    addRect(graph, { id: 'tall', x: 340, y: 170, width: 45, height: 210 }, 'turned');
+    addRect(
+      graph,
+      { id: 'wide', x: 100, y: 80, width: 260, height: 70 },
+      'turned',
+    );
+    addRect(
+      graph,
+      { id: 'tall', x: 340, y: 170, width: 45, height: 210 },
+      'turned',
+    );
     const selectedIds = new Set(['wide', 'tall']);
     const { ctx } = makeCtx(graph, selectedIds);
 
@@ -1432,12 +1587,20 @@ describe('TransformInteraction resize — it consumes the box the chrome publish
       hoveredId: null,
     });
     const east = before.handles.find((handle) => handle.position === 'e')!;
-    const heldBefore = before.handles.find((handle) => handle.position === 'w')!;
+    const heldBefore = before.handles.find(
+      (handle) => handle.position === 'w',
+    )!;
     const interaction = new TransformInteraction(ctx);
     const grab = { x: east.screenX, y: east.screenY };
-    expect(interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT)).toBe(true);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
     const target = { x: grab.x + 73, y: grab.y - 11 };
-    interaction.onPointerMove(ptr('pointermove', target.x, target.y), target, RECT);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 
     const after = buildSelectionHitGeometry({
@@ -1459,7 +1622,15 @@ describe('TransformInteraction resize — it consumes the box the chrome publish
 
   it('preserves the characterized rotation-only resize policy for a lone sheared element', async () => {
     const graph = createStandaloneSceneGraph();
-    addRect(graph, { id: 'sheared', x: 40, y: 70, width: 160, height: 90, rotation: 23, skew: 18 });
+    addRect(graph, {
+      id: 'sheared',
+      x: 40,
+      y: 70,
+      width: 160,
+      height: 90,
+      rotation: 23,
+      skew: 18,
+    });
     const selectedIds = new Set(['sheared']);
     const { ctx } = makeCtx(graph, selectedIds);
 
@@ -1488,20 +1659,84 @@ const MODIFIER_EXPECTED: Record<
   Record<'a' | 'b', Readonly<RectSpec>>
 > = {
   none: {
-    a: { id: 'a', x: 106, y: 128, width: 208, height: 97, rotation: 20.99000128633884, skew: -4.166013603549118 },
-    b: { id: 'b', x: 187, y: 167, width: 285, height: 159, rotation: 21.36672481211633, skew: -3.361682110833499 },
+    a: {
+      id: 'a',
+      x: 106,
+      y: 128,
+      width: 208,
+      height: 97,
+      rotation: 20.99000128633884,
+      skew: -4.166013603549118,
+    },
+    b: {
+      id: 'b',
+      x: 187,
+      y: 167,
+      width: 285,
+      height: 159,
+      rotation: 21.36672481211633,
+      skew: -3.361682110833499,
+    },
   },
   shift: {
-    a: { id: 'a', x: 104, y: 132, width: 211, height: 105, rotation: 23, skew: 0 },
-    b: { id: 'b', x: 185, y: 172, width: 289, height: 171, rotation: 23, skew: 0 },
+    a: {
+      id: 'a',
+      x: 104,
+      y: 132,
+      width: 211,
+      height: 105,
+      rotation: 23,
+      skew: 0,
+    },
+    b: {
+      id: 'b',
+      x: 185,
+      y: 172,
+      width: 289,
+      height: 171,
+      rotation: 23,
+      skew: 0,
+    },
   },
   alt: {
-    a: { id: 'a', x: 32, y: 93, width: 276, height: 124, rotation: 19.969818519939054, skew: -6.404691430759158 },
-    b: { id: 'b', x: 115, y: 131, width: 351, height: 189, rotation: 20.342227104333915, skew: -5.57686283717203 },
+    a: {
+      id: 'a',
+      x: 32,
+      y: 93,
+      width: 276,
+      height: 124,
+      rotation: 19.969818519939054,
+      skew: -6.404691430759158,
+    },
+    b: {
+      id: 'b',
+      x: 115,
+      y: 131,
+      width: 351,
+      height: 189,
+      rotation: 20.342227104333915,
+      skew: -5.57686283717203,
+    },
   },
   shiftAlt: {
-    a: { id: 'a', x: 29, y: 85, width: 282, height: 141, rotation: 23, skew: 0 },
-    b: { id: 'b', x: 111, y: 119, width: 357, height: 211, rotation: 23, skew: 0 },
+    a: {
+      id: 'a',
+      x: 29,
+      y: 85,
+      width: 282,
+      height: 141,
+      rotation: 23,
+      skew: 0,
+    },
+    b: {
+      id: 'b',
+      x: 111,
+      y: 119,
+      width: 357,
+      height: 211,
+      rotation: 23,
+      skew: 0,
+    },
   },
 };
 
@@ -1531,16 +1766,32 @@ function physicalModifier(
   key: 'Shift' | 'Alt',
   state: ResizeModifierState,
 ): void {
-  window.dispatchEvent(new KeyboardEvent(type, {
-    key,
-    ...modifierFlags(state),
-    bubbles: true,
-  }));
+  window.dispatchEvent(
+    new KeyboardEvent(type, {
+      key,
+      ...modifierFlags(state),
+      bubbles: true,
+    }),
+  );
 }
 
 function expectTransformClose(
-  actual: Readonly<{ x: number; y: number; width: number; height: number; rotation: number; skew?: number }>,
-  expected: Readonly<{ x: number; y: number; width: number; height: number; rotation?: number; skew?: number }>,
+  actual: Readonly<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotation: number;
+    skew?: number;
+  }>,
+  expected: Readonly<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotation?: number;
+    skew?: number;
+  }>,
 ): void {
   expect(actual.x).toBeCloseTo(expected.x, 9);
   expect(actual.y).toBeCloseTo(expected.y, 9);
@@ -1568,8 +1819,16 @@ function makeRoutedResizeHarness(): RoutedResizeHarness {
   const graph = createStandaloneSceneGraph();
   addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
   addFrame(graph, 'f2', { x: 1500, y: 900, width: 2000, height: 2000 });
-  addRect(graph, { id: 'a', x: 100, y: 120, width: 140, height: 70, rotation: 23 }, 'f1');
-  addRect(graph, { id: 'b', x: 180, y: 160, width: 220, height: 130, rotation: 23 }, 'f2');
+  addRect(
+    graph,
+    { id: 'a', x: 100, y: 120, width: 140, height: 70, rotation: 23 },
+    'f1',
+  );
+  addRect(
+    graph,
+    { id: 'b', x: 180, y: 160, width: 220, height: 130, rotation: 23 },
+    'f2',
+  );
   const selectedIds = new Set(['a', 'b']);
   const base = makeCtx(graph, selectedIds);
   const listeners = new Set<() => void>();
@@ -1590,17 +1849,18 @@ function makeRoutedResizeHarness(): RoutedResizeHarness {
   });
 
   const canvas = document.createElement('canvas');
-  canvas.getBoundingClientRect = () => ({
-    left: 0,
-    top: 0,
-    right: 3000,
-    bottom: 2400,
-    width: 3000,
-    height: 2400,
-    x: 0,
-    y: 0,
-    toJSON: () => ({}),
-  }) as DOMRect;
+  canvas.getBoundingClientRect = () =>
+    ({
+      left: 0,
+      top: 0,
+      right: 3000,
+      bottom: 2400,
+      width: 3000,
+      height: 2400,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect;
   const keyboard = new KeyboardEmitter();
   keyboard.start();
   const spatialIndex = new SpatialIndex();
@@ -1621,7 +1881,11 @@ function makeRoutedResizeHarness(): RoutedResizeHarness {
     const presence = base.presence.getLocalPresence() as GesturePresence;
     const transform = presence.overrides.get(id)!.transform!;
     const parent = id === 'a' ? { x: 500, y: 300 } : { x: 1500, y: 900 };
-    return { ...transform, x: transform.x - parent.x, y: transform.y - parent.y };
+    return {
+      ...transform,
+      x: transform.x - parent.x,
+      y: transform.y - parent.y,
+    };
   };
 
   return {
@@ -1654,7 +1918,13 @@ describe('TransformInteraction resize — authorized modifier contract', () => {
     ['none', []],
     ['shift', [['keydown', 'Shift', 'shift']]],
     ['alt', [['keydown', 'Alt', 'alt']]],
-    ['shiftAlt', [['keydown', 'Shift', 'shift'], ['keydown', 'Alt', 'shiftAlt']]],
+    [
+      'shiftAlt',
+      [
+        ['keydown', 'Shift', 'shift'],
+        ['keydown', 'Alt', 'shiftAlt'],
+      ],
+    ],
   ] as const)(
     'commits the exact currently visible %s state for both asymmetric rotated scopes',
     async (state, heldBeforePointerdown) => {
@@ -1710,8 +1980,14 @@ describe('TransformInteraction resize — authorized modifier contract', () => {
         expectTransformClose(harness.preview('b'), MODIFIER_EXPECTED.none.b);
         for (const [type, key, state] of edges) {
           physicalModifier(type, key, state);
-          expectTransformClose(harness.preview('a'), MODIFIER_EXPECTED[state].a);
-          expectTransformClose(harness.preview('b'), MODIFIER_EXPECTED[state].b);
+          expectTransformClose(
+            harness.preview('a'),
+            MODIFIER_EXPECTED[state].a,
+          );
+          expectTransformClose(
+            harness.preview('b'),
+            MODIFIER_EXPECTED[state].b,
+          );
         }
 
         const visibleA = harness.preview('a');

@@ -1,12 +1,60 @@
 import { useMemo } from 'react';
-import { useSceneNodes, useSceneStore } from '@/features/editor/core/stores/scene';
-import { useSelectedIds } from './useSelection';
+import {
+  resolveSceneTarget,
+  sceneTargetKey,
+  type SceneTarget,
+} from '@repo/engine/scene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import { useSceneSelection } from './useSelection';
 
-/** One coherent reactive snapshot of the current scene selection. */
+/** Active scene graph behind the editor's domain-hook boundary. */
+export function useSceneGraph() {
+  return useSceneStore((state) => state.graph);
+}
+
+/** Resolve arbitrary exact targets against one coherent reactive scene snapshot. */
+export function useResolvedSceneTargets(targets: readonly SceneTarget[]) {
+  const doc = useWorkspaceDoc();
+  const graph = useSceneGraph();
+  const version = useSceneStore((state) => state.version);
+  const pageId = useActivePageStore((state) => state.activePageId);
+  const resolvedPageId =
+    pageId ?? (graph ? findScenePage(doc, graph)?.id : undefined);
+  const targetKey = targets.map(sceneTargetKey).join('\n');
+  const resolved = useMemo(() => {
+    if (!graph) return [];
+    return targets.flatMap((target) => {
+      if (target.kind === 'instance-layer' && !resolvedPageId) return [];
+      const resolved = resolveSceneTarget({
+        pageId: resolvedPageId ?? '',
+        graph,
+        components: doc.componentIndex,
+        target,
+      });
+      return resolved ? [resolved] : [];
+    });
+    // `version` refreshes effective source/override nodes while target identity
+    // stays stable; `targetKey` avoids depending on transient Map identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, graph, resolvedPageId, targetKey, version]);
+  return { targets: resolved, graph, pageId: resolvedPageId } as const;
+}
+
+/** One coherent reactive snapshot of exact selected scene targets. */
 export function useSelectedScene() {
-  const selectedIds = useSelectedIds();
-  const ids = useMemo(() => [...selectedIds], [selectedIds]);
-  const nodes = useSceneNodes(ids);
-  const graph = useSceneStore((state) => state.graph);
-  return { ids, nodes, graph } as const;
+  const selection = useSceneSelection();
+  const selectedTargets = [...selection.targets.values()];
+  const { targets, graph } = useResolvedSceneTargets(selectedTargets);
+  const ids = useMemo(
+    () =>
+      targets.flatMap(({ target }) =>
+        target.kind === 'node' ? [target.nodeId] : [],
+      ),
+    [targets],
+  );
+  const nodes = useMemo(() => targets.map(({ node }) => node), [targets]);
+  return { selection, targets, ids, nodes, graph } as const;
 }

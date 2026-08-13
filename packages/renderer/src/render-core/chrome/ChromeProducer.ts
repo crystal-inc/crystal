@@ -1,6 +1,11 @@
 // packages/renderer/src/render-core/chrome/ChromeProducer.ts
 import type { SnapLine } from '@repo/engine/snapping';
 import type { NodeComponents } from '@repo/engine/nodes';
+import {
+  resolveSceneTarget,
+  sceneTargetKey,
+  type ResolvedSceneTarget,
+} from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { DirtyFlags } from '../../types';
 import { ALL_SENTINEL } from '../../core/DirtyTracker';
@@ -14,6 +19,11 @@ import { serializeChrome } from './encodeChrome';
 import { buildChromeState, type MarqueeDragWorld } from './ChromeStateBuilder';
 import { collectSelectionChrome } from './collectSelectionChrome';
 import { collectHoverChrome } from './collectHoverChrome';
+import {
+  resolvedTargetHoverChrome,
+  resolvedTargetCornerHandlesChrome,
+  resolvedTargetSelectionChrome,
+} from './collectResolvedTargetChrome';
 import { collectCornerHandlesChrome } from './collectCornerHandlesChrome';
 import { collectLayoutGridsChrome } from './collectLayoutGridsChrome';
 import { collectComponentSetOutlinesChrome } from './collectComponentSetOutlinesChrome';
@@ -25,11 +35,25 @@ import {
   createCanvasLabelMeasurer,
   type CollectContainerLabelsChromeInputs,
 } from './collectContainerLabelsChrome';
-import { hitTestLabel as pickLabelAt, type LabelHitInfo } from '../../interactions/helpers/chromeHitTest';
+import {
+  hitTestLabel as pickLabelAt,
+  type LabelHitInfo,
+} from '../../interactions/helpers/chromeHitTest';
 import type { LabelMeasure } from '../../rendering/helpers/containerLabelLayout';
 import type { MarqueeState } from '../../interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from './penChromeTypes';
 import { COMPONENT_SELECTION_COLOR } from '../../config';
+import {
+  hoveredNodeId,
+  resolvedInstanceRootTargets,
+  resolvedTargetContexts,
+  resolveSelectedTargets,
+  selectedNodeIds,
+} from '../../selection/projectSceneSelection';
+import {
+  effectiveInstanceRootGraph,
+  effectiveSceneGraph,
+} from '../../rendering/helpers/effectiveSceneGraph';
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
@@ -49,7 +73,7 @@ interface PenPreviewSource {
 /**
  * Components whose change can move, hide, or recolor a container label. The label
  * layout reads a node's world transform (`transform`), visibility (`appearance`),
- * and component-system markers (`component` / `componentSet` / `instance` → the
+ * and component-system roles (`componentVariant` / `componentSet` / `instance` → the
  * component-family label color) — plus name + parent-eligibility, which arrive as a
  * STRUCTURAL change (absent `nodeTouches`, handled below). A `nodeTouches` set
  * limited to OTHER keys (`fills` / `strokes` / `effects` / `cornerRadius` / …) is
@@ -61,7 +85,7 @@ interface PenPreviewSource {
 const LABEL_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
   'transform',
   'appearance',
-  'component',
+  'componentVariant',
   'componentSet',
   'instance',
 ]);
@@ -106,9 +130,8 @@ const GRID_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> = new Set([
  * `layoutGrids` (the grid config / visibility). Grids carry NO scale-dependent
  * layout, so — unlike the labels — a scale change is NOT a grid input.
  */
-const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<
-  keyof NodeComponents
-> = new Set(['transform', 'component', 'componentSet']);
+const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
+  new Set(['transform', 'componentVariant', 'componentSet']);
 
 /**
  * Gathers the per-frame chrome from a render-AGNOSTIC engine context and encodes
@@ -224,8 +247,12 @@ export class ChromeProducer {
    */
   build(dirty?: DirtyFlags): FlatChromeState {
     const ctx = this.context;
-    const { selectedIds, hoveredId, dropTargetFrameId } = ctx.state.getSelection();
+    const sceneSelection = ctx.state.getSelection();
+    const selectedIds = new Set(selectedNodeIds(sceneSelection));
+    const hoveredId = hoveredNodeId(sceneSelection);
+    const { dropTargetFrameId } = sceneSelection;
     const graph = ctx.state.getGraph();
+    const resolvedGraph = effectiveSceneGraph(graph, ctx.localScene);
     const presence = ctx.presence;
     const wtc = ctx.worldTransformCache;
     const viewport = ctx.state.getViewport();
@@ -236,9 +263,23 @@ export class ChromeProducer {
     // A live transform gesture hides the corner-radius handles.
     const local = presence.getLocalPresence();
     const transformActive =
-      local !== null && (local.kind === 'resize' || local.kind === 'rotate' || local.kind === 'scale');
+      local !== null &&
+      (local.kind === 'resize' ||
+        local.kind === 'rotate' ||
+        local.kind === 'scale');
+    const sceneRead = {
+      pageId: ctx.state.getActivePageId(),
+      graph: resolvedGraph,
+      components: ctx.state.getComponentIndex(),
+    };
+    const resolvedTargets = resolveSelectedTargets(sceneSelection, sceneRead);
+    const resolvedNodeTargets = resolvedInstanceRootTargets(resolvedTargets);
+    const targetContexts =
+      resolvedTargets.length > 0
+        ? resolvedTargetContexts(resolvedTargets)
+        : undefined;
 
-    const selection =
+    const concreteSelection =
       selectedIds.size > 0 || dropTargetFrameId !== null
         ? collectSelectionChrome({
             selectedIds,
@@ -247,26 +288,83 @@ export class ChromeProducer {
             presence,
             worldTransformCache: wtc,
             selectionColor,
+            editingNodeId: ctx.state.getEditingState().nodeId,
+            hoveredId,
+            targetContexts,
+            resolvedNodeTargets,
           })
         : null;
+    const resolvedSelectionTargets = resolvedTargets.filter(
+      (
+        resolved,
+      ): resolved is ResolvedSceneTarget & {
+        readonly target: { readonly kind: 'instance-layer' };
+      } => resolved.target.kind === 'instance-layer',
+    );
+    const resolvedSelections = resolvedSelectionTargets.map((resolved) =>
+      resolvedTargetSelectionChrome(
+        resolved,
+        sceneSelection.primaryKey === sceneTargetKey(resolved.target),
+      ),
+    );
+    const selection =
+      concreteSelection !== null || resolvedSelections.length > 0
+        ? {
+            selection: [
+              ...(concreteSelection?.selection ?? []),
+              ...resolvedSelections,
+            ],
+            sizeBadges: concreteSelection?.sizeBadges ?? [],
+          }
+        : null;
 
-    const hover = collectHoverChrome({
-      hoveredId,
-      selectedIds,
-      tool: activeTool,
-      graph,
-      presence,
-      worldTransformCache: wtc,
-    });
+    const hoveredTarget = sceneSelection.hoveredTarget;
+    const resolvedHover = hoveredTarget
+      ? resolveSceneTarget({ ...sceneRead, target: hoveredTarget })
+      : undefined;
+    const resolvedHoverSelected =
+      hoveredTarget !== null &&
+      sceneSelection.targets.has(sceneTargetKey(hoveredTarget));
+    const resolvedHoverUsesComponentGeometry =
+      resolvedHover !== undefined &&
+      (resolvedHover.target.kind === 'instance-layer' ||
+        resolvedHover.rootInstance !== undefined);
+    const hover =
+      resolvedHoverUsesComponentGeometry && activeTool === 'move'
+        ? resolvedTargetHoverChrome(resolvedHover, resolvedHoverSelected)
+        : collectHoverChrome({
+            hoveredId,
+            selectedIds,
+            tool: activeTool,
+            graph,
+            presence,
+            worldTransformCache: wtc,
+          });
 
-    const cornerHandle = collectCornerHandlesChrome({
-      selectedIds,
-      transformActive,
-      scale: viewport.scale,
-      graph,
-      presence,
-      worldTransformCache: wtc,
-    });
+    const resolvedCornerTarget =
+      resolvedTargets.length === 1 &&
+      (resolvedTargets[0]!.target.kind === 'instance-layer' ||
+        resolvedTargets[0]!.rootInstance !== undefined)
+        ? resolvedTargets[0]!
+        : undefined;
+    const cornerHandle =
+      !transformActive &&
+      sceneSelection.targets.size === 1 &&
+      resolvedCornerTarget !== undefined
+        ? resolvedTargetCornerHandlesChrome(
+            resolvedCornerTarget,
+            viewport.scale,
+          )
+        : sceneSelection.targets.size === 1
+          ? collectCornerHandlesChrome({
+              selectedIds,
+              transformActive,
+              scale: viewport.scale,
+              graph,
+              presence,
+              worldTransformCache: wtc,
+            })
+          : null;
 
     const pathEditVertices = collectPathEditChrome({
       editingPathId,
@@ -292,7 +390,11 @@ export class ChromeProducer {
         nodeChangeTouches(dirty, GRID_RELEVANT_KEYS);
     }
     if (rebuildGrids) {
-      this.cachedGrids = collectLayoutGridsChrome({ graph, presence, worldTransformCache: wtc });
+      this.cachedGrids = collectLayoutGridsChrome({
+        graph,
+        presence,
+        worldTransformCache: wtc,
+      });
     }
     const layoutGrids = this.cachedGrids ?? [];
 
@@ -320,7 +422,8 @@ export class ChromeProducer {
     // ── Gesture-transient chrome (9b.13) ──────────────────────────────────────
     // Sourced from the shared backend-neutral plugins (see class doc). Each is
     // absent (null / empty) when its gesture isn't in flight.
-    const marqueeState = ctx.getPlugin<MarqueeSource>('selection')?.marquee ?? null;
+    const marqueeState =
+      ctx.getPlugin<MarqueeSource>('selection')?.marquee ?? null;
     const marquee: MarqueeDragWorld | null = marqueeState
       ? {
           startX: marqueeState.startX,
@@ -332,7 +435,9 @@ export class ChromeProducer {
 
     const snapLines = ctx.getPlugin<SnapGuideSource>('snap')?.getGuides() ?? [];
 
-    const penState = ctx.getPlugin<PenPreviewSource>('pen-creation')?.getPenPreviewState() ?? null;
+    const penState =
+      ctx.getPlugin<PenPreviewSource>('pen-creation')?.getPenPreviewState() ??
+      null;
     const penChrome = collectPenCreationChrome({ pen: penState, viewport });
 
     // Path-edit and pen-creation share the `pathVertices` slot (mutually exclusive
@@ -383,10 +488,17 @@ export class ChromeProducer {
    */
   private labelInputs(): CollectContainerLabelsChromeInputs {
     const ctx = this.context;
-    const { selectedIds, hoveredId } = ctx.state.getSelection();
+    const selection = ctx.state.getSelection();
+    const selectedIds = new Set(selectedNodeIds(selection));
+    const hoveredId = hoveredNodeId(selection);
     const { theme, selectionColor } = ctx.state.getTheme();
+    const graph = effectiveInstanceRootGraph({
+      pageId: ctx.state.getActivePageId(),
+      graph: effectiveSceneGraph(ctx.state.getGraph(), ctx.localScene),
+      components: ctx.state.getComponentIndex(),
+    });
     return {
-      graph: ctx.state.getGraph(),
+      graph,
       presence: ctx.presence,
       worldTransformCache: ctx.worldTransformCache,
       viewport: ctx.state.getViewport(),

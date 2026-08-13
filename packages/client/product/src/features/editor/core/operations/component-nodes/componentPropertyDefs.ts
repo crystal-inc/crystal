@@ -4,10 +4,17 @@ import type {
   EditComponentPropertyInput,
   DeleteComponentPropertyInput,
 } from '@repo/workspace/operations';
-import type { ComponentPropertyDef, ComponentPropertyRefsComponent } from '@repo/engine/nodes';
+import type {
+  ComponentPropertyDef,
+  ComponentPropertyRefsComponent,
+} from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
+import { removeInstancePropertyOverrideGroup } from '@repo/engine/scene';
 import { generateId } from '@repo/shared';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneStore,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
@@ -34,13 +41,14 @@ async function _addComponentProperty(
     const graph = requireGraph();
     const set = graph.getNode(input.setId);
     if (!set || !hasComponent(set, 'componentSet')) {
-      return { ok: false, error: { code: 'not-component-set', message: 'node is not a component set' } };
+      return {
+        ok: false,
+        error: {
+          code: 'not-component-set',
+          message: 'node is not a component set',
+        },
+      };
     }
-    if (input.type === 'variant') {
-      // VARIANT axes are derived from variant child names, never authored here.
-      return { ok: false, error: { code: 'variant-not-authorable', message: 'variant axes are derived from variant names' } };
-    }
-
     // Stable generated id — a rename edits `name` only, refs never re-key.
     const def: ComponentPropertyDef = {
       id: generateId(),
@@ -55,13 +63,18 @@ async function _addComponentProperty(
     };
 
     const definitions = [...readDefs(input.setId), def];
-    scene.updateComponent(input.setId, 'componentPropertyDefs', { definitions });
+    scene.updateComponent(input.setId, 'componentPropertyDefs', {
+      definitions,
+    });
 
     return { ok: true, data: { defId: def.id } };
   } catch (e) {
     return {
       ok: false,
-      error: { code: 'add-component-property-failed', message: e instanceof Error ? e.message : String(e) },
+      error: {
+        code: 'add-component-property-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
     };
   }
 }
@@ -70,60 +83,103 @@ export async function addComponentProperty(
   input: AddComponentPropertyInput,
 ): Promise<OperationResult<{ defId: string }>> {
   const doc = getCurrentDoc();
-  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return runWorkspaceAction(doc, 'Add component property', () => _addComponentProperty(input));
+  if (!doc)
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
+  return runWorkspaceAction(doc, 'Add component property', () =>
+    _addComponentProperty(input),
+  );
 }
 
 // ── edit ─────────────────────────────────────────────────────────────────
 
-async function _editComponentProperty(input: EditComponentPropertyInput): Promise<OperationResult> {
+async function _editComponentProperty(
+  input: EditComponentPropertyInput,
+): Promise<OperationResult> {
   try {
     const scene = useSceneStore.getState();
     const defs = readDefs(input.setId);
     const idx = defs.findIndex((d) => d.id === input.defId);
     if (idx === -1) {
-      return { ok: false, error: { code: 'def-not-found', message: 'component property not found' } };
+      return {
+        ok: false,
+        error: {
+          code: 'def-not-found',
+          message: 'component property not found',
+        },
+      };
     }
     const next = defs.map((d) =>
       d.id === input.defId
         ? {
             ...d,
-            ...(input.patch.name !== undefined ? { name: input.patch.name } : {}),
-            ...(input.patch.defaultValue !== undefined ? { defaultValue: input.patch.defaultValue } : {}),
+            ...(input.patch.name !== undefined
+              ? { name: input.patch.name }
+              : {}),
+            ...(input.patch.defaultValue !== undefined
+              ? { defaultValue: input.patch.defaultValue }
+              : {}),
           }
         : d,
     );
-    scene.updateComponent(input.setId, 'componentPropertyDefs', { definitions: next });
+    scene.updateComponent(input.setId, 'componentPropertyDefs', {
+      definitions: next,
+    });
     return { ok: true };
   } catch (e) {
     return {
       ok: false,
-      error: { code: 'edit-component-property-failed', message: e instanceof Error ? e.message : String(e) },
+      error: {
+        code: 'edit-component-property-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
     };
   }
 }
 
-export async function editComponentProperty(input: EditComponentPropertyInput): Promise<OperationResult> {
+export async function editComponentProperty(
+  input: EditComponentPropertyInput,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
-  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return runWorkspaceAction(doc, 'Edit component property', () => _editComponentProperty(input));
+  if (!doc)
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
+  return runWorkspaceAction(doc, 'Edit component property', () =>
+    _editComponentProperty(input),
+  );
 }
 
 // ── delete (cascades) ──────────────────────────────────────────────────────
 
-async function _deleteComponentProperty(input: DeleteComponentPropertyInput): Promise<OperationResult> {
+async function _deleteComponentProperty(
+  input: DeleteComponentPropertyInput,
+): Promise<OperationResult> {
   try {
     const scene = useSceneStore.getState();
     const graph = requireGraph();
     const set = graph.getNode(input.setId);
     if (!set || !hasComponent(set, 'componentSet')) {
-      return { ok: false, error: { code: 'not-component-set', message: 'node is not a component set' } };
+      return {
+        ok: false,
+        error: {
+          code: 'not-component-set',
+          message: 'node is not a component set',
+        },
+      };
     }
 
     // 1. Drop the def from the set's blob.
-    const remainingDefs = readDefs(input.setId).filter((d) => d.id !== input.defId);
+    const remainingDefs = readDefs(input.setId).filter(
+      (d) => d.id !== input.defId,
+    );
     if (remainingDefs.length > 0) {
-      scene.updateComponent(input.setId, 'componentPropertyDefs', { definitions: remainingDefs });
+      scene.updateComponent(input.setId, 'componentPropertyDefs', {
+        definitions: remainingDefs,
+      });
     } else if (hasComponent(set, 'componentPropertyDefs')) {
       scene.removeComponent(input.setId, 'componentPropertyDefs');
     }
@@ -139,7 +195,10 @@ async function _deleteComponentProperty(input: DeleteComponentPropertyInput): Pr
       for (const field of REF_FIELDS) {
         const v = refs[field];
         if (v === undefined) continue;
-        if (v === input.defId) { touched = true; continue; }
+        if (v === input.defId) {
+          touched = true;
+          continue;
+        }
         kept[field] = v;
       }
       if (!touched) continue;
@@ -149,29 +208,57 @@ async function _deleteComponentProperty(input: DeleteComponentPropertyInput): Pr
       }
     }
 
-    // 3. CASCADE — strip only this key from each instance's existing nested
-    //    Y.Map. Replacing the carrier would discard offline concurrent edits
-    //    to unrelated property ids.
+    // 3. CASCADE — remove this globally unique definition from both concrete
+    //    nested-instance defaults and canonical overrides at every logical
+    //    layer. Other definitions and override groups stay untouched.
     for (const node of graph.getAllNodes().values()) {
-      if (!hasComponent(node, 'instance')) continue;
-      if (node.components.instance.mainComponentId !== input.setId) continue;
-      if (!hasComponent(node, 'componentProperties')) continue;
-      const values = node.components.componentProperties.values;
-      if (!Object.prototype.hasOwnProperty.call(values, input.defId)) continue;
-      scene.removeComponentPropertyValue(node.id, input.defId);
+      if (hasComponent(node, 'instanceOverrides')) {
+        const properties = node.components.instanceOverrides.properties;
+        const next = removeInstancePropertyOverrideGroup(properties, {
+          kind: 'component-property',
+          definitionId: input.defId,
+        });
+        if (next.length !== properties.length) {
+          scene.updateComponent(node.id, 'instanceOverrides', {
+            properties: next,
+          });
+        }
+      }
+      if (
+        hasComponent(node, 'instance') &&
+        node.components.instance.componentSetId === input.setId &&
+        hasComponent(node, 'componentProperties') &&
+        Object.prototype.hasOwnProperty.call(
+          node.components.componentProperties.values,
+          input.defId,
+        )
+      ) {
+        scene.removeComponentPropertyValue(node.id, input.defId);
+      }
     }
 
     return { ok: true };
   } catch (e) {
     return {
       ok: false,
-      error: { code: 'delete-component-property-failed', message: e instanceof Error ? e.message : String(e) },
+      error: {
+        code: 'delete-component-property-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
     };
   }
 }
 
-export async function deleteComponentProperty(input: DeleteComponentPropertyInput): Promise<OperationResult> {
+export async function deleteComponentProperty(
+  input: DeleteComponentPropertyInput,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
-  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return runWorkspaceAction(doc, 'Delete component property', () => _deleteComponentProperty(input));
+  if (!doc)
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
+  return runWorkspaceAction(doc, 'Delete component property', () =>
+    _deleteComponentProperty(input),
+  );
 }

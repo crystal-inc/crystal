@@ -79,7 +79,7 @@ import { LOD_SHADOWS, LOD_SOLID_FILLS, LOD_HIDE_TEXT, LOD_MIN_LABEL } from '../.
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(6);
+    expect(DELTA_V2_VERSION).toBe(7);
     expect(HEADER_SIZE).toBe(12);
     expect(RECORD_TAG_V2_SIZE).toBe(8); // op u8 + pad3 + bodyLen u32
     // The CORE record size is the TS↔Rust layout contract: the Rust reader
@@ -100,7 +100,7 @@ describe('delta layout v2', () => {
     expect(KINDS_V2.section).toBe(8);
     expect(KINDS_V2.text).toBe(10);
     expect(KINDS_V2.instance).toBe(11);
-    // C.7: the instance's interned activeVariantId rides in the CORE _reserved
+    // C.7: the instance's interned variantId rides in the CORE _reserved
     // u32 slot — pinned so a CORE-layout reshuffle can't silently move it.
     expect(CORE_OFFSETS._reserved).toBe(64);
     expect(PAINT_TYPES.diamond).toBe(5);

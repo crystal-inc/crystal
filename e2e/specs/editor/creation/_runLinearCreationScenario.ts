@@ -29,7 +29,7 @@ function worldPointFor(
 
 async function numericProperty(
   harness: ReturnType<typeof createHarness>,
-  name: "W" | "H" | "Rotation",
+  name: "Width" | "Height" | "Rotation",
 ): Promise<number> {
   const value = Number(await (await harness.editor.property(name)).value());
   if (!Number.isFinite(value)) {
@@ -103,8 +103,8 @@ export async function runLinearCreationScenario(
 
   await harness.editor.waitForPosition(testCase.expectedPosition);
   expect(await harness.editor.position()).toEqual(testCase.expectedPosition);
-  expect(await numericProperty(harness, "W")).toBe(contract.click.size.width);
-  expect(await numericProperty(harness, "H")).toBe(contract.click.size.height);
+  expect(await numericProperty(harness, "Width")).toBe(contract.click.size.width);
+  expect(await numericProperty(harness, "Height")).toBe(contract.click.size.height);
   expect(await numericProperty(harness, "Rotation")).toBe(
     contract.click.rotation,
   );

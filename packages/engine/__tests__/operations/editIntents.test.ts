@@ -1,0 +1,807 @@
+import { describe, expect, it } from 'vitest';
+import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
+import { componentLayerId, type ComponentIndexReader } from '../../src/scene';
+import {
+  buildTextDocFragment,
+  textFragmentToPmJson,
+  type SubPath,
+} from '../../src/nodes';
+import { propertyTargetToBindingTarget } from '../../src/variables/binding/targets';
+import {
+  editIntentKey,
+  planEditIntent,
+  planEditIntents,
+} from '../../src/operations';
+
+const PAGE_ID = 'page';
+
+const emptyComponents: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
+  getComponentSet: () => undefined,
+  getVariant: () => undefined,
+  getVariantLayer: () => undefined,
+  getInstances: () => [],
+};
+
+describe('semantic edit intent planning', () => {
+  it('plans one allowed property as the same effective value and node write', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect', { appearance: { opacity: 1 } });
+    node.id = 'rect';
+    graph.addNode(node);
+
+    const result = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: node.id },
+        property: {
+          kind: 'component-field',
+          component: 'appearance',
+          path: ['opacity'],
+        },
+        value: 0.4,
+      },
+    );
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null)
+      throw new Error('expected an edit plan');
+    expect(result.plan.effectiveNode.components.appearance.opacity).toBe(0.4);
+    expect(result.plan.write).toMatchObject({
+      kind: 'node-property',
+      nodeId: node.id,
+      value: { kind: 'value', value: 0.4 },
+    });
+  });
+
+  it('materializes the canonical optional component when editing its property', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect');
+    node.id = 'child';
+    delete node.components.layoutChild;
+    graph.addNode(node);
+
+    const result = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: node.id },
+        property: {
+          kind: 'component-field',
+          component: 'layoutChild',
+          path: ['isAbsolute'],
+        },
+        value: true,
+      },
+    );
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.effectiveNode.components.layoutChild).toEqual({
+      sizingAlongPrimary: 'fixed',
+      sizingAlongCross: 'fixed',
+      isAbsolute: true,
+    });
+  });
+
+  it('materializes canonical constraint defaults before editing one axis', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect');
+    node.id = 'child';
+    delete node.components.constraints;
+    graph.addNode(node);
+
+    const result = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: node.id },
+        property: {
+          kind: 'component-field',
+          component: 'constraints',
+          path: ['horizontal'],
+        },
+        value: 'max',
+      },
+    );
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.effectiveNode.components.constraints).toEqual({
+      horizontal: 'max',
+      vertical: 'min',
+    });
+  });
+
+  it('produces no plan when an exact property already has the requested value', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect', { appearance: { opacity: 1 } });
+    node.id = 'rect';
+    graph.addNode(node);
+
+    const result = planEditIntents(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      [
+        {
+          kind: 'set-property',
+          target: { kind: 'node', nodeId: node.id },
+          property: {
+            kind: 'component-field',
+            component: 'appearance',
+            path: ['opacity'],
+          },
+          value: 1,
+        },
+      ],
+    );
+
+    expect(result).toEqual({ ok: true, plans: [] });
+  });
+
+  it('plans whole-document text fields and skips an unchanged document', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('text');
+    node.id = 'label';
+    node.components.text!.doc = buildTextDocFragment([
+      {
+        runs: [
+          {
+            text: 'Label',
+            marks: [{ type: 'fontSize', attrs: { value: 16 } }],
+          },
+        ],
+      },
+    ]);
+    graph.addNode(node);
+    const intent = (value: number) => ({
+      kind: 'set-property' as const,
+      target: { kind: 'node' as const, nodeId: node.id },
+      property: { kind: 'text-field' as const, field: 'fontSize' as const },
+      value,
+    });
+
+    expect(
+      planEditIntents({ pageId: PAGE_ID, graph, components: emptyComponents }, [
+        intent(16),
+      ]),
+    ).toEqual({ ok: true, plans: [] });
+
+    const changed = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      intent(24),
+    );
+    expect(changed.decision).toEqual({ enabled: true });
+    if (!changed.ok || changed.plan === null) {
+      throw new Error('expected a text edit plan');
+    }
+    expect(changed.plan.write).toMatchObject({
+      kind: 'node-property',
+      nodeId: node.id,
+      property: { kind: 'text-field', field: 'fontSize' },
+    });
+  });
+
+  it('materializes paragraph and list fields without treating them as bindable marks', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('text');
+    node.id = 'label';
+    node.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'Label', marks: [] }] },
+    ]);
+    graph.addNode(node);
+
+    const align = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: node.id },
+        property: { kind: 'text-field', field: 'textAlign' },
+        value: 'center',
+      },
+    );
+    if (!align.ok || align.plan === null) {
+      throw new Error('expected a text alignment plan');
+    }
+    expect(
+      textFragmentToPmJson(align.plan.effectiveNode.components.text!.doc),
+    ).toMatchObject({
+      content: [{ type: 'paragraph', attrs: { textAlign: 'center' } }],
+    });
+
+    const list = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: node.id },
+        property: { kind: 'text-field', field: 'listStyle' },
+        value: 'bullet',
+      },
+    );
+    if (!list.ok || list.plan === null) {
+      throw new Error('expected a list-style plan');
+    }
+    expect(
+      textFragmentToPmJson(list.plan.effectiveNode.components.text!.doc),
+    ).toMatchObject({ content: [{ type: 'bullet_list' }] });
+
+    expect(
+      propertyTargetToBindingTarget({
+        kind: 'text-field',
+        field: 'textAlign',
+      }),
+    ).toBeNull();
+    expect(
+      propertyTargetToBindingTarget({
+        kind: 'text-field',
+        field: 'listStyle',
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects a restricted instance-layer property before producing a write', () => {
+    const fixture = instanceLayerFixture();
+
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-property',
+      target: fixture.target,
+      property: {
+        kind: 'component-field',
+        component: 'transform',
+        path: ['width'],
+      },
+      value: 240,
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      decision: { enabled: false, reason: 'restricted-by-instance' },
+    });
+  });
+
+  it('plans path structure for a node and rejects it for an instance layer', () => {
+    const graph = createStandaloneSceneGraph();
+    const path = createTestNode('path', {
+      path: { subPaths: [], fillRule: 'nonzero' },
+    });
+    path.id = 'path';
+    graph.addNode(path);
+    const subPaths: SubPath[] = [
+      {
+        closed: false,
+        vertices: [
+          {
+            x: 10,
+            y: 20,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight',
+          },
+        ],
+      },
+    ];
+
+    const nodeResult = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-structure',
+        target: { kind: 'node', nodeId: path.id },
+        property: {
+          kind: 'component-field',
+          component: 'path',
+          path: ['subPaths'],
+        },
+        value: subPaths,
+      },
+    );
+
+    expect(nodeResult.decision).toEqual({ enabled: true });
+    if (!nodeResult.ok || nodeResult.plan === null) {
+      throw new Error('expected a structure edit plan');
+    }
+    expect(nodeResult.plan.effectiveNode.components.path?.subPaths).toEqual(
+      subPaths,
+    );
+    expect(nodeResult.plan.write).toEqual({
+      kind: 'node-structure',
+      nodeId: path.id,
+    });
+
+    const fixture = instanceLayerFixture('path');
+    const instanceResult = planEditIntent(fixture.context, {
+      kind: 'set-structure',
+      target: fixture.target,
+      property: {
+        kind: 'component-field',
+        component: 'path',
+        path: ['subPaths'],
+      },
+      value: subPaths,
+    });
+    expect(instanceResult).toEqual({
+      ok: false,
+      decision: { enabled: false, reason: 'restricted-by-instance' },
+    });
+  });
+
+  it('plans an allowed instance-layer property as one normalized override', () => {
+    const fixture = instanceLayerFixture();
+
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-property',
+      target: fixture.target,
+      property: {
+        kind: 'component-field',
+        component: 'appearance',
+        path: ['opacity'],
+      },
+      value: 0.25,
+    });
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null)
+      throw new Error('expected an edit plan');
+    expect(result.plan.effectiveNode.components.appearance.opacity).toBe(0.25);
+    expect(result.plan.write).toMatchObject({
+      kind: 'instance-property-override',
+      instanceId: fixture.instanceId,
+      override: {
+        layerPath: fixture.target.layerPath,
+        property: {
+          kind: 'component-field',
+          component: 'appearance',
+          path: ['opacity'],
+        },
+        value: { kind: 'value', value: 0.25 },
+      },
+      properties: [
+        {
+          layerPath: fixture.target.layerPath,
+          value: { kind: 'value', value: 0.25 },
+        },
+      ],
+    });
+  });
+
+  it('stores an instance-root property at the canonical empty layer path', () => {
+    const fixture = instanceLayerFixture();
+
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-property',
+      target: { kind: 'node', nodeId: fixture.instanceId },
+      property: {
+        kind: 'component-field',
+        component: 'appearance',
+        path: ['opacity'],
+      },
+      value: 0.4,
+    });
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.write).toMatchObject({
+      kind: 'instance-property-override',
+      instanceId: fixture.instanceId,
+      override: {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'appearance',
+          path: ['opacity'],
+        },
+        value: { kind: 'value', value: 0.4 },
+      },
+    });
+  });
+
+  it('keeps instance-root placement as a direct node write', () => {
+    const fixture = instanceLayerFixture();
+
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-property',
+      target: { kind: 'node', nodeId: fixture.instanceId },
+      property: {
+        kind: 'component-field',
+        component: 'transform',
+        path: ['x'],
+      },
+      value: 48,
+    });
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.write).toMatchObject({
+      kind: 'node-property',
+      nodeId: fixture.instanceId,
+      value: { kind: 'value', value: 48 },
+    });
+  });
+
+  it('stores instance-root size binding ownership in the same empty-path override', () => {
+    const fixture = instanceLayerFixture();
+
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-binding-source',
+      target: { kind: 'node', nodeId: fixture.instanceId },
+      binding: { kind: 'transform', field: 'width' },
+      source: { source: '{dimensions.card}' },
+    });
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.write).toMatchObject({
+      kind: 'instance-property-override',
+      instanceId: fixture.instanceId,
+      override: {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['width'],
+        },
+        value: {
+          kind: 'value',
+          valueSource: { source: '{dimensions.card}' },
+        },
+      },
+    });
+  });
+
+  it('materializes typed component values for the first descendant override', () => {
+    const fixture = instanceLayerFixture('frame');
+
+    const result = planEditIntent(fixture.context, {
+      kind: 'set-property',
+      target: fixture.target,
+      property: {
+        kind: 'component-field',
+        component: 'componentProperties',
+        path: ['values', 'show-detail'],
+      },
+      value: false,
+    });
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(result.plan.effectiveNode.components.componentProperties).toEqual({
+      values: { 'show-detail': false },
+    });
+    expect(result.plan.write).toMatchObject({
+      kind: 'instance-property-override',
+      instanceId: fixture.instanceId,
+      override: {
+        layerPath: fixture.target.layerPath,
+        property: {
+          kind: 'component-field',
+          component: 'componentProperties',
+          path: ['values', 'show-detail'],
+        },
+        value: { kind: 'value', value: false },
+      },
+    });
+  });
+
+  it('plans a stable collection item update as one whole-collection value', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect', {
+      fills: {
+        fills: [
+          {
+            referenceId: 'fill-1',
+            paint: {
+              type: 'solid',
+              color: { r: 1, g: 0, b: 0, a: 1 },
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    node.id = 'rect';
+    graph.addNode(node);
+
+    const result = planEditIntents(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      [
+        {
+          kind: 'update-collection-item',
+          target: { kind: 'node', nodeId: node.id },
+          collection: 'fills',
+          itemId: 'fill-1',
+          itemIndex: 0,
+          changes: { opacity: 0.25 },
+        },
+      ],
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('expected an edit plan');
+    expect(result.plans).toHaveLength(1);
+    expect(result.plans[0]?.property).toEqual({
+      kind: 'component-field',
+      component: 'fills',
+      path: ['fills'],
+    });
+    expect(
+      result.plans[0]?.effectiveNode.components.fills?.fills[0]?.opacity,
+    ).toBe(0.25);
+  });
+
+  it('materializes the active variant collection from its resolved source page on first instance edit', () => {
+    const graph = createStandaloneSceneGraph();
+    const sourceGraph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 1, g: 0, b: 0, a: 1 },
+            },
+            opacity: 1,
+            visible: true,
+          },
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 0, g: 0, b: 1, a: 1 },
+            },
+            opacity: 0.5,
+            visible: true,
+          },
+        ],
+      },
+    });
+    variant.id = 'variant';
+    sourceGraph.addNode(set);
+    sourceGraph.addNode(variant, set.id);
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    instance.id = 'instance';
+    delete instance.components.fills;
+    graph.addNode(instance);
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === PAGE_ID && nodeId === set.id
+          ? {
+              address: { pageId: 'components', nodeId },
+              node: set,
+              scene: sourceGraph,
+            }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'components' && nodeId === set.id ? set : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'components' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? variant
+          : undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+
+    const result = planEditIntent(
+      { pageId: PAGE_ID, graph, components },
+      {
+        kind: 'update-collection-item',
+        target: { kind: 'node', nodeId: instance.id },
+        collection: 'fills',
+        itemId: 'first-fill',
+        itemIndex: 0,
+        changes: { opacity: 0.25 },
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an inherited collection edit plan');
+    }
+    expect(result.plan.effectiveNode.components.fills?.fills).toEqual([
+      expect.objectContaining({
+        referenceId: 'first-fill',
+        opacity: 0.25,
+      }),
+      expect.objectContaining({ opacity: 0.5 }),
+    ]);
+  });
+
+  it('produces no plan when a collection update changes no semantic value', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect', {
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 1, g: 0, b: 0, a: 1 },
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    node.id = 'rect';
+    graph.addNode(node);
+
+    const result = planEditIntents(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      [
+        {
+          kind: 'update-collection-item',
+          target: { kind: 'node', nodeId: node.id },
+          collection: 'fills',
+          itemId: 'new-fill-id',
+          itemIndex: 0,
+          changes: { opacity: 1 },
+        },
+      ],
+    );
+
+    expect(result).toEqual({ ok: true, plans: [] });
+  });
+
+  it('keys property values and binding ownership independently', () => {
+    const target = { kind: 'node', nodeId: 'rect' } as const;
+    const propertyIntent = {
+      kind: 'set-property',
+      target,
+      property: {
+        kind: 'component-field',
+        component: 'transform',
+        path: ['width'],
+      },
+      value: 100,
+    } as const;
+    const bindingIntent = {
+      kind: 'clear-binding',
+      target,
+      binding: { kind: 'transform', field: 'width' },
+    } as const;
+
+    expect(editIntentKey(propertyIntent)).not.toBe(
+      editIntentKey(bindingIntent),
+    );
+    expect(editIntentKey({ ...propertyIntent, value: 200 })).toBe(
+      editIntentKey(propertyIntent),
+    );
+  });
+
+  it('keeps a property write and its explicit binding removal as two planned writes', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect', {
+      valueSources: {
+        sources: { 'transform:width': { source: '1rem' } },
+      },
+    });
+    node.id = 'bound-rect';
+    graph.addNode(node);
+    const target = { kind: 'node', nodeId: node.id } as const;
+
+    const result = planEditIntents(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      [
+        {
+          kind: 'set-property',
+          target,
+          property: {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['width'],
+          },
+          value: 120,
+        },
+        {
+          kind: 'clear-binding',
+          target,
+          binding: { kind: 'transform', field: 'width' },
+        },
+      ],
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('expected an edit plan');
+    expect(result.plans.map(({ write }) => write.kind)).toEqual([
+      'node-property',
+      'node-binding',
+    ]);
+    expect(
+      result.plans.at(-1)?.effectiveNode.components.valueSources?.sources,
+    ).toEqual({});
+  });
+});
+
+function instanceLayerFixture(childType: 'rect' | 'path' | 'frame' = 'rect') {
+  const graph = createStandaloneSceneGraph();
+  const layerId = componentLayerId('label');
+  const set = createTestNode('frame', {
+    componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+  });
+  set.id = 'set';
+  graph.addNode(set);
+  const variant = createTestNode('frame', {
+    componentVariant: { coordinates: {} },
+  });
+  variant.id = 'variant';
+  graph.addNode(variant, set.id);
+  const child =
+    childType === 'path'
+      ? createTestNode('path', {
+          componentLayer: { id: layerId },
+          path: { subPaths: [], fillRule: 'nonzero' },
+        })
+      : childType === 'frame'
+        ? createTestNode('frame', {
+            componentLayer: { id: layerId },
+            instance: {
+              componentSetId: 'nested-set',
+              variantId: 'nested-variant',
+            },
+            instanceOverrides: { properties: [] },
+          })
+        : createTestNode('rect', {
+            componentLayer: { id: layerId },
+            appearance: { opacity: 1 },
+          });
+  child.id = 'child';
+  graph.addNode(child, variant.id);
+  const instance = createTestNode('frame', {
+    instance: { componentSetId: set.id, variantId: variant.id },
+    instanceOverrides: { properties: [] },
+  });
+  instance.id = 'instance';
+  graph.addNode(instance);
+  const components: ComponentIndexReader = {
+    resolveComponentSet: ({ pageId, nodeId }) =>
+      pageId === PAGE_ID && nodeId === set.id
+        ? { address: { pageId, nodeId }, node: set, scene: graph }
+        : undefined,
+    getComponentSet: ({ pageId, nodeId }) =>
+      pageId === PAGE_ID && nodeId === set.id ? set : undefined,
+    getVariant: ({ pageId, componentSetId, variantId }) =>
+      pageId === PAGE_ID &&
+      componentSetId === set.id &&
+      variantId === variant.id
+        ? variant
+        : undefined,
+    getVariantLayer: ({ pageId, componentSetId, variantId, layerPath }) =>
+      pageId === PAGE_ID &&
+      componentSetId === set.id &&
+      variantId === variant.id &&
+      layerPath.length === 1 &&
+      layerPath[0] === layerId
+        ? child
+        : undefined,
+    getInstances: () => [],
+  };
+  return {
+    instanceId: instance.id,
+    target: {
+      kind: 'instance-layer',
+      instanceId: instance.id,
+      layerPath: [layerId],
+    } as const,
+    context: { pageId: PAGE_ID, graph, components },
+  };
+}

@@ -1,6 +1,12 @@
-import type { CreateComponentInput, OperationResult } from '@repo/workspace/operations';
+import type {
+  CreateComponentInput,
+  OperationResult,
+} from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneStore,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import {
@@ -8,7 +14,11 @@ import {
   getNodeDefaultsDefinition,
   hasComponent,
 } from '@repo/engine/nodes';
-import { isInsideComponent, filterToTopLevel } from '@repo/engine/scene';
+import {
+  filterToTopLevel,
+  generateComponentLayerId,
+  isInsideComponent,
+} from '@repo/engine/scene';
 import { wrapInContainer, convertNodeType } from '@repo/engine/operations';
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 
@@ -25,7 +35,10 @@ async function _createComponent(
 
     const selectedIds = [...input.nodeIds];
     if (selectedIds.length === 0) {
-      return { ok: false, error: { code: 'no-selection', message: 'no nodes selected' } };
+      return {
+        ok: false,
+        error: { code: 'no-selection', message: 'no nodes selected' },
+      };
     }
 
     // Atomic gating: reject the WHOLE op if ANY selected node is ineligible.
@@ -35,16 +48,43 @@ async function _createComponent(
       const node = graph.getNode(id);
       if (!node) continue;
       if (!getComponentSystemConfig(node).componentable) {
-        return { ok: false, error: { code: 'not-componentable', message: `Node of type '${node.type}' cannot be a component` } };
+        return {
+          ok: false,
+          error: {
+            code: 'not-componentable',
+            message: `Node of type '${node.type}' cannot be a component`,
+          },
+        };
       }
-      if (hasComponent(node, 'component') || hasComponent(node, 'componentSet')) {
-        return { ok: false, error: { code: 'already-component', message: 'selection contains an existing component node' } };
+      if (
+        hasComponent(node, 'componentVariant') ||
+        hasComponent(node, 'componentSet')
+      ) {
+        return {
+          ok: false,
+          error: {
+            code: 'already-component',
+            message: 'selection contains an existing component node',
+          },
+        };
       }
       if (hasComponent(node, 'instance')) {
-        return { ok: false, error: { code: 'is-instance', message: 'selection contains an instance' } };
+        return {
+          ok: false,
+          error: {
+            code: 'is-instance',
+            message: 'selection contains an instance',
+          },
+        };
       }
       if (isInsideComponent(graph, id)) {
-        return { ok: false, error: { code: 'inside-component', message: 'selection contains nodes inside a component' } };
+        return {
+          ok: false,
+          error: {
+            code: 'inside-component',
+            message: 'selection contains nodes inside a component',
+          },
+        };
       }
     }
 
@@ -52,13 +92,17 @@ async function _createComponent(
 
     // A single container (frame / group) becomes a component in place — no extra
     // wrapping. Everything else (primitives, multi-selection) is wrapped in a frame.
-    const singleContainer = topLevel.length === 1 && hasComponent(graph.getNode(topLevel[0]!)!, 'children');
+    const singleContainer =
+      topLevel.length === 1 &&
+      hasComponent(graph.getNode(topLevel[0]!)!, 'children');
 
     // Capture the container's type BEFORE any conversion — `convertNodeType`
     // flips the type but leaves the name untouched, so naming the set below
     // compares the name against the ORIGINAL type's default (see the naming
     // note below).
-    const originalContainerType = singleContainer ? graph.getNode(topLevel[0]!)!.type : 'frame';
+    const originalContainerType = singleContainer
+      ? graph.getNode(topLevel[0]!)!.type
+      : 'frame';
 
     // A componentSet variant must be a FRAME — the set wrapper + instance
     // snapshot/resize assume frame bounds, and a group is box-less (auto-fit, no
@@ -77,13 +121,16 @@ async function _createComponent(
           ok: false,
           error: {
             code: 'convert-failed',
-            message: 'could not convert the container to a frame (parent rejects a frame child)',
+            message:
+              'could not convert the container to a frame (parent rejects a frame child)',
           },
         };
       }
     }
 
-    const componentNodeId = singleContainer ? topLevel[0]! : wrapInContainer(graph, topLevel, 'frame')!;
+    const componentNodeId = singleContainer
+      ? topLevel[0]!
+      : wrapInContainer(graph, topLevel, 'frame')!;
     const containerName = graph.getNode(componentNodeId)!.name;
 
     // Name the set from the container ONLY when the user gave it a real name.
@@ -97,12 +144,18 @@ async function _createComponent(
         ? 'Component'
         : containerName;
 
-    // Wrap in a ComponentSet FIRST — the variant must NOT have its `component`
-    // flag yet, otherwise the hierarchy rule "variants can only live inside a
-    // ComponentSet" blocks the moveNode inside wrapInContainer (the wrapper doesn't
-    // have `componentSet` flag at that point).
+    // Wrap in a plain frame FIRST. Marking the inner frame as a variant before
+    // the wrapper has its ComponentSet role would make the intermediate move
+    // violate the rule that variants are direct children of a ComponentSet.
     const setId = wrapInContainer(graph, [componentNodeId], 'frame')!;
     applyComponentSetWrapFlags(scene, setId, componentNodeId);
+    for (const descendant of graph.getDescendants(componentNodeId)) {
+      if (!hasComponent(descendant, 'componentLayer')) {
+        scene.updateComponent(descendant.id, 'componentLayer', {
+          id: generateComponentLayerId(),
+        });
+      }
+    }
 
     scene.updateNode(componentNodeId, { name: 'Default' });
     scene.updateNode(setId, { name: componentName });
@@ -112,7 +165,10 @@ async function _createComponent(
   } catch (e) {
     return {
       ok: false,
-      error: { code: 'create-component-failed', message: e instanceof Error ? e.message : String(e) },
+      error: {
+        code: 'create-component-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
     };
   }
 }
@@ -122,7 +178,12 @@ export async function createComponent(
 ): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Create component', () => _createComponent(input));
+  return runWorkspaceAction(doc, 'Create component', () =>
+    _createComponent(input),
+  );
 }

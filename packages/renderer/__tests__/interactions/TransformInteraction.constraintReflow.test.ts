@@ -28,10 +28,11 @@ import { WorldTransformCache } from '@repo/engine/geometry';
 import { DEFAULT_LAYOUT_CONFIG, resolveConstraints } from '@repo/engine/layout';
 import type { ConstraintsComponent } from '@repo/engine/nodes';
 import type { DirtyFlags } from '../../src/types';
-import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
+import { nodeSelection } from '../_sceneSelection';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 
 interface TransformOverride {
   x: number;
@@ -49,22 +50,23 @@ interface Presence {
   overrides: Map<string, PresenceOverride>;
 }
 
-function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedIds: Set<string>) {
+function makeCtx(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  selectedIds: Set<string>,
+) {
   let lastPresence: Presence | null = null;
-  const commit = vi.fn(async (_label: string, fn: (scene: typeof graph) => void) => fn(graph));
+  const commit = vi.fn(
+    async (_label: string, fn: (scene: typeof graph) => void) => fn(graph),
+  );
   const commitEphemeral = vi.fn((fn: () => void) => fn());
-  const state = {
+  const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
     commit,
     commitEphemeral,
-  } as unknown as CanvasStateProvider;
+  });
 
   const ctx = {
     state,
@@ -80,7 +82,10 @@ function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedI
         lastPresence = p;
       },
     },
-    getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+    getPlugin: (name: string) =>
+      name === 'snap'
+        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        : undefined,
   } as unknown as SharedEngineContext;
 
   return { ctx, commit, commitEphemeral, getPresence: () => lastPresence };
@@ -139,7 +144,11 @@ function resizeFrameWide(t: TransformInteraction) {
 /** Grab the E handle at world (100,50) and widen the frame 100→`newWidth`. */
 function resizeFrameTo(t: TransformInteraction, newWidth: number) {
   t.onPointerDown(ptr('pointerdown', 100, 50), { x: 100, y: 50 }, RECT);
-  t.onPointerMove(ptr('pointermove', newWidth, 50), { x: newWidth, y: 50 }, RECT);
+  t.onPointerMove(
+    ptr('pointermove', newWidth, 50),
+    { x: newWidth, y: 50 },
+    RECT,
+  );
 }
 
 /** Minimal DirtyFlags for driving SceneGeometrySystem.update in a test. */
@@ -162,7 +171,13 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
   it('commits the frame and constrained children in the same atomic and the system does not reapply them', async () => {
     const graph = createStandaloneSceneGraph();
     seedFrame(graph);
-    addChild(graph, 'a', 'f', { x: 60, y: 10, width: 20, height: 20 }, { horizontal: 'max', vertical: 'min' });
+    addChild(
+      graph,
+      'a',
+      'f',
+      { x: 60, y: 10, width: 20, height: 20 },
+      { horizontal: 'max', vertical: 'min' },
+    );
     const { ctx, commit } = makeCtx(graph, new Set(['f']));
     const constraints = new SceneGeometrySystem();
     constraints.init(ctx);
@@ -184,8 +199,20 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
   it('writes reflowed LOCAL child overrides matching resolveConstraints (max + stretch)', () => {
     const graph = createStandaloneSceneGraph();
     seedFrame(graph);
-    addChild(graph, 'a', 'f', { x: 60, y: 10, width: 20, height: 20 }, { horizontal: 'max', vertical: 'min' });
-    addChild(graph, 'b', 'f', { x: 10, y: 40, width: 30, height: 20 }, { horizontal: 'stretch', vertical: 'min' });
+    addChild(
+      graph,
+      'a',
+      'f',
+      { x: 60, y: 10, width: 20, height: 20 },
+      { horizontal: 'max', vertical: 'min' },
+    );
+    addChild(
+      graph,
+      'b',
+      'f',
+      { x: 10, y: 40, width: 30, height: 20 },
+      { horizontal: 'stretch', vertical: 'min' },
+    );
 
     const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
     const t = new TransformInteraction(ctx);
@@ -198,18 +225,22 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     expect(p.overrides.get('f')!.transform!.width).toBe(200);
 
     // Expected child patches computed by the SAME pure resolver the commit uses.
-    const expected = resolveConstraints({ width: 100, height: 100 }, { width: 200, height: 100 }, [
-      {
-        id: 'a',
-        transform: { x: 60, y: 10, width: 20, height: 20 },
-        constraints: { horizontal: 'max', vertical: 'min' },
-      },
-      {
-        id: 'b',
-        transform: { x: 10, y: 40, width: 30, height: 20 },
-        constraints: { horizontal: 'stretch', vertical: 'min' },
-      },
-    ]);
+    const expected = resolveConstraints(
+      { width: 100, height: 100 },
+      { width: 200, height: 100 },
+      [
+        {
+          id: 'a',
+          transform: { x: 60, y: 10, width: 20, height: 20 },
+          constraints: { horizontal: 'max', vertical: 'min' },
+        },
+        {
+          id: 'b',
+          transform: { x: 10, y: 40, width: 30, height: 20 },
+          constraints: { horizontal: 'stretch', vertical: 'min' },
+        },
+      ],
+    );
     // max: x' = 200 - (100-80) - 20 = 160.  stretch: w' = 200 - 10 - (100-40) = 130.
     expect(expected.get('a')).toEqual({ x: 160 });
     expect(expected.get('b')).toEqual({ width: 130 });
@@ -239,7 +270,13 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     const graph = createStandaloneSceneGraph();
     seedFrame(graph);
     // off = 30 + 10 - 50 = -10; x' = 100 + (-10) - 10 = 80.
-    addChild(graph, 'c', 'f', { x: 30, y: 10, width: 20, height: 20 }, { horizontal: 'center', vertical: 'min' });
+    addChild(
+      graph,
+      'c',
+      'f',
+      { x: 30, y: 10, width: 20, height: 20 },
+      { horizontal: 'center', vertical: 'min' },
+    );
 
     const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
     const t = new TransformInteraction(ctx);
@@ -257,7 +294,13 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
   it('min-constrained child does NOT move (no override written)', () => {
     const graph = createStandaloneSceneGraph();
     seedFrame(graph);
-    addChild(graph, 'm', 'f', { x: 10, y: 10, width: 20, height: 20 }, { horizontal: 'min', vertical: 'min' });
+    addChild(
+      graph,
+      'm',
+      'f',
+      { x: 10, y: 10, width: 20, height: 20 },
+      { horizontal: 'min', vertical: 'min' },
+    );
 
     const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
     const t = new TransformInteraction(ctx);
@@ -284,7 +327,13 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
       vertical: 'stretch',
     });
     // Grandchild 'h' pinned to g's right edge.
-    addChild(graph, 'h', 'g', { x: 60, y: 10, width: 20, height: 20 }, { horizontal: 'max', vertical: 'min' });
+    addChild(
+      graph,
+      'h',
+      'g',
+      { x: 60, y: 10, width: 20, height: 20 },
+      { horizontal: 'max', vertical: 'min' },
+    );
 
     const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
     const t = new TransformInteraction(ctx);
@@ -318,7 +367,13 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
       id: 'gr',
     };
     graph.addNode(group);
-    addChild(graph, 'gc', 'gr', { x: 0, y: 0, width: 50, height: 50 }, { horizontal: 'max', vertical: 'max' });
+    addChild(
+      graph,
+      'gc',
+      'gr',
+      { x: 0, y: 0, width: 50, height: 50 },
+      { horizontal: 'max', vertical: 'max' },
+    );
 
     const { ctx, getPresence } = makeCtx(graph, new Set(['gr']));
     const t = new TransformInteraction(ctx);
@@ -345,7 +400,13 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     };
     graph.addNode(frame);
     graph.updateComponent('af', 'children', { layout: DEFAULT_LAYOUT_CONFIG });
-    addChild(graph, 'ac', 'af', { x: 60, y: 10, width: 20, height: 20 }, { horizontal: 'max', vertical: 'min' });
+    addChild(
+      graph,
+      'ac',
+      'af',
+      { x: 60, y: 10, width: 20, height: 20 },
+      { horizontal: 'max', vertical: 'min' },
+    );
 
     const { ctx, getPresence } = makeCtx(graph, new Set(['af']));
     const t = new TransformInteraction(ctx);
@@ -379,7 +440,13 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
   it('a scale child with a fractional resolved size previews ROUNDED (matching the commit), not raw', () => {
     const graph = createStandaloneSceneGraph();
     seedFrame(graph);
-    addChild(graph, 'c', 'f', { x: 10, y: 10, width: 15, height: 15 }, { horizontal: 'scale', vertical: 'scale' });
+    addChild(
+      graph,
+      'c',
+      'f',
+      { x: 10, y: 10, width: 15, height: 15 },
+      { horizontal: 'scale', vertical: 'scale' },
+    );
 
     const { ctx, getPresence } = makeCtx(graph, new Set(['f']));
     const t = new TransformInteraction(ctx);
@@ -391,13 +458,17 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
 
     // The raw resolver — the same pure function SceneGeometryProjection feeds the
     // engine — yields a half-pixel width here.
-    const raw = resolveConstraints({ width: 100, height: 100 }, { width: 150, height: 100 }, [
-      {
-        id: 'c',
-        transform: { x: 10, y: 10, width: 15, height: 15 },
-        constraints: { horizontal: 'scale', vertical: 'scale' },
-      },
-    ]);
+    const raw = resolveConstraints(
+      { width: 100, height: 100 },
+      { width: 150, height: 100 },
+      [
+        {
+          id: 'c',
+          transform: { x: 10, y: 10, width: 15, height: 15 },
+          constraints: { horizontal: 'scale', vertical: 'scale' },
+        },
+      ],
+    );
     expect(raw.get('c')).toEqual({ x: 15, width: 22.5 });
 
     const override = p.overrides.get('c')!.transform!;

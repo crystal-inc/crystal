@@ -94,7 +94,7 @@ describe('cloneNode preserves stroke weight independently', () => {
       position: 'inside',
       visible: true,
     });
-    const clone = cloneNode(node);
+    const clone = cloneNode(node, 'variant');
     expect(clone.components.strokes?.strokes[0]?.weight).toEqual(weight);
     const cloneWeight = clone.components.strokes!.strokes[0]!.weight;
     const sourceWeight = node.components.strokes!.strokes[0]!.weight;

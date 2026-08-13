@@ -6,7 +6,7 @@ import {
   SpatialIndex,
   type Point,
 } from '@repo/engine/geometry';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -24,6 +24,7 @@ import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
 import type { CanvasStateProvider } from '../../../src/types';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 import type { EscapeContext } from '../../../src/interactions/InteractionLayer';
+import { nodeIdsFromTargets, nodeSelection } from '../../_sceneSelection';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
 type TestGraph = ReturnType<typeof createStandaloneSceneGraph>;
@@ -70,9 +71,9 @@ function makeHarness(options: HarnessOptions = {}) {
       action(graph);
     },
   );
-  const select = vi.fn((ids: string[]) => {
+  const select = vi.fn((targets: Parameters<CanvasStateProvider['select']>[0]) => {
     selectedIds.clear();
-    ids.forEach((id) => selectedIds.add(id));
+    nodeIdsFromTargets(targets).forEach((id) => selectedIds.add(id));
   });
   const setActiveTool = vi.fn();
   let active: ActiveTool = { activeTool: 'shapes', activeSubTool: 'rect' };
@@ -90,7 +91,7 @@ function makeHarness(options: HarnessOptions = {}) {
     getActiveTool: () => active,
     getViewport: () => viewport,
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds }),
+    getSelection: () => nodeSelection(selectedIds),
     getCreationProperties,
     commit,
     select,
@@ -290,7 +291,7 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
 
     // Ghost gone; post-create UX ran.
     expect(h.localScene.isEmpty()).toBe(true);
-    expect(h.select).toHaveBeenCalledWith([nodes[0]!.id]);
+    expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(nodes[0]!.id)]);
     expect(h.setActiveTool).toHaveBeenCalledWith('move');
   });
 
@@ -326,7 +327,7 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
     expect(h.graph.getAllNodes().size).toBe(1);
     expect(h.commit).toHaveBeenCalledTimes(1);
     expect(h.select).toHaveBeenCalledWith([
-      [...h.graph.getAllNodes().values()][0]!.id,
+      nodeSceneTarget([...h.graph.getAllNodes().values()][0]!.id),
     ]);
     expect(h.setActiveTool).not.toHaveBeenCalled();
     expect(resolution.releasePointer).toBe(true);
@@ -357,7 +358,7 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
       expect(h.graph.getAllNodes().size).toBe(1);
       expect(node.type).toBe(expectedType);
       expect(h.commit).toHaveBeenCalledTimes(1);
-      expect(h.select).toHaveBeenCalledWith([node.id]);
+      expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(node.id)]);
       expect(h.setActiveTool).not.toHaveBeenCalled();
       expect(h.localScene.isEmpty()).toBe(true);
       expect(resolution.releasePointer).toBe(true);
@@ -455,7 +456,7 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
       width: 100,
       height: 100,
     });
-    expect(h.select).toHaveBeenCalledWith([nodes[0]!.id]);
+    expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(nodes[0]!.id)]);
   });
 });
 
@@ -506,7 +507,7 @@ describe('CreationHandler — point-to-point (line)', () => {
       );
 
       expect(h.select).toHaveBeenCalledTimes(1);
-      expect(h.select).toHaveBeenCalledWith([node.id]);
+      expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(node.id)]);
       expect(h.setActiveTool).toHaveBeenCalledTimes(1);
       expect(h.setActiveTool).toHaveBeenCalledWith('move');
       expect(h.localScene.isEmpty()).toBe(true);
@@ -568,7 +569,7 @@ describe('CreationHandler — point-to-point (line)', () => {
           endArrowhead: 'arrow',
         });
       }
-      expect(h.select).toHaveBeenCalledWith([node.id]);
+      expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(node.id)]);
       expect(h.setActiveTool).toHaveBeenCalledWith('move');
       expect(h.localScene.isEmpty()).toBe(true);
     },
@@ -605,7 +606,7 @@ describe('CreationHandler — text tool', () => {
 
     expect(h.graph.getAllNodes().size).toBe(1);
     expect(h.commit).not.toHaveBeenCalled();
-    expect(h.select).toHaveBeenCalledWith([existing.id]);
+    expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(existing.id)]);
     expect(h.setActiveTool).toHaveBeenCalledWith('move');
     expect(h.enterEditing).toHaveBeenCalledWith(existing.id, undefined, {
       kind: 'screen-point',
@@ -799,7 +800,7 @@ describe('CreationHandler — text tool', () => {
     expect(h.graph.getAllNodes().size).toBe(2);
     expect(h.localScene.isEmpty()).toBe(true);
     expect(h.select).toHaveBeenCalledTimes(1);
-    expect(h.select).toHaveBeenCalledWith([newerNodeId]);
+    expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(newerNodeId)]);
     expect(h.setActiveTool).toHaveBeenCalledTimes(1);
     expect(h.setActiveTool).toHaveBeenCalledWith('move');
     expect(h.enterEditing).toHaveBeenCalledTimes(1);

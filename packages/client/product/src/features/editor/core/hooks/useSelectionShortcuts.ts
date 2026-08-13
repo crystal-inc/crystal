@@ -14,9 +14,15 @@
 import { useCallback } from 'react';
 import { useKeyDown } from '@repo/shared/react';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { matchesShortcut, isKey, isTypingInInput, type ModifierKey } from '@/shared/utils/keyboard';
+import {
+  matchesShortcut,
+  isKey,
+  isTypingInInput,
+  type ModifierKey,
+} from '@/shared/utils/keyboard';
 import {
   alignFromSelection,
   distributeFromSelection,
@@ -26,6 +32,7 @@ import {
   nextSibling,
   prevSibling,
 } from '@/features/editor/core/utils/selectionNavigation';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 interface AlignCombo {
   key: string;
@@ -36,12 +43,48 @@ interface AlignCombo {
 }
 
 const ALIGN_COMBOS: AlignCombo[] = [
-  { key: 'a', modifiers: ['alt'], axis: 'horizontal', anchor: 'start',  label: 'Align left' },
-  { key: 'd', modifiers: ['alt'], axis: 'horizontal', anchor: 'end',    label: 'Align right' },
-  { key: 'w', modifiers: ['alt'], axis: 'vertical',   anchor: 'start',  label: 'Align top' },
-  { key: 's', modifiers: ['alt'], axis: 'vertical',   anchor: 'end',    label: 'Align bottom' },
-  { key: 'h', modifiers: ['alt'], axis: 'horizontal', anchor: 'center', label: 'Align center H' },
-  { key: 'v', modifiers: ['alt'], axis: 'vertical',   anchor: 'center', label: 'Align center V' },
+  {
+    key: 'a',
+    modifiers: ['alt'],
+    axis: 'horizontal',
+    anchor: 'start',
+    label: 'Align left',
+  },
+  {
+    key: 'd',
+    modifiers: ['alt'],
+    axis: 'horizontal',
+    anchor: 'end',
+    label: 'Align right',
+  },
+  {
+    key: 'w',
+    modifiers: ['alt'],
+    axis: 'vertical',
+    anchor: 'start',
+    label: 'Align top',
+  },
+  {
+    key: 's',
+    modifiers: ['alt'],
+    axis: 'vertical',
+    anchor: 'end',
+    label: 'Align bottom',
+  },
+  {
+    key: 'h',
+    modifiers: ['alt'],
+    axis: 'horizontal',
+    anchor: 'center',
+    label: 'Align center H',
+  },
+  {
+    key: 'v',
+    modifiers: ['alt'],
+    axis: 'vertical',
+    anchor: 'center',
+    label: 'Align center V',
+  },
 ];
 
 interface DistributeCombo {
@@ -52,8 +95,18 @@ interface DistributeCombo {
 }
 
 const DISTRIBUTE_COMBOS: DistributeCombo[] = [
-  { key: 'h', modifiers: ['alt', 'ctrl'], axis: 'horizontal', label: 'Distribute horizontal' },
-  { key: 'v', modifiers: ['alt', 'ctrl'], axis: 'vertical',   label: 'Distribute vertical' },
+  {
+    key: 'h',
+    modifiers: ['alt', 'ctrl'],
+    axis: 'horizontal',
+    label: 'Distribute horizontal',
+  },
+  {
+    key: 'v',
+    modifiers: ['alt', 'ctrl'],
+    axis: 'vertical',
+    label: 'Distribute vertical',
+  },
 ];
 
 export function useSelectionShortcuts(): void {
@@ -64,7 +117,8 @@ export function useSelectionShortcuts(): void {
       const graph = useSceneStore.getState().graph;
       if (!graph) return;
 
-      const { selectedIds, setSelection } = useSelectionStore.getState();
+      const { selection, setSelection } = useSelectionStore.getState();
+      const selectedIds = sceneSelectionNodeIds(selection);
       const ids = [...selectedIds];
 
       // --- Distribute (Alt+Cmd+H/V) — checked BEFORE align so it wins on H/V.
@@ -91,7 +145,7 @@ export function useSelectionShortcuts(): void {
       if (matchesShortcut(e, { key: 'a', modifiers: ['ctrl'] })) {
         e.preventDefault();
         const scope = currentScopeChildren(graph, selectedIds);
-        setSelection(scope);
+        setSelection(nodeSceneTargets(scope));
         return;
       }
 
@@ -100,11 +154,12 @@ export function useSelectionShortcuts(): void {
         if (selectedIds.size !== 1) return;
         e.preventDefault();
         const [only] = ids;
-        const next = e.shiftKey ? prevSibling(graph, only) : nextSibling(graph, only);
-        if (next.length > 0) setSelection(next);
+        const next = e.shiftKey
+          ? prevSibling(graph, only)
+          : nextSibling(graph, only);
+        if (next.length > 0) setSelection(nodeSceneTargets(next));
         return;
       }
-
     }, []),
   );
 }

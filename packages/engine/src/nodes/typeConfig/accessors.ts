@@ -29,7 +29,9 @@ import type {
   HitTestConfig,
   ParentingConfig,
   SelectionConfig,
+  SelectionCapabilityVisibility,
   SelectionVisualState,
+  ValidatorFn,
 } from './types';
 
 // ── Node type definition accessors ──────────────────────────────
@@ -150,10 +152,9 @@ export function getParentingConfigByType(type: NodeType): ParentingConfig {
  * component flags:
  *
  * - Component-anchored overrides (`COMPONENT_CONFIG[*].hoverBehaviorOverride`)
- *   force the result when present (e.g. `instance` → `'body'`,
- *   `component` → `'body'`). A sibling `suppressesHoverOverride` flag
- *   (carried by `componentSet`) carves out the componentSet root so it falls
- *   through to the type-config rule instead.
+ *   force the result when present (currently `instance` → `'body'`). A
+ *   sibling `suppressesHoverOverride` flag (carried by `componentSet`) carves
+ *   out the component-set root so it falls through to the type-config rule.
  * - Otherwise, use `getParentingConfig(node).hoverBehavior`:
  *     - `'body'`        → always body.
  *     - `'label-only'`  → always label (sections at any depth).
@@ -303,23 +304,15 @@ export function isTextEditable(node: BaseNode | null | undefined): boolean {
 }
 
 /**
- * High-level predicate: should the selection renderer SKIP drawing resize
- * handles for this node right now?
- *
- * Reads through `getSelectionConfig` and evaluates the optional
- * `hideHandles` callback against the supplied runtime state. Returns
- * `false` (show handles) when no callback is registered — so all node
- * types that don't set `hideHandles` keep their current behaviour with
- * no code changes in the renderer.
- *
- * Pattern mirrors `isTextEditable` — a thin adapter over the declarative
- * typeConfig so renderers never branch on `node.type` directly.
+ * Presentation-only capability visibility supplied by the node-type policy.
+ * Missing keys retain the renderer's default visibility and never change
+ * whether the underlying domain operation is enabled.
  */
-export function shouldHideSelectionHandles(
+export function getSelectionCapabilityVisibility(
   state: SelectionVisualState,
-): boolean {
+): SelectionCapabilityVisibility {
   const cfg = getSelectionConfig(state.node);
-  return cfg.hideHandles?.(state) ?? false;
+  return cfg.capabilityVisibility?.(state) ?? {};
 }
 
 /**
@@ -345,6 +338,25 @@ export function canAcceptChildInGraph(
   );
 }
 
+function componentValidatorBlocks<Key extends keyof NodeComponents>(
+  key: Key,
+  parent: BaseNode,
+  child: BaseNode,
+  getAncestors?: () => BaseNode[],
+  getDescendants?: (id: string) => BaseNode[],
+): boolean {
+  const validate = COMPONENT_CONFIG[key].validate as ValidatorFn<Key> | null;
+  return (
+    validate?.({
+      component: key,
+      parent,
+      child,
+      getAncestors,
+      getDescendants,
+    }) ?? false
+  );
+}
+
 export function canAcceptChild(
   parent: BaseNode,
   child: BaseNode,
@@ -367,12 +379,7 @@ export function canAcceptChild(
   // 3. Component-anchored validators (insertion rules + relational checks)
   for (const key of COMPONENTS_WITH_VALIDATORS) {
     if (
-      COMPONENT_CONFIG[key].validate!({
-        parent,
-        child,
-        getAncestors,
-        getDescendants,
-      })
+      componentValidatorBlocks(key, parent, child, getAncestors, getDescendants)
     ) {
       return false;
     }

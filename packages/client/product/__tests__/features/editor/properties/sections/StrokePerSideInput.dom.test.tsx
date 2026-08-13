@@ -1,3 +1,8 @@
+import {
+  attachLiveTestScene,
+  clearLiveTestScene,
+  PropertyPanelSelectionHarness,
+} from '@test/_sceneTargetTestUtils';
 /**
  * Per-side rectangle stroke authoring — the property-panel UI that mirrors the
  * per-corner radius toggle. A rect stroke can flip its uniform width into four
@@ -14,43 +19,60 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { StrokeInputs } from '@/features/editor/ui/properties/sections/StrokeInputs';
 import { createNode } from '@repo/engine/nodes';
-import { createDefaultStroke, type Stroke, type StrokeWeight } from '@repo/paint';
+import {
+  createDefaultStroke,
+  type Stroke,
+  type StrokeWeight,
+} from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 import { createTestNode } from '@repo/engine/testing';
 
 const TOGGLE_NAME = /per-side stroke width|uniform stroke width/i;
 
-function weightOf(doc: WorkspaceDoc, id: string, i = 0): StrokeWeight | undefined {
-  return doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[i]?.weight;
+function weightOf(
+  doc: WorkspaceDoc,
+  id: string,
+  i = 0,
+): StrokeWeight | undefined {
+  return doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[
+    i
+  ]?.weight;
 }
 
 /** Render `StrokeInputs` over a fresh node carrying a single stroke of `weight`. */
 async function setupStroke(
   type: 'rect' | 'ellipse',
   weight: StrokeWeight,
-): Promise<{ doc: WorkspaceDoc; user: Awaited<ReturnType<typeof renderWithDoc>>['user']; nodeId: string }> {
+): Promise<{
+  doc: WorkspaceDoc;
+  user: Awaited<ReturnType<typeof renderWithDoc>>['user'];
+  nodeId: string;
+}> {
   const rendered = await renderWithDoc(<div />);
   const { doc, user } = rendered;
   setCurrentDoc(doc);
-  const page = doc.getPages()[0]!;
-  attachSceneGraph(page.sceneGraph);
+  const page = attachLiveTestScene(doc);
 
   const node = createNode(type, {
-    transform: { x: 0, y: 0, width: 100, height: 100 , rotation: 0 },
+    transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     strokes: { strokes: [{ ...createDefaultStroke(), weight } as Stroke] },
   });
   page.sceneGraph.addNode(node);
 
-  rendered.rerender(<StrokeInputs ids={[node.id]} />);
+  rendered.rerender(
+    <PropertyPanelSelectionHarness ids={[node.id]} component={StrokeInputs} />,
+  );
   return { doc, user, nodeId: node.id };
 }
 
 describe('StrokeInputs — per-side rectangle stroke', () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    clearLiveTestScene();
+  });
 
   it('toggling per-side on a uniform rect stroke expands to {4,4,4,4}', async () => {
     const { doc, user, nodeId } = await setupStroke('rect', uniformValue(4));
@@ -60,7 +82,9 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
     await user.click(toggle);
 
     await waitFor(() =>
-      expect(weightOf(doc, nodeId)).toEqual(perSideValue({ top: 4, right: 4, bottom: 4, left: 4 })),
+      expect(weightOf(doc, nodeId)).toEqual(
+        perSideValue({ top: 4, right: 4, bottom: 4, left: 4 }),
+      ),
     );
   });
 
@@ -77,7 +101,9 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
     await user.keyboard('{Enter}');
 
     await waitFor(() =>
-      expect(weightOf(doc, nodeId)).toEqual(perSideValue({ top: 12, right: 4, bottom: 4, left: 4 })),
+      expect(weightOf(doc, nodeId)).toEqual(
+        perSideValue({ top: 12, right: 4, bottom: 4, left: 4 }),
+      ),
     );
   });
 
@@ -90,7 +116,9 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
     const toggle = screen.getByRole('button', { name: TOGGLE_NAME });
     await user.click(toggle);
 
-    await waitFor(() => expect(weightOf(doc, nodeId)).toEqual(uniformValue(12)));
+    await waitFor(() =>
+      expect(weightOf(doc, nodeId)).toEqual(uniformValue(12)),
+    );
   });
 
   it('a side edit is a single undo entry that restores the prior weight', async () => {
@@ -108,13 +136,17 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
     await user.keyboard('{Enter}');
 
     await waitFor(() =>
-      expect(weightOf(doc, nodeId)).toEqual(perSideValue({ top: 9, right: 4, bottom: 4, left: 4 })),
+      expect(weightOf(doc, nodeId)).toEqual(
+        perSideValue({ top: 9, right: 4, bottom: 4, left: 4 }),
+      ),
     );
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
     doc.undo.undo();
     await waitFor(() =>
-      expect(weightOf(doc, nodeId)).toEqual(perSideValue({ top: 4, right: 4, bottom: 4, left: 4 })),
+      expect(weightOf(doc, nodeId)).toEqual(
+        perSideValue({ top: 4, right: 4, bottom: 4, left: 4 }),
+      ),
     );
   });
 
@@ -130,17 +162,29 @@ describe('StrokeInputs — per-side rectangle stroke', () => {
     const rendered = await renderWithDoc(<div />);
     const { doc } = rendered;
     setCurrentDoc(doc);
-    const page = doc.getPages()[0]!;
-    attachSceneGraph(page.sceneGraph);
+    const page = attachLiveTestScene(doc);
 
     // Two rects with DIFFERENT stroke lists → the section reads Mixed, so no
     // per-side toggle (nor any width input) is offered.
-    const a = createTestNode('rect', { strokes: { strokes: [{ ...createDefaultStroke(), weight: uniformValue(1) }] } });
-    const b = createTestNode('rect', { strokes: { strokes: [{ ...createDefaultStroke(), weight: uniformValue(3) }] } });
+    const a = createTestNode('rect', {
+      strokes: {
+        strokes: [{ ...createDefaultStroke(), weight: uniformValue(1) }],
+      },
+    });
+    const b = createTestNode('rect', {
+      strokes: {
+        strokes: [{ ...createDefaultStroke(), weight: uniformValue(3) }],
+      },
+    });
     page.sceneGraph.addNode(a);
     page.sceneGraph.addNode(b);
 
-    rendered.rerender(<StrokeInputs ids={[a.id, b.id]} />);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[a.id, b.id]}
+        component={StrokeInputs}
+      />,
+    );
 
     expect(screen.queryByRole('button', { name: TOGGLE_NAME })).toBeNull();
   });

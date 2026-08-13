@@ -68,6 +68,10 @@ describe('test-only embedded WebDriver', () => {
       /import\.meta\.env\.MODE\s*===\s*['"]e2e['"][\s\S]*import\(['"]@wdio\/tauri-plugin['"]\)/,
     );
     expect(main).not.toMatch(/^import\s+['"]@wdio\/tauri-plugin['"]/m);
+    expect(lib).toMatch(
+      /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*config_mut\(\)[\s\S]*\.incognito\s*=\s*true/,
+    );
+    expect(e2eConfig).not.toHaveProperty('app.windows');
     expect(e2eConfig).toEqual({
       app: {
         withGlobalTauri: true,

@@ -3,6 +3,7 @@ import { createImageNode } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { ImagePaint } from '@repo/paint';
 import { insertAtWorldPoint } from '@repo/engine/operations';
+import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
 import { parseSvg } from '@repo/engine/svg-import';
 import {
   SVG_MIME,
@@ -16,8 +17,13 @@ import {
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
-import { pasteNodeIds, setInternalClipboard, getInternalClipboard } from '../../shortcuts/actions';
+import {
+  pasteNodeIds,
+  setInternalClipboard,
+  getInternalClipboard,
+} from '../../shortcuts/actions';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
+import { selectedNodeIdsEligibility } from '../../selection/projectSceneSelection';
 
 const DEFAULT_IMAGE_SIZE_PX = 400;
 
@@ -50,7 +56,9 @@ const COMMIT_LABEL: Record<Payload['kind'], string> = {
  * canvas copy actively clears the OS clipboard so this returns null and
  * we paste internal.
  */
-async function detectPaste(items: DataTransferItemList): Promise<Payload | null> {
+async function detectPaste(
+  items: DataTransferItemList,
+): Promise<Payload | null> {
   // DataTransferItem objects are only valid during the synchronous part of
   // the paste event dispatch — once we `await`, the browser invalidates
   // them and subsequent `.getAsString` / `.getAsFile` / `.type` reads return
@@ -104,7 +112,10 @@ async function detectPaste(items: DataTransferItemList): Promise<Payload | null>
 }
 
 function isEditableClipboardTarget(target: EventTarget | null): boolean {
-  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement
+  ) {
     return true;
   }
   return (
@@ -114,9 +125,7 @@ function isEditableClipboardTarget(target: EventTarget | null): boolean {
 }
 
 /** Detect a payload from a single dropped file. */
-function detectDrop(
-  file: File,
-): Exclude<Payload, { kind: 'internal' }> | null {
+function detectDrop(file: File): Exclude<Payload, { kind: 'internal' }> | null {
   if (isSvgFile(file)) return { kind: 'svg-file', file };
   if (isImageFile(file)) return { kind: 'image-file', file };
   return null;
@@ -141,8 +150,12 @@ export class ClipboardHandler extends BaseInputHandler {
     this.options = options;
   }
 
-  isActiveInMode(_mode: InteractionMode): boolean { return true; }
-  canHandle(_event: PointerEvent, _canvas: HTMLCanvasElement): boolean { return false; }
+  isActiveInMode(_mode: InteractionMode): boolean {
+    return true;
+  }
+  canHandle(_event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
+    return false;
+  }
   onPointerDown(_event: PointerEvent, _canvas: HTMLCanvasElement): void {}
   onPointerMove(_event: PointerEvent, _canvas: HTMLCanvasElement): void {}
   onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): void {}
@@ -153,8 +166,10 @@ export class ClipboardHandler extends BaseInputHandler {
     this.onCopy = (e: ClipboardEvent): void => {
       if (!context.interactionTasks.canStart()) return;
       if (isEditableClipboardTarget(e.target)) return;
-      const { selectedIds } = context.state.getSelection();
-      if (selectedIds.size === 0) return;
+      const selection = selectedNodeIdsEligibility(
+        context.state.getSelection(),
+      );
+      if (!selection.eligible || selection.values.length === 0) return;
 
       // Save IDs to the in-memory clipboard, then wipe the OS clipboard:
       // overwriting it with an empty text/plain entry ensures the *next*
@@ -167,7 +182,7 @@ export class ClipboardHandler extends BaseInputHandler {
       // common text-node copy behaviour. Wider "Copy as SVG" / "Copy as
       // PNG" stay as explicit menu actions, not as automatic behaviour on
       // every Cmd+C.
-      setInternalClipboard([...selectedIds]);
+      setInternalClipboard(selection.values);
       e.preventDefault();
       e.clipboardData?.setData('text/plain', '');
     };
@@ -187,18 +202,21 @@ export class ClipboardHandler extends BaseInputHandler {
       e.preventDefault();
 
       const generation = context.interactionTasks.capture();
-      return context.interactionTasks.track((async () => {
-        const items = e.clipboardData?.items;
-        const externalPayload = items ? await detectPaste(items) : null;
-        if (!context.interactionTasks.isCurrent(generation)) return;
-        const payload: Payload | null = externalPayload ?? this.internalPayload();
-        if (!payload) return;
-        try {
-          await this.placePayload(payload, this.worldAt(null), generation);
-        } catch (err) {
-          console.error('[clipboard] placePayload threw:', err);
-        }
-      })());
+      return context.interactionTasks.track(
+        (async () => {
+          const items = e.clipboardData?.items;
+          const externalPayload = items ? await detectPaste(items) : null;
+          if (!context.interactionTasks.isCurrent(generation)) return;
+          const payload: Payload | null =
+            externalPayload ?? this.internalPayload();
+          if (!payload) return;
+          try {
+            await this.placePayload(payload, this.worldAt(null), generation);
+          } catch (err) {
+            console.error('[clipboard] placePayload threw:', err);
+          }
+        })(),
+      );
     };
 
     this.onDrop = (e: DragEvent): Promise<void> => {
@@ -209,15 +227,17 @@ export class ClipboardHandler extends BaseInputHandler {
       const payload = detectDrop(file);
       if (!payload) return Promise.resolve();
       const generation = context.interactionTasks.capture();
-      return context.interactionTasks.track((async () => {
-        try {
-          const node = await this.payloadToNode(payload);
-          if (!context.interactionTasks.isCurrent(generation)) return;
-          await this.commitExternalNode(payload, node, this.worldAt(e));
-        } catch (err) {
-          console.error('[clipboard] drop placePayload threw:', err);
-        }
-      })());
+      return context.interactionTasks.track(
+        (async () => {
+          try {
+            const node = await this.payloadToNode(payload);
+            if (!context.interactionTasks.isCurrent(generation)) return;
+            await this.commitExternalNode(payload, node, this.worldAt(e));
+          } catch (err) {
+            console.error('[clipboard] drop placePayload threw:', err);
+          }
+        })(),
+      );
     };
 
     this.onDragOver = (e: DragEvent): void => {
@@ -239,7 +259,10 @@ export class ClipboardHandler extends BaseInputHandler {
    * World-space landing point. `null` → canvas centre (paste path, which has
    * no cursor). Otherwise → the event's cursor position, in world coords.
    */
-  private worldAt(e: { clientX: number; clientY: number } | null): { x: number; y: number } {
+  private worldAt(e: { clientX: number; clientY: number } | null): {
+    x: number;
+    y: number;
+  } {
     const rect = this.context.canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
     const x = e ? e.clientX - rect.left : rect.width / 2;
@@ -247,7 +270,9 @@ export class ClipboardHandler extends BaseInputHandler {
     return screenToWorld(x, y, viewport);
   }
 
-  private async payloadToNode(payload: Exclude<Payload, { kind: 'internal' }>): Promise<BaseNode> {
+  private async payloadToNode(
+    payload: Exclude<Payload, { kind: 'internal' }>,
+  ): Promise<BaseNode> {
     switch (payload.kind) {
       case 'svg-text': {
         const { tree } = await parseSvg(payload.text);
@@ -288,7 +313,7 @@ export class ClipboardHandler extends BaseInputHandler {
     if (payload.kind === 'internal') {
       await state.commit(COMMIT_LABEL.internal, () => {
         const newIds = pasteNodeIds(this.context, payload.nodeIds);
-        if (newIds.length > 0) state.select(newIds);
+        if (newIds.length > 0) state.select(nodeSceneTargets(newIds));
       });
       return;
     }
@@ -310,9 +335,9 @@ export class ClipboardHandler extends BaseInputHandler {
     if (!stageImagePaint) return false;
 
     const state = this.context.state;
-    const selectedIds = [...state.getSelection().selectedIds];
-    if (selectedIds.length !== 1) return false;
-    const nodeId = selectedIds[0]!;
+    const selection = selectedNodeIdsEligibility(state.getSelection());
+    if (!selection.eligible || selection.values.length !== 1) return false;
+    const nodeId = selection.values[0]!;
     if (state.getGraph().getNode(nodeId)?.components.fills === undefined) {
       return false;
     }
@@ -340,7 +365,7 @@ export class ClipboardHandler extends BaseInputHandler {
     const state = this.context.state;
     await state.commit(COMMIT_LABEL[payload.kind], () => {
       insertAtWorldPoint(state.getGraph(), node, world.x, world.y);
-      state.select([node.id]);
+      state.select([nodeSceneTarget(node.id)]);
     });
   }
 

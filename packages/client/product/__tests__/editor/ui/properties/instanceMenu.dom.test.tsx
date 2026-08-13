@@ -3,8 +3,8 @@
  *
  * Every assertion reads the graph the menu just wrote to, or the accessible
  * names a user would see — never a callback spy. What the menu offers is
- * derived from `listInstanceOverrides`, so a menu that listed something the
- * document does not override would fail here rather than in front of a user.
+ * derived from canonical stored overrides, so a menu that listed something the
+ * document does not own would fail here rather than in front of a user.
  *
  * `@testing-library/jest-dom` is not a dependency in this repo, so there is no
  * `toBeDisabled` / `toBeInTheDocument` / `toHaveTextContent` — the assertions
@@ -13,10 +13,18 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { listInstanceOverrides } from '@repo/engine/scene';
-import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
+import {
+  componentLayerId,
+  listInstanceOverrideGroups,
+  nodeSceneTarget,
+} from '@repo/engine/scene';
+import {
+  clearAllToasts,
+  getToastsSnapshot,
+} from '@repo/ui-kit/feedback/notify';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { InstanceMenu } from '@/features/editor/ui/properties/instance-menu';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { sceneWithTwoInstances } from '../../../_instanceScene';
 
 let disposeScene: (() => void) | null = null;
@@ -38,24 +46,53 @@ async function renderInstanceMenu({ diverged }: { diverged: boolean }) {
   disposeScene = scene.cleanup;
 
   const instanceId = diverged ? scene.instanceA : scene.cleanInstance;
-  if (diverged) scene.graph.replaceCollectionItems(instanceId, 'fills', []);
+  if (diverged) {
+    scene.graph.updateComponent(instanceId, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'fills',
+            path: ['fills'],
+          },
+          value: { kind: 'value', value: [] },
+        },
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'componentProperties',
+            path: ['values', scene.cardPropertyId],
+          },
+          value: { kind: 'value', value: 'Buy now' },
+        },
+      ],
+    });
+  }
 
   render(
-    <InstanceMenu.Root instanceIds={[instanceId]}>
-      <InstanceMenu.Trigger />
-      <InstanceMenu.Content>
-        <InstanceMenu.ResetAllItem />
-        <InstanceMenu.ResetSpecificSubmenu />
-        <ContextMenu.Separator />
-        <InstanceMenu.DetachItem />
-      </InstanceMenu.Content>
-    </InstanceMenu.Root>,
+    <WorkspaceDocProvider value={scene.doc}>
+      <InstanceMenu.Root targets={[nodeSceneTarget(instanceId)]}>
+        <InstanceMenu.Trigger />
+        <InstanceMenu.Content>
+          <InstanceMenu.ResetAllItem />
+          <InstanceMenu.ResetSpecificSubmenu />
+          <ContextMenu.Separator />
+          <InstanceMenu.DetachItem />
+        </InstanceMenu.Content>
+      </InstanceMenu.Root>
+    </WorkspaceDocProvider>,
   );
 
   // safePolygon parks `pointer-events: none` on <body> while a submenu hover
   // grace window is open; jsdom never fires the real pointer movement that
   // clears it, so the guard has to be off for the submenu cases.
-  return { ...scene, instanceId, user: userEvent.setup({ pointerEventsCheck: 0 }) };
+  return {
+    ...scene,
+    instanceId,
+    user: userEvent.setup({ pointerEventsCheck: 0 }),
+  };
 }
 
 describe('InstanceMenu', () => {
@@ -65,87 +102,150 @@ describe('InstanceMenu', () => {
     const { user } = await renderInstanceMenu({ diverged: false });
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
 
-    const resetAll = await screen.findByRole('menuitem', { name: 'Reset instance' });
-    const resetSpecific = screen.getByRole('menuitem', { name: 'Reset specific changes' });
+    const resetAll = await screen.findByRole('menuitem', {
+      name: 'Reset instance',
+    });
+    const resetSpecific = screen.getByRole('menuitem', {
+      name: 'Reset specific changes',
+    });
     expect((resetAll as HTMLButtonElement).disabled).toBe(true);
+    expect((resetSpecific as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers Reset instance when only a descendant owns an override', async () => {
+    const { user, graph, instanceId } = await renderInstanceMenu({
+      diverged: false,
+    });
+    graph.updateComponent(instanceId, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [componentLayerId('logical-child')],
+          property: {
+            kind: 'component-field',
+            component: 'fills',
+            path: ['fills'],
+          },
+          value: { kind: 'value', value: [] },
+        },
+      ],
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Instance options' }));
+
+    const resetAll = await screen.findByRole('menuitem', {
+      name: 'Reset instance',
+    });
+    const resetSpecific = screen.getByRole('menuitem', {
+      name: 'Reset specific changes',
+    });
+    expect((resetAll as HTMLButtonElement).disabled).toBe(false);
     expect((resetSpecific as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('lists only the changes that were actually made', async () => {
     const { user } = await renderInstanceMenu({ diverged: true });
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Reset specific changes' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Reset specific changes' }),
+    );
 
     expect(await screen.findByRole('menuitem', { name: 'Fill' })).toBeDefined();
     expect(screen.queryByRole('menuitem', { name: 'Effects' })).toBeNull();
   });
 
   it('resets the instance from the menu, and stops offering it afterwards', async () => {
-    const { user, graph, instanceId } = await renderInstanceMenu({ diverged: true });
+    const { user, graph, instanceId } = await renderInstanceMenu({
+      diverged: true,
+    });
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Reset instance' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Reset instance' }),
+    );
 
     await waitFor(() =>
-      expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([]),
+      expect(
+        graph.getNode(instanceId)?.components.instanceOverrides?.properties,
+      ).toEqual([]),
     );
 
     // Reopening is what pins the re-derivation: a menu computed once would go
     // on offering a reset that has already happened.
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
-    const resetAll = await screen.findByRole('menuitem', { name: 'Reset instance' });
-    const resetSpecific = screen.getByRole('menuitem', { name: 'Reset specific changes' });
+    const resetAll = await screen.findByRole('menuitem', {
+      name: 'Reset instance',
+    });
+    const resetSpecific = screen.getByRole('menuitem', {
+      name: 'Reset specific changes',
+    });
     expect((resetAll as HTMLButtonElement).disabled).toBe(true);
     expect((resetSpecific as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('resets one listed change, leaves the rest alone, and drops the row', async () => {
-    const { user, graph, instanceId } = await renderInstanceMenu({ diverged: true });
+    const { user, graph, instanceId } = await renderInstanceMenu({
+      diverged: true,
+    });
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Reset specific changes' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Reset specific changes' }),
+    );
     await user.click(await screen.findByRole('menuitem', { name: 'Fill' }));
 
     await waitFor(() =>
-      expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).toEqual([
-        { kind: 'property', defId: expect.any(String), label: 'Label' },
+      expect(
+        listInstanceOverrideGroups(
+          graph.getNode(instanceId)?.components.instanceOverrides?.properties ??
+            [],
+          [],
+        ),
+      ).toEqual([
+        {
+          kind: 'component-property',
+          definitionId: expect.any(String),
+        },
       ]),
     );
 
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Reset specific changes' }));
-    expect(await screen.findByRole('menuitem', { name: 'Label' })).toBeDefined();
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Reset specific changes' }),
+    );
+    expect(
+      await screen.findByRole('menuitem', { name: 'Label' }),
+    ).toBeDefined();
     expect(screen.queryByRole('menuitem', { name: 'Fill' })).toBeNull();
   });
 
-  it('re-reads when the COMPONENT or the VARIANT moves, not only the instance', async () => {
-    // An override is a disagreement, and the instance holds only one side of it.
-    // The COMPONENT supplies the name being compared against and the VARIANT
-    // supplies the size, so a write to either can start an override without the
-    // instance being touched at all — and the menu has to notice while it is
-    // open. Both halves are probed, because subscribing to one node and not the
-    // other passes a test that only exercises the one.
-    const { user, graph, doc, instanceId } = await renderInstanceMenu({ diverged: true });
+  it('re-reads a dynamic property display name from its component definition', async () => {
+    const { user, graph, doc, instanceId } = await renderInstanceMenu({
+      diverged: true,
+    });
     const instance = graph.getNode(instanceId)!.components.instance!;
 
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Reset specific changes' }));
-    expect(screen.queryByRole('menuitem', { name: 'Name' })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: 'Size' })).toBeNull();
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Reset specific changes' }),
+    );
+    expect(
+      await screen.findByRole('menuitem', { name: 'Label' }),
+    ).toBeDefined();
 
-    await doc.atomic('rename component', () => {
-      graph.updateNode(instance.mainComponentId, { name: 'Card v2' });
+    await doc.atomic('rename component property', () => {
+      graph.updateComponent(instance.componentSetId, 'componentPropertyDefs', {
+        definitions: [
+          {
+            id: scenePropertyId(graph, instanceId),
+            name: 'Call to action',
+            type: 'text',
+            defaultValue: '',
+          },
+        ],
+      });
     });
 
-    expect(await screen.findByRole('menuitem', { name: 'Name' })).toBeDefined();
-
-    // Resizing the main component does not propagate to instances, so the
-    // instance's unchanged box now disagrees with the variant's. That staleness
-    // is a known consequence of having no propagation; what it pins HERE is that
-    // the variant is subscribed to.
-    await doc.atomic('resize variant', () => {
-      graph.updateComponent(instance.activeVariantId, 'transform', { width: 999 });
-    });
-
-    expect(await screen.findByRole('menuitem', { name: 'Size' })).toBeDefined();
+    expect(
+      await screen.findByRole('menuitem', { name: 'Call to action' }),
+    ).toBeDefined();
   });
 
   it('shows the detach shortcut', async () => {
@@ -154,7 +254,9 @@ describe('InstanceMenu', () => {
     const { user } = await renderInstanceMenu({ diverged: true });
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
 
-    const detach = await screen.findByRole('menuitem', { name: 'Detach instance' });
+    const detach = await screen.findByRole('menuitem', {
+      name: 'Detach instance',
+    });
     expect(detach.textContent).toContain('B');
   });
 
@@ -162,24 +264,36 @@ describe('InstanceMenu', () => {
     // Selecting a row closes the menu and nothing else moves, so a failure that
     // went nowhere is indistinguishable from a row that never fired. The
     // operation reports rather than rejects, and the menu has to read that.
-    const { user, graph, instanceId } = await renderInstanceMenu({ diverged: true });
-    const write = vi.spyOn(graph, 'removeComponent').mockImplementation(() => {
+    const { user, graph, instanceId } = await renderInstanceMenu({
+      diverged: true,
+    });
+    const write = vi.spyOn(graph, 'updateComponent').mockImplementation(() => {
       throw new Error('boom');
     });
 
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Reset instance' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Reset instance' }),
+    );
 
-    await waitFor(() => expect(getToastsSnapshot().map((t) => t.error)).toEqual([true]));
+    await waitFor(() =>
+      expect(getToastsSnapshot().map((t) => t.error)).toEqual([true]),
+    );
     write.mockRestore();
     // And the failed action was rolled back, so nothing half-reset is left.
-    expect(listInstanceOverrides(graph, graph.getNode(instanceId)!)).not.toEqual([]);
+    expect(
+      graph.getNode(instanceId)?.components.instanceOverrides?.properties,
+    ).not.toEqual([]);
   });
 
   it('detaches the instance the menu was given', async () => {
-    const { user, graph, instanceId } = await renderInstanceMenu({ diverged: true });
+    const { user, graph, instanceId } = await renderInstanceMenu({
+      diverged: true,
+    });
     await user.click(screen.getByRole('button', { name: 'Instance options' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Detach instance' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Detach instance' }),
+    );
 
     // No optional chain: a detach that DELETED the node would satisfy
     // `?.components.instance === undefined` while having lost the user's work.
@@ -190,3 +304,23 @@ describe('InstanceMenu', () => {
     });
   });
 });
+
+function scenePropertyId(
+  graph: Awaited<ReturnType<typeof sceneWithTwoInstances>>['graph'],
+  instanceId: string,
+): string {
+  const property = graph
+    .getNode(instanceId)
+    ?.components.instanceOverrides?.properties.find(
+      (override) =>
+        override.property.kind === 'component-field' &&
+        override.property.component === 'componentProperties',
+    );
+  if (
+    property?.property.kind !== 'component-field' ||
+    property.property.component !== 'componentProperties'
+  ) {
+    throw new Error('expected a component-property override');
+  }
+  return String(property.property.path[1]);
+}

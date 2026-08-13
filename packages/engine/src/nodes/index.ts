@@ -1,9 +1,38 @@
 export * from './types';
+export type { InstanceOverridesComponent } from '../scene/componentIdentity';
 export * from './aliases';
 export * from './radialShape';
 export * from './guards';
 export * from './presets';
 export * from './typeConfig';
+export {
+  getPropertyDefinition,
+  componentFieldTarget,
+  INSTANCE_LAYER_CAPABILITIES,
+  propertyTargetKey,
+  resolveEditDecision,
+} from './propertySchema/accessors';
+export {
+  NODE_FIELD_SCHEMA,
+  NODE_PROPERTY_SCHEMA,
+} from './propertySchema/schema';
+export type { BindablePropertyTarget } from './propertySchema/schema';
+export type {
+  CollectionItemFieldTarget,
+  ComponentFieldTarget,
+  ComponentPropertySchema,
+  ComponentPropertySchemas,
+  EditCapability,
+  EditDecision,
+  EditTargetContext,
+  NodeFieldTarget,
+  PropertyTarget,
+  PropertySchemaDefinition,
+  PropertyValue,
+  ResolveEditDecisionInput,
+  TextFieldTarget,
+  TextFieldValues,
+} from './propertySchema/types';
 export { createNode, createImageNode, createInstanceNode } from './factory';
 export type {
   CreateInstanceNodeInit,
@@ -24,6 +53,7 @@ export { setIdGenerator, generateId } from '@repo/shared';
 export { roundTransform } from './roundTransform';
 export { normalizeTransformForWrite } from './normalizeTransformForWrite';
 export { cloneNode, clonePaint } from './clone';
+export type { CloneMode } from './cloneMode';
 export {
   parseLineHeight,
   formatLineHeight,

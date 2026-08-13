@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
 import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
@@ -7,18 +8,21 @@ import { createNode } from '@repo/engine/nodes';
 
 /** Seed a single rect; render the Export section for it. */
 async function renderRect() {
-  const utils = await renderWithDoc(<ExportSection ids={['rect']} />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0];
-      attachSceneGraph(page.sceneGraph);
-      page.sceneGraph.addNode({
-        ...createNode('rect', {
-          transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
-        }),
-        id: 'rect',
-      });
+  const utils = await renderWithDoc(
+    <PropertyPanelSelectionHarness ids={['rect']} component={ExportSection} />,
+    {
+      setup: (doc) => {
+        const page = doc.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        page.sceneGraph.addNode({
+          ...createNode('rect', {
+            transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+          }),
+          id: 'rect',
+        });
+      },
     },
-  });
+  );
   const page = utils.doc.getPages()[0];
   const readSettings = () =>
     page.sceneGraph.getNode('rect')?.components.exportSettings?.settings ?? [];

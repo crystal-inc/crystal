@@ -18,7 +18,10 @@
  * cases at all.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestSceneGraphsByPage,
+} from '@repo/engine/testing';
 import {
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -29,7 +32,11 @@ import {
   SpatialIndex,
   type Point,
 } from '@repo/engine/geometry';
-import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import {
+  LocalScene,
+  nodeSceneTarget,
+  type SceneGraph,
+} from '@repo/engine/scene';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
@@ -38,6 +45,11 @@ import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
+import {
+  emptyComponentIndex,
+  nodeIdsFromTargets,
+  nodeSelection,
+} from '../_sceneSelection';
 
 /**
  * The fixture, in world units at viewport scale 1.
@@ -82,11 +94,8 @@ function makeProvider(
       rootIds: graph.getRootIds(),
     }),
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getComponentIndex: () => emptyComponentIndex,
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
@@ -123,20 +132,24 @@ function makeProvider(
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: (label, fn) => {
       rec.commits.push({ label });
-      graph.batchUpdate(() => fn(graph));
+      graph.batchUpdate(() =>
+        fn(graph, createTestSceneGraphsByPage(graph, 'page-1')),
+      );
       return Promise.resolve();
     },
+    commitEditIntents: async () => undefined,
     commitEphemeral: (fn) => fn(),
-    select: vi.fn((ids: string[]) => {
+    select: vi.fn((targets) => {
       selectedIds.clear();
-      for (const id of ids) selectedIds.add(id);
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
     }),
-    deselect: vi.fn((id: string) => {
-      selectedIds.delete(id);
+    deselect: vi.fn((target) => {
+      if (target.kind === 'node') selectedIds.delete(target.nodeId);
     }),
-    toggleSelect: vi.fn((id: string) => {
-      if (selectedIds.has(id)) selectedIds.delete(id);
-      else selectedIds.add(id);
+    toggleSelect: vi.fn((target) => {
+      if (target.kind !== 'node') return;
+      if (selectedIds.has(target.nodeId)) selectedIds.delete(target.nodeId);
+      else selectedIds.add(target.nodeId);
     }),
     clearSelection: vi.fn(() => {
       selectedIds.clear();
@@ -287,7 +300,11 @@ async function click(
   opts: { shiftKey?: boolean } = {},
 ): Promise<void> {
   s.handler.onPointerDown(
-    pointerEvent('pointerdown', { clientX: point.x, clientY: point.y, ...opts }),
+    pointerEvent('pointerdown', {
+      clientX: point.x,
+      clientY: point.y,
+      ...opts,
+    }),
     s.canvas,
   );
   await s.handler.onPointerUp(
@@ -325,8 +342,8 @@ function worldXY(graph: SceneGraph, id: string): { x: number; y: number } {
 
 function cursorAfter(grab: Point, pivot: Point, deltaDeg: number): Point {
   const radius = Math.hypot(grab.x - pivot.x, grab.y - pivot.y);
-  const angle = Math.atan2(grab.y - pivot.y, grab.x - pivot.x) +
-    (deltaDeg * Math.PI) / 180;
+  const angle =
+    Math.atan2(grab.y - pivot.y, grab.x - pivot.x) + (deltaDeg * Math.PI) / 180;
   return {
     x: pivot.x + Math.cos(angle) * radius,
     y: pivot.y + Math.sin(angle) * radius,
@@ -558,7 +575,7 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
 
       await click(s, ON_A, { shiftKey: true });
 
-      expect(s.state.toggleSelect).toHaveBeenCalledWith('a');
+      expect(s.state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('a'));
       expect(s.selectedIds).toEqual(new Set(['b']));
     });
 

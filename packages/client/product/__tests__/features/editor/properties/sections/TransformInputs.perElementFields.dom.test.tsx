@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 /**
  * The Position/Layout fields write PER ELEMENT on a multi-selection.
  *
@@ -12,7 +13,13 @@
  * rejected answers each fixture is built to rule out.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import type { TransformComponent } from '@repo/engine/nodes';
 import {
@@ -21,11 +28,9 @@ import {
   getNodeWorldCorners,
   mapAffinePoint,
   transformAffine,
-  WorldTransformCache,
   type Bounds,
 } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
-import { getEffectiveWorldCorners } from '@repo/renderer';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
@@ -53,7 +58,10 @@ interface Member {
 async function renderSelection(
   members: readonly Member[],
   order?: readonly string[],
-): Promise<{ doc: WorkspaceDoc; user: Awaited<ReturnType<typeof renderWithDoc>>['user'] }> {
+): Promise<{
+  doc: WorkspaceDoc;
+  user: Awaited<ReturnType<typeof renderWithDoc>>['user'];
+}> {
   const rendered = await renderWithDoc(<div />);
   const page = rendered.doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
@@ -72,7 +80,10 @@ async function renderSelection(
     });
   }
   rendered.rerender(
-    <TransformInputs ids={order ?? members.map((m) => m.id)} />,
+    <PropertyPanelSelectionHarness
+      ids={order ?? members.map((m) => m.id)}
+      component={TransformInputs}
+    />,
   );
   return { doc: rendered.doc, user: rendered.user };
 }
@@ -84,14 +95,22 @@ function transformOf(doc: WorkspaceDoc, id: string): TransformComponent {
 }
 
 function withPointerLockStubbed(fn: () => Promise<void>): Promise<void> {
-  const origRPL = (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock;
-  const origEPL = (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock;
-  (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = () => {};
-  (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = () => {};
+  const origRPL = (HTMLElement.prototype as { requestPointerLock?: () => void })
+    .requestPointerLock;
+  const origEPL = (Document.prototype as { exitPointerLock?: () => void })
+    .exitPointerLock;
+  (
+    HTMLElement.prototype as { requestPointerLock?: () => void }
+  ).requestPointerLock = () => {};
+  (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock =
+    () => {};
   return fn().finally(() => {
     cleanup();
-    (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = origRPL;
-    (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = origEPL;
+    (
+      HTMLElement.prototype as { requestPointerLock?: () => void }
+    ).requestPointerLock = origRPL;
+    (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock =
+      origEPL;
   });
 }
 
@@ -106,13 +125,21 @@ function scrubLabelFor(input: HTMLInputElement): HTMLElement {
     ancestor = ancestor.parentElement;
   }
   if (!(scrubber instanceof HTMLElement)) {
-    throw new Error(`Missing scrub label for '${input.getAttribute('aria-label') ?? input.id}'`);
+    throw new Error(
+      `Missing scrub label for '${input.getAttribute('aria-label') ?? input.id}'`,
+    );
   }
   return scrubber;
 }
 
-function cornersFromAffine(transform: TransformComponent, parent: TransformComponent) {
-  const affine = concatAffine(transformAffine(parent), transformAffine(transform));
+function cornersFromAffine(
+  transform: TransformComponent,
+  parent: TransformComponent,
+) {
+  const affine = concatAffine(
+    transformAffine(parent),
+    transformAffine(transform),
+  );
   return [
     { x: 0, y: 0 },
     { x: transform.width, y: 0 },
@@ -151,7 +178,8 @@ async function typeInto(
   const input = screen.getByLabelText(label) as HTMLInputElement;
   await user.click(input);
   await act(
-    () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+    () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
   );
   await user.clear(input);
   await user.type(input, String(value));
@@ -392,89 +420,93 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
     { label: 'W', movementX: 29 },
     { label: 'H', movementX: 23 },
     { label: 'Rotation', movementX: 19 },
-  ])('$label scrub previews and commits one identical local box under an affine parent', async ({
-    label,
-    movementX,
-  }) => {
-    await withPointerLockStubbed(async () => {
-      const rendered = await renderWithDoc(<div />);
-      const graph = rendered.doc.getPages()[0]!.sceneGraph;
-      const parentTransform = {
-        x: 240,
-        y: -75,
-        width: 400,
-        height: 300,
-        rotation: 31,
-        skew: -18,
-        flipHorizontal: true,
-      };
-      const childTransform = {
-        x: 43,
-        y: -22,
-        width: 137,
-        height: 68,
-        rotation: 47,
-        skew: 13,
-        flipHorizontal: true,
-      };
-      graph.addNode({
-        ...createNode('frame', { transform: parentTransform }),
-        id: 'affine-parent',
+  ])(
+    '$label scrub previews and commits one identical local box under an affine parent',
+    async ({ label, movementX }) => {
+      await withPointerLockStubbed(async () => {
+        const rendered = await renderWithDoc(<div />);
+        const graph = rendered.doc.getPages()[0]!.sceneGraph;
+        const parentTransform = {
+          x: 240,
+          y: -75,
+          width: 400,
+          height: 300,
+          rotation: 31,
+          skew: -18,
+          flipHorizontal: true,
+        };
+        const childTransform = {
+          x: 43,
+          y: -22,
+          width: 137,
+          height: 68,
+          rotation: 47,
+          skew: 13,
+          flipHorizontal: true,
+        };
+        graph.addNode({
+          ...createNode('frame', { transform: parentTransform }),
+          id: 'affine-parent',
+        });
+        graph.addNode(
+          {
+            ...createNode('rect', { transform: childTransform }),
+            id: 'affine-child',
+          },
+          'affine-parent',
+        );
+        attachSceneGraph(graph);
+        const localScene = new LocalScene(graph);
+        setCurrentLocalScene(localScene);
+        rendered.doc.undo.stopCapturing();
+        const undoBefore = rendered.doc.undo.undoStackLength;
+        rendered.rerender(
+          <PropertyPanelSelectionHarness
+            ids={['affine-child']}
+            component={TransformInputs}
+          />,
+        );
+
+        const input = screen.getByLabelText(label) as HTMLInputElement;
+        fireEvent.pointerDown(scrubLabelFor(input));
+        act(() => {
+          window.dispatchEvent(new MouseEvent('mousemove', { movementX }));
+        });
+
+        const effectiveLocal =
+          localScene.getEffectiveNode('affine-child')?.components.transform;
+        expect(effectiveLocal).toBeDefined();
+        const field =
+          label === 'W'
+            ? 'width'
+            : label === 'H'
+              ? 'height'
+              : (label.toLowerCase() as 'x' | 'y' | 'rotation');
+        const expectedLocal = {
+          ...childTransform,
+          [field]: childTransform[field] + movementX,
+        };
+        expect(effectiveLocal).toEqual(expectedLocal);
+        expect(graph.getNode('affine-child')?.components.transform).toEqual(
+          childTransform,
+        );
+
+        act(() => window.dispatchEvent(new MouseEvent('mouseup')));
+        await awaitWorkspaceActionsIdle(rendered.doc);
+
+        const committed = graph.getNode('affine-child')!.components.transform;
+        expect(committed).toEqual(effectiveLocal);
+        expectCornersClose(
+          getNodeWorldCorners(graph, 'affine-child') ?? [],
+          cornersFromAffine(expectedLocal, parentTransform),
+        );
+        expect(rendered.doc.undo.undoStackLength).toBe(undoBefore + 1);
+        await waitFor(() =>
+          expect(presenceProvider.getLocalPresence()).toBeNull(),
+        );
       });
-      graph.addNode({
-        ...createNode('rect', { transform: childTransform }),
-        id: 'affine-child',
-      }, 'affine-parent');
-      attachSceneGraph(graph);
-      setCurrentLocalScene(new LocalScene(graph));
-      rendered.doc.undo.stopCapturing();
-      const undoBefore = rendered.doc.undo.undoStackLength;
-      rendered.rerender(<TransformInputs ids={['affine-child']} />);
-
-      const input = screen.getByLabelText(label) as HTMLInputElement;
-      fireEvent.pointerDown(scrubLabelFor(input));
-      act(() => {
-        window.dispatchEvent(new MouseEvent('mousemove', { movementX }));
-      });
-
-      const live = presenceProvider.getLocalPresence();
-      expect(live?.kind).toBe('local-transform');
-      const effectiveLocal = live?.overrides.get('affine-child')?.transform;
-      expect(effectiveLocal).toBeDefined();
-      const field = label === 'W'
-        ? 'width'
-        : label === 'H'
-          ? 'height'
-          : label.toLowerCase() as 'x' | 'y' | 'rotation';
-      const expectedLocal = {
-        ...childTransform,
-        [field]: childTransform[field] + movementX,
-      };
-      expect(effectiveLocal).toEqual(expectedLocal);
-      expectCornersClose(
-        getEffectiveWorldCorners(
-          graph,
-          new WorldTransformCache(),
-          presenceProvider,
-          'affine-child',
-        ) ?? [],
-        cornersFromAffine(expectedLocal, parentTransform),
-      );
-      expect(graph.getNode('affine-child')?.components.transform).toEqual(childTransform);
-
-      act(() => window.dispatchEvent(new MouseEvent('mouseup')));
-      await awaitWorkspaceActionsIdle(rendered.doc);
-
-      const committed = graph.getNode('affine-child')!.components.transform;
-      expect(committed).toEqual(effectiveLocal);
-      expectCornersClose(
-        getNodeWorldCorners(graph, 'affine-child') ?? [],
-        cornersFromAffine(expectedLocal, parentTransform),
-      );
-      expect(rendered.doc.undo.undoStackLength).toBe(undoBefore + 1);
-      await waitFor(() => expect(presenceProvider.getLocalPresence()).toBeNull());
-    });
-  });
+    },
+  );
 
   it('bound width previews and cancels both patches, then commits them in one undo item', async () => {
     await withPointerLockStubbed(async () => {
@@ -494,20 +526,23 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
         }),
         id: 'affine-parent',
       });
-      graph.addNode({
-        ...createNode('rect', {
-          transform: {
-            x: 43,
-            y: -22,
-            width: 137,
-            height: 68,
-            rotation: 47,
-            skew: 13,
-            flipHorizontal: true,
-          },
-        }),
-        id: 'affine-child',
-      }, 'affine-parent');
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: {
+              x: 43,
+              y: -22,
+              width: 137,
+              height: 68,
+              rotation: 47,
+              skew: 13,
+              flipHorizontal: true,
+            },
+          }),
+          id: 'affine-child',
+        },
+        'affine-parent',
+      );
       graph.updateComponent('affine-child', 'valueSources', {
         sources: { 'transform:width': { source: '1rem' } },
       });
@@ -517,21 +552,29 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
       rendered.doc.undo.stopCapturing();
       const before = graph.getNode('affine-child')!;
       const undoBefore = rendered.doc.undo.undoStackLength;
-      rendered.rerender(<TransformInputs ids={['affine-child']} />);
+      rendered.rerender(
+        <PropertyPanelSelectionHarness
+          ids={['affine-child']}
+          component={TransformInputs}
+        />,
+      );
 
       const input = screen.getByLabelText('W') as HTMLInputElement;
       fireEvent.pointerDown(scrubLabelFor(input));
-      act(() => window.dispatchEvent(new MouseEvent('mousemove', { movementX: 12 })));
-      const live = presenceProvider.getLocalPresence();
-      expect(live?.kind).toBe('local-transform');
-      expect(live?.overrides.get('affine-child')?.transform?.width).toBe(149);
+      act(() =>
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 12 })),
+      );
       expect(
-        localScene
-          .getEffectiveNode('affine-child')
-          ?.components.valueSources?.sources['transform:width'],
+        localScene.getEffectiveNode('affine-child')?.components.transform.width,
+      ).toBe(149);
+      expect(
+        localScene.getEffectiveNode('affine-child')?.components.valueSources
+          ?.sources['transform:width'],
       ).toBeUndefined();
       expect(
-        graph.getNode('affine-child')?.components.valueSources?.sources['transform:width']?.source,
+        graph.getNode('affine-child')?.components.valueSources?.sources[
+          'transform:width'
+        ]?.source,
       ).toBe('1rem');
 
       act(() => {
@@ -542,7 +585,9 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
         before.components.transform,
       );
       expect(
-        graph.getNode('affine-child')?.components.valueSources?.sources['transform:width']?.source,
+        graph.getNode('affine-child')?.components.valueSources?.sources[
+          'transform:width'
+        ]?.source,
       ).toBe('1rem');
       expect(rendered.doc.undo.undoStackLength).toBe(undoBefore);
       expect(presenceProvider.getLocalPresence()).toBeNull();
@@ -553,17 +598,27 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
         window.dispatchEvent(new MouseEvent('mouseup'));
       });
       await awaitWorkspaceActionsIdle(rendered.doc);
-      await waitFor(() => expect(presenceProvider.getLocalPresence()).toBeNull());
-      expect(graph.getNode('affine-child')?.components.transform.width).toBe(149);
+      await waitFor(() =>
+        expect(presenceProvider.getLocalPresence()).toBeNull(),
+      );
+      expect(graph.getNode('affine-child')?.components.transform.width).toBe(
+        149,
+      );
       expect(
-        graph.getNode('affine-child')?.components.valueSources?.sources['transform:width'],
+        graph.getNode('affine-child')?.components.valueSources?.sources[
+          'transform:width'
+        ],
       ).toBeUndefined();
       expect(rendered.doc.undo.undoStackLength).toBe(undoBefore + 1);
 
       act(() => rendered.doc.undo.undo());
-      expect(graph.getNode('affine-child')?.components.transform.width).toBe(137);
+      expect(graph.getNode('affine-child')?.components.transform.width).toBe(
+        137,
+      );
       expect(
-        graph.getNode('affine-child')?.components.valueSources?.sources['transform:width']?.source,
+        graph.getNode('affine-child')?.components.valueSources?.sources[
+          'transform:width'
+        ]?.source,
       ).toBe('1rem');
     });
   });

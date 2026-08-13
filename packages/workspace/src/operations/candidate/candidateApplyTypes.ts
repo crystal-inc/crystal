@@ -1,13 +1,16 @@
-import type { NativeSceneResourceBundleV1, NativeSceneSnapshotV1 } from "@repo/engine/serialization";
-import type { ParsedLiteral, Variable } from "@repo/engine/variables";
-import type { WorkspaceDoc } from "../../doc/WorkspaceDoc";
-import type { WorkspacePage } from "../../doc/WorkspacePage";
-import type { WorkspaceActionRunner } from "../../mutations";
-import type { CandidateOperation } from "./candidateOperation";
-import type { PreparedCandidateInstance } from "./createCandidateInstance";
+import type {
+  NativeSceneResourceBundleV1,
+  NativeSceneSnapshotV3,
+} from '@repo/engine/serialization';
+import type { ParsedLiteral, Variable } from '@repo/engine/variables';
+import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspacePage } from '../../doc/WorkspacePage';
+import type { WorkspaceActionRunner } from '../../mutations';
+import type { CandidateOperation } from './candidateOperation';
+import type { PreparedCandidateInstance } from './createCandidateInstance';
 
 export interface CandidateImmutableResourceContext {
-  readonly snapshot: NativeSceneSnapshotV1;
+  readonly snapshot: NativeSceneSnapshotV3;
   readonly snapshotHash: string;
   readonly resources: NativeSceneResourceBundleV1;
   readonly resourceBundleHash: string;
@@ -28,12 +31,12 @@ export interface ApplyCandidateOperationsInput {
 
 export interface CandidateDiagnostic {
   readonly code:
-    | "invalid-operation"
-    | "invalid-reference"
-    | "frozen-definition"
-    | "duplicate-id"
-    | "incompatible-target"
-    | "apply-failed";
+    | 'invalid-operation'
+    | 'invalid-reference'
+    | 'frozen-definition'
+    | 'duplicate-id'
+    | 'incompatible-target'
+    | 'apply-failed';
   readonly operationIndex: number | null;
   readonly message: string;
 }
@@ -54,7 +57,9 @@ export interface CandidateApplyFailure {
   readonly diagnostics: readonly CandidateDiagnostic[];
 }
 
-export type CandidateApplyResult = CandidateApplySuccess | CandidateApplyFailure;
+export type CandidateApplyResult =
+  | CandidateApplySuccess
+  | CandidateApplyFailure;
 
 export interface ValidationPlan {
   readonly operations: readonly CandidateOperation[];
@@ -79,16 +84,16 @@ export interface CandidateExecutionTestSeam {
 }
 
 export class CandidateSemanticError extends Error {
-  readonly code: CandidateDiagnostic["code"];
+  readonly code: CandidateDiagnostic['code'];
   readonly operationIndex: number | null;
 
   constructor(
-    code: CandidateDiagnostic["code"],
+    code: CandidateDiagnostic['code'],
     operationIndex: number | null,
     message: string,
   ) {
     super(message);
-    this.name = "CandidateSemanticError";
+    this.name = 'CandidateSemanticError';
     this.code = code;
     this.operationIndex = operationIndex;
   }

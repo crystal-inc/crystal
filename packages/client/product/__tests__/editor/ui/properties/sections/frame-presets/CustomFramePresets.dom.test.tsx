@@ -6,6 +6,7 @@ import {
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import {
   useCustomFramePresetsStore,
@@ -15,7 +16,10 @@ import { FramePresetsPanel } from '@/features/editor/ui/properties/sections/fram
 
 afterEach(() => {
   cleanup();
-  useSelectionStore.setState({ selectedIds: new Set(), editingPathId: null });
+  useSelectionStore.setState({
+    selection: createSceneSelection(),
+    editingPathId: null,
+  });
   useToolStore.setState({ activeTool: 'move' });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
   // The presets store is a module-level singleton and the DOM project shares one

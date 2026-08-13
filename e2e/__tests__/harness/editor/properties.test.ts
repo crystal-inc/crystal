@@ -8,6 +8,7 @@ import {
   WEB_TARGET,
 } from '../../../harness/core/runtime/target.ts';
 import {
+  MACOS_EMBEDDED_PROFILE,
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
 } from '../../../harness/core/runtime/automationProfile.ts';
@@ -33,6 +34,29 @@ function recordingInput(calls: string[] = []): PropertyControlInput {
       },
     },
   };
+}
+
+function editableInput(calls: string[], initialValue: string) {
+  let visibleValue = initialValue;
+  let selectedAll = false;
+  const input = recordingInput(calls);
+  input.keyboard.press = async (chord) => {
+    calls.push(`press:${chord}`);
+    if (chord === 'Meta+a') selectedAll = true;
+    if (chord === 'Backspace') {
+      visibleValue = selectedAll ? '' : visibleValue.slice(0, -1);
+      selectedAll = false;
+    }
+  };
+  input.keyboard.type = async (value) => {
+    calls.push(`type:${value}`);
+    visibleValue = selectedAll ? value : `${visibleValue}${value}`;
+    selectedAll = false;
+  };
+  return {
+    input,
+    value: () => visibleValue,
+  } as const;
 }
 
 test('property reads the visible value through its accessible name', async () => {
@@ -63,6 +87,41 @@ test('property reads the visible value through its accessible name', async () =>
   assert.equal(await opacity.value(), '42');
   // Validated once at creation, re-queried on every read.
   assert.deepEqual(selectors, ['aria/Opacity', 'aria/Opacity']);
+});
+
+test('property exposes the semantic enabled state of its accessible control', async () => {
+  let enabled = false;
+  _setGlobal(
+    'browser',
+    {
+      async $$() {
+        return [
+          {
+            async getValue() {
+              return '42';
+            },
+            async isEnabled() {
+              return enabled;
+            },
+          },
+        ];
+      },
+      async execute() {
+        return !enabled;
+      },
+    },
+    false,
+  );
+
+  const width = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(),
+    'Width',
+  );
+  assert.equal(await width.enabled(), false);
+  enabled = true;
+  assert.equal(await width.enabled(), true);
 });
 
 test('property creation waits for a control that is still materializing', async () => {
@@ -299,6 +358,144 @@ test('a property edit asks to hold focus; opening a chooser does not', async () 
   ]);
 });
 
+test('chooses the semantic option when its name also exists in the scene and Layers', async () => {
+  const trigger = {
+    elementId: 'variant-trigger',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      return name === 'role' ? 'combobox' : null;
+    },
+    async getValue() {
+      return 'default';
+    },
+  } as unknown as WebdriverIO.Element;
+  const sceneNode = {
+    elementId: 'scene-compact',
+    async getTagName() {
+      return 'div';
+    },
+    async getAttribute(name: string) {
+      return name === 'role' ? 'treeitem' : null;
+    },
+  } as WebdriverIO.Element;
+  const layerRow = {
+    elementId: 'layer-compact',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      return name === 'role' ? 'treeitem' : null;
+    },
+  } as WebdriverIO.Element;
+  const option = {
+    elementId: 'option-compact',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      return null;
+    },
+    async getText() {
+      return 'Compact';
+    },
+  } as WebdriverIO.Element;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector === 'aria/Variant') return [trigger];
+        if (selector === 'aria/Compact') return [sceneNode, layerRow, option];
+        return [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+
+  const activated: string[] = [];
+  const input = recordingInput();
+  input.clickControl = async (element) => {
+    activated.push(element.elementId);
+  };
+
+  const variant = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+    'Variant',
+  );
+  await variant.chooseOption('Compact');
+
+  assert.deepEqual(activated, ['variant-trigger', 'option-compact']);
+});
+
+test('falls back to the visible label of a semantic option when the web aria locator omits it', async () => {
+  const trigger = {
+    elementId: 'variant-trigger',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      return name === 'role' ? 'combobox' : null;
+    },
+    async getValue() {
+      return 'default';
+    },
+  } as WebdriverIO.Element;
+  const staticLabel = {
+    elementId: 'static-compact',
+    async getTagName() {
+      return 'span';
+    },
+    async getAttribute() {
+      return null;
+    },
+  } as unknown as WebdriverIO.Element;
+  const option = {
+    elementId: 'option-compact',
+    async getText() {
+      return 'Compact';
+    },
+  } as WebdriverIO.Element;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (selector === 'aria/Variant') return [trigger];
+        if (selector === 'aria/Compact') return [staticLabel];
+        if (selector.includes('[role="option"]')) return [option];
+        return [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+
+  const activated: string[] = [];
+  const input = recordingInput();
+  input.clickControl = async (element) => {
+    activated.push(element.elementId);
+  };
+
+  const variant = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+    'Variant',
+  );
+  await variant.chooseOption('Compact');
+
+  assert.deepEqual(activated, ['variant-trigger', 'option-compact']);
+});
+
 test('property rejects an ambiguous accessible name', async () => {
   _setGlobal(
     'browser',
@@ -309,6 +506,9 @@ test('property rejects an ambiguous accessible name', async () => {
             async getTagName() {
               return 'input';
             },
+            async getAttribute() {
+              return null;
+            },
             async getValue() {
               return '1';
             },
@@ -317,11 +517,18 @@ test('property rejects an ambiguous accessible name', async () => {
             async getTagName() {
               return 'button';
             },
+            async getAttribute() {
+              return null;
+            },
             async getValue() {
               return '2';
             },
           },
         ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
       },
     },
     false,
@@ -359,11 +566,18 @@ test('property ignores a same-named static label on web', async () => {
             async getTagName() {
               return 'input';
             },
+            async getAttribute() {
+              return null;
+            },
             async getValue() {
               return '37';
             },
           },
         ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
       },
     },
     false,
@@ -377,6 +591,47 @@ test('property ignores a same-named static label on web', async () => {
   );
 
   assert.equal(await spacing.value(), '37');
+});
+
+test('embedded property lookup shares the web-ARIA control filtering', async () => {
+  _setGlobal(
+    'browser',
+    {
+      async $$() {
+        return [
+          {
+            async getTagName() {
+              return 'span';
+            },
+            async getAttribute() {
+              return null;
+            },
+          },
+          {
+            async getTagName() {
+              return 'input';
+            },
+            async getAttribute() {
+              return null;
+            },
+            async getValue() {
+              return 'false';
+            },
+          },
+        ];
+      },
+    },
+    false,
+  );
+
+  const clipContent = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    recordingInput(),
+    'Clip content',
+  );
+
+  assert.equal(await clipContent.value(), 'false');
 });
 
 test('property rejects an empty accessible name', async () => {
@@ -434,6 +689,8 @@ test('waitForValue polls the visible value until it matches', async () => {
 });
 
 test('setNumber edits the visible property through ordinary input actions', async () => {
+  const calls: string[] = [];
+  const editable = editableInput(calls, '16');
   _setGlobal(
     'browser',
     {
@@ -441,28 +698,41 @@ test('setNumber edits the visible property through ordinary input actions', asyn
         return [
           {
             async getValue() {
-              return '16';
+              return editable.value();
+            },
+            async isFocused() {
+              return true;
             },
           },
         ];
       },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
     },
     false,
   );
-  const calls: string[] = [];
   const size = await createPropertyControl(
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
-    recordingInput(calls),
+    editable.input,
     'Size',
   );
 
   await size.setNumber(30);
 
-  assert.deepEqual(calls, ['click', 'press:Meta+a', 'type:30', 'press:Enter']);
+  assert.deepEqual(calls, [
+    'click',
+    'press:Meta+a',
+    'type:30',
+    'press:Enter',
+  ]);
 });
 
 test('setValue preserves unit-bearing text through ordinary input actions', async () => {
+  const calls: string[] = [];
+  const editable = editableInput(calls, 'Auto');
   _setGlobal(
     'browser',
     {
@@ -470,19 +740,25 @@ test('setValue preserves unit-bearing text through ordinary input actions', asyn
         return [
           {
             async getValue() {
-              return 'Auto';
+              return editable.value();
+            },
+            async isFocused() {
+              return true;
             },
           },
         ];
       },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
     },
     false,
   );
-  const calls: string[] = [];
   const lineHeight = await createPropertyControl(
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
-    recordingInput(calls),
+    editable.input,
     'Line height',
   );
 
@@ -496,8 +772,62 @@ test('setValue preserves unit-bearing text through ordinary input actions', asyn
   ]);
 });
 
+test('a property edit reactivates the control when the first click loses focus', async () => {
+  let focused = false;
+  let activations = 0;
+  const calls: string[] = [];
+  const editable = editableInput(calls, '4');
+  editable.input.clickControl = async () => {
+    calls.push('click');
+    activations += 1;
+    focused = activations > 1;
+  };
+  _setGlobal(
+    'browser',
+    {
+      async $$() {
+        return [
+          {
+            async getValue() {
+              return editable.value();
+            },
+            async isFocused() {
+              return focused;
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (await condition()) return true;
+        }
+        throw new Error('condition did not become true');
+      },
+    },
+    false,
+  );
+  const radius = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    editable.input,
+    'Effect 1 radius',
+  );
+
+  await radius.setNumber(8);
+
+  assert.deepEqual(calls, [
+    'click',
+    'click',
+    'press:Meta+a',
+    'type:8',
+    'press:Enter',
+  ]);
+});
+
 test('Mac2 waits for the editable control to own focus before replacing its value', async () => {
   let focused = false;
+  const calls: string[] = [];
+  const editable = editableInput(calls, '1');
   _setGlobal(
     'browser',
     {
@@ -517,11 +847,11 @@ test('Mac2 waits for the editable control to own focus before replacing its valu
           protocolVersion: 1,
           command: 'read_accessible_control_value',
           controlName: name,
-          value: '1',
+          value: editable.value(),
         };
       },
       async waitUntil(condition: () => Promise<boolean>) {
-        assert.equal(await condition(), false);
+        if (await condition()) return true;
         focused = true;
         assert.equal(await condition(), true);
         return true;
@@ -529,11 +859,10 @@ test('Mac2 waits for the editable control to own focus before replacing its valu
     },
     false,
   );
-  const calls: string[] = [];
   const width = await createPropertyControl(
     MACOS_TARGET,
     MACOS_MAC2_PROFILE,
-    recordingInput(calls),
+    editable.input,
     'Stroke 1 width',
   );
 
@@ -542,7 +871,118 @@ test('Mac2 waits for the editable control to own focus before replacing its valu
   assert.deepEqual(calls, [
     'click',
     'press:Meta+a',
+    'press:Backspace',
     'type:5',
+    'press:Enter',
+  ]);
+});
+
+test('Embedded waits for native pointer focus before replacing a DOM value', async () => {
+  let focused = false;
+  let focusReads = 0;
+  const calls: string[] = [];
+  const editable = editableInput(calls, 'Content');
+  _setGlobal(
+    'browser',
+    {
+      async $$() {
+        return [
+          {
+            async getValue() {
+              return editable.value();
+            },
+            async isFocused() {
+              focusReads += 1;
+              return focused;
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        if (await condition()) return true;
+        focused = true;
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const name = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    editable.input,
+    'Node name',
+  );
+
+  await name.setValue('Pinned Content');
+
+  assert.equal(focusReads > 0, true);
+  assert.deepEqual(calls, [
+    'click',
+    'press:Meta+a',
+    'press:Backspace',
+    'type:Pinned Content',
+    'press:Enter',
+  ]);
+});
+
+test('value replacement clears the visible remainder when select-all is ignored', async () => {
+  let visible = 'Content';
+  _setGlobal(
+    'browser',
+    {
+      async $$() {
+        return [
+          {
+            async getValue() {
+              return visible;
+            },
+            async isFocused() {
+              return true;
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+
+  const calls: string[] = [];
+  const input = recordingInput(calls);
+  input.keyboard.press = async (chord) => {
+    calls.push(`press:${chord}`);
+    if (chord === 'Backspace') visible = visible.slice(0, -1);
+  };
+  input.keyboard.pressSequence = async (chords, options) => {
+    calls.push(`sequence:${chords.join('|')}@${options.intervalMs}`);
+    for (const chord of chords) {
+      if (chord === 'Backspace') visible = visible.slice(0, -1);
+    }
+  };
+  input.keyboard.type = async (value) => {
+    calls.push(`type:${value}`);
+    visible += value;
+  };
+
+  const name = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    input,
+    'Node name',
+  );
+  await name.setValue('Pinned Content');
+
+  assert.equal(visible, 'Pinned Content');
+  assert.deepEqual(calls, [
+    'click',
+    'press:Meta+a',
+    'press:Backspace',
+    'sequence:ArrowRight|ArrowRight|ArrowRight|ArrowRight|ArrowRight|ArrowRight|Backspace|Backspace|Backspace|Backspace|Backspace|Backspace@24',
+    'type:Pinned Content',
     'press:Enter',
   ]);
 });
@@ -594,7 +1034,16 @@ test('chooseOption can filter a long picker before activating its visible option
           ];
         }
         if (selector === 'aria/Lobster') {
-          return [{}];
+          return [
+            {
+              async getTagName() {
+                return 'button';
+              },
+              async getAttribute() {
+                return null;
+              },
+            },
+          ];
         }
         return [];
       },
@@ -615,12 +1064,7 @@ test('chooseOption can filter a long picker before activating its visible option
 
   await fontFamily.chooseOption('Lobster', { filter: true });
 
-  assert.deepEqual(calls, [
-    'click',
-    'press:Meta+a',
-    'type:Lobster',
-    'click',
-  ]);
+  assert.deepEqual(calls, ['click', 'press:Meta+a', 'type:Lobster', 'click']);
 });
 
 test('setNumber rejects non-finite values before activating the control', async () => {

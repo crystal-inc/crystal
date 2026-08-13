@@ -31,7 +31,7 @@ describe('editor text creation', () => {
       expect(
         await waitForNumericProperty(
           harness,
-          'W',
+          'Width',
           (width) => width === 0,
           'new click-created text to have zero initial width',
         ),
@@ -39,7 +39,7 @@ describe('editor text creation', () => {
       expect(
         await waitForNumericProperty(
           harness,
-          'H',
+          'Height',
           (height) =>
             height === Math.ceil(resolvedLineHeight(BASELINE_TEXT_PROPERTIES)),
           'new click-created text height to follow baseline line height',
@@ -51,7 +51,7 @@ describe('editor text creation', () => {
       expect(
         await waitForNumericProperty(
           harness,
-          'W',
+          'Width',
           (width) => width > 0,
           'click-created text width to grow with content',
         ),
@@ -59,7 +59,7 @@ describe('editor text creation', () => {
       expect(
         await waitForNumericProperty(
           harness,
-          'H',
+          'Height',
           (height) =>
             height >= Math.ceil(resolvedLineHeight(BASELINE_TEXT_PROPERTIES)),
           'click-created text height to remain content-driven',
@@ -93,7 +93,7 @@ describe('editor text creation', () => {
       expect(
         await waitForNumericProperty(
           harness,
-          'W',
+          'Width',
           (width) => width === 0,
           'sticky click-created text to start at zero width',
         ),
@@ -101,7 +101,7 @@ describe('editor text creation', () => {
       expect(
         await waitForNumericProperty(
           harness,
-          'H',
+          'Height',
           (height) =>
             height === Math.ceil(resolvedLineHeight(BOLD_30_TEXT_PROPERTIES)),
           'sticky click-created text height to use captured line height',
@@ -110,7 +110,7 @@ describe('editor text creation', () => {
       await harness.editor.text.type('Click');
       await waitForNumericProperty(
         harness,
-        'W',
+        'Width',
         (width) => width > 0,
         'sticky click-created text width to grow with content',
       );
@@ -142,7 +142,7 @@ describe('editor text creation', () => {
       expect(
         await waitForNumericProperty(
           harness,
-          'W',
+          'Width',
           (width) => width === expectedWidth,
           'drag-created text to keep the drawn width',
         ),
@@ -150,7 +150,7 @@ describe('editor text creation', () => {
       expect(
         await waitForNumericProperty(
           harness,
-          'H',
+          'Height',
           (height) => height === expectedHeight,
           'drag-created text to keep the drawn height',
         ),
@@ -160,7 +160,7 @@ describe('editor text creation', () => {
       expect(
         await waitForNumericProperty(
           harness,
-          'W',
+          'Width',
           (width) => width === expectedWidth,
           'fixed drag-created text width to survive typing',
         ),
@@ -168,7 +168,7 @@ describe('editor text creation', () => {
       expect(
         await waitForNumericProperty(
           harness,
-          'H',
+          'Height',
           (height) => height === expectedHeight,
           'fixed drag-created text height to survive typing',
         ),

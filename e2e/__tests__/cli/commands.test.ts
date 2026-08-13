@@ -183,7 +183,14 @@ test("macOS full launches the Embedded and Mac2 owned partitions", async () => {
 
 test("a forced Mac2 selection compiles exactly one eligible-scope runner", async () => {
   assert.deepEqual(
-    publicCommandSurface(await compile("macos", ["--profile", "mac2"])),
+    publicCommandSurface(
+      await compile("macos", [
+        "--profile",
+        "mac2",
+        "--spec",
+        "specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts",
+      ]),
+    ),
     {
       build: expectedBuild("macos"),
       runners: [expectedRunner("macos-mac2", "macos.ts", [], "eligible")],

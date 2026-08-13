@@ -349,7 +349,7 @@ export class RenderCoreCanvasEngine {
 
   private onPointerLeave = (): void => {
     const state = this.context?.state;
-    if (state && state.getSelection().hoveredId !== null) {
+    if (state && state.getSelection().hoveredTarget !== null) {
       state.setHovered(null);
     }
   };

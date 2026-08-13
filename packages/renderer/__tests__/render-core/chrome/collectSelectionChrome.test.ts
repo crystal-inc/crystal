@@ -263,7 +263,7 @@ describe('collectSelectionChrome', () => {
   it('uses the component accent for a selected instance', () => {
     const instance = makeNode('instance');
     (instance.components as unknown as Record<string, unknown>).instance = {
-      mainComponentId: 'component',
+      componentSetId: 'componentVariant',
     };
     const graph = makeGraph({ instance });
     const result = collectSelectionChrome({
@@ -278,10 +278,8 @@ describe('collectSelectionChrome', () => {
   });
 
   it('uses the component accent for a deeply nested child of a component', () => {
-    const component = makeNode('component');
-    (component.components as unknown as Record<string, unknown>).component = {
-      isComponent: true,
-    };
+    const component = makeNode('component', {}, 'frame');
+    component.components.componentVariant = { coordinates: {} };
     const middle = { ...makeNode('middle'), parentId: component.id };
     const leaf = { ...makeNode('leaf'), parentId: middle.id };
     const graph = makeGraph({ component, middle, leaf });
@@ -299,17 +297,16 @@ describe('collectSelectionChrome', () => {
   });
 
   it('uses the component accent for every record when the whole selection belongs to the component family', () => {
-    const component = makeNode('component');
-    (component.components as unknown as Record<string, unknown>).component = {
-      isComponent: true,
-    };
+    const component = makeNode('component', {}, 'frame');
+    component.components.componentVariant = { coordinates: {} };
     const instance = makeNode('instance', { x: 200 });
     (instance.components as unknown as Record<string, unknown>).instance = {
-      mainComponentId: 'component',
+      componentSetId: 'component-set',
+      variantId: component.id,
     };
     const graph = makeGraph({ component, instance });
     const result = collectSelectionChrome({
-      selectedIds: new Set(['component', 'instance']),
+      selectedIds: new Set([component.id, instance.id]),
       dropTargetFrameId: null,
       graph,
       presence: noPresence,
@@ -324,10 +321,8 @@ describe('collectSelectionChrome', () => {
   });
 
   it('keeps every selection record blue when a component node is selected with an ordinary sibling', () => {
-    const component = makeNode('component');
-    (component.components as unknown as Record<string, unknown>).component = {
-      isComponent: true,
-    };
+    const component = makeNode('component', {}, 'frame');
+    component.components.componentVariant = { coordinates: {} };
     const ordinary = makeNode('ordinary', { x: 200 });
     const graph = makeGraph({ component, ordinary });
     const result = collectSelectionChrome({
@@ -356,11 +351,7 @@ describe('collectSelectionChrome', () => {
         { x: 100, y: 100, width: 300, height: 300 },
         'frame',
       );
-      (
-        componentParent.components as unknown as Record<string, unknown>
-      ).component = {
-        isComponent: true,
-      };
+      componentParent.components.componentVariant = { coordinates: {} };
       const ordinaryParent = makeNode(
         'ordinary-parent',
         { x: 1000, y: 100, width: 300, height: 300 },

@@ -705,7 +705,7 @@ function parseNode(input: unknown, label: string): CandidateNodeInput {
     throw new Error(`${label}.components requires transform and appearance`);
   }
   const parsed = parseNativeSceneSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 3,
     nodes: [{ id, type: value.type, name, parentId: null, components }],
     rootIds: [id],
   });
@@ -757,7 +757,7 @@ function parseComponentPatch(
   }
   const defaults = createValidationNodeComponents("frame");
   const parsed = parseNativeSceneSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 3,
     nodes: [
       {
         id: "candidate-component-validation",
@@ -919,7 +919,7 @@ function validateCollectionValue<K extends CollectionKey>(
 ): CollectionItem<K> {
   const defaults = createValidationNodeComponents("frame");
   const parsed = parseNativeSceneSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 3,
     nodes: [
       {
         id: "candidate-collection-validation",
@@ -1053,7 +1053,7 @@ function validateMarkViaNativeText(
     throw new Error(`${label}.value is invalid for ${type}`, { cause });
   }
   parseNativeSceneSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 3,
     nodes: [
       {
         id: "candidate-mark-validation",

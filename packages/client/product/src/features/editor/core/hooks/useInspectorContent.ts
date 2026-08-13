@@ -1,4 +1,4 @@
-import { useSelectedIds, useEditingPathId } from './useSelection';
+import { useEditingPathId, useSceneSelection } from './useSelection';
 import { useActiveTool } from './useTool';
 
 /**
@@ -37,7 +37,7 @@ export type InspectorContent =
   | 'default';
 
 export function useInspectorContent(): InspectorContent {
-  const selectedIds = useSelectedIds();
+  const selection = useSceneSelection();
   const editingPathId = useEditingPathId();
   const { activeTool, activeSubTools } = useActiveTool();
 
@@ -46,6 +46,6 @@ export function useInspectorContent(): InspectorContent {
 
   if (editingPathId) return 'path';
   if (frameToolActive) return 'frame-presets';
-  if (selectedIds.size > 0) return 'selection';
+  if (selection.targets.size > 0) return 'selection';
   return 'default';
 }

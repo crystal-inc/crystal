@@ -352,7 +352,7 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const instanceComp = node.components.instance;
     const instanceVariant =
       instanceComp !== undefined
-        ? (serializer.internedId(instanceComp.activeVariantId) ?? null)
+        ? (serializer.internedId(instanceComp.variantId) ?? null)
         : null;
     const kindName = instanceComp !== undefined ? 'instance' : node.type;
 

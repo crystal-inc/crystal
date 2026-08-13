@@ -1,175 +1,196 @@
-import { useSceneStore, requireGraph, useSceneNode } from '@/features/editor/core/stores/scene'
-import type { BaseNode, ComponentPropertyDef } from '@repo/engine/nodes'
-import { hasComponent } from '@repo/engine/nodes'
-import type { SceneGraphLike } from '@repo/engine/scene'
 import {
-  deriveVariantAxes,
+  useSceneGraph,
+  useSceneWithVersion,
+} from '@/features/editor/core/hooks';
+import type { BaseNode, ComponentPropertyDef } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
+import {
   findEnclosingComponentSet,
-  getVariantsOf,
-  isComponentSetVariant,
+  componentNodeAddressKey,
   resolveComponentPropertyValue,
+  resolveVariantId,
   variantValuesFor,
-} from '@repo/engine/scene'
-import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant'
-import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty'
-import { setComponentPropertyRef } from '@/features/editor/core/operations/component-nodes/setComponentPropertyRef'
-import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode'
-import { switchInstanceVariant } from '@/features/editor/core/operations/component-nodes/switchInstanceVariant'
-
-function graphChildren(graph: SceneGraphLike, parentId: string): BaseNode[] {
-  return graph.getChildIds(parentId)
-    .map((id) => graph.getNode(id))
-    .filter((n): n is BaseNode => !!n)
-}
+} from '@repo/engine/scene';
+import {
+  createSetPropertyIntent,
+  createSwitchComponentIntent,
+  createSwitchVariantIntent,
+} from '@repo/engine/operations';
+import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
+import { setInstanceProperty } from '@/features/editor/core/operations/component-nodes/setInstanceProperty';
+import { setComponentPropertyRef } from '@/features/editor/core/operations/component-nodes/setComponentPropertyRef';
+import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
+import { switchInstanceVariant } from '@/features/editor/core/operations/component-nodes/switchInstanceVariant';
+import { createVariantProperties } from '@/features/editor/core/operations/component-nodes/createVariantProperties';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import { useEditSelection } from './useEditSelection';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 /** All typed property defs on a set (empty if none / not a set). */
 function defsOf(setNode: BaseNode | null): ComponentPropertyDef[] {
   return setNode && hasComponent(setNode, 'componentPropertyDefs')
     ? setNode.components.componentPropertyDefs.definitions
-    : []
-}
-
-/** Every componentSet in the document as `{ id, name }` — the swap-target pool. */
-function allComponentSets(graph: SceneGraphLike): { id: string; name: string }[] {
-  const out: { id: string; name: string }[] = []
-  for (const n of graph.getAllNodes().values()) {
-    if (hasComponent(n, 'componentSet')) out.push({ id: n.id, name: n.name })
-  }
-  return out
+    : [];
 }
 
 /**
  * Options for an instanceSwap picker: the def's `preferredValues` componentSets
- * first (the conventional order), then every other set, each as `{ value: setId, label }`.
+ * first (the conventional order), then every other set. Values are stable,
+ * page-qualified source identities so same-id sets on different pages remain
+ * distinct.
  * Unknown ids are dropped.
  */
 function swapOptionsFor(
   def: ComponentPropertyDef,
-  sets: { id: string; name: string }[],
-): { value: string; label: string }[] {
-  const byId = new Map(sets.map((s) => [s.id, s.name]))
-  const preferred = def.preferredValues ?? []
-  const seen = new Set<string>()
-  const options: { value: string; label: string }[] = []
+  sets: {
+    address: { pageId: string; nodeId: string };
+    name: string;
+  }[],
+): { value: string; label: string; componentSetId: string }[] {
+  const byId = new Map<string, typeof sets>();
+  for (const set of sets) {
+    const matches = byId.get(set.address.nodeId);
+    if (matches) matches.push(set);
+    else byId.set(set.address.nodeId, [set]);
+  }
+  const preferred = def.preferredValues ?? [];
+  const seen = new Set<string>();
+  const options: { value: string; label: string; componentSetId: string }[] =
+    [];
   for (const id of preferred) {
-    const name = byId.get(id)
-    if (name !== undefined && !seen.has(id)) {
-      options.push({ value: id, label: name })
-      seen.add(id)
+    for (const set of byId.get(id) ?? []) {
+      const value = componentNodeAddressKey(set.address);
+      if (!seen.has(value)) {
+        options.push({
+          value,
+          label: set.name,
+          componentSetId: set.address.nodeId,
+        });
+        seen.add(value);
+      }
     }
   }
   for (const s of sets) {
-    if (!seen.has(s.id)) options.push({ value: s.id, label: s.name })
+    const value = componentNodeAddressKey(s.address);
+    if (!seen.has(value)) {
+      options.push({
+        value,
+        label: s.name,
+        componentSetId: s.address.nodeId,
+      });
+      seen.add(value);
+    }
   }
-  return options
+  return options;
 }
 
-export function useComponentSection(nodeId: string) {
-  const node = useSceneNode(nodeId)
+export function useComponentSection(selection: PropertyPanelSelection) {
+  const doc = useWorkspaceDoc();
+  const graph = useSceneGraph();
+  const { getParent } = useSceneWithVersion();
+  const edit = useEditSelection(selection.targets);
+  const resolved =
+    selection.targets.length === 1 ? selection.targets[0] : undefined;
+  const node = resolved?.node;
 
-  // Extra signature subscription for changes that happen on OTHER nodes: the
-  // set's child list, each variant's name, and the set's typed property defs
-  // (drives the instance toggles + the child apply-control, which live on the
-  // instance/child but read the SET's defs). Returns a string so Zustand
-  // compares by value — re-renders only on real changes.
-  useSceneStore((s) => {
-    const g = s.graph
-    if (!g) return ''
-    const n = g.getNode(nodeId)
-    if (!n) return ''
-    let setNode: BaseNode | null = null
-    if (hasComponent(n, 'instance')) {
-      setNode = g.getNode(n.components.instance.mainComponentId) ?? null
-    } else if (hasComponent(n, 'componentSet')) {
-      setNode = n
-    } else {
-      // A plain child inside a component subtree → its enclosing set.
-      setNode = findEnclosingComponentSet(n, (x) => g.getParent(x.id))?.set ?? null
-    }
-    if (!setNode || !hasComponent(setNode, 'children')) return ''
-    const parts = [setNode.name]
-    for (const v of getVariantsOf(setNode.id, (id) => graphChildren(g, id))) {
-      parts.push(`${v.id}:${v.name}`)
-    }
-    for (const d of defsOf(setNode)) {
-      parts.push(`def:${d.id}:${d.name}:${d.type}:${String(d.defaultValue)}`)
-    }
-    return parts.join('|')
-  })
+  if (!node || !resolved || !graph) return null;
 
-  if (!node) return null
-
-  const graph = requireGraph()
+  const pageId = findScenePage(doc, graph)?.id;
+  const componentSets = doc.componentRegistry
+    .getAllComponentSets()
+    .flatMap(({ address, node: set }) =>
+      hasComponent(set, 'componentSet')
+        ? [
+            {
+              address,
+              name: set.name,
+              defaultVariantId: set.components.componentSet.defaultVariantId,
+            },
+          ]
+        : [],
+    );
+  const nodeId =
+    resolved.target.kind === 'node' ? resolved.target.nodeId : null;
 
   if (hasComponent(node, 'instance')) {
-    const setNode = graph.getNode(node.components.instance.mainComponentId)
-    const activeVariantId = node.components.instance.activeVariantId
-    const values = hasComponent(node, 'componentProperties')
-      ? node.components.componentProperties.values
-      : {}
+    const componentSetId = node.components.instance.componentSetId;
+    const source = pageId
+      ? doc.componentRegistry.resolveComponentSet({
+          pageId,
+          nodeId: componentSetId,
+        })
+      : undefined;
+    const setNode = source?.node;
+    const variantId = node.components.instance.variantId;
+    const variantNodes = source
+      ? doc.componentRegistry.getVariants(source.address)
+      : [];
+    const variants = variantNodes.map((variant) => ({
+      id: variant.id,
+      name: variant.name,
+    }));
 
-    const variants = setNode
-      ? getVariantsOf(setNode.id, (id) => graphChildren(graph, id)).map((n) => ({ id: n.id, name: n.name }))
-      : []
+    // Variant axes are explicit persisted identity. Empty means the component
+    // is intentionally axis-less and uses the flat variant selector.
+    const axisDefs =
+      setNode && hasComponent(setNode, 'componentSet')
+        ? setNode.components.componentSet.variantAxes
+        : [];
 
-    // VARIANT axes derived LIVE from the variant child names — the source of
-    // truth. Empty for opaque / imported sets (=-free names) → the flat variant
-    // selector fallback preserves today's behavior.
-    const axisDefs = setNode && hasComponent(setNode, 'componentSet')
-      ? deriveVariantAxes(
-          setNode.id,
-          (id) => graphChildren(graph, id),
-          setNode.components.componentSet.defaultVariantId,
-        )
-      : []
-
-    // Current per-axis value: the instance's stored value, else the active
-    // variant's own coordinate (so the dropdowns reflect the rendered variant
-    // before the user touches them), else the def default.
-    const activeVariant = activeVariantId ? graph.getNode(activeVariantId) : null
-    const activeCoords = activeVariant ? variantValuesFor(activeVariant, axisDefs) : {}
+    // Current per-axis value comes from the active variant's explicit
+    // coordinates, with the axis default as a dangling-reference fallback.
+    const activeVariant = source
+      ? doc.componentRegistry.getVariant({
+          pageId: source.address.pageId,
+          componentSetId: source.address.nodeId,
+          variantId,
+        })
+      : undefined;
+    const activeCoords = activeVariant
+      ? variantValuesFor(activeVariant, axisDefs)
+      : {};
 
     const axes = axisDefs.map((def) => {
-      const stored = values[def.id]
       return {
         def,
-        value:
-          (typeof stored === 'string' ? stored : undefined) ??
-          activeCoords[def.id] ??
-          String(def.defaultValue),
-        options: (def.variantOptions ?? []).map((v) => ({ value: v, label: v })),
-      }
-    })
+        value: activeCoords[def.id] ?? def.defaultValue,
+        options: def.values.map((v) => ({ value: v, label: v })),
+      };
+    });
 
     // Typed BOOLEAN properties → a toggle per prop, resolved (instance value ⊕
     // def default) via the shared engine truth.
-    const allDefs = defsOf(setNode ?? null)
+    const allDefs = defsOf(setNode ?? null);
     const booleans = allDefs
       .filter((d) => d.type === 'boolean')
       .map((def) => ({
         def: { id: def.id, name: def.name },
         value: resolveComponentPropertyValue(node, def.id, allDefs) === true,
-      }))
+      }));
 
     // CP-D — typed TEXT properties → a text input per prop, resolved (instance
     // value ⊕ def default) via the shared engine truth. Per-instance override.
     const texts = allDefs
       .filter((d) => d.type === 'text')
       .map((def) => {
-        const resolved = resolveComponentPropertyValue(node, def.id, allDefs)
+        const resolved = resolveComponentPropertyValue(node, def.id, allDefs);
         return {
           def: { id: def.id, name: def.name },
           value: typeof resolved === 'string' ? resolved : '',
-        }
-      })
+        };
+      });
 
     // Is this instance a NESTED instance being AUTHORED inside a component
     // definition (an ancestor componentSet)? A placed instance on a page has no
     // enclosing set. CP-E splits the two: a nested instance offers "apply a swap
     // property" (bind its `mainComponent`); a placed instance offers the per-swap
     // component picker (choose the target).
-    const enclosing = findEnclosingComponentSet(node, (n) => graph.getParent(n.id))
-    const componentSets = allComponentSets(graph)
+    const virtualInstance = resolved.target.kind === 'instance-layer';
+    const enclosing = virtualInstance
+      ? null
+      : findEnclosingComponentSet(node, (n) => getParent(n.id));
 
     // CP-E — INSTANCE_SWAP value pickers (placed instance): one component picker
     // per swap def, current value = resolved target set (instance value ⊕ default),
@@ -178,14 +199,29 @@ export function useComponentSection(nodeId: string) {
       ? allDefs
           .filter((d) => d.type === 'instanceSwap')
           .map((def) => {
-            const resolved = resolveComponentPropertyValue(node, def.id, allDefs)
+            const resolved = resolveComponentPropertyValue(
+              node,
+              def.id,
+              allDefs,
+            );
             return {
               def: { id: def.id, name: def.name },
-              value: typeof resolved === 'string' ? resolved : '',
+              value:
+                typeof resolved === 'string' && pageId
+                  ? (() => {
+                      const target = doc.componentRegistry.resolveComponentSet({
+                        pageId,
+                        nodeId: resolved,
+                      });
+                      return target
+                        ? componentNodeAddressKey(target.address)
+                        : '';
+                    })()
+                  : '',
               options: swapOptionsFor(def, componentSets),
-            }
+            };
           })
-      : []
+      : [];
 
     // CP-E — "Apply instance-swap property" (nested instance in a definition):
     // bind this nested instance's `mainComponent` to one of the enclosing set's
@@ -194,14 +230,66 @@ export function useComponentSection(nodeId: string) {
       ? defsOf(enclosing.set)
           .filter((d) => d.type === 'instanceSwap')
           .map((d) => ({ id: d.id, name: d.name }))
-      : []
+      : [];
     const mainComponentRef = hasComponent(node, 'componentPropertyRefs')
-      ? node.components.componentPropertyRefs.mainComponent ?? null
-      : null
+      ? (node.components.componentPropertyRefs.mainComponent ?? null)
+      : null;
+    const setTypedProperty = (defId: string, value: string | boolean) => {
+      const property = PROPERTY_TARGET.componentProperties.value(defId);
+      edit('Set component property', ({ target }) =>
+        createSetPropertyIntent(target, property, value),
+      );
+    };
+    const setVirtualVariant = (nextVariantId: string) =>
+      edit('Switch variant', ({ target }) =>
+        createSwitchVariantIntent(target, nextVariantId),
+      );
+    const setAxis = (defId: string, value: string) => {
+      if (nodeId !== null) {
+        void setInstanceProperty({ instanceId: nodeId, defId, value });
+        return;
+      }
+      if (!setNode || !hasComponent(setNode, 'componentSet')) return;
+      const nextVariantId = resolveVariantId(
+        axisDefs,
+        { ...activeCoords, [defId]: value },
+        variantNodes,
+        setNode.components.componentSet.defaultVariantId || variantId,
+      );
+      setVirtualVariant(nextVariantId);
+    };
+    const switchVariant = (nextVariantId: string) => {
+      if (nodeId !== null) {
+        void switchInstanceVariant({
+          instanceId: nodeId,
+          variantId: nextVariantId,
+        });
+        return;
+      }
+      setVirtualVariant(nextVariantId);
+    };
+    const swapSource = (componentSetId: string) => {
+      const targetSet = componentSets.find(
+        ({ address }) => componentNodeAddressKey(address) === componentSetId,
+      );
+      if (!targetSet?.defaultVariantId) return;
+      edit('Swap component', ({ target }) =>
+        createSwitchComponentIntent(target, {
+          pageId: targetSet.address.pageId,
+          componentSetId: targetSet.address.nodeId,
+          variantId: targetSet.defaultVariantId,
+        }),
+      );
+    };
 
     return {
       type: 'instance' as const,
       componentName: setNode?.name ?? 'Unknown',
+      sourceOptions: componentSets.map(({ address, name }) => ({
+        value: componentNodeAddressKey(address),
+        label: name,
+      })),
+      componentSetId: source ? componentNodeAddressKey(source.address) : '',
       axes,
       booleans,
       texts,
@@ -209,39 +297,57 @@ export function useComponentSection(nodeId: string) {
       applySwapDefs,
       mainComponentRef,
       variants,
-      activeVariantId,
-      setAxis: (defId: string, value: string) =>
-        setInstanceProperty({ instanceId: nodeId, defId, value }),
-      setBoolean: (defId: string, value: boolean) =>
-        setInstanceProperty({ instanceId: nodeId, defId, value }),
-      setText: (defId: string, value: string) =>
-        setInstanceProperty({ instanceId: nodeId, defId, value }),
-      setSwap: (defId: string, value: string) =>
-        setInstanceProperty({ instanceId: nodeId, defId, value }),
+      variantId,
+      setAxis,
+      setBoolean: setTypedProperty,
+      setText: setTypedProperty,
+      setSwap: (defId: string, optionValue: string) => {
+        const option = allDefs
+          .filter((def) => def.id === defId && def.type === 'instanceSwap')
+          .flatMap((def) => swapOptionsFor(def, componentSets))
+          .find(({ value }) => value === optionValue);
+        if (option) setTypedProperty(defId, option.componentSetId);
+      },
+      swapSource,
       bindMainComponent: (defId: string | null) =>
-        setComponentPropertyRef({ nodeId, field: 'mainComponent', defId }),
-      switchVariant: (variantId: string) =>
-        switchInstanceVariant({ instanceId: nodeId, variantId }),
-      goToComponent: setNode?.id ?? null,
-    }
+        nodeId === null
+          ? undefined
+          : setComponentPropertyRef({
+              nodeId,
+              field: 'mainComponent',
+              defId,
+            }),
+      switchVariant,
+      goToComponent: source?.address ?? null,
+    };
   }
 
   if (hasComponent(node, 'componentSet')) {
-    const variants = getVariantsOf(nodeId, (id) => graphChildren(graph, id))
-      .map((n) => ({ id: n.id, name: n.name }))
+    if (nodeId === null) return null;
+    const variants = pageId
+      ? doc.componentRegistry
+          .getVariants({ pageId, nodeId })
+          .map((variant) => ({ id: variant.id, name: variant.name }))
+      : [];
 
     return {
       type: 'componentSet' as const,
       componentName: node.name,
       setId: nodeId,
       variants,
+      hasVariantProperties: node.components.componentSet.variantAxes.length > 0,
+      createVariantProperties: () =>
+        pageId ? createVariantProperties({ pageId, setId: nodeId }) : undefined,
       addVariant: () => addVariant({ setId: nodeId }),
       rename: (name: string) => renameComponentNode({ nodeId, name }),
-    }
+    };
   }
 
-  if (hasComponent(node, 'component')) {
-    const parentSet = isComponentSetVariant(graph, node) ? graph.getParent(nodeId) : null
+  if (hasComponent(node, 'componentVariant')) {
+    if (nodeId === null) return null;
+    const parent = getParent(nodeId);
+    const parentSet =
+      parent && hasComponent(parent, 'componentSet') ? parent : null;
 
     return {
       type: 'component' as const,
@@ -249,20 +355,23 @@ export function useComponentSection(nodeId: string) {
       parentSetId: parentSet?.id ?? null,
       addVariant: parentSet ? () => addVariant({ setId: parentSet.id }) : null,
       rename: (name: string) => renameComponentNode({ nodeId, name }),
-    }
+    };
   }
 
   // A plain child node inside a component subtree — offer to bind its
   // visibility to one of the enclosing set's BOOLEAN properties (the
   // "Apply boolean property" affordance).
-  const enclosing = findEnclosingComponentSet(node, (n) => graph.getParent(n.id))
-  if (enclosing) {
+  const enclosing =
+    nodeId === null
+      ? null
+      : findEnclosingComponentSet(node, (n) => getParent(n.id));
+  if (nodeId !== null && enclosing) {
     const booleanDefs = defsOf(enclosing.set)
       .filter((d) => d.type === 'boolean')
-      .map((d) => ({ id: d.id, name: d.name }))
+      .map((d) => ({ id: d.id, name: d.name }));
     const visibleRef = hasComponent(node, 'componentPropertyRefs')
-      ? node.components.componentPropertyRefs.visible ?? null
-      : null
+      ? (node.components.componentPropertyRefs.visible ?? null)
+      : null;
 
     // CP-D — "Apply text property" is offered ONLY on a TEXT child (characters
     // binds text CONTENT). A `text` component marks the node as a text node.
@@ -270,10 +379,10 @@ export function useComponentSection(nodeId: string) {
       ? defsOf(enclosing.set)
           .filter((d) => d.type === 'text')
           .map((d) => ({ id: d.id, name: d.name }))
-      : []
+      : [];
     const charactersRef = hasComponent(node, 'componentPropertyRefs')
-      ? node.components.componentPropertyRefs.characters ?? null
-      : null
+      ? (node.components.componentPropertyRefs.characters ?? null)
+      : null;
 
     return {
       type: 'child' as const,
@@ -285,8 +394,8 @@ export function useComponentSection(nodeId: string) {
         setComponentPropertyRef({ nodeId, field: 'visible', defId }),
       bindCharacters: (defId: string | null) =>
         setComponentPropertyRef({ nodeId, field: 'characters', defId }),
-    }
+    };
   }
 
-  return null
+  return null;
 }

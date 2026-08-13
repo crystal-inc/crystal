@@ -13,16 +13,19 @@ import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
+import { nodeSelection } from '../_sceneSelection';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 
 function setup() {
   const graph = createStandaloneSceneGraph();
   // A sibling target whose left edge sits at x=203. The moving node's right
   // edge (resized to 200, then dragged +3) lands within the 6px threshold.
   graph.addNode({
-    ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } }),
+    ...createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    }),
     id: 's1',
   });
   graph.addNode({
@@ -39,16 +42,12 @@ function setup() {
   const clearGuides = vi.fn();
   let lastPresence: unknown = null;
 
-  const state = {
+  const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
-  } as unknown as CanvasStateProvider;
+  });
 
   // The handle hit-test is now render-agnostic: TransformInteraction builds the
   // selection geometry from the engine context, so grabbing at the moving node's
@@ -89,7 +88,9 @@ function setup() {
 const RECT = { left: 0, top: 0 } as DOMRect;
 
 /** A pointer event with the given modifier flags, at a world cursor. */
-function ptr(opts: { metaKey?: boolean; ctrlKey?: boolean } = {}): PointerEvent {
+function ptr(
+  opts: { metaKey?: boolean; ctrlKey?: boolean } = {},
+): PointerEvent {
   return {
     clientX: 200,
     clientY: 90,
@@ -102,7 +103,11 @@ function ptr(opts: { metaKey?: boolean; ctrlKey?: boolean } = {}): PointerEvent 
 }
 
 describe('TransformInteraction resize snap-bypass', () => {
-  function dragRightEdge(graph: SceneGraph, ctx: SharedEngineContext, move: PointerEvent) {
+  function dragRightEdge(
+    graph: SceneGraph,
+    ctx: SharedEngineContext,
+    move: PointerEvent,
+  ) {
     const interaction = new TransformInteraction(ctx);
     // Grab the right-edge handle at the moving node's right edge (world 200,90).
     const down = { ...ptr(), type: 'pointerdown' } as unknown as PointerEvent;

@@ -1,9 +1,20 @@
-import { cloneNode, createNode, hasComponent, isTextEditable, type SubPath } from '@repo/engine/nodes';
 import {
-  booleanUnion, booleanSubtract, booleanIntersect, booleanExclude,
-  nodeToSubPaths, computeSubPathsBounds, normalizeSubPaths,
+  cloneNode,
+  createNode,
+  hasComponent,
+  isTextEditable,
+  type SubPath,
+} from '@repo/engine/nodes';
+import {
+  booleanUnion,
+  booleanSubtract,
+  booleanIntersect,
+  booleanExclude,
+  nodeToSubPaths,
+  computeSubPathsBounds,
+  normalizeSubPaths,
 } from '@repo/engine/paths';
-import { deepCloneSubtree } from '@repo/engine/scene';
+import { deepCloneSubtree, nodeSceneTarget } from '@repo/engine/scene';
 import {
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
@@ -11,6 +22,7 @@ import {
 } from '@repo/engine/operations';
 
 import type { SharedEngineContext } from '../core/EnginePlugin';
+import { selectedNodeIdsEligibility } from '../selection/projectSceneSelection';
 
 /**
  * In-memory clipboard for canvas-node copy. The system clipboard is
@@ -36,9 +48,9 @@ export function getInternalClipboard(): readonly string[] {
 
 /** Enter text editing mode on selected text node. */
 export function handleEnterEditing(context: SharedEngineContext): void {
-  const { selectedIds } = context.state.getSelection();
-  if (selectedIds.size !== 1) return;
-  const nodeId = selectedIds.values().next().value as string;
+  const selection = selectedNodeIdsEligibility(context.state.getSelection());
+  if (!selection.eligible || selection.values.length !== 1) return;
+  const nodeId = selection.values[0]!;
   const node = context.state.getGraph().getNode(nodeId);
   if (isTextEditable(node) && context.textEditing) {
     context.textEditing.enterEditing(nodeId);
@@ -46,9 +58,12 @@ export function handleEnterEditing(context: SharedEngineContext): void {
 }
 
 /** Remove all selected nodes and their descendants. */
-export async function handleDelete(context: SharedEngineContext): Promise<void> {
-  const { selectedIds } = context.state.getSelection();
-  if (selectedIds.size === 0) return;
+export async function handleDelete(
+  context: SharedEngineContext,
+): Promise<void> {
+  const selection = selectedNodeIdsEligibility(context.state.getSelection());
+  if (!selection.eligible || selection.values.length === 0) return;
+  const selectedIds = new Set(selection.values);
 
   const graph = context.state.getGraph();
   const deletionIds = [...selectedIds];
@@ -60,12 +75,19 @@ export async function handleDelete(context: SharedEngineContext): Promise<void> 
     locksToClear.add(id);
   }
 
-  await context.state.commit('Delete', (scene) => {
-    removeNodesPreservingComponentInstances(scene, deletionIds);
+  const pageId = context.state.getActivePageId();
+  const components = context.state.getComponentIndex();
+  await context.state.commit('Delete', (_scene, scenes) => {
+    removeNodesPreservingComponentInstances({
+      pageId,
+      scenes,
+      components,
+      nodeIds: deletionIds,
+    });
   });
 
   for (const id of locksToClear) context.state.clearLock(id);
-  for (const id of deletionIds) context.state.deselect(id);
+  for (const id of deletionIds) context.state.deselect(nodeSceneTarget(id));
 }
 
 /**
@@ -79,10 +101,14 @@ export async function handleDelete(context: SharedEngineContext): Promise<void> 
  * cutters. A dedicated behavior audit must define world/parent transforms,
  * operand ordering, multi-subpath inputs, and result appearance together.
  */
-export async function handleBooleanOp(context: SharedEngineContext, key: string): Promise<void> {
+export async function handleBooleanOp(
+  context: SharedEngineContext,
+  key: string,
+): Promise<void> {
   const op = key as 'u' | 's' | 'i' | 'e';
-  const { selectedIds } = context.state.getSelection();
-  if (selectedIds.size < 2) return;
+  const selection = selectedNodeIdsEligibility(context.state.getSelection());
+  if (!selection.eligible || selection.values.length < 2) return;
+  const selectedIds = new Set(selection.values);
 
   const { nodes } = context.state.getScene();
   const allSubPaths: SubPath[] = [];
@@ -96,10 +122,18 @@ export async function handleBooleanOp(context: SharedEngineContext, key: string)
 
   let result: SubPath[];
   switch (op) {
-    case 'u': result = booleanUnion(allSubPaths); break;
-    case 's': result = booleanSubtract(allSubPaths[0]!, allSubPaths[1]!); break;
-    case 'i': result = booleanIntersect(allSubPaths); break;
-    case 'e': result = booleanExclude(allSubPaths); break;
+    case 'u':
+      result = booleanUnion(allSubPaths);
+      break;
+    case 's':
+      result = booleanSubtract(allSubPaths[0]!, allSubPaths[1]!);
+      break;
+    case 'i':
+      result = booleanIntersect(allSubPaths);
+      break;
+    case 'e':
+      result = booleanExclude(allSubPaths);
+      break;
   }
   if (result.length === 0) return;
 
@@ -122,11 +156,18 @@ export async function handleBooleanOp(context: SharedEngineContext, key: string)
     i: 'Boolean Intersect',
     e: 'Boolean Exclude',
   }[op];
-  await context.state.commit(label, (scene) => {
+  const pageId = context.state.getActivePageId();
+  const components = context.state.getComponentIndex();
+  await context.state.commit(label, (scene, scenes) => {
     scene.addNode(newNode);
-    removeNodesPreservingComponentInstances(scene, ids);
+    removeNodesPreservingComponentInstances({
+      pageId,
+      scenes,
+      components,
+      nodeIds: ids,
+    });
   });
-  context.state.select([newNode.id]);
+  context.state.select([nodeSceneTarget(newNode.id)]);
 }
 
 /**
@@ -142,7 +183,10 @@ export async function handleBooleanOp(context: SharedEngineContext, key: string)
  * engine APIs (`deepCloneSubtree`, `hasComponent`, `maybeAbsorbAfterPlace`,
  * `createInstance`) that the interaction layer otherwise stays clear of.
  */
-export function pasteNodeIds(context: SharedEngineContext, nodeIds: readonly string[]): string[] {
+export function pasteNodeIds(
+  context: SharedEngineContext,
+  nodeIds: readonly string[],
+): string[] {
   if (nodeIds.length === 0) return [];
   const graph = context.state.getGraph();
   const newIds: string[] = [];
@@ -157,17 +201,21 @@ export function pasteNodeIds(context: SharedEngineContext, nodeIds: readonly str
     if (!node) continue;
 
     // Variant (component inside a set) → create instance with this variant active
-    if (hasComponent(node, 'component') && !hasComponent(node, 'componentSet')) {
+    if (hasComponent(node, 'componentVariant')) {
       const parent = graph.getParent(node.id);
       if (parent && hasComponent(parent, 'componentSet')) {
         const t = parent.components.transform;
-        context.state.createInstance(parent.id, { x: t.x + 20, y: t.y + 20 }, node.id);
+        context.state.createInstance(
+          parent.id,
+          { x: t.x + 20, y: t.y + 20 },
+          node.id,
+        );
         continue;
       }
     }
 
     // ComponentSet or regular node → deep clone
-    const clones = deepCloneSubtree(graph, id);
+    const clones = deepCloneSubtree(graph, id, 'independent');
     if (clones.length === 0) continue;
 
     clones[0]!.components.transform = {
@@ -209,9 +257,12 @@ export function pasteNodeIds(context: SharedEngineContext, nodeIds: readonly str
  * invent those semantics here. The supported path appearance and complete
  * transform are preserved below.
  */
-export async function handleFlatten(context: SharedEngineContext): Promise<void> {
-  const { selectedIds } = context.state.getSelection();
-  if (selectedIds.size !== 1) return;
+export async function handleFlatten(
+  context: SharedEngineContext,
+): Promise<void> {
+  const selection = selectedNodeIdsEligibility(context.state.getSelection());
+  if (!selection.eligible || selection.values.length !== 1) return;
+  const selectedIds = new Set(selection.values);
 
   const nodeId = [...selectedIds][0]!;
   const node = context.state.getScene().nodes.get(nodeId);
@@ -221,7 +272,7 @@ export async function handleFlatten(context: SharedEngineContext): Promise<void>
   if (subPaths.length === 0) return;
 
   const t = node.components.transform;
-  const cloned = cloneNode(node).components;
+  const cloned = cloneNode(node, 'variant').components;
   const parent = node.parentId
     ? context.state.getGraph().getNode(node.parentId)
     : undefined;
@@ -230,12 +281,12 @@ export async function handleFlatten(context: SharedEngineContext): Promise<void>
   // when removal of the last variant prunes the set), so this characterized
   // case remains root-level until the broader Flatten fidelity audit decides
   // its world-space placement. Ordinary parents are safe to preserve.
-  const replacementParentId = parent && hasComponent(parent, 'componentSet')
-    ? null
-    : node.parentId;
-  const replacementIndex = replacementParentId === node.parentId
-    ? context.state.getGraph().getChildIds(node.parentId).indexOf(node.id)
-    : undefined;
+  const replacementParentId =
+    parent && hasComponent(parent, 'componentSet') ? null : node.parentId;
+  const replacementIndex =
+    replacementParentId === node.parentId
+      ? context.state.getGraph().getChildIds(node.parentId).indexOf(node.id)
+      : undefined;
   const newNode = createNode('path', {
     transform: { ...t },
     appearance: { ...cloned.appearance },
@@ -244,9 +295,16 @@ export async function handleFlatten(context: SharedEngineContext): Promise<void>
     ...(cloned.effects ? { effects: cloned.effects } : {}),
     path: { subPaths, fillRule: 'nonzero' },
   });
-  await context.state.commit('Flatten', (scene) => {
+  const pageId = context.state.getActivePageId();
+  const components = context.state.getComponentIndex();
+  await context.state.commit('Flatten', (scene, scenes) => {
     scene.addNode(newNode, replacementParentId, replacementIndex);
-    removeNodesPreservingComponentInstances(scene, [nodeId]);
+    removeNodesPreservingComponentInstances({
+      pageId,
+      scenes,
+      components,
+      nodeIds: [nodeId],
+    });
   });
-  context.state.select([newNode.id]);
+  context.state.select([nodeSceneTarget(newNode.id)]);
 }

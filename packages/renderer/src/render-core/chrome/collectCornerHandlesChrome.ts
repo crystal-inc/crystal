@@ -1,4 +1,3 @@
-import { cornersToTuple, expandCornerValue, uniformValue } from '@repo/shared';
 /**
  * Walk the current selection + presence overrides into the WORLD-space
  * corner-radius drag handles the chrome pass consumes
@@ -20,13 +19,12 @@ import { cornersToTuple, expandCornerValue, uniformValue } from '@repo/shared';
  * blit used so the handles can't swim.
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
-import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
-import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
-import { CORNER_RADIUS_MIN_SIZE } from '../../config';
-import { toVisualCornerOrder } from '../../interactions/helpers/selectionHitGeometry';
-import { effectiveWorldBoxProjection } from '../../rendering/helpers/effectiveWorldBox';
+import {
+  effectiveNodeCornerGeometry,
+  type SelectionCornerGeometry,
+} from '../../selection/cornerGeometry';
 import { degToRad, type FlatCornerHandles } from './encodeChrome';
 
 export interface CollectCornerHandlesChromeInputs {
@@ -59,52 +57,26 @@ export function collectCornerHandlesChrome(
   if (transformActive || selectedIds.size !== 1) return null;
 
   const id = selectedIds.values().next().value!;
-  const node = graph.getNode(id);
-  if (!node || !hasComponent(node, 'cornerRadius')) return null;
-
-  const transformFrame = createEffectiveTransformFrame(
-    presence.getLocalPresence(),
-  );
-  const projection = effectiveWorldBoxProjection(
+  const geometry = effectiveNodeCornerGeometry({
     graph,
-    worldTransformCache,
     presence,
-    id,
-    transformFrame,
-  );
-  if (!projection) return null;
-  const { box, flipHorizontal } = projection;
-  const { width, height } = box;
-  if (
-    width * scale < CORNER_RADIUS_MIN_SIZE ||
-    height * scale < CORNER_RADIUS_MIN_SIZE
-  ) {
-    return null;
-  }
+    worldTransformCache,
+    nodeId: id,
+    scale,
+  });
+  return geometry === null ? null : cornerGeometryToChrome(geometry);
+}
 
-  // Effective radii are presence-aware: an active corner-radius gesture overrides
-  // the committed component value. Scalar broadens to all four corners.
-  const presenceOverride = transformFrame.presence?.overrides.get(id);
-  const cr =
-    presenceOverride?.cornerRadius?.cornerRadius ??
-    node.components.cornerRadius?.cornerRadius ??
-    uniformValue(0);
-  const stored = cornersToTuple(expandCornerValue(cr));
-
-  // The Rust chrome pass places handle i at box-corner i (frac order, no flip),
-  // matching `cornerHandleScreenPositions`. For a flipped node the radius painted
-  // at box-corner i is the STORED radius at `visualToStoredCorner(i)`, so remap to
-  // visual order here — the handle inset then hugs the rounded corner the user sees
-  // and stays in lockstep with the hit-test (`buildCornerRadiusHitHandles`). The
-  // box corners themselves don't move under a flip; the complete projected box
-  // preserves their affine placement while this remap preserves radius identity.
-  const radii = toVisualCornerOrder(stored, flipHorizontal);
-
+/** Serialize the shared world geometry into render-core's radians wire shape. */
+export function cornerGeometryToChrome(
+  geometry: SelectionCornerGeometry,
+): FlatCornerHandles {
+  const { box, radii } = geometry;
   return {
     x: box.x,
     y: box.y,
-    w: width,
-    h: height,
+    w: box.width,
+    h: box.height,
     rotation: degToRad(box.rotation),
     skew: degToRad(box.skew),
     radii,

@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import type { ReactElement } from 'react';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -43,7 +44,9 @@ async function expectLocked(
 
 describe('additive property sections — empty state', () => {
   it('keeps Fill closed until the header action adds the first fill', async () => {
-    const { user } = await renderForRect(<FillInputs ids={['rect']} />);
+    const { user } = await renderForRect(
+      <PropertyPanelSelectionHarness ids={['rect']} component={FillInputs} />,
+    );
     const toggle = screen.getByRole('button', { name: 'Fill' });
 
     expect(screen.queryByText('No fills')).toBeNull();
@@ -59,7 +62,12 @@ describe('additive property sections — empty state', () => {
   });
 
   it('keeps Corner Radius closed until the header action reveals its input', async () => {
-    const { user } = await renderForRect(<CornerRadiusInputs ids={['rect']} />);
+    const { user } = await renderForRect(
+      <PropertyPanelSelectionHarness
+        ids={['rect']}
+        component={CornerRadiusInputs}
+      />,
+    );
     const toggle = screen.getByRole('button', { name: 'Corner Radius' });
 
     expect(toggle.querySelector('svg')).toBeNull();
@@ -83,7 +91,10 @@ describe('additive property sections — empty state', () => {
 
   it('groups smoothing and radius mode with a divider when both are visible', async () => {
     const { user } = await renderForRect(
-      <CornerRadiusInputs ids={['rect']} />,
+      <PropertyPanelSelectionHarness
+        ids={['rect']}
+        component={CornerRadiusInputs}
+      />,
       12,
     );
 
@@ -111,7 +122,12 @@ describe('additive property sections — empty state', () => {
   });
 
   it('keeps Effects closed until an effect is chosen from the header picker', async () => {
-    const { user } = await renderForRect(<EffectsInputs ids={['rect']} />);
+    const { user } = await renderForRect(
+      <PropertyPanelSelectionHarness
+        ids={['rect']}
+        component={EffectsInputs}
+      />,
+    );
     const toggle = screen.getByRole('button', { name: 'Effects' });
 
     expect(screen.queryByText('No effects')).toBeNull();
@@ -140,7 +156,12 @@ describe('additive property sections — empty state', () => {
   });
 
   it('keeps Export available with defaults instead of an additive empty state', async () => {
-    const { user } = await renderForRect(<ExportSection ids={['rect']} />);
+    const { user } = await renderForRect(
+      <PropertyPanelSelectionHarness
+        ids={['rect']}
+        component={ExportSection}
+      />,
+    );
     const toggle = screen
       .getAllByRole('button', { name: 'Export' })
       .find((button) => button.hasAttribute('aria-expanded'))!;

@@ -1,29 +1,49 @@
-import type { RenameSelectionInput, OperationResult } from '@repo/workspace/operations';
-import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import type {
+  RenameSelectionInput,
+  OperationResult,
+} from '@repo/workspace/operations';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
 
 /**
- * Internal logic for renameSelection — pure work, no atomic boundary.
+ * Internal entry point for renameSelection. It plans canonical semantic writes
+ * and commits the complete batch in one atomic action.
  * Use `renameSelection` (without underscore) from external callers.
  */
-export async function _renameSelection(input: RenameSelectionInput): Promise<OperationResult> {
+export async function _renameSelection(
+  input: RenameSelectionInput,
+): Promise<OperationResult> {
   try {
     const graph = requireGraph();
     if (input.nodeIds.length === 0) return { ok: true };
     const ordered = getLayerTreeOrder(graph, [...input.nodeIds]);
     const hasPlaceholder = input.pattern.includes('%n');
-    const { updateNode } = useSceneStore.getState();
-    ordered.forEach((id, i) => {
+    const intents = ordered.map((id, i) => {
       const name = hasPlaceholder
         ? input.pattern.replaceAll('%n', String(i + 1))
         : `${input.pattern} ${i + 1}`;
-      updateNode(id, { name });
+      return createSetPropertyIntent(
+        { kind: 'node', nodeId: id },
+        { kind: 'node-field', field: 'name' },
+        name,
+      );
     });
+    await commitEditIntents(
+      input.nodeIds.length > 1 ? 'Rename layers' : 'Rename layer',
+      intents,
+      graph,
+    );
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: { code: 'rename-failed', message: e instanceof Error ? e.message : String(e) } };
+    return {
+      ok: false,
+      error: {
+        code: 'rename-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
   }
 }
 
@@ -34,12 +54,11 @@ export async function _renameSelection(input: RenameSelectionInput): Promise<Ope
  *
  * The single-node path is handled here too — when `nodeIds.length === 1`,
  * the pattern is still expanded with `%n` → `1` (or auto-suffixed `"Card 1"`).
- * Callers that need raw single-node rename (no suffix, no `%n` expansion)
- * should call `graph.updateNode(id, { name })` inside their own atomic.
+ * Callers that need a literal single-node rename (no suffix, no `%n`
+ * expansion) should use the canonical single-node semantic rename operation.
  */
-export async function renameSelection(input: RenameSelectionInput): Promise<OperationResult> {
-  const doc = getCurrentDoc();
-  if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  const label = input.nodeIds.length > 1 ? 'Rename layers' : 'Rename layer';
-  return runWorkspaceAction(doc, label, () => _renameSelection(input));
+export async function renameSelection(
+  input: RenameSelectionInput,
+): Promise<OperationResult> {
+  return _renameSelection(input);
 }

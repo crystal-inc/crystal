@@ -37,9 +37,11 @@ export function candidateNode(
   const node = createNode(type);
   const {
     text: _text,
-    component: _component,
     componentSet: _componentSet,
+    componentVariant: _componentVariant,
+    componentLayer: _componentLayer,
     instance: _instance,
+    instanceOverrides: _instanceOverrides,
     componentPropertyDefs: _componentPropertyDefs,
     componentPropertyRefs: _componentPropertyRefs,
     componentProperties: _componentProperties,
@@ -179,6 +181,6 @@ export const EMPTY_RESOURCE_BUNDLE = createNativeSceneResourceBundle({
 });
 
 export const EMPTY_CONTEXT = createCandidateImmutableResourceContext({
-  snapshot: { schemaVersion: 1, nodes: [], rootIds: [] },
+  snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
   resources: EMPTY_RESOURCE_BUNDLE,
 });

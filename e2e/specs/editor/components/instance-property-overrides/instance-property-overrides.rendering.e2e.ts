@@ -32,6 +32,12 @@ import {
 
 const MAIN = 'Default';
 
+function expectRedDominant(pixel: CanvasPixel, because: string): void {
+  if (pixel.r - Math.max(pixel.g, pixel.b) < 100) {
+    throw new Error(`${because}: rendered ${formatPixel(pixel)}`);
+  }
+}
+
 /** Two nodes render the same colour (antialiasing tolerance only). */
 function expectSameColour(
   actual: CanvasPixel,
@@ -67,7 +73,7 @@ function expectDifferentColour(
  * case exists to catch. The bare canvas has to be sampled and compared against.
  */
 function expectPainted(pixel: CanvasPixel, emptyCanvas: CanvasPixel, name: string): void {
-  if (channelDistance(pixel, emptyCanvas) <= 24) {
+  if (channelDistance(pixel, emptyCanvas) <= 8) {
     throw new Error(
       `${name} rendered nothing: got ${formatPixel(pixel)}, which is the bare canvas ${formatPixel(emptyCanvas)}`,
     );
@@ -138,6 +144,19 @@ async function expectCaptionPainted(
 }
 
 describe('editor component instance property overrides — rendering', () => {
+  it('CMP-OVR-R00 — components and instances render their resolved fills', async () => {
+    await runInstancePropertyOverrideCase(async (harness) => {
+      expectRedDominant(
+        await pixelOf(harness, MAIN),
+        'the main component renders its composed red and white fills',
+      );
+      expectRedDominant(
+        await pixelOf(harness, 'Instance A'),
+        'an instance renders the resolved fills of its component',
+      );
+    });
+  });
+
   it('CMP-OVR-R01 — an inheriting instance renders what the main component renders', async () => {
     await runInstancePropertyOverrideCase(async (harness) => {
       const empty = await bareCanvas(harness);

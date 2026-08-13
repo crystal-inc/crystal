@@ -1,4 +1,4 @@
-import type { LayoutConfig } from './types';
+import type { LayoutChildConfig, LayoutConfig } from './types';
 
 /**
  * Single source of truth for the default LayoutConfig used when:
@@ -18,4 +18,12 @@ export const DEFAULT_LAYOUT_CONFIG: LayoutConfig = {
   itemReverseZIndex: false,
   widthSizing: 'hug',
   heightSizing: 'hug',
+};
+
+/** Canonical state materialized when a laid-out node receives its first
+ * per-child layout property. */
+export const DEFAULT_LAYOUT_CHILD_CONFIG: LayoutChildConfig = {
+  sizingAlongPrimary: 'fixed',
+  sizingAlongCross: 'fixed',
+  isAbsolute: false,
 };

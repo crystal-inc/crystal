@@ -1,3 +1,4 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -21,16 +22,40 @@ import {
   type OpenPluginSessionOptions,
   type PluginModule,
 } from '@glaze/universal-plugin/session';
-import { colorVariable, nodeId, variableRef, variableSetRef, type HostId } from '@glaze/universal-plugin';
+import {
+  colorVariable,
+  nodeId,
+  variableRef,
+  variableSetRef,
+  type HostId,
+} from '@glaze/universal-plugin';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+
+const selectionState = (ids: Iterable<string> = []) => ({
+  selection: createSceneSelection(nodeSceneTargets(ids)),
+  hoveredTarget: null,
+});
 
 function openPlugin(
   module: PluginModule,
   host: HostId,
   surface: WorkspaceSurface,
-  opts: OpenPluginSessionOptions & { pluginId?: string; doc?: WorkspaceDoc } = {},
+  opts: OpenPluginSessionOptions & {
+    pluginId?: string;
+    doc?: WorkspaceDoc;
+  } = {},
 ) {
   const { pluginId, doc, ...sessionOptions } = opts;
-  return openPluginSession(createPluginBackend(surface, { pluginId, doc, signal: sessionOptions.signal }), host, module, sessionOptions);
+  return openPluginSession(
+    createPluginBackend(surface, {
+      pluginId,
+      doc,
+      signal: sessionOptions.signal,
+    }),
+    host,
+    module,
+    sessionOptions,
+  );
 }
 
 /** A push-driven AsyncIterable per event stream (only selectionChanged is exercised). */
@@ -40,7 +65,8 @@ function pushable<T>() {
   let done = false;
   const finish = (): void => {
     done = true;
-    while (waiters.length) waiters.shift()!({ value: undefined as never, done: true });
+    while (waiters.length)
+      waiters.shift()!({ value: undefined as never, done: true });
   };
   return {
     push(v: T): void {
@@ -87,61 +113,95 @@ const cornerRadiusCases = [
   {
     label: 'named per-corner Glaze bag',
     value: [1, 2, 3, 4] as [number, number, number, number],
-    expected: perCornerValue({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }),
+    expected: perCornerValue({
+      topLeft: 1,
+      topRight: 2,
+      bottomRight: 3,
+      bottomLeft: 4,
+    }),
   },
 ];
 
 const throwingPluginNodeCases = [
-  ['throwing components.transform getter', () => {
-    const components = {};
-    Object.defineProperty(components, 'transform', {
-      enumerable: true,
-      get: () => {
-        throw new Error('cannot read components.transform');
-      },
-    });
-    return { type: 'rect', components };
-  }],
-  ['throwing node descriptor trap', () => new Proxy({
-    type: 'rect',
-    components: {
-      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+  [
+    'throwing components.transform getter',
+    () => {
+      const components = {};
+      Object.defineProperty(components, 'transform', {
+        enumerable: true,
+        get: () => {
+          throw new Error('cannot read components.transform');
+        },
+      });
+      return { type: 'rect', components };
     },
-  }, {
-    getOwnPropertyDescriptor: () => {
-      throw new Error('cannot inspect node');
-    },
-  })],
-  ['throwing node get trap', () => new Proxy({
-    type: 'rect',
-    components: {
-      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-    },
-  }, {
-    get: () => {
-      throw new Error('cannot read node');
-    },
-  })],
-  ['throwing components descriptor trap', () => ({
-    type: 'rect',
-    components: new Proxy({
-      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-    }, {
-      getOwnPropertyDescriptor: () => {
-        throw new Error('cannot inspect components');
-      },
+  ],
+  [
+    'throwing node descriptor trap',
+    () =>
+      new Proxy(
+        {
+          type: 'rect',
+          components: {
+            transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+          },
+        },
+        {
+          getOwnPropertyDescriptor: () => {
+            throw new Error('cannot inspect node');
+          },
+        },
+      ),
+  ],
+  [
+    'throwing node get trap',
+    () =>
+      new Proxy(
+        {
+          type: 'rect',
+          components: {
+            transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+          },
+        },
+        {
+          get: () => {
+            throw new Error('cannot read node');
+          },
+        },
+      ),
+  ],
+  [
+    'throwing components descriptor trap',
+    () => ({
+      type: 'rect',
+      components: new Proxy(
+        {
+          transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+        },
+        {
+          getOwnPropertyDescriptor: () => {
+            throw new Error('cannot inspect components');
+          },
+        },
+      ),
     }),
-  })],
-  ['throwing components get trap', () => ({
-    type: 'rect',
-    components: new Proxy({
-      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-    }, {
-      get: () => {
-        throw new Error('cannot read components');
-      },
+  ],
+  [
+    'throwing components get trap',
+    () => ({
+      type: 'rect',
+      components: new Proxy(
+        {
+          transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+        },
+        {
+          get: () => {
+            throw new Error('cannot read components');
+          },
+        },
+      ),
     }),
-  })],
+  ],
 ] as const;
 
 describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTesting doc', () => {
@@ -162,45 +222,59 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
         },
       },
     ],
-  ])('rejects plugin RPC insertion with %s at the host boundary', (_label, node) => {
-    const payload: unknown = { parentId: null, node };
+  ])(
+    'rejects plugin RPC insertion with %s at the host boundary',
+    (_label, node) => {
+      const payload: unknown = { parentId: null, node };
 
-    expect(normalizeGlazeInsertNode(payload as never)).toEqual({
-      ok: false,
-      error: {
-        code: 'invalid-node-geometry',
-        message: expect.any(String),
-      },
-    });
-  });
-
-  it.each([
-    ['throwing own getter', () => {
-      const transform = { x: 0, y: 0, width: 100, height: 80, rotation: 0 };
-      Object.defineProperty(transform, 'width', {
-        enumerable: true,
-        get: () => {
-          throw new Error('cannot read width');
+      expect(normalizeGlazeInsertNode(payload as never)).toEqual({
+        ok: false,
+        error: {
+          code: 'invalid-node-geometry',
+          message: expect.any(String),
         },
       });
-      return transform;
-    }],
-    ['throwing descriptor trap', () => new Proxy(
-      { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-      {
-        getOwnPropertyDescriptor: () => {
-          throw new Error('cannot inspect transform');
-        },
+    },
+  );
+
+  it.each([
+    [
+      'throwing own getter',
+      () => {
+        const transform = { x: 0, y: 0, width: 100, height: 80, rotation: 0 };
+        Object.defineProperty(transform, 'width', {
+          enumerable: true,
+          get: () => {
+            throw new Error('cannot read width');
+          },
+        });
+        return transform;
       },
-    )],
-    ['throwing get trap', () => new Proxy(
-      { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-      {
-        get: () => {
-          throw new Error('cannot read transform');
-        },
-      },
-    )],
+    ],
+    [
+      'throwing descriptor trap',
+      () =>
+        new Proxy(
+          { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+          {
+            getOwnPropertyDescriptor: () => {
+              throw new Error('cannot inspect transform');
+            },
+          },
+        ),
+    ],
+    [
+      'throwing get trap',
+      () =>
+        new Proxy(
+          { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+          {
+            get: () => {
+              throw new Error('cannot read transform');
+            },
+          },
+        ),
+    ],
   ] as const)(
     'rejects plugin RPC insertion with a %s',
     (_label, makeTransform) => {
@@ -238,21 +312,28 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
   let surface: WorkspaceSurface;
 
   beforeEach(async () => {
-    doc = await WorkspaceTesting.open({ workspaceId: `plug-${crypto.randomUUID()}` });
+    doc = await WorkspaceTesting.open({
+      workspaceId: `plug-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     const pageId = doc.getPages()[0]!.id;
     useActivePageStore.setState({ activePageId: pageId });
     useSceneStore.setState({ graph: doc.getPage(pageId)!.sceneGraph });
-    useSelectionStore.setState({ selectedIds: new Set(), hoveredId: null });
+    useSelectionStore.setState(selectionState());
 
     selectionStream = pushable();
     const empty = pushable<never>();
     const events = {
-      selectionChanged: (opts?: { signal?: AbortSignal }) => selectionStream.iterable(opts?.signal),
-      pageChanged: (opts?: { signal?: AbortSignal }) => empty.iterable(opts?.signal),
-      nodeAdded: (_f?: unknown, opts?: { signal?: AbortSignal }) => empty.iterable(opts?.signal),
-      nodeChanged: (_f?: unknown, opts?: { signal?: AbortSignal }) => empty.iterable(opts?.signal),
-      nodeRemoved: (_f?: unknown, opts?: { signal?: AbortSignal }) => empty.iterable(opts?.signal),
+      selectionChanged: (opts?: { signal?: AbortSignal }) =>
+        selectionStream.iterable(opts?.signal),
+      pageChanged: (opts?: { signal?: AbortSignal }) =>
+        empty.iterable(opts?.signal),
+      nodeAdded: (_f?: unknown, opts?: { signal?: AbortSignal }) =>
+        empty.iterable(opts?.signal),
+      nodeChanged: (_f?: unknown, opts?: { signal?: AbortSignal }) =>
+        empty.iterable(opts?.signal),
+      nodeRemoved: (_f?: unknown, opts?: { signal?: AbortSignal }) =>
+        empty.iterable(opts?.signal),
     };
 
     surface = {
@@ -261,7 +342,8 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
       // (unavailable in the node test env).
       reads: { ...createSceneReads(doc), ...createSelectionReads() },
       events,
-      transact: <T,>(label: string, fn: (a: typeof actions) => Promise<T>) => doc.atomic(label, () => fn(actions)),
+      transact: <T>(label: string, fn: (a: typeof actions) => Promise<T>) =>
+        doc.atomic(label, () => fn(actions)),
     } as unknown as WorkspaceSurface;
   });
 
@@ -272,7 +354,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const seed = createTestNode('frame');
     seed.name = 'Seed';
     graph.addNode(seed);
-    useSelectionStore.setState({ selectedIds: new Set([seed.id]), hoveredId: null });
+    useSelectionStore.setState(selectionState([seed.id]));
 
     const baseUndo = doc.undo.undoStackLength;
 
@@ -304,48 +386,70 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
 
     // a selection change fires the handler → a SECOND rect + a SECOND undo entry.
-    useSelectionStore.setState({ selectedIds: new Set(), hoveredId: null });
-    selectionStream.push({ kind: 'selectionChanged', selectedIds: [], hoveredId: null });
+    useSelectionStore.setState(selectionState());
+    selectionStream.push({
+      kind: 'selectionChanged',
+      selectedIds: [],
+      hoveredId: null,
+    });
     await settle(() => doc.undo.undoStackLength === baseUndo + 2);
 
-    expect([...graph.getAllNodes().values()].filter((n) => n.type === 'rect')).toHaveLength(2);
+    expect(
+      [...graph.getAllNodes().values()].filter((n) => n.type === 'rect'),
+    ).toHaveLength(2);
     expect(doc.undo.undoStackLength).toBe(baseUndo + 2);
 
     // and one undo reverts exactly the last action (the second rect).
     doc.undo.undo();
-    expect([...graph.getAllNodes().values()].filter((n) => n.type === 'rect')).toHaveLength(1);
+    expect(
+      [...graph.getAllNodes().values()].filter((n) => n.type === 'rect'),
+    ).toHaveLength(1);
   });
 
   it('creates internal gradient-stop identities without exposing them to plugin code', async () => {
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
     let observedStop: unknown;
 
-    await openPlugin({
-      main(api) {
-        const figma = api as FigmaSessionLike;
-        const rect = figma.createRectangle();
-        rect.fills = [{
-          type: 'GRADIENT_LINEAR',
-          gradientTransform: [[1, 0, 0], [0, 1, 0]],
-          gradientStops: [
-            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
-          ],
-        }];
+    await openPlugin(
+      {
+        main(api) {
+          const figma = api as FigmaSessionLike;
+          const rect = figma.createRectangle();
+          rect.fills = [
+            {
+              type: 'GRADIENT_LINEAR',
+              gradientTransform: [
+                [1, 0, 0],
+                [0, 1, 0],
+              ],
+              gradientStops: [
+                { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+                { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              ],
+            },
+          ];
+        },
       },
-    }, 'figma', surface);
+      'figma',
+      surface,
+    );
 
-    const rect = [...graph.getAllNodes().values()].find((node) => node.type === 'rect')!;
+    const rect = [...graph.getAllNodes().values()].find(
+      (node) => node.type === 'rect',
+    )!;
     const paint = rect.components.fills?.fills[0]?.paint;
     expect(paint?.type).toBe('linear-gradient');
-    if (paint?.type !== 'linear-gradient') throw new Error('expected internal gradient');
+    if (paint?.type !== 'linear-gradient')
+      throw new Error('expected internal gradient');
     expect(paint.stops.map((stop) => stop.id)).toEqual([
       expect.any(String),
       expect.any(String),
     ]);
     expect(new Set(paint.stops.map((stop) => stop.id)).size).toBe(2);
 
-    const pluginNode = (await createPluginBackend(surface).findAll()).find((node) => node.id === rect.id)!;
+    const pluginNode = (await createPluginBackend(surface).findAll()).find(
+      (node) => node.id === rect.id,
+    )!;
     observedStop = (pluginNode.fills[0] as { stops: unknown[] }).stops[0];
     expect(observedStop).not.toHaveProperty('id');
   });
@@ -370,7 +474,11 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     expect(sets).toHaveLength(baseSetIds.length + 1);
     const createdSet = sets.find((set) => set.name === 'Core');
     const variable = [...createdSet!.variables.values()][0];
-    expect(variable).toMatchObject({ name: 'color.brand', type: 'color', value: { type: 'color', source: '#ff008080' } });
+    expect(variable).toMatchObject({
+      name: 'color.brand',
+      type: 'color',
+      value: { type: 'color', source: '#ff008080' },
+    });
     expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
 
     doc.undo.undo();
@@ -381,7 +489,7 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
     const node = createTestNode('rect');
     graph.addNode(node);
-    useSelectionStore.setState({ selectedIds: new Set([node.id]), hoveredId: null });
+    useSelectionStore.setState(selectionState([node.id]));
     const baseUndo = doc.undo.undoStackLength;
 
     await openPlugin(
@@ -397,13 +505,21 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
       { pluginId: 'plugin.test', doc },
     );
 
-    expect(doc.pluginData.readPrivate(node.id, 'plugin.test', 'state')).toBe('private');
-    expect(doc.pluginData.readPrivate(node.id, 'plugin.other', 'state')).toBe('');
-    expect(doc.pluginData.readShared(node.id, 'com.example', 'state')).toBe('shared');
+    expect(doc.pluginData.readPrivate(node.id, 'plugin.test', 'state')).toBe(
+      'private',
+    );
+    expect(doc.pluginData.readPrivate(node.id, 'plugin.other', 'state')).toBe(
+      '',
+    );
+    expect(doc.pluginData.readShared(node.id, 'com.example', 'state')).toBe(
+      'shared',
+    );
     expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
 
     doc.undo.undo();
-    expect(doc.pluginData.readPrivate(node.id, 'plugin.test', 'state')).toBe('');
+    expect(doc.pluginData.readPrivate(node.id, 'plugin.test', 'state')).toBe(
+      '',
+    );
     expect(doc.pluginData.readShared(node.id, 'com.example', 'state')).toBe('');
   });
 
@@ -436,34 +552,50 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const baseUndo = doc.undo.undoStackLength;
     const ac = new AbortController();
     let markStarted!: () => void;
-    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const gatedSurface = {
       ...surface,
-      transact: <T,>(label: string, fn: Parameters<WorkspaceSurface['transact']>[1]): Promise<T> =>
-        surface.transact(label, (workspaceActions) => fn({
-          ...workspaceActions,
-          insertNode: async (input) => {
-            const result = await workspaceActions.insertNode(input);
-            markStarted(); // mutation is staged inside WorkspaceDoc.atomic
-            await gate;
-            return result;
-          },
-        })) as Promise<T>,
+      transact: <T>(
+        label: string,
+        fn: Parameters<WorkspaceSurface['transact']>[1],
+      ): Promise<T> =>
+        surface.transact(label, (workspaceActions) =>
+          fn({
+            ...workspaceActions,
+            insertNode: async (input) => {
+              const result = await workspaceActions.insertNode(input);
+              markStarted(); // mutation is staged inside WorkspaceDoc.atomic
+              await gate;
+              return result;
+            },
+          }),
+        ) as Promise<T>,
     } as WorkspaceSurface;
 
-    const opening = openPlugin({
-      main(api) {
-        (api as FigmaSessionLike).createRectangle();
+    const opening = openPlugin(
+      {
+        main(api) {
+          (api as FigmaSessionLike).createRectangle();
+        },
       },
-    }, 'figma', gatedSurface, { signal: ac.signal });
+      'figma',
+      gatedSurface,
+      { signal: ac.signal },
+    );
     await started;
     ac.abort();
     release();
 
     await expect(opening).rejects.toMatchObject({ name: 'AbortError' });
-    expect([...graph.getAllNodes().values()].filter((node) => node.type === 'rect')).toHaveLength(0);
+    expect(
+      [...graph.getAllNodes().values()].filter((node) => node.type === 'rect'),
+    ).toHaveLength(0);
     expect(doc.undo.undoStackLength).toBe(baseUndo);
   });
 
@@ -471,32 +603,50 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     const ac = new AbortController();
     const hostFailure = new Error('host flush failed');
     let markStarted!: () => void;
-    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const failingSurface = {
       ...surface,
-      transact: <T,>(label: string, fn: Parameters<WorkspaceSurface['transact']>[1]): Promise<T> =>
-        surface.transact(label, (workspaceActions) => fn({
-          ...workspaceActions,
-          insertNode: async () => {
-            markStarted();
-            await gate;
-            throw hostFailure;
-          },
-        })) as Promise<T>,
+      transact: <T>(
+        label: string,
+        fn: Parameters<WorkspaceSurface['transact']>[1],
+      ): Promise<T> =>
+        surface.transact(label, (workspaceActions) =>
+          fn({
+            ...workspaceActions,
+            insertNode: async () => {
+              markStarted();
+              await gate;
+              throw hostFailure;
+            },
+          }),
+        ) as Promise<T>,
     } as WorkspaceSurface;
 
-    const opening = openPlugin({
-      main(api) {
-        (api as FigmaSessionLike).createRectangle();
+    const opening = openPlugin(
+      {
+        main(api) {
+          (api as FigmaSessionLike).createRectangle();
+        },
       },
-    }, 'figma', failingSurface, { signal: ac.signal });
+      'figma',
+      failingSurface,
+      { signal: ac.signal },
+    );
     await started;
     ac.abort();
     release();
 
-    await expect(opening).rejects.toMatchObject({ name: 'AtomicError', cause: hostFailure, rolledBack: true });
+    await expect(opening).rejects.toMatchObject({
+      name: 'AtomicError',
+      cause: hostFailure,
+      rolledBack: true,
+    });
   });
 
   it('exposes honest facade types for readable engine-only node kinds', async () => {
@@ -505,44 +655,64 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     graph.addNode(group);
     let type: string | undefined;
 
-    await openPlugin({
-      main(api) {
-        type = (api as FigmaSessionLike).currentPage.findAll().find((node) => node.id === group.id)?.type;
+    await openPlugin(
+      {
+        main(api) {
+          type = (api as FigmaSessionLike).currentPage
+            .findAll()
+            .find((node) => node.id === group.id)?.type;
+        },
       },
-    }, 'figma', surface);
+      'figma',
+      surface,
+    );
 
     expect(type).toBe('GROUP');
   });
 
-  it.each(cornerRadiusCases)('normalizes $label on node insert', async ({ value, expected }) => {
-    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
-    const backend = createPluginBackend(surface);
+  it.each(cornerRadiusCases)(
+    'normalizes $label on node insert',
+    async ({ value, expected }) => {
+      const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+      const backend = createPluginBackend(surface);
 
-    await backend.commit('insert rounded rect', [
-      { kind: 'create', ref: nodeId('rounded'), nodeKind: 'rect', config: { cornerRadius: value } },
-    ]);
+      await backend.commit('insert rounded rect', [
+        {
+          kind: 'create',
+          ref: nodeId('rounded'),
+          nodeKind: 'rect',
+          config: { cornerRadius: value },
+        },
+      ]);
 
-    const rect = [...graph.getAllNodes().values()].find((node) => node.type === 'rect')!;
-    const actual = rect.components.cornerRadius!.cornerRadius;
-    expect(actual).toEqual(expected);
-    expect(actual.kind).toBe(expected.kind);
-  });
+      const rect = [...graph.getAllNodes().values()].find(
+        (node) => node.type === 'rect',
+      )!;
+      const actual = rect.components.cornerRadius!.cornerRadius;
+      expect(actual).toEqual(expected);
+      expect(actual.kind).toBe(expected.kind);
+    },
+  );
 
-  it.each(cornerRadiusCases)('normalizes $label on existing-node update', async ({ value, expected }) => {
-    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
-    const rect = createTestNode('rect');
-    graph.addNode(rect);
-    const backend = createPluginBackend(surface);
-    await backend.findAll();
+  it.each(cornerRadiusCases)(
+    'normalizes $label on existing-node update',
+    async ({ value, expected }) => {
+      const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+      const rect = createTestNode('rect');
+      graph.addNode(rect);
+      const backend = createPluginBackend(surface);
+      await backend.findAll();
 
-    await backend.commit('update rounded rect', [
-      { kind: 'set-corner', ref: nodeId(rect.id), value },
-    ]);
+      await backend.commit('update rounded rect', [
+        { kind: 'set-corner', ref: nodeId(rect.id), value },
+      ]);
 
-    const actual = graph.getNode(rect.id)!.components.cornerRadius!.cornerRadius;
-    expect(actual).toEqual(expected);
-    expect(actual.kind).toBe(expected.kind);
-  });
+      const actual = graph.getNode(rect.id)!.components.cornerRadius!
+        .cornerRadius;
+      expect(actual).toEqual(expected);
+      expect(actual.kind).toBe(expected.kind);
+    },
+  );
 
   it('evicts deleted nodes from the scalar snapshot cache', async () => {
     const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
@@ -556,9 +726,11 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
 
     const updateComponent = vi.spyOn(actions, 'updateComponent');
 
-    await expect(backend.commit('stale write', [
-      { kind: 'set-scalar', ref: nodeId(doomed.id), prop: 'x', value: 10 },
-    ])).rejects.toThrow(/does not exist|not found|hydrate|missing/i);
+    await expect(
+      backend.commit('stale write', [
+        { kind: 'set-scalar', ref: nodeId(doomed.id), prop: 'x', value: 10 },
+      ]),
+    ).rejects.toThrow(/does not exist|not found|hydrate|missing/i);
     expect(updateComponent).not.toHaveBeenCalled();
   });
 });

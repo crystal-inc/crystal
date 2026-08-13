@@ -12,6 +12,10 @@ import {
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import {
+  createSceneSelection,
+  sceneSelectionNodeIds,
+} from '@/features/editor/core/selection/sceneSelection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { createPresetFrameFromViewport } from '@/features/editor/core/operations/interactive/createPresetFrameFromViewport';
 
@@ -28,7 +32,10 @@ async function openDoc(): Promise<WorkspaceDoc> {
 }
 
 afterEach(async () => {
-  useSelectionStore.setState({ selectedIds: new Set(), editingPathId: null });
+  useSelectionStore.setState({
+    selection: createSceneSelection(),
+    editingPathId: null,
+  });
   useToolStore.setState({ activeTool: 'move' });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
   if (doc) await doc.destroy();
@@ -54,9 +61,9 @@ describe('createPresetFrameFromViewport', () => {
     expect(frames).toHaveLength(1);
     expect(frames[0].components.transform.width).toBe(393);
     expect(frames[0].components.transform.height).toBe(852);
-    expect([...useSelectionStore.getState().selectedIds]).toEqual([
-      frames[0].id,
-    ]);
+    expect([
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ]).toEqual([frames[0].id]);
     expect(useToolStore.getState().activeTool).toBe('move');
   });
 });
