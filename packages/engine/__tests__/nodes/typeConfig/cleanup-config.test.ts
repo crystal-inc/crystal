@@ -10,7 +10,7 @@ import {
 import {
   FRAME_CREATION_PROPERTY_VIEWPORT_BOX,
   RESPONSIVE_VIEWPORT_BOX_100,
-} from './creationInteractionFixtures';
+} from './_creationInteractionFixtures';
 
 describe('cleanup config', () => {
   it('rect has no cleanup.shouldRemove by default', () => {

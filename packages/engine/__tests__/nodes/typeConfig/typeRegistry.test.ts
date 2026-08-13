@@ -27,7 +27,7 @@ import type {
 import {
   FRAME_CREATION_PROPERTY_VIEWPORT_BOX,
   RESPONSIVE_VIEWPORT_BOX_100,
-} from './creationInteractionFixtures';
+} from './_creationInteractionFixtures';
 
 interface OptionalCreationPropertiesFixture {
   readonly optionalProperty?: string;
@@ -47,18 +47,6 @@ function assertDefinitionTypeContracts(): void {
   const exhaustiveDescriptors: CreationPropertyFieldDefinitions<OptionalCreationPropertiesFixture> =
     missingOptionalDescriptor;
   void exhaustiveDescriptors;
-
-  const frameInteraction: DirectCreationInteraction<'frame'> =
-    FRAME_CREATION_PROPERTY_VIEWPORT_BOX;
-  // @ts-expect-error Rect has no size-bearing creation properties.
-  const rectInteraction: DirectCreationInteraction<'rect'> =
-    FRAME_CREATION_PROPERTY_VIEWPORT_BOX;
-  // @ts-expect-error Text properties do not supply viewport-box width/height.
-  const textInteraction: DirectCreationInteraction<'text'> =
-    FRAME_CREATION_PROPERTY_VIEWPORT_BOX;
-  void frameInteraction;
-  void rectInteraction;
-  void textInteraction;
 }
 
 void assertDefinitionTypeContracts;

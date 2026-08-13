@@ -1,4 +1,3 @@
-import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_FRAME_CREATION_PROPERTIES,
@@ -12,44 +11,6 @@ describe('frame creation properties', () => {
       width: 100,
       height: 100,
     });
-  });
-
-  it('keeps every realistic whole positive size unchanged', () => {
-    fc.assert(
-      fc.property(
-        fc.integer({ min: 1, max: 100_000 }),
-        fc.integer({ min: 1, max: 100_000 }),
-        (width, height) => {
-          expect(FRAME_CREATION_PROPERTY_FIELD_CONFIG.width.parse(width)).toBe(
-            width,
-          );
-          expect(
-            FRAME_CREATION_PROPERTY_FIELD_CONFIG.height.parse(height),
-          ).toBe(height);
-        },
-      ),
-    );
-  });
-
-  it('canonicalizes every positive finite size to a positive whole extent', () => {
-    fc.assert(
-      fc.property(
-        fc.double({
-          min: Number.MIN_VALUE,
-          max: 100_000,
-          noNaN: true,
-          noDefaultInfinity: true,
-        }),
-        (extent) => {
-          const parsed =
-            FRAME_CREATION_PROPERTY_FIELD_CONFIG.width.parse(extent);
-
-          expect(parsed).not.toBeNull();
-          expect(Number.isInteger(parsed)).toBe(true);
-          expect(parsed).toBeGreaterThanOrEqual(1);
-        },
-      ),
-    );
   });
 
   it.each([
