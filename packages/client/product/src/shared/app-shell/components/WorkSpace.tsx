@@ -35,10 +35,11 @@ const FLUSH_WORK_SPACE_SURFACE_BOUNDS = {
  * It deliberately does NOT reuse `WorkSurfaceFrameSurface`. That surface is a
  * hole — the renderer is a full-window layer underneath it, so it hardcodes
  * `pointerEvents: 'none'` and anything drawn "in" it is really drawn behind it.
- * A space is the opposite: opaque, and it takes input. It shares the radius,
- * gutter and a subtle border so the two still read as one family. The outer
- * section also paints its background because its right and bottom gutters
- * otherwise expose the full-window renderer underneath the shell.
+ * A space is the opposite: opaque, and it takes input. The framed variant
+ * shares the radius, gutter and a subtle border so the two still read as one
+ * family; the flush variant deliberately omits all three. The outer section
+ * also paints its background because framed right and bottom gutters otherwise
+ * expose the full-window renderer underneath the shell.
  *
  * Narrowing the canvas is a side effect of occupying the row, not something
  * this component does to the canvas: the canvas frame measures whatever width
