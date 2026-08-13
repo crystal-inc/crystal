@@ -1,25 +1,26 @@
 import type { CreationPropertyFieldDefinitions } from '../typeConfig/types';
+import { roundExtent } from '../roundTransform';
 
 export interface FrameCreationProperties {
   readonly width: number;
   readonly height: number;
 }
 
-function parsePositiveFiniteSize(value: unknown): number | null {
+export function canonicalizeFrameCreationSize(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
-    ? value
+    ? roundExtent(value)
     : null;
 }
 
 export const FRAME_CREATION_PROPERTY_FIELD_CONFIG = {
   width: {
     key: 'width',
-    parse: parsePositiveFiniteSize,
+    parse: canonicalizeFrameCreationSize,
     equals: Object.is,
   },
   height: {
     key: 'height',
-    parse: parsePositiveFiniteSize,
+    parse: canonicalizeFrameCreationSize,
     equals: Object.is,
   },
 } satisfies CreationPropertyFieldDefinitions<FrameCreationProperties>;

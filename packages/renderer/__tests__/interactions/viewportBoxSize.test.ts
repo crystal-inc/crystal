@@ -44,4 +44,15 @@ describe('resolveViewportBoxClickSize', () => {
       ),
     ).toEqual({ width: 240, height: 160 });
   });
+
+  it('canonicalizes fractional provider values to whole frame geometry', () => {
+    expect(
+      resolveViewportBoxClickSize(
+        1000,
+        8,
+        { kind: 'creation-properties' },
+        { width: 240.5, height: 160.25 },
+      ),
+    ).toEqual({ width: 241, height: 160 });
+  });
 });

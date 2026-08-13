@@ -7,6 +7,10 @@ import {
   getCreationDefinitionByType,
   textSchema,
 } from '@repo/engine/nodes';
+import {
+  FRAME_CREATION_PROPERTY_VIEWPORT_BOX,
+  RESPONSIVE_VIEWPORT_BOX_100,
+} from './creationInteractionFixtures';
 
 describe('cleanup config', () => {
   it('rect has no cleanup.shouldRemove by default', () => {
@@ -19,25 +23,15 @@ describe('cleanup config', () => {
 
 describe('creation.interaction', () => {
   it('rect has viewport-box creation behavior', () => {
-    expect(getCreationDefinitionByType('rect').interaction).toEqual({
-      kind: 'viewport-box',
-      click: {
-        maxSize: { width: 100, height: 100 },
-        anchor: 'center',
-      },
-      drag: { geometry: 'bounds' },
-    });
+    expect(getCreationDefinitionByType('rect').interaction).toEqual(
+      RESPONSIVE_VIEWPORT_BOX_100,
+    );
   });
 
   it('frame has viewport-box creation behavior', () => {
-    expect(getCreationDefinitionByType('frame').interaction).toEqual({
-      kind: 'viewport-box',
-      click: {
-        maxSize: { width: 100, height: 100 },
-        anchor: 'center',
-      },
-      drag: { geometry: 'bounds' },
-    });
+    expect(getCreationDefinitionByType('frame').interaction).toEqual(
+      FRAME_CREATION_PROPERTY_VIEWPORT_BOX,
+    );
   });
 });
 

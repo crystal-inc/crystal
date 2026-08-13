@@ -25,12 +25,13 @@ export function createCreationPropertySession<Type extends NodeType>(
   properties: CreationPropertiesFor<Type>,
   createNodeFromDefinition: typeof createNode,
 ): CreationPropertySessionFor<Type> {
+  const snapshot = structuredClone(properties);
   return {
     type,
-    properties,
+    properties: snapshot,
     createNode: (init) =>
       createNodeFromDefinition(type, init, {
-        creationProperties: properties,
+        creationProperties: snapshot,
       }),
   };
 }

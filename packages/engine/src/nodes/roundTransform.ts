@@ -34,6 +34,6 @@ export function roundTransform<T extends Partial<TransformComponent>>(t: T): T {
 }
 
 /** Snap one extent to whole pixels without letting a positive one reach zero. */
-function roundExtent(extent: number): number {
+export function roundExtent(extent: number): number {
   return extent > 0 ? Math.max(1, Math.round(extent)) : Math.round(extent);
 }

@@ -601,7 +601,7 @@ describe('CreationHandler — text tool', () => {
 
     expect(nodeFactory).toHaveBeenCalledTimes(1);
     expect(nodeFactory.mock.calls[0]?.[0]).toBe('text');
-    expect(nodeFactory.mock.calls[0]?.[2]?.creationProperties).toBe(
+    expect(nodeFactory.mock.calls[0]?.[2]?.creationProperties).toEqual(
       DEFAULT_TEXT_CREATION_PROPERTIES,
     );
   });
@@ -863,6 +863,56 @@ describe('CreationHandler — shape click creation', () => {
 
     h.handler.onPointerDown(down(3200, 2400), canvas);
     await h.handler.onPointerUp(up(3200, 2400), canvas);
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 280,
+      y: 220,
+      width: 240,
+      height: 160,
+    });
+  });
+
+  it('canonicalizes fractional remembered size before centering the persisted frame', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    h.setFrameCreationProperties({ width: 240.5, height: 160.25 });
+    const canvas = canvasWithRect();
+    const clickedWorldPoint = { x: 400, y: 300 };
+
+    h.handler.onPointerDown(
+      down(clickedWorldPoint.x, clickedWorldPoint.y),
+      canvas,
+    );
+    await h.handler.onPointerUp(
+      up(clickedWorldPoint.x, clickedWorldPoint.y),
+      canvas,
+    );
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 279.5,
+      y: 220,
+      width: 241,
+      height: 160,
+    });
+    expect({
+      x: frame.components.transform.x + frame.components.transform.width / 2,
+      y: frame.components.transform.y + frame.components.transform.height / 2,
+    }).toEqual(clickedWorldPoint);
+  });
+
+  it('owns the frame property snapshot captured at pointer-down', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    const source = { width: 240, height: 160 };
+    h.setFrameCreationProperties(source);
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(400, 300), canvas);
+    source.width = 320;
+    source.height = 180;
+    await h.handler.onPointerUp(up(400, 300), canvas);
 
     const frame = [...h.graph.getAllNodes().values()][0]!;
     expect(frame.components.transform).toMatchObject({
