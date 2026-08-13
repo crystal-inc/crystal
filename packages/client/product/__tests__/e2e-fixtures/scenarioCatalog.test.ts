@@ -1,4 +1,5 @@
 import {
+  createTestComponentIndex,
   createStandaloneSceneGraph,
   createStandaloneVariableStore,
 } from '@repo/engine/testing';
@@ -7,7 +8,11 @@ import {
   getIntersectionArea,
   getNodeRotatedVisualBounds,
 } from '@repo/engine/geometry';
-import { componentLayerId, variantAxisId } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  resolveInstanceTree,
+  variantAxisId,
+} from '@repo/engine/scene';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   E2E_SCENARIOS,
@@ -330,6 +335,19 @@ describe('scenarioCatalog', () => {
         componentSetId: 'e2e-component-override-set',
         variantId: 'e2e-component-override-variant',
       });
+      const componentIndex = createTestComponentIndex(main, 'main');
+      for (const name of ['Instance A', 'Instance B', 'Instance C']) {
+        const instance = nodesByName.get(name);
+        expect(instance, `${name} exists`).toBeDefined();
+        expect(
+          resolveInstanceTree({
+            pageId: 'main',
+            graph: main,
+            components: componentIndex,
+            instanceId: instance!.id,
+          })?.root.node.name,
+        ).toBe(name);
+      }
       expect(
         nodesByName.get('History Sentinel')?.components.transform.width,
       ).toBe(120);

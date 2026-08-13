@@ -11,6 +11,7 @@ import {
 import type { ViewportState } from '@repo/engine/geometry';
 import {
   componentLayerId,
+  setInstancePropertyOverride,
   variantAxisId,
   type SceneGraphLike,
 } from '@repo/engine/scene';
@@ -99,6 +100,25 @@ function assertUniqueE2EPublicNodeNames(
     }
     publicNames.add(node.name);
   }
+}
+
+function withInstanceNameOverride(instance: BaseNode, name: string): BaseNode {
+  const properties = setInstancePropertyOverride(
+    instance.components.instanceOverrides?.properties ?? [],
+    {
+      layerPath: [],
+      property: { kind: 'node-field', field: 'name' },
+      value: { kind: 'value', value: name },
+    },
+  );
+  return {
+    ...instance,
+    name,
+    components: {
+      ...instance.components,
+      instanceOverrides: { properties },
+    },
+  };
 }
 
 export interface E2EViewportPrecondition {
@@ -623,15 +643,17 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
     },
     index++,
   );
-  const instance = {
-    ...createInstanceNode({
-      transform: { x: 360, y: 820, width: 220, height: 100, rotation: 0 },
-      componentSetId: componentSetId,
-      variantId: componentVariantId,
-    }),
-    id: 'e2e-text-component-instance',
-    name: 'E2E text component instance',
-  };
+  const instance = withInstanceNameOverride(
+    {
+      ...createInstanceNode({
+        transform: { x: 360, y: 820, width: 220, height: 100, rotation: 0 },
+        componentSetId: componentSetId,
+        variantId: componentVariantId,
+      }),
+      id: 'e2e-text-component-instance',
+    },
+    'E2E text component instance',
+  );
   graph.addNode(instance);
 
   addTextFixture(
@@ -949,7 +971,7 @@ function buildComponentInstancePropertyOverridesScenario(
       componentSetId: COMPONENT_OVERRIDE_SET_ID,
       variantId: COMPONENT_OVERRIDE_VARIANT_ID,
     });
-    graph.addNode({ ...base, id, name });
+    graph.addNode(withInstanceNameOverride({ ...base, id }, name));
   };
   addInstance('e2e-component-override-instance-a', 'Instance A', {
     x: 380,
