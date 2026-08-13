@@ -5,6 +5,7 @@ import type {
   NodeType,
   createNode,
 } from '@repo/engine/nodes';
+import { snapshotCreationPropertiesForType } from '@repo/engine/nodes';
 
 type CreationPropertiesReader = <Type extends NodeType>(
   type: Type,
@@ -25,7 +26,7 @@ export function createCreationPropertySession<Type extends NodeType>(
   properties: CreationPropertiesFor<Type>,
   createNodeFromDefinition: typeof createNode,
 ): CreationPropertySessionFor<Type> {
-  const snapshot = structuredClone(properties);
+  const snapshot = snapshotCreationPropertiesForType(type, properties);
   return {
     type,
     properties: snapshot,

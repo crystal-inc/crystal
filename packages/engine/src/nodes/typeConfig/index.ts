@@ -15,6 +15,7 @@ export {
   getCreationDefinitionByType,
   parseNodeCreationContent,
   resolveCreationPropertiesForType,
+  snapshotCreationPropertiesForType,
   getWrappingDefinitionByType,
   getEditingConfig,
   getEditingConfigByType,

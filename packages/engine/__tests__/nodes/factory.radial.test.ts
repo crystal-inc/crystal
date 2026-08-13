@@ -8,7 +8,7 @@ import {
   DEFAULT_POLYGON_POINT_COUNT,
   DEFAULT_STAR_POINT_COUNT,
 } from '../../src/nodes/radialShape';
-import { RESPONSIVE_VIEWPORT_BOX_100 } from './typeConfig/creationInteractionFixtures';
+import { RESPONSIVE_VIEWPORT_BOX_100 } from './typeConfig/_creationInteractionFixtures';
 
 describe('createNode — polygon / star', () => {
   let counter = 0;

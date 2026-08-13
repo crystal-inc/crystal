@@ -16,6 +16,45 @@ const TRANSFORM = {
 };
 
 describe('captureCreationPropertySession', () => {
+  it('owns nested Text and frame snapshots without structuredClone', () => {
+    const textProperties: TextCreationProperties = {
+      ...DEFAULT_TEXT_CREATION_PROPERTIES,
+      lineHeight: { unit: 'px', value: 24 },
+    };
+    const frameProperties = { width: 240.5, height: 160.25 };
+    const resolveProperties = createCreationPropertiesResolver({
+      text: () => textProperties,
+      frame: () => frameProperties,
+    });
+    vi.stubGlobal('structuredClone', undefined);
+
+    try {
+      const textSession = captureCreationPropertySession(
+        'text',
+        resolveProperties,
+        createNode,
+      );
+      const frameSession = captureCreationPropertySession(
+        'frame',
+        resolveProperties,
+        createNode,
+      );
+
+      if (textProperties.lineHeight.unit !== 'auto') {
+        textProperties.lineHeight.value = 48;
+      }
+      frameProperties.width = 320;
+
+      expect(textSession.properties.lineHeight).toEqual({
+        unit: 'px',
+        value: 24,
+      });
+      expect(frameSession.properties).toEqual({ width: 241, height: 160 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('samples Text properties once and keeps that correlated snapshot stable', () => {
     const sampledLineHeight = { unit: 'px' as const, value: 24 };
     const sampledProperties: TextCreationProperties = {

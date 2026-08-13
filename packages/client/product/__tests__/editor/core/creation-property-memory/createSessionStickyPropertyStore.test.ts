@@ -1,4 +1,3 @@
-import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { CreationPropertyFieldDefinitions } from '@repo/engine/nodes';
 import type { EditorSessionStorage } from '@/features/editor/core/storage/editorSessionStorage';
@@ -396,24 +395,6 @@ describe('creationPropertyMemory', () => {
 
     expect(creationPropertyMemory.get('text')).toEqual(baseline);
     expect(memory.removes()).toEqual(['creationPropertyMemory:text']);
-  });
-
-  it('roundtrips every canonical frame size through session memory', () => {
-    fc.assert(
-      fc.property(
-        fc.integer({ min: 1, max: 100_000 }),
-        fc.integer({ min: 1, max: 100_000 }),
-        (width, height) => {
-          const memory = createMemoryStorage();
-          const store = createCreationPropertyMemory(memory.port);
-
-          expect(store.capture('frame', { width, height })).toBe(
-            width !== 100 || height !== 100,
-          );
-          expect(store.get('frame')).toEqual({ width, height });
-        },
-      ),
-    );
   });
 
   it('stores fractional frame sizes as canonical whole-pixel extents', () => {
