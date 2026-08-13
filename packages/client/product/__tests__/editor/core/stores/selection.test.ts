@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { componentLayerId } from '@repo/engine/scene';
 
-const { captureCanvasTextCreationProperties } = vi.hoisted(() => ({
-  captureCanvasTextCreationProperties: vi.fn(),
+const { captureCurrentCreationProperties } = vi.hoisted(() => ({
+  captureCurrentCreationProperties: vi.fn(),
 }));
 
 vi.mock(
-  '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties',
-  () => ({ captureCanvasTextCreationProperties }),
+  '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties',
+  () => ({ captureCurrentCreationProperties }),
 );
 
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -26,16 +26,16 @@ describe('selection text-property capture ownership', () => {
       dropTargetFrameId: null,
       editingPathId: null,
     });
-    captureCanvasTextCreationProperties.mockClear();
+    captureCurrentCreationProperties.mockClear();
   });
 
   it('captures a user-owned selection change', () => {
     const target = nodeTarget('text-a');
     useSelectionStore.getState().setSelection([target]);
 
-    expect(captureCanvasTextCreationProperties).toHaveBeenCalledOnce();
+    expect(captureCurrentCreationProperties).toHaveBeenCalledOnce();
     expect([
-      ...captureCanvasTextCreationProperties.mock.calls[0]![0],
+      ...captureCurrentCreationProperties.mock.calls[0]![0],
     ]).toEqual([target]);
   });
 
@@ -48,7 +48,7 @@ describe('selection text-property capture ownership', () => {
 
     useSelectionStore.getState().select(target);
 
-    expect(captureCanvasTextCreationProperties).toHaveBeenCalledWith([target]);
+    expect(captureCurrentCreationProperties).toHaveBeenCalledWith([target]);
   });
 
   it('restores history-owned selection without sampling text properties', () => {
@@ -64,7 +64,7 @@ describe('selection text-property capture ownership', () => {
     expect(useSelectionStore.getState().selection.primaryKey).toBe(
       snapshot.primaryKey,
     );
-    expect(captureCanvasTextCreationProperties).not.toHaveBeenCalled();
+    expect(captureCurrentCreationProperties).not.toHaveBeenCalled();
   });
 
   it('stores hover as a scene target', () => {
