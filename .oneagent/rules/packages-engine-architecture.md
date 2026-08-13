@@ -1,8 +1,8 @@
 ---
-name: '@repo/engine architecture'
-description: 'Architecture and API docs for @repo/engine'
-globs: 'packages/engine/**'
-applyTo: 'packages/engine/**'
+name: "@repo/engine architecture"
+description: "Architecture and API docs for @repo/engine"
+globs: "packages/engine/**"
+applyTo: "packages/engine/**"
 ---
 
 # @repo/engine
@@ -385,7 +385,7 @@ the remaining static behavior groups:
 | `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                               |
 | `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                            |
 | `creation`        | `interaction`                                  | Discriminated direct-creation interaction: `'viewport-box'`, `'linear-segment'`, `'text-box'`, `'asset-placement'`, or `null` when the type cannot be created directly.                                                                                                                                                                                       |
-| `creation`        | `propertyMemory`                               | Optional typed persistence declaration for creation properties. Text currently uses session-sticky properties.                                                                                                                                                                                                                                                |
+| `creation`        | `propertyMemory`                               | Optional typed session-sticky creation-property declaration: baseline, exhaustive field parsers/equality, and capture source. Text uses an external adapter for editor/ProseMirror state; Frame snapshots canonical width/height directly from resolved nodes.                                                                                                |
 | `wrapping`        | `removesDefaultFillsWhenWrappingExistingNodes` | When `wrapInContainer` creates this type around existing nodes, remove its default fills. Frame opts in; Section and Group do not.                                                                                                                                                                                                                            |
 | `editing`         | `textEditable`                                 | Double-click enters text editing.                                                                                                                                                                                                                                                                                                                             |
 | `componentSystem` | `componentable`                                | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error.                                 |
@@ -393,11 +393,19 @@ the remaining static behavior groups:
 | `display`         | `hidesChildContainerLabels`                    | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels).                           |
 
 `creation.interaction` owns both click and drag policy. `viewport-box` uses a
-centered click box capped at 100×100 (500×500 for section) and bounds geometry
-for dragging. `linear-segment` uses a centered horizontal 100×1 click segment
-and endpoint geometry for dragging. `text-box` uses content-driven, auto-both click
-layout and fixed bounds drag layout. `asset-placement` delegates geometry to
-the placed asset. `null` disables direct creation.
+centered click box whose size policy is either `responsive-max` (capped at
+100×100, or 500×500 for section) or `creation-properties` (Frame's canonical
+session-sticky width/height); dragging always uses pointer bounds independently
+of the click policy. `linear-segment` uses a centered horizontal 100×1 click
+segment and endpoint geometry for dragging. `text-box` uses content-driven,
+auto-both click layout and fixed bounds drag layout. `asset-placement` delegates
+geometry to the placed asset. `null` disables direct creation.
+
+Session-sticky memory remains config-driven. Adding node-local properties uses
+the node type's typed creation-property shape plus `propertyMemory.fields` and a
+`node-snapshot` capture declaration; generic product selection/edit capture and
+storage then pick it up automatically. Sources outside the node model, such as
+Text marks and editor state, provide an explicit external capture adapter.
 
 Inherited behavior lives in `baseDefinition.ts`. Each registry entry supplies
 its defaults factory and creation interaction, then overrides only behavior

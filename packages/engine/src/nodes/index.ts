@@ -128,8 +128,8 @@ export {
   canonicalizeFrameCreationSize,
   DEFAULT_FRAME_CREATION_PROPERTIES,
   FRAME_CREATION_PROPERTY_FIELD_CONFIG,
+  type FrameCreationProperties,
 } from './frame/frameCreationProperties';
-export type { FrameCreationProperties } from './frame/frameCreationProperties';
 export {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_WEIGHT,

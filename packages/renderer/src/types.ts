@@ -1,13 +1,13 @@
 // packages/renderer/src/types.ts
-import type {
-  BaseNode,
-  CreationPropertiesFor,
-  NodeComponents,
-  NodeType,
-  OptionalComponentKey,
-  TextCreationProperties,
+import {
+  resolveCreationPropertiesForType,
+  type BaseNode,
+  type CreationPropertiesFor,
+  type NodeComponents,
+  type NodeType,
+  type OptionalComponentKey,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
-import { resolveCreationPropertiesForType } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { EditIntent } from '@repo/engine/operations';
 import type {
