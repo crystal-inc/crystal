@@ -20,7 +20,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, type SceneTarget } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import {
   canonicalLinearSegment,
@@ -42,6 +42,7 @@ function makeCtx(
 ) {
   let lastPresence: unknown = null;
   const commits: string[] = [];
+  const captures: Array<readonly SceneTarget[]> = [];
 
   const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
@@ -57,6 +58,9 @@ function makeCtx(
     ): Promise<void> => {
       commits.push(label);
       fn(graph);
+    },
+    captureCreationProperties: (targets: readonly SceneTarget[]) => {
+      captures.push(targets);
     },
     commitEphemeral: (write: () => void) => write(),
   });
@@ -78,7 +82,7 @@ function makeCtx(
         : undefined,
   } as unknown as SharedEngineContext;
 
-  return { ctx, getPresence: () => lastPresence, commits };
+  return { ctx, getPresence: () => lastPresence, commits, captures };
 }
 
 const RECT = { left: 0, top: 0 } as DOMRect;
@@ -226,7 +230,10 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
       id: 'a',
     });
 
-    const { ctx, commits, getPresence } = makeCtx(graph, new Set(['a']));
+    const { ctx, commits, getPresence, captures } = makeCtx(
+      graph,
+      new Set(['a']),
+    );
     const t = new TransformInteraction(ctx);
     // Grab the E handle at world (200,90), widen +50 → width 150.
     t.onPointerDown(ptr('pointerdown', 200, 90), { x: 200, y: 90 }, RECT);
@@ -235,6 +242,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
 
     // ONE undo entry, the committed width, presence cleared.
     expect(commits).toEqual(['Resize']);
+    expect(captures).toEqual([[{ kind: 'node', nodeId: 'a' }]]);
     expect(graph.getNode('a')!.components.transform.width).toBe(150);
     expect(getPresence()).toBeNull();
   });
@@ -248,7 +256,10 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
       id: 'a',
     });
 
-    const { ctx, commits, getPresence } = makeCtx(graph, new Set(['a']));
+    const { ctx, commits, getPresence, captures } = makeCtx(
+      graph,
+      new Set(['a']),
+    );
     const t = new TransformInteraction(ctx);
     // Grab the SE corner at world (200,130), drag, then CANCEL.
     t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
@@ -256,6 +267,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
     await t.onPointerUp(ptr('pointercancel', 300, 200));
 
     expect(commits).toEqual([]);
+    expect(captures).toEqual([]);
     // Node snaps back to its pre-gesture transform (never committed).
     expect(graph.getNode('a')!.components.transform).toMatchObject({
       x: 100,
@@ -275,13 +287,17 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
       id: 'a',
     });
 
-    const { ctx, commits, getPresence } = makeCtx(graph, new Set(['a']));
+    const { ctx, commits, getPresence, captures } = makeCtx(
+      graph,
+      new Set(['a']),
+    );
     const t = new TransformInteraction(ctx);
     t.onPointerDown(ptr('pointerdown', 200, 90), { x: 200, y: 90 }, RECT);
     await t.onPointerUp(ptr('pointerup', 200, 90));
 
     // No preview → no atomic → no undo entry; the begin() seed is cleared.
     expect(commits).toEqual([]);
+    expect(captures).toEqual([]);
     expect(getPresence()).toBeNull();
     expect(graph.getNode('a')!.components.transform).toMatchObject({
       x: 100,

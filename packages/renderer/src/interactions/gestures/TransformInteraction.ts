@@ -26,7 +26,7 @@ import {
   type ConstraintChildInput,
   type ConstraintPatch,
 } from '@repo/engine/layout';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { nodeSceneTargets, type SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
@@ -936,6 +936,11 @@ export class TransformInteraction implements CanvasInteraction {
           writeUpdates();
         }
       });
+      if (mode !== 'rotate' && lastUpdates.size > 0) {
+        this.context.state.captureCreationProperties(
+          nodeSceneTargets(selectedIds),
+        );
+      }
       // Publish coordination only AFTER the atomic succeeded. Publishing inside
       // finalize would leave a stale marker if WorkspaceDoc rolled the action
       // back, causing a later resize to the same dimensions to skip reflow.
