@@ -9,7 +9,7 @@ import { creationPropertyMemory } from '@/features/editor/core/creation-property
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { nodeSceneTargets } from '@repo/engine/scene';
+import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
 
 import { createTestNode } from '@repo/engine/testing';
 import { createSetPropertyIntent } from '@repo/engine/operations';
@@ -189,6 +189,85 @@ describe('CanvasStateProvider', () => {
         actionId: expect.any(String),
       },
     );
+
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
+  it('captures frame creation properties after a successful semantic resize', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'state-provider-frame-resize',
+    });
+    const page = doc.getPages()[0]!;
+    page.sceneGraph.addNode({
+      ...createTestNode('frame'),
+      id: 'frame-target',
+    });
+    attachSceneGraph(page.sceneGraph);
+    setCurrentDoc(doc);
+    useActivePageStore.getState().setActivePageId(page.id);
+    creationPropertyMemory.reset('frame');
+    const state = createStateProvider();
+
+    await state.commitEditIntents('Resize frame', [
+      createSetPropertyIntent(
+        nodeSceneTarget('frame-target'),
+        {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['width'],
+        },
+        240,
+      ),
+      createSetPropertyIntent(
+        nodeSceneTarget('frame-target'),
+        {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['height'],
+        },
+        160,
+      ),
+    ]);
+
+    expect(creationPropertyMemory.get('frame')).toEqual({
+      width: 240,
+      height: 160,
+    });
+
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
+  it('preserves frame memory when a semantic resize is rejected', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'state-provider-rejected-frame-resize',
+    });
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    setCurrentDoc(doc);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const state = createStateProvider();
+    creationPropertyMemory.capture('frame', { width: 220, height: 140 });
+
+    await expect(
+      state.commitEditIntents('Resize missing frame', [
+        createSetPropertyIntent(
+          nodeSceneTarget('missing-frame'),
+          {
+            kind: 'component-field',
+            component: 'transform',
+            path: ['width'],
+          },
+          320,
+        ),
+      ]),
+    ).rejects.toBeDefined();
+
+    expect(creationPropertyMemory.get('frame')).toEqual({
+      width: 220,
+      height: 140,
+    });
 
     setCurrentDoc(null);
     await doc.destroy();

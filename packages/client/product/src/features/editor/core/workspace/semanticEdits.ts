@@ -8,7 +8,7 @@ import { applyEditIntents } from '@repo/workspace';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { findScenePage } from '@/features/editor/core/engine/scenePage';
-import { captureCanvasTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
+import { captureCurrentCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import { runWorkspaceAction } from './workspaceActions';
 
 /** Commit exact editor intents against the workspace page owning `graph`. */
@@ -43,5 +43,5 @@ export async function commitEditIntents(
   await runWorkspaceAction(doc, label, (mutation) =>
     applyEditIntents(doc, mutation, { pageId: page.id, intents }),
   );
-  captureCanvasTextCreationProperties(intents.map((intent) => intent.target));
+  captureCurrentCreationProperties(intents.map((intent) => intent.target));
 }
