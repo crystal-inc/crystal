@@ -70,6 +70,12 @@ export function createExportPort(
       const requestedContentsOnly = opts.contentsOnly ?? true;
       const target = resolveExportTarget(graph, id, requestedContentsOnly);
       const isRaster = opts.format === 'png' || opts.format === 'jpg';
+      const contentsOnly =
+        target?.kind === 'node-subtree'
+          ? target.contentsOnly
+          : isRaster && target?.kind === 'slice-region'
+            ? false
+            : requestedContentsOnly;
       const result = await channel.exportNode(id, {
         format: opts.format,
         scale: opts.scale ?? 1,
@@ -78,10 +84,7 @@ export function createExportPort(
               quality: Math.round(Math.max(0, Math.min(1, opts.quality)) * 100),
             }
           : {}),
-        contentsOnly:
-          isRaster && target?.kind === 'slice-region'
-            ? false
-            : (target?.contentsOnly ?? requestedContentsOnly),
+        contentsOnly,
         ...(target === null
           ? {}
           : { bounds: { width: target.width, height: target.height } }),
