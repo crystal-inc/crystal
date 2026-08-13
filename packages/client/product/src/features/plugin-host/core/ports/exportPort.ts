@@ -1,6 +1,7 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { resolveExportTarget } from '@repo/engine/export';
+import { getNodeVisualBounds } from '@repo/engine/geometry';
 import {
   serializeNodeToSvg,
   type TextGeometryProvider,
@@ -68,14 +69,14 @@ export function createExportPort(
         );
       const graph = deps.getGraph(doc);
       const requestedContentsOnly = opts.contentsOnly ?? true;
-      const target = resolveExportTarget(graph, id, requestedContentsOnly);
       const isRaster = opts.format === 'png' || opts.format === 'jpg';
-      const contentsOnly =
-        target?.kind === 'node-subtree'
-          ? target.contentsOnly
-          : isRaster && target?.kind === 'slice-region'
-            ? false
-            : requestedContentsOnly;
+      const target = isRaster
+        ? resolveExportTarget(graph, id, requestedContentsOnly)
+        : null;
+      const visual = isRaster ? target : getNodeVisualBounds(graph, id);
+      const contentsOnly = target?.kind === 'slice-region'
+        ? false
+        : requestedContentsOnly;
       const result = await channel.exportNode(id, {
         format: opts.format,
         scale: opts.scale ?? 1,
@@ -85,9 +86,9 @@ export function createExportPort(
             }
           : {}),
         contentsOnly,
-        ...(target === null
+        ...(visual === null
           ? {}
-          : { bounds: { width: target.width, height: target.height } }),
+          : { bounds: { width: visual.width, height: visual.height } }),
         limits: DEFAULT_EXPORT_LIMITS,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });
