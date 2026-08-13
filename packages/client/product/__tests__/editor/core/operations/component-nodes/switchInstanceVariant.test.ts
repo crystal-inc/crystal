@@ -161,15 +161,18 @@ describe('switchInstanceVariant', () => {
       width: SMALL.width,
       height: SMALL.height,
     });
+    const widthOverride = graph
+      .getNode(instanceId)!
+      .components.instanceOverrides?.properties.find(
+        (override) =>
+          override.property.kind === 'component-field' &&
+          override.property.component === 'transform' &&
+          override.property.path[0] === 'width',
+      );
     expect(
-      graph
-        .getNode(instanceId)!
-        .components.instanceOverrides?.properties.find(
-          (override) =>
-            override.property.kind === 'component-field' &&
-            override.property.component === 'transform' &&
-            override.property.path[0] === 'width',
-        )?.value.valueSource,
+      widthOverride?.value.kind === 'value'
+        ? widthOverride.value.valueSource
+        : undefined,
     ).toEqual({ source: '{card.width}' });
   });
 
