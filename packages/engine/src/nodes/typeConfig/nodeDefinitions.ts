@@ -36,18 +36,21 @@ import type {
 
 function viewportBoxCreation(
   maxSize: CreationSize = { width: 100, height: 100 },
-): DirectCreationInteraction {
+) {
   return {
     kind: 'viewport-box',
     click: {
-      maxSize,
+      size: {
+        kind: 'responsive-max',
+        maxSize,
+      },
       anchor: 'center',
     },
     drag: { geometry: 'bounds' },
-  };
+  } as const;
 }
 
-function linearSegmentCreation(): DirectCreationInteraction {
+function linearSegmentCreation() {
   return {
     kind: 'linear-segment',
     click: {
@@ -56,7 +59,7 @@ function linearSegmentCreation(): DirectCreationInteraction {
       anchor: 'center',
     },
     drag: { geometry: 'endpoints' },
-  };
+  } as const;
 }
 
 const textBoxCreation: DirectCreationInteraction = {
@@ -75,7 +78,14 @@ export const NODE_TYPE_DEFINITIONS = {
   frame: defineNodeTypeWithCreationProperties(
     FRAME_DEFAULTS,
     {
-      interaction: viewportBoxCreation(),
+      interaction: {
+        kind: 'viewport-box',
+        click: {
+          size: { kind: 'creation-properties' },
+          anchor: 'center',
+        },
+        drag: { geometry: 'bounds' },
+      },
       propertyMemory: {
         kind: 'session-sticky',
         baseline: DEFAULT_FRAME_CREATION_PROPERTIES,

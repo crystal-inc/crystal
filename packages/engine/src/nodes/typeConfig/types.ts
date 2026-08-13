@@ -2,6 +2,7 @@ import type { BaseNode, NodeComponents, NodeType } from '../types';
 import type { EditCapability } from '../propertySchema/types';
 import type {
   CreationPropertyMemoryFor,
+  CreationPropertiesFor,
   NodeDefaultsDefinition,
   WrappingDefinition,
 } from './creationPropertyTypes';
@@ -151,11 +152,27 @@ export interface CreationSize {
   height: number;
 }
 
-export type DirectCreationInteraction =
+export type ResponsiveViewportBoxClickSize = {
+  readonly kind: 'responsive-max';
+  readonly maxSize: CreationSize;
+};
+
+export type CreationPropertyViewportBoxClickSize<Type extends NodeType> =
+  Type extends NodeType
+    ? CreationPropertiesFor<Type> extends CreationSize
+      ? { readonly kind: 'creation-properties' }
+      : never
+    : never;
+
+export type ViewportBoxClickSize<Type extends NodeType = NodeType> =
+  | ResponsiveViewportBoxClickSize
+  | CreationPropertyViewportBoxClickSize<Type>;
+
+export type DirectCreationInteraction<Type extends NodeType = NodeType> =
   | {
       kind: 'viewport-box';
       click: {
-        maxSize: CreationSize;
+        size: ViewportBoxClickSize<Type>;
         anchor: 'center';
       };
       drag: {
@@ -190,7 +207,7 @@ export type DirectCreationInteraction =
   | null;
 
 export interface CreationDefinition<Type extends NodeType> {
-  interaction: DirectCreationInteraction;
+  interaction: DirectCreationInteraction<Type>;
   propertyMemory: CreationPropertyMemoryFor<Type>;
 }
 

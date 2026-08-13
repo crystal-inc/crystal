@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { calculateViewportBoxClickSize } from '../../src/interactions/helpers/viewportBoxSize';
+import {
+  calculateViewportBoxClickSize,
+  resolveViewportBoxClickSize,
+} from '../../src/interactions/helpers/viewportBoxSize';
 
 describe('calculateViewportBoxClickSize', () => {
   it('clamps configured width and height independently', () => {
@@ -27,5 +30,18 @@ describe('calculateViewportBoxClickSize', () => {
         height: 300,
       }),
     ).toEqual({ width: 4, height: 4 });
+  });
+});
+
+describe('resolveViewportBoxClickSize', () => {
+  it('uses creation properties unchanged at high zoom', () => {
+    expect(
+      resolveViewportBoxClickSize(
+        1000,
+        8,
+        { kind: 'creation-properties' },
+        { width: 240, height: 160 },
+      ),
+    ).toEqual({ width: 240, height: 160 });
   });
 });

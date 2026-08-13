@@ -16,6 +16,7 @@ import {
   textFragmentToPmJson,
   type BaseNode,
   type CreationPropertiesFor,
+  type FrameCreationProperties,
   type NodeType,
   type TextCreationProperties,
 } from '@repo/engine/nodes';
@@ -72,22 +73,26 @@ function makeHarness(options: HarnessOptions = {}) {
       action(graph);
     },
   );
-  const select = vi.fn((targets: Parameters<CanvasStateProvider['select']>[0]) => {
-    selectedIds.clear();
-    nodeIdsFromTargets(targets).forEach((id) => selectedIds.add(id));
-  });
+  const select = vi.fn(
+    (targets: Parameters<CanvasStateProvider['select']>[0]) => {
+      selectedIds.clear();
+      nodeIdsFromTargets(targets).forEach((id) => selectedIds.add(id));
+    },
+  );
   const setActiveTool = vi.fn();
   let active: ActiveTool = { activeTool: 'shapes', activeSubTool: 'rect' };
   let viewport = { x: 0, y: 0, scale: 1 };
   let textCreationProperties: TextCreationProperties =
     DEFAULT_TEXT_CREATION_PROPERTIES;
+  let frameCreationProperties: FrameCreationProperties =
+    DEFAULT_FRAME_CREATION_PROPERTIES;
   const getCreationProperties = vi.fn(
     <Type extends NodeType>(type: Type): CreationPropertiesFor<Type> =>
       (type === 'text'
         ? textCreationProperties
         : type === 'frame'
-          ? DEFAULT_FRAME_CREATION_PROPERTIES
-        : null) as CreationPropertiesFor<Type>,
+          ? frameCreationProperties
+          : null) as CreationPropertiesFor<Type>,
   );
 
   const state = {
@@ -136,6 +141,9 @@ function makeHarness(options: HarnessOptions = {}) {
     },
     setTextCreationProperties: (next: TextCreationProperties) => {
       textCreationProperties = next;
+    },
+    setFrameCreationProperties: (next: FrameCreationProperties) => {
+      frameCreationProperties = next;
     },
     seedText: () => {
       const node = {
@@ -846,6 +854,44 @@ describe('CreationHandler — text tool', () => {
 });
 
 describe('CreationHandler — shape click creation', () => {
+  it('click-creates a frame at the exact sampled remembered size', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    h.setViewport({ x: 0, y: 0, scale: 8 });
+    h.setFrameCreationProperties({ width: 240, height: 160 });
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(3200, 2400), canvas);
+    await h.handler.onPointerUp(up(3200, 2400), canvas);
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 280,
+      y: 220,
+      width: 240,
+      height: 160,
+    });
+  });
+
+  it('drag-creates a frame at the pointer-sized bounds despite remembered size', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    h.setFrameCreationProperties({ width: 240, height: 160 });
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(90, 70), canvas);
+    await h.handler.onPointerUp(up(90, 70), canvas);
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 80,
+      height: 60,
+    });
+  });
+
   it('clamps a section click to its configured 500x500 maximum and centers it', async () => {
     const widthSpy = vi
       .spyOn(window, 'innerWidth', 'get')
