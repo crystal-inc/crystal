@@ -32,15 +32,23 @@ import { StrokeInputs } from '@/features/editor/ui/properties/sections/StrokeInp
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createNode } from '@repo/engine/nodes';
+import { LocalScene } from '@repo/engine/scene';
 import { createDefaultStroke, strokeScalarWidth } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+
+function attachTestScene(doc: WorkspaceDoc) {
+  const page = doc.getPages()[0]!;
+  attachSceneGraph(page.sceneGraph);
+  setCurrentLocalScene(new LocalScene(page.sceneGraph));
+  return page;
+}
 
 async function setupStroke() {
   const rendered = await renderWithDoc(<div />);
   const { doc, user } = rendered;
   setCurrentDoc(doc);
-  const page = doc.getPages()[0]!;
-  attachSceneGraph(page.sceneGraph);
+  const page = attachTestScene(doc);
 
   const rect = createNode('rect', {
     transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -86,8 +94,7 @@ async function setupTwoStrokes() {
   const rendered = await renderWithDoc(<div />);
   const { doc, user } = rendered;
   setCurrentDoc(doc);
-  const page = doc.getPages()[0]!;
-  attachSceneGraph(page.sceneGraph);
+  const page = attachTestScene(doc);
 
   const rect = createNode('rect', {
     transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -107,7 +114,10 @@ async function setupTwoStrokes() {
 }
 
 describe('StrokeInputs — width commit', () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    setCurrentLocalScene(null);
+  });
 
   it('uses the same color and opacity surfaces as Fill', async () => {
     await setupStroke();
@@ -259,7 +269,10 @@ describe('StrokeInputs — width commit', () => {
 });
 
 describe('SourceablePropertyInput — stroke width scrub (onChange path)', () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    setCurrentLocalScene(null);
+  });
 
   it('scrubbing the label writes width through onChange (index-based, still works)', async () => {
     const origRPL = (
