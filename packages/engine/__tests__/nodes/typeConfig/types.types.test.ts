@@ -1,23 +1,35 @@
+import { expectTypeOf, test } from 'vitest';
 import type { DirectCreationInteraction } from '../../../src/nodes/typeConfig/types';
 
-const creationPropertyViewportBox = {
-  kind: 'viewport-box',
-  click: {
-    size: { kind: 'creation-properties' },
-    anchor: 'center',
-  },
-  drag: { geometry: 'bounds' },
-} as const;
+test('creation-property viewport boxes are supported by frame', () => {
+  expectTypeOf<{
+    readonly kind: 'viewport-box';
+    readonly click: {
+      readonly size: { readonly kind: 'creation-properties' };
+      readonly anchor: 'center';
+    };
+    readonly drag: { readonly geometry: 'bounds' };
+  }>().toExtend<DirectCreationInteraction<'frame'>>();
+});
 
-const frameInteraction: DirectCreationInteraction<'frame'> =
-  creationPropertyViewportBox;
-// @ts-expect-error Rect has no size-bearing creation properties.
-const rectInteraction: DirectCreationInteraction<'rect'> =
-  creationPropertyViewportBox;
-// @ts-expect-error Text properties do not supply viewport-box width/height.
-const textInteraction: DirectCreationInteraction<'text'> =
-  creationPropertyViewportBox;
+test('creation-property viewport boxes are not supported by rect', () => {
+  expectTypeOf<{
+    readonly kind: 'viewport-box';
+    readonly click: {
+      readonly size: { readonly kind: 'creation-properties' };
+      readonly anchor: 'center';
+    };
+    readonly drag: { readonly geometry: 'bounds' };
+  }>().not.toExtend<DirectCreationInteraction<'rect'>>();
+});
 
-void frameInteraction;
-void rectInteraction;
-void textInteraction;
+test('creation-property viewport boxes are not supported by text', () => {
+  expectTypeOf<{
+    readonly kind: 'viewport-box';
+    readonly click: {
+      readonly size: { readonly kind: 'creation-properties' };
+      readonly anchor: 'center';
+    };
+    readonly drag: { readonly geometry: 'bounds' };
+  }>().not.toExtend<DirectCreationInteraction<'text'>>();
+});
