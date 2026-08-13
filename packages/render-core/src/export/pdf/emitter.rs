@@ -46,6 +46,7 @@ use std::collections::HashMap;
 use crate::export::pdf::font_embed::PdfFontEmbedder;
 use crate::render::text::CachedText;
 use crate::scene::modifiers::Modifiers;
+use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
 
 use super::convert::matrix_to_krilla;
@@ -54,6 +55,60 @@ use super::image::PdfImageResolver;
 use super::report::{ExportReport, PdfExportError};
 use super::walk::emit_node;
 use super::EmitCtx;
+
+#[allow(clippy::too_many_arguments)]
+fn emit_roots_pdf(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    roots: &[u32],
+    page_w: f32,
+    page_h: f32,
+    base: &Matrix,
+    images: &dyn PdfImageResolver,
+    effects: &dyn PdfEffectRasterizer,
+    text_layouts: &mut HashMap<u32, CachedText>,
+    embedder: &mut dyn PdfFontEmbedder,
+    region_scene: bool,
+) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+    let size = Size::from_wh(page_w, page_h).ok_or(PdfExportError::EmptyBounds)?;
+
+    let mut report = ExportReport::default();
+    let mut document = Document::new_with(serialize_settings());
+    let hard_error = {
+        let mut page = document.start_page_with(PageSettings::new(size));
+        let mut surface = page.surface();
+        surface.push_transform(&matrix_to_krilla(base));
+        let mut ctx = EmitCtx {
+            pool,
+            modifiers,
+            images,
+            effects,
+            text_layouts,
+            embedder,
+            report: &mut report,
+            region_scene,
+            hard_error: None,
+        };
+        for &root in roots {
+            if ctx.hard_error.is_some() {
+                break;
+            }
+            emit_node(&mut surface, &mut ctx, root);
+        }
+        let hard_error = ctx.hard_error;
+        surface.pop();
+        surface.finish();
+        page.finish();
+        hard_error
+    };
+    if let Some(err) = hard_error {
+        return Err(err);
+    }
+    let bytes = document
+        .finish()
+        .map_err(|_| PdfExportError::Serialization)?;
+    Ok((bytes, report))
+}
 
 /// The serialize settings the emitter always uses. Deterministic (no XMP
 /// instance-id / timestamps), untagged, and — for v1 — with UNCOMPRESSED content
@@ -103,42 +158,53 @@ pub fn emit_pdf(
     if !root.visible {
         return Err(PdfExportError::HiddenRoot);
     }
-    let size = Size::from_wh(page_w, page_h).ok_or(PdfExportError::EmptyBounds)?;
+    emit_roots_pdf(
+        pool,
+        modifiers,
+        &[root_id],
+        page_w,
+        page_h,
+        base,
+        images,
+        effects,
+        text_layouts,
+        embedder,
+        false,
+    )
+}
 
-    let mut report = ExportReport::default();
-    let mut document = Document::new_with(serialize_settings());
-    let hard_error = {
-        let mut page = document.start_page_with(PageSettings::new(size));
-        let mut surface = page.surface();
-        // WORLD→PAGE, pushed ONCE — the recursion then concats each node's LOCAL
-        // matrix, exactly as the raster `paint_subtree` walk composes onto the
-        // canvas CTM.
-        surface.push_transform(&matrix_to_krilla(base));
-        let mut ctx = EmitCtx {
-            pool,
-            modifiers,
-            images,
-            effects,
-            text_layouts,
-            embedder,
-            report: &mut report,
-            hard_error: None,
-        };
-        emit_node(&mut surface, &mut ctx, root_id);
-        let hard_error = ctx.hard_error;
-        surface.pop();
-        surface.finish();
-        page.finish();
-        hard_error
-    };
-    // A face-embedding hard error (prohibited / unrecoverable bytes) aborts the
-    // WHOLE export — the half-built document is dropped, never serialized. This is
-    // the never-fake-fidelity contract: no silent outline substitution.
-    if let Some(err) = hard_error {
-        return Err(err);
+/// Emit the complete ordered document scene through a Slice's local region.
+/// The caller supplies the committed WORLD→SLICE-local matrix. The page's media
+/// box is the final crop, so artwork and effect islands are clipped after scene
+/// composition. Slice nodes are paintless in [`emit_node`], including the target
+/// and overlapping Slice guides.
+#[allow(clippy::too_many_arguments)]
+pub fn emit_slice_region_pdf(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    slice_id: u32,
+    world_to_slice: &Matrix,
+    images: &dyn PdfImageResolver,
+    effects: &dyn PdfEffectRasterizer,
+    text_layouts: &mut HashMap<u32, CachedText>,
+    embedder: &mut dyn PdfFontEmbedder,
+) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+    let slice = pool.get(slice_id).ok_or(PdfExportError::UnknownNode)?;
+    if !matches!(slice.kind, Kind::Slice) {
+        return Err(PdfExportError::Unsupported("region-root-is-not-slice"));
     }
-    let bytes = document
-        .finish()
-        .map_err(|_| PdfExportError::Serialization)?;
-    Ok((bytes, report))
+    let effective = modifiers.effective_local(slice);
+    emit_roots_pdf(
+        pool,
+        modifiers,
+        pool.roots(),
+        effective.w,
+        effective.h,
+        world_to_slice,
+        images,
+        effects,
+        text_layouts,
+        embedder,
+        true,
+    )
 }

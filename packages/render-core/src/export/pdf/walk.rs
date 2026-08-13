@@ -5,11 +5,13 @@
 //! (`emit_effect_island`); a backdrop is omitted honestly.
 
 use krilla::geom::{Size, Transform as KTransform};
+use krilla::graphics::blend::BlendMode as KBlendMode;
 use krilla::image::Image as KImage;
 use krilla::surface::Surface;
 
 use crate::render::geometry::silhouette;
 use crate::render::transform::local_matrix;
+use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::{Kind, Shape};
 
 use super::convert::{matrix_to_krilla, norm, path_to_krilla};
@@ -28,10 +30,34 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
         Some(s) if s.visible => s.clone(),
         _ => return,
     };
+    // A Slice is editor chrome, not artwork. Region export walks every root, so
+    // both its target Slice and every overlapping Slice guide arrive here.
+    if ctx.region_scene && matches!(shape.kind, Kind::Slice) {
+        return;
+    }
     let eff = ctx.modifiers.effective_local(&shape);
     let local = local_matrix(&eff);
 
     surface.push_transform(&matrix_to_krilla(&local));
+
+    let blend = ctx.region_scene.then(|| pdf_blend_mode(shape.blend_mode)).flatten();
+    let blend_pushed = blend.is_some();
+    if let Some(blend) = blend {
+        surface.push_blend_mode(blend);
+    } else if ctx.region_scene
+        && matches!(shape.blend_mode, BlendMode::LinearDodge | BlendMode::LinearBurn)
+    {
+        ctx.report.note(DegradationCode::BlendModeUnsupported, id);
+    }
+    let isolated_pushed = ctx.region_scene
+        && (blend_pushed
+            || (shape.blend_mode == BlendMode::Normal
+                && !ctx.pool.children_of(id).is_empty()));
+    if isolated_pushed {
+        surface.push_isolated();
+    }
+
+    let mut opacity_pushed = false;
 
     // EFFECT ISOLATION (Task 5.5). A node carrying a non-vector-representable effect
     // is not vector-walked: a drop/inner shadow or layer blur raster-isolates the
@@ -55,6 +81,7 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
                 ctx.report.note(DegradationCode::BackdropUnsupported, id);
             }
             emit_effect_island(surface, ctx, id);
+            pop_composition(surface, opacity_pushed, isolated_pushed, blend_pushed);
             surface.pop(); // local
             return; // the island IS the whole subtree — no vector body/children
         }
@@ -69,9 +96,11 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
         EffectDisposition::Plain => {}
     }
 
-    let opacity_pushed = shape.opacity < 1.0;
-    if opacity_pushed {
+    // Effect islands are baked through the raster subtree walk and already
+    // contain this node's opacity. Vector content gets the PDF opacity scope.
+    if shape.opacity < 1.0 {
         surface.push_opacity(norm(shape.opacity));
+        opacity_pushed = true;
     }
 
     // `clip_content` clips this node's body AND all descendants — pushed before
@@ -101,10 +130,68 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
     if clip_pushed {
         surface.pop();
     }
+    pop_composition(surface, opacity_pushed, isolated_pushed, blend_pushed);
+    surface.pop();
+}
+
+fn pop_composition(
+    surface: &mut Surface<'_>,
+    opacity_pushed: bool,
+    isolated_pushed: bool,
+    blend_pushed: bool,
+) {
     if opacity_pushed {
         surface.pop();
     }
-    surface.pop();
+    if isolated_pushed {
+        surface.pop();
+    }
+    if blend_pushed {
+        surface.pop();
+    }
+}
+
+fn pdf_blend_mode(mode: BlendMode) -> Option<KBlendMode> {
+    match mode {
+        BlendMode::PassThrough | BlendMode::Normal => None,
+        BlendMode::Multiply => Some(KBlendMode::Multiply),
+        BlendMode::Screen => Some(KBlendMode::Screen),
+        BlendMode::Overlay => Some(KBlendMode::Overlay),
+        BlendMode::Darken => Some(KBlendMode::Darken),
+        BlendMode::Lighten => Some(KBlendMode::Lighten),
+        BlendMode::ColorDodge => Some(KBlendMode::ColorDodge),
+        BlendMode::ColorBurn => Some(KBlendMode::ColorBurn),
+        BlendMode::HardLight => Some(KBlendMode::HardLight),
+        BlendMode::SoftLight => Some(KBlendMode::SoftLight),
+        BlendMode::Difference => Some(KBlendMode::Difference),
+        BlendMode::Exclusion => Some(KBlendMode::Exclusion),
+        BlendMode::Hue => Some(KBlendMode::Hue),
+        BlendMode::Saturation => Some(KBlendMode::Saturation),
+        BlendMode::Color => Some(KBlendMode::Color),
+        BlendMode::Luminosity => Some(KBlendMode::Luminosity),
+        BlendMode::LinearDodge | BlendMode::LinearBurn => None,
+    }
+}
+
+/// Run one PDF drawing operation under its authored fill/stroke blend. The
+/// two paint kinds share this scope so support/reporting cannot drift.
+fn with_paint_blend(
+    surface: &mut Surface<'_>,
+    ctx: &mut EmitCtx<'_>,
+    mode: BlendMode,
+    id: u32,
+    draw: impl FnOnce(&mut Surface<'_>),
+) {
+    let blend = ctx.region_scene.then(|| pdf_blend_mode(mode)).flatten();
+    if let Some(blend) = blend {
+        surface.push_blend_mode(blend);
+    } else if ctx.region_scene && matches!(mode, BlendMode::LinearDodge | BlendMode::LinearBurn) {
+        ctx.report.note(DegradationCode::BlendModeUnsupported, id);
+    }
+    draw(surface);
+    if blend.is_some() {
+        surface.pop();
+    }
 }
 
 /// Draw a node's raster-isolated effect island under its already-pushed `local`
@@ -193,9 +280,11 @@ fn emit_body(
             continue;
         }
         if let Some(kfill) = build_fill(fill, eff.w, eff.h, rule, ctx.report, id) {
-            surface.set_fill(Some(kfill));
-            surface.set_stroke(None);
-            surface.draw_path(&kpath);
+            with_paint_blend(surface, ctx, fill.blend_mode, id, |surface| {
+                surface.set_fill(Some(kfill));
+                surface.set_stroke(None);
+                surface.draw_path(&kpath);
+            });
         }
     }
 
@@ -204,9 +293,11 @@ fn emit_body(
             continue;
         }
         if let Some(kstroke) = build_stroke(stroke, ctx.report, id) {
-            surface.set_stroke(Some(kstroke));
-            surface.set_fill(None);
-            surface.draw_path(&kpath);
+            with_paint_blend(surface, ctx, stroke.blend_mode, id, |surface| {
+                surface.set_stroke(Some(kstroke));
+                surface.set_fill(None);
+                surface.draw_path(&kpath);
+            });
         }
     }
 }

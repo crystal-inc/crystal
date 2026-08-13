@@ -29,7 +29,7 @@ pub use effects::{
     effect_disposition, effect_island_geometry, EffectDisposition, EffectIslandGeometry, NoEffects,
     PdfEffectRasterizer, RasterIsland, MAX_EFFECT_ISLAND_PX,
 };
-pub use emitter::emit_pdf;
+pub use emitter::{emit_pdf, emit_slice_region_pdf};
 pub use image::{NoImages, PdfImageResolver};
 pub use report::{Degradation, DegradationCode, DegradationStatus, ExportReport, PdfExportError};
 
@@ -52,6 +52,9 @@ struct EmitCtx<'a> {
     text_layouts: &'a mut HashMap<u32, CachedText>,
     embedder: &'a mut dyn PdfFontEmbedder,
     report: &'a mut ExportReport,
+    /// Region export composes every root, so it also opts into hierarchy-level
+    /// PDF opacity/blend preservation without changing ordinary subtree bytes.
+    region_scene: bool,
     /// Set the moment a face proves unembeddable — the walk stops emitting body
     /// content and `emit_pdf` returns this error instead of serializing.
     hard_error: Option<PdfExportError>,

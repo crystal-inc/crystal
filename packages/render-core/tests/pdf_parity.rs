@@ -38,13 +38,14 @@ use skia_safe::{
 };
 
 use render_core::export::pdf::{
-    effect_island_geometry, emit_pdf, DegradationCode, ExportReport, NoEffects, NoImages,
-    PdfEffectRasterizer, PdfExportError, PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
+    effect_island_geometry, emit_pdf, emit_slice_region_pdf, DegradationCode, ExportReport,
+    NoEffects, NoImages, PdfEffectRasterizer, PdfExportError, PdfImageResolver, RasterIsland,
+    SkiaTypefaceEmbedder,
 };
 use render_core::render::effects::painted_outset_per_side;
 use render_core::render::images::{EmptyImageProvider, ImageProvider};
 use render_core::render::instances::EmptyInstanceProvider;
-use render_core::render::paint::paint_export_subtree;
+use render_core::render::paint::{paint_export_roots, paint_export_subtree};
 use render_core::render::text::EmptyTextLayoutProvider;
 use render_core::scene::modifiers::Modifiers;
 use render_core::scene::paint_data::{
@@ -489,6 +490,103 @@ fn multi_shape_composition_pdf_matches_raster() {
     let (s, report) = parity(&scene_multi_shape(), 3.0);
     assert!(report.degradations.is_empty(), "multi-shape solids are lossless");
     assert_parity("multi_shape", s);
+}
+
+/// A Slice-region scene whose contributing pixels come from two independent
+/// roots and a clipped grandchild. The target and an overlapping Slice sit in
+/// the ordered root list but are editor guides, never artwork. A later blue root
+/// overlaps red so the rendered oracle also proves root order.
+fn scene_slice_region() -> (ShapesPool, u32) {
+    let mut pool = ShapesPool::new();
+    let mut frame = base_shape(1, Kind::Frame, 10.0, 10.0, 70.0, 60.0);
+    frame.clip_content = true;
+    frame.opacity = 0.8;
+    frame.rotation = 8.0;
+    pool.upsert(frame);
+    let mut group = base_shape(2, Kind::Frame, 5.0, 5.0, 80.0, 50.0);
+    group.parent = 1;
+    pool.upsert(group);
+    let mut deep = base_shape(3, Kind::Rect, 20.0, 10.0, 70.0, 40.0);
+    deep.parent = 2;
+    deep.fills = vec![solid_fill(RED)];
+    pool.upsert(deep);
+
+    let mut other_guide = base_shape(4, Kind::Slice, 20.0, 15.0, 100.0, 80.0);
+    other_guide.fills = vec![solid_fill(GREEN)];
+    pool.upsert(other_guide);
+
+    let mut top = base_shape(5, Kind::Rect, 55.0, 30.0, 55.0, 35.0);
+    top.fills = vec![solid_fill(BLUE)];
+    top.blend_mode = BlendMode::Multiply;
+    pool.upsert(top);
+    let mut hidden = base_shape(6, Kind::Rect, 20.0, 15.0, 100.0, 80.0);
+    hidden.visible = false;
+    hidden.fills = vec![solid_fill(GREEN)];
+    pool.upsert(hidden);
+
+    pool.upsert(base_shape(7, Kind::Slice, 20.0, 15.0, 100.0, 80.0));
+    (pool, 7)
+}
+
+#[test]
+fn slice_region_pdf_matches_full_scene_raster_with_exact_crop_and_order() {
+    let (pool, slice_id) = scene_slice_region();
+    let modifiers = Modifiers::new();
+    let base = Matrix::translate((-20.0, -15.0));
+    let (bytes, report) = emit_slice_region_pdf(
+        &pool,
+        &modifiers,
+        slice_id,
+        &base,
+        &NoImages,
+        &NoEffects,
+        &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit Slice region PDF");
+    assert!(report.degradations.is_empty(), "fixture is vector-lossless");
+
+    let pdf = Pdf::new(Arc::new(bytes)).expect("parse Slice PDF");
+    let pages = pdf.pages();
+    assert_eq!(pages.len(), 1);
+    let cache = RenderCache::new();
+    let rendered = render(
+        &pages[0],
+        &cache,
+        &InterpreterSettings::default(),
+        &RenderSettings {
+            x_scale: 3.0,
+            y_scale: 3.0,
+            width: None,
+            height: None,
+            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+        },
+    );
+    assert_eq!((rendered.width(), rendered.height()), (300, 240), "exact 100×80 page");
+    let pdf_png = rendered.into_png().expect("Slice PDF png");
+
+    let mut surface = surfaces::raster_n32_premul((300, 240)).expect("reference surface");
+    let reference_base = Matrix::scale((3.0, 3.0)) * base;
+    paint_export_roots(
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        pool.roots(),
+        &reference_base,
+        3.0,
+        Color::WHITE,
+    );
+    let reference_png = surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("reference png")
+        .as_bytes()
+        .to_vec();
+    assert_parity("slice_region", ssim(&pdf_png, &reference_png));
 }
 
 /// A uniform-green image node. Reference side holds a matching 2×2 green Skia
