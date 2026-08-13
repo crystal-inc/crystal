@@ -125,25 +125,6 @@ function withComponentSourceOverrides(
   );
 }
 
-function withSizeOverrides(
-  overrides: readonly InstancePropertyOverride[],
-  layerPath: ComponentLayerPath,
-  size: { readonly width: number; readonly height: number },
-): readonly InstancePropertyOverride[] {
-  return setInstancePropertyOverride(
-    setInstancePropertyOverride(overrides, {
-      layerPath,
-      property: INSTANCE_WIDTH_PROPERTY,
-      value: { kind: 'value', value: size.width },
-    }),
-    {
-      layerPath,
-      property: INSTANCE_HEIGHT_PROPERTY,
-      value: { kind: 'value', value: size.height },
-    },
-  );
-}
-
 function withCompleteOwnedSize(
   overrides: readonly InstancePropertyOverride[],
   layerPath: ComponentLayerPath,
@@ -311,8 +292,6 @@ export function planInstanceSourceSwitch(
       layerPath,
       target.components.transform,
     );
-  } else if (!switchesRoot && adoptedSize !== null) {
-    projected = withSizeOverrides(projected, layerPath, adoptedSize);
   }
   const rootComponentSetId =
     switchesRoot &&
