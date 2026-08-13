@@ -1,12 +1,17 @@
-import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
 import type { BaseNode, NodeType } from '@repo/engine/nodes';
-import { createNode } from '@repo/engine/nodes';
+import { createInstanceNode, createNode } from '@repo/engine/nodes';
 import {
+  nodeSceneTarget,
+  nodeSceneTargets,
+  type ComponentIndexChange,
   type ComponentIndexReader,
   type SceneGraph,
   type SceneTarget,
 } from '@repo/engine/scene';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+} from '@repo/engine/testing';
 import type { CanvasStateProvider } from '@repo/renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
@@ -38,6 +43,27 @@ const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
   getInstances: () => [],
 };
 
+function createLiveTestComponentIndex(graph: SceneGraph) {
+  const base = createTestComponentIndex(graph, 'page');
+  let listener: ((change: ComponentIndexChange) => void) | null = null;
+  const unsubscribe = vi.fn(() => {
+    listener = null;
+  });
+  return {
+    reader: {
+      ...base,
+      subscribeComponentIndex(next: (change: ComponentIndexChange) => void) {
+        listener = next;
+        return unsubscribe;
+      },
+    },
+    notify(change: ComponentIndexChange) {
+      listener?.(change);
+    },
+    unsubscribe,
+  };
+}
+
 function sceneNode(
   id: string,
   type: NodeType = 'rect',
@@ -59,7 +85,42 @@ function sceneNode(
   };
 }
 
-function makeProvider(initialGraph: SceneGraph) {
+function componentInstanceScene() {
+  const graph = createStandaloneSceneGraph();
+  const setBase = sceneNode('set', 'frame', { name: 'Button' });
+  const set = {
+    ...setBase,
+    components: {
+      ...setBase.components,
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    },
+  };
+  const variantBase = sceneNode('variant', 'frame');
+  const variant = {
+    ...variantBase,
+    components: {
+      ...variantBase.components,
+      componentVariant: { coordinates: {} },
+    },
+  };
+  const instance = {
+    ...createInstanceNode({
+      componentSetId: set.id,
+      variantId: variant.id,
+      transform: { x: 200, y: 100, width: 100, height: 80, rotation: 0 },
+    }),
+    id: 'instance',
+  };
+  graph.addNode(set);
+  graph.addNode(variant, set.id);
+  graph.addNode(instance);
+  return { graph, set, instance };
+}
+
+function makeProvider(
+  initialGraph: SceneGraph,
+  componentIndex: ComponentIndexReader = EMPTY_COMPONENT_INDEX,
+) {
   let graph = initialGraph;
   let viewport = { x: 0, y: 0, scale: 1 };
   let selection = createSceneSelection();
@@ -77,7 +138,7 @@ function makeProvider(initialGraph: SceneGraph) {
   const provider: Provider = {
     getGraph: () => graph,
     getActivePageId: () => 'page',
-    getComponentIndex: () => EMPTY_COMPONENT_INDEX,
+    getComponentIndex: () => componentIndex,
     getViewport: () => viewport,
     getSelection: () => ({
       targets: selection.targets,
@@ -312,6 +373,63 @@ describe('CanvasAccessibilityController', () => {
     expect(host.querySelector('[data-node-id="rect-1"]')).toBeNull();
     expect(host.querySelector('[data-node-id="child"]')).toBeNull();
     expect(host.querySelector('[data-node-id="stable"]')).toBe(stable);
+  });
+
+  it('projects the canonical effective name of an instance root', () => {
+    const { graph, instance } = componentInstanceScene();
+    const host = document.createElement('div');
+    const { provider } = makeProvider(
+      graph,
+      createTestComponentIndex(graph, 'page'),
+    );
+
+    new CanvasAccessibilityController(host, provider).start();
+    expect(
+      host
+        .querySelector('[data-node-id="instance"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Button');
+
+    graph.updateComponent(instance.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [],
+          property: { kind: 'node-field', field: 'name' },
+          value: { kind: 'value', value: 'Instance D' },
+        },
+      ],
+    });
+    flushFrame();
+    expect(
+      host
+        .querySelector('[data-node-id="instance"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Instance D');
+  });
+
+  it('refreshes dependent instance roots when their component source changes', () => {
+    const { graph, set } = componentInstanceScene();
+    const components = createLiveTestComponentIndex(graph);
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph, components.reader);
+    const controller = new CanvasAccessibilityController(host, provider);
+    controller.start();
+
+    graph.updateNode(set.id, { name: 'Primary Button' });
+    components.notify({
+      pageId: 'page',
+      nodeIds: new Set([set.id]),
+      componentSetIds: new Set([set.id]),
+    });
+    flushFrame();
+    expect(
+      host
+        .querySelector('[data-node-id="instance"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Primary Button');
+
+    controller.destroy();
+    expect(components.unsubscribe).toHaveBeenCalledOnce();
   });
 
   it('reconciles dirty reparent, add, reveal, and remove branches while retaining live handles', () => {

@@ -15,6 +15,7 @@ export {
 } from './SceneGraphLike';
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 export {
+  componentIndexChangeInstances,
   componentNodeAddressKey,
   isComponentIndexChangeSource,
   type ComponentIndexChange,

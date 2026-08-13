@@ -6,6 +6,7 @@ import {
 } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import {
+  componentIndexChangeInstances,
   isComponentIndexChangeSource,
   type ComponentIndexReader,
   type SceneGraphLike,
@@ -154,15 +155,13 @@ export class SpatialIndexSystem implements EngineSystem {
     const components = context.state.getComponentIndex();
     if (isComponentIndexChangeSource(components)) {
       this.unsubscribeComponents = components.subscribeComponentIndex(
-        ({ pageId, componentSetIds, dependentInstances }) => {
+        (change) => {
           const activePageId = context.state.getActivePageId();
           let affected = false;
-          const instances =
-            dependentInstances ??
-            [...componentSetIds].flatMap((componentSetId) =>
-              components.getInstances({ pageId, nodeId: componentSetId }),
-            );
-          for (const instance of instances) {
+          for (const instance of componentIndexChangeInstances(
+            components,
+            change,
+          )) {
             if (instance.pageId !== activePageId) continue;
             context.dirtyTracker.markNode(instance.nodeId);
             affected = true;

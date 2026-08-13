@@ -87,6 +87,19 @@ export interface ComponentIndexChangeSource {
   ): () => void;
 }
 
+/** Resolve the exact consumers affected by an index change, including removals. */
+export function componentIndexChangeInstances(
+  reader: ComponentIndexReader,
+  change: ComponentIndexChange,
+): readonly ComponentNodeAddress[] {
+  return (
+    change.dependentInstances ??
+    [...change.componentSetIds].flatMap((componentSetId) =>
+      reader.getInstances({ pageId: change.pageId, nodeId: componentSetId }),
+    )
+  );
+}
+
 export function isComponentIndexChangeSource(
   reader: ComponentIndexReader,
 ): reader is ComponentIndexReader & ComponentIndexChangeSource {
