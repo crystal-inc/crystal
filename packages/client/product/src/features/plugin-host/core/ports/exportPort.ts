@@ -1,7 +1,6 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { resolveExportTarget } from '@repo/engine/export';
-import { getNodeVisualBounds } from '@repo/engine/geometry';
+import { resolveExportChannelTarget } from '@repo/engine/export';
 import {
   serializeNodeToSvg,
   type TextGeometryProvider,
@@ -72,10 +71,13 @@ export function createExportPort(
       const graph = deps.getGraph(doc);
       const requestedContentsOnly = opts.contentsOnly ?? true;
       const isRaster = opts.format === 'png' || opts.format === 'jpg';
-      const target = resolveExportTarget(graph, id, requestedContentsOnly);
-      const visual = isRaster ? target : getNodeVisualBounds(graph, id);
-      const contentsOnly =
-        target?.kind === 'slice-region' ? false : requestedContentsOnly;
+      const resolved = resolveExportChannelTarget(
+        graph,
+        id,
+        requestedContentsOnly,
+        isRaster,
+      );
+      if (!resolved) throw new Error(`plugin export: node ${id} was not found`);
       const result = await channel.exportNode(id, {
         format: opts.format,
         scale: opts.scale ?? 1,
@@ -84,10 +86,8 @@ export function createExportPort(
               quality: Math.round(Math.max(0, Math.min(1, opts.quality)) * 100),
             }
           : {}),
-        contentsOnly,
-        ...(visual === null
-          ? {}
-          : { bounds: { width: visual.width, height: visual.height } }),
+        contentsOnly: resolved.contentsOnly,
+        ...(resolved.bounds === undefined ? {} : { bounds: resolved.bounds }),
         limits: DEFAULT_EXPORT_LIMITS,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });

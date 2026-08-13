@@ -16,7 +16,7 @@ import { makeFakeSessionBackend, rich } from '../../../session/_fakeSessionBacke
 /**
  * Layer D — the penpot EXPORT façade: `shape.export(config)` maps onto the SAME
  * neutral `runtime.export.exportNode` the figma façade uses. `jpeg` → the neutral
- * `jpg`, `svg` → STRING, `pdf` → never-silent `Unavailable`.
+ * `jpg`, `svg` → STRING, and `pdf` → BYTES.
  */
 
 describe('mapPenpotExportConfig (host config → neutral)', () => {
@@ -32,8 +32,8 @@ describe('mapPenpotExportConfig (host config → neutral)', () => {
     expect(mapPenpotExportConfig({ type: 'svg' })).toEqual({ format: 'svg' });
   });
 
-  it('NEVER-SILENT: pdf throws Unavailable', () => {
-    expect(() => mapPenpotExportConfig({ type: 'pdf' })).toThrow(Unavailable);
+  it('pdf maps to the public neutral PDF format', () => {
+    expect(mapPenpotExportConfig({ type: 'pdf' })).toEqual({ format: 'pdf' });
   });
 
   it('NEVER-SILENT: an unknown type throws Unavailable', () => {
@@ -70,12 +70,13 @@ describe('penpot.shape.export → runtime.export (session path)', () => {
     expect(out).toContain('<svg');
   });
 
-  it('NEVER-SILENT: {type:"pdf"} REJECTS with Unavailable', async () => {
-    await expect(
-      runExport(async (penpot) => {
-        await penpot.currentPage.getShapeById('n1')!.export({ type: 'pdf' });
-      }),
-    ).rejects.toBeInstanceOf(Unavailable);
+  it('{type:"pdf"} reaches the same public byte capability', async () => {
+    let out: Uint8Array | string | undefined;
+    const port = await runExport(async (penpot) => {
+      out = await penpot.currentPage.getShapeById('n1')!.export({ type: 'pdf' });
+    });
+    expect(out).toBeInstanceOf(Uint8Array);
+    expect(port.calls).toEqual([{ id: 'n1', opts: { format: 'pdf' } }]);
   });
 });
 

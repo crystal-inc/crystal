@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
-import { resolveExportTarget } from '@repo/engine/export';
+import {
+  resolveExportChannelTarget,
+  resolveExportTarget,
+} from '@repo/engine/export';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 
 describe('resolveExportTarget', () => {
@@ -22,6 +25,38 @@ describe('resolveExportTarget', () => {
       nodeId: slice.id,
       width: 120,
       height: 80,
+    });
+  });
+
+  it('adapts Slice framing once for raster and PDF channel callers', () => {
+    const graph = createStandaloneSceneGraph();
+    const created = createNode('slice', {
+      transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+    });
+    const slice = {
+      ...created,
+      components: {
+        ...created.components,
+        transform: {
+          ...created.components.transform,
+          x: 10,
+          y: 20,
+          width: 120.25,
+          height: 80.5,
+          rotation: 90,
+        },
+      },
+    };
+    graph.addNode(slice);
+
+    expect(resolveExportChannelTarget(graph, slice.id, true, true)).toEqual({
+      target: resolveExportTarget(graph, slice.id, true),
+      contentsOnly: false,
+      bounds: { width: 120, height: 81 },
+    });
+    expect(resolveExportChannelTarget(graph, slice.id, true, false)).toEqual({
+      target: resolveExportTarget(graph, slice.id, true),
+      contentsOnly: false,
     });
   });
 

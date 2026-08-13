@@ -58,8 +58,8 @@ function penpotType(kind: ReadableNodeKind): string {
 
 /**
  * Map a penpot `Export` config onto the neutral {@link ExportNodeOptions}. `png`
- * stays `png`, `jpeg` → `jpg`, `svg` stays `svg`; a `pdf` (or any other host type)
- * has NO neutral member → a never-silent {@link Unavailable}. Penpot's `skipChildren`
+ * stays `png`, `jpeg` → `jpg`, `svg` stays `svg`, and `pdf` stays `pdf`.
+ * Any other host type produces a never-silent {@link Unavailable}. Penpot's `skipChildren`
  * is a DIFFERENT axis from the neutral `contentsOnly` (child inclusion vs box clip),
  * so it is deliberately NOT conflated — only the shared `scale` + `format` cross.
  */
@@ -72,7 +72,7 @@ export function mapPenpotExportConfig(config: Export): ExportNodeOptions {
     case 'svg':
       return { format: 'svg' };
     case 'pdf':
-      throw new Unavailable('node.export.pdf', 'penpot', 'PDF export is not available in v1');
+      return { format: 'pdf' };
     default:
       throw new Unavailable('node.export', 'penpot', `unsupported export type "${(config as { type: string }).type}"`);
   }
@@ -359,7 +359,7 @@ export function penpotShapeProxy(
   // → `export` stays ABSENT and the strict proxy throws
   // `Unimplemented('penpot.node.export')` (a one-shot run has no export bridge).
   if (exportCap !== undefined) {
-    // `async` so an unmappable-type throw from the mapper (pdf → Unavailable)
+    // `async` so an unmappable host-only type from the mapper
     // surfaces as a REJECTED promise, matching penpot's async `export`.
     Object.defineProperty(impl, 'export', {
       value: async (config: Export): Promise<Uint8Array | string> =>

@@ -1830,3 +1830,29 @@
             assert_eq!(actual, expected, "seed {seed} changed acceptance-time bytes");
         }
     }
+
+    #[test]
+    fn fractional_slice_crop_does_not_leak_the_ceil_pixel_outside_its_boundary() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(solid_rect_shape(1, 0.0, 0.0, 10.1, 4.1, 0xFF0000FF));
+        state.pool.upsert(solid_rect_shape(2, 10.2, 0.0, 2.0, 4.1, 0x0000FFFF));
+        state.pool.upsert(Shape {
+            id: 9, parent: ROOT_PARENT, kind: Kind::Slice, w: 10.1, h: 4.1,
+            ..Shape::default()
+        });
+
+        for format in [EXPORT_FORMAT_PNG, EXPORT_FORMAT_JPEG] {
+            let bytes = export_node_bytes(&mut state, 9, 2.0, format, 100, true);
+            let image = Image::from_encoded(Data::new_copy(&bytes)).expect("decode Slice export");
+            assert_eq!((image.width(), image.height()), (21, 9));
+            let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+            let mut pixel = [0u8; 4];
+            assert!(image.read_pixels(&info, &mut pixel, 4, (20, 4), CachingHint::Allow));
+            assert!(pixel[0] >= pixel[2], "outside blue leaked into the ceil pixel: {pixel:?}");
+        }
+    }

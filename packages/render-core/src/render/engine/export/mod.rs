@@ -18,6 +18,7 @@
 
 use skia_safe::{EncodedImageFormat, Matrix};
 
+use crate::export::framing::ExportFraming;
 use crate::render::instances::resolved_painted_outset;
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
@@ -174,6 +175,24 @@ pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32
     Some((dw, dh))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SliceRasterGeometry {
+    pub(crate) device: (i32, i32),
+    pub(crate) exact_clip: (f32, f32),
+}
+
+/// Keep integer allocation and the exact authored crop together.
+pub(crate) fn slice_raster_geometry(w: f32, h: f32, scale: f32) -> Option<SliceRasterGeometry> {
+    let exact_clip = (w * scale, h * scale);
+    if !exact_clip.0.is_finite() || !exact_clip.1.is_finite() {
+        return None;
+    }
+    Some(SliceRasterGeometry {
+        device: export_device_size(w, h, scale)?,
+        exact_clip,
+    })
+}
+
 /// The composed WORLD matrix of `id`'s PARENT chain (root-down, EXCLUDING `id`'s
 /// own local matrix — `paint_subtree` applies that itself). Mirrors the crate's
 /// established world-matrix walk (`shapes_pool::parent_world_affine` /
@@ -213,14 +232,14 @@ pub(super) fn parent_world_matrix(pool: &dyn ShapeSource, modifiers: &Modifiers,
 /// painted through this matrix, then the output surface crops it to the Slice's
 /// own local `w × h` box. This is the shared raster/vector region contract:
 /// compose first, crop last; the Slice never selects a subtree.
-pub(super) fn slice_region_base(
+pub(crate) fn slice_region_base(
     pool: &dyn ShapeSource,
     modifiers: &Modifiers,
     id: u32,
     scale: f32,
 ) -> Option<Matrix> {
     let shape = pool.get(id)?;
-    if !matches!(shape.kind, crate::scene::shape::Kind::Slice) {
+    if ExportFraming::for_kind(&shape.kind) != ExportFraming::DocumentRegion {
         return None;
     }
     let eff = modifiers.effective_local(shape);

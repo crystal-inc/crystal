@@ -7,6 +7,11 @@ import { createExportPort } from '@/features/plugin-host/core/ports/exportPort';
 
 describe('createExportPort', () => {
   it('uses the published editor channel when no channel override is supplied', async () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+    });
+    graph.addNode(node);
     const release = publishEditorExportChannel({
       exportNode: async () =>
         exportOk(
@@ -17,11 +22,11 @@ describe('createExportPort', () => {
 
     try {
       const port = createExportPort({
-        getPages: () => [{ sceneGraph: createStandaloneSceneGraph() }],
+        getPages: () => [{ sceneGraph: graph }],
       } as never);
 
       await expect(
-        port.exportNode('n1', { format: 'png', scale: 1 }),
+        port.exportNode(node.id, { format: 'png', scale: 1 }),
       ).resolves.toEqual(new Uint8Array([4, 5, 6]));
     } finally {
       release();
@@ -154,7 +159,7 @@ describe('createExportPort', () => {
     const bytes = await port.exportNode(slice.id, {
       format: 'pdf',
       contentsOnly: true,
-    } as never);
+    });
 
     expect(new TextDecoder().decode(bytes as Uint8Array)).toContain('%PDF-1.7');
     expect(calls).toEqual([
