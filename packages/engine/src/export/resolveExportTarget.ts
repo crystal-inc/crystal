@@ -1,6 +1,7 @@
 import { getNodeVisualBounds } from '../geometry/bounds';
 import { nodeWorldAffine, type Affine2D } from '../geometry/affine';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import { getExportConfig } from '../nodes/typeConfig';
 
 export interface NodeSubtreeExportTarget {
   readonly kind: 'node-subtree';
@@ -36,7 +37,7 @@ export function resolveExportTarget(
   const node = graph.getNode(nodeId);
   if (!node) return null;
 
-  if (node.type === 'slice') {
+  if (getExportConfig(node).framing === 'document-region') {
     const { width, height } = node.components.transform;
     return {
       kind: 'slice-region',
