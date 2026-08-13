@@ -58,16 +58,16 @@ function begin(): LiveEditOwner {
   session?.cancel();
   activeOwner = Symbol('node-live-edit-owner');
   const localScene = getCurrentLocalScene();
-  session = new SceneLiveEditSession({
-    state,
-    preview: localScene
-      ? {
+  session = localScene
+    ? new SceneLiveEditSession({
+        state,
+        preview: {
           kind: 'local-scene',
           scene: localScene.forOwner(activeOwner),
-        }
-      : { kind: 'none' },
-  });
-  session.begin();
+        },
+      })
+    : null;
+  session?.begin();
   active = true;
   return activeOwner;
 }
