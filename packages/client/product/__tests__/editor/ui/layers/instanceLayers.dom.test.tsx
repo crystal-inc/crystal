@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { createTestNode } from '@repo/engine/testing';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
+import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import {
   attachSceneGraph,
@@ -100,6 +102,35 @@ describe('instance layers hierarchy', () => {
         )?.value,
     ).toEqual({ kind: 'value', value: 'Renamed instance' });
   });
+
+  it('renames a newly duplicated component variant through F2', async () => {
+    const { user, graph, variantId } = await renderInstanceLayers();
+    act(() => {
+      useSelectionStore.getState().setSelection(nodeSceneTargets([variantId]));
+    });
+    const duplicate = await duplicateNodes({ nodeIds: [variantId] });
+    expect(duplicate.ok).toBe(true);
+    const instanceId = duplicate.data!.rootIds[0]!;
+
+    await user.keyboard('{F2}');
+    const input = await screen.findByRole('textbox', { name: 'Layer name' });
+    await user.clear(input);
+    await user.type(input, 'Instance D{Enter}');
+
+    await waitFor(() => {
+      expect(screen.getByRole('treeitem', { name: 'Instance D' })).toBeTruthy();
+    });
+    expect(
+      graph
+        .getNode(instanceId)!
+        .components.instanceOverrides?.properties.find(
+          (override) =>
+            override.layerPath.length === 0 &&
+            override.property.kind === 'node-field' &&
+            override.property.field === 'name',
+        )?.value,
+    ).toEqual({ kind: 'value', value: 'Instance D' });
+  });
 });
 
 async function renderInstanceLayers() {
@@ -134,6 +165,10 @@ async function renderInstanceLayers() {
 
   const firstInstanceId = first.data!.instanceId;
   const secondInstanceId = second.data!.instanceId;
+  const variantId = graph
+    .getChildIds(setId)
+    .find((id) => graph.getNode(id)?.components.componentVariant !== undefined);
+  expect(variantId).toBeDefined();
   graph.updateComponent(firstInstanceId, 'instanceOverrides', {
     properties: [
       {
@@ -154,5 +189,11 @@ async function renderInstanceLayers() {
   });
   rendered.rerender(<LayersHarness />);
 
-  return { ...rendered, graph, firstInstanceId, secondInstanceId };
+  return {
+    ...rendered,
+    graph,
+    firstInstanceId,
+    secondInstanceId,
+    variantId: variantId!,
+  };
 }

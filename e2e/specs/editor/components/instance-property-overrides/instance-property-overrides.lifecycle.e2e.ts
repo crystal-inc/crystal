@@ -110,7 +110,11 @@ describe('editor component instance property overrides — lifecycle', () => {
 
       await selectInstances(harness, ['Instance A']);
       await resetSelectedInstanceTargets(harness);
-      await harness.editor.waitForSelectedNames(['Instance A']);
+      await harness.editor.waitForSelectedNames(['Main Component']);
+      // Resetting the complete instance includes its explicit name. Rename the
+      // still-selected instance through the UI so the remainder of this
+      // appearance-focused flow can address it unambiguously.
+      await harness.editor.renameSelectedLayer('Instance A');
 
       await selectMain(harness);
       await setFillItem(harness, 1, { color: '#00ff00' });

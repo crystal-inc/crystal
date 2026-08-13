@@ -158,6 +158,15 @@ describe('editor component instances — descendant editing', () => {
       await selectInstance(harness, 'Instance A');
       await resetSelectedInstanceTargets(harness);
       await expectFills(harness, OVERRIDE_COLLECTIONS.baseFills);
+      await waitForSelectedLayerName(
+        harness.target,
+        harness.automationProfile,
+        'Main Component',
+      );
+      // A complete reset also clears the fixture's explicit root-name
+      // override. Give this instance a new semantic name before the remaining
+      // source-propagation assertions need to address it again.
+      await harness.editor.renameSelectedLayer('Instance A');
       await harness.editor.canvas.captureEvidence('cmp-edit-001-root-reset');
       await selectInstanceLayer(
         harness,

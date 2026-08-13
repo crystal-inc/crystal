@@ -1,6 +1,14 @@
 import { describeAccessibleNode } from '@repo/engine/accessibility';
-import type { BaseNode } from '@repo/engine/nodes';
-import { sceneTargetKey, type SceneGraphLike } from '@repo/engine/scene';
+import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import {
+  nodeSceneTarget,
+  componentIndexChangeInstances,
+  resolveSceneTarget,
+  sceneTargetKey,
+  isComponentIndexChangeSource,
+  type ComponentIndexReader,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
 import { selectedNodeIds } from '@repo/renderer/selection';
 import { AccessibilityBuildScheduler } from './AccessibilityBuildScheduler';
@@ -53,7 +61,9 @@ export class CanvasAccessibilityController {
   private readonly provider: AccessibilityStateProvider;
   private mirror: SpatialMirrorDom | null = null;
   private graph: ObservableGraph | null = null;
+  private components: ComponentIndexReader | null = null;
   private unsubscribeGraph: (() => void) | null = null;
+  private unsubscribeComponents: (() => void) | null = null;
   private unsubscribeProvider: (() => void) | null = null;
   private pendingDirtyIds = new Set<string>();
   private scheduledFrame: ScheduledFrame | null = null;
@@ -88,6 +98,7 @@ export class CanvasAccessibilityController {
     this.mirror.setViewport(this.viewport);
     this.captureRuntimeState();
     this.connectGraph(this.provider.getGraph());
+    this.connectComponents(this.provider.getComponentIndex());
     this.reprojectContextualControls();
     this.unsubscribeProvider = this.provider.subscribe(
       this.handleProviderChange,
@@ -101,6 +112,7 @@ export class CanvasAccessibilityController {
     this.unsubscribeProvider?.();
     this.unsubscribeProvider = null;
     this.disconnectGraph();
+    this.disconnectComponents();
     this.cancelPendingFrame();
     this.buildScheduler.cancel();
     this.mirror?.destroy();
@@ -111,6 +123,10 @@ export class CanvasAccessibilityController {
     if (!this.started || this.destroyed || !this.mirror) return;
 
     const nextGraph = this.provider.getGraph();
+    const nextComponents = this.provider.getComponentIndex();
+    if (nextComponents !== this.components) {
+      this.connectComponents(nextComponents);
+    }
     if (nextGraph !== this.graph) {
       this.cancelPendingFrame();
       this.disconnectGraph();
@@ -191,6 +207,31 @@ export class CanvasAccessibilityController {
     this.unsubscribeGraph = null;
     this.buildScheduler.cancel();
     this.graph = null;
+  }
+
+  private connectComponents(components: ComponentIndexReader): void {
+    this.disconnectComponents();
+    this.components = components;
+    if (!isComponentIndexChangeSource(components)) return;
+    this.unsubscribeComponents = components.subscribeComponentIndex(
+      (change) => {
+        if (!this.started || this.destroyed) return;
+        const activePageId = this.provider.getActivePageId();
+        this.queueDirty(
+          new Set(
+            componentIndexChangeInstances(components, change)
+              .filter((instance) => instance.pageId === activePageId)
+              .map((instance) => instance.nodeId),
+          ),
+        );
+      },
+    );
+  }
+
+  private disconnectComponents(): void {
+    this.unsubscribeComponents?.();
+    this.unsubscribeComponents = null;
+    this.components = null;
   }
 
   /**
@@ -378,7 +419,16 @@ export class CanvasAccessibilityController {
   }
 
   private describe(node: BaseNode, runtime: RuntimeState) {
-    return describeAccessibleNode(node, {
+    const effectiveNode =
+      this.graph && hasComponent(node, 'instance')
+        ? (resolveSceneTarget({
+            pageId: this.provider.getActivePageId(),
+            graph: this.graph,
+            components: this.provider.getComponentIndex(),
+            target: nodeSceneTarget(node.id),
+          })?.node ?? node)
+        : node;
+    return describeAccessibleNode(effectiveNode, {
       selected: runtime.selection.has(node.id),
       editing: runtime.editingId === node.id,
     });
