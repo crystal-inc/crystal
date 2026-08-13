@@ -21,12 +21,32 @@ Use the connected GitHub integration or `gh`.
 ## When a skill publishes work
 
 - `to-spec`, `to-tickets`, and `wayfinder` publish planned work to Linear.
+- `to-spec` creates the parent spec issue. `to-tickets` creates every approved
+  implementation ticket as its child and uses native Linear blocking relations.
+  It then adds a manifest comment to the parent containing the exact approved
+  child issue identifiers. The parent spec identifier plus that comment's
+  identifier and a SHA-256 digest of its canonical content is the stable
+  ticket-set handle.
 - Incoming bug reports and feature requests belong in GitHub Issues unless the
   user explicitly asks to keep one private in Linear.
 - Implementation and review skills should follow whichever existing issue owns
   the work; they should not move it merely because both trackers are available.
 - No triage-label mapping is configured. Do not create or apply triage labels
   unless the user explicitly opts into that workflow later.
+
+## Ticket execution operations
+
+- Resolve a ticket set from the exact child identifiers in the manifest comment
+  referenced by the handle. Never include every child merely because it shares
+  the same parent.
+- Recompute the manifest digest before execution and on resume. Stop if it no
+  longer matches the handle.
+- Fetch each issue with blocking relations included before computing the
+  frontier.
+- Resolve the `crystal-design` team's current active and completed status names
+  before changing state; do not guess status labels.
+- The execution orchestrator sets a ticket active before implementation and
+  completed only after independent verification.
 
 ## Routing between them
 

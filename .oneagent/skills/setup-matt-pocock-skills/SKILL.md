@@ -48,7 +48,16 @@ Default posture: these skills were designed for GitHub. If a `git remote` points
 - **Local markdown** — issues live as files under `.scratch/<feature>/` in this repo (good for solo projects or repos without a remote)
 - **Other** (Jira, Linear, etc.) — ask the user to describe the workflow in one paragraph; the skill will record it as freeform prose
 
-Record the choice in `.oneagent/context/issue-tracker.md`. The GitHub and GitLab templates carry a "PRs as a request surface" flag, defaulted **off** — leave it off and don't raise it; a user who wants external PRs in the triage queue can flip the flag in the file later.
+Record the choice in `.oneagent/context/issue-tracker.md`. It must define how
+`to-tickets` returns a stable ticket-set handle and how an execution orchestrator
+resolves exact membership, blocking relations, active state, and completed state.
+The handle must point to a persistent manifest containing the exact published
+ticket IDs or file paths and include its SHA-256 content digest. Local manifests
+must use a unique path and never be overwritten. Parentage, labels, directory
+contents, and search results are not exact membership.
+The GitHub and GitLab templates carry a "PRs as a request surface" flag,
+defaulted **off** — leave it off and don't raise it; a user who wants external
+PRs in the triage queue can flip the flag in the file later.
 
 **Section B — Triage label vocabulary.** Skip this section entirely if the
 `triage` skill isn't installed (exploration told you) — an uninstalled skill
@@ -128,7 +137,11 @@ Then write the docs files using the seed templates in this skill folder as a sta
 - [domain.md](./domain.md) — domain doc consumer rules + layout
 
 For "other" issue trackers, write `.oneagent/context/issue-tracker.md` from
-scratch using the user's description.
+scratch using the user's description. Include concrete ticket execution
+operations: publish children beneath a parent spec, persist a manifest listing
+their exact identifiers, return a stable handle containing its locator and
+SHA-256 digest, fetch exact membership and blocking relations, detect manifest
+drift, and update active and completed states.
 
 ### 5. Done
 
