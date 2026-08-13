@@ -288,7 +288,7 @@ export function FlipGateSpikeScreen() {
         selectionEnd: null,
       }),
       getCreationProperties: getDefaultCreationProperties,
-      captureCreationProperties: () => {},
+      createCreationPropertyCapture: () => null,
       enterEditing: () => {},
       exitEditing: () => {},
       updateEditingCursor: () => {},

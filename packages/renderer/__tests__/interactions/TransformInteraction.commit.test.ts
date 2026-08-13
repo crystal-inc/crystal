@@ -59,9 +59,10 @@ function makeCtx(
       commits.push(label);
       fn(graph);
     },
-    captureCreationProperties: (targets: readonly SceneTarget[]) => {
-      captures.push(targets);
-    },
+    createCreationPropertyCapture: () =>
+      (targets: readonly SceneTarget[]) => {
+        captures.push(targets);
+      },
     commitEphemeral: (write: () => void) => write(),
   });
 
@@ -87,14 +88,19 @@ function makeCtx(
 
 const RECT = { left: 0, top: 0 } as DOMRect;
 
-function ptr(type: string, screenX: number, screenY: number): PointerEvent {
+function ptr(
+  type: string,
+  screenX: number,
+  screenY: number,
+  mod = false,
+): PointerEvent {
   return {
     clientX: screenX,
     clientY: screenY,
     shiftKey: false,
     altKey: false,
-    metaKey: false,
-    ctrlKey: false,
+    metaKey: mod,
+    ctrlKey: mod,
     type,
   } as unknown as PointerEvent;
 }
@@ -306,6 +312,50 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
       height: 80,
     });
   });
+
+  it.each([
+    { mode: 'resize', mod: false },
+    { mode: 'scale', mod: true },
+  ])(
+    'an out-and-back $mode is a semantic no-op',
+    async ({ mod }) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
+        }),
+        id: 'a',
+      });
+      const before = structuredClone(graph.getNode('a'));
+      const { ctx, commits, captures, getPresence } = makeCtx(
+        graph,
+        new Set(['a']),
+      );
+      const interaction = new TransformInteraction(ctx);
+
+      interaction.onPointerDown(
+        ptr('pointerdown', 200, 130, mod),
+        { x: 200, y: 130 },
+        RECT,
+      );
+      interaction.onPointerMove(
+        ptr('pointermove', 260, 180, mod),
+        { x: 260, y: 180 },
+        RECT,
+      );
+      interaction.onPointerMove(
+        ptr('pointermove', 200, 130, mod),
+        { x: 200, y: 130 },
+        RECT,
+      );
+      await interaction.onPointerUp(ptr('pointerup', 200, 130, mod));
+
+      expect(commits).toEqual([]);
+      expect(captures).toEqual([]);
+      expect(graph.getNode('a')).toEqual(before);
+      expect(getPresence()).toBeNull();
+    },
+  );
 });
 
 describe('TransformInteraction commit — transform write precision policy', () => {
