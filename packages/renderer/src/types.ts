@@ -90,7 +90,8 @@ export interface CanvasStateProvider {
   getCreationProperties<Type extends NodeType>(
     type: Type,
   ): CreationPropertiesFor<Type>;
-  createCreationPropertyCapture():
+  /** Optional host capability for persisting post-transform creation defaults. */
+  createCreationPropertyCapture?():
     | ((targets: readonly SceneTarget[]) => void)
     | null;
   getTheme(): {

@@ -116,8 +116,6 @@ function mockProvider(
     createInstance: vi.fn().mockReturnValue(null),
     removeComponent: vi.fn(),
     ...overrides,
-    createCreationPropertyCapture:
-      overrides.createCreationPropertyCapture ?? (() => null),
   };
 }
 

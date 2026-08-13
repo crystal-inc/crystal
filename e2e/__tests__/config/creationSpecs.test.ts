@@ -103,6 +103,28 @@ test("frame owns a dedicated sticky-size creation spec", () => {
   assert.doesNotMatch(source, /runShapeCreationScenario/);
 });
 
+test("creation documentation describes the dedicated frame contract", () => {
+  const workspaceReadme = readFileSync(
+    new URL("../../README.md", import.meta.url),
+    "utf8",
+  );
+  const catalogue = readFileSync(
+    e2eSpec("specs/README.md"),
+    "utf8",
+  );
+
+  assert.match(
+    workspaceReadme,
+    /`smoke` runs the dedicated two-case Frame sticky-size creation contract/,
+  );
+  assert.doesNotMatch(workspaceReadme, /complete 12-case Frame creation contract/);
+  assert.match(
+    catalogue,
+    /The shared runner defines a 12-case creation matrix for ordinary shapes and\s+containers/,
+  );
+  assert.doesNotMatch(catalogue, /Each spec runs the same 12-case contract/);
+});
+
 test("the shared runner executes each spec's assigned shape cases", () => {
   assert.equal(SHAPE_MATRIX_CASES.length, 12);
   assert.equal(Object.keys(SHAPE_MATRIX_CASE).length, 12);

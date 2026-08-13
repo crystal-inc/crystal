@@ -177,7 +177,6 @@ export function RenderCoreEngineSpikeScreen() {
         selectionEnd: null,
       }),
       getCreationProperties: getDefaultCreationProperties,
-      createCreationPropertyCapture: () => null,
       enterEditing: () => {},
       exitEditing: () => {},
       updateEditingCursor: () => {},
