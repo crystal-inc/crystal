@@ -1,5 +1,4 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { resolveInstanceTree, sceneTargetKey } from '../scene';
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
 import { getExportConfig } from '../nodes/typeConfig';
@@ -32,6 +31,8 @@ import { emitShapeBody } from './emitShape';
 import { emitEffectsFilter } from './emitEffects';
 import { fmt } from './format';
 import { coef } from './format';
+import { emitMarkupTree, type MarkupTreeNode } from './emitMarkupTree';
+import { emitRegionScene } from './emitRegionScene';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -146,7 +147,14 @@ export function serializeNodeToSvg(
     ctx.defs.push(
       `<clipPath id="${cropId}"><rect x="0" y="0" width="${fmt(t.width, precision)}" height="${fmt(t.height, precision)}"/></clipPath>`,
     );
-    const scene = emitRegionScene(graph, options, ctx, recordOutcome);
+    const scene = emitRegionScene(
+      graph,
+      options,
+      ctx,
+      recordOutcome,
+      (node, overrides) =>
+        emitOneNodeParts(graph, node, false, ctx, overrides),
+    );
     const documentToSlice = affineTransformAttr(
       invertAffine(nodeWorldAffine(graph, root.id)),
       precision,
@@ -197,7 +205,12 @@ function emitOneNodeParts(
   overrides: {
     readonly transform?: Affine2D;
     readonly childCount?: number;
-    readonly expandEffects?: boolean;
+    readonly effectBounds?: {
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+    };
   } = {},
 ): NodeMarkupParts {
   const appearance = node.components.appearance;
@@ -234,12 +247,7 @@ function emitOneNodeParts(
     const filter = emitEffectsFilter(
       node.components.effects.effects,
       ctx,
-      overrides.expandEffects
-        ? {
-            width: node.components.transform.width,
-            height: node.components.transform.height,
-          }
-        : undefined,
+      overrides.effectBounds,
     );
     if (filter) attrs.push(`filter="${filter}"`);
   }
@@ -262,206 +270,6 @@ function emitOneNodeParts(
     return { prefix: inner, suffix: '', visible: true };
   const open = attrs.length > 0 ? `<g ${attrs.join(' ')}>` : '<g>';
   return { prefix: open + inner, suffix: '</g>', visible: true };
-}
-
-interface RegionNode {
-  readonly key: string;
-  readonly node: BaseNode;
-  readonly outcomeNodeId: string;
-  readonly transform: Affine2D;
-  readonly children: () => readonly RegionNode[];
-}
-
-function effectiveInstanceBody(
-  resolved: BaseNode,
-  variant: BaseNode | undefined,
-): BaseNode {
-  if (!variant) return resolved;
-  const components = {
-    ...variant.components,
-    ...resolved.components,
-    transform: resolved.components.transform,
-    appearance: resolved.components.appearance,
-    children: variant.components.children,
-    cornerRadius: variant.components.cornerRadius,
-    cornerSmoothing: variant.components.cornerSmoothing,
-  };
-  for (const key of ['fills', 'strokes', 'effects'] as const) {
-    if (resolved.components[key] === undefined) {
-      components[key] = variant.components[key] as never;
-    }
-  }
-  return { ...resolved, components };
-}
-
-function instanceVariant(
-  options: SerializeSvgOptions,
-  node: BaseNode,
-): BaseNode | undefined {
-  const instance = node.components.instance;
-  const scene = options.scene;
-  if (!instance || !scene) return undefined;
-  const source = scene.components.resolveComponentSet({
-    pageId: scene.pageId,
-    nodeId: instance.componentSetId,
-  });
-  return source
-    ? scene.components.getVariant({
-        pageId: source.address.pageId,
-        componentSetId: source.address.nodeId,
-        variantId: instance.variantId,
-      })
-    : undefined;
-}
-
-function resolvedInstanceRegionNode(
-  graph: SceneGraphLike,
-  options: SerializeSvgOptions,
-  physical: BaseNode,
-): RegionNode | undefined {
-  const scene = options.scene;
-  if (!scene || !hasComponent(physical, 'instance')) return undefined;
-  const tree = resolveInstanceTree({
-    pageId: scene.pageId,
-    graph,
-    components: scene.components,
-    instanceId: physical.id,
-  });
-  if (!tree) return undefined;
-
-  const targets = [tree.root, ...tree.layers];
-  const nodes = new Map<string, RegionNode>();
-  const children = new Map<string, RegionNode[]>();
-  const worldByKey = new Map<string, Affine2D>();
-  for (const target of targets) {
-    worldByKey.set(sceneTargetKey(target.target), target.worldAffine);
-  }
-  for (const target of targets) {
-    const key = sceneTargetKey(target.target);
-    const parentKey = target.parentTarget
-      ? sceneTargetKey(target.parentTarget)
-      : null;
-    const parentWorld = parentKey ? worldByKey.get(parentKey) : undefined;
-    const transform =
-      target === tree.root
-        ? nodeLocalAffine(target.node)
-        : parentWorld
-          ? concatAffine(invertAffine(parentWorld), target.worldAffine)
-          : target.worldAffine;
-    const node = hasComponent(target.node, 'instance')
-      ? effectiveInstanceBody(
-          target.node,
-          instanceVariant(options, target.node),
-        )
-      : target.node;
-    const regionNode: RegionNode = {
-      key: `${physical.id}:${key}`,
-      node,
-      outcomeNodeId: target === tree.root ? physical.id : target.sourceNode.id,
-      transform,
-      children: () => children.get(key) ?? [],
-    };
-    nodes.set(key, regionNode);
-    if (parentKey) {
-      const siblings = children.get(parentKey) ?? [];
-      siblings.push(regionNode);
-      children.set(parentKey, siblings);
-    }
-  }
-  return nodes.get(sceneTargetKey(tree.root.target));
-}
-
-function physicalRegionNode(
-  graph: SceneGraphLike,
-  options: SerializeSvgOptions,
-  node: BaseNode,
-): RegionNode {
-  const instance = resolvedInstanceRegionNode(graph, options, node);
-  if (instance) return instance;
-  return {
-    key: node.id,
-    node,
-    outcomeNodeId: node.id,
-    transform: nodeLocalAffine(node),
-    children: () =>
-      graph
-        .getChildIds(node.id)
-        .map((id) => graph.getNode(id))
-        .filter((child): child is BaseNode => child !== undefined)
-        .map((child) => physicalRegionNode(graph, options, child)),
-  };
-}
-
-function emitRegionScene(
-  graph: SceneGraphLike,
-  options: SerializeSvgOptions,
-  ctx: SerializeContext,
-  recordOutcome: (nodeId: string) => void,
-): string {
-  const roots = graph
-    .getRootIds()
-    .map((id) => graph.getNode(id))
-    .filter((node): node is BaseNode => node !== undefined)
-    .map((node) => physicalRegionNode(graph, options, node));
-  const parts = new Map<string, NodeMarkupParts>();
-  const childrenByKey = new Map<string, readonly RegionNode[]>();
-  const stack = [...roots].reverse();
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (getExportConfig(current.node).framing === 'document-region') {
-      parts.set(current.key, { prefix: '', suffix: '', visible: false });
-      childrenByKey.set(current.key, []);
-      continue;
-    }
-    if (!current.node.components.appearance.visible) {
-      parts.set(current.key, { prefix: '', suffix: '', visible: false });
-      childrenByKey.set(current.key, []);
-      continue;
-    }
-    const children = current.children();
-    childrenByKey.set(current.key, children);
-    parts.set(
-      current.key,
-      emitOneNodeParts(graph, current.node, false, ctx, {
-        transform: current.transform,
-        childCount: children.length,
-        expandEffects: true,
-      }),
-    );
-    recordOutcome(current.outcomeNodeId);
-    for (let index = children.length - 1; index >= 0; index -= 1) {
-      stack.push(children[index]!);
-    }
-  }
-
-  const tokens: string[] = [];
-  const output: Array<
-    | { readonly kind: 'node'; readonly node: RegionNode }
-    | { readonly kind: 'token'; readonly value: string }
-  > = roots
-    .map((node): { readonly kind: 'node'; readonly node: RegionNode } => ({
-      kind: 'node',
-      node,
-    }))
-    .reverse();
-  while (output.length > 0) {
-    const item = output.pop()!;
-    if (item.kind === 'token') {
-      tokens.push(item.value);
-      continue;
-    }
-    const nodeParts = parts.get(item.node.key);
-    if (!nodeParts?.visible) continue;
-    if (nodeParts.suffix)
-      output.push({ kind: 'token', value: nodeParts.suffix });
-    const children = childrenByKey.get(item.node.key) ?? [];
-    for (let index = children.length - 1; index >= 0; index -= 1) {
-      output.push({ kind: 'node', node: children[index]! });
-    }
-    if (nodeParts.prefix)
-      output.push({ kind: 'token', value: nodeParts.prefix });
-  }
-  return tokens.join('');
 }
 
 /** Iterative post-order traversal: valid deeply nested documents must not rely
@@ -502,29 +310,17 @@ function emitTree(
   // Second pass emits one flat token array in document order: node shape first,
   // then children, then the group's close tag. One final join is linear in the
   // output size even for a many-thousand-level chain.
-  const tokens: string[] = [];
-  const output: Array<
-    { kind: 'node'; node: BaseNode } | { kind: 'token'; value: string }
-  > = [{ kind: 'node', node: root }];
-  while (output.length > 0) {
-    const item = output.pop()!;
-    if (item.kind === 'token') {
-      tokens.push(item.value);
-      continue;
-    }
-    const nodeParts = parts.get(item.node.id);
-    if (!nodeParts?.visible) continue;
-    if (nodeParts.suffix)
-      output.push({ kind: 'token', value: nodeParts.suffix });
-    const ids = graph.getChildIds(item.node.id);
-    for (let i = ids.length - 1; i >= 0; i--) {
-      const child = graph.getNode(ids[i]!);
-      if (child) output.push({ kind: 'node', node: child });
-    }
-    if (nodeParts.prefix)
-      output.push({ kind: 'token', value: nodeParts.prefix });
-  }
-  return tokens.join('');
+  const markupNode = (node: BaseNode): MarkupTreeNode<BaseNode> => ({
+    key: node.id,
+    node,
+    children: () =>
+      graph
+        .getChildIds(node.id)
+        .map((childId) => graph.getNode(childId))
+        .filter((child): child is BaseNode => child !== undefined)
+        .map(markupNode),
+  });
+  return emitMarkupTree([markupNode(root)], parts);
 }
 
 /**

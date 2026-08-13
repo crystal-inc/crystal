@@ -62,10 +62,31 @@ describe('emitEffectsFilter', () => {
         },
       ],
       ctx,
-      { width: 20, height: 10 },
+      { x: 0, y: 0, width: 20, height: 10 },
     );
     expect(ctx.defs.join('')).toContain(
       'filterUnits="userSpaceOnUse" x="0" y="-6" width="126" height="22"',
+    );
+  });
+
+  it('expands compounded effects from the previous result and includes shadow spread', () => {
+    const ctx = makeCtx();
+    emitEffectsFilter(
+      [
+        {
+          type: 'dropShadow',
+          visible: true,
+          radius: 4,
+          spread: 4,
+          offset: { x: 100, y: 0 },
+        },
+        { type: 'blur', visible: true, radius: 2 },
+      ],
+      ctx,
+      { x: 0, y: 0, width: 20, height: 10 },
+    );
+    expect(ctx.defs.join('')).toContain(
+      'filterUnits="userSpaceOnUse" x="-3" y="-13" width="136" height="36"',
     );
   });
 });
