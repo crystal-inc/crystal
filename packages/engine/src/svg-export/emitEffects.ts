@@ -54,6 +54,18 @@ export function emitEffectsFilter(
   const prims: string[] = [];
   for (const e of effects) {
     if (!e.visible) continue;
+    if ((e.spread ?? 0) !== 0) {
+      ctx.addDegradation(
+        'effect-property-unsupported',
+        `${e.type} spread is not represented in SVG`,
+      );
+    }
+    if (e.blendMode && e.blendMode !== 'normal') {
+      ctx.addDegradation(
+        'blend-mode-unsupported',
+        `${e.type} effect blend mode "${e.blendMode}" is not represented in SVG`,
+      );
+    }
     switch (e.type) {
       case 'dropShadow':
         prims.push(dropShadowPrimitive(e, ctx.precision));
@@ -121,6 +133,9 @@ export function expandEffectBounds(
     if (effect.type === 'dropShadow') {
       const dx = effect.offset?.x ?? 0;
       const dy = effect.offset?.y ?? 0;
+      // Spread is reported as omitted by emitEffectsFilter. Keeping its reach in
+      // the conservative box avoids introducing a second clipping error if SVG
+      // support is added without changing the region calculation.
       const pad = blurPad + Math.max(effect.spread ?? 0, 0);
       const source = { minX, minY, maxX, maxY };
       minX = Math.min(source.minX, source.minX + dx - pad);

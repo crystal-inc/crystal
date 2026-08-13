@@ -122,6 +122,7 @@ describe('EXPORT_DEGRADATION_CODES', () => {
       'image-attributes-dropped',
       'text-unpositioned',
       'effect-rasterized',
+      'effect-property-unsupported',
       'gradient-transform-approximated',
       'stroke-gradient-flattened',
       'image-asset-missing',

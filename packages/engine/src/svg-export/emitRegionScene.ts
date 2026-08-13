@@ -127,12 +127,15 @@ function resolvedInstanceRegionNode(
           instanceVariant(options, target.node),
         )
       : target.node;
+    const nestedInstanceResolutionFailed =
+      hasComponent(target.node, 'instance') &&
+      instanceVariant(options, target.node) === undefined;
     const regionNode: RegionNode = {
       key: `${physical.id}:${key}`,
       node,
       outcomeNodeId: target === tree.root ? physical.id : target.sourceNode.id,
       transform,
-      instanceResolutionFailed: false,
+      instanceResolutionFailed: nestedInstanceResolutionFailed,
       children: () => children.get(key) ?? [],
     };
     nodes.set(key, regionNode);

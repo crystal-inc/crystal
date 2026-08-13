@@ -170,6 +170,72 @@ describe('serializeNodeToSvg — Slice region', () => {
     ]);
   });
 
+  it('reports an unresolved nested instance inside an otherwise resolved snapshot', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = {
+      ...createNode('frame', {
+        transform: { x: 200, y: 200, width: 40, height: 40, rotation: 0 },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    };
+    const variant = {
+      ...createNode('frame', {
+        transform: { x: 200, y: 200, width: 40, height: 40, rotation: 0 },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'variant',
+    };
+    const nestedBase = createInstanceNode({
+      transform: { x: 4, y: 6, width: 20, height: 10, rotation: 0 },
+      componentSetId: 'missing-nested-set',
+      variantId: 'missing-nested-variant',
+    });
+    const nested = {
+      ...nestedBase,
+      id: 'nested-instance-source',
+      components: {
+        ...nestedBase.components,
+        componentLayer: { id: componentLayerId('nested') },
+      },
+    };
+    const outer = {
+      ...createInstanceNode({
+        transform: { x: 10, y: 20, width: 40, height: 40, rotation: 0 },
+        componentSetId: set.id,
+        variantId: variant.id,
+      }),
+      id: 'outer-instance',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(nested, variant.id);
+    graph.addNode(outer);
+    graph.addNode(slice);
+
+    const { report } = serializeNodeToSvg(graph, slice.id, {
+      scene: {
+        pageId: 'page',
+        components: createTestComponentIndex(graph),
+      },
+    });
+
+    expect(report.outcomes).toContainEqual({
+      kind: 'omitted',
+      nodeId: nested.id,
+      reason: {
+        code: 'instance-not-vectorized',
+        detail: 'instance source could not be resolved for SVG region export',
+      },
+    });
+  });
+
   it('preserves nested transforms, effective visibility, clipping, opacity, blends, and supported effects', () => {
     const graph = createStandaloneSceneGraph();
     const parent = {
