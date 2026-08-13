@@ -3,10 +3,11 @@
 
 use skia_safe::{Color, Image, Matrix};
 
-use super::{export_bounds, parent_world_matrix};
+use super::{export_bounds, parent_world_matrix, slice_region_base};
 use crate::export::pdf::{
-    effect_disposition, effect_island_geometry, emit_pdf, EffectDisposition, ExportReport,
-    PdfExportError, PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
+    effect_disposition, effect_island_geometry, emit_pdf, emit_slice_region_pdf,
+    EffectDisposition, ExportReport, PdfExportError, PdfImageResolver, RasterIsland,
+    SkiaTypefaceEmbedder,
 };
 use crate::render::instances::resolved_painted_outset_per_side;
 use crate::scene::shape::Kind;
@@ -46,13 +47,31 @@ impl RenderState {
         id: u32,
         contents_only: bool,
     ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+        let requested = self.pool.get(id).ok_or(PdfExportError::UnknownNode)?;
+        let slice_region = matches!(requested.kind, Kind::Slice);
+        if !slice_region && !requested.visible {
+            return Err(PdfExportError::HiddenRoot);
+        }
+        // Slice export is committed document output: live drag/resize overlays,
+        // just like pan/zoom and chrome, cannot move either artwork or crop.
+        let export_modifiers = if slice_region {
+            crate::scene::modifiers::Modifiers::new()
+        } else {
+            self.modifiers.clone()
+        };
+        let roots = if slice_region {
+            self.pool.roots().to_vec()
+        } else {
+            vec![id]
+        };
+
         // Collect the subtree's image asset ids AND lay out its text — one walk,
         // mirroring the raster `export_node` pre-pass (text is laid out regardless
         // of viewport visibility, because the frame cache evicts off-screen text).
         let mut asset_ids = std::collections::HashSet::new();
         let mut text_layouts: std::collections::HashMap<u32, CachedText> =
             std::collections::HashMap::new();
-        let mut stack = vec![id];
+        let mut stack = roots.clone();
         let mut hops = 0usize;
         while let Some(nid) = stack.pop() {
             hops += 1;
@@ -69,7 +88,7 @@ impl RenderState {
                 }
             }
             if let Some((version, box_w, box_h, stroke)) =
-                text_layout_job(&self.pool, &self.modifiers, nid)
+                text_layout_job(&self.pool, &export_modifiers, nid)
             {
                 if let Some(text) = self.pool.get(nid).and_then(|s| s.text.as_ref()) {
                     text_layouts.insert(
@@ -99,12 +118,30 @@ impl RenderState {
         // BEFORE the walk — mirroring how images/text are pre-materialized. The
         // emitter then treats the map as a plain lookup, so no GPU work runs during
         // the emit and there's no borrow clash with `&self.pool`.
-        let effect_islands = self.bake_effect_islands(id, &text_layouts);
+        let effect_islands = self.bake_effect_islands(&roots, &export_modifiers, &text_layouts);
+
+        let mut embedder = SkiaTypefaceEmbedder::new();
+        if slice_region {
+            let base = slice_region_base(&self.pool, &export_modifiers, id, 1.0)
+                .ok_or(PdfExportError::EmptyBounds)?;
+            // TODO(CRY-89): document masks join this full-scene composition
+            // before the final Slice page crop.
+            return emit_slice_region_pdf(
+                &self.pool,
+                &export_modifiers,
+                id,
+                &base,
+                &resolver,
+                &effect_islands,
+                &mut text_layouts,
+                &mut embedder,
+            );
+        }
 
         // Page size + world→page base — REUSED from the raster export path so the
         // two framings can never diverge.
         let Some((origin_x, origin_y, w, h)) =
-            export_bounds(&self.pool, &self.modifiers, id, contents_only)
+            export_bounds(&self.pool, &export_modifiers, id, contents_only)
         else {
             // Distinguish the hard errors the emitter would otherwise raise once a
             // page exists: no node, hidden root, or a degenerate box.
@@ -114,14 +151,13 @@ impl RenderState {
                 _ => Err(PdfExportError::EmptyBounds),
             };
         };
-        let parent_world = parent_world_matrix(&self.pool, &self.modifiers, id);
+        let parent_world = parent_world_matrix(&self.pool, &export_modifiers, id);
         let base = Matrix::translate((-origin_x, -origin_y)) * parent_world;
         // The face bytes ride on each laid-out run's own Skia typeface, so the
         // embedder needs no external state beyond its per-export dedup cache.
-        let mut embedder = SkiaTypefaceEmbedder::new();
         emit_pdf(
             &self.pool,
-            &self.modifiers,
+            &export_modifiers,
             id,
             w,
             h,
@@ -147,12 +183,13 @@ impl RenderState {
     /// bake can't capture the composited backdrop beneath it.
     fn bake_effect_islands(
         &mut self,
-        root: u32,
+        roots: &[u32],
+        modifiers: &crate::scene::modifiers::Modifiers,
         subtree_text: &std::collections::HashMap<u32, CachedText>,
     ) -> std::collections::HashMap<u32, RasterIsland> {
         // Collect effect-node ids (DFS with the crate's malformed-cycle hop cap).
         let mut targets: Vec<u32> = Vec::new();
-        let mut stack = vec![root];
+        let mut stack = roots.to_vec();
         let mut hops = 0usize;
         while let Some(nid) = stack.pop() {
             hops += 1;
@@ -165,8 +202,9 @@ impl RenderState {
                 // effect is: its content is its variant's subtree, which has no
                 // vector form here yet. Baking it keeps the node in the export
                 // instead of leaving a hole where a component was.
-                if matches!(effect_disposition(shape), EffectDisposition::Rasterize)
-                    || matches!(shape.kind, Kind::Instance)
+                if !matches!(shape.kind, Kind::Slice)
+                    && (matches!(effect_disposition(shape), EffectDisposition::Rasterize)
+                        || matches!(shape.kind, Kind::Instance))
                 {
                     targets.push(nid);
                 }
@@ -183,7 +221,7 @@ impl RenderState {
         let RenderState {
             ctx,
             pool,
-            modifiers,
+            modifiers: _,
             assets,
             fonts,
             text_override_layout,

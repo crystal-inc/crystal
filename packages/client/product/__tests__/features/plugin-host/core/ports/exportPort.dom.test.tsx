@@ -126,4 +126,45 @@ describe('createExportPort', () => {
       },
     ]);
   });
+
+  it('routes a Slice PDF export through the same document-region semantics', async () => {
+    const calls: unknown[] = [];
+    const graph = createStandaloneSceneGraph();
+    const slice = createNode('slice', {
+      transform: { x: 10, y: 20, width: 120, height: 80, rotation: 90 },
+    });
+    graph.addNode(slice);
+    const port = createExportPort({} as never, {
+      dependencies: {
+        getGraph: () => graph,
+        serializeSvg: () => ({ svg: '<svg/>', report: { outcomes: [] } }),
+        createText: () => ({ getPositionedText: () => null }),
+        getRasterChannel: () => ({
+          exportNode: async (id, opts) => {
+            calls.push({ id, opts });
+            return exportOk(
+              new TextEncoder().encode('%PDF-1.7\n%%EOF'),
+              createExportReportBuilder().build(),
+            );
+          },
+        }),
+      },
+    });
+
+    const bytes = await port.exportNode(slice.id, {
+      format: 'pdf',
+      contentsOnly: true,
+    } as never);
+
+    expect(new TextDecoder().decode(bytes as Uint8Array)).toContain('%PDF-1.7');
+    expect(calls).toEqual([
+      {
+        id: slice.id,
+        opts: expect.objectContaining({
+          format: 'pdf',
+          contentsOnly: false,
+        }),
+      },
+    ]);
+  });
 });

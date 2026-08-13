@@ -14,6 +14,7 @@ use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 
 mod effects;
 mod paint;
+mod region;
 mod text;
 
 const RED: u32 = 0xFF0000FF;

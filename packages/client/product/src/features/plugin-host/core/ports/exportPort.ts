@@ -72,9 +72,7 @@ export function createExportPort(
       const graph = deps.getGraph(doc);
       const requestedContentsOnly = opts.contentsOnly ?? true;
       const isRaster = opts.format === 'png' || opts.format === 'jpg';
-      const target = isRaster
-        ? resolveExportTarget(graph, id, requestedContentsOnly)
-        : null;
+      const target = resolveExportTarget(graph, id, requestedContentsOnly);
       const visual = isRaster ? target : getNodeVisualBounds(graph, id);
       const contentsOnly =
         target?.kind === 'slice-region' ? false : requestedContentsOnly;

@@ -67,6 +67,9 @@ pub enum DegradationCode {
     /// ordinary vector content; only the frosting is lost, and it is reported
     /// here rather than faked or dropped in silence. Status: `Omitted`.
     BackdropUnsupported,
+    /// PDF has no exact representation for the authored blend (currently the
+    /// additive/subtractive linear modes), so ordinary source-over is used.
+    BlendModeUnsupported,
 }
 
 /// What became of a lossy conversion — the disposition a consumer/UI reads to tell
@@ -113,6 +116,7 @@ impl DegradationCode {
             DegradationCode::UnconvertedGlyphs => "unconverted-glyphs",
             DegradationCode::EffectRasterized => "effect-rasterized",
             DegradationCode::BackdropUnsupported => "backdrop-unsupported",
+            DegradationCode::BlendModeUnsupported => "blend-mode-unsupported",
         }
     }
 
@@ -127,6 +131,7 @@ impl DegradationCode {
             | DegradationCode::GradientTransformApproximated
             | DegradationCode::StrokeAlignmentApproximated
             | DegradationCode::StrokeGradientFlattened => DegradationStatus::Approximated,
+            DegradationCode::BlendModeUnsupported => DegradationStatus::Approximated,
             DegradationCode::ImageAssetMissing
             | DegradationCode::InstanceNotVectorized
             | DegradationCode::TextOutlinesDeferred

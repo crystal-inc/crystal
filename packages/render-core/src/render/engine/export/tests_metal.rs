@@ -554,6 +554,48 @@
     }
 
     #[test]
+    fn public_slice_pdf_uses_the_slice_page_and_composes_independent_roots() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("public_slice_pdf_uses_the_slice_page_and_composes_independent_roots: no Metal device; skipping");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(solid_rect_shape(1, 15.0, 5.0, 10.0, 20.0, 0xFF0000FF));
+        state.pool.upsert(Shape {
+            id: 2,
+            parent: ROOT_PARENT,
+            kind: Kind::Slice,
+            x: 10.0,
+            y: 10.0,
+            w: 20.0,
+            h: 10.0,
+            rotation: 90.0,
+            ..Shape::default()
+        });
+        state.pool.upsert(solid_rect_shape(3, 15.0, 15.0, 10.0, 10.0, 0x0000FFFF));
+
+        // Unrelated editor state must not alter committed document export.
+        state.set_viewport(900.0, -700.0, 3.0, 128.0, 128.0, 2.0);
+        state.set_modifier(2, 400.0, 300.0);
+        let (bytes, report) = state.export_node_pdf(2, true).expect("Slice PDF export");
+        assert!(bytes.starts_with(b"%PDF-") && bytes.windows(5).any(|w| w == b"%%EOF"));
+        assert!(report.degradations.is_empty());
+
+        let source = String::from_utf8_lossy(&bytes);
+        let media = source.find("MediaBox").expect("MediaBox");
+        let open = source[media..].find('[').expect("[") + media + 1;
+        let close = source[open..].find(']').expect("]") + open;
+        let numbers: Vec<f32> = source[open..close]
+            .split_whitespace()
+            .filter_map(|token| token.parse().ok())
+            .collect();
+        assert_eq!(numbers.len(), 4);
+        assert!((numbers[2] - numbers[0] - 20.0).abs() < 0.01, "{numbers:?}");
+        assert!((numbers[3] - numbers[1] - 10.0).abs() < 0.01, "{numbers:?}");
+    }
+
+    #[test]
     fn offscreen_image_exports_native_pixels_without_a_viewport_gpu_texture() {
         let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
             return;

@@ -61,8 +61,8 @@ function wasmModule(bytes: Uint8Array): RenderCoreExportExports {
       return 8;
     },
     _export_take_len: () => takenLength,
-    _export_node_pdf: () => 0,
-    _export_node_pdf_len: () => 0,
+    _export_node_pdf: () => 8,
+    _export_node_pdf_len: () => bytes.length,
     _export_node_pdf_report: () => 0,
     _export_node_pdf_report_len: () => 0,
     HEAPU8: heap,
@@ -244,6 +244,35 @@ describe('Slice public raster exports', () => {
     expect(bytes).toBeInstanceOf(Uint8Array);
     const image = await decode(bytes as Uint8Array, 'image/jpeg');
     expectRedThenBlue(image, true);
+  });
+
+  it('editor PDF returns PDF bytes through the public export channel', async () => {
+    const pdf = new TextEncoder().encode('%PDF-1.7\n%%EOF');
+    const { slice } = await setup(pdf);
+
+    const result = await runExport({
+      nodeId: slice.id,
+      setting: { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(new TextDecoder().decode(result.data!.bytes!)).toBe(
+      '%PDF-1.7\n%%EOF',
+    );
+  });
+
+  it('plugin PDF returns the same PDF bytes as editor export', async () => {
+    const pdf = new TextEncoder().encode('%PDF-1.7\n%%EOF');
+    const { doc, slice } = await setup(pdf);
+
+    const bytes = await createExportPort(doc).exportNode(slice.id, {
+      format: 'pdf',
+      contentsOnly: true,
+    } as never);
+
+    expect(new TextDecoder().decode(bytes as Uint8Array)).toBe(
+      '%PDF-1.7\n%%EOF',
+    );
   });
 
   it('editor SVG serializes and renders the composed Slice region', async () => {

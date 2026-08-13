@@ -209,7 +209,7 @@ async function runExportUnsafe(
   const isRaster = setting.format === 'png' || setting.format === 'jpg';
   let bounds: { width: number; height: number } | undefined;
   let contentsOnly = setting.contentsOnly ?? true;
-  if (isRaster) {
+  if (isRaster || setting.format === 'pdf') {
     const target = resolveExportTarget(graph, nodeId, contentsOnly);
     if (!target) {
       return {
@@ -217,7 +217,7 @@ async function runExportUnsafe(
         error: { code: 'no-node', message: `Node ${nodeId} not found` },
       };
     }
-    bounds = { width: target.width, height: target.height };
+    if (isRaster) bounds = { width: target.width, height: target.height };
     contentsOnly = target.kind === 'slice-region' ? false : target.contentsOnly;
   }
 
@@ -232,7 +232,7 @@ async function runExportUnsafe(
     ? channel.exportNode(nodeId, {
         scale: setting.scale,
         format: 'pdf',
-        contentsOnly: setting.contentsOnly ?? true,
+        contentsOnly,
         limits:
           requestedLimits.maxBytes === undefined
             ? undefined
