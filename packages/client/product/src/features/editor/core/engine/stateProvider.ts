@@ -21,7 +21,7 @@ import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceAc
 import { findScenePage } from './scenePage';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
-import { captureCurrentCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
+import { createCurrentCreationPropertyCapture } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
@@ -91,7 +91,7 @@ export function createStateProvider(): AppCanvasStateProvider {
       };
     },
     getCreationProperties,
-    captureCreationProperties: captureCurrentCreationProperties,
+    createCreationPropertyCapture: createCurrentCreationPropertyCapture,
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();

@@ -120,7 +120,7 @@ function makeProvider(
       type === 'text'
         ? DEFAULT_TEXT_CREATION_PROPERTIES
         : null) as CanvasStateProvider['getCreationProperties'],
-    captureCreationProperties: () => {},
+    createCreationPropertyCapture: () => null,
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
     getLocks: () => ({

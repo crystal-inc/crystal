@@ -90,7 +90,9 @@ export interface CanvasStateProvider {
   getCreationProperties<Type extends NodeType>(
     type: Type,
   ): CreationPropertiesFor<Type>;
-  captureCreationProperties(targets: readonly SceneTarget[]): void;
+  createCreationPropertyCapture():
+    | ((targets: readonly SceneTarget[]) => void)
+    | null;
   getTheme(): {
     theme: 'light' | 'dark';
     /** Dot-grid color, 0xRRGGBB (the background pass is opaque). */

@@ -26,7 +26,11 @@ import {
   type ConstraintChildInput,
   type ConstraintPatch,
 } from '@repo/engine/layout';
-import { nodeSceneTargets, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  nodeSceneTargets,
+  type SceneGraphLike,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
@@ -78,6 +82,10 @@ interface ConstraintFrameSnapshot {
 interface TransformState {
   /** The live-edit session owns presence previews and the single atomic commit. */
   gesture: NodeLiveEditSession;
+  /** Capture bound to the product document/page/graph active at pointer-down. */
+  creationPropertyCapture:
+    | ((targets: readonly SceneTarget[]) => void)
+    | null;
   mode: TransformMode;
   handle: HandlePosition | null;
   startWorldCursor: Point;
@@ -232,6 +240,107 @@ function pointUpdateForTransform(
       ([x, y]) => [x * scaleX, y * scaleY] as [number, number],
     ),
   };
+}
+
+const TRANSFORM_FIELDS = [
+  'x',
+  'y',
+  'width',
+  'height',
+  'rotation',
+  'skew',
+  'flipHorizontal',
+] as const satisfies readonly (keyof TransformComponent)[];
+
+function canonicalTransformPatch(
+  graph: SceneGraphLike,
+  id: string,
+  partial: Partial<TransformComponent>,
+): Partial<TransformComponent> | null {
+  const node = graph.getNode(id);
+  return node ? normalizeTransformForWrite(node.type, partial) : null;
+}
+
+function transformPatchChangesGraph(
+  graph: SceneGraphLike,
+  id: string,
+  partial: Partial<TransformComponent>,
+): boolean {
+  const node = graph.getNode(id);
+  const canonical = canonicalTransformPatch(graph, id, partial);
+  if (!node || !canonical) return false;
+  return TRANSFORM_FIELDS.some(
+    (field) => {
+      if (canonical[field] === undefined) return false;
+      const committed = node.components.transform[field];
+      const semanticCommitted =
+        committed ??
+        (field === 'skew'
+          ? 0
+          : field === 'flipHorizontal'
+            ? false
+            : undefined);
+      return canonical[field] !== semanticCommitted;
+    },
+  );
+}
+
+function pointsPatchChangesGraph(
+  graph: SceneGraphLike,
+  id: string,
+  partial: PointsComponent,
+): boolean {
+  const node = graph.getNode(id);
+  if (!node || !hasComponent(node, 'points')) return false;
+  const current = node.components.points.points;
+  return (
+    partial.points.length !== current.length ||
+    partial.points.some(
+      ([x, y], index) =>
+        x !== current[index]?.[0] || y !== current[index]?.[1],
+    )
+  );
+}
+
+function transformCommitChangesGraph(
+  graph: SceneGraphLike,
+  updates: ReadonlyMap<string, Partial<TransformComponent>>,
+  pointUpdates: ReadonlyMap<string, PointsComponent>,
+  constraintPatches: ReadonlyMap<string, ConstraintPatch>,
+): boolean {
+  for (const [id, partial] of updates) {
+    if (transformPatchChangesGraph(graph, id, partial)) return true;
+  }
+  for (const [id, partial] of constraintPatches) {
+    if (transformPatchChangesGraph(graph, id, partial)) return true;
+  }
+  for (const [id, partial] of pointUpdates) {
+    if (pointsPatchChangesGraph(graph, id, partial)) return true;
+  }
+  return false;
+}
+
+function selectedSizeChangesGraph(
+  graph: SceneGraphLike,
+  selectedIds: ReadonlySet<string>,
+  updates: ReadonlyMap<string, Partial<TransformComponent>>,
+): boolean {
+  for (const id of selectedIds) {
+    const node = graph.getNode(id);
+    const partial = updates.get(id);
+    if (!node || !partial) continue;
+    const canonical = canonicalTransformPatch(graph, id, partial);
+    if (!canonical) continue;
+    if (
+      (canonical.width !== undefined &&
+        canonical.width !== node.components.transform.width) ||
+      (canonical.height !== undefined &&
+        canonical.height !== node.components.transform.height)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export class TransformInteraction implements CanvasInteraction {
@@ -460,6 +569,10 @@ export class TransformInteraction implements CanvasInteraction {
     // carry WORLD coords the presence render path converts). `begin(nodeIds)`
     // seeds the in-flight presence frame so a handle-grab is observable before
     // the first pointermove (matching the old hand-rolled seed).
+    const creationPropertyCapture =
+      mode === 'rotate'
+        ? null
+        : this.context.state.createCreationPropertyCapture();
     const gesture = new NodeLiveEditSession({
       presence: this.context.presence,
       state: this.context.state,
@@ -471,6 +584,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     this.state = {
       gesture,
+      creationPropertyCapture,
       mode,
       handle,
       startWorldCursor: worldPoint,
@@ -814,6 +928,7 @@ export class TransformInteraction implements CanvasInteraction {
       rotationEpoch,
       rotationCommitToken,
       rotationSession,
+      creationPropertyCapture,
     } = terminalState;
     const label =
       mode === 'resize' ? 'Resize' : mode === 'rotate' ? 'Rotate' : 'Scale';
@@ -825,6 +940,22 @@ export class TransformInteraction implements CanvasInteraction {
     // bare handle-click, no undo entry).
     let rotationCommitReceipt: RotationCommitReceipt | null = null;
     try {
+      const committedGraph = this.context.state.getGraph();
+      if (
+        !transformCommitChangesGraph(
+          committedGraph,
+          lastUpdates,
+          lastPointUpdates,
+          lastConstraintPatches,
+        )
+      ) {
+        return;
+      }
+      const shouldCaptureCreationProperties =
+        mode !== 'rotate' &&
+        creationPropertyCapture !== null &&
+        selectedSizeChangesGraph(committedGraph, selectedIds, lastUpdates);
+
       // The explicit finalize writes TWO sets, in this order: `lastUpdates`
       // (the transformed nodes)
       // and then `lastConstraintPatches` (the children their containers
@@ -936,16 +1067,14 @@ export class TransformInteraction implements CanvasInteraction {
           writeUpdates();
         }
       });
-      if (mode !== 'rotate' && lastUpdates.size > 0) {
-        this.context.state.captureCreationProperties(
-          nodeSceneTargets(selectedIds),
-        );
+      if (shouldCaptureCreationProperties) {
+        creationPropertyCapture(nodeSceneTargets(selectedIds));
       }
       // Publish coordination only AFTER the atomic succeeded. Publishing inside
       // finalize would leave a stale marker if WorkspaceDoc rolled the action
       // back, causing a later resize to the same dimensions to skip reflow.
       markConstraintSizesCommitted(
-        this.context.state.getGraph(),
+        committedGraph,
         lastConstraintSizes,
       );
       if (
@@ -956,7 +1085,7 @@ export class TransformInteraction implements CanvasInteraction {
       ) {
         const committedScopes = resolveScopes(
           [...selectedIds],
-          this.context.state.getGraph(),
+          committedGraph,
         );
         rotationSession.commitRotation(rotationCommitReceipt, committedScopes);
       }
