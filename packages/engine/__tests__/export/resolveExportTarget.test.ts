@@ -22,14 +22,6 @@ describe('resolveExportTarget', () => {
       nodeId: slice.id,
       width: 120,
       height: 80,
-      worldTransform: {
-        a: 0,
-        b: 1,
-        c: -1,
-        d: 0,
-        tx: 110,
-        ty: 0,
-      },
     });
   });
 

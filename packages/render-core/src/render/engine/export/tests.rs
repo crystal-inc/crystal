@@ -144,6 +144,24 @@ fn read_px(surface: &mut Surface, x: i32, y: i32) -> [u8; 4] {
     px
 }
 
+fn read_image_px(image: &Image, x: i32, y: i32) -> [u8; 4] {
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let mut px = [0u8; 4];
+    assert!(image.read_pixels(
+        &info,
+        &mut px,
+        4,
+        (x, y),
+        skia_safe::image::CachingHint::Allow
+    ));
+    px
+}
+
 /// The ctx-agnostic export paint core + PNG/JPEG encode, exercised on a CPU
 /// raster surface (no GPU context in `cargo test`). Pins: the encoded bytes are
 /// a valid PNG whose dimensions are exactly `bounds × scale`, the interior is
@@ -277,9 +295,9 @@ fn slice_region_composes_the_scene_then_crops_without_painting_its_guide() {
     .expect("png bytes");
     let decoded = Image::from_encoded(skia_safe::Data::new_copy(&png)).expect("decode png");
     assert_eq!((decoded.width(), decoded.height()), (20, 10));
-    assert_eq!(&read_px(&mut surface, 10, 5)[0..3], &[0, 0, 255]);
+    assert_eq!(&read_image_px(&decoded, 10, 5)[0..3], &[0, 0, 255]);
     assert_eq!(
-        &read_px(&mut surface, 1, 5)[0..3],
+        &read_image_px(&decoded, 1, 5)[0..3],
         &[255, 0, 0],
         "content outside the blue node remains the lower red root, never the green Slice guide",
     );

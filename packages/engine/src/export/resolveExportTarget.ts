@@ -1,5 +1,4 @@
 import { getNodeVisualBounds } from '../geometry/bounds';
-import { nodeWorldAffine, type Affine2D } from '../geometry/affine';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import { getExportConfig } from '../nodes/typeConfig';
 
@@ -13,15 +12,14 @@ export interface NodeSubtreeExportTarget {
 
 /**
  * A Slice owns this transformed document-space crop region. It deliberately
- * carries no content-selection flag: exporters compose the scene first, map it
- * through `worldTransform`, and crop to the local `width × height` box last.
+ * carries no content-selection flag: exporters compose the scene first and
+ * crop to the node's transformed local `width × height` box last.
  */
 export interface SliceRegionExportTarget {
   readonly kind: 'slice-region';
   readonly nodeId: string;
   readonly width: number;
   readonly height: number;
-  readonly worldTransform: Affine2D;
 }
 
 export type ResolvedExportTarget =
@@ -44,7 +42,6 @@ export function resolveExportTarget(
       nodeId,
       width,
       height,
-      worldTransform: nodeWorldAffine(graph, nodeId),
     };
   }
 
