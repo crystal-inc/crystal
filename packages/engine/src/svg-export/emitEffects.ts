@@ -54,13 +54,16 @@ export function emitEffectsFilter(
   const prims: string[] = [];
   for (const e of effects) {
     if (!e.visible) continue;
-    if ((e.spread ?? 0) !== 0) {
+    // CRY-88's never-silent tightening is scoped to document-region export.
+    // Ordinary subtree SVG reporting is an established public behavior and the
+    // ticket explicitly requires it to remain unchanged.
+    if (bounds && (e.spread ?? 0) !== 0) {
       ctx.addDegradation(
         'effect-property-unsupported',
         `${e.type} spread is not represented in SVG`,
       );
     }
-    if (e.blendMode && e.blendMode !== 'normal') {
+    if (bounds && e.blendMode && e.blendMode !== 'normal') {
       ctx.addDegradation(
         'blend-mode-unsupported',
         `${e.type} effect blend mode "${e.blendMode}" is not represented in SVG`,

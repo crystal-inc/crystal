@@ -103,4 +103,21 @@ describe('emitEffectsFilter', () => {
       },
     ]);
   });
+
+  it('preserves ordinary subtree reporting for shadow properties', () => {
+    const ctx = makeCtx();
+    emitEffectsFilter(
+      [
+        {
+          type: 'dropShadow',
+          visible: true,
+          radius: 4,
+          spread: 4,
+          blendMode: 'multiply',
+        },
+      ],
+      ctx,
+    );
+    expect(ctx.degradations).toEqual([]);
+  });
 });
