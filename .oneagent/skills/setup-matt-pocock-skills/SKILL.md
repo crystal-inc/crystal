@@ -9,6 +9,7 @@ disable-model-invocation: true
 Scaffold the per-repo configuration that the engineering skills assume:
 
 - **Issue tracker** — where issues live (GitHub by default; local markdown is also supported out of the box)
+- **Publication metadata** — optional provenance label and project routing for issues the skills create
 - **Triage labels** — optional strings used for the five canonical triage roles
 - **Domain docs** — where `CONTEXT.md` and ADRs live, and the consumer rules for reading them
 
@@ -27,6 +28,8 @@ Look at the current repo to understand its starting state. Read whatever exists;
 - `.oneagent/context/issue-tracker.md`, `.oneagent/context/domain.md`, and
   `.oneagent/context/triage-labels.md` — does this skill's prior output already
   exist?
+- For a real tracker, its current labels and non-archived projects — can created
+  issues carry provenance and be routed without hard-coded IDs?
 - `.scratch/` — sign that a local-markdown issue tracker convention is already in use
 - Is the `triage` skill installed? (a `triage` skill folder alongside this one, or `triage` in your available skills.) This decides whether Section B runs at all.
 - Monorepo signals — a `pnpm-workspace.yaml`, a `workspaces` field in `package.json`, or a populated `packages/*` with its own `src/`. Present only in a genuinely large multi-package repo; their absence means single-context, which is almost every repo.
@@ -58,6 +61,19 @@ contents, and search results are not exact membership.
 The GitHub and GitLab templates carry a "PRs as a request surface" flag,
 defaulted **off** — leave it off and don't raise it; a user who wants external
 PRs in the triage queue can flip the flag in the file later.
+
+For a real tracker, finish Section A by offering publication metadata for
+issues created by `to-spec`, `to-tickets`, and `wayfinder`:
+
+- an optional creator label; reuse it when present, or create it after the user
+  approves its exact name. Apply it only when creating an issue; preserve every
+  pre-existing parent's labels;
+- optional project routing based on the issue family's primary delivery
+  surface; fetch live non-archived projects, select once for the parent spec or
+  map, and make every child inherit it. Record that ambiguity requires one user
+  question and that the agent never creates a project implicitly.
+
+Keep provenance labels separate from the triage vocabulary in Section B.
 
 **Section B — Triage label vocabulary.** Skip this section entirely if the
 `triage` skill isn't installed (exploration told you) — an uninstalled skill
@@ -141,7 +157,8 @@ scratch using the user's description. Include concrete ticket execution
 operations: publish children beneath a parent spec, persist a manifest listing
 their exact identifiers, return a stable handle containing its locator and
 SHA-256 digest, fetch exact membership and blocking relations, detect manifest
-drift, and update active and completed states.
+drift, and update active and completed states. Include the approved publication
+metadata contract when the tracker supports labels or projects.
 
 ### 5. Done
 

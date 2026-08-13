@@ -74,6 +74,11 @@ containing the parent spec and exact approved ticket identifiers. Return its
 stable **ticket-set handle**, including a SHA-256 content digest so later edits
 cannot silently change the approved set.
 
+Apply the tracker's publication metadata contract to every created ticket.
+Treat the approved set as one issue family: inherit the parent project's exact
+project, or select one project once from the parent scope when it has none.
+Treat a pre-existing parent as manual: preserve its labels and metadata.
+
 Never resolve membership by taking every child of a parent or every file in a
 directory; unrelated or later tickets must not silently enter the approved set.
 
