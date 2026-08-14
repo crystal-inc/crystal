@@ -5,6 +5,8 @@ import type {
   TransportOutcome,
 } from '../ExportTransport';
 import { copyWasmExportBuffer } from '../result';
+import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
+import { decodeRasterExportStatus } from '../rasterExportStatus';
 import { ExportStepScheduler } from './ExportStepScheduler';
 
 export interface RenderCoreExportExports {
@@ -30,6 +32,11 @@ export interface RenderCoreExportExports {
   _export_take(id: number): number;
   _export_take_len(): number;
   _export_node_pdf(id: number, contentsOnly: number): number;
+  _export_node_pdf_begin(id: number, contentsOnly: number): number;
+  _export_node_pdf_job_status(id: number): number;
+  _export_node_pdf_take(id: number): number;
+  _export_node_pdf_cancel(id: number): void;
+  _export_node_pdf_status(): number;
   _export_node_pdf_len(): number;
   _export_node_pdf_report(): number;
   _export_node_pdf_report_len(): number;
@@ -43,21 +50,24 @@ export interface ExportScheduler {
 
 interface PendingRequest {
   readonly resolve: (outcome: TransportOutcome) => void;
+  readonly kind: 'raster' | 'pdf';
   cancelSent: boolean;
 }
 
-const STATUS_UNKNOWN = 0;
-const STATUS_QUEUED = 1;
-const STATUS_ACTIVE = 2;
-const STATUS_COMPLETED = 3;
-const STATUS_REJECTED = 4;
-const STATUS_CANCELLED = 5;
-const STATUS_FAILED = 6;
+function unsignedWasmRequestId(rawId: number): number | null {
+  if (
+    !Number.isInteger(rawId) ||
+    rawId < -0x80000000 ||
+    rawId > 0xffffffff
+  ) {
+    return null;
+  }
+  return rawId >>> 0;
+}
 
 export class WasmExportTransport implements ExportTransport {
   private readonly pending = new Map<number, PendingRequest>();
   private disposed = false;
-  private nextImmediateId = -1;
   private readonly mod: RenderCoreExportExports;
   private readonly scheduler: ExportScheduler;
 
@@ -101,7 +111,7 @@ export class WasmExportTransport implements ExportTransport {
     const result = new Promise<TransportOutcome>((next) => {
       resolve = next;
     });
-    const pending: PendingRequest = { resolve, cancelSent: false };
+    const pending: PendingRequest = { resolve, kind: 'raster', cancelSent: false };
     this.pending.set(id, pending);
     this.schedulePump();
 
@@ -159,25 +169,30 @@ export class WasmExportTransport implements ExportTransport {
   }
 
   private submitPdf(request: Extract<ExportRequest, { kind: 'pdf' }>): ExportTicket {
-    const id = this.nextImmediateId--;
-    let outcome: TransportOutcome;
-    try {
-      const ptr = this.mod._export_node_pdf(request.nodeId, request.contentsOnly ? 1 : 0);
-      const len = this.mod._export_node_pdf_len();
-      const bytes = copyWasmExportBuffer(this.mod, ptr, len);
-      // Read in the same call: the buffer holds the report for the export just
-      // produced, and a later call would describe a different one.
-      const reportJson = this.readReport();
-      outcome = bytes
-        ? { kind: 'completed', bytes, reportJson }
-        : { kind: 'failed', detail: 'render-core produced an empty PDF buffer' };
-    } catch (error) {
-      outcome = {
-        kind: 'failed',
-        detail: `render-core PDF export failed: ${error instanceof Error ? error.message : String(error)}`,
-      };
+    const rawId = this.mod._export_node_pdf_begin(
+      request.nodeId,
+      request.contentsOnly ? 1 : 0,
+    );
+    const id = unsignedWasmRequestId(rawId);
+    if (id === null || this.pending.has(id)) {
+      throw new Error(`render-core returned an invalid PDF export request id (${rawId})`);
     }
-    return { id, result: Promise.resolve(outcome), cancel() {} };
+    let resolve!: (outcome: TransportOutcome) => void;
+    const result = new Promise<TransportOutcome>((next) => {
+      resolve = next;
+    });
+    const pending: PendingRequest = { resolve, kind: 'pdf', cancelSent: false };
+    this.pending.set(id, pending);
+    this.schedulePump();
+    return {
+      id,
+      result,
+      cancel: () => {
+        if (pending.cancelSent || !this.pending.has(id)) return;
+        this.cancelAccepted(id, pending);
+        this.settle(id, pending, { kind: 'cancelled' });
+      },
+    };
   }
 
   private schedulePump(): void {
@@ -198,11 +213,15 @@ export class WasmExportTransport implements ExportTransport {
   };
 
   private settleFromStatus(id: number, pending: PendingRequest): void {
-    switch (this.mod._export_status(id)) {
-      case STATUS_QUEUED:
-      case STATUS_ACTIVE:
+    if (pending.kind === 'pdf') {
+      this.settlePdfFromStatus(id, pending);
+      return;
+    }
+    const status = decodeRasterExportStatus(this.mod._export_status(id));
+    switch (status.kind) {
+      case 'pending':
         return;
-      case STATUS_COMPLETED: {
+      case 'completed': {
         const ptr = this.mod._export_take(id);
         const len = this.mod._export_take_len();
         const bytes = copyWasmExportBuffer(this.mod, ptr, len);
@@ -215,19 +234,11 @@ export class WasmExportTransport implements ExportTransport {
         );
         return;
       }
-      case STATUS_REJECTED:
+      case 'outcome':
         this.retire(id);
-        this.settle(id, pending, { kind: 'rejected' });
+        this.settle(id, pending, status.outcome);
         return;
-      case STATUS_CANCELLED:
-        this.retire(id);
-        this.settle(id, pending, { kind: 'cancelled' });
-        return;
-      case STATUS_FAILED:
-        this.retire(id);
-        this.settle(id, pending, { kind: 'failed', detail: 'render-core export failed' });
-        return;
-      case STATUS_UNKNOWN:
+      case 'unknown':
       default:
         this.failAccepted(
           id,
@@ -236,6 +247,31 @@ export class WasmExportTransport implements ExportTransport {
           new Error('render-core lost the addressed export request'),
         );
     }
+  }
+
+  private settlePdfFromStatus(id: number, pending: PendingRequest): void {
+    const code = this.mod._export_node_pdf_job_status(id);
+    if (code === 1 || code === 2) return;
+    const terminal = decodePdfTerminalStatus(code);
+    if (terminal.kind === 'completed') {
+      const ptr = this.mod._export_node_pdf_take(id);
+      const bytes = copyWasmExportBuffer(this.mod, ptr, this.mod._export_node_pdf_len());
+      const reportJson = this.readReport();
+      this.settle(
+        id,
+        pending,
+        bytes
+          ? { kind: 'completed', bytes, reportJson }
+          : { kind: 'failed', detail: 'render-core produced an empty PDF buffer' },
+      );
+      return;
+    }
+    if (terminal.kind === 'error') {
+      this.mod._export_node_pdf_take(id);
+      this.settle(id, pending, { ...terminal.outcome, reportJson: this.readReport() });
+      return;
+    }
+    this.failAccepted(id, pending, 'PDF status', new Error('render-core lost the PDF export'));
   }
 
   private settle(id: number, pending: PendingRequest, outcome: TransportOutcome): void {
@@ -247,12 +283,19 @@ export class WasmExportTransport implements ExportTransport {
   private cancelAccepted(id: number, pending: PendingRequest): void {
     if (pending.cancelSent) return;
     pending.cancelSent = true;
-    this.mod._export_cancel(id);
+    if (pending.kind === 'pdf') this.mod._export_node_pdf_cancel(id);
+    else this.mod._export_cancel(id);
   }
 
   private retire(id: number): void {
-    this.mod._export_take(id);
-    this.mod._export_take_len();
+    const pending = this.pending.get(id);
+    if (pending?.kind === 'pdf') {
+      this.mod._export_node_pdf_take(id);
+      this.mod._export_node_pdf_len();
+    } else {
+      this.mod._export_take(id);
+      this.mod._export_take_len();
+    }
   }
 
   private failAccepted(

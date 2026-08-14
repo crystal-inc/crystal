@@ -54,4 +54,13 @@ describe('buildReports', () => {
     const [, , penpot] = buildReports(new Set(['node.create.line']));
     expect(penpot!.unavailable).toEqual(['node.create.line']);
   });
+
+  it('reports target-restricted PDF export as conditional', () => {
+    const reports = buildReports(new Set(['node.export.pdf']));
+    for (const report of reports) {
+      expect(report.entries[0]?.support).toBe('conditional');
+      expect(report.unavailable).toEqual([]);
+    }
+    expect(formatReports(reports)).toContain('CONDITIONAL-TARGET');
+  });
 });

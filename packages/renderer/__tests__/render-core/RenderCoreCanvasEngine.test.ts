@@ -18,13 +18,19 @@ import {
   type ExportRequest,
   type RenderCoreExportExports,
 } from '../../src/render-core/readback/ExportChannel';
-import { registerAsset, clearAssetRegistry } from '../../src/render-core/channels/assetRegistry';
+import {
+  registerAsset,
+  clearAssetRegistry,
+} from '../../src/render-core/channels/assetRegistry';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import type { CanvasStateProvider } from '../../src/types';
-import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
+import type {
+  GesturePresence,
+  PresenceProvider,
+} from '../../src/core/PresenceProvider';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './delta/_deltaDecodeV2';
 import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 
@@ -92,10 +98,13 @@ function recordingCore(
       });
       return applyCodes.length > 0 ? applyCodes.shift()! : 0;
     },
-    setViewport: (x, y, scale) => calls.push({ kind: 'setViewport', x, y, scale }),
+    setViewport: (x, y, scale) =>
+      calls.push({ kind: 'setViewport', x, y, scale }),
     setChrome: (bytes) => calls.push({ kind: 'setChrome', len: bytes.length }),
-    setBackground: (bg, dot, pattern) => calls.push({ kind: 'setBackground', bg, dot, pattern }),
-    resizeSurface: (width, height) => calls.push({ kind: 'resizeSurface', width, height }),
+    setBackground: (bg, dot, pattern) =>
+      calls.push({ kind: 'setBackground', bg, dot, pattern }),
+    resizeSurface: (width, height) =>
+      calls.push({ kind: 'resizeSurface', width, height }),
     setModifier: () => calls.push({ kind: 'setModifier' }),
     setModifierBox: () => {},
     setModifierCorner: () => {},
@@ -119,7 +128,12 @@ function recordingCore(
  *  (e.g. a live `gesture/canvasBackground` override) for one local user. */
 function makePresence(keyed?: Record<string, unknown>): PresenceProvider {
   let local: GesturePresence | null = null;
+  const keyedState: Record<string, unknown> = { ...keyed };
   const subs = new Set<() => void>();
+  const keyedSubs = new Set<{
+    pattern: string;
+    cb: (userId: string, key: string, value: unknown) => void;
+  }>();
   return {
     getLocalPresence: () => local,
     setLocalPresence: (next: GesturePresence | null) => {
@@ -131,10 +145,29 @@ function makePresence(keyed?: Record<string, unknown>): PresenceProvider {
       subs.add(cb);
       return () => subs.delete(cb);
     },
-    setLocalKey: () => {},
+    setLocalKey: (key: string, value: unknown) => {
+      if (value === null) delete keyedState[key];
+      else keyedState[key] = value;
+      for (const sub of keyedSubs) {
+        const matches = sub.pattern.endsWith('*')
+          ? key.startsWith(sub.pattern.slice(0, -1))
+          : key === sub.pattern;
+        if (matches) sub.cb('local', key, value);
+      }
+    },
     setSharedKey: () => {},
-    getKeyedPresences: () => (keyed ? new Map([['local', keyed]]) : new Map()),
-    subscribeKeyed: () => () => {},
+    getKeyedPresences: () =>
+      Object.keys(keyedState).length > 0
+        ? new Map([['local', { ...keyedState }]])
+        : new Map(),
+    subscribeKeyed: (
+      pattern: string,
+      cb: (userId: string, key: string, value: unknown) => void,
+    ) => {
+      const sub = { pattern, cb };
+      keyedSubs.add(sub);
+      return () => keyedSubs.delete(sub);
+    },
   } as unknown as PresenceProvider;
 }
 
@@ -364,7 +397,10 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
     Object.defineProperty(container, 'clientWidth', { value: 800 });
     Object.defineProperty(container, 'clientHeight', { value: 600 });
     engine.init(container, sp.provider, makePresence());
-    expect(mqListeners.length, 'the engine arms a dpr media-query watch').toBeGreaterThan(0);
+    expect(
+      mqListeners.length,
+      'the engine arms a dpr media-query watch',
+    ).toBeGreaterThan(0);
 
     // The monitor move: dpr flips to 2, CSS size unchanged, NO ResizeObserver.
     vi.stubGlobal('devicePixelRatio', 2);
@@ -457,7 +493,9 @@ describe('RenderCoreCanvasEngine', () => {
     flushFrames(1);
 
     const kinds = calls.map((call) => call.kind);
-    expect(kinds.indexOf('setBackground')).toBeLessThan(kinds.indexOf('render'));
+    expect(kinds.indexOf('setBackground')).toBeLessThan(
+      kinds.indexOf('render'),
+    );
 
     engine.destroy();
   });
@@ -490,6 +528,70 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
+  it('a canvas-background keyed-presence update wakes the sleeping engine and pushes the live color', () => {
+    const { core, calls } = recordingCore();
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    const presence = makePresence();
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new ViewportManager(engine.viewportSink));
+    engine.systems.register(new SpatialIndexSystem());
+
+    engine.init(document.createElement('div'), provider, presence);
+    flushFrames(1);
+    calls.length = 0;
+
+    presence.setLocalKey(CANVAS_BACKGROUND_GESTURE_SLOT, {
+      color: '#ff0000',
+      pattern: 'plain',
+    });
+    flushFrames(1);
+
+    expect(calls.find((call) => call.kind === 'setBackground')).toEqual({
+      kind: 'setBackground',
+      bg: 0xff0000,
+      dot: 0xcccccc,
+      pattern: 1,
+    });
+
+    engine.destroy();
+  });
+
+  it('a committed canvas-background change wakes the sleeping engine and pushes the new theme', () => {
+    const { core, calls } = recordingCore();
+    const graph = seedGraph();
+    const sp = makeStateProvider(graph);
+    let background = 0xf5f5f5;
+    sp.provider.getTheme = () => ({
+      theme: 'light',
+      dotColor: 0xcccccc,
+      background,
+      selectionColor: 0x0d99ff,
+      backgroundPattern: 'plain',
+      canvasColor: `#${background.toString(16).padStart(6, '0')}`,
+    });
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new ViewportManager(engine.viewportSink));
+    engine.systems.register(new SpatialIndexSystem());
+
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    flushFrames(1);
+    calls.length = 0;
+
+    background = 0x336699;
+    sp.fire();
+    flushFrames(1);
+
+    expect(calls.find((call) => call.kind === 'setBackground')).toEqual({
+      kind: 'setBackground',
+      bg: 0x336699,
+      dot: 0xcccccc,
+      pattern: 1,
+    });
+
+    engine.destroy();
+  });
+
   it('emits an INCREMENTAL delta on a subsequent frame (not a per-frame re-bulk)', () => {
     const { core, calls } = recordingCore();
     const graph = seedGraph();
@@ -510,7 +612,9 @@ describe('RenderCoreCanvasEngine', () => {
 
     const applies = calls.filter((c) => c.kind === 'applyDeltas');
     expect(applies.length).toBeGreaterThan(0);
-    expect(applies.every((c) => c.kind === 'applyDeltas' && c.bulk === false)).toBe(true);
+    expect(
+      applies.every((c) => c.kind === 'applyDeltas' && c.bulk === false),
+    ).toBe(true);
 
     engine.destroy();
   });
@@ -569,7 +673,15 @@ describe('RenderCoreCanvasEngine', () => {
 
     const viewports = calls.filter((c) => c.kind === 'setViewport');
     expect(viewports.length).toBeGreaterThan(0);
-    expect(viewports.some((c) => c.kind === 'setViewport' && c.x === -75 && c.y === 37.5 && c.scale === 2)).toBe(true);
+    expect(
+      viewports.some(
+        (c) =>
+          c.kind === 'setViewport' &&
+          c.x === -75 &&
+          c.y === 37.5 &&
+          c.scale === 2,
+      ),
+    ).toBe(true);
 
     engine.destroy();
   });
@@ -604,7 +716,11 @@ describe('RenderCoreCanvasEngine', () => {
      * scripts `[0, ...]` so the init frame succeeds normally and the scripted
      * failure codes land on the frame the test actually drives.
      */
-    function initPastBulk(core: RenderCoreHandle, calls: CoreCall[], graph: SceneGraph) {
+    function initPastBulk(
+      core: RenderCoreHandle,
+      calls: CoreCall[],
+      graph: SceneGraph,
+    ) {
       const sp = makeStateProvider(graph);
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
       engine.systems.register(new SpatialIndexSystem());
@@ -782,7 +898,11 @@ describe('RenderCoreCanvasEngine', () => {
     it('drives K Partial frames then a Full one and reports drained', () => {
       // render() returns Partial twice then Full → settleToFull loops 3 times
       // (K+1, K = 2) and reports drained.
-      const { core, calls } = recordingCore([RENDER_PARTIAL, RENDER_PARTIAL, RENDER_FULL]);
+      const { core, calls } = recordingCore([
+        RENDER_PARTIAL,
+        RENDER_PARTIAL,
+        RENDER_FULL,
+      ]);
       const graph = seedGraph();
       const sp = makeStateProvider(graph);
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
@@ -1128,7 +1248,8 @@ describe('RenderCoreCanvasEngine', () => {
         setModifierCorner: () => {},
         registerFont: () => {},
         registerAsset: (id, bytes) => encoded.push({ id, len: bytes.length }),
-        registerAssetRgba: (id, px, w, h) => rgba.push({ id, len: px.length, w, h }),
+        registerAssetRgba: (id, px, w, h) =>
+          rgba.push({ id, len: px.length, w, h }),
         cleanModifiers: () => {},
         render: () => 0,
         isContextLost: () => false,
@@ -1142,7 +1263,10 @@ describe('RenderCoreCanvasEngine', () => {
 
     /** Stub `createImageBitmap` + `OffscreenCanvas` to decode to a `w×h` bitmap. */
     function stubOffThreadDecode(w: number, h: number): void {
-      vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: w, height: h, close: () => {} }));
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn().mockResolvedValue({ width: w, height: h, close: () => {} }),
+      );
       const data = new Uint8ClampedArray(w * h * 4).fill(200);
       class FakeOffscreenCanvas {
         constructor(
@@ -1196,7 +1320,10 @@ describe('RenderCoreCanvasEngine', () => {
     it('falls back to the ENCODED push when off-thread decode fails', async () => {
       // A malformed/unsupported image: createImageBitmap rejects → the engine
       // falls back to the encoded push so render-core still gets a chance to paint.
-      vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('bad')));
+      vi.stubGlobal(
+        'createImageBitmap',
+        vi.fn().mockRejectedValue(new Error('bad')),
+      );
       class FakeOffscreenCanvas {
         getContext() {
           return {
@@ -1254,7 +1381,9 @@ describe('RenderCoreCanvasEngine', () => {
 
   describe('frame-metrics sink (dev-tools profiler feed)', () => {
     /** A zero-valued snapshot with the one field a test wants set, for assertions. */
-    function snapshotWith(over: Partial<FrameMetricsSnapshot>): FrameMetricsSnapshot {
+    function snapshotWith(
+      over: Partial<FrameMetricsSnapshot>,
+    ): FrameMetricsSnapshot {
       const zero = {
         frameType: 0,
         tilesPainted: 0,
@@ -1557,6 +1686,11 @@ describe('RenderCoreCanvasEngine', () => {
         },
         _export_take_len: () => takeLen,
         _export_node_pdf: () => PTR,
+        _export_node_pdf_status: () => 3,
+        _export_node_pdf_begin: () => 0x80000000,
+        _export_node_pdf_job_status: () => 3,
+        _export_node_pdf_take: () => PTR,
+        _export_node_pdf_cancel: () => {},
         _export_node_pdf_len: () => payload.length,
         _export_node_pdf_report: () => 0,
         _export_node_pdf_report_len: () => 0,
@@ -1627,7 +1761,9 @@ describe('RenderCoreCanvasEngine', () => {
 
       const nodeId = graph.getRootIds()[0]!;
       const pool = decodeDeltas(deltas);
-      const interned = pool.sortedIds().find((id) => pool.get(id)?.kind === 'rect');
+      const interned = pool
+        .sortedIds()
+        .find((id) => pool.get(id)?.kind === 'rect');
       expect(interned).toBeDefined();
 
       const channel = engine.getExportChannel();
@@ -1694,7 +1830,9 @@ describe('RenderCoreCanvasEngine', () => {
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;
       const pool = decodeDeltas(deltas);
-      const interned = pool.sortedIds().find((id) => pool.get(id)?.kind === 'rect');
+      const interned = pool
+        .sortedIds()
+        .find((id) => pool.get(id)?.kind === 'rect');
 
       const channel = engine.getExportChannel();
       expect(channel).not.toBeNull();
@@ -1756,7 +1894,9 @@ describe('RenderCoreCanvasEngine', () => {
 
       const g2NodeId = graph2.getRootIds()[0]!;
       const pool = decodeDeltas(deltas);
-      const g2Interned = pool.sortedIds().find((id) => pool.get(id)?.kind === 'ellipse');
+      const g2Interned = pool
+        .sortedIds()
+        .find((id) => pool.get(id)?.kind === 'ellipse');
       expect(g2Interned).toBeDefined();
 
       calls.length = 0;
@@ -1833,7 +1973,10 @@ describe('RenderCoreCanvasEngine', () => {
       const { engine, graph } = initExportEngine(core);
       const nodeId = graph.getRootIds()[0]!;
       const oldChannel = engine.getExportChannel()!;
-      const oldExport = oldChannel.exportNode(nodeId, { scale: 1, format: 'png' });
+      const oldExport = oldChannel.exportNode(nodeId, {
+        scale: 1,
+        format: 'png',
+      });
 
       exportLifecycle.resetGeneration();
       engine.reapplyAfterRestore();
@@ -1864,7 +2007,9 @@ describe('RenderCoreCanvasEngine', () => {
         throw new Error('export step failed');
       };
       const { engine, graph } = initExportEngine(core);
-      const pending = engine.getExportChannel()!.exportNode(graph.getRootIds()[0]!, { scale: 1, format: 'png' });
+      const pending = engine
+        .getExportChannel()!
+        .exportNode(graph.getRootIds()[0]!, { scale: 1, format: 'png' });
       flushFrames(1);
       const result = await pending;
       expect(result.ok).toBe(false);
@@ -1919,7 +2064,9 @@ describe('per-frame push deduplication', () => {
     // Two push sites run in the same frame — `ViewportManager.update` inside
     // `systems.update`, then the explicit `pushViewport` that covers a drain
     // frame where systems did NOT run. They must not BOTH reach the core.
-    expect(calls.filter((c) => c.kind === 'setViewport')).toEqual([{ kind: 'setViewport', x: -75, y: 37.5, scale: 2 }]);
+    expect(calls.filter((c) => c.kind === 'setViewport')).toEqual([
+      { kind: 'setViewport', x: -75, y: 37.5, scale: 2 },
+    ]);
 
     engine.destroy();
   });

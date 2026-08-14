@@ -1,27 +1,34 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 import { Editor } from '@/features/editor/ui/editor';
 import { Panel } from '@/shared/panel';
 import {
   AppShell,
-  CANVAS_SIDEBAR_DEFAULT_WIDTH,
-  NAVIGATION_PANEL_DEFAULT_WIDTH,
+  CONTROL_HEIGHT,
   PROPERTIES_PANEL_DEFAULT_WIDTH,
+  RIGHT_PANEL_TOP,
   WORK_SURFACE_GUTTER,
-  useAppShellLeftPanelController,
+  TRAFFIC_LIGHT_RESERVE,
   useAppShellRightOverlayPanelController,
   useAppShellWorkSpaceController,
 } from '@/shared/app-shell';
-import { Sidebar } from './Sidebar';
+import { SidebarHomeView } from './SidebarHomeView';
 import { PrimaryToolbar } from './Toolbar';
 import { InspectorContent } from './Inspector';
-import { EditorZoomControl } from './InspectorControls';
+import {
+  CanvasInspectorTrigger,
+  CANVAS_INSPECTOR_ID,
+  EditorZoomControl,
+  useCanvasInspectorDisclosure,
+} from './InspectorControls';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import {
   useDisableBrowserZoom,
+  useInspectorContent,
+  usePages,
+  useSceneRootIds,
   useZoomKeyboard,
-  useInspectorVisible,
 } from '@/features/editor/core/hooks';
 import {
   EDITOR_STORAGE_KEYS,
@@ -43,14 +50,21 @@ import {
   useVariableManagerVisibilityValue,
 } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { VariablesSpace } from '@/features/variables/space';
+import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
-import { WorkSpaceContext } from './WorkSpaceContext';
+import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { TopBarPages } from './TopBarPages';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
+import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
+import {
+  PageTabConnectedWorkSurfaceFrame,
+  PageTabWorkSurfaceBridge,
+} from './page-tabs/PageTabWorkSurfaceBridge';
+import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -72,6 +86,8 @@ interface EditorWorkSurfaceStyle extends CSSProperties {
 const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
   '--app-shell-bg': 'var(--app-surface-bg)',
 };
+
+const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
 
 export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   useDisableBrowserZoom();
@@ -144,32 +160,23 @@ function PrimaryEditor({ back, forward }: NavigationActions) {
   );
 }
 
-/** The editor shell + canvas + chrome.
- *
- *  - Expanded (default): the docked sidebar, whose titlebar band carries the
- *    collapse toggle; the inspector is ALWAYS shown (page/preferences when
- *    nothing is selected).
- *  - Collapsed: the sidebar is hidden and the same titlebar controls float over
- *    the shell; the inspector appears only when there's something to inspect
- *    (`useInspectorVisible`). */
+/** The editor shell + canvas + chrome. */
 function PrimaryEditorBody({ back, forward }: NavigationActions) {
-  const inspectorVisible = useInspectorVisible();
   const canvasViewportRef = usePublishCanvasViewportRect();
-  // Controllers stay mounted independently of whether their visual panel is
-  // currently composed. Collapse and resize state therefore survive the
-  // editor's selection-driven panel gates.
-  const sidebarPanel = useAppShellLeftPanelController({
-    defaultWidth: CANVAS_SIDEBAR_DEFAULT_WIDTH,
-    persistence: editorPanelPersistence({
-      widthKey: EDITOR_STORAGE_KEYS.sidebarWidth,
-      collapsedKey: EDITOR_STORAGE_KEYS.sidebarCollapsed,
-    }),
-  });
+  const { background } = useCanvasPreferences();
+  const { pages, activePageId } = usePages();
+  const rootIds = useSceneRootIds();
   const inspectorPanel = useAppShellRightOverlayPanelController({
     persistence: editorPanelPersistence({
       widthKey: EDITOR_STORAGE_KEYS.inspectorWidth,
       collapsedKey: EDITOR_STORAGE_KEYS.inspectorCollapsed,
     }),
+  });
+  const inspectorContent = useInspectorContent();
+  const inspectorDisclosure = useCanvasInspectorDisclosure({
+    content: inspectorContent,
+    panelCollapsed: inspectorPanel.state.collapsed,
+    togglePanel: inspectorPanel.actions.toggle,
   });
   const workSpacePanel = useAppShellWorkSpaceController({
     persistence: editorPanelPersistence({
@@ -179,41 +186,30 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   });
   // The space's own panel context is scoped to the work row. Chrome that lives
   // outside it (the left panel's nav) toggles the space through this value.
-  const workSpace = useMemo(
-    () => ({
-      open: !workSpacePanel.state.collapsed,
-      toggle: workSpacePanel.actions.toggle,
-    }),
-    [workSpacePanel.state.collapsed, workSpacePanel.actions],
-  );
-  const [sidebarEntering, setSidebarEntering] = useState(
-    () => !sidebarPanel.state.collapsed,
-  );
-  const sidebarCollapsed = sidebarPanel.state.collapsed;
-  const inspectorComposed = !sidebarCollapsed || inspectorVisible;
-  const sidebarEntryStyle = sidebarEntering
-    ? ({
-        '--app-shell-panel-entry-width': `${Math.min(
-          NAVIGATION_PANEL_DEFAULT_WIDTH,
-          sidebarPanel.state.width,
-        )}px`,
-      } as CSSProperties)
-    : undefined;
-  const sidebarSurfaceStyle = {
-    ...EDITOR_CHROME_SURFACE_STYLE,
-    ...sidebarEntryStyle,
-  };
+  const workSpace = useWorkSpaceValue({
+    open: !workSpacePanel.state.collapsed,
+    toggle: workSpacePanel.actions.toggle,
+  });
+  const activeView = workSpace.view;
+  const activeTask =
+    activeView.kind === 'chat'
+      ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)
+      : null;
+  const activePage = pages.find((page) => page.id === activePageId);
+  const showEmptyCanvasIntro =
+    activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
+  const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Variables';
 
   return (
     <Editor.Provider>
       <AppShell.Provider
         state={{
-          leftCollapsed: sidebarCollapsed,
-          rightCollapsed: inspectorPanel.state.collapsed,
+          leftCollapsed: !workSpace.open,
+          rightCollapsed: inspectorDisclosure.collapsed,
         }}
         actions={{
-          toggleLeft: sidebarPanel.actions.toggle,
-          toggleRight: inspectorPanel.actions.toggle,
+          toggleLeft: workSpacePanel.actions.toggle,
+          toggleRight: inspectorDisclosure.toggleInspector,
           back,
           forward,
         }}
@@ -231,108 +227,159 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
               <Editor.Canvas />
             </div>
 
-            <AppShell.LeftPanel.CollapsedControls />
-
             <AppShell.Main
               className='pointer-events-none'
               style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
             >
               <Editor.Content>
-                <Panel.Provider {...sidebarPanel}>
-                  <AppShell.LeftPanel aria-label='Sidebar'>
-                    <Panel.Docked
-                      as='div'
-                      className={
-                        sidebarEntering ? 'app-shell-panel-enter' : undefined
-                      }
-                      style={sidebarSurfaceStyle}
-                      onAnimationEnd={(event) => {
-                        if (event.target === event.currentTarget) {
-                          setSidebarEntering(false);
-                        }
-                      }}
+                <PageTabWorkSurfaceBridge canvasColor={background.color}>
+                  <div className='flex flex-col flex-1 min-w-0'>
+                    <AppShell.TopBar
+                      aria-label='Editor titlebar'
+                      style={EDITOR_CHROME_SURFACE_STYLE}
                     >
-                      <AppShell.LeftPanel.Titlebar />
-                      <Sidebar />
-                    </Panel.Docked>
-                  </AppShell.LeftPanel>
-                </Panel.Provider>
-
-                <div className='flex flex-col flex-1 min-w-0'>
-                  <AppShell.TopBar
-                    aria-label='Editor titlebar'
-                    style={EDITOR_CHROME_SURFACE_STYLE}
-                  >
-                    <TopBarWorkspace collapsed={sidebarCollapsed} />
-                    {/* Layout centering preserves native accessibility geometry. */}
-                    <div className='pointer-events-none absolute inset-x-0 top-0 flex h-full justify-center'>
-                      <div className='pointer-events-auto max-w-[50vw]'>
-                        <TopBarPages />
+                      {workSpace.open ? (
+                        <div
+                          className='pointer-events-auto flex h-full min-w-0 shrink-0 items-center gap-1.5'
+                          data-editor-work-space-titlebar
+                          style={{
+                            width: workSpacePanel.state.width,
+                            paddingLeft: TRAFFIC_LIGHT_RESERVE,
+                            paddingRight: WORK_SURFACE_GUTTER,
+                          }}
+                        >
+                          {activeTask ? (
+                            <AiChatHeader
+                              task={activeTask}
+                              onRename={(title) =>
+                                workSpace.renameTask(activeTask.id, title)
+                              }
+                              onDuplicate={() =>
+                                workSpace.duplicateTask(activeTask.id)
+                              }
+                              onDelete={() =>
+                                workSpace.removeTask(activeTask.id)
+                              }
+                            />
+                          ) : (
+                            <div className='min-w-0 flex-1' />
+                          )}
+                          <AppShell.PanelToggle
+                            side='left'
+                            surface='raised'
+                            expandedLabel={closeWorkSpaceLabel}
+                          />
+                        </div>
+                      ) : null}
+                      <div
+                        className='pointer-events-none flex h-full min-w-0 flex-1 items-center'
+                        data-editor-canvas-titlebar
+                        style={{ paddingLeft: WORK_SURFACE_GUTTER }}
+                      >
+                        <TopBarWorkspace panelCloseVisible={workSpace.open} />
+                        <div className='pointer-events-none ml-3 flex h-full min-w-0 items-center'>
+                          <div className='pointer-events-auto max-w-[50vw]'>
+                            <TopBarPages />
+                          </div>
+                        </div>
+                        <ModeSwitcher />
+                        {/* Trailing cluster, sized to the properties-panel column so
+                          it lines up with the inspector below. Play closes the bar. */}
+                        <div
+                          className='pointer-events-auto ml-auto mr-3 flex h-full shrink-0 items-center justify-end gap-1.5'
+                          style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
+                        >
+                          <TopBarResources />
+                          <TopBarPlay />
+                        </div>
                       </div>
-                    </div>
-                    <ModeSwitcher />
-                    {/* Trailing cluster, sized to the properties-panel column so
-                        it lines up with the inspector below. Play closes the bar. */}
-                    <div
-                      className='pointer-events-auto ml-auto mr-3 flex h-full shrink-0 items-center justify-end gap-1.5'
-                      style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
-                    >
-                      <TopBarResources />
-                      <TopBarPlay />
-                    </div>
-                  </AppShell.TopBar>
-                  {/* The work row. The space and the canvas frame are flex
+                    </AppShell.TopBar>
+                    {/* The work row. The space and the canvas frame are flex
                       siblings, so opening the space narrows the canvas by
                       taking the width — the frame republishes its own rect. */}
-                  <div className='flex min-h-0 min-w-0 flex-1'>
-                    <Panel.Provider {...workSpacePanel}>
-                      <AppShell.WorkSpace aria-label='Variables'>
-                        <VariablesSpace />
-                      </AppShell.WorkSpace>
-                    </Panel.Provider>
-                    <AppShell.WorkSurfaceFrame
-                      leftInset={sidebarCollapsed ? WORK_SURFACE_GUTTER : 0}
-                      shadow='inset'
-                      style={EDITOR_WORK_SURFACE_STYLE}
-                      surfaceRef={canvasViewportRef}
-                    />
+                    <div className='flex min-h-0 min-w-0 flex-1'>
+                      <Panel.Provider {...workSpacePanel}>
+                        <AppShell.WorkSpace
+                          aria-label={activeTask ? 'AI chat' : 'Variables'}
+                          variant={activeTask ? 'flush' : 'framed'}
+                        >
+                          {activeTask ? (
+                            <AiChatSpace
+                              key={activeTask.id}
+                              task={activeTask}
+                              onSendMessage={(content) =>
+                                workSpace.sendMessage(activeTask.id, content)
+                              }
+                            />
+                          ) : (
+                            <VariablesSpace />
+                          )}
+                        </AppShell.WorkSpace>
+                      </Panel.Provider>
+                      <PageTabConnectedWorkSurfaceFrame
+                        leftInset={WORK_SURFACE_GUTTER}
+                        shadow='inset'
+                        style={EDITOR_WORK_SURFACE_STYLE}
+                        surfaceRef={canvasViewportRef}
+                      >
+                        {showEmptyCanvasIntro ? <EmptyCanvasIntro /> : null}
+                        <SidebarHomeView />
+                        <div
+                          className='pointer-events-none absolute inset-x-0 z-50 flex justify-center'
+                          style={{
+                            bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
+                          }}
+                        >
+                          <div className='pointer-events-auto'>
+                            <PrimaryToolbar
+                              key={activePageId ?? 'no-active-page'}
+                              forceAiOpen={showEmptyCanvasIntro}
+                            />
+                          </div>
+                        </div>
+                      </PageTabConnectedWorkSurfaceFrame>
+                    </div>
                   </div>
-                </div>
+                </PageTabWorkSurfaceBridge>
               </Editor.Content>
             </AppShell.Main>
 
-            {inspectorComposed && (
-              <>
-                <Panel.Provider {...inspectorPanel}>
-                  <AppShell.RightPanel.Overlay aria-label='Inspector'>
-                    <AppShell.RightPanel.Surface>
-                      <InspectorContent />
-                    </AppShell.RightPanel.Surface>
-                  </AppShell.RightPanel.Overlay>
-                </Panel.Provider>
-
-                <AppShell.RightPanel.Controls>
-                  <EditorZoomControl />
-                  <AppShell.PanelToggle
-                    side='right'
-                    collapsedLabel='Show inspector'
-                    expandedLabel='Hide inspector'
-                  />
-                </AppShell.RightPanel.Controls>
-              </>
-            )}
-
-            {/* Layout centering preserves native accessibility geometry. */}
-            <div
-              className='pointer-events-none fixed inset-x-0 z-50 flex justify-center'
-              style={{
-                bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
+            <Panel.Provider
+              {...inspectorPanel}
+              state={{
+                ...inspectorPanel.state,
+                topOffset: inspectorDisclosure.showCanvasTrigger
+                  ? CANVAS_INSPECTOR_PANEL_TOP
+                  : inspectorPanel.state.topOffset,
               }}
             >
-              <div className='pointer-events-auto'>
-                <PrimaryToolbar />
+              <AppShell.RightPanel.Overlay
+                id={CANVAS_INSPECTOR_ID}
+                aria-label='Inspector'
+              >
+                <AppShell.RightPanel.Surface height='content'>
+                  <InspectorContent />
+                </AppShell.RightPanel.Surface>
+              </AppShell.RightPanel.Overlay>
+            </Panel.Provider>
+
+            <AppShell.RightPanel.Controls className='flex-col items-stretch'>
+              <div className='flex items-center gap-2'>
+                <EditorZoomControl />
+                <AppShell.PanelToggle
+                  side='right'
+                  surface='raised'
+                  collapsedLabel='Show inspector'
+                  expandedLabel='Hide inspector'
+                />
               </div>
-            </div>
+              {inspectorDisclosure.showCanvasTrigger ? (
+                <CanvasInspectorTrigger
+                  expanded={!inspectorDisclosure.collapsed}
+                  onToggle={inspectorDisclosure.toggleCanvas}
+                />
+              ) : null}
+            </AppShell.RightPanel.Controls>
           </AppShell.Frame>
         </WorkSpaceContext>
       </AppShell.Provider>

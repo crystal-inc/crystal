@@ -3,6 +3,7 @@ import {
   CAPABILITIES,
   type CapabilityDescriptor,
   type NonOperationProbe,
+  type RuntimeRouteProbe,
 } from '../../src/capabilities/descriptor';
 import { HOST_IDS, type HostId } from '../../src/host';
 import { analyzeSource } from '../../src/cli/analyze';
@@ -31,7 +32,10 @@ import { makeSideChannelRuntime } from '../frontends/facade/_fakeSideChannelRunt
 import { stubActionRunner } from '../frontends/facade/_fakeUi';
 import { makeFakeSessionBackend, rich } from '../session/_fakeSessionBackend';
 import { openPluginSession } from '../../src/frontends/session/openPluginSession';
-import type { PluginModule } from '../../src/frontends/session/types';
+import type {
+  NeutralExportFormat,
+  PluginModule,
+} from '../../src/frontends/session/types';
 import { flexChildLayout, flexLayout } from '../../src/flexLayout';
 
 type AdapterProbe =
@@ -106,9 +110,43 @@ async function probeRichRead(probe: NonOperationProbe, host: HostId): Promise<vo
   });
 }
 
-async function probeExport(format: 'png' | 'jpg' | 'svg', host: HostId): Promise<void> {
+type RuntimeExportProbe = Extract<
+  RuntimeRouteProbe,
+  `runtime.export.${string}`
+>;
+
+const EXPORT_FORMAT_BY_PROBE = {
+  'runtime.export.png': 'png',
+  'runtime.export.jpg': 'jpg',
+  'runtime.export.svg': 'svg',
+  'runtime.export.pdf': 'pdf',
+} satisfies Record<RuntimeExportProbe, NeutralExportFormat>;
+
+const FIGMA_EXPORT_FORMAT = {
+  png: 'PNG',
+  jpg: 'JPG',
+  svg: 'SVG',
+  pdf: 'PDF',
+} satisfies Record<
+  NeutralExportFormat,
+  'PNG' | 'JPG' | 'SVG' | 'PDF'
+>;
+
+function isRuntimeExportProbe(
+  probe: NonOperationProbe,
+): probe is RuntimeExportProbe {
+  return probe in EXPORT_FORMAT_BY_PROBE;
+}
+
+async function probeExport(
+  format: NeutralExportFormat,
+  host: HostId,
+): Promise<void> {
   const { runtime } = makeSideChannelRuntime();
-  const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'node' })], selection: ['node'] });
+  const { backend } = makeFakeSessionBackend({
+    nodes: [rich({ id: 'node', kind: format === 'pdf' ? 'slice' : 'rect' })],
+    selection: ['node'],
+  });
   backend.export = runtime.export;
   const plugin: PluginModule = host === 'penpot'
     ? {
@@ -119,8 +157,9 @@ async function probeExport(format: 'png' | 'jpg' | 'svg', host: HostId): Promise
       }
     : {
         main: async (api) => {
-          const figmaFormat = format === 'jpg' ? 'JPG' : (format.toUpperCase() as 'PNG' | 'SVG');
-          await (api as FigmaSessionLike).getNodeById('node')!.exportAsync({ format: figmaFormat });
+          await (api as FigmaSessionLike)
+            .getNodeById('node')!
+            .exportAsync({ format: FIGMA_EXPORT_FORMAT[format] });
         },
       };
   const session = await openPluginSession(backend, host === 'penpot' ? 'penpot' : 'figma', plugin);
@@ -128,8 +167,8 @@ async function probeExport(format: 'png' | 'jpg' | 'svg', host: HostId): Promise
 }
 
 async function probeRuntime(probe: NonOperationProbe, host: HostId): Promise<void> {
-  if (probe.startsWith('runtime.export.')) {
-    await probeExport(probe.slice('runtime.export.'.length) as 'png' | 'jpg' | 'svg', host);
+  if (isRuntimeExportProbe(probe)) {
+    await probeExport(EXPORT_FORMAT_BY_PROBE[probe], host);
     return;
   }
 
@@ -195,6 +234,7 @@ const NON_OPERATION_PROBES = {
   'runtime.export.png': probeContract('runtime.export.png', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'PNG' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'png' })`),
   'runtime.export.jpg': probeContract('runtime.export.jpg', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'JPG' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'jpeg' })`),
   'runtime.export.svg': probeContract('runtime.export.svg', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'SVG' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'svg' })`),
+  'runtime.export.pdf': probeContract('runtime.export.pdf', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'PDF' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'pdf' })`),
 } satisfies Record<NonOperationProbe, NonOperationProbeContract>;
 
 type AuditedRoute = 'operation' | 'read' | 'runtime' | 'unavailable';

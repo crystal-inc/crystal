@@ -35,6 +35,50 @@ describe('NativeExportTransport', () => {
     expect(invoke).toHaveBeenCalledWith('await_export', { id: 17 });
   });
 
+  it.each([
+    [
+      {
+        kind: 'resourceLimit',
+        limit: 'scene',
+        detail: 'render-core scene walk exceeded its export limit',
+      },
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core scene walk exceeded its export limit',
+      },
+    ],
+    [
+      {
+        kind: 'resourceLimit',
+        limit: 'bytes',
+        detail: 'render-core raster export exceeded its byte budget',
+      },
+      {
+        kind: 'resource-limit',
+        limit: 'bytes',
+        detail: 'render-core raster export exceeded its byte budget',
+      },
+    ],
+    [
+      {
+        kind: 'sceneCycle',
+        detail: 'render-core export scene contains a cycle',
+      },
+      {
+        kind: 'failed',
+        detail: 'render-core export scene contains a cycle',
+      },
+    ],
+  ])('preserves native terminal scene outcome %o', async (remote, expected) => {
+    const transport = new NativeExportTransport({
+      orderedInvoke: vi.fn().mockResolvedValue(17),
+      invoke: vi.fn().mockResolvedValue(remote),
+    });
+
+    await expect(transport.submit(NODE).result).resolves.toEqual(expected);
+  });
+
   it('cancels the remote request once even while its await is outstanding', async () => {
     let resolveAwait!: (value: unknown) => void;
     const orderedInvoke = vi.fn().mockResolvedValue(23);
@@ -93,11 +137,11 @@ describe('NativeExportTransport', () => {
   });
 
   it('dispatches direct PDF through the ordered mutation lane, unframing the report', async () => {
-    // The native host frames the response `[report_len u32 LE][report][pdf]`, so
+    // The native host frames `[status u8][report_len u32 LE][report][pdf]`, so
     // the report reaches the caller with the export it describes rather than
     // needing a second round trip that could only describe a different one.
     const report = new TextEncoder().encode('[]');
-    const framed = Uint8Array.from([report.length, 0, 0, 0, ...report, 7, 8]);
+    const framed = Uint8Array.from([3, report.length, 0, 0, 0, ...report, 7, 8]);
     const orderedInvoke = vi.fn().mockResolvedValue(framed);
     const invoke = vi.fn();
     const transport = new NativeExportTransport({ orderedInvoke, invoke });
@@ -119,6 +163,61 @@ describe('NativeExportTransport', () => {
     });
     expect(invoke).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      7,
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core PDF scene walk exceeded its export limit',
+        reportJson: '',
+      },
+    ],
+    [
+      8,
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export scene contains a cycle',
+        reportJson: '',
+      },
+    ],
+    [
+      9,
+      {
+        kind: 'resource-limit',
+        limit: 'bytes',
+        detail: 'render-core PDF export exceeded its byte budget',
+        reportJson: '',
+      },
+    ],
+    [
+      6,
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export failed',
+        reportJson: '',
+      },
+    ],
+  ])(
+    'preserves native synchronous PDF terminal status %i',
+    async (status, expected) => {
+      const transport = new NativeExportTransport({
+        orderedInvoke: vi
+          .fn()
+          .mockResolvedValue(Uint8Array.from([status, 0, 0, 0, 0])),
+        invoke: vi.fn(),
+      });
+
+      const ticket = transport.submit({
+        kind: 'pdf',
+        nodeId: 9,
+        contentsOnly: false,
+      });
+
+      await expect(ticket.result).resolves.toEqual(expected);
+    },
+  );
 
   it('reports host death once when direct PDF dispatch reaches a dead host', async () => {
     const orderedInvoke = vi.fn().mockRejectedValue(new Error('host dead'));

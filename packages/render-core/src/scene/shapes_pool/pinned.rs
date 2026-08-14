@@ -19,6 +19,10 @@ impl ShapeSource for PinnedShapes<'_> {
     fn text_version(&self, _id: u32) -> u64 {
         self.revision
     }
+
+    fn scene_revision(&self) -> u64 {
+        self.revision
+    }
 }
 
 impl<'a> PinnedShapes<'a> {

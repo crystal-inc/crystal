@@ -30,7 +30,7 @@
 use crate::render::arrows::ARROWHEAD_LENGTH;
 use crate::scene::paint_data::{ArrowheadKind, StrokePosition};
 
-use super::registry::{reach_contribution, ReachContribution};
+use super::registry::{reach_contribution, wraps_subtree, ReachContribution};
 use crate::scene::shape::{Kind, Shape};
 
 /// A Gaussian blur's write extent past the silhouette: 3σ at σ = radius/2 (see
@@ -68,6 +68,27 @@ fn blur_write_reach(radius: f32) -> f32 {
 /// outside a blurred non-clipping frame can bleed its blur past the padded
 /// bounds.
 pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
+    painted_outset_per_side_where(shape, |_| true, true)
+}
+
+/// Reach belonging to the node's own body. Effects that wrap the whole subtree
+/// are excluded because their reach is applied after descendant bounds are
+/// unioned by subtree-isolation consumers.
+pub fn body_painted_outset_per_side(shape: &Shape) -> [f32; 4] {
+    painted_outset_per_side_where(shape, |effect| !wraps_subtree(effect), true)
+}
+
+/// Reach contributed by effects that wrap the complete subtree, without the
+/// node's stroke/body reach. Apply this once to the union of body + descendants.
+pub fn subtree_effect_outset_per_side(shape: &Shape) -> [f32; 4] {
+    painted_outset_per_side_where(shape, wraps_subtree, false)
+}
+
+fn painted_outset_per_side_where(
+    shape: &Shape,
+    include_effect: impl Fn(&crate::scene::paint_data::Effect) -> bool,
+    include_body_reach: bool,
+) -> [f32; 4] {
     let mut stroke_outset: f32 = 0.0;
     let mut has_paintable_stroke = false;
     for stroke in shape.strokes.iter().filter(|s| s.visible) {
@@ -84,7 +105,11 @@ pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
 
     // [left, top, right, bottom] effect write-extent, max over visible effects.
     let mut fx = [0.0_f32; 4];
-    for effect in shape.effects.iter().filter(|e| e.visible) {
+    for effect in shape
+        .effects
+        .iter()
+        .filter(|effect| effect.visible && include_effect(effect))
+    {
         match reach_contribution(effect) {
             // Displaced per side by the effect's local offset, so a shadow
             // pushed right reaches further right and less far left.
@@ -112,12 +137,17 @@ pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
 
     // SUM stroke + effect per side: the shadow of a stroke ring lands
     // `stroke_outset + write extent` past the box.
-    let mut reach = fx.map(|side| stroke_outset + side);
+    let body_stroke_outset = if include_body_reach {
+        stroke_outset
+    } else {
+        0.0
+    };
+    let mut reach = fx.map(|side| body_stroke_outset + side);
 
     // Text strokes (B.9) paint a stroked foreground over the glyphs, reaching
     // ~stroke width outside the glyph edges on every side — an extra uniform
     // term maxed against the base (it isn't a `getNodeStrokeOutset` path).
-    if matches!(shape.kind, Kind::Text) {
+    if include_body_reach && matches!(shape.kind, Kind::Text) {
         let text_stroke_reach = shape
             .strokes
             .iter()
@@ -134,7 +164,7 @@ pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
     // uniform term maxed against the base: heads are excluded from shadow
     // geometry in v1 (they cast no shadow), so their reach never needs to
     // stack on the effect extent.
-    if has_paintable_stroke {
+    if include_body_reach && has_paintable_stroke {
         if let Some(points) = &shape.points {
             if points.start_arrowhead != ArrowheadKind::None
                 || points.end_arrowhead != ArrowheadKind::None

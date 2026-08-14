@@ -34,13 +34,22 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // status; the native host publishes the corresponding explicit outcome.
     "export_take_len",
     "export_node_pdf_len",
+    // Synchronous wasm reports its terminal PDF status beside the raw pointer.
+    // Native returns a request/reply value and therefore needs no status getter.
+    "export_node_pdf_status",
+    // Browser-only addressed PDF lifecycle. Native begins the same persistent
+    // job from `Msg::ExportNodePdf`; its render loop owns stepping/status/take.
+    "export_node_pdf_begin",
+    "export_node_pdf_job_status",
+    "export_node_pdf_take",
+    "export_node_pdf_cancel",
     // The PDF degradation report reaches the native host INSIDE the
-    // `ExportNodePdf` reply (`PdfExport { bytes, report_json }`), which a
-    // request-reply channel can carry in one round trip. The wasm side has no
-    // such envelope — a `*const u8` return can hand back one buffer — so it
-    // publishes the report beside the bytes and the caller reads it with the
-    // same call. Different plumbing, same guarantee: the report always leaves
-    // the renderer with the export it describes.
+    // `ExportNodePdf` reply (`PdfExportOutcome::Completed(PdfExport { ... })`),
+    // while terminal renderer errors use the other typed outcome variant. A
+    // request-reply channel carries either in one round trip. The wasm side has
+    // no such envelope — a `*const u8` return can hand back one buffer — so it
+    // publishes status and report beside the bytes for the same call. Different
+    // plumbing, same guarantee: every terminal result leaves the renderer.
     "export_node_pdf_report",
     "export_node_pdf_report_len",
     // No `Msg` twin BY DESIGN, not by drift: the native render thread steps its

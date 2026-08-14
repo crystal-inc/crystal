@@ -8,7 +8,7 @@ use crate::scene::paint_data::{Effect, EffectKind};
 
 use super::definitions::definition_of;
 use super::types::{
-    BleedContribution, EffectDefinition, LodGate, PdfEmission, ReachContribution,
+    BleedContribution, EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
     SnapshotFidelity,
 };
 
@@ -45,6 +45,11 @@ pub fn shadows_text_glyphs(effect: &Effect) -> bool {
 /// How `effect` reaches outside the node's transform box.
 pub fn reach_contribution(effect: &Effect) -> ReachContribution {
     definition_of(effect.kind).reach
+}
+
+/// Whether `effect` wraps the node's body and descendants as one filtered layer.
+pub fn wraps_subtree(effect: &Effect) -> bool {
+    matches!(definition_of(effect.kind).scope, EffectScope::AroundSubtree)
 }
 
 /// Whether `effect` reads content behind its node, so baking it into an isolated

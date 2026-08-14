@@ -1,10 +1,14 @@
-import type { CSSProperties, ReactNode, Ref } from 'react';
+import { useId, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   APP_SHELL_FOREGROUND_Z_INDEX,
   WORK_SURFACE_CORNER_RADIUS,
   WORK_SURFACE_GUTTER,
 } from '../../metrics';
+import {
+  createWorkSurfaceContourPath,
+  type WorkSurfaceTopExtension,
+} from './contour';
 
 interface WorkSurfaceFrameSurfaceProps {
   children: ReactNode;
@@ -21,6 +25,7 @@ type WorkSurfaceFrameLayerProps = Pick<
 
 interface WorkSurfaceFrameShadowProps extends WorkSurfaceFrameLayerProps {
   inset: boolean;
+  topExtension?: WorkSurfaceTopExtension | null;
 }
 
 function frameBounds({
@@ -39,8 +44,111 @@ function frameBounds({
 
 export function WorkSurfaceFrameShadow({
   inset,
+  topExtension,
   ...bounds
 }: WorkSurfaceFrameShadowProps) {
+  const filterId = useId();
+
+  if (inset && topExtension) {
+    const { frameWidth, frameHeight, height } = topExtension;
+    const path = createWorkSurfaceContourPath({
+      frameWidth,
+      frameHeight,
+      leftInset: bounds.leftInset,
+      topInset: bounds.topInset,
+      rightInset: WORK_SURFACE_GUTTER,
+      bottomInset: WORK_SURFACE_GUTTER,
+      cornerRadius: WORK_SURFACE_CORNER_RADIUS,
+      extension: topExtension,
+    });
+
+    return (
+      <svg
+        aria-hidden='true'
+        data-work-surface-frame-contour=''
+        width={frameWidth}
+        height={frameHeight + height}
+        viewBox={`0 ${-height} ${frameWidth} ${frameHeight + height}`}
+        style={{
+          position: 'absolute',
+          top: -height,
+          left: 0,
+          overflow: 'visible',
+          pointerEvents: 'none',
+          zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
+        }}
+      >
+        <defs>
+          <filter
+            id={filterId}
+            x='-20%'
+            y='-20%'
+            width='140%'
+            height='140%'
+            colorInterpolationFilters='sRGB'
+          >
+            <feGaussianBlur
+              in='SourceAlpha'
+              stdDeviation='1'
+              result='tight-blur'
+            />
+            <feComposite
+              in='SourceAlpha'
+              in2='tight-blur'
+              operator='arithmetic'
+              k2='1'
+              k3='-1'
+              result='tight-inner'
+            />
+            <feFlood
+              floodColor='var(--app-work-surface-shadow-tight)'
+              result='tight-color'
+            />
+            <feComposite
+              in='tight-color'
+              in2='tight-inner'
+              operator='in'
+              result='tight-shadow'
+            />
+            <feGaussianBlur
+              in='SourceAlpha'
+              stdDeviation='8'
+              result='ambient-blur'
+            />
+            <feComposite
+              in='SourceAlpha'
+              in2='ambient-blur'
+              operator='arithmetic'
+              k2='1'
+              k3='-1'
+              result='ambient-inner'
+            />
+            <feFlood
+              floodColor='var(--app-work-surface-shadow-ambient)'
+              result='ambient-color'
+            />
+            <feComposite
+              in='ambient-color'
+              in2='ambient-inner'
+              operator='in'
+              result='ambient-shadow'
+            />
+            <feMerge>
+              <feMergeNode in='ambient-shadow' />
+              <feMergeNode in='tight-shadow' />
+            </feMerge>
+          </filter>
+        </defs>
+        <path
+          data-work-surface-contour-path=''
+          d={path}
+          fill='#000'
+          filter={`url(#${filterId})`}
+        />
+      </svg>
+    );
+  }
+
   return (
     <div
       aria-hidden='true'

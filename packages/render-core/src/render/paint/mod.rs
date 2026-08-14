@@ -113,7 +113,7 @@ use crate::render::instances::InstanceProvider;
 use crate::render::text::TextLayoutProvider;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{Effect, Fill, Stroke};
-use crate::scene::shape::{scoped_instance_override_hash, InstanceNodeOverride, PropValue, Shape};
+use crate::scene::shape::{InstanceNodeOverride, PropValue, Shape};
 use crate::scene::shapes_pool::ShapeSource;
 use crate::text::fonts::FontStore;
 
@@ -121,6 +121,7 @@ mod cull;
 mod entry;
 mod fills;
 mod group;
+mod occurrence;
 mod slice;
 mod telemetry;
 mod walk;
@@ -130,9 +131,333 @@ mod tests;
 
 pub use cull::relevant_ids_for_tile;
 pub use entry::{
-    paint_export_root_slice, paint_export_roots, paint_export_subtree, paint_tile, snapshot_variant,
+    paint_export_root_slice, paint_export_roots, paint_export_subtree, paint_tile,
+    snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
+    try_paint_export_subtree,
+};
+pub(crate) use occurrence::{
+    EffectiveOccurrence, EffectiveOccurrenceResources, NestedOccurrenceScope, NestedScopeCursor,
+    NestedScopeStep, OccurrenceResolveCursor, OccurrenceResolveStep, OccurrenceResolver,
+    OccurrenceScope,
 };
 pub use telemetry::{reset_save_layer_count, save_layer_count};
+pub use walk::PaintWalkError;
+pub(crate) use walk::MAX_PAINT_DEPTH;
+
+pub(crate) trait OverrideScopeView {
+    fn suffix_matches(&self, start: usize, expected: &[u32]) -> bool;
+}
+
+impl OverrideScopeView for [u32] {
+    fn suffix_matches(&self, start: usize, expected: &[u32]) -> bool {
+        self.get(start..).is_some_and(|scope| scope == expected)
+    }
+}
+
+pub(crate) struct OverridePolicyView<'a> {
+    values: &'a [(u32, PropValue)],
+    normalized: &'a [InstanceNodeOverride],
+    scope_start: usize,
+}
+
+impl<'a> OverridePolicyView<'a> {
+    pub(crate) fn new(
+        values: &'a [(u32, PropValue)],
+        normalized: &'a [InstanceNodeOverride],
+        scope_start: usize,
+    ) -> Self {
+        Self {
+            values,
+            normalized,
+            scope_start,
+        }
+    }
+
+    pub(crate) fn record<S: OverrideScopeView + ?Sized>(
+        &self,
+        id: u32,
+        scope: &S,
+    ) -> Option<&'a InstanceNodeOverride> {
+        self.normalized.iter().find(|record| {
+            record.source_id == id && scope.suffix_matches(self.scope_start, &record.scope)
+        })
+    }
+
+    pub(crate) fn record_with_index<S: OverrideScopeView + ?Sized>(
+        &self,
+        id: u32,
+        scope: &S,
+    ) -> Option<(usize, &'a InstanceNodeOverride)> {
+        self.normalized.iter().enumerate().find(|(_, record)| {
+            record.source_id == id && scope.suffix_matches(self.scope_start, &record.scope)
+        })
+    }
+
+    pub(crate) fn resolve_visible(&self, definition: u32) -> Option<bool> {
+        self.values.iter().find_map(|(id, value)| match value {
+            PropValue::Bool(value) if *id == definition => Some(*value),
+            _ => None,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn resolve_text(&self, definition: u32) -> Option<&'a str> {
+        self.values.iter().find_map(|(id, value)| match value {
+            PropValue::Text(value) if *id == definition => Some(value.as_str()),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn resolve_swap(&self, definition: u32) -> Option<u32> {
+        self.values.iter().find_map(|(id, value)| match value {
+            PropValue::Ref(target) if *id == definition && *target != 0 => Some(*target),
+            _ => None,
+        })
+    }
+}
+
+pub(crate) fn apply_appearance_sections(
+    effective: &mut Shape,
+    mask: u16,
+    fills: &[Fill],
+    strokes: &[Stroke],
+    effects: &[Effect],
+) {
+    if mask & SECTION_BIT_FILLS != 0 {
+        effective.fills = fills.to_vec();
+    }
+    if mask & SECTION_BIT_STROKES != 0 {
+        effective.strokes = strokes.to_vec();
+    }
+    if mask & SECTION_BIT_EFFECTS != 0 {
+        effective.effects = effects.to_vec();
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ComponentValuesSource {
+    Shape(u32),
+    Record { owner: u32, index: usize },
+}
+
+impl ComponentValuesSource {
+    pub(crate) fn text_source(self) -> crate::render::text::OccurrenceComponentValuesSource {
+        match self {
+            Self::Shape(owner) => {
+                crate::render::text::OccurrenceComponentValuesSource::Shape { owner }
+            }
+            Self::Record { owner, index } => {
+                crate::render::text::OccurrenceComponentValuesSource::Record {
+                    owner,
+                    record: u32::try_from(index).unwrap_or(u32::MAX),
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ComponentValueBinding<'a> {
+    pub(crate) source: ComponentValuesSource,
+    pub(crate) values: &'a [(u32, PropValue)],
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct OverrideRecordLayer<'a> {
+    pub(crate) owner: u32,
+    pub(crate) index: usize,
+    pub(crate) record: &'a InstanceNodeOverride,
+}
+
+pub(crate) struct OverrideReduction<'a> {
+    pub(crate) shape: Option<Shape>,
+    pub(crate) values: ComponentValueBinding<'a>,
+    pub(crate) normalized_text_source: Option<crate::render::text::OccurrenceTextSource>,
+}
+
+impl<'a> OverrideReduction<'a> {
+    pub(crate) fn apply_normalized(
+        &mut self,
+        base: Option<&Shape>,
+        layer: OverrideRecordLayer<'a>,
+        clone_component_values: bool,
+    ) {
+        if let Some(base) = base {
+            let effective = self.shape.get_or_insert_with(|| base.clone());
+            if clone_component_values {
+                apply_normalized_record(effective, layer.record);
+            } else {
+                apply_normalized_record_without_component_values(effective, layer.record);
+            }
+        }
+        if layer.record.section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
+            self.values = ComponentValueBinding {
+                source: ComponentValuesSource::Record {
+                    owner: layer.owner,
+                    index: layer.index,
+                },
+                values: layer.record.component_props.as_deref().unwrap_or(&[]),
+            };
+        }
+        if layer.record.section_mask & SECTION_BIT_TEXT != 0 && layer.record.text.is_some() {
+            self.normalized_text_source =
+                Some(crate::render::text::OccurrenceTextSource::Normalized {
+                    owner: layer.owner,
+                    record: u32::try_from(layer.index).unwrap_or(u32::MAX),
+                });
+        }
+    }
+
+    pub(crate) fn apply_body(&mut self, base: Option<&Shape>, record: &InstanceNodeOverride) {
+        let body_core_mask = INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT
+            | INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS
+            | INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING;
+        let body_section_mask = SECTION_BIT_FILLS | SECTION_BIT_STROKES | SECTION_BIT_EFFECTS;
+        if record.core_mask & body_core_mask == 0 && record.section_mask & body_section_mask == 0 {
+            return;
+        }
+        if let Some(base) = base {
+            apply_instance_body_record(self.shape.get_or_insert_with(|| base.clone()), record);
+        }
+    }
+
+    pub(crate) fn apply_appearance(
+        &mut self,
+        base: Option<&Shape>,
+        mask: u16,
+        fills: &[Fill],
+        strokes: &[Stroke],
+        effects: &[Effect],
+    ) {
+        if let Some(base) = base {
+            apply_appearance_sections(
+                self.shape.get_or_insert_with(|| base.clone()),
+                mask,
+                fills,
+                strokes,
+                effects,
+            );
+        }
+    }
+}
+
+pub(crate) trait OrderedOverrideLayerAdapter<'a> {
+    type Error;
+
+    fn initial_values(&self) -> ComponentValueBinding<'a>;
+    fn apply_inherited(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'a>,
+    ) -> Result<(), Self::Error>;
+    fn apply_body(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'a>,
+    ) -> Result<(), Self::Error>;
+    fn apply_appearance(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'a>,
+    ) -> Result<(), Self::Error>;
+    fn apply_current(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'a>,
+    ) -> Result<(), Self::Error>;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum OrderedOverridePhase {
+    Inherited,
+    Body,
+    Appearance,
+    Current,
+}
+
+impl OrderedOverridePhase {
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Inherited,
+        Self::Body,
+        Self::Appearance,
+        Self::Current,
+    ];
+}
+
+pub(crate) fn reduce_ordered_override_layers<'a, A: OrderedOverrideLayerAdapter<'a>>(
+    base: Option<&Shape>,
+    adapter: &mut A,
+) -> Result<OverrideReduction<'a>, A::Error> {
+    let mut reduction = OverrideReduction {
+        shape: None,
+        values: adapter.initial_values(),
+        normalized_text_source: None,
+    };
+    for phase in OrderedOverridePhase::ALL {
+        match phase {
+            OrderedOverridePhase::Inherited => adapter.apply_inherited(base, &mut reduction)?,
+            OrderedOverridePhase::Body => adapter.apply_body(base, &mut reduction)?,
+            OrderedOverridePhase::Appearance => adapter.apply_appearance(base, &mut reduction)?,
+            OrderedOverridePhase::Current => adapter.apply_current(base, &mut reduction)?,
+        }
+    }
+    Ok(reduction)
+}
+
+pub(crate) struct OccurrenceTextSelection<'a> {
+    pub(crate) source: crate::render::text::OccurrenceTextSource,
+    pub(crate) component_text: Option<&'a str>,
+}
+
+pub(crate) fn occurrence_text_source(
+    node: u32,
+    definition: Option<u32>,
+    normalized: Option<crate::render::text::OccurrenceTextSource>,
+    values: ComponentValuesSource,
+    has_component_text: bool,
+) -> crate::render::text::OccurrenceTextSource {
+    normalized.unwrap_or_else(|| match (definition, has_component_text) {
+        (Some(definition), true) => crate::render::text::OccurrenceTextSource::Component {
+            values: values.text_source(),
+            definition,
+        },
+        _ => crate::render::text::OccurrenceTextSource::Base { node },
+    })
+}
+
+pub(crate) fn select_occurrence_text_source<'a>(
+    node: u32,
+    definition: Option<u32>,
+    normalized: Option<crate::render::text::OccurrenceTextSource>,
+    values: ComponentValueBinding<'a>,
+) -> OccurrenceTextSelection<'a> {
+    if let Some(source) = normalized {
+        return OccurrenceTextSelection {
+            source,
+            component_text: None,
+        };
+    }
+    if let Some((definition, value)) = definition.and_then(|definition| {
+        values
+            .values
+            .iter()
+            .find_map(|(candidate, value)| match value {
+                PropValue::Text(value) if *candidate == definition => {
+                    Some((definition, value.as_str()))
+                }
+                _ => None,
+            })
+    }) {
+        return OccurrenceTextSelection {
+            source: occurrence_text_source(node, Some(definition), None, values.source, true),
+            component_text: Some(value),
+        };
+    }
+    OccurrenceTextSelection {
+        source: occurrence_text_source(node, definition, None, values.source, false),
+        component_text: None,
+    }
+}
 
 /// B.1a — the per-instance component-property OVERRIDE LENS threaded through an
 /// instance's variant subtree (both the inline paint in `walk::paint_subtree` and
@@ -146,10 +471,11 @@ pub use telemetry::{reset_save_layer_count, save_layer_count};
 /// mirror, so the "render-core never mutates the scene" rule holds by construction.
 #[derive(Clone)]
 pub struct OverrideContext<'a> {
+    owner: u32,
+    values_source: ComponentValuesSource,
     values: &'a [(u32, PropValue)],
     appearance: Option<InstanceAppearanceOverride<'a>>,
     normalized: &'a [InstanceNodeOverride],
-    normalized_hash: u64,
     parent: Option<&'a OverrideContext<'a>>,
     inherited_root: Option<(u32, u32)>,
     scope: Vec<u32>,
@@ -165,22 +491,28 @@ struct InstanceAppearanceOverride<'a> {
     effects: &'a [Effect],
 }
 
+struct BorrowedOverrideLayers<'context, 'scene> {
+    context: &'context OverrideContext<'scene>,
+    id: u32,
+    current_scope: &'context [u32],
+}
+
 impl<'a> OverrideContext<'a> {
     /// Wrap an instance's `componentProperties` values as an override lens.
     pub fn new(values: &'a [(u32, PropValue)]) -> Self {
-        Self::from_parts(values, &[], 0)
+        Self::from_parts(values, &[])
     }
 
     pub(crate) fn from_parts(
         values: &'a [(u32, PropValue)],
         normalized: &'a [InstanceNodeOverride],
-        normalized_hash: u64,
     ) -> Self {
         Self {
+            owner: 0,
+            values_source: ComponentValuesSource::Shape(0),
             values,
             appearance: None,
             normalized,
-            normalized_hash,
             parent: None,
             inherited_root: None,
             scope: Vec::new(),
@@ -200,15 +532,12 @@ impl<'a> OverrideContext<'a> {
             .as_ref()
             .map(|overrides| overrides.records.as_slice())
             .unwrap_or(&[]);
-        let normalized_hash = instance
-            .instance_overrides
-            .as_ref()
-            .map(|overrides| overrides.hash)
-            .unwrap_or(0);
         if values.is_empty() && mask == 0 && normalized.is_empty() {
             return None;
         }
         Some(Self {
+            owner: instance.id,
+            values_source: ComponentValuesSource::Shape(instance.id),
             values,
             appearance: (mask != 0).then_some(InstanceAppearanceOverride {
                 root_id,
@@ -218,7 +547,6 @@ impl<'a> OverrideContext<'a> {
                 effects: &instance.effects,
             }),
             normalized,
-            normalized_hash,
             parent: None,
             inherited_root: None,
             scope: Vec::new(),
@@ -233,18 +561,19 @@ impl<'a> OverrideContext<'a> {
         root_id: u32,
         parent: Option<&'a OverrideContext<'a>>,
     ) -> Option<Self> {
-        let values = instance.component_props.as_deref().unwrap_or(&[]);
+        let inherited_values = parent.map(|context| context.values_for(source_id));
+        let values = inherited_values
+            .map(|binding| binding.values)
+            .unwrap_or_else(|| instance.component_props.as_deref().unwrap_or(&[]));
+        let values_source = inherited_values
+            .map(|binding| binding.source)
+            .unwrap_or(ComponentValuesSource::Shape(instance.id));
         let mask = appearance_source.instance_appearance_overrides;
         let normalized = instance
             .instance_overrides
             .as_ref()
             .map(|overrides| overrides.records.as_slice())
             .unwrap_or(&[]);
-        let normalized_hash = instance
-            .instance_overrides
-            .as_ref()
-            .map(|overrides| overrides.hash)
-            .unwrap_or(0);
         if values.is_empty() && mask == 0 && normalized.is_empty() && parent.is_none() {
             return None;
         }
@@ -254,6 +583,8 @@ impl<'a> OverrideContext<'a> {
         scope.push(source_id);
         let scope_start = scope.len();
         Some(Self {
+            owner: instance.id,
+            values_source,
             values,
             appearance: (mask != 0).then_some(InstanceAppearanceOverride {
                 root_id,
@@ -263,7 +594,6 @@ impl<'a> OverrideContext<'a> {
                 effects: &appearance_source.effects,
             }),
             normalized,
-            normalized_hash,
             parent,
             inherited_root: parent.map(|_| (source_id, root_id)),
             scope,
@@ -271,83 +601,69 @@ impl<'a> OverrideContext<'a> {
         })
     }
 
+    fn values_for(&self, id: u32) -> ComponentValueBinding<'a> {
+        let mut adapter = BorrowedOverrideLayers {
+            context: self,
+            id,
+            current_scope: &self.scope,
+        };
+        match reduce_ordered_override_layers(None, &mut adapter) {
+            Ok(reduction) => reduction.values,
+            Err(never) => match never {},
+        }
+    }
+
     /// Return the effective source shape when this lens carries values for it.
     /// The shared source remains immutable and only the one shape currently
     /// visited by the paint walk is cloned.
-    fn apply_shape(&self, id: u32, base: &Shape) -> Option<Shape> {
+    pub(crate) fn apply_shape(&self, id: u32, base: &Shape) -> Option<Shape> {
         self.apply_shape_in_scope(id, base, &self.scope)
     }
 
     fn apply_shape_in_scope(&self, id: u32, base: &Shape, current_scope: &[u32]) -> Option<Shape> {
-        let mut inherited = self
-            .parent
-            .and_then(|parent| parent.apply_shape_in_scope(id, base, current_scope));
-        if let (Some(parent), Some((source_id, root_id))) = (self.parent, self.inherited_root) {
-            if id == root_id {
-                let inherited_base = inherited.as_ref().unwrap_or(base);
-                let parent_scope = &current_scope[..current_scope.len().saturating_sub(1)];
-                if let Some(aliased) =
-                    parent.apply_instance_body_in_scope(source_id, inherited_base, parent_scope)
-                {
-                    inherited = Some(aliased);
-                }
-            }
+        let mut adapter = BorrowedOverrideLayers {
+            context: self,
+            id,
+            current_scope,
+        };
+        match reduce_ordered_override_layers(Some(base), &mut adapter) {
+            Ok(reduction) => reduction.shape,
+            Err(never) => match never {},
         }
-        let inherited_base = inherited.as_ref().unwrap_or(base);
-        let appearance = self.appearance.filter(|override_| id == override_.root_id);
-        let normalized = self.normalized.iter().find(|override_| {
-            override_.source_id == id
-                && override_.scope.as_slice() == &current_scope[self.scope_start..]
-        });
-        if appearance.is_none() && normalized.is_none() {
-            return inherited;
-        }
-        let mut effective = inherited_base.clone();
-        if let Some(appearance) = appearance {
-            if appearance.mask & SECTION_BIT_FILLS != 0 {
-                effective.fills = appearance.fills.to_vec();
-            }
-            if appearance.mask & SECTION_BIT_STROKES != 0 {
-                effective.strokes = appearance.strokes.to_vec();
-            }
-            if appearance.mask & SECTION_BIT_EFFECTS != 0 {
-                effective.effects = appearance.effects.to_vec();
-            }
-        }
-        if let Some(override_) = normalized {
-            apply_normalized_record(&mut effective, override_);
-        }
-        Some(effective)
     }
 
-    fn apply_instance_body_in_scope(
+    fn visit_normalized_chain(
         &self,
         id: u32,
-        base: &Shape,
         current_scope: &[u32],
-    ) -> Option<Shape> {
-        let inherited = self
-            .parent
-            .and_then(|parent| parent.apply_instance_body_in_scope(id, base, current_scope));
-        let base = inherited.as_ref().unwrap_or(base);
-        let Some(override_) = self.normalized.iter().find(|override_| {
-            override_.source_id == id
-                && override_.scope.as_slice() == &current_scope[self.scope_start..]
-        }) else {
-            return inherited;
-        };
-        let body_core_mask = INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT
-            | INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS
-            | INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING;
-        let body_section_mask = SECTION_BIT_FILLS | SECTION_BIT_STROKES | SECTION_BIT_EFFECTS;
-        if override_.core_mask & body_core_mask == 0
-            && override_.section_mask & body_section_mask == 0
-        {
-            return inherited;
+        visit: &mut impl FnMut(OverrideRecordLayer<'a>),
+    ) {
+        if let Some(parent) = self.parent {
+            parent.visit_normalized_chain(id, current_scope, visit);
         }
-        let mut effective = base.clone();
-        apply_instance_body_record(&mut effective, override_);
-        Some(effective)
+        let policy = OverridePolicyView::new(self.values, self.normalized, self.scope_start);
+        if let Some((index, record)) = policy.record_with_index(id, current_scope) {
+            visit(OverrideRecordLayer {
+                owner: self.owner,
+                index,
+                record,
+            });
+        }
+    }
+
+    fn visit_instance_body_chain(
+        &self,
+        id: u32,
+        current_scope: &[u32],
+        visit: &mut impl FnMut(&'a InstanceNodeOverride),
+    ) {
+        if let Some(parent) = self.parent {
+            parent.visit_instance_body_chain(id, current_scope, visit);
+        }
+        let policy = OverridePolicyView::new(self.values, self.normalized, self.scope_start);
+        if let Some(record) = policy.record(id, current_scope) {
+            visit(record);
+        }
     }
 
     /// This instance's EFFECTIVE value for a `visible` def bound by a variant-child,
@@ -360,11 +676,20 @@ impl<'a> OverrideContext<'a> {
     /// (the child keeps its own wire `visible`) OR the value isn't a boolean
     /// (defensive — only `boolean` defs drive `visible`); the caller falls back to
     /// `s.visible` in that case, so ordinary/un-overridden nodes are unchanged.
-    fn resolve_visible(&self, def_id: u32) -> Option<bool> {
-        self.values.iter().find_map(|(d, v)| match v {
-            PropValue::Bool(b) if *d == def_id => Some(*b),
-            _ => None,
-        })
+    pub(crate) fn resolve_visible(&self, def_id: u32) -> Option<bool> {
+        OverridePolicyView::new(self.values, self.normalized, self.scope_start)
+            .resolve_visible(def_id)
+    }
+
+    /// Resolve one already-normalized shape's effective visibility through this
+    /// instance's component-property lens. Keeping the fallback here ensures
+    /// paint and export preparation cannot drift on dangling or non-boolean refs.
+    pub(crate) fn resolve_shape_visible(&self, shape: &Shape) -> bool {
+        shape
+            .component_prop_refs
+            .and_then(|refs| refs[0])
+            .and_then(|definition| self.resolve_visible(definition))
+            .unwrap_or(shape.visible)
     }
 
     /// CP-D — TEXT (characters). Resolve the override STRING a variant-child's
@@ -377,31 +702,33 @@ impl<'a> OverrideContext<'a> {
     /// / `resolve_swap`: a lens over the same values, never a materialized clone —
     /// the paint walk re-lays-out the returned string in the node's base style
     /// instead of mutating the mirror.
-    fn resolve_text(&self, char_def: u32) -> Option<&str> {
-        self.values.iter().find_map(|(d, v)| match v {
-            PropValue::Text(s) if *d == char_def => Some(s.as_str()),
-            _ => None,
-        })
+    #[cfg(test)]
+    pub(crate) fn resolve_text(&self, char_def: u32) -> Option<&str> {
+        OverridePolicyView::new(self.values, self.normalized, self.scope_start)
+            .resolve_text(char_def)
     }
 
-    fn normalized_text_hash(&self, id: u32) -> Option<u64> {
-        self.normalized_text_hash_in_scope(id, &self.scope)
-    }
-
-    fn normalized_text_hash_in_scope(&self, id: u32, current_scope: &[u32]) -> Option<u64> {
-        self.normalized
-            .iter()
-            .find(|override_| {
-                override_.source_id == id
-                    && override_.scope.as_slice() == &current_scope[self.scope_start..]
-                    && override_.section_mask & SECTION_BIT_TEXT != 0
-                    && override_.text.is_some()
-            })
-            .map(|override_| scoped_instance_override_hash(self.normalized_hash, &override_.scope))
-            .or_else(|| {
-                self.parent
-                    .and_then(|parent| parent.normalized_text_hash_in_scope(id, current_scope))
-            })
+    pub(crate) fn text_source(
+        &self,
+        id: u32,
+        definition: Option<u32>,
+    ) -> crate::render::text::OccurrenceTextSource {
+        let mut adapter = BorrowedOverrideLayers {
+            context: self,
+            id,
+            current_scope: &self.scope,
+        };
+        let reduction = match reduce_ordered_override_layers(None, &mut adapter) {
+            Ok(reduction) => reduction,
+            Err(never) => match never {},
+        };
+        select_occurrence_text_source(
+            id,
+            definition,
+            reduction.normalized_text_source,
+            reduction.values,
+        )
+        .source
     }
 
     /// CP-E — INSTANCE-SWAP. Resolve the target variant a nested instance's
@@ -415,15 +742,118 @@ impl<'a> OverrideContext<'a> {
     /// value isn't a ref, or the target is unresolvable (`0`) — so an un-swapped
     /// nested instance renders UNCHANGED. This is the swap twin of
     /// `resolve_visible`: a lens over the same values, never a materialized clone.
-    fn resolve_swap(&self, swap_def: u32) -> Option<u32> {
-        self.values.iter().find_map(|(d, v)| match v {
-            PropValue::Ref(target) if *d == swap_def && *target != 0 => Some(*target),
-            _ => None,
-        })
+    pub(crate) fn resolve_swap(&self, swap_def: u32) -> Option<u32> {
+        OverridePolicyView::new(self.values, self.normalized, self.scope_start)
+            .resolve_swap(swap_def)
     }
 }
 
-fn apply_normalized_record(effective: &mut Shape, override_: &InstanceNodeOverride) {
+impl<'context, 'scene> OrderedOverrideLayerAdapter<'scene>
+    for BorrowedOverrideLayers<'context, 'scene>
+{
+    type Error = std::convert::Infallible;
+
+    fn initial_values(&self) -> ComponentValueBinding<'scene> {
+        ComponentValueBinding {
+            source: self.context.values_source,
+            values: self.context.values,
+        }
+    }
+
+    fn apply_inherited(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'scene>,
+    ) -> Result<(), Self::Error> {
+        if let Some(parent) = self.context.parent {
+            parent.visit_normalized_chain(self.id, self.current_scope, &mut |layer| {
+                reduction.apply_normalized(base, layer, true);
+            });
+        }
+        Ok(())
+    }
+
+    fn apply_body(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'scene>,
+    ) -> Result<(), Self::Error> {
+        if let (Some(parent), Some((source_id, root_id))) =
+            (self.context.parent, self.context.inherited_root)
+        {
+            if self.id == root_id {
+                let parent_scope =
+                    &self.current_scope[..self.current_scope.len().saturating_sub(1)];
+                parent.visit_instance_body_chain(source_id, parent_scope, &mut |record| {
+                    reduction.apply_body(base, record);
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_appearance(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'scene>,
+    ) -> Result<(), Self::Error> {
+        if let Some(appearance) = self
+            .context
+            .appearance
+            .filter(|appearance| self.id == appearance.root_id)
+        {
+            reduction.apply_appearance(
+                base,
+                appearance.mask,
+                appearance.fills,
+                appearance.strokes,
+                appearance.effects,
+            );
+        }
+        Ok(())
+    }
+
+    fn apply_current(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'scene>,
+    ) -> Result<(), Self::Error> {
+        let policy = OverridePolicyView::new(
+            self.context.values,
+            self.context.normalized,
+            self.context.scope_start,
+        );
+        if let Some((index, record)) = policy.record_with_index(self.id, self.current_scope) {
+            reduction.apply_normalized(
+                base,
+                OverrideRecordLayer {
+                    owner: self.context.owner,
+                    index,
+                    record,
+                },
+                true,
+            );
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn apply_normalized_record(effective: &mut Shape, override_: &InstanceNodeOverride) {
+    apply_normalized_record_impl(effective, override_, true);
+}
+
+pub(crate) fn apply_normalized_record_without_component_values(
+    effective: &mut Shape,
+    override_: &InstanceNodeOverride,
+) {
+    apply_normalized_record_impl(effective, override_, false);
+}
+
+fn apply_normalized_record_impl(
+    effective: &mut Shape,
+    override_: &InstanceNodeOverride,
+    clone_component_values: bool,
+) {
     if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_OPACITY != 0 {
         effective.opacity = override_.opacity;
     }
@@ -474,14 +904,16 @@ fn apply_normalized_record(effective: &mut Shape, override_: &InstanceNodeOverri
     }
     if override_.section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
         effective.component_prop_refs = override_.component_prop_refs;
-        effective.component_props = override_.component_props.clone();
+        if clone_component_values {
+            effective.component_props = override_.component_props.clone();
+        }
     }
     if override_.section_mask & SECTION_BIT_RADIAL != 0 {
         effective.radial = override_.radial;
     }
 }
 
-fn apply_instance_body_record(effective: &mut Shape, override_: &InstanceNodeOverride) {
+pub(crate) fn apply_instance_body_record(effective: &mut Shape, override_: &InstanceNodeOverride) {
     if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT != 0 {
         effective.clip_content = override_.clip_content;
     }
@@ -536,6 +968,9 @@ struct PaintPass<'a> {
     /// dashed outline stays screen-stable across zoom and reads the same
     /// logical size on any dpr. B.6.
     screen_scale: f32,
+    /// Whether editor-only Slice guides may paint. Canvas tiles enable this;
+    /// exported assets disable it because a Slice owns only a crop region.
+    paint_slice_guides: bool,
     /// Decoded image assets, keyed by interned asset id (C.5). A `Kind::Image`
     /// node resolves its `ImageRef.asset_id` here; a miss (no asset registered
     /// yet, or a decode failure) paints the gray placeholder. The `wasm_api`

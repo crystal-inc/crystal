@@ -49,6 +49,9 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,
   useInspectorVisible: () => false,
+  useInspectorContent: () => 'selection',
+  usePages: () => ({ pages: [], activePageId: null }),
+  useSceneRootIds: () => [],
 }));
 vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({

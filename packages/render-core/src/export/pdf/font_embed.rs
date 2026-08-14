@@ -243,7 +243,11 @@ mod tests {
         let sfnt = reconstruct_sfnt(tf).expect("reconstruct sfnt");
         // A real sfnt: version 0x00010000 (TrueType) + a plausible table count.
         assert!(sfnt.len() > 4);
-        assert_eq!(&sfnt[0..4], &0x0001_0000u32.to_be_bytes(), "TrueType sfnt version");
+        assert_eq!(
+            &sfnt[0..4],
+            &0x0001_0000u32.to_be_bytes(),
+            "TrueType sfnt version"
+        );
         let num_tables = u16::from_be_bytes([sfnt[4], sfnt[5]]);
         assert!(num_tables > 4, "Inter has many tables, got {num_tables}");
 
@@ -264,7 +268,11 @@ mod tests {
         assert!(embedder.embed(tf).is_ok(), "Inter embeds");
         // Second call hits the cache (same TypefaceId) and stays Ok.
         assert!(embedder.embed(tf).is_ok(), "cached embed still ok");
-        assert_eq!(embedder.cache.len(), 1, "one face cached, not re-reassembled");
+        assert_eq!(
+            embedder.cache.len(),
+            1,
+            "one face cached, not re-reassembled"
+        );
     }
 
     /// The fsType permission logic: only the restricted-license bit (0x0002)
@@ -272,7 +280,10 @@ mod tests {
     #[test]
     fn fs_type_permission_bits() {
         assert!(!fs_type_prohibits_embedding(0x0000), "installable embeds");
-        assert!(fs_type_prohibits_embedding(0x0002), "restricted is prohibited");
+        assert!(
+            fs_type_prohibits_embedding(0x0002),
+            "restricted is prohibited"
+        );
         assert!(!fs_type_prohibits_embedding(0x0004), "preview&print embeds");
         assert!(!fs_type_prohibits_embedding(0x0008), "editable embeds");
         // Restricted bit set alongside noise still prohibits.
@@ -295,6 +306,10 @@ mod tests {
         os2[8] = 0x00;
         os2[9] = 0x02; // restricted
         assert_eq!(fs_type_of(&os2), 0x0002);
-        assert_eq!(fs_type_of(&[0u8; 4]), 0, "too-short table → permissive default");
+        assert_eq!(
+            fs_type_of(&[0u8; 4]),
+            0,
+            "too-short table → permissive default"
+        );
     }
 }

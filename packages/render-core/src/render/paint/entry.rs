@@ -17,7 +17,7 @@ use crate::text::fonts::FontStore;
 use crate::tiles::grid::{Tile, TILE_SIZE};
 
 use super::cull::{is_subpixel_leaf, tile_world_rect};
-use super::walk::paint_subtree;
+use super::walk::{paint_subtree, PaintWalkError};
 use super::PaintPass;
 
 /// Paint one tile of the scene into `canvas`.
@@ -72,10 +72,8 @@ pub fn paint_tile(
         // ADAPTIVE BLEED (P1): the cull rect covers the tile PLUS the bleed
         // margin — content in the margin band must paint into the scratch so
         // an edge-crossing layer blur samples it (margin 0 = the exact tile).
-        tile_world: tile_world_rect(tile, factor).with_outset((
-            margin_px as f32 / factor,
-            margin_px as f32 / factor,
-        )),
+        tile_world: tile_world_rect(tile, factor)
+            .with_outset((margin_px as f32 / factor, margin_px as f32 / factor)),
         factor,
         // HELD LOD flags (computed once per frame in `render()` WITH hysteresis,
         // see render/lod.rs). The held flags replace the old raw per-tile
@@ -96,6 +94,7 @@ pub fn paint_tile(
         },
         show_shadows: lod.show_shadows,
         screen_scale: viewport.scale,
+        paint_slice_guides: true,
         images,
         instances,
         relevant,
@@ -134,7 +133,8 @@ pub fn paint_tile(
                 continue;
             }
         }
-        paint_subtree(canvas, &pass, root, &identity, 1.0, 0);
+        let mut active = HashSet::new();
+        let _ = paint_subtree(canvas, &pass, root, &identity, 1.0, 0, &mut active);
     }
 
     canvas.restore();
@@ -195,6 +195,7 @@ pub fn snapshot_variant(
         // every variant element well above the near-dot threshold.
         show_shadows: true,
         screen_scale: 1.0,
+        paint_slice_guides: true,
         images,
         instances: &crate::render::instances::EmptyInstanceProvider,
         // A snapshot wants the WHOLE variant subtree (no tile prune).
@@ -218,7 +219,8 @@ pub fn snapshot_variant(
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
     canvas.save();
     canvas.concat(&base);
-    paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0);
+    let mut active = HashSet::new();
+    let _ = paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0, &mut active);
     canvas.restore();
 }
 
@@ -258,7 +260,48 @@ pub fn paint_export_subtree(
     factor: f32,
     clear: Color,
 ) {
-    paint_export_roots(canvas, pool, modifiers, images, instances, fonts, text_layout, &[id], base, factor, clear);
+    let _ = try_paint_export_subtree(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        id,
+        base,
+        factor,
+        clear,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn try_paint_export_subtree(
+    canvas: &Canvas,
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    id: u32,
+    base: &Matrix,
+    factor: f32,
+    clear: Color,
+) -> Result<(), PaintWalkError> {
+    try_paint_export_roots(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        &[id],
+        base,
+        factor,
+        clear,
+    )
 }
 
 /// Paint ordered export roots with one clear and one shared full-fidelity pass.
@@ -276,10 +319,48 @@ pub fn paint_export_roots(
     factor: f32,
     clear: Color,
 ) {
-    canvas.clear(clear);
-    paint_export_root_slice(
-        canvas, pool, modifiers, images, instances, fonts, text_layout, roots, base, factor,
+    let _ = try_paint_export_roots(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        roots,
+        base,
+        factor,
+        clear,
     );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn try_paint_export_roots(
+    canvas: &Canvas,
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    roots: &[u32],
+    base: &Matrix,
+    factor: f32,
+    clear: Color,
+) -> Result<(), PaintWalkError> {
+    canvas.clear(clear);
+    try_paint_export_root_slice(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        roots,
+        base,
+        factor,
+    )
 }
 
 /// Paint a SLICE of export roots onto an ALREADY-CLEARED canvas. Split out of
@@ -308,6 +389,33 @@ pub fn paint_export_root_slice(
     base: &Matrix,
     factor: f32,
 ) {
+    let _ = try_paint_export_root_slice(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        roots,
+        base,
+        factor,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn try_paint_export_root_slice(
+    canvas: &Canvas,
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    roots: &[u32],
+    base: &Matrix,
+    factor: f32,
+) -> Result<(), PaintWalkError> {
     let pass = PaintPass {
         pool,
         modifiers,
@@ -319,6 +427,7 @@ pub fn paint_export_root_slice(
         // An export is a crisp, full-fidelity result: shadows on, no LOD skips.
         show_shadows: true,
         screen_scale: factor,
+        paint_slice_guides: false,
         images,
         // Whatever the caller supplies. Both export callers pass an EMPTY map,
         // so every instance takes the walk's inline fallback and paints its
@@ -357,8 +466,14 @@ pub fn paint_export_root_slice(
     // parent_matrix, threaded self-consistently with the canvas (never to place a
     // draw). Its absolute value is therefore inert for an export; only the canvas
     // CTM positions the paint.
+    let mut active = HashSet::new();
+    let mut result = Ok(());
     for &id in roots {
-        paint_subtree(canvas, &pass, id, base, 1.0, 0);
+        if let Err(error) = paint_subtree(canvas, &pass, id, base, 1.0, 0, &mut active) {
+            result = Err(error);
+            break;
+        }
     }
     canvas.restore();
+    result
 }

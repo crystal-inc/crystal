@@ -1,6 +1,6 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { getNodeVisualBounds } from '@repo/engine/geometry';
+import { resolveExportChannelTarget } from '@repo/engine/export';
 import {
   serializeNodeToSvg,
   type TextGeometryProvider,
@@ -16,6 +16,7 @@ import {
 } from '@/features/editor/core/engine/editorExportCapability';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
 import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
+import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
 
 interface ExportPortDeps {
   getGraph(doc: WorkspaceDoc): SceneGraphLike;
@@ -55,10 +56,19 @@ export function createExportPort(
     ): Promise<Uint8Array | string> {
       if (opts.format === 'svg') {
         const graph = deps.getGraph(doc);
-        return deps.serializeSvg(graph, id, {
+        const result = deps.serializeSvg(graph, id, {
           text: deps.createText(graph),
           contentsOnly: opts.contentsOnly ?? true,
-        }).svg;
+          scene: svgExportSceneContext(doc, graph),
+        });
+        if (!result.ok) {
+          const reason =
+            result.error.kind === 'resource-limit'
+              ? `resource-limit (${result.error.limit})`
+              : result.error.kind;
+          throw new Error(`plugin export: svg failed — ${reason}`);
+        }
+        return result.svg;
       }
 
       const channel = deps.getRasterChannel();
@@ -67,7 +77,15 @@ export function createExportPort(
           `plugin export: ${opts.format} renderer is unavailable`,
         );
       const graph = deps.getGraph(doc);
-      const visual = getNodeVisualBounds(graph, id);
+      const requestedContentsOnly = opts.contentsOnly ?? true;
+      const isRaster = opts.format === 'png' || opts.format === 'jpg';
+      const resolved = resolveExportChannelTarget(
+        graph,
+        id,
+        requestedContentsOnly,
+        isRaster,
+      );
+      if (!resolved) throw new Error(`plugin export: node ${id} was not found`);
       const result = await channel.exportNode(id, {
         format: opts.format,
         scale: opts.scale ?? 1,
@@ -76,8 +94,8 @@ export function createExportPort(
               quality: Math.round(Math.max(0, Math.min(1, opts.quality)) * 100),
             }
           : {}),
-        contentsOnly: opts.contentsOnly ?? true,
-        bounds: { width: visual.width, height: visual.height },
+        contentsOnly: resolved.contentsOnly,
+        ...(resolved.bounds === undefined ? {} : { bounds: resolved.bounds }),
         limits: DEFAULT_EXPORT_LIMITS,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });

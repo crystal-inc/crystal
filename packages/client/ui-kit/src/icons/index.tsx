@@ -32,6 +32,7 @@ import {
   Circle as CircleData,
   CircleDashed as CircleDashedData,
   Columns3 as Columns3Data,
+  ColorsIcon as ColorsIconData,
   Comment02Icon as CommentData,
   ComponentIcon as ComponentData,
   CommandIcon as CommandData,
@@ -164,6 +165,7 @@ export const ChevronRight = createIcon(ChevronRightData, 'ChevronRight');
 export const Circle = createIcon(CircleData, 'Circle');
 export const CircleDashed = createIcon(CircleDashedData, 'CircleDashed');
 export const Columns3 = createIcon(Columns3Data, 'Columns3');
+export const ColorsIcon = createIcon(ColorsIconData, 'ColorsIcon');
 export const Comment = createIcon(CommentData, 'Comment');
 export const Component = createIcon(ComponentData, 'Component');
 export const Command = createIcon(CommandData, 'Command');

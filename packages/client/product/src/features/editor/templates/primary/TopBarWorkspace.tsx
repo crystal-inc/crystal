@@ -7,10 +7,7 @@ import {
 } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
-import {
-  TITLEBAR_CONTROLS_WIDTH,
-  TRAFFIC_LIGHT_RESERVE,
-} from '@/shared/app-shell';
+import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
 
 /** Shared box of the name slot, so the editable and the read-only presentation
  *  occupy identical space and the top bar cannot shift as one replaces the
@@ -18,11 +15,15 @@ import {
 const NAME_SLOT =
   'block min-w-0 flex-1 truncate text-label font-medium leading-[1.25]';
 
-/** Left cluster of the top bar: the workspace name (inline-renameable). While
- *  the left panel is collapsed it shifts right to clear the floating titlebar
- *  controls. The preview action is NOT here — it closes the bar, after the
- *  resource cluster (see `TopBarPlay`). */
-export function TopBarWorkspace({ collapsed }: { collapsed: boolean }) {
+/** Left cluster of the canvas titlebar: the workspace name (inline-renameable).
+ *  With no work-space open it reserves the native window controls. When a
+ *  work-space is open, its own titlebar owns that reserve and this cluster
+ *  begins with the canvas track. */
+export function TopBarWorkspace({
+  panelCloseVisible,
+}: {
+  panelCloseVisible: boolean;
+}) {
   const { route } = useNavigation();
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
   // The name lives in the workspace catalog, which the editor does NOT wait
@@ -33,15 +34,10 @@ export function TopBarWorkspace({ collapsed }: { collapsed: boolean }) {
 
   return (
     <div
-      className={cn(
-        'pointer-events-auto flex min-w-0 max-w-52 items-center gap-1.5',
-        collapsed ? undefined : 'pl-3',
-      )}
-      style={
-        collapsed
-          ? { marginLeft: TRAFFIC_LIGHT_RESERVE + TITLEBAR_CONTROLS_WIDTH }
-          : undefined
-      }
+      className='pointer-events-auto flex min-w-0 max-w-52 items-center gap-1.5'
+      style={{
+        marginLeft: panelCloseVisible ? 0 : TRAFFIC_LIGHT_RESERVE,
+      }}
     >
       <Folder
         aria-hidden='true'
