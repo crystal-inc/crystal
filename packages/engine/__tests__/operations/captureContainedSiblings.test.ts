@@ -2,13 +2,44 @@ import { describe, expect, it } from 'vitest';
 import { getWorldTransform } from '../../src/geometry';
 import { createNode } from '../../src/nodes/factory';
 import {
-  applyReversibleContainedSiblingCapture,
-  prepareReversibleContainedSiblingCapture,
-  revertReversibleContainedSiblingCapture,
+  prepareContainedSiblingCapture,
+  resolveContainedSiblingCaptureActivation,
 } from '../../src/operations/captureContainedSiblings';
+import { DEFAULT_LAYOUT_CONFIG } from '../../src/layout';
+import {
+  applyReversibleSiblingReparent,
+  prepareReversibleSiblingReparent,
+  revertReversibleSiblingReparent,
+} from '../../src/operations/reparentSiblings';
 import { createStandaloneSceneGraph } from '../../src/testing';
 
 describe('reversible contained-sibling capture', () => {
+  it('resolves semantic capture activation only for opted-in creation under a freeform parent', () => {
+    const graph = createStandaloneSceneGraph();
+    const freeform = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    const autoLayout = createNode('frame', {
+      transform: { x: 300, y: 0, width: 200, height: 200, rotation: 0 },
+      children: { clipContent: true, layout: DEFAULT_LAYOUT_CONFIG },
+    });
+    graph.addNode(freeform);
+    graph.addNode(autoLayout);
+
+    expect(
+      resolveContainedSiblingCaptureActivation(graph, 'frame', null),
+    ).toEqual({ siblingParentId: null });
+    expect(
+      resolveContainedSiblingCaptureActivation(graph, 'frame', freeform.id),
+    ).toEqual({ siblingParentId: freeform.id });
+    expect(
+      resolveContainedSiblingCaptureActivation(graph, 'frame', autoLayout.id),
+    ).toBeNull();
+    expect(
+      resolveContainedSiblingCaptureActivation(graph, 'rect', null),
+    ).toBeNull();
+  });
+
   it('captures an eligible lower sibling without moving it visibly and restores it exactly', () => {
     const graph = createStandaloneSceneGraph();
     const before = createNode('rect', {
@@ -31,22 +62,52 @@ describe('reversible contained-sibling capture', () => {
     const originalTransform = { ...contained.components.transform };
     const worldBefore = getWorldTransform(graph, contained.id);
 
-    const reversible = prepareReversibleContainedSiblingCapture(
+    const reversible = prepareReversibleSiblingReparent(
       graph,
-      frame.id,
+      prepareContainedSiblingCapture(graph, frame.id)!,
     );
 
     expect(reversible).not.toBeNull();
-    applyReversibleContainedSiblingCapture(graph, reversible!);
+    applyReversibleSiblingReparent(graph, reversible!);
     expect(graph.getNode(contained.id)?.parentId).toBe(frame.id);
     expect(graph.getNode(descendant.id)?.parentId).toBe(contained.id);
     expect(getWorldTransform(graph, contained.id)).toMatchObject(worldBefore);
 
-    revertReversibleContainedSiblingCapture(graph, reversible!);
+    revertReversibleSiblingReparent(graph, reversible!);
     expect(graph.getRootIds()).toEqual(originalRootOrder);
     expect(graph.getNode(contained.id)?.components.transform).toEqual(
       originalTransform,
     );
+  });
+
+  it('uses the activation resolved at gesture start when preparing final capture', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame', {
+      transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 20, y: 20, width: 20, height: 20, rotation: 0 },
+    });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    graph.addNode(frame, parent.id);
+    const activation = resolveContainedSiblingCaptureActivation(
+      graph,
+      'frame',
+      parent.id,
+    );
+    graph.updateComponent(parent.id, 'children', {
+      layout: DEFAULT_LAYOUT_CONFIG,
+    });
+
+    expect(activation).not.toBeNull();
+    expect(prepareContainedSiblingCapture(graph, frame.id)).toBeNull();
+    expect(
+      prepareContainedSiblingCapture(graph, frame.id, activation!),
+    ).not.toBeNull();
   });
 
   it('does nothing when the container type has not opted into drag capture', () => {
@@ -60,9 +121,7 @@ describe('reversible contained-sibling capture', () => {
     graph.addNode(child);
     graph.addNode(ordinaryShape);
 
-    expect(
-      prepareReversibleContainedSiblingCapture(graph, ordinaryShape.id),
-    ).toBeNull();
+    expect(prepareContainedSiblingCapture(graph, ordinaryShape.id)).toBeNull();
   });
 
   it('captures boundary-contained hidden siblings below the frame and excludes ineligible peers', () => {
@@ -101,11 +160,11 @@ describe('reversible contained-sibling capture', () => {
       graph.addNode(node);
     }
 
-    const reversible = prepareReversibleContainedSiblingCapture(
+    const reversible = prepareReversibleSiblingReparent(
       graph,
-      frame.id,
+      prepareContainedSiblingCapture(graph, frame.id)!,
     )!;
-    applyReversibleContainedSiblingCapture(graph, reversible);
+    applyReversibleSiblingReparent(graph, reversible);
 
     expect(graph.getChildIds(frame.id)).toEqual([boundary.id]);
     for (const excluded of [protruding, locked, rotated, above]) {
