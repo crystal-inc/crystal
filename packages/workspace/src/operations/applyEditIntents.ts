@@ -4,14 +4,13 @@ import {
   type EditIntent,
   type PlannedEditIntent,
 } from '@repo/engine/operations';
-import type {
-  CollectionItem,
-  CollectionKey,
-  SceneGraphLike,
+import {
+  collectionItemIndexByIdentity,
+  type CollectionItem,
+  type CollectionKey,
+  type SceneGraphLike,
 } from '@repo/engine/scene';
-import { collectionItemIndexByIdentity } from '@repo/engine/scene';
-import type { NodeComponents } from '@repo/engine/nodes';
-import type { PropertyTarget } from '@repo/engine/nodes';
+import type { NodeComponents, PropertyTarget } from '@repo/engine/nodes';
 import {
   clearValueSourceEntries,
   writeValueSourceEntries,

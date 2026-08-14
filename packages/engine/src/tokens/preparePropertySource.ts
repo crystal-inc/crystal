@@ -9,8 +9,10 @@ import type {
 import type { BaseNode } from '../nodes/types';
 import type { LineHeightValue, LetterSpacingValue } from '../nodes/text/schema';
 import type { SceneTarget } from '../scene/targets';
-import type { BindingTarget } from '../variables/binding/targets';
-import { bindingTargetToPropertyTarget } from '../variables/binding/targets';
+import {
+  bindingTargetToPropertyTarget,
+  type BindingTarget,
+} from '../variables/binding/targets';
 import { expectedTypeForTarget } from '../variables/binding/scoping';
 import { narrowNumber } from '../variables/narrowing';
 import { makeEvalContext } from '../variables/resolution/context';
