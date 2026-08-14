@@ -235,7 +235,10 @@ class NodeLiveEditProjection implements LiveEditProjection<
     transformSpaces: Map<string, 'world' | 'local'>,
   ): void {
     if (intent.patch.transform === undefined) return;
-    const expected = this.kind === 'local-transform' ? 'local' : 'world';
+    const expected =
+      this.kind === 'creation' || this.kind === 'local-transform'
+        ? 'local'
+        : 'world';
     const space = intent.transformSpace ?? 'world';
     if (space !== expected) {
       throw new Error(

@@ -42,6 +42,7 @@ import {
   type CreationPropertySession,
 } from '../helpers/creationPropertySession';
 import { selectedNodeIds } from '../../selection/projectSceneSelection';
+import type { NodeComponentOverride } from '../../core/PresenceProvider';
 
 type StandardDirectCreationInteraction = Exclude<
   NonNullable<ReturnType<typeof getCreationDefinitionByType>['interaction']>,
@@ -116,27 +117,17 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
 }
 
 /**
- * Shape creation (drag-to-size). OVERLAY model — invariant-preserving:
+ * Shape creation (drag-to-size).
  *
- * - The committed graph is NEVER written while the pointer is down. On the first
- *   threshold-cross the handler stages a GHOST node in `LocalScene` (rendered by
- *   both backends as a live preview) and arms a `NodeLiveEditSession({ overlay:
- *   'localScene' })`. A GHOST's transform is LOCAL (parent-relative) — LocalScene
- *   renders local, so no world→local conversion happens per frame.
- * - Every pointermove `gesture.preview({ kind:'node', id: ghostId, patch })`
- *   overrides the ghost so it resizes live (transform for drag; transform +
- *   points for line/arrow).
- * - On pointerup the gesture lands as ONE atomic commit whose `finalize` adds the
- *   REAL final node (the node did NOT exist during the draw), then the ghost is
- *   removed. Timing-independent — there is exactly one write, so a >500ms pause
- *   mid-draw can never split the create from the resize.
- * - Escape finalizes through the same path as pointer-up while retaining the
- *   active creation tool; pointercancel cancels the gesture and drops the ghost.
- *   A bare shape/container click never stages a ghost; pointer-up commits its
- *   dynamic, centered box directly.
+ * - Viewport-box and text drags insert one canonical node at the first valid
+ *   threshold geometry, select it normally, then publish later parent-local
+ *   geometry through `NodeLiveEditSession` without per-move graph writes.
+ * - Pointer release writes final geometry once through the untracked live
+ *   channel. The authored insertion remains the one creation undo item.
+ * - Line/arrow drags retain their LocalScene ghost lifecycle until CRY-93.
+ * - Bare clicks retain their configured discrete-placement behavior.
  *
- * Viewport-box, linear-segment, and text click fallbacks are discrete creates
- * committed in one atomic — not live-preview drags.
+ * Pen/Pencil and frame-specific placement behavior remain owned elsewhere.
  */
 export class CreationHandler extends BaseInputHandler {
   readonly name = 'creation';
@@ -150,6 +141,11 @@ export class CreationHandler extends BaseInputHandler {
   private overlay: OwnedLocalScene | null = null;
   /** Id of the staged LocalScene ghost, once the drag crosses the threshold. */
   private ghostId: string | null = null;
+  /** Canonical viewport-box/text node inserted when creation becomes visible. */
+  private authoredNodeId: string | null = null;
+  private authoredCreationPromise: Promise<void> | null = null;
+  private authoredGestureReady = false;
+  private latestAuthoredPatch: NodeComponentOverride | null = null;
   private parentFrameId: string | null = null;
   private parentOffset = { x: 0, y: 0 };
   private interactionId: string | null = null;
@@ -241,15 +237,25 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
 
-    // First time past threshold → stage the ghost + arm the gesture.
-    if (this.ghostId === null) {
+    // First time past threshold → authored viewport-box/text creation, while
+    // linear nodes retain their staged lifecycle until CRY-93.
+    if (this.ghostId === null && this.authoredNodeId === null) {
       devTrace('creation.threshold-crossed', () => ({
         interactionId: this.interactionId,
         pointerId: event.pointerId,
         pointerMoveCount: this.pointerMoveCount,
         world: worldPoint,
       }));
-      this.stageGhost();
+      if (this.config.interaction.kind === 'linear-segment') {
+        this.stageGhost();
+      } else {
+        this.beginAuthoredCreation(worldPoint);
+      }
+    }
+
+    if (this.authoredNodeId !== null) {
+      this.previewAuthoredGeometry(worldPoint);
+      return;
     }
     if (this.ghostId === null || !this.gesture) return;
 
@@ -307,7 +313,8 @@ export class CreationHandler extends BaseInputHandler {
     const creationProperties =
       session?.type === 'text' ? session.properties : undefined;
 
-    // pointercancel — abandon the gesture, drop the ghost, no commit.
+    // pointercancel handling for the staged linear lifecycle remains unchanged;
+    // authored interruption settlement is completed by CRY-93.
     if (event.type === 'pointercancel') {
       devTrace('creation.cancelled-by-pointer', () => ({
         interactionId: this.interactionId,
@@ -317,8 +324,16 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
 
+    if (this.authoredNodeId !== null || this.authoredCreationPromise !== null) {
+      await this.finishAuthoredCreation({
+        returnToMove,
+        creationProperties,
+      });
+      return;
+    }
+
     // Threshold never crossed → plain click. Each interaction uses its configured
-    // discrete placement policy without staging a ghost.
+    // discrete placement policy without starting authored/live creation.
     if (ghostId === null || gesture === null) {
       devTrace('creation.pointer-up-without-ghost', () => ({
         interactionId: this.interactionId,
@@ -456,6 +471,133 @@ export class CreationHandler extends BaseInputHandler {
     if (returnToMove) state.setActiveTool('move');
     if (textEditable) {
       this.context.textEditing?.enterEditing(realNode.id, creationProperties);
+    }
+  }
+
+  /**
+   * Insert viewport-box/text nodes at their first valid drag geometry. The
+   * insertion is the gesture's sole tracked action; later movement is projected
+   * by NodeLiveEditSession and final geometry lands through the live channel.
+   */
+  private beginAuthoredCreation(worldPoint: Point): void {
+    const config = this.config;
+    if (!config || config.interaction.kind === 'linear-segment') return;
+
+    const state = this.context.state;
+    const graph = state.getGraph();
+    const node = this.buildCreationNode();
+    this.parentFrameId = this.resolveParent(node);
+    this.parentOffset = this.parentFrameId
+      ? getParentWorldOffset(graph, this.parentFrameId)
+      : { x: 0, y: 0 };
+
+    const initialPatch = this.boxGeometryPatch(worldPoint);
+    node.components.transform = initialPatch.transform!;
+    const authoredNode = this.buildFinalNode(node, config.interaction);
+    const nodeId = authoredNode.id;
+    const parentId = this.parentFrameId;
+    const interactionGeneration = this.interactionGeneration;
+
+    this.authoredNodeId = nodeId;
+    this.latestAuthoredPatch = initialPatch;
+    const overlay = this.context.localScene.forOwner(Symbol('shape-creation'));
+    this.overlay = overlay;
+    const gesture = new NodeLiveEditSession({
+      presence: this.context.presence,
+      state,
+      localScene: overlay,
+      overlay: 'presence',
+      kind: 'creation',
+    });
+    this.gesture = gesture;
+
+    const task = state.commit(`Create ${config.type}`, (mutationGraph) => {
+      mutationGraph.addNode(authoredNode, parentId ?? undefined);
+      maybeAbsorbAfterPlace(mutationGraph, nodeId);
+      if (
+        interactionGeneration !== this.interactionGeneration ||
+        this.authoredNodeId !== nodeId
+      ) {
+        return;
+      }
+      gesture.begin([nodeId]);
+      this.authoredGestureReady = true;
+      state.select([nodeSceneTarget(nodeId)]);
+      const latestPatch = this.latestAuthoredPatch;
+      if (latestPatch) {
+        gesture.preview({
+          kind: 'node',
+          id: nodeId,
+          patch: latestPatch,
+          transformSpace: 'local',
+        });
+      }
+    });
+    this.authoredCreationPromise = task;
+    const tracked = this.context.interactionTasks?.track?.(task) ?? task;
+    void tracked.catch((error: unknown) => {
+      if (this.authoredNodeId === nodeId) this.reset();
+      console.error('[CreationHandler] authored insertion failed', error);
+    });
+  }
+
+  private previewAuthoredGeometry(worldPoint: Point): void {
+    const nodeId = this.authoredNodeId;
+    const gesture = this.gesture;
+    if (nodeId === null || !gesture) return;
+    const patch = this.boxGeometryPatch(worldPoint);
+    this.latestAuthoredPatch = patch;
+    if (!this.authoredGestureReady) return;
+    gesture.preview({
+      kind: 'node',
+      id: nodeId,
+      patch,
+      transformSpace: 'local',
+    });
+  }
+
+  private boxGeometryPatch(worldPoint: Point): NodeComponentOverride & {
+    transform: NonNullable<NodeComponentOverride['transform']>;
+  } {
+    const x = Math.min(this.startX, worldPoint.x);
+    const y = Math.min(this.startY, worldPoint.y);
+    return {
+      transform: {
+        x: x - this.parentOffset.x,
+        y: y - this.parentOffset.y,
+        width: Math.max(MIN_SIZE, Math.abs(worldPoint.x - this.startX)),
+        height: Math.max(MIN_SIZE, Math.abs(worldPoint.y - this.startY)),
+        rotation: 0,
+      },
+    };
+  }
+
+  private async finishAuthoredCreation({
+    returnToMove,
+    creationProperties,
+  }: CreationFinishOptions & {
+    creationProperties?: TextCreationProperties;
+  }): Promise<void> {
+    const nodeId = this.authoredNodeId;
+    const task = this.authoredCreationPromise;
+    const gesture = this.gesture;
+    const patch = this.latestAuthoredPatch;
+    const config = this.config;
+    if (!nodeId || !task || !gesture || !patch?.transform || !config) return;
+
+    await task;
+    const graph = this.context.state.getGraph();
+    this.context.state.commitEphemeral(() => {
+      if (graph.getNode(nodeId)) {
+        graph.updateComponent(nodeId, 'transform', patch.transform!);
+      }
+    });
+    gesture.cancel();
+    const textEditable = config.interaction.kind === 'text-box';
+    this.reset();
+    if (returnToMove) this.context.state.setActiveTool('move');
+    if (textEditable) {
+      this.context.textEditing?.enterEditing(nodeId, creationProperties);
     }
   }
 
@@ -970,6 +1112,10 @@ export class CreationHandler extends BaseInputHandler {
     this.gesture = null;
     this.overlay = null;
     this.ghostId = null;
+    this.authoredNodeId = null;
+    this.authoredCreationPromise = null;
+    this.authoredGestureReady = false;
+    this.latestAuthoredPatch = null;
     this.parentFrameId = null;
     this.parentOffset = { x: 0, y: 0 };
     this.interactionId = null;

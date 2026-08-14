@@ -34,6 +34,18 @@ export type SelectionVisibility = Partial<
   Readonly<Record<SelectionControl, boolean>>
 >;
 
+/**
+ * Drag creation is default-deny: adding a new selection control makes this
+ * exhaustive record fail type checking until its creation visibility is chosen.
+ */
+export const CREATION_SELECTION_VISIBILITY = {
+  outline: true,
+  resize: true,
+  rotation: false,
+  cornerRadius: false,
+  sizeBadge: true,
+} as const satisfies Readonly<Record<SelectionControl, boolean>>;
+
 export interface ResolveSelectionAffordancesInput {
   readonly targets: readonly EditTargetContext[];
   readonly visibility?: SelectionVisibility;

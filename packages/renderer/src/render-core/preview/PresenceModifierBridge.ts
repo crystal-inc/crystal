@@ -64,7 +64,10 @@
  * shift the resolved local delta even when the WORLD override itself is
  * byte-identical, so diffing the raw override would under-detect changes.
  */
-import type { GesturePresence, NodeComponentOverride } from '../../core/PresenceProvider';
+import type {
+  GesturePresence,
+  NodeComponentOverride,
+} from '../../core/PresenceProvider';
 import {
   decodeHybridTransformOverride,
   type CommittedWorldTransform,
@@ -174,7 +177,14 @@ type ResolvedCall =
       skew: number;
       flipHorizontal: boolean;
     }
-  | { kind: 'corner'; internedId: number; r0: number; r1: number; r2: number; r3: number };
+  | {
+      kind: 'corner';
+      internedId: number;
+      r0: number;
+      r1: number;
+      r2: number;
+      r3: number;
+    };
 
 /**
  * Build the presence→modifier bridge.
@@ -260,7 +270,9 @@ export function createPresenceModifierBridge(
 
       const unknownBaseline = previous === null;
       const gestureSwitched =
-        !unknownBaseline && previousGestureId !== presence.gestureId && previous!.size > 0;
+        !unknownBaseline &&
+        previousGestureId !== presence.gestureId &&
+        previous!.size > 0;
       let shrank = false;
       if (!unknownBaseline) {
         for (const id of previous!.keys()) {
@@ -326,6 +338,7 @@ function resolveOne(
       return { kind: 'modifier', internedId, tx, ty };
     }
 
+    case 'creation':
     case 'local-transform': {
       const base = baseLocalBox(nodeId);
       if (!base) return null;
@@ -367,13 +380,20 @@ function resolveOne(
         skew,
         flipHorizontal,
       } = local;
-      if (
-        skew === undefined ||
-        flipHorizontal === undefined
-      ) {
+      if (skew === undefined || flipHorizontal === undefined) {
         return null;
       }
-      return { kind: 'box', internedId, x, y, w, h, rotation, skew, flipHorizontal };
+      return {
+        kind: 'box',
+        internedId,
+        x,
+        y,
+        w,
+        h,
+        rotation,
+        skew,
+        flipHorizontal,
+      };
     }
 
     default:
@@ -400,7 +420,13 @@ function dispatch(sink: ModifierSink, call: ResolvedCall): void {
       );
       return;
     case 'corner':
-      sink.setModifierCorner(call.internedId, call.r0, call.r1, call.r2, call.r3);
+      sink.setModifierCorner(
+        call.internedId,
+        call.r0,
+        call.r1,
+        call.r2,
+        call.r3,
+      );
       return;
   }
 }
