@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import type { BindingTarget } from '@repo/engine/variables';
+import { createNode } from '@repo/engine/nodes';
+import { uniformValue } from '@repo/shared';
+import {
+  bindingTargetKey,
+  compatibleTargetsForVariable,
+  type BindingTarget,
+} from '@repo/engine/variables';
 import {
   buildApplyMenu,
   type ApplyMenuNode,
 } from '@/features/variables/shared/components/buildApplyMenu';
 
 /** Convenience finder — recursive search by exact label. */
-function findByLabel(nodes: ApplyMenuNode[], label: string): ApplyMenuNode | undefined {
+function findByLabel(
+  nodes: ApplyMenuNode[],
+  label: string,
+): ApplyMenuNode | undefined {
   for (const n of nodes) {
     if (n.label === label) return n;
     if (n.kind === 'sub') {
@@ -15,6 +24,19 @@ function findByLabel(nodes: ApplyMenuNode[], label: string): ApplyMenuNode | und
     }
   }
   return undefined;
+}
+
+function projectedTargetKeys(nodes: readonly ApplyMenuNode[]): Set<string> {
+  const keys = new Set<string>();
+  for (const node of nodes) {
+    if (node.kind === 'sub') {
+      for (const key of projectedTargetKeys(node.children)) keys.add(key);
+      continue;
+    }
+    if (node.target) keys.add(bindingTargetKey(node.target));
+    for (const target of node.fanout ?? []) keys.add(bindingTargetKey(target));
+  }
+  return keys;
 }
 
 describe('buildApplyMenu', () => {
@@ -69,7 +91,10 @@ describe('buildApplyMenu', () => {
         { kind: 'stroke', strokeKey: 'b', field: 'width' },
       ];
       const menu = buildApplyMenu('borderWidth', targets);
-      expect(menu.map((n) => n.label)).toEqual(['Stroke 1 Width', 'Stroke 2 Width']);
+      expect(menu.map((n) => n.label)).toEqual([
+        'Stroke 1 Width',
+        'Stroke 2 Width',
+      ]);
     });
   });
 
@@ -82,7 +107,9 @@ describe('buildApplyMenu', () => {
       const gap: BindingTarget = { kind: 'layout', field: 'gap' };
 
       const menu = buildApplyMenu('dimension', [top, right, bottom, left, gap]);
-      const spacing = menu.find((n) => n.kind === 'sub' && n.label === 'Spacing');
+      const spacing = menu.find(
+        (n) => n.kind === 'sub' && n.label === 'Spacing',
+      );
       expect(spacing).toBeDefined();
       expect(spacing!.kind).toBe('sub');
 
@@ -99,17 +126,15 @@ describe('buildApplyMenu', () => {
 
       const horizontal = findByLabel(menu, 'Horizontal');
       expect(horizontal).toBeDefined();
-      expect((horizontal as Extract<ApplyMenuNode, { kind: 'item' }>).fanout).toEqual([
-        left,
-        right,
-      ]);
+      expect(
+        (horizontal as Extract<ApplyMenuNode, { kind: 'item' }>).fanout,
+      ).toEqual([left, right]);
 
       const vertical = findByLabel(menu, 'Vertical');
       expect(vertical).toBeDefined();
-      expect((vertical as Extract<ApplyMenuNode, { kind: 'item' }>).fanout).toEqual([
-        top,
-        bottom,
-      ]);
+      expect(
+        (vertical as Extract<ApplyMenuNode, { kind: 'item' }>).fanout,
+      ).toEqual([top, bottom]);
     });
 
     it('groups width/height under Sizing submenu with All aggregate', () => {
@@ -120,7 +145,10 @@ describe('buildApplyMenu', () => {
       expect(sizing).toBeDefined();
       const all = findByLabel(menu, 'All');
       expect(all).toBeDefined();
-      expect((all as Extract<ApplyMenuNode, { kind: 'item' }>).fanout).toEqual([w, h]);
+      expect((all as Extract<ApplyMenuNode, { kind: 'item' }>).fanout).toEqual([
+        w,
+        h,
+      ]);
       // Plus individual Width / Height entries
       expect(findByLabel(menu, 'Width')).toBeDefined();
       expect(findByLabel(menu, 'Height')).toBeDefined();
@@ -131,7 +159,9 @@ describe('buildApplyMenu', () => {
       const tr: BindingTarget = { kind: 'cornerRadius', field: 'topRight' };
       const all: BindingTarget = { kind: 'cornerRadius', field: 'all' };
       const menu = buildApplyMenu('dimension', [all, tl, tr]);
-      const sub = menu.find((n) => n.kind === 'sub' && n.label === 'Border radius');
+      const sub = menu.find(
+        (n) => n.kind === 'sub' && n.label === 'Border radius',
+      );
       expect(sub).toBeDefined();
       expect(sub!.kind).toBe('sub');
       const subNode = sub as Extract<ApplyMenuNode, { kind: 'sub' }>;
@@ -142,7 +172,11 @@ describe('buildApplyMenu', () => {
 
   describe('Border width', () => {
     it('single stroke width collapses to a flat top-level item', () => {
-      const w: BindingTarget = { kind: 'stroke', strokeKey: 's1', field: 'width' };
+      const w: BindingTarget = {
+        kind: 'stroke',
+        strokeKey: 's1',
+        field: 'width',
+      };
       const menu = buildApplyMenu('dimension', [w]);
       const item = menu.find((n) => n.label === 'Border width');
       expect(item).toBeDefined();
@@ -151,8 +185,16 @@ describe('buildApplyMenu', () => {
     });
 
     it('multiple stroke widths produce a submenu with numbered children', () => {
-      const w1: BindingTarget = { kind: 'stroke', strokeKey: 's1', field: 'width' };
-      const w2: BindingTarget = { kind: 'stroke', strokeKey: 's2', field: 'width' };
+      const w1: BindingTarget = {
+        kind: 'stroke',
+        strokeKey: 's1',
+        field: 'width',
+      };
+      const w2: BindingTarget = {
+        kind: 'stroke',
+        strokeKey: 's2',
+        field: 'width',
+      };
       const menu = buildApplyMenu('dimension', [w1, w2]);
       const sub = menu.find((n) => n.label === 'Border width');
       expect(sub).toBeDefined();
@@ -166,6 +208,61 @@ describe('buildApplyMenu', () => {
   });
 
   describe('number umbrella', () => {
+    it.each(['number', 'dimension'] as const)(
+      'projects every registry-compatible %s target into the rendered menu',
+      (type) => {
+        const node = createNode('text', {
+          transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+        });
+        node.components.layoutChild = {
+          sizingAlongPrimary: 'fixed',
+          sizingAlongCross: 'fixed',
+          isAbsolute: false,
+          minWidth: 0,
+          maxWidth: 200,
+          minHeight: 0,
+          maxHeight: 200,
+        };
+        node.components.cornerRadius = {
+          cornerRadius: uniformValue(4),
+        };
+        node.components.strokes = {
+          strokes: [
+            {
+              referenceId: 'stroke-1',
+              paint: {
+                type: 'solid',
+                color: { r: 0, g: 0, b: 0, a: 1 },
+              },
+              weight: uniformValue(1),
+              opacity: 1,
+              visible: true,
+              blendMode: 'normal',
+              position: 'center',
+            },
+          ],
+        };
+        node.components.effects = {
+          effects: [
+            {
+              referenceId: 'shadow-1',
+              type: 'dropShadow',
+              visible: true,
+              radius: 8,
+              spread: 2,
+              offset: { x: 1, y: 2 },
+              color: { r: 0, g: 0, b: 0, a: 1 },
+            },
+          ],
+        };
+
+        const targets = compatibleTargetsForVariable(node, type);
+        expect(projectedTargetKeys(buildApplyMenu(type, targets))).toEqual(
+          new Set(targets.map(bindingTargetKey)),
+        );
+      },
+    );
+
     it('includes Rotation as flat item', () => {
       const rot: BindingTarget = { kind: 'transform', field: 'rotation' };
       const menu = buildApplyMenu('number', [rot]);
@@ -181,7 +278,11 @@ describe('buildApplyMenu', () => {
 
   describe('miscellaneous flat items', () => {
     it('background blur, X, Y appear as top-level flat items', () => {
-      const bgBlur: BindingTarget = { kind: 'effect', effectKey: 'e1', field: 'radius' };
+      const bgBlur: BindingTarget = {
+        kind: 'effect',
+        effectKey: 'e1',
+        field: 'radius',
+      };
       const x: BindingTarget = { kind: 'transform', field: 'x' };
       const y: BindingTarget = { kind: 'transform', field: 'y' };
       const menu = buildApplyMenu('dimension', [bgBlur, x, y]);

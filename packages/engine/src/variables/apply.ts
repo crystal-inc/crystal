@@ -37,18 +37,22 @@ export function defaultTargetsForVariable(
   }
   const compatible = compatibleTargetsForVariable(node, variableType);
   const preferred =
-    variableType === 'opacity'
-      ? compatible.find((target) => target.kind === 'appearance')
-      : variableType === 'spacing'
-        ? compatible.find(
-            (target) => target.kind === 'layout' && target.field === 'gap',
-          )
-        : variableType === 'borderRadius'
+    variableType === 'number' || variableType === 'dimension'
+      ? compatible.find(
+          (target) => target.kind === 'transform' && target.field === 'width',
+        )
+      : variableType === 'opacity'
+        ? compatible.find((target) => target.kind === 'appearance')
+        : variableType === 'spacing'
           ? compatible.find(
-              (target) =>
-                target.kind === 'cornerRadius' && target.field === 'all',
+              (target) => target.kind === 'layout' && target.field === 'gap',
             )
-          : undefined;
+          : variableType === 'borderRadius'
+            ? compatible.find(
+                (target) =>
+                  target.kind === 'cornerRadius' && target.field === 'all',
+              )
+            : undefined;
   const first = preferred ?? compatible[0];
   return first ? [first] : [];
 }
@@ -83,13 +87,17 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
   const effects = node.components.effects?.effects;
   effects?.forEach((effect, itemIndex) => {
     const effectKey = effect.referenceId ?? generateId();
-    targets.push(
-      { kind: 'effect', effectKey, field: 'color', itemIndex },
-      { kind: 'effect', effectKey, field: 'radius', itemIndex },
-      { kind: 'effect', effectKey, field: 'spread', itemIndex },
-      { kind: 'effect', effectKey, field: 'offsetX', itemIndex },
-      { kind: 'effect', effectKey, field: 'offsetY', itemIndex },
-    );
+    if (effect.type === 'dropShadow' || effect.type === 'innerShadow') {
+      targets.push(
+        { kind: 'effect', effectKey, field: 'color', itemIndex },
+        { kind: 'effect', effectKey, field: 'radius', itemIndex },
+        { kind: 'effect', effectKey, field: 'spread', itemIndex },
+        { kind: 'effect', effectKey, field: 'offsetX', itemIndex },
+        { kind: 'effect', effectKey, field: 'offsetY', itemIndex },
+      );
+      return;
+    }
+    targets.push({ kind: 'effect', effectKey, field: 'radius', itemIndex });
   });
 
   targets.push(

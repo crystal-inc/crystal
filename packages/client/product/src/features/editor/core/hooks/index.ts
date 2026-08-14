@@ -40,6 +40,7 @@ export {
 export {
   useResolvedSceneTargets,
   useSceneGraph,
+  useScenePageId,
   useSelectedScene,
 } from './useSelectedScene';
 export { useSceneRootIds } from './useSceneRootIds';

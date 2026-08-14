@@ -1,4 +1,8 @@
-import type { BindingTarget, VariableType } from '@repo/engine/variables';
+import {
+  bindingTargetKey,
+  type BindingTarget,
+  type VariableType,
+} from '@repo/engine/variables';
 
 /**
  * A node in the "Apply to..." menu tree. Items are leaves (a single target,
@@ -6,7 +10,12 @@ import type { BindingTarget, VariableType } from '@repo/engine/variables';
  * transaction). `sub` nodes group children under a submenu trigger.
  */
 export type ApplyMenuNode =
-  | { kind: 'item'; label: string; target?: BindingTarget; fanout?: BindingTarget[] }
+  | {
+      kind: 'item';
+      label: string;
+      target?: BindingTarget;
+      fanout?: BindingTarget[];
+    }
   | { kind: 'sub'; label: string; children: ApplyMenuNode[] };
 
 /**
@@ -34,13 +43,22 @@ const TEXT_FIELD_LABEL: Record<string, string> = {
   lineHeight: 'Line Height',
   letterSpacing: 'Letter Spacing',
   paragraphSpacing: 'Paragraph Spacing',
+  paragraphIndent: 'Paragraph Indent',
   textCase: 'Text Case',
   textDecoration: 'Text Decoration',
   content: 'Text Content',
 };
 
 const TRANSFORM_FIELD_LABEL: Record<string, string> = {
-  x: 'X', y: 'Y', width: 'Width', height: 'Height', rotation: 'Rotation',
+  x: 'X',
+  y: 'Y',
+  width: 'Width',
+  height: 'Height',
+  rotation: 'Rotation',
+  minWidth: 'Minimum Width',
+  maxWidth: 'Maximum Width',
+  minHeight: 'Minimum Height',
+  maxHeight: 'Maximum Height',
 };
 
 const EFFECT_FIELD_LABEL: Record<string, string> = {
@@ -71,19 +89,28 @@ const CORNER_FIELD_LABEL: Record<string, string> = {
 
 function baseLabel(t: BindingTarget): string {
   switch (t.kind) {
-    case 'fill': return t.field === 'paint' ? 'Fill' : 'Fill Opacity';
+    case 'fill':
+      return t.field === 'paint' ? 'Fill' : 'Fill Opacity';
     case 'stroke':
       if (t.field === 'paint') return 'Stroke';
       if (t.field === 'width') return 'Stroke Width';
       return 'Stroke Opacity';
-    case 'effect': return EFFECT_FIELD_LABEL[t.field] ?? t.field;
-    case 'cornerRadius': return CORNER_FIELD_LABEL[t.field] ?? t.field;
-    case 'appearance': return 'Opacity';
-    case 'appearance-visibility': return 'Visibility';
-    case 'text': return TEXT_FIELD_LABEL[t.field] ?? t.field;
-    case 'transform': return TRANSFORM_FIELD_LABEL[t.field] ?? t.field;
-    case 'layout': return LAYOUT_FIELD_LABEL[t.field] ?? t.field;
-    case 'borderSide': return `Border ${t.side} ${t.aspect}`;
+    case 'effect':
+      return EFFECT_FIELD_LABEL[t.field] ?? t.field;
+    case 'cornerRadius':
+      return CORNER_FIELD_LABEL[t.field] ?? t.field;
+    case 'appearance':
+      return 'Opacity';
+    case 'appearance-visibility':
+      return 'Visibility';
+    case 'text':
+      return TEXT_FIELD_LABEL[t.field] ?? t.field;
+    case 'transform':
+      return TRANSFORM_FIELD_LABEL[t.field] ?? t.field;
+    case 'layout':
+      return LAYOUT_FIELD_LABEL[t.field] ?? t.field;
+    case 'borderSide':
+      return `Border ${t.side} ${t.aspect}`;
   }
 }
 
@@ -94,10 +121,14 @@ function baseLabel(t: BindingTarget): string {
  *  unique within the menu. */
 function ambiguityKey(t: BindingTarget): string | null {
   switch (t.kind) {
-    case 'fill': return `fill:${t.field}`;
-    case 'stroke': return `stroke:${t.field}`;
-    case 'effect': return `effect:${t.field}`;
-    default: return null;
+    case 'fill':
+      return `fill:${t.field}`;
+    case 'stroke':
+      return `stroke:${t.field}`;
+    case 'effect':
+      return `effect:${t.field}`;
+    default:
+      return null;
   }
 }
 
@@ -135,11 +166,17 @@ function buildUmbrellaMenu(
   includeRotation: boolean,
 ): ApplyMenuNode[] {
   const sizing = targets.filter(
-    (t): t is Extract<BindingTarget, { kind: 'transform' }> & { field: 'width' | 'height' } =>
+    (
+      t,
+    ): t is Extract<BindingTarget, { kind: 'transform' }> & {
+      field: 'width' | 'height';
+    } =>
       t.kind === 'transform' && (t.field === 'width' || t.field === 'height'),
   );
   const layoutPaddings = targets.filter(
-    (t): t is Extract<BindingTarget, { kind: 'layout' }> & {
+    (
+      t,
+    ): t is Extract<BindingTarget, { kind: 'layout' }> & {
       field: 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft';
     } => t.kind === 'layout' && t.field !== 'gap',
   );
@@ -149,10 +186,14 @@ function buildUmbrellaMenu(
     (t): t is Extract<BindingTarget, { kind: 'stroke' }> & { field: 'width' } =>
       t.kind === 'stroke' && t.field === 'width',
   );
-  const bgBlur = targets.find((t) => t.kind === 'effect' && t.field === 'radius');
+  const bgBlur = targets.find(
+    (t) => t.kind === 'effect' && t.field === 'radius',
+  );
   const x = targets.find((t) => t.kind === 'transform' && t.field === 'x');
   const y = targets.find((t) => t.kind === 'transform' && t.field === 'y');
-  const rotation = targets.find((t) => t.kind === 'transform' && t.field === 'rotation');
+  const rotation = targets.find(
+    (t) => t.kind === 'transform' && t.field === 'rotation',
+  );
 
   const out: ApplyMenuNode[] = [];
 
@@ -171,18 +212,29 @@ function buildUmbrellaMenu(
   if (layoutPaddings.length > 0 || gap) {
     const children: ApplyMenuNode[] = [];
     if (layoutPaddings.length > 0) {
-      children.push({ kind: 'item', label: 'All', fanout: [...layoutPaddings] });
+      children.push({
+        kind: 'item',
+        label: 'All',
+        fanout: [...layoutPaddings],
+      });
     }
     if (gap) children.push({ kind: 'item', label: 'Gap', target: gap });
     const left = layoutPaddings.find((t) => t.field === 'paddingLeft');
     const right = layoutPaddings.find((t) => t.field === 'paddingRight');
     const top = layoutPaddings.find((t) => t.field === 'paddingTop');
     const bottom = layoutPaddings.find((t) => t.field === 'paddingBottom');
-    if (left && right) children.push({ kind: 'item', label: 'Horizontal', fanout: [left, right] });
-    if (top && bottom) children.push({ kind: 'item', label: 'Vertical', fanout: [top, bottom] });
+    if (left && right)
+      children.push({
+        kind: 'item',
+        label: 'Horizontal',
+        fanout: [left, right],
+      });
+    if (top && bottom)
+      children.push({ kind: 'item', label: 'Vertical', fanout: [top, bottom] });
     if (top) children.push({ kind: 'item', label: 'Top', target: top });
     if (right) children.push({ kind: 'item', label: 'Right', target: right });
-    if (bottom) children.push({ kind: 'item', label: 'Bottom', target: bottom });
+    if (bottom)
+      children.push({ kind: 'item', label: 'Bottom', target: bottom });
     if (left) children.push({ kind: 'item', label: 'Left', target: left });
     out.push({ kind: 'sub', label: 'Spacing', children });
   }
@@ -193,7 +245,10 @@ function buildUmbrellaMenu(
       label: 'Border radius',
       children: corners.map((t) => ({
         kind: 'item' as const,
-        label: t.kind === 'cornerRadius' ? (CORNER_FIELD_LABEL[t.field] ?? t.field) : '?',
+        label:
+          t.kind === 'cornerRadius'
+            ? (CORNER_FIELD_LABEL[t.field] ?? t.field)
+            : '?',
         target: t,
       })),
     });
@@ -213,10 +268,37 @@ function buildUmbrellaMenu(
     });
   }
 
-  if (bgBlur) out.push({ kind: 'item', label: 'Background blur', target: bgBlur });
+  if (bgBlur)
+    out.push({ kind: 'item', label: 'Background blur', target: bgBlur });
   if (x) out.push({ kind: 'item', label: 'X', target: x });
   if (y) out.push({ kind: 'item', label: 'Y', target: y });
-  if (includeRotation && rotation) out.push({ kind: 'item', label: 'Rotation', target: rotation });
+  if (includeRotation && rotation)
+    out.push({ kind: 'item', label: 'Rotation', target: rotation });
+
+  const projected = projectedTargetKeys(out);
+  const remaining = targets.filter(
+    (target) =>
+      (includeRotation ||
+        target.kind !== 'transform' ||
+        target.field !== 'rotation') &&
+      !projected.has(bindingTargetKey(target)),
+  );
+  out.push(...buildFlatMenu(remaining));
 
   return out;
+}
+
+function projectedTargetKeys(nodes: readonly ApplyMenuNode[]): Set<string> {
+  const keys = new Set<string>();
+  for (const node of nodes) {
+    if (node.kind === 'sub') {
+      for (const key of projectedTargetKeys(node.children)) keys.add(key);
+      continue;
+    }
+    if (node.target) keys.add(bindingTargetKey(node.target));
+    for (const target of node.fanout ?? []) {
+      keys.add(bindingTargetKey(target));
+    }
+  }
+  return keys;
 }

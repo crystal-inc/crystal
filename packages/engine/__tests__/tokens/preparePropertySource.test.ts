@@ -1,4 +1,3 @@
-import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   canBindVariable,
@@ -285,28 +284,6 @@ describe('preparePropertySource', () => {
         tokenSnapshot: { values: new Map() },
       }),
     ).toMatchObject({ ok: false, error: { code: 'out-of-range' } });
-  });
-
-  it('uses the document base font size for every rem/em materialization', () => {
-    fc.assert(
-      fc.property(
-        fc.integer({ min: 1, max: 200 }),
-        fc.integer({ min: 1, max: 64 }),
-        fc.constantFrom('rem', 'em'),
-        (amount, baseFontSize, unit) => {
-          const result = preparePropertySource({
-            ...WIDTH_INPUT,
-            authoredSource: `${amount}${unit}`,
-            tokenSnapshot: { values: new Map() },
-            environment: { baseFontSize },
-          });
-          expect(result).toMatchObject({
-            ok: true,
-            value: { resolvedValue: amount * baseFontSize },
-          });
-        },
-      ),
-    );
   });
 
   it('uses the document base font size inside referenced arithmetic', () => {

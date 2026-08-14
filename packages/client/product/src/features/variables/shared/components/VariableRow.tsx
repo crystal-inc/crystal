@@ -7,28 +7,17 @@ import {
   type Variable,
   type VariableType,
 } from '@repo/engine/variables';
-import { isNumericPropertySourceTarget } from '@repo/engine/tokens';
-import { setPropertySource } from '@repo/workspace';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import {
-  useSceneStore,
-  requireGraph,
-} from '@/features/editor/core/stores/scene';
-import { useSelectedIds } from '@/features/editor/core/hooks';
-import {
-  applyVariable as applyVariableOp,
-  canApplyVariable,
-} from '@/features/editor/core/operations/values';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+  useSceneWithVersion,
+  useSelectedIds,
+} from '@/features/editor/core/hooks';
 import { useApplyVariable } from '../hooks';
 import { useResolvedValue } from '@/features/editor/core/values/hooks';
 import { variableValueToSourceText } from '@/features/editor/core/values/resolve/format';
 import { getLeafName } from '../domain/pathUtils';
 import { ValuePreview } from '@/features/editor/ui/values/ValuePreview';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { findScenePage } from '@/features/editor/core/engine/scenePage';
 
 interface VariableRowProps {
   path: string;
@@ -132,8 +121,7 @@ export function VariableRow({
   // edit form).
   const selectedIds = useSelectedIds();
   const applyVariable = useApplyVariable();
-  const doc = useWorkspaceDoc();
-  const activePageId = useActivePageStore((state) => state.activePageId);
+  const { getNode, version: nodeVersion } = useSceneWithVersion();
   // Inline fanout for "All paddings", "Horizontal", "Sizing All" etc. — apply
   // a variable to several explicit targets in ONE labeled transaction. Each
   // target is checked for compatibility per node; incompatible legs are
@@ -144,34 +132,7 @@ export function VariableRow({
     targets: BindingTarget[],
   ) => {
     if (selectedIds.size === 0 || targets.length === 0) return;
-    const ids = Array.from(selectedIds);
-    const graph = requireGraph();
-    if (!graph) return;
-    const pageId = activePageId ?? findScenePage(doc, graph)?.id;
-    runWorkspaceAction(doc, `Apply ${v.name} (multi)`, (mutation) => {
-      for (const target of targets) {
-        for (const nodeId of ids) {
-          if (!graph.getNode(nodeId)) continue;
-          if (canApplyVariable(nodeId, v, { target })) {
-            if (isNumericPropertySourceTarget(target) && pageId) {
-              setPropertySource(doc, mutation, {
-                pageId,
-                sceneTarget: { kind: 'node', nodeId },
-                bindingTarget: target,
-                authoredSource: `{${v.name}}`,
-              });
-            } else {
-              applyVariableOp(
-                nodeId,
-                v,
-                { variableStore: doc.variableStore },
-                { target },
-              );
-            }
-          }
-        }
-      }
-    }).catch((e) => console.error(`Apply ${v.name} (multi) failed:`, e));
+    void applyVariable(v, { targets });
   };
   const handleClick = () => {
     if (selectedIds.size > 0) {
@@ -186,17 +147,15 @@ export function VariableRow({
   // intent is "pick a slot", so listing the single option is still useful
   // confirmation. Uses the first selected node as the reference; applying
   // still iterates the whole selection via `useApplyVariable`.
-  const nodeVersion = useSceneStore((s) => s.version);
   const applyTargets = useMemo<BindingTarget[]>(() => {
     if (selectedIds.size === 0) return [];
-    const graph = requireGraph();
     const firstId = selectedIds.values().next().value;
     if (!firstId) return [];
-    const node = graph.getNode(firstId);
+    const node = getNode(firstId);
     if (!node) return [];
     return compatibleTargetsForVariable(node, variable.type);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedIds, variable.type, nodeVersion]);
+  }, [selectedIds, variable.type, nodeVersion, getNode]);
 
   const applyMenu = useMemo(
     () => buildApplyMenu(variable.type, applyTargets),

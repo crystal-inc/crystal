@@ -21,9 +21,7 @@ import {
 } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { requireGraph } from '@/features/editor/core/stores/scene';
-import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import { useScenePageId } from '@/features/editor/core/hooks';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
@@ -165,8 +163,7 @@ export function SourceablePropertyInput({
   editBinding,
 }: SourceablePropertyInputProps) {
   const doc = useWorkspaceDoc();
-  const activePageId = useActivePageStore((state) => state.activePageId);
-  const pageId = activePageId ?? findScenePage(doc, requireGraph())?.id;
+  const pageId = useScenePageId();
   const generatedInputId = useId();
   const inputId = suppliedInputId ?? generatedInputId;
   const stringLabel = typeof label === 'string' ? label : undefined;

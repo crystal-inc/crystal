@@ -1,4 +1,5 @@
 import { useCallback, useState, type MouseEvent } from 'react';
+import { notify } from '@repo/ui-kit/feedback/notify';
 import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import {
   applyVariable,
@@ -8,9 +9,7 @@ import {
 import { isNumericPropertySourceTarget } from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { requireGraph } from '@/features/editor/core/stores/scene';
-import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import { useScenePageId } from '@/features/editor/core/hooks';
 import { useNodeValueSources } from './useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 
@@ -32,8 +31,7 @@ export function useVariablePicker(
 ) {
   const bindings = useNodeValueSources(nodeId ?? '');
   const doc = useWorkspaceDoc();
-  const activePageId = useActivePageStore((state) => state.activePageId);
-  const pageId = activePageId ?? findScenePage(doc, requireGraph())?.id;
+  const pageId = useScenePageId();
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
   const binding =
@@ -46,30 +44,80 @@ export function useVariablePicker(
   const closePicker = useCallback(() => setAnchorRect(null), []);
 
   const bind = useCallback(
-    (variable: { name: string; type: VariableType }) => {
-      if (nodeId && target) {
-        if (isNumericPropertySourceTarget(target)) {
-          if (!pageId) return;
-          setNumericPropertySource({
-            doc,
-            pageId,
-            sceneTarget: { kind: 'node', nodeId },
-            target,
-            text: `{${variable.name}}`,
-          }).catch((e) => console.error('Bind variable failed:', e));
-          setAnchorRect(null);
-          return;
+    async (variable: { name: string; type: VariableType }) => {
+      if (!nodeId || !target) {
+        return {
+          ok: false as const,
+          error: {
+            code: 'missing-scene-target',
+            message: 'Variable binding target is unavailable',
+          },
+        };
+      }
+      if (isNumericPropertySourceTarget(target)) {
+        if (!pageId) {
+          const result = {
+            ok: false as const,
+            error: {
+              code: 'missing-scene-target',
+              message: 'Property source target is not in the active workspace',
+            },
+          };
+          notify(result.error.message, { error: true });
+          return result;
         }
-        runWorkspaceAction(doc, 'Bind variable', () => {
+        const result = await setNumericPropertySource({
+          doc,
+          pageId,
+          sceneTarget: { kind: 'node', nodeId },
+          target,
+          text: `{${variable.name}}`,
+        });
+        if (!result.ok) {
+          notify(result.error?.message ?? 'Variable binding failed', {
+            error: true,
+          });
+          return result;
+        }
+        setAnchorRect(null);
+        return result;
+      }
+      try {
+        const applied = await runWorkspaceAction(doc, 'Bind variable', () =>
           applyVariable(
             nodeId,
             variable,
             { variableStore: doc.variableStore },
             { target },
-          );
-        }).catch((e) => console.error('Bind variable failed:', e));
+          ),
+        );
+        if (!applied) {
+          const result = {
+            ok: false as const,
+            error: {
+              code: 'unsupported-variable-binding',
+              message: 'This variable cannot be bound to the selected Property',
+            },
+          };
+          notify(result.error.message, { error: true });
+          return result;
+        }
+        setAnchorRect(null);
+        return { ok: true as const };
+      } catch (error) {
+        const result = {
+          ok: false as const,
+          error: {
+            code: 'variable-binding-failed',
+            message:
+              error instanceof Error
+                ? error.message
+                : 'Variable binding failed',
+          },
+        };
+        notify(result.error.message, { error: true });
+        return result;
       }
-      setAnchorRect(null);
     },
     [nodeId, target, doc, pageId],
   );

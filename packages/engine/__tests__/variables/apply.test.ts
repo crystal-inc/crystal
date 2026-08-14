@@ -1,6 +1,9 @@
 import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
-import { compatibleTargetsForVariable } from '../../src/variables/apply';
+import {
+  compatibleTargetsForVariable,
+  defaultTargetsForVariable,
+} from '../../src/variables/apply';
 import { createNode } from '../../src/nodes/factory';
 import { DEFAULT_LAYOUT_CONFIG } from '../../src/layout/defaults';
 
@@ -8,6 +11,76 @@ import { DEFAULT_LAYOUT_CONFIG } from '../../src/layout/defaults';
 // owns the single source of truth for left-click apply behaviour.
 
 describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
+  it.each(['number', 'dimension'] as const)(
+    '%s preserves Width as its default application target',
+    (type) => {
+      const rect = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      });
+
+      expect(defaultTargetsForVariable(rect, type)).toEqual([
+        { kind: 'transform', field: 'width' },
+      ]);
+    },
+  );
+
+  it.each([
+    ['dropShadow', ['radius', 'spread', 'offsetX', 'offsetY']],
+    ['innerShadow', ['radius', 'spread', 'offsetX', 'offsetY']],
+    ['blur', ['radius']],
+    ['backgroundBlur', ['radius']],
+  ] as const)(
+    'advertises only applicable fields for %s effects',
+    (effectType, expectedFields) => {
+      const rect = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      });
+      rect.components.effects = {
+        effects: [
+          {
+            referenceId: 'effect-1',
+            type: effectType,
+            visible: true,
+            radius: 12,
+          },
+        ],
+      };
+
+      const targets = compatibleTargetsForVariable(rect, 'number').filter(
+        (target) => target.kind === 'effect',
+      );
+      expect(targets.map(({ field }) => field)).toEqual(expectedFields);
+    },
+  );
+
+  it.each([
+    ['dropShadow', ['color']],
+    ['innerShadow', ['color']],
+    ['blur', []],
+    ['backgroundBlur', []],
+  ] as const)(
+    'advertises only applicable color fields for %s effects',
+    (effectType, expectedFields) => {
+      const rect = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      });
+      rect.components.effects = {
+        effects: [
+          {
+            referenceId: 'effect-1',
+            type: effectType,
+            visible: true,
+            radius: 12,
+          },
+        ],
+      };
+
+      const targets = compatibleTargetsForVariable(rect, 'color').filter(
+        (target) => target.kind === 'effect',
+      );
+      expect(targets.map(({ field }) => field)).toEqual(expectedFields);
+    },
+  );
   // 3.1
   it('boolean → appearance-visibility', () => {
     const rect = createNode('rect', {
