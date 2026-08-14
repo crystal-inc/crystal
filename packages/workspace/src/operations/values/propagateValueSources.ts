@@ -20,7 +20,7 @@
 
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
-  isSizingPropertySource,
+  isNumericPropertySourceTarget,
   type PropertySourceResult,
 } from '@repo/engine/tokens';
 import {
@@ -204,17 +204,21 @@ function resolveAndWriteNode(
     try {
       const target = parseBindingTargetKey(key);
       if (
-        target.kind === 'transform' &&
-        (target.field === 'width' || target.field === 'height') &&
-        isSizingPropertySource(entry.source, context)
+        isNumericPropertySourceTarget(target) &&
+        entry.subField === undefined &&
+        entry.modifier === undefined
       ) {
         propertySourceResults.push(
           setPropertySource(doc, mutation, {
             pageId,
             sceneTarget: { kind: 'node', nodeId },
-            propertyTarget:
-              target.field === 'width' ? 'geometry.width' : 'geometry.height',
+            bindingTarget: target,
             authoredSource: entry.source,
+            tokenSnapshot: {
+              values: new Map(
+                [...context].map(([path, variable]) => [path, variable.value]),
+              ),
+            },
           }),
         );
         continue;
@@ -222,8 +226,8 @@ function resolveAndWriteNode(
 
       // Preserve the original `enabledPaths` write-gate for legacy direct
       // bindings: a source that is a pure reference to a path coming from a
-      // `'source'`-status set is referenceable-but-not-applicable. The Sizing
-      // tracer runs before this gate so a removed Token returns its canonical
+      // `'source'`-status set is referenceable-but-not-applicable. The numeric
+      // contract runs before this gate so a removed Token returns its canonical
       // preparation error while retaining the last materialized value.
       const pureRef = asPureReference(entry.source);
       if (pureRef !== null && !enabledPaths.has(pureRef)) continue;

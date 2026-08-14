@@ -13,19 +13,22 @@ import type {
   SetBindingSourceIntent,
 } from '@repo/engine/operations';
 import type { SceneTarget } from '@repo/engine/scene';
-import { isSizingPropertySource } from '@repo/engine/tokens';
+import { isNumericPropertySourceTarget } from '@repo/engine/tokens';
 import {
   resolveNumericValueSource,
-  setSizingPropertySource,
+  setNumericPropertySource,
   setValueSource,
 } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
 import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
+import { compatibleTokenTypesForTarget } from '@/features/editor/core/values/autocomplete/filterTokens';
 
 interface SourceablePropertyInputProps {
   nodeId: string;
@@ -163,7 +166,7 @@ export function SourceablePropertyInput({
 }: SourceablePropertyInputProps) {
   const doc = useWorkspaceDoc();
   const activePageId = useActivePageStore((state) => state.activePageId);
-  const pageId = activePageId ?? doc.getPages()[0]?.id;
+  const pageId = activePageId ?? findScenePage(doc, requireGraph())?.id;
   const generatedInputId = useId();
   const inputId = suppliedInputId ?? generatedInputId;
   const stringLabel = typeof label === 'string' ? label : undefined;
@@ -177,6 +180,7 @@ export function SourceablePropertyInput({
   const entrySource = entry?.source ?? null;
 
   const variableType = expectedTypeForTarget(target) as VariableType;
+  const compatibleTypes = compatibleTokenTypesForTarget(target);
 
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState('');
@@ -254,29 +258,24 @@ export function SourceablePropertyInput({
     // the unit itself.
     const isBarePercent =
       suffix === '%' && trimmed.length > 0 && Number.isFinite(numericValue);
-    if (
-      sceneTarget?.kind === 'node' &&
-      target.kind === 'transform' &&
-      (target.field === 'width' || target.field === 'height') &&
-      isSizingPropertySource(committed, doc.variableStore.getFlatContext())
-    ) {
+    const authoredSource = isBarePercent
+      ? formatNumberLiteral(numericValue / 100)
+      : committed;
+    if (sceneTarget?.kind === 'node' && isNumericPropertySourceTarget(target)) {
       if (!pageId) {
         setError(true);
         return;
       }
-      const result = await setSizingPropertySource({
+      const result = await setNumericPropertySource({
         doc,
         pageId,
         sceneTarget,
         target,
-        text: committed,
+        text: authoredSource,
       });
       setError(!result.ok);
       return;
     }
-    const authoredSource = isBarePercent
-      ? formatNumberLiteral(numericValue / 100)
-      : committed;
     if (sceneTarget) {
       const resolved = resolveNumericValueSource(target, authoredSource);
       if (!resolved) {
@@ -388,7 +387,7 @@ export function SourceablePropertyInput({
             onCommit={commit}
             onFocus={seedDraftOnFocus}
             variableType={variableType}
-            compatibleTypes={[variableType]}
+            compatibleTypes={[...compatibleTypes]}
             ariaLabel={inputAriaLabel}
             placeholder={mixed ? 'Mixed' : undefined}
             // The wrapper is the flex child of `Input.Root` — it must grow/shrink

@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { canBindVariable, expectedTypeForTarget } from '../../../src/variables/binding/scoping';
+import {
+  canBindVariable,
+  expectedTypeForTarget,
+} from '../../../src/variables/binding/scoping';
 import type { Variable, VariableScope } from '../../../src/variables/types';
 import type { BindingTarget } from '../../../src/variables/binding/targets';
 
@@ -14,18 +17,24 @@ function makeVar(type: string, scopes?: VariableScope[]): Variable {
 
 describe('expectedTypeForTarget', () => {
   it('appearance → opacity', () => {
-    expect(expectedTypeForTarget({ kind: 'appearance', field: 'opacity' })).toBe('opacity');
+    expect(
+      expectedTypeForTarget({ kind: 'appearance', field: 'opacity' }),
+    ).toBe('opacity');
   });
   it('appearance-visibility → boolean', () => {
-    expect(expectedTypeForTarget({ kind: 'appearance-visibility' })).toBe('boolean');
+    expect(expectedTypeForTarget({ kind: 'appearance-visibility' })).toBe(
+      'boolean',
+    );
   });
   it('fill paint → color', () => {
-    expect(expectedTypeForTarget({ kind: 'fill', fillKey: 'f1', field: 'paint' })).toBe('color');
+    expect(
+      expectedTypeForTarget({ kind: 'fill', fillKey: 'f1', field: 'paint' }),
+    ).toBe('color');
   });
   it('fill opacity → opacity', () => {
-    expect(expectedTypeForTarget({ kind: 'fill', fillKey: 'f1', field: 'opacity' })).toBe(
-      'opacity',
-    );
+    expect(
+      expectedTypeForTarget({ kind: 'fill', fillKey: 'f1', field: 'opacity' }),
+    ).toBe('opacity');
   });
   it('stroke paint → color', () => {
     expect(
@@ -46,13 +55,19 @@ describe('expectedTypeForTarget', () => {
     ).toBe('color');
   });
   it('text fontFamily → fontFamily', () => {
-    expect(expectedTypeForTarget({ kind: 'text', field: 'fontFamily' })).toBe('fontFamily');
+    expect(expectedTypeForTarget({ kind: 'text', field: 'fontFamily' })).toBe(
+      'fontFamily',
+    );
   });
   it('text content → string', () => {
-    expect(expectedTypeForTarget({ kind: 'text', field: 'content' })).toBe('string');
+    expect(expectedTypeForTarget({ kind: 'text', field: 'content' })).toBe(
+      'string',
+    );
   });
   it('text textCase → textCase', () => {
-    expect(expectedTypeForTarget({ kind: 'text', field: 'textCase' })).toBe('textCase');
+    expect(expectedTypeForTarget({ kind: 'text', field: 'textCase' })).toBe(
+      'textCase',
+    );
   });
 });
 
@@ -68,18 +83,26 @@ describe('canBindVariable', () => {
     ).toBe(true);
   });
   it('rejects color variable to transform width', () => {
-    expect(canBindVariable(makeVar('color'), { kind: 'transform', field: 'width' })).toBe(false);
+    expect(
+      canBindVariable(makeVar('color'), { kind: 'transform', field: 'width' }),
+    ).toBe(false);
   });
   it('allows boolean variable to visibility', () => {
-    expect(canBindVariable(makeVar('boolean'), { kind: 'appearance-visibility' })).toBe(true);
+    expect(
+      canBindVariable(makeVar('boolean'), { kind: 'appearance-visibility' }),
+    ).toBe(true);
   });
   it('rejects string variable to visibility', () => {
-    expect(canBindVariable(makeVar('string'), { kind: 'appearance-visibility' })).toBe(false);
+    expect(
+      canBindVariable(makeVar('string'), { kind: 'appearance-visibility' }),
+    ).toBe(false);
   });
 
   // Dimension subtypes require exact match
   it('fontSize variable binds to text fontSize but not to cornerRadius', () => {
-    expect(canBindVariable(makeVar('fontSize'), { kind: 'text', field: 'fontSize' })).toBe(true);
+    expect(
+      canBindVariable(makeVar('fontSize'), { kind: 'text', field: 'fontSize' }),
+    ).toBe(true);
     expect(
       canBindVariable(makeVar('fontSize'), {
         kind: 'cornerRadius',
@@ -117,17 +140,43 @@ describe('canBindVariable', () => {
     ).toBe(false);
   });
   it('sizing variable binds to transform width/height but not transform x/y', () => {
-    expect(canBindVariable(makeVar('sizing'), { kind: 'transform', field: 'width' })).toBe(true);
+    expect(
+      canBindVariable(makeVar('sizing'), { kind: 'transform', field: 'width' }),
+    ).toBe(true);
     expect(
       canBindVariable(makeVar('sizing'), {
         kind: 'transform',
         field: 'height',
       }),
     ).toBe(true);
-    expect(canBindVariable(makeVar('sizing'), { kind: 'transform', field: 'x' })).toBe(false);
+    expect(
+      canBindVariable(makeVar('sizing'), { kind: 'transform', field: 'x' }),
+    ).toBe(false);
+  });
+  it('derives broad Number and Dimension compatibility from appliesTo', () => {
+    expect(
+      canBindVariable(makeVar('number'), { kind: 'transform', field: 'width' }),
+    ).toBe(true);
+    expect(
+      canBindVariable(makeVar('dimension'), {
+        kind: 'transform',
+        field: 'width',
+      }),
+    ).toBe(true);
+    expect(
+      canBindVariable(makeVar('dimension'), { kind: 'transform', field: 'x' }),
+    ).toBe(true);
+    expect(
+      canBindVariable(makeVar('dimension'), {
+        kind: 'appearance',
+        field: 'opacity',
+      }),
+    ).toBe(false);
   });
   it('spacing variable binds to transform x/y and effect radius but not to fontSize', () => {
-    expect(canBindVariable(makeVar('spacing'), { kind: 'transform', field: 'x' })).toBe(true);
+    expect(
+      canBindVariable(makeVar('spacing'), { kind: 'transform', field: 'x' }),
+    ).toBe(true);
     expect(
       canBindVariable(makeVar('spacing'), {
         kind: 'effect',
@@ -135,7 +184,9 @@ describe('canBindVariable', () => {
         field: 'radius',
       }),
     ).toBe(true);
-    expect(canBindVariable(makeVar('spacing'), { kind: 'text', field: 'fontSize' })).toBe(false);
+    expect(
+      canBindVariable(makeVar('spacing'), { kind: 'text', field: 'fontSize' }),
+    ).toBe(false);
   });
 
   // Color bindings are type-matched regardless of scopes
@@ -165,20 +216,28 @@ describe('canBindVariable', () => {
 
   // Target without type restriction — always allows
   it('string variable can bind to text content', () => {
-    expect(canBindVariable(makeVar('string'), { kind: 'text', field: 'content' })).toBe(true);
+    expect(
+      canBindVariable(makeVar('string'), { kind: 'text', field: 'content' }),
+    ).toBe(true);
   });
 
   // General number is hierarchy-aware: binds to any numeric slot
   it('number variable binds broadly to every numeric slot', () => {
-    expect(canBindVariable(makeVar('number'), { kind: 'transform', field: 'width' })).toBe(true); // sizing
-    expect(canBindVariable(makeVar('number'), { kind: 'transform', field: 'x' })).toBe(true); // spacing
+    expect(
+      canBindVariable(makeVar('number'), { kind: 'transform', field: 'width' }),
+    ).toBe(true); // sizing
+    expect(
+      canBindVariable(makeVar('number'), { kind: 'transform', field: 'x' }),
+    ).toBe(true); // spacing
     expect(
       canBindVariable(makeVar('number'), {
         kind: 'cornerRadius',
         field: 'all',
       }),
     ).toBe(true); // borderRadius
-    expect(canBindVariable(makeVar('number'), { kind: 'text', field: 'fontSize' })).toBe(true); // fontSize
+    expect(
+      canBindVariable(makeVar('number'), { kind: 'text', field: 'fontSize' }),
+    ).toBe(true); // fontSize
     expect(
       canBindVariable(makeVar('number'), {
         kind: 'appearance',
@@ -200,10 +259,14 @@ describe('canBindVariable', () => {
         field: 'paint',
       }),
     ).toBe(false); // color
-    expect(canBindVariable(makeVar('number'), { kind: 'appearance-visibility' })).toBe(false); // boolean
+    expect(
+      canBindVariable(makeVar('number'), { kind: 'appearance-visibility' }),
+    ).toBe(false); // boolean
   });
   it('specific dimension subtypes never widen across siblings', () => {
-    expect(canBindVariable(makeVar('sizing'), { kind: 'transform', field: 'x' })).toBe(false); // spacing slot
+    expect(
+      canBindVariable(makeVar('sizing'), { kind: 'transform', field: 'x' }),
+    ).toBe(false); // spacing slot
     expect(
       canBindVariable(makeVar('spacing'), {
         kind: 'transform',

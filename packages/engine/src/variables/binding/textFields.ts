@@ -35,21 +35,55 @@ export type UnitKind = 'auto' | 'px' | 'percent';
  * }
  */
 export const TEXT_FIELD_SCHEMA = {
-  fontSize:         { variableType: 'fontSize',         inTypography: true,  storage: 'mark'                                               },
-  fontFamily:       { variableType: 'fontFamily',       inTypography: true,  storage: 'mark'                                               },
-  fontWeight:       { variableType: 'fontWeight',       inTypography: true,  storage: 'mark'                                               },
-  lineHeight:       { variableType: 'lineHeight',       inTypography: true,  storage: 'mark',           units: ['auto', 'px', 'percent'] as const },
-  letterSpacing:    { variableType: 'letterSpacing',    inTypography: true,  storage: 'mark',           units: ['px', 'percent']         as const },
-  paragraphSpacing: { variableType: 'paragraphSpacing', inTypography: true,  storage: 'paragraph-attr'                                    },
-  textCase:         { variableType: 'textCase',         inTypography: true,  storage: 'mark'                                               },
-  textDecoration:   { variableType: 'textDecoration',   inTypography: true,  storage: 'mark'                                               },
-  content:          { variableType: 'string',           inTypography: false, storage: 'content'                                            },
-} as const satisfies Record<string, {
-  variableType: VariableType;
-  inTypography: boolean;
-  storage: 'mark' | 'paragraph-attr' | 'container' | 'content';
-  units?: readonly UnitKind[];
-}>;
+  fontSize: { variableType: 'fontSize', inTypography: true, storage: 'mark' },
+  fontFamily: {
+    variableType: 'fontFamily',
+    inTypography: true,
+    storage: 'mark',
+  },
+  fontWeight: {
+    variableType: 'fontWeight',
+    inTypography: true,
+    storage: 'mark',
+  },
+  lineHeight: {
+    variableType: 'lineHeight',
+    inTypography: true,
+    storage: 'mark',
+    units: ['auto', 'px', 'percent'] as const,
+  },
+  letterSpacing: {
+    variableType: 'letterSpacing',
+    inTypography: true,
+    storage: 'mark',
+    units: ['px', 'percent'] as const,
+  },
+  paragraphSpacing: {
+    variableType: 'paragraphSpacing',
+    inTypography: true,
+    storage: 'paragraph-attr',
+  },
+  paragraphIndent: {
+    variableType: 'paragraphIndent',
+    inTypography: true,
+    storage: 'paragraph-attr',
+  },
+  textCase: { variableType: 'textCase', inTypography: true, storage: 'mark' },
+  textDecoration: {
+    variableType: 'textDecoration',
+    inTypography: true,
+    storage: 'mark',
+  },
+  content: { variableType: 'string', inTypography: false, storage: 'content' },
+} as const satisfies Record<
+  string,
+  {
+    variableType: VariableType;
+    inTypography: boolean;
+    storage: 'mark' | 'paragraph-attr' | 'container' | 'content';
+    units?: readonly UnitKind[];
+  }
+>;
 
 export type TextField = keyof typeof TEXT_FIELD_SCHEMA;
 
@@ -67,11 +101,11 @@ const SCHEMA_ENTRIES = Object.entries(TEXT_FIELD_SCHEMA) as ReadonlyArray<
  *   // ...
  * }
  */
-export const EXPECTED_TYPE_FOR_TEXT_FIELD: Readonly<Record<TextField, VariableType>> =
-  Object.fromEntries(SCHEMA_ENTRIES.map(([field, meta]) => [field, meta.variableType])) as Record<
-    TextField,
-    VariableType
-  >;
+export const EXPECTED_TYPE_FOR_TEXT_FIELD: Readonly<
+  Record<TextField, VariableType>
+> = Object.fromEntries(
+  SCHEMA_ENTRIES.map(([field, meta]) => [field, meta.variableType]),
+) as Record<TextField, VariableType>;
 
 /**
  * Inverse lookup: variable type → text field that accepts it. Only typography
@@ -87,13 +121,13 @@ export const EXPECTED_TYPE_FOR_TEXT_FIELD: Readonly<Record<TextField, VariableTy
  *   // string is intentionally absent.
  * }
  */
-export const TEXT_FIELD_FOR_VARIABLE_TYPE: Readonly<Partial<Record<VariableType, TextField>>> =
-  Object.fromEntries(
-    SCHEMA_ENTRIES.filter(([, meta]) => meta.inTypography).map(([field, meta]) => [
-      meta.variableType,
-      field,
-    ]),
-  );
+export const TEXT_FIELD_FOR_VARIABLE_TYPE: Readonly<
+  Partial<Record<VariableType, TextField>>
+> = Object.fromEntries(
+  SCHEMA_ENTRIES.filter(([, meta]) => meta.inTypography).map(
+    ([field, meta]) => [meta.variableType, field],
+  ),
+);
 
 /**
  * Sub-fields a composite `typography` variable fans out to.
@@ -105,8 +139,10 @@ export const TEXT_FIELD_FOR_VARIABLE_TYPE: Readonly<Partial<Record<VariableType,
  *   // ...
  * ]
  */
-export const TYPOGRAPHY_FIELDS: ReadonlyArray<{ kind: 'text'; field: TextField }> =
-  SCHEMA_ENTRIES.filter(([, meta]) => meta.inTypography).map(([field]) => ({
-    kind: 'text',
-    field,
-  }));
+export const TYPOGRAPHY_FIELDS: ReadonlyArray<{
+  kind: 'text';
+  field: TextField;
+}> = SCHEMA_ENTRIES.filter(([, meta]) => meta.inTypography).map(([field]) => ({
+  kind: 'text',
+  field,
+}));

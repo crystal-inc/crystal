@@ -628,7 +628,12 @@ function collectionItemIndex<Key extends CollectionKey>(
 ): number {
   const stableIndex = items.findIndex((item) => item.referenceId === itemId);
   if (stableIndex >= 0) return stableIndex;
-  if (itemIndex === undefined) return -1;
+  if (itemIndex === undefined) {
+    const unstamped = items
+      .map((item, index) => ({ item, index }))
+      .filter(({ item }) => item.referenceId === undefined);
+    return unstamped.length === 1 ? unstamped[0]!.index : -1;
+  }
   const hinted = items[itemIndex];
   return hinted !== undefined && hinted.referenceId === undefined
     ? itemIndex

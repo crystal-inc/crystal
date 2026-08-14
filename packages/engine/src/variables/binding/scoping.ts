@@ -1,10 +1,9 @@
 import type { Variable } from '../types';
 import type { BindingTarget } from './targets';
 import { EXPECTED_TYPE_FOR_TEXT_FIELD } from './textFields';
-import { isGeneralAncestorOf } from '../typeHierarchy';
-import {
-  resolveEditDecision,
-} from '../../nodes/propertySchema/accessors';
+import { COMPILED_TOKEN_REGISTRY } from '../../tokens/registry';
+import { propertyTargetForBindingTarget } from '../../tokens/propertyContracts';
+import { resolveEditDecision } from '../../nodes/propertySchema/accessors';
 import type {
   EditDecision,
   EditTargetContext,
@@ -27,27 +26,38 @@ export function expectedTypeForTarget(target: BindingTarget): string {
         return 'sizing';
       }
       return 'spacing';
-    case 'appearance': return 'opacity';
-    case 'appearance-visibility': return 'boolean';
-    case 'fill': return target.field === 'paint' ? 'color' : 'opacity';
+    case 'appearance':
+      return 'opacity';
+    case 'appearance-visibility':
+      return 'boolean';
+    case 'fill':
+      return target.field === 'paint' ? 'color' : 'opacity';
     case 'stroke':
       if (target.field === 'paint') return 'color';
       if (target.field === 'width') return 'borderWidth';
       return 'opacity';
     case 'effect':
       return target.field === 'color' ? 'color' : 'spacing';
-    case 'cornerRadius': return 'borderRadius';
+    case 'cornerRadius':
+      return 'borderRadius';
     case 'text':
       return EXPECTED_TYPE_FOR_TEXT_FIELD[target.field];
-    case 'layout': return 'spacing';
+    case 'layout':
+      return 'spacing';
     case 'borderSide':
       return target.aspect === 'color' ? 'color' : 'borderWidth';
   }
 }
 
-export function canBindVariable(variable: Variable, target: BindingTarget): boolean {
-  const expected = expectedTypeForTarget(target);
-  return variable.type === expected || isGeneralAncestorOf(variable.type, expected);
+export function canBindVariable(
+  variable: Variable,
+  target: BindingTarget,
+): boolean {
+  return (
+    COMPILED_TOKEN_REGISTRY.byProperty
+      .get(propertyTargetForBindingTarget(target))
+      ?.includes(variable.type) ?? false
+  );
 }
 
 export function resolveBindingEditDecision(

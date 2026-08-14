@@ -1,22 +1,35 @@
+import { uniformValue, withCornerValue, withSideValue } from '@repo/shared';
 import type {
   ClearBindingIntent,
+  EditIntent,
   SetBindingSourceIntent,
   SetPropertyIntent,
-  SetPropertyTarget,
+  UpdateCollectionItemIntent,
 } from '../operations/editIntents';
+import type { BaseNode } from '../nodes/types';
+import type { LineHeightValue, LetterSpacingValue } from '../nodes/text/schema';
 import type { SceneTarget } from '../scene/targets';
+import type { BindingTarget } from '../variables/binding/targets';
+import { bindingTargetToPropertyTarget } from '../variables/binding/targets';
+import { expectedTypeForTarget } from '../variables/binding/scoping';
 import { narrowNumber } from '../variables/narrowing';
 import { makeEvalContext } from '../variables/resolution/context';
 import { resolveTokenSource } from '../variables/resolution/references';
 import { findReferences } from '../variables/source/references';
-import { parseSource } from '../variables/source/parseSource';
-import type { BindingTarget } from '../variables/binding/targets';
-import type { Variable } from '../variables/types';
+import {
+  parseSource,
+  type ParsedSource,
+} from '../variables/source/parseSource';
+import type { ParsedLiteral } from '../variables/source/literalParsers';
+import type { Variable, VariableType } from '../variables/types';
 import { TOKEN_DOMAIN } from './TokenDomain';
-import type { TokenValue } from './types';
+import {
+  propertyContractForBindingTarget,
+  type NumericPropertySourceDefinition,
+} from './propertyContracts';
+import type { TokenPropertyTarget, TokenValue } from './types';
 
-export type SizingPropertySourceTarget = 'geometry.width' | 'geometry.height';
-export type SizingPropertySceneTarget = Extract<
+export type PropertySourceSceneTarget = Extract<
   SceneTarget,
   { readonly kind: 'node' }
 >;
@@ -30,44 +43,42 @@ export interface PropertySourceEnvironment {
 }
 
 export interface PreparePropertySourceInput {
-  readonly sceneTarget: SizingPropertySceneTarget;
-  readonly propertyTarget: SizingPropertySourceTarget;
+  readonly sceneTarget: PropertySourceSceneTarget;
+  readonly bindingTarget: BindingTarget;
   readonly authoredSource: string | null;
   readonly tokenSnapshot: PropertySourceTokenSnapshot;
   readonly environment: PropertySourceEnvironment;
+  /** Read-only scene state required only for partial corner/offset/side edits. */
+  readonly currentNode?: BaseNode;
 }
 
-type SizingTransformProperty = Extract<
-  SetPropertyTarget,
-  {
-    readonly kind: 'component-field';
-    readonly component: 'transform';
-    readonly path: readonly ['width'] | readonly ['height'];
-  }
->;
-
-type SizingPropertyIntent = SetPropertyIntent<SizingTransformProperty>;
+export type MaterializedNumericPropertyValue =
+  | number
+  | LineHeightValue
+  | LetterSpacingValue;
+type NumericLiteral =
+  | Extract<ParsedLiteral, { readonly type: 'dimension' }>
+  | Extract<ParsedLiteral, { readonly type: 'fontWeight' }>;
 
 export interface PreparedPropertySource {
-  readonly propertyTarget: SizingPropertySourceTarget;
+  readonly propertyTarget: TokenPropertyTarget;
+  readonly bindingTarget: BindingTarget;
   readonly authoredSource: string | null;
   readonly dependencies: readonly string[];
-  readonly resolvedValue: number | null;
+  readonly resolvedValue: MaterializedNumericPropertyValue | null;
   readonly source: { readonly source: string } | null;
-  readonly intents: readonly (
-    | SizingPropertyIntent
-    | SetBindingSourceIntent
-    | ClearBindingIntent
-  )[];
+  readonly intents: readonly EditIntent[];
 }
 
 export interface PropertySourceError {
   readonly code:
     | 'incompatible-property'
     | 'invalid-source'
+    | 'unsupported-unit'
     | 'missing-percentage-basis'
-    | 'non-finite-result';
-  readonly propertyTarget: SizingPropertySourceTarget;
+    | 'non-finite-result'
+    | 'out-of-range';
+  readonly propertyTarget: TokenPropertyTarget;
   readonly message: string;
 }
 
@@ -75,67 +86,27 @@ export type PropertySourceResult =
   | { readonly ok: true; readonly value: PreparedPropertySource }
   | { readonly ok: false; readonly error: PropertySourceError };
 
-/**
- * Whether a Width/Height source belongs to the Sizing tracer. Reference-free
- * literals are interpreted by the destination Property; referenced sources
- * enter this path when every present dependency is a Sizing Token. A missing
- * dependency stays on this path so propagation reports the same preparation
- * error as picker and typed input instead of silently changing pipelines.
- */
-export function isSizingPropertySource(
-  source: string,
-  context: ReadonlyMap<string, { readonly type: string }> | undefined,
-): boolean {
-  const references = findReferences(source);
-  return (
-    references.length === 0 ||
-    references.every((path) => {
-      const token = context?.get(path);
-      return token === undefined || token.type === 'sizing';
-    })
-  );
+/** True when a binding target has an executable numeric Property policy. */
+export function isNumericPropertySourceTarget(target: BindingTarget): boolean {
+  return propertyContractForBindingTarget(target).source?.kind === 'numeric';
 }
 
-const TARGETS = {
-  'geometry.width': {
-    binding: { kind: 'transform', field: 'width' },
-    property: {
-      kind: 'component-field',
-      component: 'transform',
-      path: ['width'],
-    },
-  },
-  'geometry.height': {
-    binding: { kind: 'transform', field: 'height' },
-    property: {
-      kind: 'component-field',
-      component: 'transform',
-      path: ['height'],
-    },
-  },
-} as const satisfies Record<
-  SizingPropertySourceTarget,
-  {
-    readonly binding: BindingTarget;
-    readonly property: SizingPropertyIntent['property'];
-  }
->;
-
 /**
- * Prepare one Sizing source for a renderer-ready Width or Height edit without
- * mutating the scene. Picker references, typed sources, and propagation all
- * pass the same authored text through this contract.
+ * Prepare one numeric/dimension-family source without mutating the scene.
+ * Picker references, typed sources, apply menus, and propagation all use this
+ * exact target-aware policy and receive the same edit plan or structured error.
  */
 export function preparePropertySource(
   input: PreparePropertySourceInput,
 ): PropertySourceResult {
-  const target = TARGETS[input.propertyTarget];
-  const contract = TOKEN_DOMAIN.forProperty(input.propertyTarget);
-  if (!contract?.types.includes('sizing')) {
+  const contract = propertyContractForBindingTarget(input.bindingTarget);
+  const domainContract = TOKEN_DOMAIN.forProperty(contract.property);
+  const policy = contract.source;
+  if (policy?.kind !== 'numeric' || !domainContract) {
     return failure(
-      input.propertyTarget,
+      contract.property,
       'incompatible-property',
-      `Sizing Tokens do not apply to '${input.propertyTarget}'`,
+      `Property '${contract.property}' has no numeric source contract`,
     );
   }
 
@@ -143,132 +114,318 @@ export function preparePropertySource(
     return {
       ok: true,
       value: {
-        propertyTarget: input.propertyTarget,
+        propertyTarget: contract.property,
+        bindingTarget: input.bindingTarget,
         authoredSource: null,
         dependencies: [],
         resolvedValue: null,
         source: null,
-        intents: [
-          {
-            kind: 'clear-binding',
-            target: input.sceneTarget,
-            binding: target.binding,
-          },
-        ],
+        intents: [clearBindingIntent(input)],
       },
     };
   }
 
   const authoredSource = input.authoredSource;
-  const preparedToken = TOKEN_DOMAIN.prepare(
-    {
-      type: 'sizing',
-      value: { type: 'sizing', source: authoredSource },
-    },
-    { values: input.tokenSnapshot.values },
-  );
-  if (!preparedToken.ok) {
+  const dependencies = findReferences(authoredSource);
+  if (!referencesAreCompatible(input, domainContract.types, dependencies)) {
     return failure(
-      input.propertyTarget,
+      contract.property,
       'invalid-source',
-      `Cannot prepare '${authoredSource}' for '${input.propertyTarget}'`,
+      `Cannot prepare '${authoredSource}' for '${contract.property}'`,
+    );
+  }
+
+  const resolutionType = sourceResolutionType(input, dependencies);
+  const parsed = parseSource(authoredSource, resolutionType);
+  if (parsed.kind === 'invalid') {
+    return failure(
+      contract.property,
+      'invalid-source',
+      `Cannot parse '${authoredSource}' for '${contract.property}'`,
     );
   }
 
   const context = variableContext(input.tokenSnapshot.values);
   const resolved = resolveTokenSource(
     authoredSource,
-    'sizing',
-    makeEvalContext(context, new Set()),
-  );
-  if (resolved.kind !== 'Resolved') {
-    return failure(
-      input.propertyTarget,
-      'invalid-source',
-      `Cannot resolve '${authoredSource}' for '${input.propertyTarget}'`,
-    );
-  }
-  if (resolved.value.type === 'dimension' && resolved.value.unit === '%') {
-    return failure(
-      input.propertyTarget,
-      'missing-percentage-basis',
-      `Raw percentages have no geometry basis for '${input.propertyTarget}'`,
-    );
-  }
-
-  let resolvedValue: number;
-  try {
-    resolvedValue = narrowNumber(
-      resolved.value,
+    resolutionType,
+    makeEvalContext(
+      context,
+      new Set(),
+      undefined,
       input.environment.baseFontSize,
-    );
-  } catch {
+    ),
+  );
+  if (resolved.kind !== 'Resolved' || !isNumericLiteral(resolved.value)) {
     return failure(
-      input.propertyTarget,
+      contract.property,
       'invalid-source',
-      `Cannot materialize '${authoredSource}' for '${input.propertyTarget}'`,
-    );
-  }
-  if (!Number.isFinite(resolvedValue)) {
-    return failure(
-      input.propertyTarget,
-      'non-finite-result',
-      `Source '${authoredSource}' produced a non-finite geometry value`,
+      `Cannot resolve '${authoredSource}' for '${contract.property}'`,
     );
   }
 
-  const parsed = parseSource(authoredSource, 'sizing');
-  const source =
-    parsed.kind === 'literal' &&
-    parsed.value.type === 'dimension' &&
-    parsed.value.unit === null
-      ? null
-      : { source: authoredSource };
-  const bindingIntent: SetBindingSourceIntent | ClearBindingIntent =
-    source === null
-      ? {
-          kind: 'clear-binding',
-          target: input.sceneTarget,
-          binding: target.binding,
-        }
-      : {
-          kind: 'set-binding-source',
-          target: input.sceneTarget,
-          binding: target.binding,
-          source,
-        };
+  const unit = literalUnit(resolved.value);
+  if (!policy.units.includes(unit)) {
+    return failure(
+      contract.property,
+      'unsupported-unit',
+      `Unit '${unit}' is not supported for '${contract.property}'`,
+    );
+  }
+  if (unit === '%' && policy.percentageBasis === 'none') {
+    return failure(
+      contract.property,
+      'missing-percentage-basis',
+      `Raw percentages have no basis for '${contract.property}'`,
+    );
+  }
+
+  const materialized = materialize(resolved.value, policy, input.environment);
+  const comparable =
+    typeof materialized === 'number'
+      ? materialized
+      : 'value' in materialized
+        ? materialized.value
+        : undefined;
+  if (comparable === undefined || !Number.isFinite(comparable)) {
+    return failure(
+      contract.property,
+      'non-finite-result',
+      `Source '${authoredSource}' produced a non-finite value`,
+    );
+  }
+  if (
+    (policy.range?.min !== undefined && comparable < policy.range.min) ||
+    (policy.range?.max !== undefined && comparable > policy.range.max)
+  ) {
+    return failure(
+      contract.property,
+      'out-of-range',
+      `Source '${authoredSource}' is outside the range for '${contract.property}'`,
+    );
+  }
+
+  const source = isTrivialLiteral(parsed) ? null : { source: authoredSource };
+  const bindingIntent: SetBindingSourceIntent | ClearBindingIntent = source
+    ? {
+        kind: 'set-binding-source',
+        target: input.sceneTarget,
+        binding: input.bindingTarget,
+        source,
+      }
+    : clearBindingIntent(input);
 
   return {
     ok: true,
     value: {
-      propertyTarget: input.propertyTarget,
+      propertyTarget: contract.property,
+      bindingTarget: input.bindingTarget,
       authoredSource,
-      dependencies: findReferences(authoredSource),
-      resolvedValue,
+      dependencies,
+      resolvedValue: materialized,
       source,
-      intents: [sizingPropertyIntent(input, resolvedValue), bindingIntent],
+      intents: [materializedIntent(input, materialized), bindingIntent],
     },
   };
 }
 
-function sizingPropertyIntent(
+function referencesAreCompatible(
   input: PreparePropertySourceInput,
-  value: number,
-): SizingPropertyIntent {
-  if (input.propertyTarget === 'geometry.width') {
+  compatibleTypes: readonly string[],
+  dependencies: readonly string[],
+): boolean {
+  for (const path of dependencies) {
+    const value = input.tokenSnapshot.values.get(path);
+    if (!value || !compatibleTypes.includes(value.type)) return false;
+    if (
+      !TOKEN_DOMAIN.prepare({ type: value.type, value } as never, {
+        values: input.tokenSnapshot.values,
+      }).ok
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sourceResolutionType(
+  input: PreparePropertySourceInput,
+  dependencies: readonly string[],
+): VariableType {
+  if (dependencies.length === 1) {
+    const parsed = parseSource(
+      input.authoredSource ?? '',
+      expectedTypeForTarget(input.bindingTarget) as VariableType,
+    );
+    if (parsed.kind === 'reference') {
+      const value = input.tokenSnapshot.values.get(dependencies[0]!);
+      if (value) return value.type;
+    }
+  }
+  return expectedTypeForTarget(input.bindingTarget) as VariableType;
+}
+
+function isNumericLiteral(literal: ParsedLiteral): literal is NumericLiteral {
+  return literal.type === 'dimension' || literal.type === 'fontWeight';
+}
+
+function literalUnit(
+  literal: NumericLiteral,
+): NumericPropertySourceDefinition['units'][number] {
+  if (literal.type === 'fontWeight') return 'unitless';
+  return literal.unit ?? 'unitless';
+}
+
+function materialize(
+  literal: NumericLiteral,
+  policy: NumericPropertySourceDefinition,
+  environment: PropertySourceEnvironment,
+): MaterializedNumericPropertyValue {
+  if (
+    literal.type === 'dimension' &&
+    literal.unit === '%' &&
+    policy.percentageBasis === 'text'
+  ) {
+    return { unit: 'percent', value: literal.value };
+  }
+  const value = narrowNumber(literal, environment.baseFontSize);
+  if (policy.materialization === 'line-height') return { unit: 'px', value };
+  if (policy.materialization === 'letter-spacing') return { unit: 'px', value };
+  return value;
+}
+
+function isTrivialLiteral(parsed: ParsedSource): boolean {
+  return (
+    parsed.kind === 'literal' &&
+    ((parsed.value.type === 'dimension' && parsed.value.unit === null) ||
+      parsed.value.type === 'fontWeight')
+  );
+}
+
+function clearBindingIntent(
+  input: PreparePropertySourceInput,
+): ClearBindingIntent {
+  return {
+    kind: 'clear-binding',
+    target: input.sceneTarget,
+    binding: input.bindingTarget,
+  };
+}
+
+function materializedIntent(
+  input: PreparePropertySourceInput,
+  value: MaterializedNumericPropertyValue,
+): EditIntent {
+  const target = input.bindingTarget;
+  if (target.kind === 'fill') {
+    return updateCollection(input, target.fillKey, target.itemIndex, 'fills', {
+      opacity: value as number,
+    });
+  }
+  if (target.kind === 'stroke') {
+    return updateCollection(
+      input,
+      target.strokeKey,
+      target.itemIndex,
+      'strokes',
+      target.field === 'width'
+        ? { weight: uniformValue(value as number) }
+        : { opacity: value as number },
+    );
+  }
+  if (target.kind === 'effect') {
+    const field = target.field;
+    if (field === 'offsetX' || field === 'offsetY') {
+      const effect =
+        input.currentNode?.components.effects?.effects.find(
+          ({ referenceId }) => referenceId === target.effectKey,
+        ) ??
+        input.currentNode?.components.effects?.effects[target.itemIndex ?? -1];
+      const offset = effect?.offset ?? { x: 0, y: 0 };
+      return updateCollection(
+        input,
+        target.effectKey,
+        target.itemIndex,
+        'effects',
+        {
+          offset: {
+            ...offset,
+            [field === 'offsetX' ? 'x' : 'y']: value as number,
+          },
+        },
+      );
+    }
+    return updateCollection(
+      input,
+      target.effectKey,
+      target.itemIndex,
+      'effects',
+      {
+        [field]: value,
+      } as never,
+    );
+  }
+  if (target.kind === 'cornerRadius') {
+    const current =
+      input.currentNode?.components.cornerRadius?.cornerRadius ??
+      uniformValue(0);
+    return setPropertyIntent(
+      input,
+      target.field === 'all'
+        ? uniformValue(value as number)
+        : withCornerValue(current, target.field, value as number),
+    );
+  }
+  if (target.kind === 'borderSide') {
+    const strokes = input.currentNode?.components.strokes?.strokes ?? [];
+    const first = strokes[0];
+    if (!first) return setPropertyIntent(input, value);
     return {
-      kind: 'set-property',
+      kind: 'replace-collection',
       target: input.sceneTarget,
-      property: TARGETS['geometry.width'].property,
-      value,
+      collection: 'strokes',
+      items: [
+        {
+          ...first,
+          weight:
+            target.aspect === 'width'
+              ? withSideValue(first.weight, target.side, value as number)
+              : first.weight,
+        },
+        ...strokes.slice(1),
+      ],
     };
   }
+  return setPropertyIntent(input, value);
+}
+
+function setPropertyIntent(
+  input: PreparePropertySourceInput,
+  value: unknown,
+): SetPropertyIntent {
   return {
     kind: 'set-property',
     target: input.sceneTarget,
-    property: TARGETS['geometry.height'].property,
+    property: bindingTargetToPropertyTarget(input.bindingTarget),
     value,
-  };
+  } as SetPropertyIntent;
+}
+
+function updateCollection(
+  input: PreparePropertySourceInput,
+  itemId: string,
+  itemIndex: number | undefined,
+  collection: 'fills' | 'strokes' | 'effects',
+  changes: UpdateCollectionItemIntent['changes'],
+): UpdateCollectionItemIntent {
+  return {
+    kind: 'update-collection-item',
+    target: input.sceneTarget,
+    collection,
+    itemId,
+    ...(itemIndex === undefined ? {} : { itemIndex }),
+    changes,
+  } as UpdateCollectionItemIntent;
 }
 
 function variableContext(
@@ -283,12 +440,9 @@ function variableContext(
 }
 
 function failure(
-  propertyTarget: SizingPropertySourceTarget,
+  propertyTarget: TokenPropertyTarget,
   code: PropertySourceError['code'],
   message: string,
 ): PropertySourceResult {
-  return {
-    ok: false,
-    error: { code, propertyTarget, message },
-  };
+  return { ok: false, error: { code, propertyTarget, message } };
 }

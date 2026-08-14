@@ -10,6 +10,7 @@ import { resolveVariableValue } from '../variables/resolution';
 import type { Variable } from '../variables/types';
 import { findReferences } from '../variables/source/references';
 import { isGeneralAncestorOf } from '../variables/typeHierarchy';
+import { TOKEN_PROPERTY_CONTRACTS } from './propertyContracts';
 import type {
   PreparedToken,
   PropertyTokenContract,
@@ -101,7 +102,9 @@ const summaries: readonly TokenTypeSummary[] = Object.freeze(
   ),
 );
 
-function createTokenDraft<Type extends TokenType>(type: Type): TokenDraft<Type> {
+function createTokenDraft<Type extends TokenType>(
+  type: Type,
+): TokenDraft<Type> {
   const definition = COMPILED_TOKEN_REGISTRY.byType.get(type);
   if (!definition) {
     return { type, value: null, complete: false };
@@ -171,7 +174,8 @@ function tokenContractForProperty(
   target: TokenPropertyTarget,
 ): PropertyTokenContract | null {
   const types = COMPILED_TOKEN_REGISTRY.byProperty.get(target);
-  return types ? { property: target, types } : null;
+  const definition = TOKEN_PROPERTY_CONTRACTS[target];
+  return types ? { property: target, types, ...definition } : null;
 }
 
 export const TOKEN_DOMAIN: TokenDomain = {

@@ -1,3 +1,5 @@
+import type { BindingTarget } from '../variables/binding/targets';
+
 export type TokenResolvedKind =
   | 'color'
   | 'number'
@@ -7,59 +9,168 @@ export type TokenResolvedKind =
   | 'boxShadow'
   | 'border';
 
-export interface TokenPropertyContractDefinition {
-  readonly resolvedKind: TokenResolvedKind;
+export type NumericPropertyUnit = 'unitless' | 'px' | 'rem' | 'em' | '%';
+
+export interface NumericPropertySourceDefinition {
+  readonly kind: 'numeric';
+  readonly units: readonly NumericPropertyUnit[];
+  readonly functions: readonly ['reference', 'arithmetic'];
+  readonly percentageBasis: 'none' | 'ratio' | 'text';
+  readonly materialization: 'number' | 'line-height' | 'letter-spacing';
+  readonly range?: {
+    readonly min?: number;
+    readonly max?: number;
+  };
 }
 
-const number = { resolvedKind: 'number' } as const;
+export interface TokenPropertyContractDefinition {
+  readonly resolvedKind: TokenResolvedKind;
+  readonly source?: NumericPropertySourceDefinition;
+}
+
+const NUMBER_FUNCTIONS = ['reference', 'arithmetic'] as const;
+const LENGTH_UNITS = ['unitless', 'px', 'rem', 'em', '%'] as const;
+const UNITLESS = ['unitless'] as const;
+const RATIO_UNITS = ['unitless', '%'] as const;
+
+const numeric = (
+  options: Omit<NumericPropertySourceDefinition, 'kind' | 'functions'>,
+): TokenPropertyContractDefinition => ({
+  resolvedKind: 'number',
+  source: { kind: 'numeric', functions: NUMBER_FUNCTIONS, ...options },
+});
+
+const signedLength = numeric({
+  units: LENGTH_UNITS,
+  percentageBasis: 'none',
+  materialization: 'number',
+});
+const nonNegativeLength = numeric({
+  units: LENGTH_UNITS,
+  percentageBasis: 'none',
+  materialization: 'number',
+  range: { min: 0 },
+});
+const opacity = numeric({
+  units: RATIO_UNITS,
+  percentageBasis: 'ratio',
+  materialization: 'number',
+  range: { min: 0, max: 1 },
+});
+
 const color = { resolvedKind: 'color' } as const;
 const string = { resolvedKind: 'string' } as const;
 
 export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
-  'geometry.x': number,
-  'geometry.y': number,
-  'geometry.width': number,
-  'geometry.height': number,
-  'geometry.rotation': number,
-  'layout.minWidth': number,
-  'layout.maxWidth': number,
-  'layout.minHeight': number,
-  'layout.maxHeight': number,
-  'layout.gap': number,
-  'layout.paddingTop': number,
-  'layout.paddingRight': number,
-  'layout.paddingBottom': number,
-  'layout.paddingLeft': number,
-  'appearance.opacity': number,
+  'geometry.x': signedLength,
+  'geometry.y': signedLength,
+  'geometry.width': nonNegativeLength,
+  'geometry.height': nonNegativeLength,
+  'geometry.rotation': numeric({
+    units: UNITLESS,
+    percentageBasis: 'none',
+    materialization: 'number',
+  }),
+  'layout.minWidth': nonNegativeLength,
+  'layout.maxWidth': nonNegativeLength,
+  'layout.minHeight': nonNegativeLength,
+  'layout.maxHeight': nonNegativeLength,
+  'layout.gap': nonNegativeLength,
+  'layout.paddingTop': nonNegativeLength,
+  'layout.paddingRight': nonNegativeLength,
+  'layout.paddingBottom': nonNegativeLength,
+  'layout.paddingLeft': nonNegativeLength,
+  'appearance.opacity': opacity,
   'appearance.visible': { resolvedKind: 'boolean' },
   'fill.paint': color,
-  'fill.opacity': number,
+  'fill.opacity': opacity,
   'stroke.paint': color,
-  'stroke.opacity': number,
-  'stroke.width': number,
+  'stroke.opacity': opacity,
+  'stroke.width': nonNegativeLength,
   'effect.color': color,
-  'effect.radius': number,
-  'effect.spread': number,
-  'effect.offsetX': number,
-  'effect.offsetY': number,
-  'cornerRadius.all': number,
-  'cornerRadius.topLeft': number,
-  'cornerRadius.topRight': number,
-  'cornerRadius.bottomRight': number,
-  'cornerRadius.bottomLeft': number,
+  'effect.radius': nonNegativeLength,
+  'effect.spread': signedLength,
+  'effect.offsetX': signedLength,
+  'effect.offsetY': signedLength,
+  'cornerRadius.all': nonNegativeLength,
+  'cornerRadius.topLeft': nonNegativeLength,
+  'cornerRadius.topRight': nonNegativeLength,
+  'cornerRadius.bottomRight': nonNegativeLength,
+  'cornerRadius.bottomLeft': nonNegativeLength,
   'text.content': string,
   'text.fontFamily': string,
-  'text.fontWeight': number,
-  'text.fontSize': number,
-  'text.lineHeight': number,
-  'text.letterSpacing': number,
-  'text.paragraphSpacing': number,
-  'text.paragraphIndent': number,
+  'text.fontWeight': numeric({
+    units: UNITLESS,
+    percentageBasis: 'none',
+    materialization: 'number',
+    range: { min: 1, max: 1000 },
+  }),
+  'text.fontSize': nonNegativeLength,
+  'text.lineHeight': numeric({
+    units: LENGTH_UNITS,
+    percentageBasis: 'text',
+    materialization: 'line-height',
+    range: { min: 0 },
+  }),
+  'text.letterSpacing': numeric({
+    units: LENGTH_UNITS,
+    percentageBasis: 'text',
+    materialization: 'letter-spacing',
+  }),
+  'text.paragraphSpacing': nonNegativeLength,
+  'text.paragraphIndent': signedLength,
   'text.textCase': string,
   'text.textDecoration': string,
   'text.typography': { resolvedKind: 'typography' },
   'effect.boxShadow': { resolvedKind: 'boxShadow' },
   'border.all': { resolvedKind: 'border' },
   'border.color': color,
-  'border.width': number,
+  'border.width': nonNegativeLength,
 } satisfies Record<string, TokenPropertyContractDefinition>);
+
+export type TokenPropertyTarget = keyof typeof TOKEN_PROPERTY_CONTRACTS;
+
+export interface ExecutableTokenPropertyContract extends TokenPropertyContractDefinition {
+  readonly property: TokenPropertyTarget;
+}
+
+export function propertyTargetForBindingTarget(
+  target: BindingTarget,
+): TokenPropertyTarget {
+  switch (target.kind) {
+    case 'transform':
+      if (target.field === 'x') return 'geometry.x';
+      if (target.field === 'y') return 'geometry.y';
+      if (target.field === 'width') return 'geometry.width';
+      if (target.field === 'height') return 'geometry.height';
+      if (target.field === 'rotation') return 'geometry.rotation';
+      return `layout.${target.field}`;
+    case 'appearance':
+      return 'appearance.opacity';
+    case 'appearance-visibility':
+      return 'appearance.visible';
+    case 'fill':
+      return target.field === 'paint' ? 'fill.paint' : 'fill.opacity';
+    case 'stroke':
+      if (target.field === 'paint') return 'stroke.paint';
+      return target.field === 'opacity' ? 'stroke.opacity' : 'stroke.width';
+    case 'effect':
+      if (target.field === 'color') return 'effect.color';
+      return `effect.${target.field}`;
+    case 'cornerRadius':
+      return `cornerRadius.${target.field}`;
+    case 'text':
+      return `text.${target.field}`;
+    case 'layout':
+      return `layout.${target.field}`;
+    case 'borderSide':
+      return target.aspect === 'color' ? 'border.color' : 'border.width';
+  }
+}
+
+export function propertyContractForBindingTarget(
+  target: BindingTarget,
+): ExecutableTokenPropertyContract {
+  const property = propertyTargetForBindingTarget(target);
+  return { property, ...TOKEN_PROPERTY_CONTRACTS[property] };
+}

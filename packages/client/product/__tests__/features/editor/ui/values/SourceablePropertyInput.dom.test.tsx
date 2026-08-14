@@ -37,6 +37,7 @@ import {
   useSceneNode,
 } from '@/features/editor/core/stores/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { renderWithDoc } from '../../../../_test-utils';
@@ -159,6 +160,7 @@ describe('SourceablePropertyInput — percent fields', () => {
     await user.clear(input);
     await user.type(input, '40');
     await user.tab();
+    await act(async () => awaitWorkspaceActionsIdle(doc));
 
     await waitFor(() => {
       expect(
@@ -183,7 +185,7 @@ describe('SourceablePropertyInput — percent fields', () => {
     const input = screen.getByLabelText('Opacity');
     await user.click(input);
     await user.clear(input);
-    await user.type(input, '1rem'); // any source entry will do
+    await user.type(input, '40%'); // an opacity-compatible source entry
     await user.tab();
     await waitFor(() => {
       expect(
@@ -198,15 +200,15 @@ describe('SourceablePropertyInput — percent fields', () => {
     await user.clear(input);
     await user.type(input, '40');
     await user.tab();
+    await act(async () => awaitWorkspaceActionsIdle(doc));
     await waitFor(() => {
       expect(
         page.sceneGraph.getNode(rect.id)?.components.appearance.opacity,
       ).toBeCloseTo(0.4, 5);
+      expect(
+        page.sceneGraph.getNode(rect.id)?.components.valueSources,
+      ).toBeUndefined();
     });
-
-    expect(
-      page.sceneGraph.getNode(rect.id)?.components.valueSources,
-    ).toBeUndefined();
     expect(doc.undo.undoStackLength).toBe(1);
   });
 
