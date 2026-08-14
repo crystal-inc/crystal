@@ -32,6 +32,24 @@ pub trait FrameTarget {
 /// GPU work. This is the tests' and the bench's target.
 pub struct OffscreenTarget;
 
+#[cfg(all(feature = "metal", any(target_os = "macos", target_os = "ios")))]
+impl OffscreenTarget {
+    /// Build the one render-core-owned offscreen Metal target recipe.
+    pub fn build_metal(width: i32, height: i32) -> Option<super::BuiltTarget> {
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let mut metal = crate::platform::metal::make_context()?;
+        let screen = crate::platform::metal::offscreen_surface(&mut metal.skia, width, height)?;
+        Some(super::BuiltTarget {
+            ctx: metal.skia,
+            screen,
+            target: Box::new(Self),
+            resize: Box::new(crate::platform::metal::offscreen_surface),
+        })
+    }
+}
+
 impl FrameTarget for OffscreenTarget {
     fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
         true

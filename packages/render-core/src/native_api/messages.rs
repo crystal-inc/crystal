@@ -76,12 +76,14 @@ pub(crate) enum Msg {
     RegisterAsset {
         id: u32,
         bytes: Vec<u8>,
+        reply: Reply<()>,
     },
     RegisterAssetRgba {
         id: u32,
         rgba: Vec<u8>,
         width: u32,
         height: u32,
+        reply: Reply<()>,
     },
     UnregisterAsset {
         id: u32,
@@ -93,6 +95,7 @@ pub(crate) enum Msg {
         weight: u32,
         style: u8,
         flags: u8,
+        reply: Reply<()>,
     },
     SetViewport {
         x: f32,
@@ -224,6 +227,19 @@ pub(crate) enum Msg {
     ExportCancel {
         id: ExportRequestId,
         reply: Reply<bool>,
+    },
+    NodeExportGeometry {
+        id: u32,
+        scale: f32,
+        contents_only: bool,
+        reply: Reply<Option<[i32; 4]>>,
+    },
+
+    // Native-only explicit-drive control; no wasm export twin.
+    WaitUntilFull {
+        max_frames: u32,
+        max_wall_time_ms: f64,
+        reply: Reply<Result<super::RenderSettleEvidence, super::RenderSettleError>>,
     },
 
     // ── lifecycle ────────────────────────────────────────────────────────────

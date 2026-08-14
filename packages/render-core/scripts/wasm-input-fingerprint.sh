@@ -70,6 +70,7 @@ fi
 inputs=(
   Cargo.toml
   Cargo.lock
+  build.rs
   rust-toolchain.toml
   scripts/build-wasm.sh
   scripts/ensure-wasm.sh

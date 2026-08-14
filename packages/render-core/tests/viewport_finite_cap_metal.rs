@@ -145,25 +145,57 @@ fn is_red(px: [u8; 4]) -> bool {
     px[0] > 200 && px[1] < 60 && px[2] < 60
 }
 
-/// Run `f` on a background thread and fail the test if it hasn't finished
-/// within `timeout` — same rationale as `tests/delta_fuzz.rs`'s watchdog (Rust
-/// has no safe way to kill a thread, so a timed-out case is intentionally
-/// leaked). Unlike that helper, this one propagates a PANIC inside `f` as the
-/// real failure (via `catch_unwind` + `resume_unwind`) instead of letting it
-/// masquerade as a timeout — this file's closures do multi-step assertions
-/// (baseline paint → corrupt call → recovery paint), not just a bare
-/// might-hang call, so a genuine assertion failure needs its own message, not
-/// "HANG DETECTED".
-fn assert_returns_within<F>(f: F, timeout: Duration, what: &str)
+/// Build the non-`Send` Metal state on the SAME background worker that will run
+/// the action, then start the watchdog only after setup reports ready. Rust has
+/// no safe way to kill a thread, so a timed-out setup/action is intentionally
+/// leaked. Panics from either phase are propagated as the real failure instead
+/// of masquerading as a timeout.
+fn assert_returns_within_after_setup<Setup, Action, State>(
+    setup: Setup,
+    action: Action,
+    setup_timeout: Duration,
+    timeout: Duration,
+    what: &str,
+)
 where
-    F: FnOnce() + panic::UnwindSafe + Send + 'static,
+    Setup: FnOnce() -> State + panic::UnwindSafe + Send + 'static,
+    Action: FnOnce(State) + Send + 'static,
+    State: 'static,
 {
-    let (tx, rx) = mpsc::channel();
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (start_tx, start_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
     thread::spawn(move || {
-        let result = panic::catch_unwind(f);
-        let _ = tx.send(result);
+        let state = match panic::catch_unwind(setup) {
+            Ok(state) => state,
+            Err(payload) => {
+                let _ = ready_tx.send(Err(payload));
+                return;
+            }
+        };
+        if ready_tx.send(Ok(())).is_err() || start_rx.recv().is_err() {
+            return;
+        }
+        let result = panic::catch_unwind(panic::AssertUnwindSafe(|| action(state)));
+        let _ = done_tx.send(result);
     });
-    match rx.recv_timeout(timeout) {
+    match ready_rx.recv_timeout(setup_timeout) {
+        Ok(Ok(())) => {}
+        Ok(Err(payload)) => panic::resume_unwind(payload),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!("SETUP TIMEOUT: {what} was not ready within {setup_timeout:?}");
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            panic!("{what}: setup worker vanished without signalling (unexpected)");
+        }
+    }
+
+    let started = Instant::now();
+    start_tx
+        .send(())
+        .unwrap_or_else(|_| panic!("{what}: setup worker vanished before action start"));
+    let remaining = timeout.saturating_sub(started.elapsed());
+    match done_rx.recv_timeout(remaining) {
         Ok(Ok(())) => {}
         Ok(Err(payload)) => panic::resume_unwind(payload),
         Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -181,6 +213,7 @@ where
     }
 }
 
+const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
 const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// A full `set_viewport` argument tuple: `(x, y, scale, w, h, dpr)`.
@@ -263,7 +296,7 @@ fn corrupt_viewport_does_not_hang_and_leaves_the_state_usable() {
     }
 
     for (label, corrupt) in corrupt_cases() {
-        assert_returns_within(
+        assert_returns_within_after_setup(
             move || {
                 let (ctx, screen) = make_metal(256, 256).expect("checked available above");
                 let viewport = Viewport {
@@ -276,7 +309,9 @@ fn corrupt_viewport_does_not_hang_and_leaves_the_state_usable() {
                 let mut state = RenderState::new(ctx, screen, viewport);
                 render_core::testing::configure_test_background(&mut state);
                 state.apply_deltas(&one_rect_scene());
-
+                state
+            },
+            move |mut state| {
                 // Baseline: a normal frame paints the red rect.
                 let (x, y, scale, w, h, dpr) = BASELINE;
                 state.set_viewport(x, y, scale, w, h, dpr);
@@ -307,6 +342,7 @@ fn corrupt_viewport_does_not_hang_and_leaves_the_state_usable() {
                      paint red, got {recovered:?}"
                 );
             },
+            SETUP_TIMEOUT,
             WATCHDOG_TIMEOUT,
             &format!("set_viewport({label}) + render"),
         );

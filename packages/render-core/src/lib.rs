@@ -52,6 +52,11 @@ pub mod native_api;
 // wasm32-unknown-emscripten — the emscripten check keeps krilla building there.
 pub mod export;
 
+/// Deterministic identity of the compiled render-core artifact.
+pub fn renderer_build_id() -> &'static str {
+    env!("RENDER_CORE_COMPILED_BUILD_ID")
+}
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");

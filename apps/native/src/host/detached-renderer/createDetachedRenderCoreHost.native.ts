@@ -1,0 +1,968 @@
+import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import type {
+  ExportElementOutcome,
+  ExportReport,
+  ExportResult,
+} from '@repo/engine/export';
+import {
+  createAsyncRenderCoreExportChannel,
+  type ExportChannel,
+  type ExportNodeIdResolver,
+  type ExportNodeOptions,
+  type RenderCoreAsyncExport,
+  type SceneRasterizerApplySnapshotInputV1,
+  type SceneRasterizerApplySnapshotResultV1,
+  type SceneRasterizerHostFactoryV1,
+  type SceneRasterizerHostSessionV1,
+  type SceneRasterizerRegisterResourcesInputV1,
+  type SceneRasterizerSettleRenderInputV1,
+  type SceneRasterizerViewportV1,
+} from '@repo/renderer';
+import {
+  createCandidateResourceDecoder,
+  createDetachedPngComposer,
+  type CandidateResourceDecoder,
+  type DecodedCandidateResources,
+  type DetachedPngComposer,
+} from '@repo/renderer/render-core/browserCandidateRuntime';
+import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import { sha256Bytes } from '@repo/shared';
+import {
+  buildBackgroundRequest,
+  buildCreateSessionRequest,
+  buildExportRequest,
+  buildGeometryRequest,
+  buildResizeSurfaceRequest,
+  buildSessionRequest,
+  buildViewportRequest,
+  buildWaitRequest,
+  DETACHED_RENDERER_COMMANDS,
+  extractDetachedSessionId,
+  packApplyDeltas,
+  packRegisterAssetRgba,
+  packRegisterFont,
+  parseDetachedCreateResponse,
+  parseDetachedExportResponse,
+  parseDetachedGeometryResponse,
+  parseDetachedSettleResponse,
+  validateDetachedApplyStatus,
+  validateDetachedDestroyResponse,
+  validateDetachedUnitResponse,
+} from './detachedRendererWire';
+
+interface DetachedSerializer {
+  serializeBulk(): ArrayBuffer;
+  resolveFontId(family: string, weight: number, italic: boolean): number;
+  resolveAssetId(id: string): number;
+  internedId(id: string): number | undefined;
+  dispose(): void;
+}
+
+type NativeInvoke = (command: string, args?: unknown) => Promise<unknown>;
+
+export interface DetachedRenderCoreHostNativeDependencies {
+  readonly invoke: NativeInvoke;
+  readonly createResourceDecoder: () => CandidateResourceDecoder;
+  readonly createLocalScene: (graph: SceneGraph) => unknown;
+  readonly createSerializer: (
+    graph: SceneGraph,
+    localScene: unknown,
+  ) => DetachedSerializer;
+  readonly createExportChannel: (
+    host: RenderCoreAsyncExport,
+    resolveId: ExportNodeIdResolver,
+  ) => ExportChannel;
+  readonly createPngComposer: () => DetachedPngComposer;
+  readonly now: () => number;
+}
+
+const defaultDependencies: DetachedRenderCoreHostNativeDependencies = {
+  invoke: (command, args) =>
+    tauriInvoke(command, args as Parameters<typeof tauriInvoke>[1]),
+  createResourceDecoder: () => createCandidateResourceDecoder(),
+  createLocalScene: (graph) => new LocalScene(graph),
+  createSerializer: (graph, localScene) =>
+    new DeltaSerializerV2(graph, localScene as LocalScene),
+  createExportChannel: (host, resolveId) =>
+    createAsyncRenderCoreExportChannel(host, resolveId),
+  createPngComposer: () => createDetachedPngComposer(),
+  now: () => performance.now(),
+};
+
+const SETTLE_TRANSPORT_GRACE_MS = 1_000;
+
+function abortError(): DOMException {
+  return new DOMException(
+    'Detached native render operation aborted.',
+    'AbortError',
+  );
+}
+
+function deadlineError(): Error {
+  return new Error('Detached native render operation exceeded its deadline.');
+}
+
+function finiteNow(now: () => number, previous?: number): number {
+  const value = now();
+  if (!Number.isFinite(value) || (previous !== undefined && value < previous)) {
+    throw new Error(
+      'Detached native render clock must be finite and monotonic.',
+    );
+  }
+  return value;
+}
+
+function awaitAbortable<T>(
+  promise: Promise<T>,
+  signals: readonly AbortSignal[],
+  timeoutMs?: number,
+  onLate?: (value: T) => void,
+): Promise<T> {
+  if (signals.some((signal) => signal.aborted))
+    return Promise.reject(abortError());
+  if (
+    timeoutMs !== undefined &&
+    (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
+  ) {
+    return Promise.reject(deadlineError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = (): void => finishFailure(abortError());
+    const cleanup = (): void => {
+      for (const signal of signals)
+        signal.removeEventListener('abort', onAbort);
+      if (timer !== undefined) clearTimeout(timer);
+    };
+    const finishFailure = (error: unknown): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    const finishSuccess = (value: T): void => {
+      if (settled) {
+        try {
+          onLate?.(value);
+        } catch {
+          // Late native-session cleanup must not create an unhandled rejection.
+        }
+        return;
+      }
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+    for (const signal of signals)
+      signal.addEventListener('abort', onAbort, { once: true });
+    if (timeoutMs !== undefined) {
+      timer = setTimeout(() => finishFailure(deadlineError()), timeoutMs);
+    }
+    void promise.then(finishSuccess, finishFailure);
+    if (signals.some((signal) => signal.aborted)) finishFailure(abortError());
+  });
+}
+
+function cloneOutcome(outcome: ExportElementOutcome): ExportElementOutcome {
+  if (outcome.kind === 'vector') {
+    return Object.freeze({ kind: 'vector', nodeId: outcome.nodeId });
+  }
+  return Object.freeze({
+    kind: outcome.kind,
+    nodeId: outcome.nodeId,
+    reason: Object.freeze({ ...outcome.reason }),
+  });
+}
+
+function cloneReport(report: ExportReport): ExportReport {
+  return Object.freeze({
+    outcomes: Object.freeze(report.outcomes.map(cloneOutcome)),
+  });
+}
+
+function reportsMatch(left: ExportReport, right: ExportReport): boolean {
+  if (left.outcomes.length !== right.outcomes.length) return false;
+  return left.outcomes.every((outcome, index) => {
+    const other = right.outcomes[index];
+    if (
+      !other ||
+      outcome.kind !== other.kind ||
+      outcome.nodeId !== other.nodeId
+    )
+      return false;
+    if (outcome.kind === 'vector' || other.kind === 'vector') {
+      return outcome.kind === 'vector' && other.kind === 'vector';
+    }
+    return (
+      outcome.reason.code === other.reason.code &&
+      outcome.reason.detail === other.reason.detail
+    );
+  });
+}
+
+function viewportsMatch(
+  left: SceneRasterizerViewportV1,
+  right: SceneRasterizerViewportV1,
+): boolean {
+  return (
+    left.width === right.width &&
+    left.height === right.height &&
+    left.scale === right.scale &&
+    left.contentsOnly === right.contentsOnly &&
+    left.maxOutputBytes === right.maxOutputBytes &&
+    left.background.kind === right.background.kind &&
+    (left.background.kind === 'transparent' ||
+      (right.background.kind === 'solid' &&
+        left.background.rgba === right.background.rgba))
+  );
+}
+
+export function createDetachedRenderCoreHostNative(
+  overrides: Partial<DetachedRenderCoreHostNativeDependencies> = {},
+): SceneRasterizerHostFactoryV1 {
+  const dependencies = { ...defaultDependencies, ...overrides };
+
+  return Object.freeze({
+    async createSession(
+      initialSignal: AbortSignal,
+    ): Promise<SceneRasterizerHostSessionV1> {
+      if (initialSignal.aborted) throw abortError();
+
+      const lateDestroy = (response: unknown): void => {
+        const sessionId = extractDetachedSessionId(response);
+        if (sessionId === null) return;
+        void dependencies
+          .invoke(
+            DETACHED_RENDERER_COMMANDS.destroySession,
+            buildSessionRequest(sessionId),
+          )
+          .catch(() => undefined);
+      };
+      const rawResponse = await awaitAbortable(
+        dependencies.invoke(
+          DETACHED_RENDERER_COMMANDS.createSession,
+          buildCreateSessionRequest(),
+        ),
+        [initialSignal],
+        undefined,
+        lateDestroy,
+      );
+      const possibleSessionId = extractDetachedSessionId(rawResponse);
+      let createResponse: ReturnType<typeof parseDetachedCreateResponse>;
+      try {
+        createResponse = parseDetachedCreateResponse(rawResponse);
+      } catch (error) {
+        if (possibleSessionId !== null) {
+          await dependencies
+            .invoke(
+              DETACHED_RENDERER_COMMANDS.destroySession,
+              buildSessionRequest(possibleSessionId),
+            )
+            .catch(() => undefined);
+        }
+        throw error;
+      }
+
+      const { sessionId, renderer } = createResponse;
+      let destroyPromise: Promise<void> | null = null;
+      const destroyDirect = (): Promise<void> => {
+        destroyPromise ??= dependencies
+          .invoke(
+            DETACHED_RENDERER_COMMANDS.destroySession,
+            buildSessionRequest(sessionId),
+          )
+          .then(validateDetachedDestroyResponse);
+        return destroyPromise;
+      };
+
+      let decoder: CandidateResourceDecoder | undefined;
+      let pngComposer: DetachedPngComposer | undefined;
+      const cleanupPartialConstruction = async (): Promise<void> => {
+        try {
+          decoder?.dispose();
+        } catch {
+          // Construction/validation failure remains the first error.
+        }
+        await destroyDirect().catch(() => undefined);
+      };
+      try {
+        decoder = dependencies.createResourceDecoder();
+        pngComposer = dependencies.createPngComposer();
+      } catch (error) {
+        await cleanupPartialConstruction();
+        throw error;
+      }
+      if (!decoder || !pngComposer) {
+        const error = new Error(
+          'Detached native session owners are unavailable.',
+        );
+        await cleanupPartialConstruction();
+        throw error;
+      }
+
+      const lifetime = new AbortController();
+      let disposed = false;
+      let decoderDisposed = false;
+      let serializerDisposed = false;
+      let disposePromise: Promise<void> | null = null;
+      let ownedCleanupPromise: Promise<void> | null = null;
+      let terminal: Error | null = null;
+      let stage:
+        | 'created'
+        | 'resources-ready'
+        | 'snapshot-applied'
+        | 'full'
+        | 'exhausted'
+        | 'terminal' = 'created';
+      let operationActive = false;
+      let settleUsed = false;
+      let composeUsed = false;
+      let resources: DecodedCandidateResources | null = null;
+      let serializer: DetachedSerializer | null = null;
+      let selectedRootIds: readonly string[] = Object.freeze([]);
+      let appliedViewport: SceneRasterizerViewportV1 | null = null;
+      const retainedGeometry = new Map<
+        string,
+        Exclude<ReturnType<typeof parseDetachedGeometryResponse>, null>
+      >();
+      const exportFacts = new Map<
+        string,
+        Readonly<{ digest: string; report: ExportReport }>
+      >();
+
+      const disposeDecoder = (): void => {
+        if (decoderDisposed) return;
+        decoderDisposed = true;
+        decoder.dispose();
+      };
+      const disposeSerializer = (): void => {
+        if (serializerDisposed || serializer === null) return;
+        serializerDisposed = true;
+        const ownedSerializer = serializer;
+        serializer = null;
+        ownedSerializer.dispose();
+      };
+      const clearOwnedFacts = (): void => {
+        retainedGeometry.clear();
+        exportFacts.clear();
+        selectedRootIds = Object.freeze([]);
+        appliedViewport = null;
+        resources = null;
+      };
+      const ensureOwnedCleanup = (): Promise<void> => {
+        ownedCleanupPromise ??= (async () => {
+          const destroy = destroyDirect();
+          let firstError: unknown;
+          for (const cleanup of [
+            disposeDecoder,
+            disposeSerializer,
+            clearOwnedFacts,
+            () => initialSignal.removeEventListener('abort', onInitialAbort),
+          ]) {
+            try {
+              cleanup();
+            } catch (error) {
+              firstError ??= error;
+            }
+          }
+          try {
+            await destroy;
+          } catch (error) {
+            firstError ??= error;
+          }
+          if (firstError !== undefined) throw firstError;
+        })();
+        return ownedCleanupPromise;
+      };
+      const onInitialAbort = (): void => {
+        terminal ??= abortError();
+        stage = 'terminal';
+        lifetime.abort();
+        void ensureOwnedCleanup().catch(() => undefined);
+      };
+      initialSignal.addEventListener('abort', onInitialAbort, { once: true });
+      if (initialSignal.aborted) {
+        onInitialAbort();
+        await ensureOwnedCleanup().catch(() => undefined);
+        throw terminal!;
+      }
+
+      const assertLive = (): void => {
+        if (disposed)
+          throw new Error('Detached native render session is disposed.');
+        if (terminal) throw terminal;
+        if (lifetime.signal.aborted) throw abortError();
+      };
+      const assertSignal = (signal: AbortSignal): void => {
+        if (signal.aborted) throw abortError();
+      };
+      const beginOperation = (): void => {
+        if (operationActive) {
+          throw new Error(
+            'Another detached native render operation is active.',
+          );
+        }
+        operationActive = true;
+      };
+      const terminalize = async (error: unknown): Promise<never> => {
+        terminal ??= error instanceof Error ? error : new Error(String(error));
+        stage = 'terminal';
+        lifetime.abort();
+        await ensureOwnedCleanup().catch(() => undefined);
+        throw error;
+      };
+      const retire = async (error: Error): Promise<void> => {
+        terminal ??= error;
+        stage = 'terminal';
+        lifetime.abort();
+        await ensureOwnedCleanup().catch(() => undefined);
+      };
+      const invokeBounded = async (
+        command: string,
+        args: unknown,
+        signal: AbortSignal,
+        deadline: number,
+      ): Promise<unknown> => {
+        assertLive();
+        assertSignal(signal);
+        const now = finiteNow(dependencies.now);
+        const remaining = deadline - now;
+        const response = await awaitAbortable(
+          dependencies.invoke(command, args),
+          [signal, lifetime.signal],
+          remaining,
+        );
+        assertLive();
+        assertSignal(signal);
+        if (finiteNow(dependencies.now, now) >= deadline) throw deadlineError();
+        return response;
+      };
+
+      const assertReadinessReceiver = (receiver: unknown): void => {
+        if (receiver !== readiness) {
+          throw new Error(
+            'Detached native readiness method has a foreign receiver.',
+          );
+        }
+      };
+
+      const registerResources = async function (
+        this: unknown,
+        input: SceneRasterizerRegisterResourcesInputV1,
+      ) {
+        assertReadinessReceiver(this);
+        assertLive();
+        assertSignal(input.signal);
+        if (stage !== 'created') {
+          throw new Error(
+            'registerResources is only legal once for a created session.',
+          );
+        }
+        beginOperation();
+        try {
+          resources = await awaitAbortable(
+            Promise.resolve(decoder.decode(input)),
+            [input.signal, lifetime.signal],
+            input.remainingMs,
+          );
+          assertLive();
+          assertSignal(input.signal);
+          stage = 'resources-ready';
+          return resources.acknowledgements;
+        } catch (error) {
+          return await terminalize(error);
+        } finally {
+          operationActive = false;
+        }
+      };
+
+      const applySnapshot = async function (
+        this: unknown,
+        input: SceneRasterizerApplySnapshotInputV1,
+      ): Promise<SceneRasterizerApplySnapshotResultV1> {
+        assertReadinessReceiver(this);
+        assertLive();
+        assertSignal(input.signal);
+        if (stage !== 'resources-ready' || resources === null) {
+          throw new Error(
+            'applySnapshot requires one successful registerResources call.',
+          );
+        }
+        if (!Number.isFinite(input.remainingMs) || input.remainingMs <= 0) {
+          return await terminalize(deadlineError());
+        }
+        beginOperation();
+        try {
+          const start = finiteNow(dependencies.now);
+          const deadline = start + input.remainingMs;
+          if (!Number.isFinite(deadline)) throw deadlineError();
+          const localScene = dependencies.createLocalScene(input.graph);
+          const nextSerializer = dependencies.createSerializer(
+            input.graph,
+            localScene,
+          );
+          serializer = nextSerializer;
+          const bulk = new Uint8Array(nextSerializer.serializeBulk());
+
+          for (const font of resources.fonts) {
+            const id = nextSerializer.resolveFontId(
+              font.family,
+              font.weight,
+              font.style === 'italic',
+            );
+            const response = await invokeBounded(
+              DETACHED_RENDERER_COMMANDS.registerFont,
+              packRegisterFont({
+                sessionId,
+                id,
+                weight: font.weight,
+                style: font.style === 'italic' ? 1 : 0,
+                flags: 0,
+                bytes: font.bytes,
+              }),
+              input.signal,
+              deadline,
+            );
+            validateDetachedUnitResponse(response, 'font registration');
+          }
+          for (const image of resources.images) {
+            const response = await invokeBounded(
+              DETACHED_RENDERER_COMMANDS.registerAssetRgba,
+              packRegisterAssetRgba({
+                sessionId,
+                id: nextSerializer.resolveAssetId(image.id),
+                width: image.width,
+                height: image.height,
+                rgba: image.rgba,
+              }),
+              input.signal,
+              deadline,
+            );
+            validateDetachedUnitResponse(response, 'RGBA registration');
+          }
+
+          validateDetachedUnitResponse(
+            await invokeBounded(
+              DETACHED_RENDERER_COMMANDS.sealResources,
+              buildSessionRequest(sessionId),
+              input.signal,
+              deadline,
+            ),
+            'resource seal',
+          );
+          const width = Math.ceil(input.viewport.width * input.viewport.scale);
+          const height = Math.ceil(
+            input.viewport.height * input.viewport.scale,
+          );
+          if (
+            !Number.isSafeInteger(width) ||
+            !Number.isSafeInteger(height) ||
+            width <= 0 ||
+            height <= 0
+          ) {
+            throw new Error(
+              'Detached native viewport has invalid device dimensions.',
+            );
+          }
+          validateDetachedUnitResponse(
+            await invokeBounded(
+              DETACHED_RENDERER_COMMANDS.resizeSurface,
+              buildResizeSurfaceRequest(sessionId, width, height),
+              input.signal,
+              deadline,
+            ),
+            'surface resize',
+          );
+          validateDetachedUnitResponse(
+            await invokeBounded(
+              DETACHED_RENDERER_COMMANDS.setViewport,
+              buildViewportRequest({
+                sessionId,
+                x: 0,
+                y: 0,
+                scale: input.viewport.scale,
+                width: input.viewport.width,
+                height: input.viewport.height,
+                dpr: 1,
+              }),
+              input.signal,
+              deadline,
+            ),
+            'viewport',
+          );
+          validateDetachedUnitResponse(
+            await invokeBounded(
+              DETACHED_RENDERER_COMMANDS.setBackground,
+              buildBackgroundRequest(sessionId, 0, 0, 1),
+              input.signal,
+              deadline,
+            ),
+            'background',
+          );
+          const applyStatus = await invokeBounded(
+            DETACHED_RENDERER_COMMANDS.applyDeltas,
+            packApplyDeltas(sessionId, bulk),
+            input.signal,
+            deadline,
+          );
+          validateDetachedApplyStatus(applyStatus);
+
+          const rootBounds = [];
+          for (const rootId of input.selection.rootIds) {
+            const internedId = nextSerializer.internedId(rootId);
+            if (internedId === undefined) {
+              throw new Error(
+                `Selected root ${rootId} is not present in the serialized scene.`,
+              );
+            }
+            const rawGeometry = await invokeBounded(
+              DETACHED_RENDERER_COMMANDS.nodeExportGeometry,
+              buildGeometryRequest({
+                sessionId,
+                id: internedId,
+                scale: input.viewport.scale,
+                contentsOnly: input.viewport.contentsOnly,
+              }),
+              input.signal,
+              deadline,
+            );
+            const geometry = parseDetachedGeometryResponse(rawGeometry);
+            if (geometry === null) {
+              throw new Error(
+                `Exact export geometry is unavailable for root ${rootId}.`,
+              );
+            }
+            retainedGeometry.set(rootId, geometry);
+            rootBounds.push(
+              Object.freeze({
+                rootId,
+                bounds: Object.freeze({
+                  width: geometry.deviceWidth / input.viewport.scale,
+                  height: geometry.deviceHeight / input.viewport.scale,
+                }),
+              }),
+            );
+          }
+          selectedRootIds = Object.freeze([...input.selection.rootIds]);
+          appliedViewport = input.viewport;
+          stage = 'snapshot-applied';
+          return Object.freeze({
+            rootBounds: Object.freeze(rootBounds),
+            diagnostics: Object.freeze([]),
+          });
+        } catch (error) {
+          return await terminalize(error);
+        } finally {
+          operationActive = false;
+        }
+      };
+
+      const settleRender = async function (
+        this: unknown,
+        input: SceneRasterizerSettleRenderInputV1,
+      ) {
+        assertReadinessReceiver(this);
+        assertLive();
+        assertSignal(input.signal);
+        if (stage !== 'snapshot-applied' || settleUsed) {
+          throw new Error(
+            'settleRender is legal exactly once after applySnapshot.',
+          );
+        }
+        if (
+          !Number.isSafeInteger(input.budget.maxFrames) ||
+          input.budget.maxFrames <= 0 ||
+          input.budget.maxFrames > 240 ||
+          !Number.isFinite(input.budget.maxWallTimeMs) ||
+          input.budget.maxWallTimeMs <= 0 ||
+          input.budget.maxWallTimeMs > 30_000
+        ) {
+          throw new Error('Detached native settle budget is invalid.');
+        }
+        beginOperation();
+        settleUsed = true;
+        try {
+          const start = finiteNow(dependencies.now);
+          const response = await awaitAbortable(
+            dependencies.invoke(
+              DETACHED_RENDERER_COMMANDS.waitUntilFull,
+              buildWaitRequest(
+                sessionId,
+                input.budget.maxFrames,
+                input.budget.maxWallTimeMs,
+              ),
+            ),
+            [input.signal, lifetime.signal],
+            input.budget.maxWallTimeMs + SETTLE_TRANSPORT_GRACE_MS,
+          );
+          assertLive();
+          assertSignal(input.signal);
+          finiteNow(dependencies.now, start);
+          const result = parseDetachedSettleResponse(
+            response,
+            input.budget.maxFrames,
+            input.budget.maxWallTimeMs,
+          );
+          if (result.status === 'full') {
+            stage = 'full';
+          } else {
+            stage = 'exhausted';
+            void destroyDirect().catch(() => undefined);
+          }
+          return result;
+        } catch (error) {
+          return await terminalize(error);
+        } finally {
+          operationActive = false;
+        }
+      };
+
+      const assertCaptureReady = (): void => {
+        assertLive();
+        if (stage !== 'full' || appliedViewport === null) {
+          throw new Error('Detached native capture requires Full readiness.');
+        }
+        if (operationActive) {
+          throw new Error(
+            'Another detached native capture operation is active.',
+          );
+        }
+      };
+
+      let typedExportChannel: ExportChannel | null = null;
+      const nativeExport: RenderCoreAsyncExport = Object.freeze({
+        async exportNode(
+          id: number,
+          scale: number,
+          format: number,
+          quality: number,
+          contentsOnly: boolean,
+        ) {
+          const raw = await dependencies.invoke(
+            DETACHED_RENDERER_COMMANDS.exportNode,
+            buildExportRequest({
+              sessionId,
+              id,
+              scale,
+              format,
+              quality,
+              contentsOnly,
+            }),
+          );
+          return parseDetachedExportResponse(raw);
+        },
+        async exportNodePdf() {
+          return null;
+        },
+      });
+
+      const exportNode = async function (
+        this: unknown,
+        rootId: string,
+        options: ExportNodeOptions,
+      ): Promise<ExportResult> {
+        if (this !== exportChannel) {
+          throw new Error(
+            'Detached native export method has a foreign receiver.',
+          );
+        }
+        assertCaptureReady();
+        if (options.signal) assertSignal(options.signal);
+        const viewport = appliedViewport!;
+        const geometry = retainedGeometry.get(rootId);
+        if (!geometry || !selectedRootIds.includes(rootId)) {
+          throw new Error(
+            `Root ${rootId} was not selected for detached capture.`,
+          );
+        }
+        if (exportFacts.has(rootId)) {
+          throw new Error(
+            `Root ${rootId} already has a successful detached export.`,
+          );
+        }
+        if (
+          options.format !== 'png' ||
+          options.scale !== viewport.scale ||
+          (options.contentsOnly ?? true) !== viewport.contentsOnly
+        ) {
+          throw new Error(
+            'Detached native root export options do not match the viewport.',
+          );
+        }
+        const alignedBounds = Object.freeze({
+          width: geometry.deviceWidth / viewport.scale,
+          height: geometry.deviceHeight / viewport.scale,
+        });
+        if (
+          options.bounds === undefined ||
+          options.bounds.width !== alignedBounds.width ||
+          options.bounds.height !== alignedBounds.height
+        ) {
+          throw new Error(
+            'Detached native root export bounds do not match geometry.',
+          );
+        }
+
+        beginOperation();
+        const onAbort = (): void => {
+          terminal ??= abortError();
+          stage = 'terminal';
+          lifetime.abort();
+          void ensureOwnedCleanup().catch(() => undefined);
+        };
+        options.signal?.addEventListener('abort', onAbort, { once: true });
+        try {
+          typedExportChannel ??= dependencies.createExportChannel(
+            nativeExport,
+            (candidateRootId) => serializer?.internedId(candidateRootId),
+          );
+          const result = await Promise.resolve(
+            typedExportChannel.exportNode(rootId, {
+              ...options,
+              bounds: alignedBounds,
+            }),
+          );
+          if (options.signal) assertSignal(options.signal);
+          assertLive();
+          if (!result.ok) {
+            if (
+              result.error.kind === 'failed' ||
+              result.error.kind === 'cancelled' ||
+              (result.error.kind === 'resource-limit' &&
+                result.error.limit === 'time')
+            ) {
+              void retire(
+                new Error(
+                  `Detached native export terminated: ${result.error.kind}.`,
+                ),
+              ).catch(() => undefined);
+            }
+            return result;
+          }
+          const bytes = new Uint8Array(result.bytes);
+          const digest = `sha256:${sha256Bytes(bytes)}`;
+          exportFacts.set(
+            rootId,
+            Object.freeze({ digest, report: cloneReport(result.report) }),
+          );
+          return Object.freeze({ ok: true, bytes, report: result.report });
+        } finally {
+          options.signal?.removeEventListener('abort', onAbort);
+          operationActive = false;
+        }
+      };
+
+      const composePng = async function (
+        this: unknown,
+        roots: Parameters<
+          SceneRasterizerHostSessionV1['capture']['composePng']
+        >[0],
+        viewport: SceneRasterizerViewportV1,
+        signal: AbortSignal,
+      ) {
+        if (this !== capture) {
+          throw new Error(
+            'Detached native compose method has a foreign receiver.',
+          );
+        }
+        assertCaptureReady();
+        assertSignal(signal);
+        if (composeUsed)
+          throw new Error('Detached PNG composition is legal exactly once.');
+        if (!viewportsMatch(viewport, appliedViewport!)) {
+          throw new Error(
+            'Detached PNG compose viewport does not match the applied viewport.',
+          );
+        }
+        if (roots.length !== selectedRootIds.length) {
+          throw new Error(
+            'Detached PNG composition requires every selected root in exact order.',
+          );
+        }
+        const composerRoots = roots.map((root, index) => {
+          if (root.rootId !== selectedRootIds[index]) {
+            throw new Error(
+              'Detached PNG roots do not match exact selected order.',
+            );
+          }
+          const fact = exportFacts.get(root.rootId);
+          const geometry = retainedGeometry.get(root.rootId);
+          if (!fact || !geometry) {
+            throw new Error(
+              `Root ${root.rootId} has no successful export fact.`,
+            );
+          }
+          const bytes = new Uint8Array(root.pngBytes);
+          const digest = `sha256:${sha256Bytes(bytes)}`;
+          if (
+            fact.report.outcomes.length !== 0 ||
+            root.report.outcomes.length !== 0 ||
+            digest !== fact.digest ||
+            !reportsMatch(root.report, fact.report)
+          ) {
+            throw new Error(
+              `Root ${root.rootId} does not match its export fact.`,
+            );
+          }
+          return Object.freeze({
+            rootId: root.rootId,
+            pngBytes: bytes,
+            geometry,
+          });
+        });
+
+        composeUsed = true;
+        beginOperation();
+        const onAbort = (): void => {
+          terminal ??= abortError();
+          stage = 'terminal';
+          lifetime.abort();
+          void ensureOwnedCleanup().catch(() => undefined);
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        try {
+          const result = await pngComposer.compose({
+            roots: Object.freeze(composerRoots),
+            viewport,
+            signal,
+          });
+          assertLive();
+          assertSignal(signal);
+          return result;
+        } catch (error) {
+          return await terminalize(error);
+        } finally {
+          signal.removeEventListener('abort', onAbort);
+          operationActive = false;
+        }
+      };
+
+      const exportChannel: SceneRasterizerHostSessionV1['capture']['exportChannel'] =
+        Object.freeze({ exportNode });
+      const capture: SceneRasterizerHostSessionV1['capture'] = Object.freeze({
+        exportChannel,
+        composePng,
+      });
+      const readiness: SceneRasterizerHostSessionV1['readiness'] =
+        Object.freeze({
+          registerResources,
+          applySnapshot,
+          settleRender,
+        });
+
+      const dispose = (): Promise<void> => {
+        disposePromise ??= (async () => {
+          if (disposed) return;
+          disposed = true;
+          lifetime.abort();
+          await ensureOwnedCleanup();
+        })();
+        return disposePromise;
+      };
+
+      return Object.freeze({ renderer, readiness, capture, dispose });
+    },
+  });
+}

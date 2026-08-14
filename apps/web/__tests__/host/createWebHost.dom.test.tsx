@@ -1,4 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
+
+const { concreteLoadRenderCore, productionDetachedRenderer, createProductionDetachedRenderer } =
+  vi.hoisted(() => {
+    const productionDetachedRenderer = Object.freeze({
+      createSession: vi.fn(),
+    });
+    return {
+      concreteLoadRenderCore: vi.fn(),
+      productionDetachedRenderer,
+      createProductionDetachedRenderer: vi.fn(() => productionDetachedRenderer),
+    };
+  });
+
+vi.mock('../../src/host/loadRenderCore.web', () => ({
+  loadRenderCore: concreteLoadRenderCore,
+}));
+
+vi.mock('../../src/host/detached-renderer/createDetachedRenderCoreHost.web', () => ({
+  createDetachedRenderCoreHost: createProductionDetachedRenderer,
+}));
+
 import { createWebHost } from '../../src/host/createWebHost';
 
 describe('createWebHost', () => {
@@ -15,8 +37,48 @@ describe('createWebHost', () => {
 
     expect(host).not.toHaveProperty('runtime');
     expect(host).not.toHaveProperty('os');
-    expect(host.renderer).toEqual({ kind: 'wasm' });
+    expect(host.renderer).toEqual({
+      kind: 'wasm',
+      load: concreteLoadRenderCore,
+    });
     expect(host.configureViewport(document)).toBeTypeOf('function');
+  });
+
+  it('installs the production detached web renderer by default', () => {
+    const host = createWebHost();
+
+    expect(host.detachedRenderer).toBe(productionDetachedRenderer);
+    expect(Object.isFrozen(host.detachedRenderer)).toBe(true);
+    expect(host.detachedRenderer).not.toHaveProperty('session');
+    expect(host.detachedRenderer).not.toHaveProperty('renderer');
+  });
+
+  it('preserves a focused detached-renderer override by reference', () => {
+    const detachedRenderer: SceneRasterizerHostFactoryV1 = {
+      createSession(): never {
+        throw new Error('injected detached renderer');
+      },
+    };
+
+    const host = createWebHost({ detachedRenderer });
+
+    expect(host.detachedRenderer).toBe(detachedRenderer);
+    expect(Object.isFrozen(detachedRenderer)).toBe(false);
+    expect(host.renderer).toEqual({
+      kind: 'wasm',
+      load: concreteLoadRenderCore,
+    });
+  });
+
+  it('does not accept caller-supplied renderer identity', () => {
+    const compileOnly = (): void => {
+      // @ts-expect-error build identity belongs to the detached session renderer
+      createWebHost({ buildId: 'caller-owned' });
+    };
+    expect(compileOnly).toBeTypeOf('function');
+    expect(createWebHost.toString()).not.toMatch(
+      /buildId|isTauri|navigator\.userAgent|__TAURI__/,
+    );
   });
 
   it('binds navigation to browser history and popstate', () => {

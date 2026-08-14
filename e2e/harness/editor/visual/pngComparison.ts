@@ -1,10 +1,79 @@
-import { decode, encode, type DecodedPng } from "fast-png";
-import pixelmatch from "pixelmatch";
+import { decode, encode, type DecodedPng } from 'fast-png';
+import pixelmatch from 'pixelmatch';
 
-function decodePng(png: Buffer, label: string): DecodedPng {
+export interface PngDecodeLimits {
+  readonly maxEncodedBytes: number;
+  readonly maxWidth: number;
+  readonly maxHeight: number;
+  readonly maxPixels: number;
+}
+
+export const RETURNED_RENDER_PNG_LIMITS = Object.freeze({
+  maxEncodedBytes: 4 * 1024 * 1024,
+  maxWidth: 4096,
+  maxHeight: 4096,
+  maxPixels: 4096 * 4096,
+} satisfies PngDecodeLimits);
+
+const GENERAL_PNG_LIMITS = Object.freeze({
+  maxEncodedBytes: 64 * 1024 * 1024,
+  maxWidth: 16_384,
+  maxHeight: 16_384,
+  maxPixels: 64 * 1024 * 1024,
+} satisfies PngDecodeLimits);
+
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function preflightPng(
+  png: Buffer,
+  label: string,
+  limits: PngDecodeLimits,
+): { readonly width: number; readonly height: number } {
+  if (png.length > limits.maxEncodedBytes) {
+    throw new Error(`${label} exceeds ${limits.maxEncodedBytes} encoded bytes`);
+  }
+  if (
+    png.length < 24 ||
+    !png.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE) ||
+    png.readUInt32BE(8) !== 13 ||
+    png.toString('ascii', 12, 16) !== 'IHDR'
+  ) {
+    throw new Error(`${label} is not a valid PNG`);
+  }
+  const width = png.readUInt32BE(16);
+  const height = png.readUInt32BE(20);
+  if (width === 0 || height === 0) {
+    throw new Error(`${label} must have positive safe-integer dimensions`);
+  }
+  if (width > limits.maxWidth || height > limits.maxHeight) {
+    throw new Error(
+      `${label} dimensions ${width}x${height} exceed the supported limit ${limits.maxWidth}x${limits.maxHeight}`,
+    );
+  }
+  if (width > Math.floor(limits.maxPixels / height)) {
+    throw new Error(
+      `${label} dimensions ${width}x${height} exceed the supported ${limits.maxPixels}-pixel limit`,
+    );
+  }
+  return Object.freeze({ width, height });
+}
+
+function decodePng(
+  png: Buffer,
+  label: string,
+  limits: PngDecodeLimits = GENERAL_PNG_LIMITS,
+): DecodedPng {
+  const header = preflightPng(png, label, limits);
   try {
-    return decode(png);
+    const decoded = decode(png);
+    if (decoded.width !== header.width || decoded.height !== header.height) {
+      throw new Error(`${label} decoded dimensions disagree with its IHDR`);
+    }
+    return decoded;
   } catch (error: unknown) {
+    if (error instanceof Error && error.message.startsWith(`${label} `)) {
+      throw error;
+    }
     throw new Error(`${label} is not a valid PNG`, { cause: error });
   }
 }
@@ -76,9 +145,32 @@ export function decodeRgbaImage(png: Buffer, label: string): RgbaImage {
 
 export function validateMacOsScreenshot(png: Buffer): void {
   rgba8(
-    decodePng(png, "Actual Mac2 canvas screenshot"),
-    "Actual Mac2 canvas screenshot",
+    decodePng(png, 'Actual Mac2 canvas screenshot'),
+    'Actual Mac2 canvas screenshot',
   );
+}
+
+export interface ValidatedPng {
+  readonly width: number;
+  readonly height: number;
+}
+
+export function validateSupportedPng(
+  png: Buffer,
+  label: string,
+  limits: PngDecodeLimits = GENERAL_PNG_LIMITS,
+): ValidatedPng {
+  const decoded = decodePng(png, label, limits);
+  rgba8(decoded, label);
+  if (
+    !Number.isSafeInteger(decoded.width) ||
+    !Number.isSafeInteger(decoded.height) ||
+    decoded.width <= 0 ||
+    decoded.height <= 0
+  ) {
+    throw new Error(`${label} must have positive safe-integer dimensions`);
+  }
+  return Object.freeze({ width: decoded.width, height: decoded.height });
 }
 
 export interface PngComparison {
@@ -86,22 +178,49 @@ export interface PngComparison {
   readonly diffPng: Uint8Array;
 }
 
+export interface PngComparisonLabels {
+  readonly actual: string;
+  readonly baseline: string;
+  readonly dimensions: string;
+}
+
+const CANVAS_LABELS: PngComparisonLabels = Object.freeze({
+  actual: 'Actual Mac2 canvas screenshot',
+  baseline: 'macos-metal visual baseline',
+  dimensions: 'Canvas visual',
+});
+
+export const MAX_PNG_MISMATCH_PERCENT = 0.5;
+
+export function assertPngMismatchWithinTolerance(
+  subject: string,
+  tag: string,
+  mismatch: number,
+): void {
+  if (mismatch > MAX_PNG_MISMATCH_PERCENT) {
+    throw new Error(
+      `${subject} ${JSON.stringify(tag)} differs by ${mismatch}%; maximum is ${MAX_PNG_MISMATCH_PERCENT}%`,
+    );
+  }
+}
+
 export function comparePngs(
   actualPng: Buffer,
   baselinePng: Buffer,
+  labels: PngComparisonLabels = CANVAS_LABELS,
 ): PngComparison {
-  const actual = decodePng(actualPng, "Actual Mac2 canvas screenshot");
-  const baseline = decodePng(baselinePng, "macos-metal visual baseline");
+  const actual = decodePng(actualPng, labels.actual);
+  const baseline = decodePng(baselinePng, labels.baseline);
   if (actual.width !== baseline.width || actual.height !== baseline.height) {
     throw new Error(
-      `Canvas visual dimensions differ: actual ${actual.width}x${actual.height}, baseline ${baseline.width}x${baseline.height}`,
+      `${labels.dimensions} dimensions differ: actual ${actual.width}x${actual.height}, baseline ${baseline.width}x${baseline.height}`,
     );
   }
 
   const diff = new Uint8Array(actual.width * actual.height * 4);
   const differentPixels = pixelmatch(
-    rgba8(actual, "Actual Mac2 canvas screenshot"),
-    rgba8(baseline, "macos-metal visual baseline"),
+    rgba8(actual, labels.actual),
+    rgba8(baseline, labels.baseline),
     diff,
     actual.width,
     actual.height,

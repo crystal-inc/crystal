@@ -172,6 +172,7 @@ function collectSubtree(
 export function collectGeometryInvalidation(
   read: GeometryReadView,
   invalidatedIds?: readonly string[],
+  compareIds?: (left: string, right: string) => number,
 ): Set<string> {
   const result = new Set<string>();
   if (!invalidatedIds || invalidatedIds.length === 0) {
@@ -179,7 +180,7 @@ export function collectGeometryInvalidation(
       collectSubtree(read, rootId, result);
     return result;
   }
-  for (const seed of [...new Set(invalidatedIds)].sort()) {
+  for (const seed of [...new Set(invalidatedIds)].sort(compareIds)) {
     collectSubtree(read, seed, result);
     const seedNode = read.getNode(seed);
     let current = seedNode?.parentId
@@ -209,12 +210,14 @@ export function orderedGeometryIds(
   read: GeometryReadView,
   affectedIds: ReadonlySet<string>,
   direction: "top-down" | "bottom-up",
+  compareIds: (left: string, right: string) => number = (left, right) =>
+    left.localeCompare(right),
 ): string[] {
   return [...affectedIds].sort((left, right) => {
     const byDepth = geometryDepth(read, left) - geometryDepth(read, right);
     return (
       (direction === "top-down" ? byDepth : -byDepth) ||
-      left.localeCompare(right)
+      compareIds(left, right)
     );
   });
 }

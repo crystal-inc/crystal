@@ -10,10 +10,131 @@ import {
 import { WorkspaceTesting } from '../../src/testing';
 import {
   WorkspaceActionRunner,
+  type WorkspaceActionScope,
   type WorkspaceMutationContext,
 } from '../../src/mutations';
 
 describe('WorkspaceActionRunner', () => {
+  it('exposes the exact frozen origin and closes rollback registration when the callback settles', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-action-scope' });
+    const runner = new WorkspaceActionRunner(doc, { ownerId: 'scope-owner' });
+    let retained!: WorkspaceActionScope;
+    const rollback = vi.fn();
+    let lateRegistrationError: unknown;
+
+    const result = await runner.run('Scoped action', (_mutation, scope) => {
+      retained = scope;
+      expect(Object.isFrozen(scope)).toBe(true);
+      expect(Object.isFrozen(scope.origin)).toBe(true);
+      scope.onRollback(rollback);
+      queueMicrotask(() => {
+        try {
+          scope.onRollback(() => undefined);
+        } catch (cause) {
+          lateRegistrationError = cause;
+        }
+      });
+      return 'done';
+    });
+
+    expect(result).toMatchObject({ ok: true, value: 'done' });
+    if (!result.ok) throw new Error('expected success');
+    expect(retained.origin).toBe(result.origin);
+    expect(rollback).not.toHaveBeenCalled();
+    expect(lateRegistrationError).toBeInstanceOf(Error);
+    expect(() => retained.onRollback(() => undefined)).toThrow(/no longer active/i);
+    await doc.destroy();
+  });
+
+  it('runs rollback handlers in LIFO order before returning a body failure', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-rollback-handlers' });
+    const page = doc.getPages()[0]!;
+    const runner = new WorkspaceActionRunner(doc);
+    const order: string[] = [];
+
+    const result = await runner.run('Doomed with handlers', (mutation, scope) => {
+      scope.onRollback(() => order.push('first'));
+      scope.onRollback(() => order.push('second'));
+      mutation.scene(page.id).addNode({ ...createTestNode('rect'), id: 'partial-handler' });
+      throw new Error('body failed');
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { rolledBack: true, cause: expect.objectContaining({ message: 'body failed' }) },
+    });
+    expect(order).toEqual(['second', 'first']);
+    expect(page.sceneGraph.getNode('partial-handler')).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(0);
+    await doc.destroy();
+  });
+
+  it('runs rollback handlers when atomic commit cleanup fails after a successful body', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-commit-cleanup-handler' });
+    const page = doc.getPages()[0]!;
+    const runner = new WorkspaceActionRunner(doc);
+    const rollback = vi.fn();
+    const originalRemove = doc.undo.removeTrackedOrigin.bind(doc.undo);
+    let injected = false;
+    const removeSpy = vi
+      .spyOn(doc.undo, 'removeTrackedOrigin')
+      .mockImplementation((origin) => {
+        if (!injected) {
+          injected = true;
+          throw new Error('commit cleanup failed');
+        }
+        originalRemove(origin);
+      });
+
+    try {
+      const result = await runner.run('Commit cleanup failure', (mutation, scope) => {
+        scope.onRollback(rollback);
+        mutation.scene(page.id).addNode({ ...createTestNode('rect'), id: 'commit-partial' });
+      });
+
+      expect(result).toMatchObject({ ok: false, error: { rolledBack: true } });
+      expect(rollback).toHaveBeenCalledOnce();
+      expect(page.sceneGraph.getNode('commit-partial')).toBeUndefined();
+      expect(doc.undo.undoStackLength).toBe(0);
+    } finally {
+      removeSpy.mockRestore();
+      await doc.destroy();
+    }
+  });
+
+  it('continues scene rollback and remaining handlers when one handler is async or throws', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-rollback-handler-failure' });
+    const page = doc.getPages()[0]!;
+    const runner = new WorkspaceActionRunner(doc);
+    const order: string[] = [];
+
+    const result = await runner.run('Broken rollback handler', (mutation, scope) => {
+      scope.onRollback(() => order.push('first'));
+      scope.onRollback((() => {
+        order.push('async');
+        return Promise.resolve();
+      }) as () => void);
+      scope.onRollback(() => order.push('last'));
+      mutation.scene(page.id).addNode({ ...createTestNode('rect'), id: 'handler-failure-node' });
+      throw new Error('primary action failure');
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        rolledBack: false,
+        cause: expect.objectContaining({ message: 'primary action failure' }),
+        cleanupErrors: expect.any(Array),
+      },
+    });
+    if (result.ok) throw new Error('expected failure');
+    expect(result.error.cleanupErrors).toHaveLength(1);
+    expect(order).toEqual(['last', 'async', 'first']);
+    expect(page.sceneGraph.getNode('handler-failure-node')).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(0);
+    await doc.destroy();
+  });
+
   it('commits one labeled command as one undo/redo item with immutable origin metadata', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'mutation-one-action' });
     const page = doc.getPages()[0]!;

@@ -11,12 +11,64 @@ function rect(id: string): BaseNode {
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
 
 describe('Undo', () => {
+  it('exposes undo/redo only during the synchronous Yjs history transaction', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'undo-active-history',
+    });
+    const page = doc.getPages()[0]!;
+    await doc.atomic('add', () => page.sceneGraph.addNode(rect('n1')));
+    const observed: Array<'undo' | 'redo' | 'rollback' | null> = [];
+    doc.ydoc.on('afterTransaction', () => {
+      observed.push(doc.undo.activeHistoryAction);
+    });
+
+    expect(doc.undo.activeHistoryAction).toBeNull();
+    await doc.undo.undoAsync();
+    expect(doc.undo.activeHistoryAction).toBeNull();
+    await doc.undo.redoAsync();
+    expect(doc.undo.activeHistoryAction).toBeNull();
+
+    // Yjs currently emits two synchronous transactions while moving one item
+    // to the redo stack. Every transaction inside the call carries the exact
+    // action; no value leaks before or after it.
+    expect(observed).toEqual(['undo', 'undo', 'redo']);
+    await doc.destroy();
+  });
+
+  it('marks internal atomic recovery as rollback rather than attended undo', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'undo-active-rollback',
+    });
+    const page = doc.getPages()[0]!;
+    const observed: Array<string | null> = [];
+    doc.ydoc.on('afterTransaction', () => {
+      observed.push(doc.undo.activeHistoryAction);
+    });
+
+    await expect(
+      doc.atomic('doomed', () => {
+        page.sceneGraph.addNode(rect('rolled-back'));
+        throw new Error('rollback-trigger');
+      }),
+    ).rejects.toThrow('doomed');
+
+    expect(observed).toContain('rollback');
+    expect(observed).not.toContain('undo');
+    expect(doc.undo.activeHistoryAction).toBeNull();
+    await doc.destroy();
+  });
+
   it('stack cap trims the oldest entries at UNDO_STACK_LIMIT', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
@@ -33,7 +85,7 @@ describe('Undo', () => {
     await doc.destroy();
   });
 
-  it('atomic forces a step boundary so mutations don\'t coalesce', async () => {
+  it("atomic forces a step boundary so mutations don't coalesce", async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const page = doc.getPages()[0]!;
     await doc.atomic('first', () => {
@@ -119,9 +171,13 @@ describe('Undo', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'undo-len' });
     const page = doc.getPages()[0]!;
     expect(doc.undo.undoStackLength).toBe(0);
-    await doc.atomic('a', () => { page.sceneGraph.addNode(rect('n1')); });
+    await doc.atomic('a', () => {
+      page.sceneGraph.addNode(rect('n1'));
+    });
     expect(doc.undo.undoStackLength).toBe(1);
-    await doc.atomic('b', () => { page.sceneGraph.addNode(rect('n2')); });
+    await doc.atomic('b', () => {
+      page.sceneGraph.addNode(rect('n2'));
+    });
     expect(doc.undo.undoStackLength).toBe(2);
     doc.undo.undo();
     expect(doc.undo.undoStackLength).toBe(1);
@@ -133,9 +189,15 @@ describe('Undo', () => {
     const page = doc.getPages()[0]!;
     // Add three items, undo the last two so the undo stack still has one
     // and the redo stack has two. clearRedo must drop redo but keep undo.
-    await doc.atomic('a', () => { page.sceneGraph.addNode(rect('n1')); });
-    await doc.atomic('b', () => { page.sceneGraph.addNode(rect('n2')); });
-    await doc.atomic('c', () => { page.sceneGraph.addNode(rect('n3')); });
+    await doc.atomic('a', () => {
+      page.sceneGraph.addNode(rect('n1'));
+    });
+    await doc.atomic('b', () => {
+      page.sceneGraph.addNode(rect('n2'));
+    });
+    await doc.atomic('c', () => {
+      page.sceneGraph.addNode(rect('n3'));
+    });
     doc.undo.undo();
     doc.undo.undo();
     expect(doc.undo.canRedo()).toBe(true);

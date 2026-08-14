@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import {
   buildTextListDocFragment,
@@ -13,6 +13,7 @@ import {
   decodeNativeSceneSnapshot,
   encodeNativeSceneSnapshot,
   hashNativeSceneSnapshot,
+  parseNativeSceneSnapshot,
 } from '../../src/serialization';
 import { variantAxisId } from '../../src/scene';
 
@@ -44,6 +45,50 @@ interface MutableMarkedTextDoc {
 }
 
 describe('NativeSceneSnapshotV3', () => {
+  it('checks the native node cap before inspecting or allocating the clone array', () => {
+    const nodeOwnKeys = vi.fn(() => {
+      throw new Error('node entries must not be inspected');
+    });
+    const nodes = new Proxy(new Array(10_001), { ownKeys: nodeOwnKeys });
+    const NativeArray = globalThis.Array;
+    const matchingAllocations = vi.fn();
+    const InstrumentedArray = new Proxy(NativeArray, {
+      construct: (target, argumentsList, newTarget) => {
+        if (argumentsList.length === 1 && argumentsList[0] === 10_001) {
+          matchingAllocations();
+        }
+        return Reflect.construct(target, argumentsList, newTarget);
+      },
+    });
+    vi.stubGlobal('Array', InstrumentedArray);
+    try {
+      expect(() =>
+        parseNativeSceneSnapshot({ schemaVersion: 1, nodes, rootIds: [] }),
+      ).toThrow(/too many nodes/i);
+      expect(nodeOwnKeys).not.toHaveBeenCalled();
+      expect(matchingAllocations).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal('Array', NativeArray);
+    }
+  });
+
+  it('validates and returns one captured view of a shape-shifting snapshot', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('frame', 'root'));
+    const expected = encodeNativeSceneSnapshot(graph, ['root']);
+    const mutable = JSON.parse(JSON.stringify(expected));
+    let rootReads = 0;
+    const shifting = new Proxy(mutable, {
+      get: (target, key, receiver) => {
+        if (key === 'rootIds' && ++rootReads >= 4) return ['foreign'];
+        return Reflect.get(target, key, receiver);
+      },
+    });
+
+    const parsed = parseNativeSceneSnapshot(shifting);
+
+    expect(parsed.rootIds).toEqual(['root']);
+  });
   it('encodes and decodes an empty graph', () => {
     const graph = createStandaloneSceneGraph();
     const snapshot = encodeNativeSceneSnapshot(graph, []);

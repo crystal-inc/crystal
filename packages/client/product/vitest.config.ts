@@ -40,6 +40,7 @@ export default defineConfig({
           typecheck: {
             enabled: true,
             include: typesInclude,
+            tsconfig: './tsconfig.vitest.json',
           },
         },
       },
