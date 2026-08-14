@@ -1,5 +1,5 @@
 import { HOST_IDS, type HostId, type Tier } from '../host';
-import type { Operation } from '../ir/operation';
+import type { Operation, ReadableNodeKind } from '../ir/operation';
 
 export type Support = 'map' | 'emulate' | 'degrade' | 'unavailable';
 
@@ -12,7 +12,6 @@ export interface AnalyzerCallSelector {
   literals: readonly string[];
   defaultWhenArgumentMissing?: boolean;
 }
-
 /** Syntax the analyzer can use to reach a descriptor without a parallel method registry. */
 export interface AnalyzerSyntax {
   calls?: readonly string[];
@@ -40,7 +39,8 @@ export type RuntimeRouteProbe =
   | 'runtime.fonts'
   | 'runtime.export.png'
   | 'runtime.export.jpg'
-  | 'runtime.export.svg';
+  | 'runtime.export.svg'
+  | 'runtime.export.pdf';
 
 export type NonOperationProbe = ReadRouteProbe | RuntimeRouteProbe;
 
@@ -62,6 +62,8 @@ interface CapabilityDescriptorBase {
   /** async on universal.* (async-max: async if async on ANY host). */
   async: boolean;
   hosts: Record<HostId, Support>;
+  /** Optional target predicate when a node method is intentionally narrower. */
+  targetKinds?: readonly ReadableNodeKind[];
   note?: string;
 }
 
@@ -156,17 +158,13 @@ const DESCRIPTORS = [
   { method: 'runtime.clientStorage', route: 'runtime', probe: 'runtime.storage', tier: 'extended', configField: null, op: null, syntax: { calls: ['getAsync', 'setAsync', 'keysAsync', 'deleteAsync'] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'host-injected per-plugin storage port' },
   { method: 'runtime.fonts', route: 'runtime', probe: 'runtime.fonts', tier: 'extended', configField: null, op: null, syntax: { calls: ['loadFontAsync', 'listAvailableFontsAsync'], qualifiedCalls: ['penpot.fonts.all'] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'degrade' }), note: 'host-injected font port' },
   // --- Runtime EXPORT (D) — figma node.exportAsync / penpot shape.export over the
-  //     neutral `exportNode` capability (X1 svg serializer for svg, X2 render-core
-  //     raster for png/jpg). A ROW PER FORMAT so the per-host cell is honest per
-  //     format: png/jpg/svg map on all hosts; PDF has NO neutral pipeline (glaze
-  //     produces no PDF; the per-host settings mapper turns a PDF request into a
-  //     never-silent `Unavailable`, never a silent coercion) → unavailable
-  //     everywhere in v1. Descriptor honesty (Rule 2): no over-reporting PDF. Export
+  //     neutral `exportNode` capability (X1 svg serializer for svg, render-core
+  //     for png/jpg/pdf). A ROW PER FORMAT so the per-host cell is honest. Export
   //     is a READ — no create-config field, no write op. ---
   { method: 'node.export.png', route: 'runtime', probe: 'runtime.export.png', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['PNG'], defaultWhenArgumentMissing: true }, { call: 'export', option: 'type', literals: ['png'] }] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'render-core raster export through the neutral export port' },
   { method: 'node.export.jpg', route: 'runtime', probe: 'runtime.export.jpg', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['JPG'] }, { call: 'export', option: 'type', literals: ['jpeg'] }] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'render-core raster export through the neutral export port' },
   { method: 'node.export.svg', route: 'runtime', probe: 'runtime.export.svg', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['SVG', 'SVG_STRING'] }, { call: 'export', option: 'type', literals: ['svg'] }] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'serializer export through the neutral export port' },
-  { method: 'node.export.pdf', route: 'unavailable', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['PDF'] }, { call: 'export', option: 'type', literals: ['pdf'] }] }, async: true, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'no neutral PDF pipeline' },
+  { method: 'node.export.pdf', route: 'runtime', probe: 'runtime.export.pdf', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['PDF'] }, { call: 'export', option: 'type', literals: ['pdf'] }] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), targetKinds: ['slice'], note: 'Slice document-region PDF export through the neutral export port; ordinary node PDF remains unavailable' },
   { method: 'node.strokeDash', route: 'operation', tier: 'extended', configField: null, op: 'set-strokes', syntax: { writes: ['strokes'], config: ['strokes'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'degrade' }), note: 'carried by the shared stroke replacement operation' },
   { method: 'node.perSideStroke', route: 'operation', tier: 'extended', configField: null, op: 'set-strokes', syntax: { writes: ['strokes'], config: ['strokes'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'degrade' }), note: 'per-side stroke width via the shared stroke replacement operation; figma strokeTop/Right/Bottom/LeftWeight + glaze per-side weight map, penpot has one strokeWidth so it collapses to the max side with a loud degrade' },
   { method: 'node.group', route: 'operation', tier: 'core', configField: null, op: 'group', syntax: { calls: ['group'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }) },
@@ -187,6 +185,13 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = DESCRIPTORS;
 
 export function supportFor(method: string, host: HostId): Support | undefined {
   return CAPABILITIES.find((c) => c.method === method)?.hosts[host];
+}
+
+export function targetKindsFor(
+  method: string,
+): readonly ReadableNodeKind[] | undefined {
+  return CAPABILITIES.find((capability) => capability.method === method)
+    ?.targetKinds;
 }
 
 /**

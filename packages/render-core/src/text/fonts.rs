@@ -1,7 +1,7 @@
 use skia_safe::{
-    Font, FontMgr, FontStyle, Typeface,
     font_style::{Slant, Weight, Width},
     textlayout::{FontCollection, TypefaceFontProvider},
+    Font, FontMgr, FontStyle, Typeface,
 };
 use std::collections::HashSet;
 
@@ -37,6 +37,9 @@ pub struct FontStore {
     aliases: HashSet<String>,
     /// Physical faces that jointly implement one logical family alias.
     family_faces: std::collections::HashMap<String, FamilyFaces>,
+    /// Exact reconstructed-sfnt bytes for each registered physical face. PDF
+    /// export uses these sizes to admit text layout before shaping allocates.
+    face_table_bytes: std::collections::HashMap<String, usize>,
     /// The single emoji alias, if registered (one emoji font, all platforms).
     emoji_alias: Option<String>,
     /// The bundled Inter regular `Typeface`, kept decoded so single-line label
@@ -59,6 +62,7 @@ impl FontStore {
             fallback_aliases: Vec::new(),
             aliases: HashSet::new(),
             family_faces: std::collections::HashMap::new(),
+            face_table_bytes: std::collections::HashMap::new(),
             emoji_alias: None,
             inter_typeface: None,
         }
@@ -84,7 +88,19 @@ impl FontStore {
         let Some(typeface) = self.decoder.new_from_data(bytes, None) else {
             return false;
         };
+        let table_bytes = typeface
+            .read_table_tags()
+            .and_then(|tags| {
+                let directory = 12usize.checked_add(tags.len().checked_mul(16)?)?;
+                tags.iter().try_fold(directory, |total, &tag| {
+                    let size = typeface.get_table_size(tag)?;
+                    total.checked_add(size.checked_add(3)? & !3)
+                })
+            })
+            .unwrap_or(0);
         self.provider.register_typeface(typeface, Some(face_alias));
+        self.face_table_bytes
+            .insert(face_alias.to_string(), table_bytes);
         // SkParagraph caches family-resolution misses inside FontCollection. A
         // paragraph laid out before this face arrived may therefore keep resolving
         // the now-registered alias to Inter even after its own layout is rebuilt.
@@ -93,7 +109,10 @@ impl FontStore {
         self.collection.clear_caches();
         self.aliases.insert(family_alias.to_string());
         self.aliases.insert(face_alias.to_string());
-        let family = self.family_faces.entry(family_alias.to_string()).or_default();
+        let family = self
+            .family_faces
+            .entry(family_alias.to_string())
+            .or_default();
         if canonical {
             family.canonical = Some(face_alias.to_string());
         } else if !family.secondary.iter().any(|alias| alias == face_alias) {
@@ -112,11 +131,7 @@ impl FontStore {
     /// Append every additional physical face for `family_alias`. The caller
     /// already placed the logical alias first, which resolves the canonical
     /// face; this adds only non-duplicate subset aliases afterwards.
-    pub fn append_secondary_family_faces<'a>(
-        &'a self,
-        family_alias: &str,
-        out: &mut Vec<&'a str>,
-    ) {
+    pub fn append_secondary_family_faces<'a>(&'a self, family_alias: &str, out: &mut Vec<&'a str>) {
         let Some(family) = self.family_faces.get(family_alias) else {
             return;
         };
@@ -144,6 +159,73 @@ impl FontStore {
 
     pub fn emoji_alias(&self) -> Option<&str> {
         self.emoji_alias.as_deref()
+    }
+
+    /// Exact sfnt-table bytes reachable by the supplied authored families,
+    /// including registered subset faces and the global fallback chain. Each
+    /// physical face is counted once per export.
+    #[cfg(test)]
+    pub(crate) fn layout_font_table_bytes<'a>(
+        &'a self,
+        aliases: impl IntoIterator<Item = &'a str>,
+    ) -> Option<usize> {
+        let mut physical = HashSet::new();
+        for alias in aliases {
+            physical.insert(alias);
+            if let Some(family) = self.family_faces.get(alias) {
+                if let Some(canonical) = family.canonical.as_deref() {
+                    physical.insert(canonical);
+                }
+                physical.extend(family.secondary.iter().map(String::as_str));
+            }
+        }
+        physical.extend(self.fallback_aliases.iter().map(String::as_str));
+        if let Some(emoji) = self.emoji_alias.as_deref() {
+            physical.insert(emoji);
+        }
+        physical.into_iter().try_fold(0usize, |total, alias| {
+            total.checked_add(self.face_table_bytes.get(alias).copied().unwrap_or(0))
+        })
+    }
+
+    pub(crate) fn layout_font_alias_slots(&self, alias: &str) -> Option<usize> {
+        let family = self.family_faces.get(alias);
+        1usize
+            .checked_add(usize::from(
+                family.and_then(|faces| faces.canonical.as_ref()).is_some(),
+            ))?
+            .checked_add(family.map(|faces| faces.secondary.len()).unwrap_or(0))
+    }
+
+    pub(crate) fn layout_global_font_alias_slots(&self) -> Option<usize> {
+        self.fallback_aliases
+            .len()
+            .checked_add(usize::from(self.emoji_alias.is_some()))
+    }
+
+    pub(crate) fn layout_font_table_bytes_bounded<'a>(
+        &'a self,
+        aliases: impl IntoIterator<Item = &'a str>,
+        max_slots: usize,
+    ) -> Option<usize> {
+        let mut physical = HashSet::new();
+        physical.try_reserve(max_slots).ok()?;
+        for alias in aliases {
+            physical.insert(alias);
+            if let Some(family) = self.family_faces.get(alias) {
+                if let Some(canonical) = family.canonical.as_deref() {
+                    physical.insert(canonical);
+                }
+                physical.extend(family.secondary.iter().map(String::as_str));
+            }
+        }
+        physical.extend(self.fallback_aliases.iter().map(String::as_str));
+        if let Some(emoji) = self.emoji_alias.as_deref() {
+            physical.insert(emoji);
+        }
+        physical.into_iter().try_fold(0usize, |total, alias| {
+            total.checked_add(self.face_table_bytes.get(alias).copied().unwrap_or(0))
+        })
     }
 
     /// The collection ParagraphBuilder is constructed against.
@@ -242,6 +324,27 @@ mod tests {
         assert!(store.inter_typeface().is_some());
         // A fresh, unseeded store has no bundled typeface handle.
         assert!(FontStore::new().inter_typeface().is_none());
+    }
+
+    #[test]
+    fn pdf_layout_admission_uses_exact_registered_sfnt_table_sizes() {
+        let store = FontStore::with_bundled();
+        let typeface = store.inter_typeface().expect("bundled face");
+        let tags = typeface.read_table_tags().expect("sfnt table directory");
+        let expected = tags.iter().fold(12 + tags.len() * 16, |total, &tag| {
+            let size = typeface.get_table_size(tag).expect("registered table");
+            total + ((size + 3) & !3)
+        });
+
+        assert_eq!(
+            store.layout_font_table_bytes(["inter-400-normal"]),
+            Some(expected)
+        );
+        assert_eq!(
+            store.layout_font_table_bytes(["inter-400-normal", "inter-700-normal"]),
+            Some(expected * 2),
+            "the aliases are distinct registered physical faces"
+        );
     }
 
     #[test]

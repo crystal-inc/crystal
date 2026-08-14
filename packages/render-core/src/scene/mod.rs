@@ -8,6 +8,7 @@ pub mod dump;
 pub mod modifiers;
 pub mod paint_data;
 pub mod path_simplify;
+pub(crate) mod resource_accounting;
 pub mod shape;
 pub mod shapes_pool;
 pub mod versioned;

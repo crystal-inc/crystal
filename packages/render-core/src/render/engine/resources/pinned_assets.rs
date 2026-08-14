@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 #[cfg(test)]
 use std::ops::Index;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use skia_safe::Image;
@@ -20,6 +22,12 @@ pub(crate) enum AssetSource {
 
 pub struct AssetRegistration {
     source: AssetSource,
+}
+
+pub(crate) enum AssetExportSnapshot {
+    Missing,
+    Added { reservation: usize },
+    ResourceBytes,
 }
 
 impl AssetRegistration {
@@ -60,12 +68,44 @@ impl AssetRegistration {
     pub(crate) fn is_encoded(&self) -> bool {
         matches!(self.source, AssetSource::Encoded(_))
     }
+
+    pub(crate) fn pixel_dimensions(&self) -> Option<(u32, u32)> {
+        match &self.source {
+            AssetSource::Encoded(bytes) => {
+                let size = imagesize::blob_size(bytes).ok()?;
+                Some((
+                    u32::try_from(size.width).ok()?,
+                    u32::try_from(size.height).ok()?,
+                ))
+            }
+            AssetSource::Rgba { width, height, .. } => Some((*width, *height)),
+        }
+    }
+
+    fn export_working_bytes(&self) -> Option<usize> {
+        let (width, height) = self.pixel_dimensions()?;
+        let rgba = usize::try_from(width)
+            .ok()?
+            .checked_mul(usize::try_from(height).ok()?)?
+            .checked_mul(4)?;
+        match &self.source {
+            // `Data::new_copy` retains one encoded copy while decode and
+            // `make_non_texture_image` may overlap decoded + raster backings.
+            AssetSource::Encoded(bytes) => bytes.len().checked_add(rgba.checked_mul(3)?),
+            AssetSource::Rgba { pixels, .. } if pixels.len() == rgba => pixels.len().checked_mul(2),
+            AssetSource::Rgba { .. } => None,
+        }
+    }
 }
 
 pub(crate) struct AssetStore {
     entries: HashMap<u32, AssetEntry>,
     history: VersionHistory<u32, Option<Arc<AssetRegistration>>>,
     pin_registry: PinRegistry,
+    #[cfg(test)]
+    export_snapshot_touches: AtomicUsize,
+    #[cfg(test)]
+    export_entry_mut_touches: AtomicUsize,
 }
 
 impl AssetStore {
@@ -79,7 +119,15 @@ impl AssetStore {
             entries: HashMap::new(),
             history: VersionHistory::new(),
             pin_registry,
+            #[cfg(test)]
+            export_snapshot_touches: AtomicUsize::new(0),
+            #[cfg(test)]
+            export_entry_mut_touches: AtomicUsize::new(0),
         }
+    }
+
+    pub(crate) fn empty_export() -> Self {
+        Self::with_pin_registry(PinRegistry::new())
     }
 
     pub(crate) fn register(
@@ -141,25 +189,58 @@ impl AssetStore {
         PinnedAssetView::new(self, pin)
     }
 
-    pub(crate) fn export_snapshot(&self, pin: &ScenePin) -> Self {
+    pub(crate) fn export_snapshot_selected_into(
+        &self,
+        pin: &ScenePin,
+        id: u32,
+        snapshot: &mut Self,
+        remaining_bytes: &mut usize,
+    ) -> AssetExportSnapshot {
         let view = self.pinned(pin);
-        let entries = view
-            .registrations()
-            .into_iter()
-            .map(|(id, registration)| {
-                let cpu_source = registration
-                    .rgba_source()
-                    .and_then(|(rgba, width, height)| {
-                        super::super::assets::raster_from_rgba(rgba, width, height)
-                    });
-                (id, AssetEntry::new(registration.clone(), cpu_source))
-            })
-            .collect();
-        Self {
-            entries,
-            history: VersionHistory::new(),
-            pin_registry: PinRegistry::new(),
+        let Some(registration) = view.get(id) else {
+            return AssetExportSnapshot::Missing;
+        };
+        let Some(retained_bytes) = registration
+            .export_working_bytes()
+            .and_then(|bytes| bytes.checked_add(std::mem::size_of::<AssetEntry>()))
+        else {
+            // Malformed or unsupported metadata keeps the existing placeholder
+            // behavior without entering a decoder merely to discover its size.
+            return AssetExportSnapshot::Missing;
+        };
+        let Some(remaining) = remaining_bytes.checked_sub(retained_bytes) else {
+            return AssetExportSnapshot::ResourceBytes;
+        };
+        *remaining_bytes = remaining;
+        #[cfg(test)]
+        self.export_snapshot_touches.fetch_add(1, Ordering::Relaxed);
+        let cpu_source = registration
+            .rgba_source()
+            .and_then(|(rgba, width, height)| {
+                super::super::assets::raster_from_rgba(rgba, width, height)
+            });
+        snapshot
+            .entries
+            .insert(id, AssetEntry::new(registration.clone(), cpu_source));
+        AssetExportSnapshot::Added {
+            reservation: retained_bytes,
         }
+    }
+
+    pub(crate) fn discard_export_entry(&mut self, id: u32) {
+        self.entries.remove(&id);
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn reset_export_snapshot_touches_for_test(&self) {
+        self.export_snapshot_touches.store(0, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn export_snapshot_touches_for_test(&self) -> usize {
+        self.export_snapshot_touches.load(Ordering::Relaxed)
     }
 
     pub(crate) fn get(&self, id: &u32) -> Option<&AssetEntry> {
@@ -167,7 +248,22 @@ impl AssetStore {
     }
 
     pub(crate) fn get_mut(&mut self, id: &u32) -> Option<&mut AssetEntry> {
+        #[cfg(test)]
+        self.export_entry_mut_touches
+            .fetch_add(1, Ordering::Relaxed);
         self.entries.get_mut(id)
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn reset_export_entry_mut_touches_for_test(&self) {
+        self.export_entry_mut_touches.store(0, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn export_entry_mut_touches_for_test(&self) -> usize {
+        self.export_entry_mut_touches.load(Ordering::Relaxed)
     }
 
     pub(crate) fn values(&self) -> impl Iterator<Item = &AssetEntry> {
@@ -221,10 +317,27 @@ impl<'a> PinnedAssetView<'a> {
             None => self.store.live_registration(id),
         }
     }
+}
 
-    pub fn registrations(&self) -> Vec<(u32, &'a Arc<AssetRegistration>)> {
-        let mut ids: std::collections::BTreeSet<u32> = self.store.entries.keys().copied().collect();
-        ids.extend(self.store.history.keys());
-        ids.into_iter().filter_map(|id| self.get(id).map(|value| (id, value))).collect()
+#[cfg(test)]
+mod export_admission_tests {
+    use super::*;
+
+    fn png_header(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR".to_vec();
+        bytes.extend_from_slice(&width.to_be_bytes());
+        bytes.extend_from_slice(&height.to_be_bytes());
+        bytes.extend_from_slice(&[8, 6, 0, 0, 0]);
+        bytes
+    }
+
+    #[test]
+    fn encoded_export_admission_counts_copy_and_three_pixel_buffers() {
+        let bytes = png_header(8, 4);
+        let registration = AssetRegistration::encoded(bytes.clone());
+        assert_eq!(
+            registration.export_working_bytes(),
+            Some(bytes.len() + 8 * 4 * 4 * 3),
+        );
     }
 }

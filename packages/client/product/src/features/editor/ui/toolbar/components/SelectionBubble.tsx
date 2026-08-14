@@ -1,4 +1,4 @@
-import { motion } from "framer-motion";
+import { motion } from 'framer-motion';
 
 /** The single animated selection surface shared by toolbar destinations. */
 export function SelectionBubble() {
@@ -8,10 +8,10 @@ export function SelectionBubble() {
       // it slides between destinations, so leaving it in the accessibility tree
       // puts a moving object inside a control that has not moved.
       aria-hidden
-      layoutId="primary-toolbar-selection"
+      layoutId='primary-toolbar-selection'
       data-toolbar-selection-bubble
-      className="pointer-events-none absolute inset-0 z-0 rounded-lg bg-[var(--app-toolbar-active-bg)]"
-      transition={{ type: "spring", stiffness: 500, damping: 38 }}
+      className='pointer-events-none absolute inset-0 z-0 rounded-lg bg-[#1A1C1F]'
+      transition={{ type: 'spring', stiffness: 500, damping: 38 }}
     />
   );
 }

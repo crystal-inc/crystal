@@ -42,8 +42,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use render_core::native_api::{ExportTicket, HostDead, RenderHost};
-use render_core::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};
+use render_core::export::pdf::PdfTerminalStatus;
+use render_core::native_api::{ExportTicket, HostDead, PdfExportOutcome, RenderHost};
+use render_core::render::engine::{
+    ExportOutcome, NodeExportRequest, RasterExportStatus, RegionExportRequest,
+};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
@@ -386,19 +389,49 @@ fn reclaim_stored_export<T>(tickets: &Mutex<std::collections::HashMap<u32, T>>, 
 #[derive(serde::Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum NativeExportOutcome {
-    Completed { bytes: Vec<u8> },
+    Completed {
+        bytes: Vec<u8>,
+    },
     Rejected,
     Cancelled,
     Failed,
+    ResourceLimit {
+        limit: &'static str,
+        detail: &'static str,
+    },
+    SceneCycle {
+        detail: &'static str,
+    },
 }
 
 impl From<ExportOutcome> for NativeExportOutcome {
     fn from(outcome: ExportOutcome) -> Self {
-        match outcome {
-            ExportOutcome::Completed(bytes) => Self::Completed { bytes },
-            ExportOutcome::Rejected => Self::Rejected,
-            ExportOutcome::Cancelled => Self::Cancelled,
-            ExportOutcome::Failed => Self::Failed,
+        match RasterExportStatus::for_outcome(&outcome) {
+            RasterExportStatus::Completed => {
+                let ExportOutcome::Completed(bytes) = outcome else {
+                    unreachable!("completed raster status owns completed bytes")
+                };
+                Self::Completed { bytes }
+            }
+            RasterExportStatus::Rejected => Self::Rejected,
+            RasterExportStatus::Cancelled => Self::Cancelled,
+            RasterExportStatus::Failed => Self::Failed,
+            RasterExportStatus::SceneLimit => Self::ResourceLimit {
+                limit: "scene",
+                detail: "render-core scene walk exceeded its export limit",
+            },
+            RasterExportStatus::ByteLimit => Self::ResourceLimit {
+                limit: "bytes",
+                detail: "render-core raster export exceeded its byte budget",
+            },
+            RasterExportStatus::SceneCycle => Self::SceneCycle {
+                detail: "render-core export scene contains a cycle",
+            },
+            RasterExportStatus::Unknown
+            | RasterExportStatus::Queued
+            | RasterExportStatus::Active => {
+                unreachable!("an export outcome is always terminal")
+            }
         }
     }
 }
@@ -497,13 +530,14 @@ pub async fn cancel_export(state: State<'_, AppState>, id: u32) -> Result<bool, 
 /// renders-until-`Full` first) via the krilla emitter. The native twin of the
 /// wasm `export_node_pdf` FFI.
 ///
-/// FRAMED, because a Tauri `Response` is one byte run and this call has two
-/// things to say: `[report_len: u32 LE][report JSON, utf-8][pdf bytes]`. The
+/// FRAMED, because a Tauri `Response` is one byte run and this call has a typed
+/// terminal state plus two success values:
+/// `[status: u8][report_len: u32 LE][report JSON, utf-8][pdf bytes]`. The
 /// report travels WITH the export it describes — a degradation the emitter
 /// recorded and the caller never receives is a silent export, and the wasm side
 /// keeps the same promise by publishing its report beside the bytes for the same
-/// call. An empty frame (no report, no bytes) = a hard `PdfExportError` (unknown
-/// / hidden / degenerate root).
+/// call. The first byte is the shared [`PdfTerminalStatus`] wire code, so no hard
+/// `PdfExportError` collapses to empty bytes.
 #[tauri::command]
 pub async fn export_node_pdf(
     state: State<'_, AppState>,
@@ -519,12 +553,28 @@ pub async fn export_node_pdf(
     .await
     .map_err(|_| "host dead".to_string())??;
 
-    let report = export.report_json.into_bytes();
-    let mut framed = Vec::with_capacity(4 + report.len() + export.bytes.len());
+    Ok(Response::new(frame_pdf_export(export)))
+}
+
+fn frame_pdf_export(outcome: PdfExportOutcome) -> Vec<u8> {
+    let (status, report, bytes) = match outcome {
+        PdfExportOutcome::Completed(export) => (
+            PdfTerminalStatus::Completed.code(),
+            export.report_json.into_bytes(),
+            export.bytes,
+        ),
+        PdfExportOutcome::Failed(failure) => (
+            PdfTerminalStatus::for_error(failure.error).code(),
+            failure.report.to_json().into_bytes(),
+            Vec::new(),
+        ),
+    };
+    let mut framed = Vec::with_capacity(5 + report.len() + bytes.len());
+    framed.push(status);
     framed.extend_from_slice(&(report.len() as u32).to_le_bytes());
     framed.extend_from_slice(&report);
-    framed.extend_from_slice(&export.bytes);
-    Ok(Response::new(framed))
+    framed.extend_from_slice(&bytes);
+    framed
 }
 
 // ── canvas geometry (layer frame only; main-thread hop) ──────────────────────
@@ -788,6 +838,85 @@ mod tests {
     #[test]
     fn parse_rgba_header_rejects_short_buffer() {
         assert!(parse_rgba_header(&[0u8; 11]).is_none());
+    }
+
+    #[test]
+    fn native_export_outcome_preserves_scene_failures() {
+        let limited = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::ResourceLimit))
+            .expect("serialize resource limit");
+        assert_eq!(
+            limited,
+            serde_json::json!({
+                "kind": "resourceLimit",
+                "limit": "scene",
+                "detail": "render-core scene walk exceeded its export limit",
+            })
+        );
+
+        let bytes = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::ResourceBytes))
+            .expect("serialize raster byte limit");
+        assert_eq!(
+            bytes,
+            serde_json::json!({
+                "kind": "resourceLimit",
+                "limit": "bytes",
+                "detail": "render-core raster export exceeded its byte budget",
+            })
+        );
+
+        let cycle = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::SceneCycle))
+            .expect("serialize scene cycle");
+        assert_eq!(
+            cycle,
+            serde_json::json!({
+                "kind": "sceneCycle",
+                "detail": "render-core export scene contains a cycle",
+            })
+        );
+    }
+
+    #[test]
+    fn native_pdf_frame_preserves_wasm_terminal_status_vocabulary() {
+        use render_core::export::pdf::{PdfExportError, PdfExportFailure};
+        use render_core::native_api::{PdfExport, PdfExportOutcome};
+
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Completed(PdfExport {
+                bytes: vec![1, 2],
+                report_json: "[]".to_string(),
+            })),
+            vec![3, 2, 0, 0, 0, b'[', b']', 1, 2],
+        );
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(
+                PdfExportError::SceneWalkLimit,
+            ))),
+            vec![7, 2, 0, 0, 0, b'[', b']'],
+        );
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(
+                PdfExportError::SceneCycle,
+            ))),
+            vec![8, 2, 0, 0, 0, b'[', b']'],
+        );
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(
+                PdfExportError::ResourceBytes,
+            ))),
+            vec![9, 2, 0, 0, 0, b'[', b']'],
+        );
+        for error in [
+            PdfExportError::UnknownNode,
+            PdfExportError::HiddenRoot,
+            PdfExportError::EmptyBounds,
+            PdfExportError::Unsupported("font-bytes-unavailable"),
+            PdfExportError::Serialization,
+        ] {
+            assert_eq!(
+                frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(error))),
+                vec![6, 2, 0, 0, 0, b'[', b']'],
+            );
+        }
     }
 
     struct BlockingTicket {

@@ -11,7 +11,11 @@ import { getGeometryConfig } from '../nodes/typeConfig';
 import { nodeToSubPaths } from '../paths';
 import { fmt } from './format';
 import { escapeXmlAttr } from './escapeXml';
-import { fillToAttrs, strokeToAttrs, strokeBorderPathMarkup } from './emitPaint';
+import {
+  fillToAttrs,
+  strokeToAttrs,
+  strokeBorderPathMarkup,
+} from './emitPaint';
 import { subPathsToPathD, roundedRectPathD } from './emitPath';
 import { emitTextBody } from './emitText';
 import type { SerializeContext } from './context';
@@ -36,16 +40,28 @@ function emitImageBody(node: BaseNode, ctx: SerializeContext): string {
   // attribute is dropped (the output stretches to the box regardless). Rule 2
   // (never-silent): record each dropped attribute as its own degradation.
   if (img.fit !== 'fill') {
-    ctx.addDegradation('image-attributes-dropped', `image fit "${img.fit}" approximated as stretch`);
+    ctx.addDegradation(
+      'image-attributes-dropped',
+      `image fit "${img.fit}" approximated as stretch`,
+    );
   }
   if (!imageAdjustmentsAreNeutral(img.adjustments)) {
-    ctx.addDegradation('image-attributes-dropped', 'image tone adjustments dropped');
+    ctx.addDegradation(
+      'image-attributes-dropped',
+      'image tone adjustments dropped',
+    );
   }
-  if (img.cropTransform !== undefined && !cropTransformIsIdentity(img.cropTransform)) {
+  if (
+    img.cropTransform !== undefined &&
+    !cropTransformIsIdentity(img.cropTransform)
+  ) {
     ctx.addDegradation('image-attributes-dropped', 'image crop dropped');
   }
   if (img.tileScale !== undefined && img.tileScale !== 1) {
-    ctx.addDegradation('image-attributes-dropped', `image tile scale ${img.tileScale} dropped`);
+    ctx.addDegradation(
+      'image-attributes-dropped',
+      `image tile scale ${img.tileScale} dropped`,
+    );
   }
 
   // preserveAspectRatio="none" mirrors the default 'fill' fit (stretch to box).
@@ -59,12 +75,16 @@ interface Geometry {
   fillRule?: 'evenodd';
 }
 
-function geometry(node: BaseNode, ctx: SerializeContext): Geometry | null {
+function geometry(
+  node: BaseNode,
+  ctx: SerializeContext,
+  reportApproximation = true,
+): Geometry | null {
   const t = node.components.transform;
   const p = ctx.precision;
   switch (getGeometryConfig(node).primitive) {
     case 'rect':
-      return rectGeometry(node, ctx);
+      return rectGeometry(node, ctx, reportApproximation);
     case 'ellipse':
       return {
         tag: 'ellipse',
@@ -77,8 +97,14 @@ function geometry(node: BaseNode, ctx: SerializeContext): Geometry | null {
     case 'path': {
       const d = subPathsToPathD(nodeToSubPaths(node), p);
       if (!d) return null;
-      const rule = hasComponent(node, 'path') ? node.components.path.fillRule : 'nonzero';
-      return { tag: 'path', attrs: `d="${d}"`, fillRule: rule === 'evenodd' ? 'evenodd' : undefined };
+      const rule = hasComponent(node, 'path')
+        ? node.components.path.fillRule
+        : 'nonzero';
+      return {
+        tag: 'path',
+        attrs: `d="${d}"`,
+        fillRule: rule === 'evenodd' ? 'evenodd' : undefined,
+      };
     }
     case 'radial': {
       // Polygon / star: emit the derived contour as a nonzero-fill path.
@@ -90,7 +116,11 @@ function geometry(node: BaseNode, ctx: SerializeContext): Geometry | null {
   }
 }
 
-function rectGeometry(node: BaseNode, ctx: SerializeContext): Geometry {
+function rectGeometry(
+  node: BaseNode,
+  ctx: SerializeContext,
+  reportApproximation: boolean,
+): Geometry {
   const t = node.components.transform;
   const p = ctx.precision;
   const box = `x="0" y="0" width="${fmt(t.width, p)}" height="${fmt(t.height, p)}"`;
@@ -98,8 +128,16 @@ function rectGeometry(node: BaseNode, ctx: SerializeContext): Geometry {
   // Corner smoothing (squircle) is drawn as a plain rounded corner — a still-drawn
   // approximation the pure engine can't bake. Never-silent: the loss is REPORTED as
   // an `approximated` outcome (the rounded geometry is DRAWN, but not the squircle).
-  if (hasComponent(node, 'cornerSmoothing') && node.components.cornerSmoothing.cornerSmoothing > 0) {
-    ctx.addDegradation('squircle-approximated', 'corner smoothing approximated as rounded corners', 'approximated');
+  if (
+    reportApproximation &&
+    hasComponent(node, 'cornerSmoothing') &&
+    node.components.cornerSmoothing.cornerSmoothing > 0
+  ) {
+    ctx.addDegradation(
+      'squircle-approximated',
+      'corner smoothing approximated as rounded corners',
+      'approximated',
+    );
   }
 
   const radius = hasComponent(node, 'cornerRadius')
@@ -108,20 +146,34 @@ function rectGeometry(node: BaseNode, ctx: SerializeContext): Geometry {
   if (isPerCornerValue(radius)) {
     const values = expandCornerValue(radius);
     if (
-      values.topLeft === values.topRight
-      && values.topRight === values.bottomRight
-      && values.bottomRight === values.bottomLeft
+      values.topLeft === values.topRight &&
+      values.topRight === values.bottomRight &&
+      values.bottomRight === values.bottomLeft
     ) {
-      const rr = values.topLeft > 0
-        ? ` rx="${fmt(values.topLeft, p)}" ry="${fmt(values.topLeft, p)}"`
-        : '';
+      const rr =
+        values.topLeft > 0
+          ? ` rx="${fmt(values.topLeft, p)}" ry="${fmt(values.topLeft, p)}"`
+          : '';
       return { tag: 'rect', attrs: `${box}${rr}` };
     }
-    return { tag: 'path', attrs: `d="${roundedRectPathD(t.width, t.height, values, p)}"` };
+    return {
+      tag: 'path',
+      attrs: `d="${roundedRectPathD(t.width, t.height, values, p)}"`,
+    };
   }
   const scalar = uniformValueOrNull(radius)!;
   const rr = scalar > 0 ? ` rx="${fmt(scalar, p)}" ry="${fmt(scalar, p)}"` : '';
   return { tag: 'rect', attrs: `${box}${rr}` };
+}
+
+/** The node-local silhouette used when a container clips only its descendants.
+ * It reuses the body's geometry without paints or a second degradation report. */
+export function emitShapeSilhouette(
+  node: BaseNode,
+  ctx: SerializeContext,
+): string {
+  const geom = geometry(node, ctx, false);
+  return geom ? `<${geom.tag} ${geom.attrs}/>` : '';
 }
 
 function emitGeometryBody(node: BaseNode, ctx: SerializeContext): string {
@@ -131,12 +183,19 @@ function emitGeometryBody(node: BaseNode, ctx: SerializeContext): string {
   if (hasComponent(node, 'arrowheads')) {
     const a = node.components.arrowheads;
     if (a.startArrowhead !== 'none' || a.endArrowhead !== 'none') {
-      ctx.addDegradation('arrowhead-unsupported', 'line/arrow arrowheads not emitted as geometry');
+      ctx.addDegradation(
+        'arrowhead-unsupported',
+        'line/arrow arrowheads not emitted as geometry',
+      );
     }
   }
 
-  const strokes = hasComponent(node, 'strokes') ? node.components.strokes.strokes : [];
-  const fillAttrs = (hasComponent(node, 'fills') ? node.components.fills.fills : [])
+  const strokes = hasComponent(node, 'strokes')
+    ? node.components.strokes.strokes
+    : [];
+  const fillAttrs = (
+    hasComponent(node, 'fills') ? node.components.fills.fills : []
+  )
     .map((f) => fillToAttrs(f, ctx))
     .filter((x): x is string => x !== null);
   // Uniform strokes fold onto the geometry element; a PER-SIDE stroke is its own
@@ -153,7 +212,11 @@ function emitGeometryBody(node: BaseNode, ctx: SerializeContext): string {
 
   // Common case — no per-side borders, at most one fill and one stroke fold into
   // a single element.
-  if (borderPaths.length === 0 && fillAttrs.length <= 1 && strokeAttrs.length <= 1) {
+  if (
+    borderPaths.length === 0 &&
+    fillAttrs.length <= 1 &&
+    strokeAttrs.length <= 1
+  ) {
     const fill = fillAttrs[0] ?? 'fill="none"';
     const stroke = strokeAttrs[0] ? ` ${strokeAttrs[0]}` : '';
     return `<${geom.tag} ${geom.attrs} ${fill}${stroke}${rule}/>`;
@@ -162,8 +225,10 @@ function emitGeometryBody(node: BaseNode, ctx: SerializeContext): string {
   // Multiple fills/strokes stack as separate coincident elements (bottom→top),
   // with per-side border contour paths painted on top.
   const layers: string[] = [];
-  for (const fill of fillAttrs) layers.push(`<${geom.tag} ${geom.attrs} ${fill} stroke="none"${rule}/>`);
-  for (const stroke of strokeAttrs) layers.push(`<${geom.tag} ${geom.attrs} fill="none" ${stroke}${rule}/>`);
+  for (const fill of fillAttrs)
+    layers.push(`<${geom.tag} ${geom.attrs} ${fill} stroke="none"${rule}/>`);
+  for (const stroke of strokeAttrs)
+    layers.push(`<${geom.tag} ${geom.attrs} fill="none" ${stroke}${rule}/>`);
   layers.push(...borderPaths);
   return layers.join('');
 }

@@ -21,17 +21,28 @@ mod walk;
 
 use std::collections::HashMap;
 
+use crate::export::framing::ExportFraming;
 use crate::render::text::CachedText;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::ShapesPool;
+use crate::scene::shapes_pool::ShapeSource;
 
 pub use effects::{
-    effect_disposition, effect_island_geometry, EffectDisposition, EffectIslandGeometry, NoEffects,
-    PdfEffectRasterizer, RasterIsland, MAX_EFFECT_ISLAND_PX,
+    effect_disposition, effect_island_geometry, effect_subtree_island_geometry, EffectDisposition,
+    EffectIslandGeometry, EffectSubtreeBoundsPlan, EffectSubtreeLimitations,
+    EffectSubtreeProjection, NoEffects, PdfEffectRasterizer, RasterIsland, MAX_EFFECT_ISLAND_PX,
 };
-pub use emitter::emit_pdf;
-pub use image::{NoImages, PdfImageResolver};
-pub use report::{Degradation, DegradationCode, DegradationStatus, ExportReport, PdfExportError};
+pub(crate) use effects::{ProjectionBuildJob, ProjectionBuildStep};
+pub use emitter::{emit_pdf, emit_slice_region_pdf};
+pub(crate) use emitter::{
+    emit_pdf_with_resource_limits, emit_projected_region_pdf_with_resource_limits,
+    emit_subtree_pdf_with_resource_limits,
+};
+pub(crate) use image::PdfImageMemoryBudget;
+pub use image::{NoImages, PdfImageResolution, PdfImageResolver};
+pub use report::{
+    Degradation, DegradationCode, DegradationStatus, ExportReport, PdfExportError,
+    PdfExportFailure, PdfTerminalStatus,
+};
 
 pub use font_embed::{
     fs_type_prohibits_embedding, reconstruct_sfnt, FontEmbedError, PdfFontEmbedder,
@@ -45,16 +56,65 @@ pub use font_embed::{
 /// fields, exactly how `render/paint/mod.rs` holds `PaintPass` for its `walk` /
 /// `fills` children.
 struct EmitCtx<'a> {
-    pool: &'a ShapesPool,
+    pool: &'a dyn ShapeSource,
     modifiers: &'a Modifiers,
     images: &'a dyn PdfImageResolver,
+    /// Per-export materialization cache. A document may draw the same registered
+    /// asset thousands of times; splitting, hashing and compressing its RGBA is
+    /// asset work, not node work.
+    image_cache: HashMap<u32, image::PdfImageMaterialization>,
     effects: &'a dyn PdfEffectRasterizer,
-    text_layouts: &'a mut HashMap<u32, CachedText>,
+    text_layouts: &'a mut dyn PdfTextLayouts,
+    node_ids: &'a dyn PdfNodeIds,
+    vectorized_instances: bool,
     embedder: &'a mut dyn PdfFontEmbedder,
     report: &'a mut ExportReport,
+    /// Typed framing owns guide paintability and region composition policy.
+    framing: ExportFraming,
     /// Set the moment a face proves unembeddable — the walk stops emitting body
     /// content and `emit_pdf` returns this error instead of serializing.
     hard_error: Option<PdfExportError>,
+}
+
+impl EmitCtx<'_> {
+    fn note(&mut self, code: DegradationCode, node: u32) {
+        self.report.note(code, self.node_ids.source_id(node));
+    }
+}
+
+pub(crate) trait PdfTextLayouts {
+    fn layout_mut(&mut self, node: u32) -> Option<&mut CachedText>;
+    fn visit_unique(&mut self, visitor: &mut dyn FnMut(&mut CachedText));
+}
+
+impl PdfTextLayouts for HashMap<u32, CachedText> {
+    fn layout_mut(&mut self, node: u32) -> Option<&mut CachedText> {
+        self.get_mut(&node)
+    }
+
+    fn visit_unique(&mut self, visitor: &mut dyn FnMut(&mut CachedText)) {
+        for layout in self.values_mut() {
+            visitor(layout);
+        }
+    }
+}
+
+pub(crate) trait PdfNodeIds {
+    fn source_id(&self, emitted: u32) -> u32;
+}
+
+pub(crate) struct IdentityPdfNodeIds;
+
+impl PdfNodeIds for IdentityPdfNodeIds {
+    fn source_id(&self, emitted: u32) -> u32 {
+        emitted
+    }
+}
+
+impl PdfNodeIds for EffectSubtreeProjection<'_> {
+    fn source_id(&self, emitted: u32) -> u32 {
+        EffectSubtreeProjection::source_id(self, emitted).unwrap_or(emitted)
+    }
 }
 
 #[cfg(test)]

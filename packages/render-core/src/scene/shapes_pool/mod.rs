@@ -16,9 +16,14 @@ mod pinned;
 mod reorder;
 #[cfg(test)]
 mod tests;
+mod walk;
 
 pub use affine::{local_affine, Aabb, Affine};
 pub use pinned::PinnedShapes;
+pub(crate) use walk::{
+    SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions, SceneWalkState,
+    SCENE_WALK_VISIT_LIMIT,
+};
 
 /// Sentinel parent id meaning "root" (matches the TS interner, which reserves 0
 /// for root/null parent).
@@ -29,6 +34,9 @@ pub trait ShapeSource {
     fn get(&self, id: u32) -> Option<&Shape>;
     fn children_of(&self, parent: u32) -> &[u32];
     fn text_version(&self, id: u32) -> u64;
+    fn scene_revision(&self) -> u64 {
+        0
+    }
 
     fn roots(&self) -> &[u32] {
         self.children_of(ROOT_PARENT)
@@ -542,5 +550,9 @@ impl ShapeSource for ShapesPool {
 
     fn text_version(&self, id: u32) -> u64 {
         self.version_of(id)
+    }
+
+    fn scene_revision(&self) -> u64 {
+        self.pin_registry.revision()
     }
 }

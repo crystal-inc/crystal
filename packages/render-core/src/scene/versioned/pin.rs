@@ -50,6 +50,10 @@ impl PinRegistry {
         self.lock().active.values().copied().min()
     }
 
+    pub fn revision(&self) -> u64 {
+        self.lock().revision
+    }
+
     pub(crate) fn owns(&self, pin: &ScenePin) -> bool {
         Arc::ptr_eq(&self.state, &pin.registry.state)
             && self.lock().active.get(&pin.token) == Some(&pin.revision)

@@ -10,7 +10,10 @@
 // listeners inline (the previous add-in-`init` / remove-in-`destroy` split, an
 // easy place for the two lists to drift, collapses into this one owner).
 import type { CanvasStateProvider } from '../types';
-import type { PresenceProvider } from '../core/PresenceProvider';
+import {
+  CANVAS_BACKGROUND_GESTURE_SLOT,
+  type PresenceProvider,
+} from '../core/PresenceProvider';
 
 /**
  * What the engine hands the input/wake wiring. The four pointer handlers are the
@@ -47,7 +50,9 @@ export interface WireInputAndWakeSourcesDeps {
  * `teardown` — call it once from `destroy()`; a `destroy()` after a partial init
  * (this was never called) leaves the teardown reference `null`, so guard the call.
  */
-export function wireInputAndWakeSources(deps: WireInputAndWakeSourcesDeps): () => void {
+export function wireInputAndWakeSources(
+  deps: WireInputAndWakeSourcesDeps,
+): () => void {
   const {
     canvas,
     state,
@@ -72,6 +77,7 @@ export function wireInputAndWakeSources(deps: WireInputAndWakeSourcesDeps): () =
   const unsubs: Array<() => void> = [];
   unsubs.push(state.subscribe(wake));
   unsubs.push(presence.subscribe(wake));
+  unsubs.push(presence.subscribeKeyed(CANVAS_BACKGROUND_GESTURE_SLOT, wake));
   const varStore = state.getVariableStore?.();
   if (varStore?.subscribe) {
     unsubs.push(varStore.subscribe(wake));

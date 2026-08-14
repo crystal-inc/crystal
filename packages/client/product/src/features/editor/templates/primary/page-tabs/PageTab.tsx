@@ -1,10 +1,12 @@
-import type { MouseEvent } from 'react';
+import type { CSSProperties, MouseEvent } from 'react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useDraggable } from '@repo/ui-kit/list/drag';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { PageStripInsertionIndicator } from './PageStripInsertionIndicator';
+import { usePageTabWorkSurfaceCandidate } from './PageTabWorkSurfaceBridge';
 import {
-  PAGE_TAB_ACTIVE_SURFACE_CLASS_NAME,
+  PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME,
+  PAGE_TAB_CONNECTED_CENTER_CLASS_NAME,
   PAGE_STRIP_FOCUS_RING_CLASS_NAME,
   PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
   PAGE_TAB_HEIGHT_CLASS_NAME,
@@ -16,6 +18,7 @@ interface PageTabProps {
   id: string;
   name: string;
   active: boolean;
+  workSurfaceCandidate: boolean;
   selected: boolean;
   editing: boolean;
   insertBefore: boolean;
@@ -31,6 +34,7 @@ export function PageTab({
   id,
   name,
   active,
+  workSurfaceCandidate,
   selected,
   editing,
   insertBefore,
@@ -42,58 +46,108 @@ export function PageTab({
   onEditComplete,
 }: PageTabProps) {
   const { ref, isDragging } = useDraggable(id);
-
-  if (editing) {
-    return (
-      <PageTabNameInput
-        name={name}
-        onRename={onRename}
-        onFinish={onEditComplete}
-      />
-    );
-  }
+  const { candidateRef, connected, canvasColor } =
+    usePageTabWorkSurfaceCandidate(workSurfaceCandidate && !isDragging);
+  const wrapperStyle = connected
+    ? ({ '--page-tab-connected-bg': canvasColor } as CSSProperties)
+    : undefined;
 
   return (
-    <span className='relative flex shrink-0 items-center'>
+    <span
+      ref={candidateRef}
+      className={cn(
+        'relative flex h-full shrink-0 items-center',
+        connected && 'z-10',
+        isDragging && 'opacity-40',
+      )}
+      style={wrapperStyle}
+    >
       {insertBefore ? <PageStripInsertionIndicator side='before' /> : null}
-      <button
-        ref={ref}
-        type='button'
-        role='tab'
-        data-page-tab-id={id}
-        data-selected={selected}
-        aria-selected={active}
-        title={name}
-        onClick={onActivate}
-        onContextMenu={onContextMenu}
-        onDoubleClick={onStartRename}
-        className={cn(
-          'flex shrink-0 items-center justify-center px-3 text-label font-medium leading-[1.25] transition-[color,background-color,box-shadow,opacity]',
-          PAGE_TAB_MAX_WIDTH_CLASS_NAME,
-          PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
-          PAGE_STRIP_FOCUS_RING_CLASS_NAME,
-          active
-            ? cn('min-w-[72px]', PAGE_TAB_ACTIVE_SURFACE_CLASS_NAME)
-            : 'min-w-[52px] text-foreground-secondary hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground',
-          selected &&
-            !active &&
-            'bg-[var(--page-tab-selected-bg)] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-selected-edge)] hover:bg-[var(--page-tab-selected-bg)]',
-          isDragging && 'opacity-40',
-        )}
-      >
-        <span className='truncate'>{name}</span>
-      </button>
+      {connected ? <ConnectedPageTabShoulders /> : null}
+      {editing ? (
+        <PageTabNameInput
+          name={name}
+          connected={connected}
+          onRename={onRename}
+          onFinish={onEditComplete}
+        />
+      ) : (
+        <button
+          ref={ref}
+          type='button'
+          role='tab'
+          data-page-tab-id={id}
+          data-selected={selected}
+          aria-selected={active}
+          title={name}
+          onClick={onActivate}
+          onContextMenu={onContextMenu}
+          onDoubleClick={onStartRename}
+          className={cn(
+            'flex shrink-0 items-center justify-center px-3 text-label font-medium leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
+            PAGE_TAB_MAX_WIDTH_CLASS_NAME,
+            connected
+              ? ['min-w-[72px]', PAGE_TAB_CONNECTED_CENTER_CLASS_NAME]
+              : active
+                ? [
+                    'min-w-[72px]',
+                    'border border-[var(--page-tab-active-edge)]',
+                    PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
+                    PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME,
+                  ]
+                : [
+                    'min-w-[52px] text-foreground-secondary hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground',
+                    PAGE_TAB_CONTROL_GEOMETRY_CLASS_NAME,
+                  ],
+            PAGE_STRIP_FOCUS_RING_CLASS_NAME,
+            selected &&
+              !active && [
+                PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME,
+                'bg-[var(--page-tab-selected-bg)] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-selected-edge)] hover:bg-[var(--page-tab-selected-bg)]',
+              ],
+          )}
+        >
+          <span className='truncate'>{name}</span>
+        </button>
+      )}
       {insertAfter ? <PageStripInsertionIndicator side='after' /> : null}
     </span>
   );
 }
 
+function ConnectedPageTabShoulders() {
+  return (
+    <>
+      <span
+        aria-hidden='true'
+        data-page-tab-shoulder='left'
+        className='pointer-events-none absolute bottom-0 left-[-10px] z-20 h-[10px] w-[11px]'
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at top left, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
+        }}
+      />
+      <span
+        aria-hidden='true'
+        data-page-tab-shoulder='right'
+        className='pointer-events-none absolute right-[-10px] bottom-0 z-20 h-[10px] w-[11px]'
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at top right, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
+        }}
+      />
+    </>
+  );
+}
+
 function PageTabNameInput({
   name,
+  connected,
   onRename,
   onFinish,
 }: {
   name: string;
+  connected: boolean;
   onRename: (next: string) => void;
   onFinish: () => void;
 }) {
@@ -106,8 +160,12 @@ function PageTabNameInput({
     <div
       className={cn(
         'min-w-[120px] shrink-0',
-        PAGE_TAB_HEIGHT_CLASS_NAME,
         PAGE_TAB_MAX_WIDTH_CLASS_NAME,
+        connected
+          ? PAGE_TAB_CONNECTED_CENTER_CLASS_NAME
+          : PAGE_TAB_HEIGHT_CLASS_NAME,
+        !connected && PAGE_TAB_RADIUS_CLASS_NAME,
+        !connected && PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME,
       )}
     >
       <input
@@ -124,9 +182,10 @@ function PageTabNameInput({
           onFinish();
         }}
         className={cn(
-          'h-full w-full appearance-none border-0 px-3 text-label font-medium leading-[1.25] outline-none',
-          PAGE_TAB_RADIUS_CLASS_NAME,
-          PAGE_TAB_ACTIVE_SURFACE_CLASS_NAME,
+          'h-full w-full appearance-none border-0 bg-transparent px-3 text-label font-medium leading-[1.25] outline-none',
+          connected
+            ? 'rounded-t-[10px] rounded-b-none'
+            : PAGE_TAB_RADIUS_CLASS_NAME,
           PAGE_STRIP_FOCUS_RING_CLASS_NAME,
         )}
       />

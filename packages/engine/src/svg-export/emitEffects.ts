@@ -43,27 +43,49 @@ function innerShadowPrimitives(e: Effect, precision: number): string {
  *  - `blur` → `feGaussianBlur`
  *  - `backgroundBlur` → no SVG equivalent → `backdrop-unsupported` (dropped)
  *
- * The filter region is widened (-50%/200%) so shadows and blurs aren't clipped.
+ * Ordinary subtree export keeps its percentage padding. Region export supplies
+ * source-graphic bounds so filters cannot pre-clip descendants before cropping.
  */
 export function emitEffectsFilter(
   effects: readonly Effect[],
   ctx: SerializeContext,
+  bounds?: EffectBounds,
 ): string | null {
   const prims: string[] = [];
   for (const e of effects) {
     if (!e.visible) continue;
+    // CRY-88's never-silent tightening is scoped to document-region export.
+    // Ordinary subtree SVG reporting is an established public behavior and the
+    // ticket explicitly requires it to remain unchanged.
+    if (bounds && (e.spread ?? 0) !== 0) {
+      ctx.addDegradation(
+        'effect-property-unsupported',
+        `${e.type} spread is not represented in SVG`,
+      );
+    }
+    if (bounds && e.blendMode && e.blendMode !== 'normal') {
+      ctx.addDegradation(
+        'blend-mode-unsupported',
+        `${e.type} effect blend mode "${e.blendMode}" is not represented in SVG`,
+      );
+    }
     switch (e.type) {
       case 'dropShadow':
         prims.push(dropShadowPrimitive(e, ctx.precision));
         break;
       case 'blur':
-        prims.push(`<feGaussianBlur stdDeviation="${stdDev(e.radius, ctx.precision)}"/>`);
+        prims.push(
+          `<feGaussianBlur stdDeviation="${stdDev(e.radius, ctx.precision)}"/>`,
+        );
         break;
       case 'innerShadow':
         prims.push(innerShadowPrimitives(e, ctx.precision));
         break;
       case 'backgroundBlur':
-        ctx.addDegradation('backdrop-unsupported', 'backgroundBlur has no SVG equivalent');
+        ctx.addDegradation(
+          'backdrop-unsupported',
+          'backgroundBlur has no SVG equivalent',
+        );
         break;
       default:
         // A new effect type must state its SVG mapping — or say it has none, as
@@ -74,8 +96,65 @@ export function emitEffectsFilter(
   }
   if (prims.length === 0) return null;
   const id = ctx.nextId('filter');
-  ctx.defs.push(
-    `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%">${prims.join('')}</filter>`,
-  );
+  const region = bounds
+    ? effectRegion(effects, bounds, ctx.precision)
+    : 'x="-50%" y="-50%" width="200%" height="200%"';
+  ctx.defs.push(`<filter id="${id}" ${region}>${prims.join('')}</filter>`);
   return `url(#${id})`;
+}
+
+export interface EffectBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Conservatively expand a source-graphic box through the emitted filter chain.
+ * Each primitive consumes the previous primitive's result, so later effects
+ * expand the already-expanded box rather than the original node rectangle.
+ */
+export function expandEffectBounds(
+  effects: readonly Effect[],
+  bounds: EffectBounds,
+): EffectBounds {
+  let minX = bounds.x;
+  let minY = bounds.y;
+  let maxX = bounds.x + bounds.width;
+  let maxY = bounds.y + bounds.height;
+  for (const effect of effects) {
+    if (!effect.visible) continue;
+    const blurPad = Math.max(effect.radius, 0) * 1.5;
+    if (effect.type === 'blur') {
+      minX -= blurPad;
+      minY -= blurPad;
+      maxX += blurPad;
+      maxY += blurPad;
+      continue;
+    }
+    if (effect.type === 'dropShadow') {
+      const dx = effect.offset?.x ?? 0;
+      const dy = effect.offset?.y ?? 0;
+      // Spread is reported as omitted by emitEffectsFilter. Keeping its reach in
+      // the conservative box avoids introducing a second clipping error if SVG
+      // support is added without changing the region calculation.
+      const pad = blurPad + Math.max(effect.spread ?? 0, 0);
+      const source = { minX, minY, maxX, maxY };
+      minX = Math.min(source.minX, source.minX + dx - pad);
+      minY = Math.min(source.minY, source.minY + dy - pad);
+      maxX = Math.max(source.maxX, source.maxX + dx + pad);
+      maxY = Math.max(source.maxY, source.maxY + dy + pad);
+    }
+  }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+function effectRegion(
+  effects: readonly Effect[],
+  bounds: EffectBounds,
+  precision: number,
+): string {
+  const expanded = expandEffectBounds(effects, bounds);
+  return `filterUnits="userSpaceOnUse" x="${fmt(expanded.x, precision)}" y="${fmt(expanded.y, precision)}" width="${fmt(expanded.width, precision)}" height="${fmt(expanded.height, precision)}"`;
 }

@@ -34,7 +34,6 @@ type OverrideValues = Vec<(u32, PropValue)>;
 struct OverridePayload {
     values: OverrideValues,
     normalized: Vec<InstanceNodeOverride>,
-    normalized_hash: u64,
 }
 
 /// What one variant subtree tells the passes that read it. Every fact comes from
@@ -647,11 +646,6 @@ pub(super) fn snapshot_referenced_variants(
                         .as_ref()
                         .map(|overrides| overrides.records.clone())
                         .unwrap_or_default(),
-                    normalized_hash: instance
-                        .instance_overrides
-                        .as_ref()
-                        .map(|overrides| overrides.hash)
-                        .unwrap_or(0),
                 })
         };
 
@@ -679,11 +673,7 @@ pub(super) fn snapshot_referenced_variants(
                 // B.1a — apply THIS group's override lens to the bake so the
                 // snapshot honors its hidden children (None = the shared bake).
                 let overrides = rep_overrides.as_ref().map(|payload| {
-                    OverrideContext::from_parts(
-                        &payload.values,
-                        &payload.normalized,
-                        payload.normalized_hash,
-                    )
+                    OverrideContext::from_parts(&payload.values, &payload.normalized)
                 });
                 snapshot_variant(
                     surface.canvas(),

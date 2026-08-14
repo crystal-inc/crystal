@@ -136,6 +136,45 @@ describe('runExport', () => {
     expect(mime).toBe('image/svg+xml');
   });
 
+  it('SVG → surfaces a typed traversal failure and never downloads an empty document', async () => {
+    const { graph, doc } = await setup();
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    await doc.atomic('seed malformed cycle', () => {
+      graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: {
+              x: 0,
+              y: 0,
+              width: 20,
+              height: 20,
+              rotation: 0,
+            },
+          }),
+          id: 'cyclic-child',
+        },
+        'rect',
+      );
+      graph.moveNode('rect', 'cyclic-child');
+    });
+
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+    });
+    consoleError.mockRestore();
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('export-failed');
+    expect(saveFile).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringMatching(/SVG export failed/i),
+      { error: true },
+    );
+  });
+
   it('SVG filename ignores legacy scale because current Figma SVG settings have no scale constraint', async () => {
     await setup();
     await runExport({
@@ -295,6 +334,44 @@ describe('runExport', () => {
     expect(mime).toBe('image/jpeg');
   });
 
+  it('PNG Slice → exports the transformed document region instead of a node subtree', async () => {
+    const { graph, doc } = await setup();
+    await doc.atomic('add slice', () =>
+      graph.addNode({
+        ...createNode('slice', {
+          transform: {
+            x: 10,
+            y: 20,
+            width: 120,
+            height: 80,
+            rotation: 90,
+          },
+        }),
+        id: 'slice',
+        name: 'Crop',
+      }),
+    );
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]);
+    const exportNode = vi.fn(() => okResult(bytes));
+    publishChannel({ exportNode });
+
+    const result = await runExport({
+      nodeId: 'slice',
+      setting: { format: 'png', scale: 2, suffix: '', contentsOnly: true },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(exportNode).toHaveBeenCalledWith(
+      'slice',
+      expect.objectContaining({
+        format: 'png',
+        scale: 2,
+        contentsOnly: false,
+        bounds: { width: 120, height: 80 },
+      }),
+    );
+  });
+
   it('PNG with NO channel → never-silent notify, no download, ok:false', async () => {
     await setup();
     const result = await runExport({
@@ -303,6 +380,7 @@ describe('runExport', () => {
     });
 
     expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('renderer-unavailable');
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledTimes(1);
   });
@@ -369,7 +447,7 @@ describe('runExport', () => {
       setting: { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
     });
     expect(result.ok).toBe(false);
-    expect(result.error?.code).toBe('raster-unavailable');
+    expect(result.error?.code).toBe('renderer-unavailable');
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledTimes(1);
   });

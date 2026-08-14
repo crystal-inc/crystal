@@ -1,0 +1,67 @@
+[
+  {
+    "engineNodeType": "frame",
+    "renderCoreKinds": ["frame", "instance"],
+    "framing": "node-subtree"
+  },
+  {
+    "engineNodeType": "group",
+    "renderCoreKinds": ["group"],
+    "framing": "node-subtree"
+  },
+  {
+    "engineNodeType": "rect",
+    "renderCoreKinds": ["rect"],
+    "framing": "node-subtree"
+  },
+  {
+    "engineNodeType": "ellipse",
+    "renderCoreKinds": ["ellipse"],
+    "framing": "node-subtree"
+  },
+  {
+    "engineNodeType": "polygon",
+    "renderCoreKinds": ["polygon"],
+    "framing": "node-subtree"
+  },
+  {
+    "engineNodeType": "star",
+    "renderCoreKinds": ["star"],
+    "framing": "node-subtree"
+  },
+  {
+    "engineNodeType": "text",
+    "renderCoreKinds": ["text"],
+    "framing": "node-subtree"
+  },
+  {
+    "engineNodeType": "line",
+    "renderCoreKinds": ["line"],
+    "framing": "node-subtree"
+  },
+  {
+    "engineNodeType": "arrow",
+    "renderCoreKinds": ["arrow"],
+    "framing": "node-subtree"
+  },
+  {
+    "engineNodeType": "image",
+    "renderCoreKinds": ["image"],
+    "framing": "node-subtree"
+  },
+  {
+    "engineNodeType": "path",
+    "renderCoreKinds": ["path"],
+    "framing": "node-subtree"
+  },
+  {
+    "engineNodeType": "slice",
+    "renderCoreKinds": ["slice"],
+    "framing": "document-region"
+  },
+  {
+    "engineNodeType": "section",
+    "renderCoreKinds": ["section"],
+    "framing": "node-subtree"
+  }
+]

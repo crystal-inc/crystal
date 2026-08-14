@@ -20,7 +20,7 @@ describe('AppShell metrics', () => {
   it('owns the product-global shell geometry', () => {
     expect(APP_SHELL_BAR_HEIGHT).toBe(42);
     expect(WORK_SURFACE_GUTTER).toBe(6);
-    expect(WORK_SURFACE_CORNER_RADIUS).toBe(16);
+    expect(WORK_SURFACE_CORNER_RADIUS).toBe(10);
     expect(NAVIGATION_PANEL_DEFAULT_WIDTH).toBe(208);
     expect(CANVAS_SIDEBAR_DEFAULT_WIDTH).toBe(240);
     expect(HISTORY_PANEL_DEFAULT_WIDTH).toBe(240);
@@ -35,13 +35,11 @@ describe('AppShell metrics', () => {
 
   it('derives right-side vertical positions from the shared bar height', () => {
     expect(RIGHT_CONTROLS_TOP).toBe(
-      APP_SHELL_BAR_HEIGHT +
-        (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2,
+      APP_SHELL_BAR_HEIGHT + (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2,
     );
     expect(RIGHT_TRACK_CONTROLS_TOP).toBe(
       (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2,
     );
     expect(RIGHT_PANEL_TOP).toBe(APP_SHELL_BAR_HEIGHT * 2);
   });
-
 });

@@ -21,10 +21,15 @@ import { useActivePageStore } from '../stores/activePage';
 interface PageInfo {
   id: string;
   name: string;
+  emptyCanvasIntroPending: boolean;
 }
 
 function pageInfo(p: WorkspacePage): PageInfo {
-  return { id: p.id, name: p.name };
+  return {
+    id: p.id,
+    name: p.name,
+    emptyCanvasIntroPending: p.emptyCanvasIntroPending,
+  };
 }
 
 /** Actions only — stable refs, no re-renders on page changes. */
@@ -34,7 +39,9 @@ export function usePageActions() {
 
   const addPage = useCallback(
     async (name?: string): Promise<string> => {
-      const id = await runWorkspaceAction(doc, 'Add page', () => doc.addPage(name ?? 'Untitled'));
+      const id = await runWorkspaceAction(doc, 'Add page', () =>
+        doc.addPage(name ?? 'Untitled'),
+      );
       setActivePageId(id);
       return id;
     },
@@ -78,25 +85,27 @@ export function usePageActions() {
 
   const renamePage = useCallback(
     (id: string, name: string) => {
-      runWorkspaceAction(doc, 'Rename page', () => doc.renamePage(id, name)).catch((e) =>
-        console.error('Rename page failed:', e),
-      );
+      runWorkspaceAction(doc, 'Rename page', () =>
+        doc.renamePage(id, name),
+      ).catch((e) => console.error('Rename page failed:', e));
     },
     [doc],
   );
 
   const reorderPages = useCallback(
     (newOrder: readonly string[]) => {
-      runWorkspaceAction(doc, 'Reorder pages', () => doc.reorderPages(newOrder)).catch((e) =>
-        console.error('Reorder pages failed:', e),
-      );
+      runWorkspaceAction(doc, 'Reorder pages', () =>
+        doc.reorderPages(newOrder),
+      ).catch((e) => console.error('Reorder pages failed:', e));
     },
     [doc],
   );
 
   const duplicatePage = useCallback(
     async (id: string): Promise<string> => {
-      const newId = await runWorkspaceAction(doc, 'Duplicate page', () => doc.duplicatePage(id));
+      const newId = await runWorkspaceAction(doc, 'Duplicate page', () =>
+        doc.duplicatePage(id),
+      );
       setActivePageId(newId);
       return newId;
     },

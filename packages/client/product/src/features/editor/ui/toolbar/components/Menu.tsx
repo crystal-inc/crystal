@@ -195,7 +195,7 @@ function ToolbarMenuRoot({
               toolbarControlGeometryClassName(isCompact, isUnifiedHorizontal),
               active
                 ? isUnifiedHorizontal
-                  ? 'text-foreground'
+                  ? 'text-white'
                   : 'text-primary [&_svg]:fill-current'
                 : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
               className,
@@ -219,7 +219,7 @@ function ToolbarMenuRoot({
                   : 'h-8 w-3.5',
               active
                 ? isUnifiedHorizontal
-                  ? 'text-foreground-muted'
+                  ? 'text-white'
                   : 'text-primary/60'
                 : 'text-foreground-muted hover:text-foreground',
             )}
