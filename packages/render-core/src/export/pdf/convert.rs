@@ -62,9 +62,14 @@ pub(super) fn path_to_krilla(path: &Path) -> Option<KPath> {
             PathVerb::Conic => {
                 if pts.len() >= 3 {
                     let w = rec.conic_weight();
-                    if let Some(n) =
-                        Path::convert_conic_to_quads(pts[0], pts[1], pts[2], w, &mut quad_buf, CONIC_POW2)
-                    {
+                    if let Some(n) = Path::convert_conic_to_quads(
+                        pts[0],
+                        pts[1],
+                        pts[2],
+                        w,
+                        &mut quad_buf,
+                        CONIC_POW2,
+                    ) {
                         for i in 0..n {
                             let c = quad_buf[1 + 2 * i];
                             let e = quad_buf[2 + 2 * i];

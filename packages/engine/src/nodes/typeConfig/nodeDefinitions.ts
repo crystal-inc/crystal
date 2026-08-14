@@ -211,6 +211,7 @@ export const NODE_TYPE_DEFINITIONS = {
       hitTest: { outlineOnly: true },
       parenting: { rootOnly: true },
       geometry: { primitive: 'none' },
+      exporting: { framing: 'document-region' },
       autoLayout: { participates: false },
     },
   ),

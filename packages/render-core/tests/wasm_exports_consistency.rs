@@ -126,6 +126,14 @@ fn addressed_export_adapter_signatures_are_exact() {
         ("export_cancel", signature(&["id"], "void")),
         ("export_take", signature(&["id"], "number")),
         ("export_take_len", signature(&[], "number")),
+        ("export_node_pdf_status", signature(&[], "number")),
+        (
+            "export_node_pdf_begin",
+            signature(&["id", "contents_only"], "number"),
+        ),
+        ("export_node_pdf_job_status", signature(&["id"], "number")),
+        ("export_node_pdf_take", signature(&["id"], "number")),
+        ("export_node_pdf_cancel", signature(&["id"], "void")),
     ]);
     for (name, expected_signature) in expected {
         assert_eq!(
@@ -219,17 +227,17 @@ fn discover_ts_interface(root: &Path, interface: &str) -> BTreeMap<String, Scala
         "expected exactly one `{interface}` declaration under {}, found {} in {:?}",
         root.display(),
         matches.len(),
-        matches
-            .iter()
-            .map(|(path, _)| path)
-            .collect::<Vec<_>>()
+        matches.iter().map(|(path, _)| path).collect::<Vec<_>>()
     );
     matches.pop().expect("one TypeScript ABI declaration").1
 }
 
 fn collect_typescript_files(directory: &Path, files: &mut Vec<PathBuf>) {
     let entries = fs::read_dir(directory).unwrap_or_else(|error| {
-        panic!("read TypeScript source root {}: {error}", directory.display())
+        panic!(
+            "read TypeScript source root {}: {error}",
+            directory.display()
+        )
     });
     for entry in entries {
         let path = entry.expect("read TypeScript source entry").path();
@@ -630,5 +638,8 @@ fn typescript_interface_discovery_rejects_duplicate_declarations() {
     let outcome = std::panic::catch_unwind(|| discover_ts_interface(&root, "DuplicateAbi"));
     fs::remove_dir_all(&root).expect("remove duplicate TypeScript fixture");
 
-    assert!(outcome.is_err(), "duplicate interface declarations must fail");
+    assert!(
+        outcome.is_err(),
+        "duplicate interface declarations must fail"
+    );
 }

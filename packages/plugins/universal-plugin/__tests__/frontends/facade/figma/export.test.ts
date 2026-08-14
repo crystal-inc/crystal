@@ -15,7 +15,7 @@ import { makeFakeSessionBackend, rich } from '../../../session/_fakeSessionBacke
 /**
  * Layer D — the figma EXPORT façade: `node.exportAsync(settings?)` maps onto the
  * neutral `runtime.export.exportNode(id, mapFigmaExportSettings(settings))`. SVG →
- * STRING, PNG/JPG → BYTES, PDF → never-silent `Unavailable`. Two levels: the pure
+ * STRING, PNG/JPG/PDF → BYTES. Two levels: the pure
  * settings mapper, and the whole node → capability → port path over a fake port.
  */
 
@@ -45,8 +45,11 @@ describe('mapFigmaExportSettings (host settings → neutral)', () => {
     expect(mapFigmaExportSettings()).toEqual({ format: 'png', scale: 1, contentsOnly: true });
   });
 
-  it('NEVER-SILENT: PDF throws Unavailable (v1 gap, not coerced)', () => {
-    expect(() => mapFigmaExportSettings({ format: 'PDF' })).toThrow(Unavailable);
+  it('PDF maps to the public neutral PDF format', () => {
+    expect(mapFigmaExportSettings({ format: 'PDF' })).toEqual({
+      format: 'pdf',
+      contentsOnly: true,
+    });
   });
 
   it('NEVER-SILENT: an unknown host format (JSON_REST_V1) throws Unavailable', () => {
@@ -55,11 +58,10 @@ describe('mapFigmaExportSettings (host settings → neutral)', () => {
     );
   });
 });
-
 describe('figma.node.exportAsync → runtime.export (session path)', () => {
-  async function runExport(body: (figma: FigmaSessionLike) => Promise<void>): Promise<ReturnType<typeof makeFakeExportPort>> {
+  async function runExport(body: (figma: FigmaSessionLike) => Promise<void>, kind: 'rect' | 'slice' = 'rect'): Promise<ReturnType<typeof makeFakeExportPort>> {
     const port = makeFakeExportPort();
-    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1', name: 'Hero' })] });
+    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1', name: 'Hero', kind })] });
     backend.export = createExport(port);
     const plugin: PluginModule = { main: (api) => body(api as FigmaSessionLike) };
     const session = await openPluginSession(backend, 'figma', plugin);
@@ -85,7 +87,18 @@ describe('figma.node.exportAsync → runtime.export (session path)', () => {
     expect(out).toContain('<svg');
   });
 
-  it('NEVER-SILENT: {format:"PDF"} REJECTS with Unavailable', async () => {
+  it('{format:"PDF"} reaches the same public byte capability', async () => {
+    let out: Uint8Array | string | undefined;
+    const port = await runExport(async (figma) => {
+      out = await figma.getNodeById('n1')!.exportAsync({ format: 'PDF' });
+    }, 'slice');
+    expect(out).toBeInstanceOf(Uint8Array);
+    expect(port.calls).toEqual([
+      { id: 'n1', opts: { format: 'pdf', contentsOnly: true } },
+    ]);
+  });
+
+  it('keeps PDF unavailable for ordinary nodes', async () => {
     await expect(
       runExport(async (figma) => {
         await figma.getNodeById('n1')!.exportAsync({ format: 'PDF' });

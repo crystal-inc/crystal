@@ -1,5 +1,5 @@
 import type { ExportDegradationCode } from '../export';
-import type { TextGeometryProvider } from './types';
+import type { TextGeometryOccurrence, TextGeometryProvider } from './types';
 
 /**
  * Which per-element outcome a recorded degradation drains to:
@@ -17,6 +17,7 @@ export type DegradationKind = 'omitted' | 'approximated';
  *  - `defs`          — accumulated `<defs>` children (gradients / filters / clipPaths).
  *  - `precision`     — coordinate decimal places.
  *  - `provider`      — optional positioned-text source.
+ *  - `textOccurrence`— effective virtual occurrence for positioned Slice text.
  *  - `nextId`        — monotonic id generator, prefixed per def kind.
  *  - `addDegradation`— record a fidelity loss for the node CURRENTLY being emitted.
  *                      The serializer drains these per node into the shared
@@ -29,6 +30,7 @@ export interface SerializeContext {
   defs: string[];
   precision: number;
   provider?: TextGeometryProvider;
+  textOccurrence?: TextGeometryOccurrence;
   nextId(prefix: string): string;
   addDegradation(code: ExportDegradationCode, detail?: string, kind?: DegradationKind): void;
 }

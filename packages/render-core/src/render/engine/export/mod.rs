@@ -18,10 +18,13 @@
 
 use skia_safe::{EncodedImageFormat, Matrix};
 
+use crate::export::framing::ExportFraming;
 use crate::render::instances::resolved_painted_outset;
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
+use crate::scene::shapes_pool::{
+    SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource, ROOT_PARENT,
+};
 
 /// Encoded-format code as it crosses the FFI: `0` = PNG, `1` = JPEG.
 pub(super) const EXPORT_FORMAT_PNG: u32 = 0;
@@ -65,7 +68,13 @@ struct RegionExportGeometry {
 
 fn region_export_geometry(request: RegionExportRequest) -> Option<RegionExportGeometry> {
     let RegionExportRequest {
-        viewport_x, viewport_y, scale, width, height, dpr, ..
+        viewport_x,
+        viewport_y,
+        scale,
+        width,
+        height,
+        dpr,
+        ..
     } = request;
     if !viewport_x.is_finite()
         || !viewport_y.is_finite()
@@ -129,14 +138,20 @@ pub(super) fn export_bounds(
     contents_only: bool,
 ) -> Option<(f32, f32, f32, f32)> {
     pool.get(id)?;
-    let mut stack = vec![id];
+    let roots = [id];
+    let mut walk = SceneWalk::new(
+        pool,
+        &roots,
+        SceneWalkOptions {
+            follow_instance_variants: false,
+            visible_only: false,
+        },
+    );
     let mut union: Option<(f32, f32, f32, f32)> = None;
-    let mut hops = 0usize;
-    while let Some(nid) = stack.pop() {
-        hops += 1;
-        if hops > 100_000 {
-            break;
-        }
+    while let Some(event) = walk.next_event().ok()? {
+        let SceneWalkEvent::Enter(nid) = event else {
+            continue;
+        };
         let Some(shape) = pool.get(nid) else { continue };
         if let Some(aabb) = pool
             .world_aabb(nid, modifiers)
@@ -155,9 +170,8 @@ pub(super) fn export_bounds(
             }
         }
         if contents_only {
-            break;
+            return union.map(|(l, t, r, b)| (l, t, r - l, b - t));
         }
-        stack.extend(pool.children_of(nid).iter().copied());
     }
     union.map(|(l, t, r, b)| (l, t, r - l, b - t))
 }
@@ -174,6 +188,24 @@ pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32
     Some((dw, dh))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SliceRasterGeometry {
+    pub(crate) device: (i32, i32),
+    pub(crate) exact_clip: (f32, f32),
+}
+
+/// Keep integer allocation and the exact authored crop together.
+pub(crate) fn slice_raster_geometry(w: f32, h: f32, scale: f32) -> Option<SliceRasterGeometry> {
+    let exact_clip = (w * scale, h * scale);
+    if !exact_clip.0.is_finite() || !exact_clip.1.is_finite() {
+        return None;
+    }
+    Some(SliceRasterGeometry {
+        device: export_device_size(w, h, scale)?,
+        exact_clip,
+    })
+}
+
 /// The composed WORLD matrix of `id`'s PARENT chain (root-down, EXCLUDING `id`'s
 /// own local matrix — `paint_subtree` applies that itself). Mirrors the crate's
 /// established world-matrix walk (`shapes_pool::parent_world_affine` /
@@ -181,7 +213,11 @@ pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32
 /// directly, since the export paint composes it with the world→surface CTM. The
 /// same hop cap guards a malformed parent cycle; an unknown ancestor (forward
 /// reference) is treated as root. Identity for a root-level node.
-pub(super) fn parent_world_matrix(pool: &dyn ShapeSource, modifiers: &Modifiers, id: u32) -> Matrix {
+pub(super) fn parent_world_matrix(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    id: u32,
+) -> Matrix {
     let mut chain: Vec<u32> = Vec::new();
     let mut current = match pool.get(id) {
         Some(s) => s,
@@ -209,20 +245,43 @@ pub(super) fn parent_world_matrix(pool: &dyn ShapeSource, modifiers: &Modifiers,
     world
 }
 
+/// World-to-Slice-local camera for a Slice region export. The complete scene is
+/// painted through this matrix, then the output surface crops it to the Slice's
+/// own local `w × h` box. This is the shared raster/vector region contract:
+/// compose first, crop last; the Slice never selects a subtree.
+pub(crate) fn slice_region_base(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    id: u32,
+    scale: f32,
+) -> Option<Matrix> {
+    let shape = pool.get(id)?;
+    if ExportFraming::for_kind(&shape.kind) != ExportFraming::DocumentRegion {
+        return None;
+    }
+    let eff = modifiers.effective_local(shape);
+    let world = parent_world_matrix(pool, modifiers, id) * local_matrix(&eff);
+    Some(Matrix::scale((scale, scale)) * world.invert()?)
+}
+
 mod encoded;
 mod job;
 mod pdf;
+pub(crate) use pdf::PdfExportQueue;
 pub(super) mod queue;
+mod region_resources;
 mod request;
 
 pub(super) use job::ExportJob;
-pub use queue::{ExportOutcome, ExportStatus};
-pub use request::{ExportRequestId, NodeExportRequest};
+pub use queue::{ExportOutcome, ExportStatus, RasterExportStatus};
 pub(super) use request::ExportRequest;
+pub use request::{ExportRequestId, NodeExportRequest};
 
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod resource_admission_tests_metal;
 /// Offscreen-export regressions that need a real GPU context (gated on the native
 /// Metal build). Two independent bugs are covered:
 ///   * text scrolled off-screen exported BLANK-of-text (the frame text cache

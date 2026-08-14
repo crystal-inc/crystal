@@ -4,6 +4,7 @@ import type {
   ExportTransport,
   TransportOutcome,
 } from '../ExportTransport';
+import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
 
 export type NativeExportInvoke = (
   command: string,
@@ -54,7 +55,12 @@ function remoteOutcome(value: unknown): TransportOutcome {
       detail: 'native host returned a malformed export outcome',
     };
   }
-  const outcome = value as { kind: unknown; bytes?: unknown; detail?: unknown };
+  const outcome = value as {
+    kind: unknown;
+    bytes?: unknown;
+    limit?: unknown;
+    detail?: unknown;
+  };
   switch (outcome.kind) {
     case 'completed': {
       const bytes = bytesFrom(outcome.bytes);
@@ -77,6 +83,22 @@ function remoteOutcome(value: unknown): TransportOutcome {
             ? outcome.detail
             : 'native host failed the export request',
       };
+    case 'resourceLimit':
+      return (outcome.limit === 'scene' || outcome.limit === 'bytes') &&
+        typeof outcome.detail === 'string'
+        ? { kind: 'resource-limit', limit: outcome.limit, detail: outcome.detail }
+        : {
+            kind: 'failed',
+            detail: 'native host returned a malformed resource-limit outcome',
+          };
+    case 'sceneCycle':
+      return {
+        kind: 'failed',
+        detail:
+          typeof outcome.detail === 'string'
+            ? outcome.detail
+            : 'render-core export scene contains a cycle',
+      };
     default:
       return {
         kind: 'failed',
@@ -87,23 +109,27 @@ function remoteOutcome(value: unknown): TransportOutcome {
 
 /**
  * Split the native host's framed PDF response:
- * `[report_len: u32 LE][report JSON, utf-8][pdf bytes]`.
+ * `[status: u8][report_len: u32 LE][report JSON, utf-8][pdf bytes]`.
  *
  * One call carries both because the report describes THAT export — a second
  * round trip could only describe a different one. `null` when the frame is too
  * short to be one, which the caller reads as an empty export rather than
  * guessing at the split.
  */
-function unframePdfExport(
-  framed: Uint8Array,
-): { readonly reportJson: string; readonly bytes: Uint8Array } | null {
-  if (framed.byteLength < 4) return null;
+function unframePdfExport(framed: Uint8Array): {
+  readonly status: number;
+  readonly reportJson: string;
+  readonly bytes: Uint8Array;
+} | null {
+  if (framed.byteLength < 5) return null;
   const view = new DataView(framed.buffer, framed.byteOffset, framed.byteLength);
-  const reportLen = view.getUint32(0, true);
-  const bodyStart = 4 + reportLen;
+  const status = view.getUint8(0);
+  const reportLen = view.getUint32(1, true);
+  const bodyStart = 5 + reportLen;
   if (bodyStart > framed.byteLength) return null;
   return {
-    reportJson: new TextDecoder().decode(framed.subarray(4, bodyStart)),
+    status,
+    reportJson: new TextDecoder().decode(framed.subarray(5, bodyStart)),
     bytes: framed.slice(bodyStart),
   };
 }
@@ -209,15 +235,30 @@ export class NativeExportTransport implements ExportTransport {
       (value) => {
         const framed = bytesFrom(value);
         const unframed = framed ? unframePdfExport(framed) : null;
-        return unframed && unframed.bytes.length > 0
-          ? {
-              kind: 'completed',
-              bytes: unframed.bytes,
-              reportJson: unframed.reportJson,
-            }
+        if (!unframed) {
+          return {
+            kind: 'failed',
+            detail: 'native host returned a malformed PDF response',
+          };
+        }
+        const terminal = decodePdfTerminalStatus(unframed.status);
+        if (terminal.kind === 'completed') {
+          return unframed.bytes.length > 0
+            ? {
+                kind: 'completed',
+                bytes: unframed.bytes,
+                reportJson: unframed.reportJson,
+              }
+            : {
+                kind: 'failed',
+                detail: 'native host produced an empty PDF buffer',
+              };
+        }
+        return terminal.kind === 'error'
+          ? { ...terminal.outcome, reportJson: unframed.reportJson }
           : {
               kind: 'failed',
-              detail: 'native host produced an empty PDF buffer',
+              detail: 'native host PDF export returned an unknown terminal status',
             };
       },
       (error) => {
