@@ -95,7 +95,10 @@ describe('TokenDomain', () => {
 
     expect(
       TOKEN_DOMAIN.prepare(
-        { type: 'number', value: { type: 'number', source: '100 / {scale}' } },
+        {
+          type: 'number',
+          value: { type: 'number', source: '100 / ({scale} - 1)' },
+        },
         {
           values: new Map([
             ['scale', { type: 'number' as const, source: '2' }],
@@ -106,9 +109,44 @@ describe('TokenDomain', () => {
 
     expect(
       TOKEN_DOMAIN.prepare(
+        { type: 'number', value: { type: 'number', source: '{scale} + 1' } },
+        {
+          values: new Map([
+            ['scale', { type: 'string' as const, source: '2' }],
+          ]),
+        },
+      ).ok,
+    ).toBe(false);
+
+    expect(
+      TOKEN_DOMAIN.prepare(
         {
           type: 'textCase',
           value: { type: 'textCase', source: '{choice}' },
+        },
+        {
+          values: new Map([
+            ['choice', { type: 'string' as const, source: 'sideways' }],
+          ]),
+        },
+      ).ok,
+    ).toBe(false);
+
+    expect(
+      TOKEN_DOMAIN.prepare(
+        {
+          type: 'typography',
+          value: {
+            type: 'typography',
+            parts: {
+              fontFamily: 'Inter',
+              fontSize: '16',
+              fontWeight: '400',
+              lineHeight: '24',
+              letterSpacing: '0',
+              textCase: '{choice}',
+            },
+          },
         },
         {
           values: new Map([

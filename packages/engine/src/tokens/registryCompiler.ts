@@ -1,5 +1,9 @@
 import { parseSource } from '../variables/source/parseSource';
-import { evaluateExpression } from '../variables/resolution/expression';
+import {
+  EXPRESSION_WHITELIST,
+  hardenedParser,
+} from '../variables/source/hardenedParser';
+import { substituteReferences } from '../variables/source/references';
 import { validateVariableValue } from '../variables/validation';
 import type { AnyVariableValue, VariableType } from '../variables/types';
 import { TOKEN_PROPERTY_CONTRACTS } from './propertyContracts';
@@ -83,10 +87,25 @@ function validateAuthoredSource(
     return authoring.functions.includes('reference');
   }
   if (parsed.kind === 'expression') {
-    return (
-      authoring.functions.includes('arithmetic') &&
-      evaluateExpression(parsed.expr, () => 1) !== undefined
-    );
+    if (!authoring.functions.includes('arithmetic')) return false;
+    let index = 0;
+    const placeholders = new Set<string>();
+    const substituted = substituteReferences(parsed.expr, () => {
+      const placeholder = `__ref_${index++}`;
+      placeholders.add(placeholder);
+      return placeholder;
+    });
+    try {
+      const expression = hardenedParser.parse(substituted);
+      return expression
+        .symbols()
+        .every(
+          (symbol) =>
+            placeholders.has(symbol) || EXPRESSION_WHITELIST.has(symbol),
+        );
+    } catch {
+      return false;
+    }
   }
   if (authoring.kind === 'fields') return false;
   if (authoring.kind === 'number-source' && parsed.value.type === 'dimension') {
