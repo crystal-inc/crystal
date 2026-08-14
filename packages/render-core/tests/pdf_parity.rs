@@ -38,9 +38,9 @@ use skia_safe::{
 };
 
 use render_core::export::pdf::{
-    effect_subtree_island_geometry, emit_pdf, emit_slice_region_pdf, DegradationCode, ExportReport,
-    NoEffects, NoImages, PdfEffectRasterizer, PdfExportError, PdfImageResolver, RasterIsland,
-    SkiaTypefaceEmbedder,
+    effect_subtree_island_geometry, emit_pdf, emit_slice_region_pdf, DegradationCode,
+    EffectSubtreeBoundsPlan, EffectSubtreeProjection, ExportReport, NoEffects, NoImages,
+    PdfEffectRasterizer, PdfExportError, PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
 };
 use render_core::render::images::{EmptyImageProvider, ImageProvider};
 use render_core::render::instances::EmptyInstanceProvider;
@@ -51,8 +51,8 @@ use render_core::scene::paint_data::{
     BlendMode, Effect, EffectKind, Fill, GradientStop, ImageFit, ImageRef, Paint as ScenePaint,
     Stroke, StrokeCap, StrokePosition,
 };
-use render_core::scene::shape::{Kind, Shape};
-use render_core::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+use render_core::scene::shape::{InstanceNodeOverride, InstanceOverrides, Kind, PropValue, Shape};
+use render_core::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 use render_core::text::fonts::FontStore;
 
 // ─── palette ────────────────────────────────────────────────────────────────
@@ -125,7 +125,12 @@ fn scene_filled_rect() -> Scene {
     let mut rect = base_shape(1, Kind::Rect, 0.0, 0.0, 120.0, 90.0);
     rect.fills = vec![solid_fill(RED)];
     pool.upsert(rect);
-    Scene { pool, root: 1, page_w: 120.0, page_h: 90.0 }
+    Scene {
+        pool,
+        root: 1,
+        page_w: 120.0,
+        page_h: 90.0,
+    }
 }
 
 fn scene_rounded_rect_stroke() -> Scene {
@@ -135,7 +140,12 @@ fn scene_rounded_rect_stroke() -> Scene {
     rect.fills = vec![solid_fill(RED)];
     rect.strokes = vec![centered_stroke(BLUE, 6.0)];
     pool.upsert(rect);
-    Scene { pool, root: 1, page_w: 120.0, page_h: 90.0 }
+    Scene {
+        pool,
+        root: 1,
+        page_w: 120.0,
+        page_h: 90.0,
+    }
 }
 
 fn scene_linear_gradient() -> Scene {
@@ -147,15 +157,26 @@ fn scene_linear_gradient() -> Scene {
         opacity: 1.0,
         paint: ScenePaint::Linear {
             stops: vec![
-                GradientStop { position: 0.0, rgba: RED },
-                GradientStop { position: 1.0, rgba: BLUE },
+                GradientStop {
+                    position: 0.0,
+                    rgba: RED,
+                },
+                GradientStop {
+                    position: 1.0,
+                    rgba: BLUE,
+                },
             ],
             angle: 0.0,
             transform: None,
         },
     }];
     pool.upsert(rect);
-    Scene { pool, root: 1, page_w: 120.0, page_h: 90.0 }
+    Scene {
+        pool,
+        root: 1,
+        page_w: 120.0,
+        page_h: 90.0,
+    }
 }
 
 fn scene_radial_gradient() -> Scene {
@@ -167,8 +188,14 @@ fn scene_radial_gradient() -> Scene {
         opacity: 1.0,
         paint: ScenePaint::Radial {
             stops: vec![
-                GradientStop { position: 0.0, rgba: RED },
-                GradientStop { position: 1.0, rgba: BLUE },
+                GradientStop {
+                    position: 0.0,
+                    rgba: RED,
+                },
+                GradientStop {
+                    position: 1.0,
+                    rgba: BLUE,
+                },
             ],
             center: (0.5, 0.5),
             radius: (0.5, 0.5),
@@ -176,7 +203,12 @@ fn scene_radial_gradient() -> Scene {
         },
     }];
     pool.upsert(rect);
-    Scene { pool, root: 1, page_w: 100.0, page_h: 100.0 }
+    Scene {
+        pool,
+        root: 1,
+        page_w: 100.0,
+        page_h: 100.0,
+    }
 }
 
 /// A clipping frame (red) with a child (blue) that overflows it bottom-right. The
@@ -191,7 +223,12 @@ fn scene_clipped_subtree() -> Scene {
     child.parent = 1;
     child.fills = vec![solid_fill(BLUE)];
     pool.upsert(child);
-    Scene { pool, root: 1, page_w: 80.0, page_h: 80.0 }
+    Scene {
+        pool,
+        root: 1,
+        page_w: 80.0,
+        page_h: 80.0,
+    }
 }
 
 /// A non-clipping frame with three differently-shaped children at distinct
@@ -214,7 +251,12 @@ fn scene_multi_shape() -> Scene {
     rr.corner_radius = [12.0, 12.0, 12.0, 12.0];
     rr.fills = vec![solid_fill(BLUE)];
     pool.upsert(rr);
-    Scene { pool, root: 1, page_w: 200.0, page_h: 150.0 }
+    Scene {
+        pool,
+        root: 1,
+        page_w: 200.0,
+        page_h: 150.0,
+    }
 }
 
 /// An image node whose asset is a uniform GREEN 2×2 (uniform → no interpolation
@@ -223,9 +265,18 @@ fn scene_multi_shape() -> Scene {
 fn scene_image() -> Scene {
     let mut pool = ShapesPool::new();
     let mut img = base_shape(1, Kind::Image, 0.0, 0.0, 60.0, 60.0);
-    img.image = Some(ImageRef { asset_id: 7, fit: ImageFit::Fill, ..Default::default() });
+    img.image = Some(ImageRef {
+        asset_id: 7,
+        fit: ImageFit::Fill,
+        ..Default::default()
+    });
     pool.upsert(img);
-    Scene { pool, root: 1, page_w: 60.0, page_h: 60.0 }
+    Scene {
+        pool,
+        root: 1,
+        page_w: 60.0,
+        page_h: 60.0,
+    }
 }
 
 /// A degraded-gradient scene: `angular`/`diamond` fills the emitter FLATTENS to a
@@ -241,7 +292,12 @@ fn scene_gradient_of(paint: ScenePaint) -> Scene {
         paint,
     }];
     pool.upsert(rect);
-    Scene { pool, root: 1, page_w: 100.0, page_h: 100.0 }
+    Scene {
+        pool,
+        root: 1,
+        page_w: 100.0,
+        page_h: 100.0,
+    }
 }
 
 fn scene_solid_of(rgba: u32) -> Scene {
@@ -249,7 +305,12 @@ fn scene_solid_of(rgba: u32) -> Scene {
     let mut rect = base_shape(1, Kind::Rect, 0.0, 0.0, 100.0, 100.0);
     rect.fills = vec![solid_fill(rgba)];
     pool.upsert(rect);
-    Scene { pool, root: 1, page_w: 100.0, page_h: 100.0 }
+    Scene {
+        pool,
+        root: 1,
+        page_w: 100.0,
+        page_h: 100.0,
+    }
 }
 
 // ─── PDF emit → hayro raster → PNG ────────────────────────────────────────────
@@ -356,7 +417,13 @@ fn decode(png: &[u8]) -> (u32, u32, Vec<u8>) {
     let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
     let mut buf = vec![0u8; (w * h * 4) as usize];
     assert!(
-        img.read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0), skia_safe::image::CachingHint::Allow),
+        img.read_pixels(
+            &info,
+            &mut buf,
+            (w * 4) as usize,
+            (0, 0),
+            skia_safe::image::CachingHint::Allow
+        ),
         "read_pixels"
     );
     (w as u32, h as u32, buf)
@@ -459,21 +526,30 @@ fn filled_rect_pdf_matches_raster() {
 fn rounded_rect_with_stroke_pdf_matches_raster() {
     // A CENTER stroke needs no alignment approximation — a lossless degrade report.
     let (s, report) = parity(&scene_rounded_rect_stroke(), 3.0);
-    assert!(report.degradations.is_empty(), "center stroke + rounded rect is lossless");
+    assert!(
+        report.degradations.is_empty(),
+        "center stroke + rounded rect is lossless"
+    );
     assert_parity("rounded_rect_stroke", s);
 }
 
 #[test]
 fn linear_gradient_pdf_matches_raster() {
     let (s, report) = parity(&scene_linear_gradient(), 3.0);
-    assert!(report.degradations.is_empty(), "linear gradient is lossless");
+    assert!(
+        report.degradations.is_empty(),
+        "linear gradient is lossless"
+    );
     assert_parity("linear_gradient", s);
 }
 
 #[test]
 fn radial_gradient_pdf_matches_raster() {
     let (s, report) = parity(&scene_radial_gradient(), 3.0);
-    assert!(report.degradations.is_empty(), "radial gradient is lossless");
+    assert!(
+        report.degradations.is_empty(),
+        "radial gradient is lossless"
+    );
     assert_parity("radial_gradient", s);
 }
 
@@ -487,7 +563,10 @@ fn clipped_subtree_pdf_matches_raster() {
 #[test]
 fn multi_shape_composition_pdf_matches_raster() {
     let (s, report) = parity(&scene_multi_shape(), 3.0);
-    assert!(report.degradations.is_empty(), "multi-shape solids are lossless");
+    assert!(
+        report.degradations.is_empty(),
+        "multi-shape solids are lossless"
+    );
     assert_parity("multi_shape", s);
 }
 
@@ -561,7 +640,11 @@ fn slice_region_pdf_matches_full_scene_raster_with_exact_crop_and_order() {
             bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
         },
     );
-    assert_eq!((rendered.width(), rendered.height()), (300, 240), "exact 100×80 page");
+    assert_eq!(
+        (rendered.width(), rendered.height()),
+        (300, 240),
+        "exact 100×80 page"
+    );
     let pdf_png = rendered.into_png().expect("Slice PDF png");
 
     let mut surface = surfaces::raster_n32_premul((300, 240)).expect("reference surface");
@@ -672,7 +755,10 @@ fn slice_region_pdf_keeps_overflowing_children_of_an_effect_island() {
     pool.upsert(base_shape(3, Kind::Slice, 0.0, 0.0, 100.0, 100.0));
 
     let modifiers = Modifiers::new();
-    let effects = RasterizeEffects { pool: &pool, scale: 3.0 };
+    let effects = RasterizeEffects {
+        pool: &pool,
+        scale: 3.0,
+    };
     let (bytes, report) = emit_slice_region_pdf(
         &pool,
         &modifiers,
@@ -746,7 +832,10 @@ fn slice_region_pdf_keeps_overflowing_variant_descendants_in_an_instance_island(
     pool.upsert(base_shape(2, Kind::Slice, 0.0, 0.0, 120.0, 100.0));
 
     let modifiers = Modifiers::new();
-    let effects = RasterizeEffects { pool: &pool, scale: 3.0 };
+    let effects = RasterizeEffects {
+        pool: &pool,
+        scale: 3.0,
+    };
     let (bytes, report) = emit_slice_region_pdf(
         &pool,
         &modifiers,
@@ -803,6 +892,117 @@ fn slice_region_pdf_keeps_overflowing_variant_descendants_in_an_instance_island(
     );
 }
 
+#[test]
+fn instance_island_projection_keeps_revealed_and_swapped_overflow() {
+    const VISIBLE_DEF: u32 = 70;
+    const SWAP_DEF: u32 = 80;
+
+    let mut pool = ShapesPool::new();
+    let mut outer_variant = base_shape(10, Kind::Frame, 500.0, 500.0, 30.0, 70.0);
+    outer_variant.effects = vec![layer_blur_effect()];
+    pool.upsert(outer_variant);
+
+    let mut revealed = base_shape(11, Kind::Rect, 55.0, 5.0, 45.0, 25.0);
+    revealed.parent = 10;
+    revealed.visible = false;
+    revealed.component_prop_refs = Some([Some(VISIBLE_DEF), None, None]);
+    revealed.fills = vec![solid_fill(RED)];
+    pool.upsert(revealed);
+
+    let mut nested = base_shape(12, Kind::Instance, 5.0, 35.0, 20.0, 20.0);
+    nested.parent = 10;
+    nested.instance_variant = Some(20);
+    nested.component_prop_refs = Some([None, None, Some(SWAP_DEF)]);
+    pool.upsert(nested);
+
+    pool.upsert(base_shape(20, Kind::Frame, 600.0, 600.0, 20.0, 20.0));
+    let mut swapped_variant = base_shape(30, Kind::Frame, 700.0, 700.0, 20.0, 20.0);
+    swapped_variant.rotation = 11.0;
+    pool.upsert(swapped_variant);
+    let mut swapped_overflow = base_shape(31, Kind::Rect, 45.0, 0.0, 55.0, 25.0);
+    swapped_overflow.parent = 30;
+    swapped_overflow.fills = vec![solid_fill(BLUE)];
+    pool.upsert(swapped_overflow);
+
+    let mut instance = base_shape(1, Kind::Instance, 10.0, 10.0, 30.0, 70.0);
+    instance.instance_variant = Some(10);
+    instance.component_props = Some(vec![
+        (VISIBLE_DEF, PropValue::Bool(true)),
+        (SWAP_DEF, PropValue::Ref(30)),
+    ]);
+    pool.upsert(instance);
+    pool.upsert(base_shape(2, Kind::Slice, 0.0, 0.0, 130.0, 90.0));
+
+    let text = EmptyTextLayoutProvider;
+    let projected = ProjectedRasterizeEffects::new(&pool, pool.roots(), &text, 3.0);
+    let legacy = RasterizeEffects {
+        pool: &pool,
+        scale: 3.0,
+    };
+    let modifiers = Modifiers::new();
+
+    let render_pdf = |effects: &dyn PdfEffectRasterizer| {
+        let (bytes, _) = emit_slice_region_pdf(
+            &pool,
+            &modifiers,
+            2,
+            &Matrix::default(),
+            &NoImages,
+            effects,
+            &mut HashMap::new(),
+            &mut SkiaTypefaceEmbedder::new(),
+        )
+        .expect("emit override-aware instance PDF");
+        let pdf = Pdf::new(Arc::new(bytes)).expect("parse override-aware PDF");
+        render(
+            &pdf.pages()[0],
+            &RenderCache::new(),
+            &InterpreterSettings::default(),
+            &RenderSettings {
+                x_scale: 3.0,
+                y_scale: 3.0,
+                width: None,
+                height: None,
+                bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+            },
+        )
+        .into_png()
+        .expect("override-aware PDF png")
+    };
+
+    let mut surface = surfaces::raster_n32_premul((390, 270)).expect("reference surface");
+    paint_export_roots(
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &text,
+        pool.roots(),
+        &Matrix::scale((3.0, 3.0)),
+        3.0,
+        Color::WHITE,
+    );
+    let reference = surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("reference png")
+        .as_bytes()
+        .to_vec();
+
+    let legacy_ssim = ssim(&render_pdf(&legacy), &reference);
+    eprintln!("[pdf-parity sensitivity] legacy instance override SSIM = {legacy_ssim:.4}");
+    assert!(
+        legacy_ssim < PARITY_SSIM,
+        "sensitivity: base-scene bounds must crop override overflow (SSIM {legacy_ssim:.4})"
+    );
+    assert_parity(
+        "instance_override_projection",
+        ssim(&render_pdf(&projected), &reference),
+    );
+}
+
 /// A uniform-green image node. Reference side holds a matching 2×2 green Skia
 /// raster; the emit side resolves the same bytes into a PDF image XObject.
 #[test]
@@ -824,8 +1024,14 @@ fn image_node_pdf_matches_raster() {
 fn angular_gradient_pdf_matches_the_flattened_solid_intent() {
     let angular = ScenePaint::Angular {
         stops: vec![
-            GradientStop { position: 0.0, rgba: RED },
-            GradientStop { position: 1.0, rgba: BLUE },
+            GradientStop {
+                position: 0.0,
+                rgba: RED,
+            },
+            GradientStop {
+                position: 1.0,
+                rgba: BLUE,
+            },
         ],
         center: (0.5, 0.5),
         angle: 0.0,
@@ -847,8 +1053,14 @@ fn angular_gradient_pdf_matches_the_flattened_solid_intent() {
 fn diamond_gradient_pdf_matches_the_flattened_solid_intent() {
     let diamond = ScenePaint::Diamond {
         stops: vec![
-            GradientStop { position: 0.0, rgba: RED },
-            GradientStop { position: 1.0, rgba: BLUE },
+            GradientStop {
+                position: 0.0,
+                rgba: RED,
+            },
+            GradientStop {
+                position: 1.0,
+                rgba: BLUE,
+            },
         ],
         center: (0.5, 0.5),
         radius: (0.5, 0.5),
@@ -886,7 +1098,12 @@ fn scene_effect(effect: Effect) -> Scene {
     rect.fills = vec![solid_fill(RED)];
     rect.effects = vec![effect];
     pool.upsert(rect);
-    Scene { pool, root: 1, page_w: 200.0, page_h: 200.0 }
+    Scene {
+        pool,
+        root: 1,
+        page_w: 200.0,
+        page_h: 200.0,
+    }
 }
 
 fn drop_shadow_effect() -> Effect {
@@ -934,17 +1151,132 @@ struct RasterizeEffects<'a> {
     scale: f32,
 }
 
+struct RasterizeEffectsWithText<'a> {
+    pool: &'a ShapesPool,
+    text: &'a dyn render_core::render::text::TextLayoutProvider,
+    scale: f32,
+}
+
+impl PdfEffectRasterizer for RasterizeEffectsWithText<'_> {
+    fn rasterize(&self, id: u32) -> Option<RasterIsland> {
+        let modifiers = Modifiers::new();
+        let geo = effect_subtree_island_geometry(self.pool, &modifiers, id, self.text, self.scale)?;
+        let mut surface = surfaces::raster_n32_premul((geo.dev_w, geo.dev_h))?;
+        paint_export_subtree(
+            surface.canvas(),
+            self.pool,
+            &modifiers,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &FontStore::with_bundled(),
+            self.text,
+            id,
+            &geo.base,
+            self.scale,
+            Color::TRANSPARENT,
+        );
+        let image = surface.image_snapshot();
+        let (w, h) = (image.width(), image.height());
+        let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut rgba = vec![0; (w * h * 4) as usize];
+        image
+            .read_pixels(
+                &info,
+                &mut rgba,
+                (w * 4) as usize,
+                (0, 0),
+                skia_safe::image::CachingHint::Allow,
+            )
+            .then_some(RasterIsland {
+                rgba,
+                px_w: w as u32,
+                px_h: h as u32,
+                local_rect: geo.local_rect,
+            })
+    }
+}
+
+/// Regression seam for production's export-owned projection: bounds and paint
+/// consume the same override-applied shapes and virtual instance edges.
+struct ProjectedRasterizeEffects<'a> {
+    projection: EffectSubtreeProjection<'a>,
+    bounds: EffectSubtreeBoundsPlan,
+    modifiers: Modifiers,
+    scale: f32,
+}
+
+impl<'a> ProjectedRasterizeEffects<'a> {
+    fn new(
+        pool: &'a ShapesPool,
+        roots: &[u32],
+        text: &'a dyn render_core::render::text::TextLayoutProvider,
+        scale: f32,
+    ) -> Self {
+        let modifiers = Modifiers::new();
+        let projection = EffectSubtreeProjection::build(pool, &modifiers, roots, text)
+            .expect("build override-applied PDF projection");
+        let bounds = EffectSubtreeBoundsPlan::build(
+            &projection,
+            &modifiers,
+            projection.roots(),
+            &projection,
+        )
+        .expect("build projected subtree bounds once");
+        Self {
+            projection,
+            bounds,
+            modifiers,
+            scale,
+        }
+    }
+}
+
+impl PdfEffectRasterizer for ProjectedRasterizeEffects<'_> {
+    fn rasterize(&self, id: u32) -> Option<RasterIsland> {
+        let projected_id = self.projection.projected_id(id)?;
+        let geo =
+            self.bounds
+                .geometry(&self.projection, &self.modifiers, projected_id, self.scale)?;
+        let mut surface = surfaces::raster_n32_premul((geo.dev_w, geo.dev_h))?;
+        paint_export_subtree(
+            surface.canvas(),
+            &self.projection,
+            &self.modifiers,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &FontStore::with_bundled(),
+            &self.projection,
+            projected_id,
+            &geo.base,
+            self.scale,
+            Color::TRANSPARENT,
+        );
+        let image = surface.image_snapshot();
+        let (w, h) = (image.width(), image.height());
+        let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut rgba = vec![0; (w * h * 4) as usize];
+        image
+            .read_pixels(
+                &info,
+                &mut rgba,
+                (w * 4) as usize,
+                (0, 0),
+                skia_safe::image::CachingHint::Allow,
+            )
+            .then_some(RasterIsland {
+                rgba,
+                px_w: w as u32,
+                px_h: h as u32,
+                local_rect: geo.local_rect,
+            })
+    }
+}
+
 impl PdfEffectRasterizer for RasterizeEffects<'_> {
     fn rasterize(&self, id: u32) -> Option<RasterIsland> {
         let modifiers = Modifiers::new();
         let text = EmptyTextLayoutProvider;
-        let geo = effect_subtree_island_geometry(
-            self.pool,
-            &modifiers,
-            id,
-            &text,
-            self.scale,
-        )?;
+        let geo = effect_subtree_island_geometry(self.pool, &modifiers, id, &text, self.scale)?;
         let mut surface = surfaces::raster_n32_premul((geo.dev_w, geo.dev_h))?;
         paint_export_subtree(
             surface.canvas(),
@@ -964,7 +1296,13 @@ impl PdfEffectRasterizer for RasterizeEffects<'_> {
         let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
         let mut buf = vec![0u8; (w * h * 4) as usize];
         image
-            .read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0), skia_safe::image::CachingHint::Allow)
+            .read_pixels(
+                &info,
+                &mut buf,
+                (w * 4) as usize,
+                (0, 0),
+                skia_safe::image::CachingHint::Allow,
+            )
             .then_some(())?;
         Some(RasterIsland {
             rgba: buf,
@@ -978,7 +1316,10 @@ impl PdfEffectRasterizer for RasterizeEffects<'_> {
 /// Emit an effect scene (islands baked at `scale`, displayed 1:1 by hayro) and SSIM
 /// it against render-core's own native raster of the same scene.
 fn effect_parity(scene: &Scene, scale: f32) -> (f64, ExportReport) {
-    let raster = RasterizeEffects { pool: &scene.pool, scale };
+    let raster = RasterizeEffects {
+        pool: &scene.pool,
+        scale,
+    };
     let (pdf_png, pw, ph, report) = pdf_raster_fx(scene, scale, &NoImages, &raster);
     let ref_png = skia_reference_raster(scene, pw, ph, &EmptyImageProvider);
     (ssim(&pdf_png, &ref_png), report)
@@ -997,14 +1338,20 @@ fn drop_shadow_effect_pdf_rasterizes_and_matches_raster() {
 #[test]
 fn inner_shadow_effect_pdf_rasterizes_and_matches_raster() {
     let (s, report) = effect_parity(&scene_effect(inner_shadow_effect()), 3.0);
-    assert!(report.has(DegradationCode::EffectRasterized), "inner shadow is raster-isolated");
+    assert!(
+        report.has(DegradationCode::EffectRasterized),
+        "inner shadow is raster-isolated"
+    );
     assert_parity("inner_shadow_effect", s);
 }
 
 #[test]
 fn layer_blur_effect_pdf_rasterizes_and_matches_raster() {
     let (s, report) = effect_parity(&scene_effect(layer_blur_effect()), 3.0);
-    assert!(report.has(DegradationCode::EffectRasterized), "layer blur is raster-isolated");
+    assert!(
+        report.has(DegradationCode::EffectRasterized),
+        "layer blur is raster-isolated"
+    );
     assert_parity("layer_blur_effect", s);
 }
 
@@ -1044,13 +1391,23 @@ fn oracle_has_teeth_against_a_position_error() {
     let mut ra = base_shape(1, Kind::Rect, 0.0, 0.0, 50.0, 100.0); // left half
     ra.fills = vec![solid_fill(RED)];
     a.upsert(ra);
-    let scene_a = Scene { pool: a, root: 1, page_w: 100.0, page_h: 100.0 };
+    let scene_a = Scene {
+        pool: a,
+        root: 1,
+        page_w: 100.0,
+        page_h: 100.0,
+    };
 
     let mut b = ShapesPool::new();
     let mut rb = base_shape(1, Kind::Rect, 50.0, 0.0, 50.0, 100.0); // right half
     rb.fills = vec![solid_fill(RED)];
     b.upsert(rb);
-    let scene_b = Scene { pool: b, root: 1, page_w: 100.0, page_h: 100.0 };
+    let scene_b = Scene {
+        pool: b,
+        root: 1,
+        page_w: 100.0,
+        page_h: 100.0,
+    };
 
     let (pdf_png, pw, ph, _) = pdf_raster(&scene_a, 3.0, &NoImages);
     let wrong_ref = skia_reference_raster(&scene_b, pw, ph, &EmptyImageProvider);
@@ -1149,8 +1506,31 @@ impl render_core::render::text::TextLayoutProvider for MapTextLayout {
     }
 }
 
+struct OverrideMapTextLayout {
+    base: HashMap<u32, render_core::render::text::CachedText>,
+    overrides: HashMap<(u32, u64), render_core::render::text::CachedText>,
+}
+
+impl render_core::render::text::TextLayoutProvider for OverrideMapTextLayout {
+    fn layout(&self, node_id: u32) -> Option<&render_core::render::text::CachedText> {
+        self.base.get(&node_id)
+    }
+
+    fn layout_override(
+        &self,
+        node_id: u32,
+        text_hash: u64,
+    ) -> Option<&render_core::render::text::CachedText> {
+        self.overrides.get(&(node_id, text_hash))
+    }
+}
+
 /// A single-span Latin text node + a freshly laid-out `CachedText` (bundled Inter).
-fn text_scene_and_layout(s: &str, w: f32, h: f32) -> (Scene, HashMap<u32, render_core::render::text::CachedText>) {
+fn text_scene_and_layout(
+    s: &str,
+    w: f32,
+    h: f32,
+) -> (Scene, HashMap<u32, render_core::render::text::CachedText>) {
     use render_core::text::doc::{TextData, TextParagraph, TextSpan};
     let span = TextSpan {
         font_id: 0,
@@ -1185,19 +1565,21 @@ fn text_scene_and_layout(s: &str, w: f32, h: f32) -> (Scene, HashMap<u32, render
     };
     let mut shape = base_shape(1, Kind::Text, 0.0, 0.0, w, h);
     shape.text = Some(text.clone());
-    let cached = render_core::render::text::layout_text(
-        &FontStore::with_bundled(),
-        &text,
-        w,
-        h,
-        1,
-        None,
-    );
+    let cached =
+        render_core::render::text::layout_text(&FontStore::with_bundled(), &text, w, h, 1, None);
     let mut layout = HashMap::new();
     layout.insert(1, cached);
     let mut pool = ShapesPool::new();
     pool.upsert(shape);
-    (Scene { pool, root: 1, page_w: w, page_h: h }, layout)
+    (
+        Scene {
+            pool,
+            root: 1,
+            page_w: w,
+            page_h: h,
+        },
+        layout,
+    )
 }
 
 #[test]
@@ -1213,18 +1595,156 @@ fn effect_island_geometry_covers_fixed_height_text_overflow() {
     let provider = MapTextLayout(layout);
     let total_height = provider.0.get(&1).expect("text layout").total_height;
 
-    let geometry = effect_subtree_island_geometry(
-        &scene.pool,
-        &Modifiers::new(),
-        1,
-        &provider,
-        2.0,
-    )
-    .expect("text effect island geometry");
+    let geometry =
+        effect_subtree_island_geometry(&scene.pool, &Modifiers::new(), 1, &provider, 2.0)
+            .expect("text effect island geometry");
     let (_, y, _, height) = geometry.local_rect;
     assert!(
         y + height > total_height,
         "the blurred island must extend beyond the complete glyph layout"
+    );
+}
+
+#[test]
+fn instance_island_projection_uses_override_text_extent() {
+    use render_core::delta::generated_layout_v2::SECTION_BIT_TEXT;
+    use render_core::scene::paint_data::AutoResize;
+    use render_core::text::doc::{TextData, TextParagraph, TextSpan};
+
+    fn data(content: &str) -> TextData {
+        TextData {
+            auto_resize: AutoResize::Fixed,
+            paragraphs: vec![TextParagraph {
+                align: Default::default(),
+                list_style: Default::default(),
+                paragraph_spacing: 0.0,
+                paragraph_indent: 0.0,
+                list_level: 0,
+                spans: vec![TextSpan {
+                    font_id: 0,
+                    font_alias: "inter-400-normal".to_string(),
+                    pm_start: 0,
+                    text: content.to_string(),
+                    font_size: 18.0,
+                    font_weight: 400,
+                    color: 0x000000FF,
+                    letter_spacing: 0.0,
+                    letter_spacing_unit: Default::default(),
+                    line_height: 0.0,
+                    line_height_unit: Default::default(),
+                    italic: false,
+                    text_case: Default::default(),
+                    decoration: Default::default(),
+                    decoration_style: 0,
+                    decoration_color: 0,
+                    decoration_thickness: 0.0,
+                    decoration_offset: 0.0,
+                }],
+            }],
+            ..Default::default()
+        }
+    }
+
+    let base_data = data("A");
+    let override_data = data("Override text wraps into several visible lines below the base box");
+    let fonts = FontStore::with_bundled();
+    let base_layout =
+        render_core::render::text::layout_text(&fonts, &base_data, 80.0, 10.0, 1, None);
+    let override_layout =
+        render_core::render::text::layout_text(&fonts, &override_data, 80.0, 10.0, 1, None);
+    assert!(override_layout.total_height > base_layout.total_height + 30.0);
+    let provider = OverrideMapTextLayout {
+        base: HashMap::from([(11, base_layout)]),
+        overrides: HashMap::from([((11, 123), override_layout)]),
+    };
+
+    let mut pool = ShapesPool::new();
+    let mut variant = base_shape(10, Kind::Frame, 500.0, 500.0, 80.0, 10.0);
+    variant.effects = vec![layer_blur_effect()];
+    pool.upsert(variant);
+    let mut text_shape = base_shape(11, Kind::Text, 0.0, 0.0, 80.0, 10.0);
+    text_shape.parent = 10;
+    text_shape.text = Some(base_data);
+    pool.upsert(text_shape);
+    let mut instance = base_shape(1, Kind::Instance, 10.0, 10.0, 80.0, 10.0);
+    instance.instance_variant = Some(10);
+    instance.instance_overrides = Some(InstanceOverrides {
+        hash: 123,
+        records: vec![InstanceNodeOverride {
+            source_id: 11,
+            section_mask: SECTION_BIT_TEXT,
+            text: Some(override_data),
+            ..InstanceNodeOverride::default()
+        }],
+    });
+    pool.upsert(instance);
+    pool.upsert(base_shape(2, Kind::Slice, 0.0, 0.0, 110.0, 120.0));
+
+    let projected = ProjectedRasterizeEffects::new(&pool, pool.roots(), &provider, 3.0);
+    let legacy = RasterizeEffectsWithText {
+        pool: &pool,
+        text: &provider,
+        scale: 3.0,
+    };
+    let modifiers = Modifiers::new();
+    let render_pdf = |effects: &dyn PdfEffectRasterizer| {
+        let (bytes, _) = emit_slice_region_pdf(
+            &pool,
+            &modifiers,
+            2,
+            &Matrix::default(),
+            &NoImages,
+            effects,
+            &mut HashMap::new(),
+            &mut SkiaTypefaceEmbedder::new(),
+        )
+        .expect("emit override-text PDF");
+        let pdf = Pdf::new(Arc::new(bytes)).expect("parse override-text PDF");
+        render(
+            &pdf.pages()[0],
+            &RenderCache::new(),
+            &InterpreterSettings::default(),
+            &RenderSettings {
+                x_scale: 3.0,
+                y_scale: 3.0,
+                width: None,
+                height: None,
+                bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+            },
+        )
+        .into_png()
+        .expect("override-text PDF png")
+    };
+
+    let mut surface = surfaces::raster_n32_premul((330, 360)).expect("reference surface");
+    paint_export_roots(
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &fonts,
+        &provider,
+        pool.roots(),
+        &Matrix::scale((3.0, 3.0)),
+        3.0,
+        Color::WHITE,
+    );
+    let reference = surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("reference png")
+        .as_bytes()
+        .to_vec();
+    let legacy_ssim = ssim(&render_pdf(&legacy), &reference);
+    eprintln!("[pdf-parity sensitivity] legacy override text SSIM = {legacy_ssim:.4}");
+    assert!(
+        legacy_ssim < PARITY_SSIM,
+        "sensitivity: base text extent must crop override glyphs (SSIM {legacy_ssim:.4})"
+    );
+    assert_parity(
+        "instance_override_text_projection",
+        ssim(&render_pdf(&projected), &reference),
     );
 }
 
@@ -1239,14 +1759,8 @@ fn effect_island_geometry_applies_an_instances_resolved_reach_once() {
     pool.upsert(instance);
     let text = EmptyTextLayoutProvider;
 
-    let geometry = effect_subtree_island_geometry(
-        &pool,
-        &Modifiers::new(),
-        1,
-        &text,
-        2.0,
-    )
-    .expect("instance effect island geometry");
+    let geometry = effect_subtree_island_geometry(&pool, &Modifiers::new(), 1, &text, 2.0)
+        .expect("instance effect island geometry");
     let reach = render_core::render::instances::resolved_painted_outset_per_side(
         &pool,
         pool.get(1).expect("instance"),
@@ -1356,8 +1870,14 @@ fn embedded_text_pdf_matches_raster() {
     let pdf_ink = ink_fraction(&pdf_png);
     let ref_ink = ink_fraction(&ref_png);
     eprintln!("[pdf-text-parity] pdf_ink={pdf_ink:.4} ref_ink={ref_ink:.4}");
-    assert!(pdf_ink > 0.01, "the embedded-font PDF must render visible text");
-    assert!(ref_ink > 0.01, "the reference raster must render visible text");
+    assert!(
+        pdf_ink > 0.01,
+        "the embedded-font PDF must render visible text"
+    );
+    assert!(
+        ref_ink > 0.01,
+        "the reference raster must render visible text"
+    );
 
     // The embedded glyphs render to the SAME shapes/positions as render-core's own
     // text raster. Two independent text rasterizers (Skia hinting/AA vs vello_cpu)

@@ -53,7 +53,7 @@ use super::convert::matrix_to_krilla;
 use super::effects::PdfEffectRasterizer;
 use super::image::PdfImageResolver;
 use super::report::{ExportReport, PdfExportError};
-use super::walk::emit_node;
+use super::walk::{emit_nodes, MAX_SCENE_WALK_VISITS};
 use super::EmitCtx;
 
 #[allow(clippy::too_many_arguments)]
@@ -69,12 +69,13 @@ fn emit_roots_pdf(
     text_layouts: &mut HashMap<u32, CachedText>,
     embedder: &mut dyn PdfFontEmbedder,
     framing: ExportFraming,
+    max_visits: usize,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
     let size = Size::from_wh(page_w, page_h).ok_or(PdfExportError::EmptyBounds)?;
 
     let mut report = ExportReport::default();
     let mut document = Document::new_with(serialize_settings());
-    let hard_error = {
+    let (walk_result, hard_error) = {
         let mut page = document.start_page_with(PageSettings::new(size));
         let mut surface = page.surface();
         surface.push_transform(&matrix_to_krilla(base));
@@ -89,18 +90,14 @@ fn emit_roots_pdf(
             framing,
             hard_error: None,
         };
-        for &root in roots {
-            if ctx.hard_error.is_some() {
-                break;
-            }
-            emit_node(&mut surface, &mut ctx, root);
-        }
+        let walk_result = emit_nodes(&mut surface, &mut ctx, roots, max_visits);
         let hard_error = ctx.hard_error;
         surface.pop();
         surface.finish();
         page.finish();
-        hard_error
+        (walk_result, hard_error)
     };
+    walk_result?;
     if let Some(err) = hard_error {
         return Err(err);
     }
@@ -139,8 +136,8 @@ fn serialize_settings() -> SerializeSettings {
 ///
 /// Returns the PDF bytes plus an `ExportReport` of every lossy conversion, or a
 /// typed `PdfExportError` for a hard failure (unknown / hidden root, degenerate
-/// bounds, a face that can't be embedded, serialization). Deterministic: the same
-/// scene emits byte-identical output.
+/// bounds, a malformed or over-budget scene walk, a face that can't be embedded,
+/// serialization). Deterministic: the same scene emits byte-identical output.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_pdf(
     pool: &ShapesPool,
@@ -153,6 +150,38 @@ pub fn emit_pdf(
     effects: &dyn PdfEffectRasterizer,
     text_layouts: &mut HashMap<u32, CachedText>,
     embedder: &mut dyn PdfFontEmbedder,
+) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+    emit_pdf_with_walk_limit(
+        pool,
+        modifiers,
+        root_id,
+        page_w,
+        page_h,
+        base,
+        images,
+        effects,
+        text_layouts,
+        embedder,
+        MAX_SCENE_WALK_VISITS,
+    )
+}
+
+/// Internal form used by sensitivity tests to exercise the production emitter
+/// with a small deterministic walk budget rather than constructing a 100k-node
+/// fixture. The public API always supplies [`MAX_SCENE_WALK_VISITS`].
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_pdf_with_walk_limit(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    root_id: u32,
+    page_w: f32,
+    page_h: f32,
+    base: &Matrix,
+    images: &dyn PdfImageResolver,
+    effects: &dyn PdfEffectRasterizer,
+    text_layouts: &mut HashMap<u32, CachedText>,
+    embedder: &mut dyn PdfFontEmbedder,
+    max_visits: usize,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
     let root = pool.get(root_id).ok_or(PdfExportError::UnknownNode)?;
     if !root.visible {
@@ -170,13 +199,14 @@ pub fn emit_pdf(
         text_layouts,
         embedder,
         ExportFraming::NodeSubtree,
+        max_visits,
     )
 }
 
 /// Emit the complete ordered document scene through a Slice's local region.
 /// The caller supplies the committed WORLD→SLICE-local matrix. The page's media
 /// box is the final crop, so artwork and effect islands are clipped after scene
-/// composition. Slice nodes are paintless in [`emit_node`], including the target
+/// composition. Slice nodes are paintless in [`emit_nodes`], including the target
 /// and overlapping Slice guides.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_slice_region_pdf(
@@ -188,6 +218,34 @@ pub fn emit_slice_region_pdf(
     effects: &dyn PdfEffectRasterizer,
     text_layouts: &mut HashMap<u32, CachedText>,
     embedder: &mut dyn PdfFontEmbedder,
+) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+    emit_slice_region_pdf_with_walk_limit(
+        pool,
+        modifiers,
+        slice_id,
+        world_to_slice,
+        images,
+        effects,
+        text_layouts,
+        embedder,
+        MAX_SCENE_WALK_VISITS,
+    )
+}
+
+/// Internal budget-injectable form of [`emit_slice_region_pdf`], kept at the
+/// emitter boundary so tests observe the same validation and all-or-nothing
+/// serialization outcome as callers of the public API.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_slice_region_pdf_with_walk_limit(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    slice_id: u32,
+    world_to_slice: &Matrix,
+    images: &dyn PdfImageResolver,
+    effects: &dyn PdfEffectRasterizer,
+    text_layouts: &mut HashMap<u32, CachedText>,
+    embedder: &mut dyn PdfFontEmbedder,
+    max_visits: usize,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
     let slice = pool.get(slice_id).ok_or(PdfExportError::UnknownNode)?;
     if ExportFraming::for_kind(&slice.kind) != ExportFraming::DocumentRegion {
@@ -206,5 +264,6 @@ pub fn emit_slice_region_pdf(
         text_layouts,
         embedder,
         ExportFraming::DocumentRegion,
+        max_visits,
     )
 }

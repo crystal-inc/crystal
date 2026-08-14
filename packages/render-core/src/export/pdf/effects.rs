@@ -12,17 +12,264 @@ use crate::render::effects::{
     subtree_effect_outset_per_side,
 };
 use crate::render::instances::snapshot_base_matrix;
-use crate::render::text::{text_extent_height, TextLayoutProvider};
+use crate::render::paint::OverrideContext;
+use crate::render::text::{override_text_hash, text_extent_height, CachedText, TextLayoutProvider};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shape::Shape;
-use crate::scene::shapes_pool::{local_affine, Aabb, ShapeSource};
+use crate::scene::shape::{Kind, Shape};
+use crate::scene::shapes_pool::{local_affine, Aabb, ShapeSource, ROOT_PARENT};
 
 /// The device cap for an effect island (same 4096² limit the raster export honors).
 /// An island whose reach-inflated box exceeds it in either axis is not baked — the
 /// failed island is reported honestly and the emitter preserves vector content
 /// without the unsupported effect.
 pub const MAX_EFFECT_ISLAND_PX: i32 = 4096;
+
+/// Export-owned, override-applied scene projection used by both island bounds and
+/// island paint. Every occurrence in an instance tree receives a distinct id, so
+/// two instances of one source variant can carry different visibility, swaps,
+/// appearance, and text without mutating or ambiguously keying the shared scene.
+///
+/// The projection is built once per PDF export. Instance policy is delegated to
+/// [`OverrideContext`], the same canonical lens used by the live paint walk; the
+/// materialized shapes then need no second override interpretation while baking.
+pub struct EffectSubtreeProjection<'a> {
+    shapes: HashMap<u32, Shape>,
+    children: HashMap<u32, Vec<u32>>,
+    roots: Vec<u32>,
+    source_roots: HashMap<u32, u32>,
+    text_keys: HashMap<u32, (u32, Option<u64>)>,
+    text: &'a dyn TextLayoutProvider,
+    visits: usize,
+}
+
+struct ProjectionPending {
+    source_id: u32,
+    projected_id: u32,
+    parent: u32,
+    overrides: Option<OverrideContext>,
+    structural: bool,
+}
+
+impl<'a> EffectSubtreeProjection<'a> {
+    /// Materialize the effective export scene. `None` means malformed/cyclic or
+    /// over-budget input; callers then omit all islands and the PDF emitter's
+    /// honest vector fallback keeps artwork visible.
+    pub fn build(
+        pool: &'a dyn ShapeSource,
+        modifiers: &Modifiers,
+        roots: &[u32],
+        text: &'a dyn TextLayoutProvider,
+    ) -> Option<Self> {
+        const MAX_VISITS: usize = 100_000;
+
+        let mut next_id = 1u32;
+        let mut allocate = || {
+            let id = next_id;
+            next_id = next_id.checked_add(1)?;
+            Some(id)
+        };
+        let mut projected_roots = Vec::with_capacity(roots.len());
+        let mut pending = Vec::with_capacity(roots.len());
+        for &source_id in roots.iter().rev() {
+            let projected_id = allocate()?;
+            projected_roots.push(projected_id);
+            pending.push(ProjectionPending {
+                source_id,
+                projected_id,
+                parent: ROOT_PARENT,
+                overrides: None,
+                structural: true,
+            });
+        }
+        projected_roots.reverse();
+
+        let mut shapes = HashMap::new();
+        let mut children = HashMap::new();
+        let mut source_roots = HashMap::new();
+        let mut text_keys = HashMap::new();
+        let mut visits = 0usize;
+
+        while let Some(job) = pending.pop() {
+            visits = visits.checked_add(1)?;
+            if visits > MAX_VISITS {
+                return None;
+            }
+            let Some(source) = pool.get(job.source_id) else {
+                continue;
+            };
+            let overridden = job
+                .overrides
+                .as_ref()
+                .and_then(|lens| lens.apply_shape(job.source_id, source));
+            let effective_source = overridden.as_ref().unwrap_or(source);
+            let mut effective = effective_source.clone();
+
+            // Match the live walk's instance-body rule: appearance sections on an
+            // instance are payload for the resolved variant root, not a second body.
+            if matches!(source.kind, Kind::Instance)
+                && (!effective.fills.is_empty()
+                    || !effective.strokes.is_empty()
+                    || !effective.effects.is_empty())
+            {
+                effective.fills.clear();
+                effective.strokes.clear();
+                effective.effects.clear();
+            }
+
+            effective.visible = job
+                .overrides
+                .as_ref()
+                .and_then(|lens| {
+                    effective
+                        .component_prop_refs
+                        .and_then(|refs| refs[0])
+                        .and_then(|definition| lens.resolve_visible(definition))
+                })
+                .unwrap_or(effective.visible);
+
+            let text_hash = job.overrides.as_ref().and_then(|lens| {
+                lens.normalized_text_hash(job.source_id).or_else(|| {
+                    effective
+                        .component_prop_refs
+                        .and_then(|refs| refs[1])
+                        .and_then(|definition| lens.resolve_text(definition))
+                        .map(override_text_hash)
+                })
+            });
+            text_keys.insert(job.projected_id, (job.source_id, text_hash));
+
+            let effective_local = modifiers.effective_local(&effective);
+            effective.x = effective_local.x;
+            effective.y = effective_local.y;
+            effective.w = effective_local.w;
+            effective.h = effective_local.h;
+            effective.rotation = effective_local.rotation;
+            effective.skew = effective_local.skew;
+            effective.flip_horizontal = effective_local.flip_horizontal;
+            effective.corner_radius = effective_local.corner_radius;
+
+            let structural_children = pool.children_of(job.source_id);
+            if structural_children.len() > MAX_VISITS.saturating_sub(visits) {
+                return None;
+            }
+            let mut projected_children = Vec::with_capacity(structural_children.len());
+            for _ in structural_children {
+                let child_id = allocate()?;
+                projected_children.push(child_id);
+            }
+            for (&child, &child_id) in structural_children
+                .iter()
+                .zip(projected_children.iter())
+                .rev()
+            {
+                pending.push(ProjectionPending {
+                    source_id: child,
+                    projected_id: child_id,
+                    parent: job.projected_id,
+                    overrides: job.overrides.clone(),
+                    structural: job.structural,
+                });
+            }
+            children.insert(job.projected_id, projected_children);
+
+            if job.structural {
+                source_roots
+                    .entry(job.source_id)
+                    .or_insert(job.projected_id);
+            }
+
+            if matches!(effective.kind, Kind::Instance) {
+                let swapped = job.overrides.as_ref().and_then(|lens| {
+                    source
+                        .component_prop_refs
+                        .and_then(|refs| refs[2])
+                        .and_then(|definition| lens.resolve_swap(definition))
+                });
+                if let Some(variant_id) = swapped.or(effective.instance_variant) {
+                    if pool.get(variant_id).is_some() {
+                        let projected_variant = allocate()?;
+                        let nested = OverrideContext::for_nested_instance(
+                            &effective,
+                            source,
+                            source.id,
+                            variant_id,
+                            job.overrides.as_ref(),
+                        );
+                        pending.push(ProjectionPending {
+                            source_id: variant_id,
+                            projected_id: projected_variant,
+                            parent: ROOT_PARENT,
+                            overrides: nested,
+                            structural: false,
+                        });
+                        effective.instance_variant = Some(projected_variant);
+                    } else {
+                        effective.instance_variant = None;
+                    }
+                }
+            }
+
+            // All override-bearing data has been projected. Clearing it prevents
+            // the bake walk from interpreting the same policy a second time.
+            effective.id = job.projected_id;
+            effective.parent = job.parent;
+            effective.component_prop_refs = None;
+            effective.component_props = None;
+            effective.instance_overrides = None;
+            effective.instance_appearance_overrides = 0;
+            shapes.insert(job.projected_id, effective);
+        }
+
+        Some(Self {
+            shapes,
+            children,
+            roots: projected_roots,
+            source_roots,
+            text_keys,
+            text,
+            visits,
+        })
+    }
+
+    pub fn projected_id(&self, source_id: u32) -> Option<u32> {
+        self.source_roots.get(&source_id).copied()
+    }
+
+    pub fn visits(&self) -> usize {
+        self.visits
+    }
+}
+
+impl ShapeSource for EffectSubtreeProjection<'_> {
+    fn get(&self, id: u32) -> Option<&Shape> {
+        self.shapes.get(&id)
+    }
+
+    fn children_of(&self, parent: u32) -> &[u32] {
+        if parent == ROOT_PARENT {
+            &self.roots
+        } else {
+            self.children.get(&parent).map(Vec::as_slice).unwrap_or(&[])
+        }
+    }
+
+    fn text_version(&self, id: u32) -> u64 {
+        self.text_keys
+            .get(&id)
+            .map(|(source, _)| *source as u64)
+            .unwrap_or(0)
+    }
+}
+
+impl TextLayoutProvider for EffectSubtreeProjection<'_> {
+    fn layout(&self, node_id: u32) -> Option<&CachedText> {
+        let (source, override_hash) = self.text_keys.get(&node_id)?;
+        override_hash
+            .and_then(|hash| self.text.layout_override(*source, hash))
+            .or_else(|| self.text.layout(*source))
+    }
+}
 
 /// A raster-isolated effect subtree (Task 5.5): the RGBA pixels of a node's subtree
 /// (with its non-vector effects — drop/inner shadow, layer blur — baked IN) plus the
@@ -163,183 +410,221 @@ pub fn effect_subtree_island_geometry(
     text_layout: &dyn TextLayoutProvider,
     scale: f32,
 ) -> Option<EffectIslandGeometry> {
-    const MAX_VISITS: usize = 100_000;
+    let plan = EffectSubtreeBoundsPlan::build(pool, modifiers, &[id], text_layout)?;
+    plan.geometry(pool, modifiers, id, scale)
+}
 
-    struct Frame {
-        id: u32,
-        entered: bool,
-        next_child: usize,
-        variant_scheduled: bool,
-    }
+/// One bottom-up visual-bounds pass for all effect/instance island candidates.
+/// Production builds this once over the override-applied projection, then every
+/// island lookup is O(1); target count can no longer multiply subtree-walk work.
+pub struct EffectSubtreeBoundsPlan {
+    bounds: HashMap<u32, Option<Aabb>>,
+    visits: usize,
+}
 
-    let root = pool.get(id)?;
-    let root_local = local_matrix(&modifiers.effective_local(root));
-    let mut stack = vec![Frame {
-        id,
-        entered: false,
-        next_child: 0,
-        variant_scheduled: false,
-    }];
-    let mut active = HashSet::new();
-    let mut complete = HashSet::new();
-    let mut bounds: HashMap<u32, Option<Aabb>> = HashMap::new();
-    let mut visits = 0usize;
+impl EffectSubtreeBoundsPlan {
+    pub fn build(
+        pool: &dyn ShapeSource,
+        modifiers: &Modifiers,
+        roots: &[u32],
+        text_layout: &dyn TextLayoutProvider,
+    ) -> Option<Self> {
+        const MAX_VISITS: usize = 100_000;
 
-    while !stack.is_empty() {
-        let frame_index = stack.len() - 1;
-        let nid = stack[frame_index].id;
-        if !stack[frame_index].entered {
-            visits += 1;
-            if visits > MAX_VISITS || active.contains(&nid) {
-                return None;
-            }
-            if complete.contains(&nid) {
-                continue;
-            }
-            let Some(shape) = pool.get(nid) else {
-                complete.insert(nid);
-                bounds.insert(nid, None);
-                stack.pop();
-                continue;
-            };
-            if !shape.visible {
-                complete.insert(nid);
-                bounds.insert(nid, None);
-                stack.pop();
-                continue;
-            }
-            let virtual_edges = usize::from(
-                matches!(shape.kind, crate::scene::shape::Kind::Instance)
-                    && shape.instance_variant.is_some(),
-            );
-            if pool.children_of(nid).len() + virtual_edges > MAX_VISITS.saturating_sub(visits) {
-                return None;
-            }
-            active.insert(nid);
-            stack[frame_index].entered = true;
-            continue;
+        struct Frame {
+            id: u32,
+            entered: bool,
+            next_child: usize,
+            variant_scheduled: bool,
         }
 
-        let children = pool.children_of(nid);
-        if stack[frame_index].next_child < children.len() {
-            let child = children[stack[frame_index].next_child];
-            stack[frame_index].next_child += 1;
-            if complete.contains(&child) {
-                continue;
-            }
-            if active.contains(&child) {
-                return None;
-            }
+        let mut stack = Vec::with_capacity(roots.len());
+        for &id in roots.iter().rev() {
             stack.push(Frame {
-                id: child,
+                id,
                 entered: false,
                 next_child: 0,
                 variant_scheduled: false,
             });
-            continue;
         }
+        let mut active = HashSet::new();
+        let mut complete = HashSet::new();
+        let mut bounds: HashMap<u32, Option<Aabb>> = HashMap::new();
+        let mut visits = 0usize;
 
-        if !stack[frame_index].variant_scheduled {
-            stack[frame_index].variant_scheduled = true;
-            let variant = pool.get(nid).and_then(|shape| {
-                matches!(shape.kind, crate::scene::shape::Kind::Instance)
-                    .then_some(shape.instance_variant)
-                    .flatten()
-            });
-            if let Some(variant) = variant {
-                if active.contains(&variant) {
+        while !stack.is_empty() {
+            let frame_index = stack.len() - 1;
+            let nid = stack[frame_index].id;
+            if !stack[frame_index].entered {
+                visits += 1;
+                if visits > MAX_VISITS || active.contains(&nid) {
                     return None;
                 }
-                if !complete.contains(&variant) {
-                    stack.push(Frame {
-                        id: variant,
-                        entered: false,
-                        next_child: 0,
-                        variant_scheduled: false,
-                    });
+                if complete.contains(&nid) {
+                    stack.pop();
                     continue;
                 }
+                let Some(shape) = pool.get(nid) else {
+                    complete.insert(nid);
+                    bounds.insert(nid, None);
+                    stack.pop();
+                    continue;
+                };
+                if !shape.visible {
+                    complete.insert(nid);
+                    bounds.insert(nid, None);
+                    stack.pop();
+                    continue;
+                }
+                let virtual_edges = usize::from(
+                    matches!(shape.kind, crate::scene::shape::Kind::Instance)
+                        && shape.instance_variant.is_some(),
+                );
+                if pool.children_of(nid).len() + virtual_edges > MAX_VISITS.saturating_sub(visits) {
+                    return None;
+                }
+                active.insert(nid);
+                stack[frame_index].entered = true;
+                continue;
             }
-        }
 
-        stack.pop();
-        active.remove(&nid);
-        complete.insert(nid);
-        let Some(shape) = pool.get(nid) else {
-            bounds.insert(nid, None);
-            continue;
-        };
-        let eff = modifiers.effective_local(shape);
-        let reach = body_painted_outset_per_side(shape);
-        let [left, top, right, bottom] = reach;
-        let body_height = if matches!(shape.kind, crate::scene::shape::Kind::Text) {
-            text_extent_height(
-                eff.h,
-                text_layout.layout(nid).map(|layout| layout.total_height),
-            )
-        } else {
-            eff.h
-        };
-        let mut union = valid_aabb(Aabb {
-            x: -left,
-            y: -top,
-            w: eff.w + left + right,
-            h: body_height + top + bottom,
-        });
-        let descendant_clip = (matches!(shape.kind, crate::scene::shape::Kind::Frame)
-            && shape.clip_content)
-            .then_some(Aabb {
-                x: 0.0,
-                y: 0.0,
-                w: eff.w,
-                h: eff.h,
-            });
-
-        for &child in pool.children_of(nid) {
-            let Some(Some(child_bounds)) = bounds.get(&child).copied() else {
+            let children = pool.children_of(nid);
+            if stack[frame_index].next_child < children.len() {
+                let child = children[stack[frame_index].next_child];
+                stack[frame_index].next_child += 1;
+                if complete.contains(&child) {
+                    continue;
+                }
+                if active.contains(&child) {
+                    return None;
+                }
+                stack.push(Frame {
+                    id: child,
+                    entered: false,
+                    next_child: 0,
+                    variant_scheduled: false,
+                });
                 continue;
-            };
-            let Some(child_shape) = pool.get(child) else {
-                continue;
-            };
-            let child_local = local_affine(&modifiers.effective_local(child_shape));
-            let mapped = child_local.map_rect_aabb_ltrb(
-                child_bounds.x,
-                child_bounds.y,
-                child_bounds.x + child_bounds.w,
-                child_bounds.y + child_bounds.h,
-            );
-            let visible = descendant_clip
-                .and_then(|clip| intersect_aabb(mapped, clip))
-                .or_else(|| descendant_clip.is_none().then_some(mapped));
-            union = union_aabb(union, visible);
-        }
+            }
 
-        if matches!(shape.kind, crate::scene::shape::Kind::Instance) {
-            if let Some(variant_id) = shape.instance_variant {
-                if let (Some(Some(variant_bounds)), Some(variant)) =
-                    (bounds.get(&variant_id).copied(), pool.get(variant_id))
-                {
-                    let variant_matrix = snapshot_base_matrix(variant.x, variant.y, 1.0)
-                        * local_matrix(&modifiers.effective_local(variant));
-                    union = union_aabb(union, map_matrix_aabb(&variant_matrix, variant_bounds));
+            if !stack[frame_index].variant_scheduled {
+                stack[frame_index].variant_scheduled = true;
+                let variant = pool.get(nid).and_then(|shape| {
+                    matches!(shape.kind, crate::scene::shape::Kind::Instance)
+                        .then_some(shape.instance_variant)
+                        .flatten()
+                });
+                if let Some(variant) = variant {
+                    if active.contains(&variant) {
+                        return None;
+                    }
+                    if !complete.contains(&variant) {
+                        stack.push(Frame {
+                            id: variant,
+                            entered: false,
+                            next_child: 0,
+                            variant_scheduled: false,
+                        });
+                        continue;
+                    }
                 }
             }
+
+            stack.pop();
+            active.remove(&nid);
+            complete.insert(nid);
+            let Some(shape) = pool.get(nid) else {
+                bounds.insert(nid, None);
+                continue;
+            };
+            let eff = modifiers.effective_local(shape);
+            let reach = body_painted_outset_per_side(shape);
+            let [left, top, right, bottom] = reach;
+            let body_height = if matches!(shape.kind, crate::scene::shape::Kind::Text) {
+                text_extent_height(
+                    eff.h,
+                    text_layout.layout(nid).map(|layout| layout.total_height),
+                )
+            } else {
+                eff.h
+            };
+            let mut union = valid_aabb(Aabb {
+                x: -left,
+                y: -top,
+                w: eff.w + left + right,
+                h: body_height + top + bottom,
+            });
+            let descendant_clip = (matches!(shape.kind, crate::scene::shape::Kind::Frame)
+                && shape.clip_content)
+                .then_some(Aabb {
+                    x: 0.0,
+                    y: 0.0,
+                    w: eff.w,
+                    h: eff.h,
+                });
+
+            for &child in pool.children_of(nid) {
+                let Some(Some(child_bounds)) = bounds.get(&child).copied() else {
+                    continue;
+                };
+                let Some(child_shape) = pool.get(child) else {
+                    continue;
+                };
+                let child_local = local_affine(&modifiers.effective_local(child_shape));
+                let mapped = child_local.map_rect_aabb_ltrb(
+                    child_bounds.x,
+                    child_bounds.y,
+                    child_bounds.x + child_bounds.w,
+                    child_bounds.y + child_bounds.h,
+                );
+                let visible = descendant_clip
+                    .and_then(|clip| intersect_aabb(mapped, clip))
+                    .or_else(|| descendant_clip.is_none().then_some(mapped));
+                union = union_aabb(union, visible);
+            }
+
+            if matches!(shape.kind, crate::scene::shape::Kind::Instance) {
+                if let Some(variant_id) = shape.instance_variant {
+                    if let (Some(Some(variant_bounds)), Some(variant)) =
+                        (bounds.get(&variant_id).copied(), pool.get(variant_id))
+                    {
+                        let variant_matrix = snapshot_base_matrix(variant.x, variant.y, 1.0)
+                            * local_matrix(&modifiers.effective_local(variant));
+                        union = union_aabb(union, map_matrix_aabb(&variant_matrix, variant_bounds));
+                    }
+                }
+            }
+
+            if let Some(mut subtree) = union {
+                let [left, top, right, bottom] = subtree_effect_outset_per_side(shape);
+                subtree.x -= left;
+                subtree.y -= top;
+                subtree.w += left + right;
+                subtree.h += top + bottom;
+                union = valid_aabb(subtree);
+            }
+            bounds.insert(nid, union);
         }
 
-        if let Some(mut subtree) = union {
-            let [left, top, right, bottom] = subtree_effect_outset_per_side(shape);
-            subtree.x -= left;
-            subtree.y -= top;
-            subtree.w += left + right;
-            subtree.h += top + bottom;
-            union = valid_aabb(subtree);
-        }
-        bounds.insert(nid, union);
+        Some(Self { bounds, visits })
     }
 
-    let local_rect = bounds.remove(&id).flatten()?;
-    effect_island_geometry_for_rect(local_rect, &root_local, scale)
+    pub fn geometry(
+        &self,
+        pool: &dyn ShapeSource,
+        modifiers: &Modifiers,
+        id: u32,
+        scale: f32,
+    ) -> Option<EffectIslandGeometry> {
+        let root = pool.get(id)?;
+        let root_local = local_matrix(&modifiers.effective_local(root));
+        let local_rect = self.bounds.get(&id).copied().flatten()?;
+        effect_island_geometry_for_rect(local_rect, &root_local, scale)
+    }
+
+    pub fn visits(&self) -> usize {
+        self.visits
+    }
 }
 
 fn map_matrix_aabb(matrix: &Matrix, bounds: Aabb) -> Option<Aabb> {
@@ -436,6 +721,7 @@ mod bounded_walk_tests {
     use super::*;
     use crate::render::text::EmptyTextLayoutProvider;
     use crate::scene::shape::Kind;
+    use crate::scene::shapes_pool::ShapesPool;
 
     struct WideSource {
         root: Shape,
@@ -489,5 +775,29 @@ mod bounded_walk_tests {
             source.get_calls.get() <= 2,
             "fanout must be rejected before child nodes are scheduled or visited"
         );
+    }
+
+    #[test]
+    fn repeated_completed_root_does_not_stall_the_bounds_plan() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 1,
+            kind: Kind::Rect,
+            visible: true,
+            w: 10.0,
+            h: 10.0,
+            ..Shape::default()
+        });
+
+        let plan = EffectSubtreeBoundsPlan::build(
+            &pool,
+            &Modifiers::new(),
+            &[1, 1],
+            &EmptyTextLayoutProvider,
+        )
+        .expect("a repeated completed node is reused, not re-entered");
+
+        assert_eq!(plan.visits(), 2);
+        assert!(plan.geometry(&pool, &Modifiers::new(), 1, 1.0).is_some());
     }
 }

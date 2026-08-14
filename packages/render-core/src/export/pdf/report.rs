@@ -16,6 +16,12 @@ pub enum PdfExportError {
     HiddenRoot,
     /// The export bounds are degenerate (≤ 0 in either axis) — no page to draw.
     EmptyBounds,
+    /// The scene mirror contains a parent/child cycle. Emitting any bytes would
+    /// risk a partial or repeated document, so the whole export is rejected.
+    SceneCycle,
+    /// The scene walk exceeded its cumulative work budget. The whole export is
+    /// rejected rather than returning a silently truncated PDF.
+    SceneWalkLimit,
     /// The subtree carries content the vector policy cannot represent
     /// (reserved for future animated / dynamic / video / custom kinds — always a
     /// hard error, never a silent skip).

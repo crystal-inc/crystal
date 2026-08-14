@@ -6,17 +6,18 @@ use skia_safe::{Color, Image, Matrix};
 use super::{export_bounds, parent_world_matrix, slice_region_base};
 use crate::export::framing::{export_paintability, ExportFraming, ExportPaintability};
 use crate::export::pdf::{
-    effect_disposition, effect_subtree_island_geometry, emit_pdf, emit_slice_region_pdf,
-    EffectDisposition, ExportReport, PdfExportError, PdfImageResolver, RasterIsland,
-    SkiaTypefaceEmbedder,
+    effect_disposition, emit_pdf, emit_slice_region_pdf, EffectDisposition,
+    EffectSubtreeBoundsPlan, EffectSubtreeProjection, ExportReport, PdfExportError,
+    PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
 };
 use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
 use crate::render::engine::raster::ensure_cpu_source;
 use crate::render::engine::text_nodes::text_layout_job;
-use crate::render::engine::{alloc_render_target, RenderState};
+use crate::render::engine::{alloc_render_target, OverrideTextLayoutCache, RenderState};
 use crate::render::paint::paint_export_subtree;
 use crate::render::text::{layout_text, CachedText};
 use crate::scene::shape::Kind;
+use crate::scene::shapes_pool::ShapeSource;
 
 impl RenderState {
     /// Export node `id`'s subtree as a resolution-independent **vector PDF** (Task
@@ -113,11 +114,27 @@ impl RenderState {
         }
         let resolver = MapImageResolver(images);
 
+        // PDF owns every override layout it may paint, just like the resumable
+        // raster export. Never borrow the viewport cache: an immediate export must
+        // be deterministic even before a frame has warmed or after it evicted text.
+        let mut override_text_layouts = OverrideTextLayoutCache::new();
+        crate::render::engine::text_overrides::layout_override_text_for_source(
+            &self.pool,
+            &self.fonts,
+            &roots,
+            &mut override_text_layouts,
+        );
+
         // Raster-isolate every effect node's subtree (Task 5.5) into an island map
         // BEFORE the walk — mirroring how images/text are pre-materialized. The
         // emitter then treats the map as a plain lookup, so no GPU work runs during
         // the emit and there's no borrow clash with `&self.pool`.
-        let effect_islands = self.bake_effect_islands(&roots, &export_modifiers, &text_layouts);
+        let effect_islands = self.bake_effect_islands(
+            &roots,
+            &export_modifiers,
+            &text_layouts,
+            &override_text_layouts,
+        );
 
         let mut embedder = SkiaTypefaceEmbedder::new();
         if framing == ExportFraming::DocumentRegion {
@@ -185,6 +202,7 @@ impl RenderState {
         roots: &[u32],
         modifiers: &crate::scene::modifiers::Modifiers,
         subtree_text: &std::collections::HashMap<u32, CachedText>,
+        override_text: &OverrideTextLayoutCache,
     ) -> std::collections::HashMap<u32, RasterIsland> {
         // Collect effect-node ids (DFS with the crate's malformed-cycle hop cap).
         let mut targets: Vec<u32> = Vec::new();
@@ -223,7 +241,6 @@ impl RenderState {
             modifiers: _,
             assets,
             fonts,
-            text_override_layout,
             ..
         } = self;
         let images = ExportAssets(assets);
@@ -233,26 +250,48 @@ impl RenderState {
         // The walk above laid out EVERY text node in this subtree, so `subtree_text`
         // covers everything the emit can paint — the frame cache is not consulted
         // and does not need to be.
-        let text = TextLayouts(subtree_text, text_override_layout);
+        let text = TextLayouts(subtree_text, override_text);
+        let Some(projection) = EffectSubtreeProjection::build(pool, modifiers, roots, &text) else {
+            return islands;
+        };
+        let projected_modifiers = crate::scene::modifiers::Modifiers::new();
+        let Some(bounds) = EffectSubtreeBoundsPlan::build(
+            &projection,
+            &projected_modifiers,
+            projection.roots(),
+            &projection,
+        ) else {
+            return islands;
+        };
+        let mut budget = EffectIslandBudget::production();
 
         for id in targets {
-            let Some(geo) =
-                effect_subtree_island_geometry(pool, modifiers, id, &text, EFFECT_ISLAND_SCALE)
-            else {
+            let Some(projected_id) = projection.projected_id(id) else {
+                continue;
+            };
+            let Some(geo) = bounds.geometry(
+                &projection,
+                &projected_modifiers,
+                projected_id,
+                EFFECT_ISLAND_SCALE,
+            ) else {
                 continue; // degenerate / over-cap — the emitter still records the effect
             };
+            if !budget.reserve_rgba(geo.dev_w, geo.dev_h) {
+                continue;
+            }
             let Some(mut surface) = alloc_render_target(ctx, geo.dev_w, geo.dev_h) else {
                 continue;
             };
             paint_export_subtree(
                 surface.canvas(),
-                pool,
-                modifiers,
+                &projection,
+                &projected_modifiers,
                 &images,
                 &instances,
                 fonts,
-                &text,
-                id,
+                &projection,
+                projected_id,
                 &geo.base,
                 EFFECT_ISLAND_SCALE,
                 Color::TRANSPARENT,
@@ -272,6 +311,54 @@ impl RenderState {
         islands
     }
 }
+
+/// Aggregate retained-pixel budget for one PDF export. The per-island 4096² cap
+/// still bounds one allocation; this cap bounds the sum of every RGBA island.
+/// Reservation happens before allocation with checked arithmetic, and is not
+/// refunded on a failed allocation/readback, so retained bytes can never exceed
+/// the configured ceiling even on adversarial dimensions or partial failures.
+struct EffectIslandBudget {
+    remaining_working_bytes: u64,
+}
+
+impl EffectIslandBudget {
+    fn production() -> Self {
+        Self {
+            remaining_working_bytes: MAX_EFFECT_ISLAND_WORKING_BYTES,
+        }
+    }
+
+    #[cfg(test)]
+    fn with_bytes(remaining_working_bytes: u64) -> Self {
+        Self {
+            remaining_working_bytes,
+        }
+    }
+
+    fn reserve_rgba(&mut self, width: i32, height: i32) -> bool {
+        let Some(working_bytes) = u64::try_from(width)
+            .ok()
+            .and_then(|w| u64::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+            .and_then(|pixels| pixels.checked_mul(4))
+            // Conservatively charge the GPU/CPU surface, readback Vec, and retained
+            // island even though their lifetimes only partly overlap.
+            .and_then(|rgba_bytes| rgba_bytes.checked_mul(3))
+        else {
+            return false;
+        };
+        if working_bytes == 0 || working_bytes > self.remaining_working_bytes {
+            return false;
+        }
+        self.remaining_working_bytes -= working_bytes;
+        true
+    }
+}
+
+/// One established maximum-size 4096² island needs 64 MiB per RGBA copy. Charge
+/// three copies (surface + readback + retained image) so a PDF export's effect
+/// isolation stays within a derived 192 MiB working-set ceiling. Multiple smaller
+/// islands share the same aggregate cap.
+const MAX_EFFECT_ISLAND_WORKING_BYTES: u64 = 3 * 4096 * 4096 * 4;
 
 /// The device scale an effect island is baked at. PDF pages are resolution-
 /// independent, but a raster-isolated effect is not — this is the fixed DPI factor
@@ -301,6 +388,28 @@ fn read_surface_rgba(
     surface
         .read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0))
         .then_some((buf, w as u32, h as u32))
+}
+
+#[cfg(test)]
+mod island_budget_tests {
+    use super::EffectIslandBudget;
+
+    #[test]
+    fn aggregate_budget_charges_three_rgba_copies_before_allocation() {
+        // A 2×2 RGBA island costs 16 bytes per copy, conservatively charged as
+        // surface + readback + retained = 48 bytes.
+        let mut budget = EffectIslandBudget::with_bytes(96);
+        assert!(budget.reserve_rgba(2, 2));
+        assert!(budget.reserve_rgba(2, 2));
+        assert!(!budget.reserve_rgba(1, 1));
+    }
+
+    #[test]
+    fn aggregate_budget_rejects_invalid_or_overflowing_dimensions() {
+        let mut budget = EffectIslandBudget::with_bytes(u64::MAX);
+        assert!(!budget.reserve_rgba(-1, 10));
+        assert!(!budget.reserve_rgba(i32::MAX, i32::MAX));
+    }
 }
 
 /// Read a decoded raster `Image`'s pixels as straight-alpha RGBA8 + dimensions,
