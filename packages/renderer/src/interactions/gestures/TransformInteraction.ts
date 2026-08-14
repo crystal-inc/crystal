@@ -242,16 +242,6 @@ function pointUpdateForTransform(
   };
 }
 
-const TRANSFORM_FIELDS = [
-  'x',
-  'y',
-  'width',
-  'height',
-  'rotation',
-  'skew',
-  'flipHorizontal',
-] as const satisfies readonly (keyof TransformComponent)[];
-
 function canonicalTransformPatch(
   graph: SceneGraphLike,
   id: string,
@@ -259,65 +249,6 @@ function canonicalTransformPatch(
 ): Partial<TransformComponent> | null {
   const node = graph.getNode(id);
   return node ? normalizeTransformForWrite(node.type, partial) : null;
-}
-
-function transformPatchChangesGraph(
-  graph: SceneGraphLike,
-  id: string,
-  partial: Partial<TransformComponent>,
-): boolean {
-  const node = graph.getNode(id);
-  const canonical = canonicalTransformPatch(graph, id, partial);
-  if (!node || !canonical) return false;
-  return TRANSFORM_FIELDS.some(
-    (field) => {
-      if (canonical[field] === undefined) return false;
-      const committed = node.components.transform[field];
-      const semanticCommitted =
-        committed ??
-        (field === 'skew'
-          ? 0
-          : field === 'flipHorizontal'
-            ? false
-            : undefined);
-      return canonical[field] !== semanticCommitted;
-    },
-  );
-}
-
-function pointsPatchChangesGraph(
-  graph: SceneGraphLike,
-  id: string,
-  partial: PointsComponent,
-): boolean {
-  const node = graph.getNode(id);
-  if (!node || !hasComponent(node, 'points')) return false;
-  const current = node.components.points.points;
-  return (
-    partial.points.length !== current.length ||
-    partial.points.some(
-      ([x, y], index) =>
-        x !== current[index]?.[0] || y !== current[index]?.[1],
-    )
-  );
-}
-
-function transformCommitChangesGraph(
-  graph: SceneGraphLike,
-  updates: ReadonlyMap<string, Partial<TransformComponent>>,
-  pointUpdates: ReadonlyMap<string, PointsComponent>,
-  constraintPatches: ReadonlyMap<string, ConstraintPatch>,
-): boolean {
-  for (const [id, partial] of updates) {
-    if (transformPatchChangesGraph(graph, id, partial)) return true;
-  }
-  for (const [id, partial] of constraintPatches) {
-    if (transformPatchChangesGraph(graph, id, partial)) return true;
-  }
-  for (const [id, partial] of pointUpdates) {
-    if (pointsPatchChangesGraph(graph, id, partial)) return true;
-  }
-  return false;
 }
 
 function selectedSizeChangesGraph(
@@ -941,16 +872,6 @@ export class TransformInteraction implements CanvasInteraction {
     let rotationCommitReceipt: RotationCommitReceipt | null = null;
     try {
       const committedGraph = this.context.state.getGraph();
-      if (
-        !transformCommitChangesGraph(
-          committedGraph,
-          lastUpdates,
-          lastPointUpdates,
-          lastConstraintPatches,
-        )
-      ) {
-        return;
-      }
       const shouldCaptureCreationProperties =
         mode !== 'rotate' &&
         creationPropertyCapture !== null &&

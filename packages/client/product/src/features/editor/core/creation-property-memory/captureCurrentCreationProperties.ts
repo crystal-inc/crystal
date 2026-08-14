@@ -1,6 +1,7 @@
 import {
   getCreationDefinitionByType,
   NODE_TYPES,
+  snapshotCreationPropertiesForNode,
   type BaseNode,
   type CreationPropertiesFor,
   type NodeType,
@@ -28,7 +29,7 @@ export type ExternalCreationPropertyCaptureAdapters = Partial<
   >
 >;
 
-type Snapshot = Record<string, unknown>;
+type Snapshot = object;
 
 function snapshotsAgree(
   snapshots: readonly Snapshot[],
@@ -41,7 +42,7 @@ function snapshotsAgree(
   if (!first) return false;
   return snapshots.every((snapshot) =>
     Object.entries(fields).every(([key, field]) =>
-      field.equals(first[key], snapshot[key]),
+      field.equals(Reflect.get(first, key), Reflect.get(snapshot, key)),
     ),
   );
 }
@@ -51,6 +52,16 @@ export function captureCreationPropertiesFromNodes(
   target: CreationPropertyCaptureTarget,
   externalAdapters: ExternalCreationPropertyCaptureAdapters,
 ): void {
+  const snapshotsByType = new Map<NodeType, Array<Snapshot | null>>();
+  for (const node of nodes) {
+    const captured = snapshotCreationPropertiesForNode(node);
+    if (!captured) continue;
+    const snapshots = snapshotsByType.get(captured.type);
+    const snapshot = captured.properties;
+    if (snapshots) snapshots.push(snapshot);
+    else snapshotsByType.set(captured.type, [snapshot]);
+  }
+
   for (const type of NODE_TYPES) {
     const propertyMemory = getCreationDefinitionByType(type).propertyMemory;
     if (propertyMemory === null) continue;
@@ -66,15 +77,17 @@ export function captureCreationPropertiesFromNodes(
       continue;
     }
 
-    const candidates = nodes.filter((node) => node.type === type);
-    if (candidates.length === 0) continue;
-
-    const snapshot = propertyMemory.capture.snapshot as (
-      node: BaseNode,
-    ) => Snapshot | null;
-    const snapshots = candidates.map(snapshot);
-    if (snapshots.some((snapshot) => snapshot === null)) continue;
-    const completeSnapshots = snapshots as readonly Snapshot[];
+    const candidates = snapshotsByType.get(type);
+    if (
+      !candidates ||
+      candidates.length === 0 ||
+      candidates.some((snapshot) => snapshot === null)
+    ) {
+      continue;
+    }
+    const completeSnapshots = candidates.filter(
+      (snapshot): snapshot is Snapshot => snapshot !== null,
+    );
     if (
       !snapshotsAgree(
         completeSnapshots,

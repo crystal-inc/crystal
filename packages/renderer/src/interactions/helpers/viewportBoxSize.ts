@@ -1,7 +1,4 @@
-import {
-  roundExtent,
-  type ViewportBoxClickSize,
-} from '@repo/engine/nodes';
+import type { ViewportBoxClickSize } from '@repo/engine/nodes';
 
 export interface ViewportBoxSize {
   width: number;
@@ -58,10 +55,7 @@ export function resolveViewportBoxClickSize(
           'Viewport-box creation-properties policy requires finite positive width and height',
         );
       }
-      return {
-        width: roundExtent(width),
-        height: roundExtent(height),
-      };
+      return { width, height };
     }
     default: {
       const exhaustiveCheck: never = policy;

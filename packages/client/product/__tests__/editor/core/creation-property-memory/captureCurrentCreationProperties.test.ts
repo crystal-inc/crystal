@@ -1,15 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import type {
-  BaseNode,
-  CreationPropertiesFor,
-  NodeType,
-} from '@repo/engine/nodes';
+import * as engineNodes from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
 import {
   captureCreationPropertiesFromNodes,
   type CreationPropertyCaptureTarget,
   type ExternalCreationPropertyCaptureAdapters,
 } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
+
+type BaseNode = engineNodes.BaseNode;
+type CreationPropertiesFor<Type extends engineNodes.NodeType> =
+  engineNodes.CreationPropertiesFor<Type>;
+type NodeType = engineNodes.NodeType;
 
 function frame(id: string, width: number, height: number): BaseNode {
   return {
@@ -75,6 +76,27 @@ describe('captureCreationPropertiesFromNodes', () => {
 
     captureCreationPropertiesFromNodes(
       [frame('a', 240, 160), frame('b', 320, 160)],
+      target.port,
+      { text: vi.fn() },
+    );
+
+    expect(target.capture).not.toHaveBeenCalledWith(
+      'frame',
+      expect.anything(),
+    );
+  });
+
+  it('preserves frame memory when any configured snapshot rejects its node', () => {
+    const target = captureTarget();
+    const validSnapshot = engineNodes.snapshotCreationPropertiesForNode(
+      frame('b', 240, 160),
+    );
+    vi.spyOn(engineNodes, 'snapshotCreationPropertiesForNode')
+      .mockReturnValueOnce({ type: 'frame', properties: null })
+      .mockReturnValueOnce(validSnapshot);
+
+    captureCreationPropertiesFromNodes(
+      [frame('a', 240, 160), frame('b', 240, 160)],
       target.port,
       { text: vi.fn() },
     );

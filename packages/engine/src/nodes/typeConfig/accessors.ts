@@ -13,6 +13,7 @@ import {
 import { NODE_TYPE_DEFINITIONS } from './nodeDefinitions';
 import type {
   CreationPropertiesFor,
+  NodeCreationPropertySnapshot,
   NodeCreationContentByType,
   NodeDefaultsDefinition,
   WrappingDefinition,
@@ -139,6 +140,20 @@ export function snapshotCreationPropertiesForType(
   }
 
   return snapshot as unknown as CreationPropertiesFor<NodeType>;
+}
+
+export function snapshotCreationPropertiesForNode(
+  node: BaseNode,
+): NodeCreationPropertySnapshot | null {
+  const propertyMemory = NODE_TYPE_DEFINITIONS[node.type].creation.propertyMemory;
+  if (
+    propertyMemory === null ||
+    propertyMemory.capture.kind !== 'node-snapshot'
+  ) {
+    return null;
+  }
+  const properties = propertyMemory.capture.snapshot(node);
+  return { type: node.type, properties } as NodeCreationPropertySnapshot;
 }
 
 export function parseNodeCreationContent<Type extends NodeType>(
