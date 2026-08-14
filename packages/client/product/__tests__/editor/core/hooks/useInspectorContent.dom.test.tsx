@@ -1,11 +1,13 @@
-import type { InspectorContent } from '@/features/editor/core/hooks/useInspectorContent';
+import {
+  useInspectorContent,
+  type InspectorContent,
+} from '@/features/editor/core/hooks/useInspectorContent';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { EditIntent } from '@repo/engine/operations';
 import { SceneLiveEditSession } from '@repo/renderer';
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { useInspectorContent } from '@/features/editor/core/hooks/useInspectorContent';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import {
   clearLocalPresence,
