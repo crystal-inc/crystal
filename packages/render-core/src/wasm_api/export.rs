@@ -123,16 +123,15 @@ pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
         };
         match state.export_node_pdf(id, contents_only != 0) {
             Ok((bytes, report)) => (bytes, report.to_json(), PDF_STATUS_COMPLETED),
-            Err(PdfExportError::SceneWalkLimit) => {
-                (Vec::new(), String::from("[]"), PDF_STATUS_RESOURCE_LIMIT)
+            Err(failure) => {
+                let status = match failure.error {
+                    PdfExportError::SceneWalkLimit => PDF_STATUS_RESOURCE_LIMIT,
+                    PdfExportError::SceneCycle => PDF_STATUS_SCENE_CYCLE,
+                    PdfExportError::ResourceBytes => PDF_STATUS_RESOURCE_BYTES,
+                    _ => PDF_STATUS_FAILED,
+                };
+                (Vec::new(), failure.report.to_json(), status)
             }
-            Err(PdfExportError::SceneCycle) => {
-                (Vec::new(), String::from("[]"), PDF_STATUS_SCENE_CYCLE)
-            }
-            Err(PdfExportError::ResourceBytes) => {
-                (Vec::new(), String::from("[]"), PDF_STATUS_RESOURCE_BYTES)
-            }
-            Err(_) => (Vec::new(), String::from("[]"), PDF_STATUS_FAILED),
         }
     });
     // The report is published beside the bytes, for the same call. A degradation

@@ -380,6 +380,7 @@ describe('runExport', () => {
     });
 
     expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('renderer-unavailable');
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledTimes(1);
   });
@@ -446,7 +447,7 @@ describe('runExport', () => {
       setting: { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
     });
     expect(result.ok).toBe(false);
-    expect(result.error?.code).toBe('raster-unavailable');
+    expect(result.error?.code).toBe('renderer-unavailable');
     expect(saveFile).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledTimes(1);
   });

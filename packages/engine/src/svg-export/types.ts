@@ -1,5 +1,6 @@
 import type { ComponentIndexReader } from '../scene/ComponentIndexReader';
 import type { ExportError, ExportReport } from '../export';
+import type { BaseNode } from '../nodes/types';
 
 /**
  * Public types for the engine → SVG serializer. The serializer reports per-ELEMENT
@@ -46,11 +47,23 @@ export interface PositionedTextLine {
  * Injected source of positioned text geometry. Implemented by the client product against
  * render-core's `decodeLayoutSnapshot` read-back; absent in the headless path
  * (the serializer then falls back to a single unpositioned `<text>` block and a
- * `text-unpositioned` lossy entry). Returning `null` for a node means "no
- * cached layout" — same fallback.
+ * `text-unpositioned` lossy entry). Slice region export supplies the materialized
+ * occurrence so instance text/style/layout overrides are laid out instead of the
+ * component source. Returning `null` means "no positioned layout" — same fallback.
  */
 export interface TextGeometryProvider {
-  getPositionedText(nodeId: string): PositionedTextLine[] | null;
+  getPositionedText(
+    nodeId: string,
+    occurrence?: TextGeometryOccurrence,
+  ): PositionedTextLine[] | null;
+}
+
+/** Effective text input for one materialized virtual occurrence. */
+export interface TextGeometryOccurrence {
+  /** Stable only for this serialization pass; distinct occurrences never share it. */
+  readonly key: string;
+  /** Fully materialized node after instance property/style/layout overrides. */
+  readonly node: BaseNode;
 }
 
 export interface SerializeSvgOptions {

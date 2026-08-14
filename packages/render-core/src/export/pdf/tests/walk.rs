@@ -7,8 +7,11 @@ use skia_safe::Matrix;
 use crate::export::pdf::emitter::{
     emit_pdf_with_resource_limits, emit_pdf_with_walk_limit, emit_slice_region_pdf_with_walk_limit,
 };
-use crate::export::pdf::{ExportReport, NoEffects, NoImages, PdfExportError, SkiaTypefaceEmbedder};
+use crate::export::pdf::{
+    DegradationCode, ExportReport, NoEffects, NoImages, PdfExportError, SkiaTypefaceEmbedder,
+};
 use crate::scene::modifiers::Modifiers;
+use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
 
@@ -134,6 +137,46 @@ fn large_vector_pdf_is_rejected_before_exceeding_export_memory_budget() {
             100,
             512,
         ),
-        Err(PdfExportError::ResourceBytes),
+        Err(crate::export::pdf::PdfExportFailure::from(
+            PdfExportError::ResourceBytes,
+        )),
     );
+}
+
+#[test]
+fn hard_walk_failure_retains_degradations_observed_before_abort() {
+    let mut pool = ShapesPool::new();
+    let mut root = base_shape(1, Kind::Frame, 0.0, 0.0, 32.0, 32.0);
+    root.effects.push(Effect {
+        kind: EffectKind::BackgroundBlur,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0,
+        offset: (0.0, 0.0),
+        radius: 4.0,
+        spread: 0.0,
+    });
+    pool.upsert(root);
+    let mut child = base_shape(2, Kind::Rect, 0.0, 0.0, 8.0, 8.0);
+    child.parent = 1;
+    pool.upsert(child);
+
+    let failure = emit_pdf_with_resource_limits(
+        &pool,
+        &Modifiers::new(),
+        1,
+        32.0,
+        32.0,
+        &Matrix::default(),
+        &NoImages,
+        &NoEffects,
+        &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
+        1,
+        usize::MAX,
+    )
+    .expect_err("the child exceeds the injected cumulative walk budget");
+
+    assert_eq!(failure.error, PdfExportError::SceneWalkLimit);
+    assert!(failure.report.has(DegradationCode::BackdropUnsupported));
 }

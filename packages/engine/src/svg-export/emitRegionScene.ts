@@ -14,7 +14,11 @@ import {
 } from '../geometry/affine';
 import { unionBounds as unionGeometryBounds } from '../geometry/bounds';
 import { boundsFromPoints } from '../geometry/transform';
-import type { SerializeSvgOptions, TextGeometryProvider } from './types';
+import type {
+  SerializeSvgOptions,
+  TextGeometryOccurrence,
+  TextGeometryProvider,
+} from './types';
 import type { SerializeContext } from './context';
 import {
   emitMarkupTree,
@@ -36,6 +40,7 @@ export interface RegionNodeOverrides {
   readonly childCount: number;
   readonly effectBounds: EffectBounds;
   readonly clipDescendantsOnly: true;
+  readonly textOccurrence: TextGeometryOccurrence;
 }
 
 type EmitNodeParts = (
@@ -212,6 +217,7 @@ function mapBounds(bounds: EffectBounds, matrix: Affine2D): EffectBounds {
 function ownPaintBounds(
   node: BaseNode,
   textProvider?: TextGeometryProvider,
+  occurrence?: TextGeometryOccurrence,
 ): EffectBounds {
   const t = node.components.transform;
   const strokePad = hasComponent(node, 'strokes')
@@ -233,7 +239,7 @@ function ownPaintBounds(
   };
   if (!hasComponent(node, 'text')) return bounds;
 
-  const lines = textProvider?.getPositionedText(node.id) ?? [];
+  const lines = textProvider?.getPositionedText(node.id, occurrence) ?? [];
   for (const line of lines) {
     if (
       line.blockStart === undefined ||
@@ -322,7 +328,10 @@ export function emitRegionScene(
   const visualBounds = new Map<string, EffectBounds>();
   for (let index = ordered.length - 1; index >= 0; index -= 1) {
     const current = ordered[index]!;
-    let bounds = ownPaintBounds(current.node, ctx.provider);
+    let bounds = ownPaintBounds(current.node, ctx.provider, {
+      key: current.key,
+      node: current.node,
+    });
     for (const child of childrenByKey.get(current.key) ?? []) {
       const childBounds = visualBounds.get(child.key);
       if (childBounds) {
@@ -363,6 +372,7 @@ export function emitRegionScene(
         childCount: children.length,
         effectBounds: inputBounds.get(current.key)!,
         clipDescendantsOnly: true,
+        textOccurrence: { key: current.key, node: current.node },
       }),
     );
     recordOutcome(current.outcomeNodeId);

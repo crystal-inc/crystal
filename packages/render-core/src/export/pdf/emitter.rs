@@ -54,7 +54,7 @@ use super::convert::matrix_to_krilla;
 use super::effects::shape_payload_bytes;
 use super::effects::PdfEffectRasterizer;
 use super::image::{PdfImageResolver, MAX_PDF_IMAGE_WORKING_BYTES};
-use super::report::{ExportReport, PdfExportError};
+use super::report::{ExportReport, PdfExportError, PdfExportFailure};
 use super::walk::{emit_nodes, MAX_SCENE_WALK_VISITS};
 use super::EmitCtx;
 
@@ -80,15 +80,15 @@ fn emit_roots_pdf(
     framing: ExportFraming,
     max_visits: usize,
     max_memory_bytes: usize,
-) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+) -> Result<(Vec<u8>, ExportReport), PdfExportFailure> {
     let size = Size::from_wh(page_w, page_h).ok_or(PdfExportError::EmptyBounds)?;
     let estimated = estimate_vector_pdf_working_bytes(pool, roots, text_layouts)?;
     if estimated > max_memory_bytes {
-        return Err(PdfExportError::ResourceBytes);
+        return Err(PdfExportError::ResourceBytes.into());
     }
 
     let mut report = ExportReport::default();
-    let mut document = Document::new_with(serialize_settings());
+    let mut document = Document::new_with(serialize_settings(max_memory_bytes));
     let (walk_result, hard_error) = {
         let mut page = document.start_page_with(PageSettings::new(size));
         let mut surface = page.surface();
@@ -112,17 +112,25 @@ fn emit_roots_pdf(
         page.finish();
         (walk_result, hard_error)
     };
-    walk_result?;
-    if let Some(err) = hard_error {
-        return Err(err);
+    if let Err(error) = walk_result {
+        return Err(PdfExportFailure::new(error, report));
     }
-    let bytes = document
-        .finish()
-        .map_err(|_| PdfExportError::Serialization)?;
-    Ok((
-        ensure_serialized_output_fits_budget(bytes, max_memory_bytes)?,
-        report,
-    ))
+    if let Some(err) = hard_error {
+        return Err(PdfExportFailure::new(err, report));
+    }
+    let bytes = match document.finish() {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let error = match error {
+                krilla::error::KrillaError::OutputTooLarge => PdfExportError::ResourceBytes,
+                _ => PdfExportError::Serialization,
+            };
+            return Err(PdfExportFailure::new(error, report));
+        }
+    };
+    let bytes = ensure_serialized_output_fits_budget(bytes, max_memory_bytes)
+        .map_err(|error| PdfExportFailure::new(error, report.clone()))?;
+    Ok((bytes, report))
 }
 
 fn estimate_vector_pdf_working_bytes(
@@ -234,8 +242,9 @@ fn ensure_serialized_output_fits_budget(
 /// streams so the output is directly inspectable (the operators survive as plain
 /// text). Content-stream compression is a pure size optimization tracked for a
 /// later task; it does not affect correctness or determinism.
-fn serialize_settings() -> SerializeSettings {
+fn serialize_settings(max_output_bytes: usize) -> SerializeSettings {
     SerializeSettings {
+        max_output_bytes: Some(max_output_bytes),
         compress_content_streams: false,
         xmp_metadata: false,
         enable_tagging: false,
@@ -302,10 +311,10 @@ pub(crate) fn emit_pdf_with_resource_limits(
     embedder: &mut dyn PdfFontEmbedder,
     max_visits: usize,
     max_memory_bytes: usize,
-) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+) -> Result<(Vec<u8>, ExportReport), PdfExportFailure> {
     let root = pool.get(root_id).ok_or(PdfExportError::UnknownNode)?;
     if !root.visible {
-        return Err(PdfExportError::HiddenRoot);
+        return Err(PdfExportError::HiddenRoot.into());
     }
     emit_roots_pdf(
         pool,
@@ -355,6 +364,7 @@ pub(super) fn emit_pdf_with_walk_limit(
         max_visits,
         usize::try_from(MAX_PDF_IMAGE_WORKING_BYTES).unwrap_or(usize::MAX),
     )
+    .map_err(|failure| failure.error)
 }
 
 /// Emit the complete ordered document scene through a Slice's local region.
@@ -413,6 +423,7 @@ pub(super) fn emit_slice_region_pdf_with_walk_limit(
         max_visits,
         usize::try_from(MAX_PDF_IMAGE_WORKING_BYTES).unwrap_or(usize::MAX),
     )
+    .map_err(|failure| failure.error)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -427,10 +438,10 @@ pub(crate) fn emit_slice_region_pdf_with_resource_limits(
     embedder: &mut dyn PdfFontEmbedder,
     max_visits: usize,
     max_memory_bytes: usize,
-) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+) -> Result<(Vec<u8>, ExportReport), PdfExportFailure> {
     let slice = pool.get(slice_id).ok_or(PdfExportError::UnknownNode)?;
     if ExportFraming::for_kind(&slice.kind) != ExportFraming::DocumentRegion {
-        return Err(PdfExportError::Unsupported("region-root-is-not-slice"));
+        return Err(PdfExportError::Unsupported("region-root-is-not-slice").into());
     }
     let effective = modifiers.effective_local(slice);
     emit_roots_pdf(
@@ -464,6 +475,11 @@ mod memory_tests {
             ensure_serialized_output_fits_budget(vec![0; 64], 64),
             Ok(vec![0; 64])
         );
+    }
+
+    #[test]
+    fn krilla_receives_the_remaining_export_byte_ceiling() {
+        assert_eq!(serialize_settings(1234).max_output_bytes, Some(1234));
     }
 
     #[test]

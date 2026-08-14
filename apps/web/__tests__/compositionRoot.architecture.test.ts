@@ -37,7 +37,13 @@ describe('web composition root', () => {
     expect(packageJson.scripts['prepare:web']).toBe(
       'bash ../../scripts/ensure-links.sh && pnpm prepare:wasm',
     );
-    for (const lifecycle of ['predev', 'prebuild', 'prebuild:e2e']) {
+    for (const lifecycle of [
+      'predev',
+      'prebuild',
+      'prebuild:e2e',
+      'pretest:e2e',
+      'pretest:gates',
+    ]) {
       expect(packageJson.scripts[lifecycle]).toBe('pnpm prepare:web');
     }
     expect(packageJson.scripts.dev).toBe('vite');

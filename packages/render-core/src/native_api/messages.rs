@@ -33,7 +33,7 @@
 
 use std::sync::mpsc::SyncSender;
 
-use crate::export::pdf::PdfExportError;
+use crate::export::pdf::PdfExportFailure;
 use crate::render::engine::{
     ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
 };
@@ -58,11 +58,11 @@ pub struct PdfExport {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PdfExportOutcome {
     Completed(PdfExport),
-    Failed(PdfExportError),
+    Failed(PdfExportFailure),
 }
 
-impl From<Result<PdfExport, PdfExportError>> for PdfExportOutcome {
-    fn from(result: Result<PdfExport, PdfExportError>) -> Self {
+impl From<Result<PdfExport, PdfExportFailure>> for PdfExportOutcome {
+    fn from(result: Result<PdfExport, PdfExportFailure>) -> Self {
         match result {
             Ok(export) => Self::Completed(export),
             Err(error) => Self::Failed(error),

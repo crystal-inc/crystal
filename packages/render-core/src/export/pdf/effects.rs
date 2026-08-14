@@ -611,10 +611,6 @@ impl<'a> EffectSubtreeProjection<'a> {
             };
             pending_enters = pending_enters.saturating_sub(1);
             override_plan.spend(1)?;
-            if !active.insert(job.source_id) {
-                return Err(PdfExportError::SceneCycle);
-            }
-            pending.push(ProjectionFrame::Exit(job.source_id));
             let Some(source) = pool.get(job.source_id) else {
                 continue;
             };
@@ -625,6 +621,10 @@ impl<'a> EffectSubtreeProjection<'a> {
             if !occurrence_visible {
                 continue;
             }
+            if !active.insert(job.source_id) {
+                return Err(PdfExportError::SceneCycle);
+            }
+            pending.push(ProjectionFrame::Exit(job.source_id));
             let payload = shape_payload_bytes(source).ok_or(PdfExportError::ResourceBytes)?;
             override_plan.reserve_memory(
                 payload
@@ -1600,6 +1600,67 @@ mod bounded_walk_tests {
             ),
             Err(PdfExportError::SceneCycle)
         ));
+    }
+
+    #[test]
+    fn projection_resolves_hidden_repeated_variant_before_cycle_admission() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 10,
+            kind: Kind::Frame,
+            visible: true,
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 30,
+            parent: 10,
+            kind: Kind::Instance,
+            visible: true,
+            instance_variant: Some(40),
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 40,
+            kind: Kind::Frame,
+            visible: true,
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 41,
+            parent: 40,
+            kind: Kind::Instance,
+            visible: true,
+            instance_variant: Some(40),
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 20,
+            kind: Kind::Instance,
+            visible: true,
+            instance_variant: Some(10),
+            instance_overrides: Some(crate::scene::shape::InstanceOverrides {
+                hash: 1,
+                records: vec![InstanceNodeOverride {
+                    source_id: 40,
+                    scope: vec![30, 41],
+                    core_mask:
+                        crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE,
+                    visible: false,
+                    ..InstanceNodeOverride::default()
+                }],
+            }),
+            ..Shape::default()
+        });
+
+        let projection = EffectSubtreeProjection::build(
+            &pool,
+            &Modifiers::new(),
+            &[20],
+            &EmptyTextLayoutProvider,
+        )
+        .expect("the hidden repeated variant paints nothing and is not a cycle");
+
+        assert!(projection.work_units() < 100);
     }
 
     #[test]

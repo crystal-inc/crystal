@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Fill } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import { createInstanceNode, createNode } from '../../src/nodes/factory';
+import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
+import { readPlainText } from '../../src/nodes/text/plainText';
+import type { BaseNode } from '../../src/nodes/types';
 import { componentLayerId } from '../../src/scene/componentIdentity';
 import {
   createStandaloneSceneGraph,
@@ -119,6 +122,116 @@ describe('serializeNodeToSvg — Slice region', () => {
     expect(svg.match(/fill="#ff0000"/g)).toHaveLength(2);
     expect(svg.match(/fill="#0000ff"/g)).toHaveLength(2);
     expect(svg).toContain('transform="matrix(1 0 0 1 10 20)"');
+  });
+
+  it('positions each materialized instance text occurrence without sharing base geometry', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = {
+      ...createNode('frame', {
+        transform: { x: 500, y: 500, width: 120, height: 40, rotation: 0 },
+        appearance: { visible: false },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    };
+    const variant = {
+      ...createNode('frame', {
+        transform: { x: 500, y: 500, width: 120, height: 40, rotation: 0 },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'variant',
+    };
+    const labelId = componentLayerId('label');
+    const label = {
+      ...createNode('text', {
+        transform: { x: 0, y: 0, width: 120, height: 40, rotation: 0 },
+        componentLayer: { id: labelId },
+      }),
+      id: 'source-label',
+    };
+    label.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'Base', marks: [] }] },
+    ]);
+    const occurrence = (id: string, x: number, text: string): BaseNode => {
+      const instance = createInstanceNode({
+        transform: { x, y: 0, width: 120, height: 40, rotation: 0 },
+        componentSetId: set.id,
+        variantId: variant.id,
+      });
+      return {
+        ...instance,
+        id,
+        components: {
+          ...instance.components,
+          instanceOverrides: {
+            properties: [
+              {
+                layerPath: [labelId],
+                property: { kind: 'text-field', field: 'content' },
+                value: { kind: 'value', value: text },
+              },
+            ],
+          },
+        },
+      };
+    };
+    const first = occurrence('first-instance', 0, 'Override A');
+    const second = occurrence('second-instance', 120, 'Override B');
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 240, height: 40, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(label, variant.id);
+    graph.addNode(first);
+    graph.addNode(second);
+    graph.addNode(slice);
+
+    const occurrenceKeys: string[] = [];
+    const { svg } = serializeNodeToSvg(graph, slice.id, {
+      scene: {
+        pageId: 'page',
+        components: createTestComponentIndex(graph),
+      },
+      text: {
+        getPositionedText(
+          nodeId: string,
+          effectiveOccurrence?: {
+            readonly key: string;
+            readonly node: BaseNode;
+          },
+        ) {
+          const node = effectiveOccurrence?.node ?? graph.getNode(nodeId);
+          if (!node?.components.text) return null;
+          if (effectiveOccurrence) occurrenceKeys.push(effectiveOccurrence.key);
+          return [
+            {
+              x: 0,
+              baseline: 16,
+              runs: [
+                {
+                  xOffset: 0,
+                  text: readPlainText(node.components.text.doc),
+                  fontFamily: 'Arial',
+                  fontSize: 16,
+                  fontWeight: 400,
+                  fontStyle: 'normal' as const,
+                  fill: '#000000',
+                },
+              ],
+            },
+          ];
+        },
+      },
+    });
+
+    expect(svg).toContain('>Override A</tspan>');
+    expect(svg).toContain('>Override B</tspan>');
+    expect(svg).not.toContain('>Base</tspan>');
+    expect(new Set(occurrenceKeys).size).toBe(2);
   });
 
   it('reports missing context and failed instance resolution instead of silently claiming vector output', () => {

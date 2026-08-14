@@ -34,14 +34,15 @@ export type TransportOutcome =
        */
       readonly reportJson?: string;
     }
-  | { readonly kind: 'rejected' }
-  | { readonly kind: 'cancelled' }
+  | { readonly kind: 'rejected'; readonly reportJson?: string }
+  | { readonly kind: 'cancelled'; readonly reportJson?: string }
   | {
       readonly kind: 'resource-limit';
       readonly limit: 'bytes' | 'scene';
       readonly detail: string;
+      readonly reportJson?: string;
     }
-  | { readonly kind: 'failed'; readonly detail: string };
+  | { readonly kind: 'failed'; readonly detail: string; readonly reportJson?: string };
 
 export interface ExportTicket {
   readonly id: number;

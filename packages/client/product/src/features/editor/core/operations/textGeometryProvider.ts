@@ -21,6 +21,7 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
 import type {
   TextGeometryProvider,
+  TextGeometryOccurrence,
   PositionedTextLine,
 } from '@repo/engine/svg-export';
 import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
@@ -30,8 +31,11 @@ export function createTextGeometryProvider(
   graph: SceneGraphLike,
 ): TextGeometryProvider {
   return {
-    getPositionedText(nodeId: string): PositionedTextLine[] | null {
-      const node = graph.getNode(nodeId);
+    getPositionedText(
+      nodeId: string,
+      occurrence?: TextGeometryOccurrence,
+    ): PositionedTextLine[] | null {
+      const node = occurrence?.node ?? graph.getNode(nodeId);
       if (!node || !hasComponent(node, 'text')) return null;
 
       const text = node.components.text;

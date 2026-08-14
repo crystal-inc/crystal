@@ -146,11 +146,44 @@ impl Document {
             self.start_page();
         }
 
+        let output_limit = self
+            .serializer_context
+            .serialize_settings()
+            .max_output_bytes;
         let Self {
             serializer_context,
             chunk_container,
         } = self;
 
-        Ok(serializer_context.finish(chunk_container)?.finish())
+        let bytes = serializer_context.finish(chunk_container)?.finish();
+        if output_limit.is_some_and(|limit| bytes.len() > limit) {
+            return Err(crate::error::KrillaError::OutputTooLarge);
+        }
+        Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod output_limit_tests {
+    use super::*;
+    use crate::error::KrillaError;
+
+    #[test]
+    fn output_limit_rejects_before_publishing_pdf_bytes() {
+        let mut settings = SerializeSettings::default();
+        settings.max_output_bytes = Some(64);
+        let document = Document::new_with(settings);
+
+        assert_eq!(document.finish(), Err(KrillaError::OutputTooLarge));
+    }
+
+    #[test]
+    fn output_limit_allows_a_document_that_fits() {
+        let mut settings = SerializeSettings::default();
+        settings.max_output_bytes = Some(1024 * 1024);
+        let document = Document::new_with(settings);
+
+        let bytes = document.finish().expect("empty document fits");
+        assert!(bytes.len() <= 1024 * 1024);
     }
 }

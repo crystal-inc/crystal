@@ -181,7 +181,7 @@ export class WasmExportTransport implements ExportTransport {
           break;
         }
         case 'error':
-          outcome = terminal.outcome;
+          outcome = { ...terminal.outcome, reportJson: this.readReport() };
           break;
         case 'unknown':
           outcome = {

@@ -159,6 +159,7 @@ describe('NativeExportTransport', () => {
         kind: 'resource-limit',
         limit: 'scene',
         detail: 'render-core PDF scene walk exceeded its export limit',
+        reportJson: '',
       },
     ],
     [
@@ -166,6 +167,7 @@ describe('NativeExportTransport', () => {
       {
         kind: 'failed',
         detail: 'render-core PDF export scene contains a cycle',
+        reportJson: '',
       },
     ],
     [
@@ -174,9 +176,17 @@ describe('NativeExportTransport', () => {
         kind: 'resource-limit',
         limit: 'bytes',
         detail: 'render-core PDF export exceeded its byte budget',
+        reportJson: '',
       },
     ],
-    [6, { kind: 'failed', detail: 'render-core PDF export failed' }],
+    [
+      6,
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export failed',
+        reportJson: '',
+      },
+    ],
   ])(
     'preserves native synchronous PDF terminal status %i',
     async (status, expected) => {

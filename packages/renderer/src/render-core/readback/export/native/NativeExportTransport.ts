@@ -254,7 +254,7 @@ export class NativeExportTransport implements ExportTransport {
               };
         }
         return terminal.kind === 'error'
-          ? terminal.outcome
+          ? { ...terminal.outcome, reportJson: unframed.reportJson }
           : {
               kind: 'failed',
               detail: 'native host PDF export returned an unknown terminal status',

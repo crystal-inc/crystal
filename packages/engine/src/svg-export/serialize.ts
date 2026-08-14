@@ -22,6 +22,7 @@ import {
 import type {
   SerializeSvgOptions,
   SvgSerializationResult,
+  TextGeometryOccurrence,
   TextGeometryProvider,
 } from './types';
 import {
@@ -47,11 +48,14 @@ function memoizedTextGeometryProvider(
     ReturnType<TextGeometryProvider['getPositionedText']>
   >();
   return {
-    getPositionedText(nodeId) {
-      if (!cache.has(nodeId)) {
-        cache.set(nodeId, provider.getPositionedText(nodeId));
+    getPositionedText(nodeId, occurrence) {
+      const key = occurrence
+        ? `occurrence:${occurrence.key}`
+        : `node:${nodeId}`;
+      if (!cache.has(key)) {
+        cache.set(key, provider.getPositionedText(nodeId, occurrence));
       }
-      return cache.get(nodeId) ?? null;
+      return cache.get(key) ?? null;
     },
   };
 }
@@ -260,6 +264,7 @@ function emitOneNodeParts(
       readonly height: number;
     };
     readonly clipDescendantsOnly?: boolean;
+    readonly textOccurrence?: TextGeometryOccurrence;
   } = {},
 ): NodeMarkupParts {
   const appearance = node.components.appearance;
@@ -315,7 +320,12 @@ function emitOneNodeParts(
     else attrs.push(clip);
   }
 
-  const inner = emitShapeBody(node, ctx);
+  const inner = emitShapeBody(
+    node,
+    overrides.textOccurrence
+      ? { ...ctx, textOccurrence: overrides.textOccurrence }
+      : ctx,
+  );
 
   // A leaf with an identity transform (e.g. the root) needs no group wrapper.
   if (attrs.length === 0 && childCount === 0 && !descendantClip)
