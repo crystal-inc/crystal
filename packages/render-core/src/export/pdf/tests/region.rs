@@ -89,6 +89,7 @@ fn region_walks_all_non_slice_roots_in_scene_order_and_keeps_limitations_reporte
             px_w: 2,
             px_h: 2,
             local_rect: (0.0, 0.0, 40.0, 30.0),
+            limitations: Default::default(),
         },
     );
     let (bytes, report) = emit_region(&pool, 4, &islands);
@@ -125,6 +126,7 @@ fn region_keeps_instances_visible_as_reported_raster_islands() {
             px_w: 2,
             px_h: 2,
             local_rect: (0.0, 0.0, 20.0, 20.0),
+            limitations: Default::default(),
         },
     );
     let (bytes, report) = emit_region(&pool, 3, &islands);

@@ -6,6 +6,34 @@ import { publishEditorExportChannel } from '@/features/editor/core/engine/editor
 import { createExportPort } from '@/features/plugin-host/core/ports/exportPort';
 
 describe('createExportPort', () => {
+  it('rejects a typed SVG traversal failure instead of returning an empty plugin export', async () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+    });
+    graph.addNode(node);
+    const port = createExportPort(
+      { getPages: () => [{ id: 'page', sceneGraph: graph }] } as never,
+      {
+        dependencies: {
+          getGraph: () => graph,
+          serializeSvg: () => ({
+            ok: false,
+            svg: '',
+            error: { kind: 'resource-limit', limit: 'time' },
+            report: { outcomes: [] },
+          }),
+          createText: () => ({ getPositionedText: () => null }),
+          getRasterChannel: () => null,
+        },
+      },
+    );
+
+    await expect(port.exportNode(node.id, { format: 'svg' })).rejects.toThrow(
+      'plugin export: svg failed — resource-limit (time)',
+    );
+  });
+
   it('uses the published editor channel when no channel override is supplied', async () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect', {
@@ -47,7 +75,11 @@ describe('createExportPort', () => {
       signal: controller.signal,
       dependencies: {
         getGraph: () => graph,
-        serializeSvg: () => ({ svg: '<svg/>', report: { outcomes: [] } }),
+        serializeSvg: () => ({
+          ok: true,
+          svg: '<svg/>',
+          report: { outcomes: [] },
+        }),
         createText: () => ({ getPositionedText: () => null }),
         getRasterChannel: () => ({
           exportNode: async (id, opts) => {
@@ -99,7 +131,11 @@ describe('createExportPort', () => {
     const port = createExportPort({} as never, {
       dependencies: {
         getGraph: () => graph,
-        serializeSvg: () => ({ svg: '<svg/>', report: { outcomes: [] } }),
+        serializeSvg: () => ({
+          ok: true,
+          svg: '<svg/>',
+          report: { outcomes: [] },
+        }),
         createText: () => ({ getPositionedText: () => null }),
         getRasterChannel: () => ({
           exportNode: async (id, opts) => {
@@ -142,7 +178,11 @@ describe('createExportPort', () => {
     const port = createExportPort({} as never, {
       dependencies: {
         getGraph: () => graph,
-        serializeSvg: () => ({ svg: '<svg/>', report: { outcomes: [] } }),
+        serializeSvg: () => ({
+          ok: true,
+          svg: '<svg/>',
+          report: { outcomes: [] },
+        }),
         createText: () => ({ getPositionedText: () => null }),
         getRasterChannel: () => ({
           exportNode: async (id, opts) => {

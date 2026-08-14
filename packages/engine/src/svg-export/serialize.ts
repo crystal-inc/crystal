@@ -9,7 +9,6 @@ import {
   omittedOutcome,
   vectorOutcome,
   type ExportDegradation,
-  type ExportReport,
 } from '../export';
 import {
   concatAffine,
@@ -20,7 +19,7 @@ import {
   nodeWorldAffine,
   type Affine2D,
 } from '../geometry/affine';
-import type { SerializeSvgOptions } from './types';
+import type { SerializeSvgOptions, SvgSerializationResult } from './types';
 import {
   createIdGen,
   type DegradationKind,
@@ -32,6 +31,7 @@ import { emitEffectsFilter } from './emitEffects';
 import { coef, fmt } from './format';
 import { emitMarkupTree, type MarkupTreeNode } from './emitMarkupTree';
 import { emitRegionScene } from './emitRegionScene';
+import { SvgSceneWalkBudget, SvgSceneWalkFailure } from './walkSafety';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -93,7 +93,7 @@ export function serializeNodeToSvg(
   graph: SceneGraphLike,
   rootId: string,
   options: SerializeSvgOptions = {},
-): { svg: string; report: ExportReport } {
+): SvgSerializationResult {
   const precision = options.precision ?? 3;
   const reportBuilder = createExportReportBuilder();
   // Degradations recorded by the emitters for the node CURRENTLY being emitted,
@@ -135,10 +135,22 @@ export function serializeNodeToSvg(
   const root = graph.getNode(rootId);
   if (!root) {
     return {
+      ok: true,
       svg: `<svg xmlns="${SVG_NS}" width="0" height="0" viewBox="0 0 0 0"/>`,
       report: reportBuilder.build(),
     };
   }
+
+  const budget = new SvgSceneWalkBudget();
+  const walkFailure = (error: SvgSceneWalkFailure): SvgSerializationResult => ({
+    ok: false,
+    svg: '',
+    error:
+      error.kind === 'limit'
+        ? { kind: 'resource-limit', limit: 'time', detail: error.message }
+        : { kind: 'failed', detail: error.message },
+    report: reportBuilder.build(),
+  });
 
   if (getExportConfig(root).framing === 'document-region') {
     const t = root.components.transform;
@@ -146,13 +158,21 @@ export function serializeNodeToSvg(
     ctx.defs.push(
       `<clipPath id="${cropId}"><rect x="0" y="0" width="${fmt(t.width, precision)}" height="${fmt(t.height, precision)}"/></clipPath>`,
     );
-    const scene = emitRegionScene(
-      graph,
-      options,
-      ctx,
-      recordOutcome,
-      (node, overrides) => emitOneNodeParts(graph, node, false, ctx, overrides),
-    );
+    let scene: string;
+    try {
+      scene = emitRegionScene(
+        graph,
+        options,
+        ctx,
+        recordOutcome,
+        (node, overrides) =>
+          emitOneNodeParts(graph, node, false, ctx, overrides),
+        budget,
+      );
+    } catch (error) {
+      if (!(error instanceof SvgSceneWalkFailure)) throw error;
+      return walkFailure(error);
+    }
     const documentToSlice = affineTransformAttr(
       invertAffine(nodeWorldAffine(graph, root.id)),
       precision,
@@ -161,28 +181,35 @@ export function serializeNodeToSvg(
     const defs = `<defs>${ctx.defs.join('')}</defs>`;
     const f = (n: number) => fmt(n, precision);
     return {
+      ok: true,
       svg: `<svg xmlns="${SVG_NS}" width="${f(t.width)}" height="${f(t.height)}" viewBox="0 0 ${f(t.width)} ${f(t.height)}">${defs}${body}</svg>`,
       report: reportBuilder.build(),
     };
   }
 
-  const body = emitTree(graph, root, ctx, recordOutcome);
-
-  const contentsOnly = options.contentsOnly ?? true;
-  const vb: ViewBox = contentsOnly
-    ? {
-        x: 0,
-        y: 0,
-        w: root.components.transform.width,
-        h: root.components.transform.height,
-      }
-    : unionBounds(graph, root);
+  let body: string;
+  let vb: ViewBox;
+  try {
+    body = emitTree(graph, root, ctx, recordOutcome, budget);
+    const contentsOnly = options.contentsOnly ?? true;
+    vb = contentsOnly
+      ? {
+          x: 0,
+          y: 0,
+          w: root.components.transform.width,
+          h: root.components.transform.height,
+        }
+      : unionBounds(graph, root, budget);
+  } catch (error) {
+    if (!(error instanceof SvgSceneWalkFailure)) throw error;
+    return walkFailure(error);
+  }
 
   const defs = ctx.defs.length > 0 ? `<defs>${ctx.defs.join('')}</defs>` : '';
   const f = (n: number) => fmt(n, precision);
   const svg = `<svg xmlns="${SVG_NS}" width="${f(vb.w)}" height="${f(vb.h)}" viewBox="${f(vb.x)} ${f(vb.y)} ${f(vb.w)} ${f(vb.h)}">${defs}${body}</svg>`;
 
-  return { svg, report: reportBuilder.build() };
+  return { ok: true, svg, report: reportBuilder.build() };
 }
 
 interface NodeMarkupParts {
@@ -289,46 +316,86 @@ function emitTree(
   root: BaseNode,
   ctx: SerializeContext,
   recordOutcome: (nodeId: string) => void,
+  budget: SvgSceneWalkBudget,
 ): string {
   // First pass is pre-order, matching the former recursive serializer's
   // parent-before-children id/defs allocation. Each map value is constant-size
   // node-local markup; no parent retains or recopies a descendant's full string.
   const parts = new Map<string, NodeMarkupParts>();
-  const stack: Array<{ node: BaseNode; isRoot: boolean }> = [
-    { node: root, isRoot: true },
+  const childrenById = new Map<string, readonly BaseNode[]>();
+  const active = new Set<string>();
+  const stack: Array<{
+    readonly node: BaseNode;
+    readonly isRoot: boolean;
+    entered: boolean;
+    children: readonly BaseNode[];
+    nextChild: number;
+  }> = [
+    { node: root, isRoot: true, entered: false, children: [], nextChild: 0 },
   ];
   while (stack.length > 0) {
-    const frame = stack.pop()!;
-    if (!frame.node.components.appearance.visible) {
-      parts.set(frame.node.id, { prefix: '', suffix: '', visible: false });
+    const frame = stack[stack.length - 1]!;
+    if (!frame.entered) {
+      budget.visit();
+      if (active.has(frame.node.id)) throw new SvgSceneWalkFailure('cycle');
+      active.add(frame.node.id);
+      frame.entered = true;
+      if (!frame.node.components.appearance.visible) {
+        parts.set(frame.node.id, { prefix: '', suffix: '', visible: false });
+        childrenById.set(frame.node.id, []);
+        active.delete(frame.node.id);
+        stack.pop();
+        continue;
+      }
+      frame.children = graph.getChildIds(frame.node.id).flatMap((id) => {
+        const child = graph.getNode(id);
+        return child ? [child] : [];
+      });
+      childrenById.set(frame.node.id, frame.children);
+      parts.set(
+        frame.node.id,
+        emitOneNodeParts(graph, frame.node, frame.isRoot, ctx, {
+          childCount: frame.children.length,
+        }),
+      );
+      recordOutcome(frame.node.id);
       continue;
     }
-    parts.set(
-      frame.node.id,
-      emitOneNodeParts(graph, frame.node, frame.isRoot, ctx),
-    );
-    recordOutcome(frame.node.id);
-    const ids = graph.getChildIds(frame.node.id);
-    for (let i = ids.length - 1; i >= 0; i--) {
-      const child = graph.getNode(ids[i]!);
-      if (child) stack.push({ node: child, isRoot: false });
+    if (frame.nextChild < frame.children.length) {
+      const child = frame.children[frame.nextChild]!;
+      frame.nextChild += 1;
+      stack.push({
+        node: child,
+        isRoot: false,
+        entered: false,
+        children: [],
+        nextChild: 0,
+      });
+      continue;
     }
+    active.delete(frame.node.id);
+    stack.pop();
   }
 
   // Second pass emits one flat token array in document order: node shape first,
   // then children, then the group's close tag. One final join is linear in the
   // output size even for a many-thousand-level chain.
-  const markupNode = (node: BaseNode): MarkupTreeNode<BaseNode> => ({
-    key: node.id,
-    node,
-    children: () =>
-      graph
-        .getChildIds(node.id)
-        .map((childId) => graph.getNode(childId))
-        .filter((child): child is BaseNode => child !== undefined)
-        .map(markupNode),
-  });
-  return emitMarkupTree([markupNode(root)], parts);
+  const markupNodes = new Map<string, MarkupTreeNode<BaseNode>>();
+  for (const nodeId of parts.keys()) {
+    const node = graph.getNode(nodeId);
+    if (!node) continue;
+    markupNodes.set(nodeId, {
+      key: nodeId,
+      node,
+      children: () =>
+        (childrenById.get(nodeId) ?? []).flatMap((child) => {
+          const markup = markupNodes.get(child.id);
+          return markup ? [markup] : [];
+        }),
+    });
+  }
+  const rootMarkup = markupNodes.get(root.id);
+  return rootMarkup ? emitMarkupTree([rootMarkup], parts, budget) : '';
 }
 
 /**
@@ -343,7 +410,11 @@ function emitTree(
  * unsheared box, silently and with no error. A private converter cannot be kept
  * in step with the shared one, which is why there is now only the shared one.
  */
-function unionBounds(graph: SceneGraphLike, root: BaseNode): ViewBox {
+function unionBounds(
+  graph: SceneGraphLike,
+  root: BaseNode,
+  budget: SvgSceneWalkBudget,
+): ViewBox {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -354,6 +425,7 @@ function unionBounds(graph: SceneGraphLike, root: BaseNode): ViewBox {
   ];
   while (stack.length > 0) {
     const { node, matrix } = stack.pop()!;
+    budget.visit();
     if (!node.components.appearance.visible) continue;
     const t = node.components.transform;
     for (const point of [

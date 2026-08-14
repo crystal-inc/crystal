@@ -44,7 +44,7 @@ const MIME: Record<ExportSetting['format'], string> = {
  * pdf) so a caller can tell the raster and vector paths apart.
  */
 function mapExportError(
-  format: 'png' | 'jpg' | 'pdf',
+  format: 'svg' | 'png' | 'jpg' | 'pdf',
   error: ExportError,
 ): { code: string; message: string } {
   const label = format.toUpperCase();
@@ -57,12 +57,14 @@ function mapExportError(
         message: `${label} export exceeded its ${error.limit} limit`,
       };
     case 'failed':
-      return format === 'pdf'
-        ? { code: 'pdf-failed', message: 'PDF export produced no document' }
-        : {
-            code: 'raster-failed',
-            message: `${label} export produced no image`,
-          };
+      return format === 'svg'
+        ? { code: 'export-failed', message: 'SVG export produced no document' }
+        : format === 'pdf'
+          ? { code: 'pdf-failed', message: 'PDF export produced no document' }
+          : {
+              code: 'raster-failed',
+              message: `${label} export produced no image`,
+            };
   }
 }
 
@@ -156,11 +158,17 @@ async function runExportUnsafe(
   const filename = exportFilename(node.name, setting);
 
   if (setting.format === 'svg') {
-    const { svg, report } = serializeNodeToSvg(graph, nodeId, {
+    const result = serializeNodeToSvg(graph, nodeId, {
       text: createTextGeometryProvider(graph),
       contentsOnly: setting.contentsOnly ?? true,
       scene: svgExportSceneContext(getCurrentDoc(), graph),
     });
+    if (!result.ok) {
+      const mapped = mapExportError('svg', result.error);
+      notify('SVG export failed', { error: true });
+      return { ok: false, error: mapped };
+    }
+    const { svg, report } = result;
     const save = await saveFile(svg, filename, MIME.svg);
     if (save !== 'saved') {
       return {

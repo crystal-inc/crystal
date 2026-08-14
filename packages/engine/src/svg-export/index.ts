@@ -1,4 +1,5 @@
 export { serializeNodeToSvg } from './serialize';
+export type { SvgSerializationResult } from './types';
 export type {
   SerializeSvgOptions,
   TextGeometryProvider,

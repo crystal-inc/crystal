@@ -1,4 +1,5 @@
 import type { ComponentIndexReader } from '../scene/ComponentIndexReader';
+import type { ExportError, ExportReport } from '../export';
 
 /**
  * Public types for the engine → SVG serializer. The serializer reports per-ELEMENT
@@ -64,3 +65,17 @@ export interface SerializeSvgOptions {
     readonly components: ComponentIndexReader;
   };
 }
+
+export type SvgSerializationResult =
+  | {
+      readonly ok: true;
+      readonly svg: string;
+      readonly report: ExportReport;
+    }
+  | {
+      readonly ok: false;
+      /** Always empty: a failed traversal never exposes partial SVG markup. */
+      readonly svg: '';
+      readonly error: ExportError;
+      readonly report: ExportReport;
+    };

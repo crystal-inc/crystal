@@ -3282,6 +3282,44 @@ fn normalized_text_layout_uses_the_instance_override_hash() {
 }
 
 #[test]
+fn live_override_context_borrows_scene_payloads_without_copying_them() {
+    let instance = Shape {
+        component_props: Some(vec![(7, PropValue::Bool(true))]),
+        instance_overrides: Some(InstanceOverrides {
+            hash: 9,
+            records: vec![InstanceNodeOverride {
+                source_id: 42,
+                ..InstanceNodeOverride::default()
+            }],
+        }),
+        fills: solid_fills(0xFF0000FF),
+        instance_appearance_overrides: crate::delta::generated_layout_v2::SECTION_BIT_FILLS,
+        ..Shape::default()
+    };
+    let context = OverrideContext::for_instance(&instance, 10).expect("override lens");
+    assert_eq!(
+        context.values.as_ptr(),
+        instance.component_props.as_deref().unwrap().as_ptr(),
+        "live paint must borrow component values from the scene",
+    );
+    assert_eq!(
+        context.normalized.as_ptr(),
+        instance
+            .instance_overrides
+            .as_ref()
+            .unwrap()
+            .records
+            .as_ptr(),
+        "live paint must borrow normalized records from the scene",
+    );
+    assert_eq!(
+        context.appearance.unwrap().fills.as_ptr(),
+        instance.fills.as_ptr(),
+        "live paint must borrow appearance collections from the scene",
+    );
+}
+
+#[test]
 fn nested_instance_lens_keeps_outer_descendant_overrides_without_reapplying_container_opacity() {
     let outer = Shape {
         kind: Kind::Instance,

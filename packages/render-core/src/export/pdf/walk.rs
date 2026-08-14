@@ -19,13 +19,13 @@ use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::{Kind, Shape};
 
 use super::convert::{matrix_to_krilla, norm, path_to_krilla};
-use super::effects::{effect_disposition, EffectDisposition};
+use super::effects::{effect_disposition, EffectDisposition, EffectSubtreeLimitations};
 use super::paint::{build_fill, build_stroke, shape_fill_rule};
 use super::report::{DegradationCode, PdfExportError};
 use super::text::emit_text;
 use super::EmitCtx;
 
-pub(super) const MAX_SCENE_WALK_VISITS: usize = 100_000;
+pub(super) use crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT as MAX_SCENE_WALK_VISITS;
 
 #[derive(Clone, Copy)]
 struct OpenScopes {
@@ -116,13 +116,6 @@ pub(super) fn emit_nodes(
                 // subtree. Failure reports and falls through to vector content.
                 match effect_disposition(&shape) {
                     EffectDisposition::Rasterize => {
-                        if shape
-                            .effects
-                            .iter()
-                            .any(|e| e.visible && crate::render::effects::degrades_in_pdf(e))
-                        {
-                            ctx.report.note(DegradationCode::BackdropUnsupported, id);
-                        }
                         if emit_effect_island(surface, ctx, id) {
                             pop_composition(surface, false, isolated_pushed, blend_pushed);
                             surface.pop();
@@ -294,16 +287,21 @@ fn with_paint_blend(
 /// paints. An absent/invalid island returns `false`; the caller vector-emits the
 /// subtree without the unsupported effect and records the failed rasterization.
 fn emit_effect_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) -> bool {
-    if !draw_island(surface, ctx, id) {
+    let Some(limitations) = draw_island(surface, ctx, id) else {
         return false;
-    }
+    };
+    report_island_limitations(ctx, &limitations);
     ctx.report.note(DegradationCode::EffectRasterized, id);
     true
 }
 
 /// Draw a node's raster island, if one was baked. Shared by every reason a node
 /// can lose its vector form; the caller reports which one.
-fn draw_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) -> bool {
+fn draw_island(
+    surface: &mut Surface<'_>,
+    ctx: &mut EmitCtx<'_>,
+    id: u32,
+) -> Option<EffectSubtreeLimitations> {
     if let Some(island) = ctx.effects.rasterize(id) {
         let (lx, ly, lw, lh) = island.local_rect;
         if island.px_w > 0 && island.px_h > 0 {
@@ -312,11 +310,17 @@ fn draw_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) -> boo
                 surface.push_transform(&KTransform::from_translate(lx, ly));
                 surface.draw_image(kimage, size);
                 surface.pop();
-                return true;
+                return Some(island.limitations);
             }
         }
     }
-    false
+    None
+}
+
+fn report_island_limitations(ctx: &mut EmitCtx<'_>, limitations: &EffectSubtreeLimitations) {
+    for &node in &limitations.backdrop_unsupported_nodes {
+        ctx.report.note(DegradationCode::BackdropUnsupported, node);
+    }
 }
 
 /// The node's own painted content, in the raster order: image, then fills
@@ -344,10 +348,12 @@ fn emit_body(
             // instance in full whenever it happened to carry an effect, because
             // the effect branch above isolated it first. One rule now, whichever
             // way the node arrives here.
-            let code = if draw_island(surface, ctx, id) {
-                DegradationCode::InstanceRasterized
-            } else {
-                DegradationCode::InstanceNotVectorized
+            let code = match draw_island(surface, ctx, id) {
+                Some(limitations) => {
+                    report_island_limitations(ctx, &limitations);
+                    DegradationCode::InstanceRasterized
+                }
+                None => DegradationCode::InstanceNotVectorized,
             };
             ctx.report.note(code, id);
             return;

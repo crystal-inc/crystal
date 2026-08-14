@@ -56,11 +56,19 @@ export function createExportPort(
     ): Promise<Uint8Array | string> {
       if (opts.format === 'svg') {
         const graph = deps.getGraph(doc);
-        return deps.serializeSvg(graph, id, {
+        const result = deps.serializeSvg(graph, id, {
           text: deps.createText(graph),
           contentsOnly: opts.contentsOnly ?? true,
           scene: svgExportSceneContext(doc, graph),
-        }).svg;
+        });
+        if (!result.ok) {
+          const reason =
+            result.error.kind === 'resource-limit'
+              ? `resource-limit (${result.error.limit})`
+              : result.error.kind;
+          throw new Error(`plugin export: svg failed — ${reason}`);
+        }
+        return result.svg;
       }
 
       const channel = deps.getRasterChannel();

@@ -6,7 +6,7 @@ use crate::render::text::{
 };
 use crate::scene::paint_data::Paint as PaintData;
 use crate::scene::shape::{scoped_instance_override_hash, Kind, PropValue};
-use crate::scene::shapes_pool::ShapeSource;
+use crate::scene::shapes_pool::{SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource};
 use crate::text::doc::TextData;
 use crate::text::fonts::FontStore;
 
@@ -31,20 +31,21 @@ pub(super) fn layout_override_text_for_source(
     destination: &mut OverrideTextLayoutCache,
 ) {
     let mut instances = Vec::new();
-    let mut stack = roots.to_vec();
-    let mut hops = 0usize;
-    while let Some(id) = stack.pop() {
-        hops += 1;
-        if hops > 100_000 {
-            break;
-        }
+    let mut walk = SceneWalk::new(
+        pool,
+        roots,
+        SceneWalkOptions {
+            follow_instance_variants: true,
+            visible_only: false,
+        },
+    );
+    while let Ok(Some(event)) = walk.next_event() {
+        let SceneWalkEvent::Enter(id) = event else {
+            continue;
+        };
         let Some(shape) = pool.get(id) else { continue };
-        stack.extend(pool.children_of(id).iter().copied());
         if shape.kind == Kind::Instance {
             instances.push(id);
-            if let Some(variant) = shape.instance_variant {
-                stack.push(variant);
-            }
         }
     }
 
@@ -112,15 +113,20 @@ pub(super) fn layout_override_text_for_source(
         {
             continue;
         }
-        let mut variant_stack = vec![variant];
-        let mut variant_hops = 0usize;
-        while let Some(id) = variant_stack.pop() {
-            variant_hops += 1;
-            if variant_hops > 10_000 {
-                break;
-            }
+        let variant_roots = [variant];
+        let mut variant_walk = SceneWalk::new(
+            pool,
+            &variant_roots,
+            SceneWalkOptions {
+                follow_instance_variants: false,
+                visible_only: false,
+            },
+        );
+        while let Ok(Some(event)) = variant_walk.next_event() {
+            let SceneWalkEvent::Enter(id) = event else {
+                continue;
+            };
             let Some(node) = pool.get(id) else { continue };
-            variant_stack.extend(pool.children_of(id).iter().copied());
             if node.kind != Kind::Text {
                 continue;
             }
