@@ -80,9 +80,12 @@ impl DocumentRegionResourceWalk {
                     self.stack.pop();
                     continue;
                 };
-                let occurrence =
-                    self.resolver
-                        .resolve(source, id, shape, self.stack[frame_index].scope.as_ref())?;
+                let occurrence = self.resolver.resolve(
+                    source,
+                    id,
+                    shape,
+                    self.stack[frame_index].scope.as_ref(),
+                )?;
                 if !occurrence.visible {
                     self.stack.pop();
                     continue;
@@ -330,8 +333,7 @@ mod tests {
                 hash: u64::from(id),
                 records: vec![InstanceNodeOverride {
                     source_id: 11,
-                    section_mask:
-                        crate::delta::generated_layout_v2::SECTION_BIT_COMPONENT_PROPS,
+                    section_mask: crate::delta::generated_layout_v2::SECTION_BIT_COMPONENT_PROPS,
                     component_props: Some(vec![(7, PropValue::Text(large.clone()))]),
                     ..InstanceNodeOverride::default()
                 }],
@@ -357,5 +359,51 @@ mod tests {
         };
         assert_eq!(error, SceneWalkError::Limit);
         assert!(walk.resolution_work_units() < 1_000);
+    }
+
+    #[test]
+    fn normalized_shape_payload_is_rejected_before_effective_clone() {
+        use crate::delta::generated_layout_v2::SECTION_BIT_PATH;
+        use crate::scene::paint_data::{PathData, PathVertex, SubPath, VertexType};
+
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(10, ROOT_PARENT, Kind::Frame));
+        pool.upsert(shape(11, 10, Kind::Path));
+        let mut instance = shape(20, ROOT_PARENT, Kind::Instance);
+        instance.instance_variant = Some(10);
+        instance.instance_overrides = Some(InstanceOverrides {
+            hash: 1,
+            records: vec![InstanceNodeOverride {
+                source_id: 11,
+                section_mask: SECTION_BIT_PATH,
+                path: Some(PathData {
+                    fill_rule: crate::scene::paint_data::FillRule::NonZero,
+                    sub_paths: vec![SubPath::new(
+                        true,
+                        (0..2_000)
+                            .map(|index| PathVertex {
+                                x: index as f32,
+                                y: 0.0,
+                                handle_in: None,
+                                handle_out: None,
+                                vertex_type: VertexType::Straight,
+                            })
+                            .collect(),
+                    )],
+                }),
+                ..InstanceNodeOverride::default()
+            }],
+        });
+        pool.upsert(instance);
+
+        let mut walk = DocumentRegionResourceWalk::with_occurrence_memory_limit(8 * 1024);
+        let error = loop {
+            match walk.next(&pool, &[20]) {
+                Ok(Some(_)) => {}
+                Ok(None) => panic!("large effective payload unexpectedly materialized"),
+                Err(error) => break error,
+            }
+        };
+        assert_eq!(error, SceneWalkError::Limit);
     }
 }

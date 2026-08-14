@@ -73,6 +73,52 @@ pub fn override_text_hash(s: &str) -> u64 {
 /// layout identity: instance overrides can change the wrapping box or glyph
 /// stroke without changing `characters`. The pre-pass and paint walk both use
 /// this key, so geometry-only occurrences cannot accidentally reuse base text.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum OccurrenceTextSource {
+    Base { node: u32 },
+    Normalized { owner: u32, record: u32 },
+    Component { owner: u32, definition: u32 },
+}
+
+/// Collision-safe identity of one effective text layout. The scene revision and
+/// source location identify the exact authored payload; geometry and stroke are
+/// represented by their wire bits rather than a digest.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct OccurrenceTextLayoutKey {
+    pub revision: u64,
+    pub source: OccurrenceTextSource,
+    pub box_w: u32,
+    pub box_h: u32,
+    pub stroke: Option<(u32, u32, u8)>,
+}
+
+impl OccurrenceTextLayoutKey {
+    pub fn new(
+        revision: u64,
+        source: OccurrenceTextSource,
+        box_w: f32,
+        box_h: f32,
+        stroke: Option<TextStroke>,
+    ) -> Self {
+        let stroke = stroke.map(|stroke| {
+            let position = match stroke.position {
+                StrokePosition::Center => 0,
+                StrokePosition::Inside => 1,
+                StrokePosition::Outside => 2,
+            };
+            (stroke.width.to_bits(), stroke.color, position)
+        });
+        Self {
+            revision,
+            source,
+            box_w: box_w.to_bits(),
+            box_h: box_h.to_bits(),
+            stroke,
+        }
+    }
+}
+
+/// Legacy digest retained only for non-authoritative diagnostics/fixtures.
 pub fn occurrence_text_layout_hash(
     text_identity: u64,
     box_w: f32,
@@ -327,7 +373,7 @@ pub trait TextLayoutProvider {
     /// (the node's own base text) — so an un-overridden instance is unaffected,
     /// on the tile walk and in the bake alike. Default `None` keeps
     /// `EmptyTextLayoutProvider` + every non-frame provider correct without change.
-    fn layout_override(&self, _node_id: u32, _text_hash: u64) -> Option<&CachedText> {
+    fn layout_override(&self, _node_id: u32, _key: OccurrenceTextLayoutKey) -> Option<&CachedText> {
         None
     }
 }

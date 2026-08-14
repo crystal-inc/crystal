@@ -31,6 +31,7 @@ pub use effects::{
     EffectIslandGeometry, EffectSubtreeBoundsPlan, EffectSubtreeLimitations,
     EffectSubtreeProjection, NoEffects, PdfEffectRasterizer, RasterIsland, MAX_EFFECT_ISLAND_PX,
 };
+pub(crate) use effects::{override_record_payload_bytes, shape_payload_bytes};
 pub use emitter::{emit_pdf, emit_slice_region_pdf};
 pub(crate) use emitter::{
     emit_pdf_with_resource_limits, emit_slice_region_pdf_with_resource_limits,

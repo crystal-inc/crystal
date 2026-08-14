@@ -18,14 +18,12 @@ use crate::render::effects::{
 };
 use crate::render::instances::snapshot_base_matrix;
 use crate::render::text::{
-    effective_layout_box, occurrence_text_layout_hash, override_text_data, override_text_hash,
-    text_extent_height, text_stroke, CachedText, TextLayoutProvider,
+    effective_layout_box, override_text_data, text_extent_height, text_stroke, CachedText,
+    OccurrenceTextLayoutKey, OccurrenceTextSource, TextLayoutProvider,
 };
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shape::{
-    scoped_instance_override_hash, InstanceNodeOverride, Kind, PropValue, Shape,
-};
+use crate::scene::shape::{InstanceNodeOverride, Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{
     local_affine, Aabb, SceneWalk, SceneWalkBudget, SceneWalkEvent, SceneWalkOptions, ShapeSource,
     ROOT_PARENT, SCENE_WALK_VISIT_LIMIT,
@@ -51,7 +49,7 @@ pub struct EffectSubtreeProjection<'a> {
     children: HashMap<u32, Vec<u32>>,
     roots: Vec<u32>,
     source_roots: HashMap<u32, u32>,
-    text_keys: HashMap<u32, (u32, Option<u64>)>,
+    text_keys: HashMap<u32, (u32, Option<OccurrenceTextLayoutKey>)>,
     text: &'a dyn TextLayoutProvider,
     visits: usize,
     work_units: usize,
@@ -145,7 +143,7 @@ fn prop_values_payload_bytes(values: &[(u32, PropValue)]) -> Option<usize> {
     Some(bytes)
 }
 
-fn override_record_payload_bytes(record: &InstanceNodeOverride) -> Option<usize> {
+pub(crate) fn override_record_payload_bytes(record: &InstanceNodeOverride) -> Option<usize> {
     let mut bytes = vec_storage::<u32>(record.scope.len())?
         .checked_add(fills_payload_bytes(&record.fills)?)?
         .checked_add(strokes_payload_bytes(&record.strokes)?)?
@@ -167,7 +165,7 @@ fn override_record_payload_bytes(record: &InstanceNodeOverride) -> Option<usize>
     Some(bytes)
 }
 
-pub(super) fn shape_payload_bytes(shape: &Shape) -> Option<usize> {
+pub(crate) fn shape_payload_bytes(shape: &Shape) -> Option<usize> {
     let mut bytes = std::mem::size_of::<Shape>()
         .checked_add(fills_payload_bytes(&shape.fills)?)?
         .checked_add(strokes_payload_bytes(&shape.strokes)?)?
@@ -205,7 +203,6 @@ struct IndexedOverrideRecord {
     records: Arc<[InstanceNodeOverride]>,
     index: usize,
     depth: u32,
-    text_hash: u64,
 }
 
 /// Export-owned scope interner + record index. Every authored scope edge is
@@ -288,7 +285,6 @@ impl ProjectionOverridePlan {
         &mut self,
         base_scope: ScopeId,
         depth: u32,
-        normalized_hash: u64,
         records: &[InstanceNodeOverride],
     ) -> Result<(), PdfExportError> {
         if records.is_empty() {
@@ -327,7 +323,6 @@ impl ProjectionOverridePlan {
                 records: Arc::clone(&records),
                 index,
                 depth,
-                text_hash: scoped_instance_override_hash(normalized_hash, &record.scope),
             });
         }
         Ok(())
@@ -401,6 +396,53 @@ impl ProjectionOverridePlan {
         Ok(effective)
     }
 
+    fn effective_shape_payload_bound(
+        &mut self,
+        lens: &ProjectionOverrides,
+        id: u32,
+        base: &Shape,
+    ) -> Result<usize, PdfExportError> {
+        let mut bytes = shape_payload_bytes(base).ok_or(PdfExportError::ResourceBytes)?;
+        let add_record = |bytes: &mut usize, record: &InstanceNodeOverride| {
+            *bytes = bytes
+                .checked_add(
+                    override_record_payload_bytes(record).ok_or(PdfExportError::ResourceBytes)?,
+                )
+                .ok_or(PdfExportError::ResourceBytes)?;
+            Ok::<(), PdfExportError>(())
+        };
+        {
+            let records = self.record_slice(lens.scope, id)?;
+            for binding in records.iter().filter(|binding| binding.depth < lens.depth) {
+                add_record(&mut bytes, &binding.records[binding.index])?;
+            }
+        }
+        if let Some((parent_scope, source_id, root_id)) = lens.inherited_body {
+            if id == root_id {
+                let records = self.record_slice(parent_scope, source_id)?;
+                for binding in records.iter().filter(|binding| binding.depth < lens.depth) {
+                    add_record(&mut bytes, &binding.records[binding.index])?;
+                }
+            }
+        }
+        if let Some((root_id, _, appearance)) = lens.appearance.as_ref() {
+            if id == *root_id {
+                bytes = bytes
+                    .checked_add(
+                        shape_payload_bytes(appearance).ok_or(PdfExportError::ResourceBytes)?,
+                    )
+                    .ok_or(PdfExportError::ResourceBytes)?;
+            }
+        }
+        {
+            let records = self.record_slice(lens.scope, id)?;
+            for binding in records.iter().filter(|binding| binding.depth == lens.depth) {
+                add_record(&mut bytes, &binding.records[binding.index])?;
+            }
+        }
+        Ok(bytes)
+    }
+
     fn resolve_visibility(
         &mut self,
         lens: &ProjectionOverrides,
@@ -440,11 +482,11 @@ impl ProjectionOverridePlan {
             .unwrap_or(visible))
     }
 
-    fn normalized_text_hash(
+    fn normalized_text_source(
         &mut self,
         lens: &ProjectionOverrides,
         id: u32,
-    ) -> Result<Option<u64>, PdfExportError> {
+    ) -> Result<Option<OccurrenceTextSource>, PdfExportError> {
         Ok(self
             .record_slice(lens.scope, id)?
             .iter()
@@ -454,7 +496,10 @@ impl ProjectionOverridePlan {
                 record.section_mask & crate::delta::generated_layout_v2::SECTION_BIT_TEXT != 0
                     && record.text.is_some()
             })
-            .map(|binding| binding.text_hash))
+            .map(|binding| OccurrenceTextSource::Normalized {
+                owner: lens.owner,
+                record: u32::try_from(binding.index).unwrap_or(u32::MAX),
+            }))
     }
 }
 
@@ -464,6 +509,7 @@ impl ProjectionOverridePlan {
 /// frames. Shape mutation policy stays centralized in `render::paint` helpers.
 #[derive(Clone)]
 struct ProjectionOverrides {
+    owner: u32,
     values: Arc<[(u32, PropValue)]>,
     appearance: Option<(u32, u16, Arc<Shape>)>,
     inherited_body: Option<(ScopeId, u32, u32)>,
@@ -486,11 +532,6 @@ impl ProjectionOverrides {
             .as_ref()
             .map(|overrides| overrides.records.as_slice())
             .unwrap_or(&[]);
-        let normalized_hash = instance
-            .instance_overrides
-            .as_ref()
-            .map(|overrides| overrides.hash)
-            .unwrap_or(0);
         let mask = appearance_source.instance_appearance_overrides;
         if values.is_empty() && normalized.is_empty() && mask == 0 && parent.is_none() {
             return Ok(None);
@@ -500,7 +541,7 @@ impl ProjectionOverrides {
         let depth = parent
             .map(|context| context.depth.saturating_add(1))
             .unwrap_or(1);
-        plan.register_records(scope, depth, normalized_hash, normalized)?;
+        plan.register_records(scope, depth, normalized)?;
         plan.reserve_memory(
             prop_values_payload_bytes(values).ok_or(PdfExportError::ResourceBytes)?,
         )?;
@@ -510,6 +551,7 @@ impl ProjectionOverrides {
             )?;
         }
         Ok(Some(Self {
+            owner: instance.id,
             values: values.into(),
             appearance: (mask != 0).then(|| (root_id, mask, Arc::new(appearance_source.clone()))),
             inherited_body: parent.map(|_| (parent_scope, source_id, root_id)),
@@ -531,7 +573,7 @@ impl ProjectionOverrides {
     }
 
     fn policy(&self) -> crate::render::paint::OverridePolicyView<'_> {
-        crate::render::paint::OverridePolicyView::new(&self.values, &[], 0, 0)
+        crate::render::paint::OverridePolicyView::new(&self.values, &[], 0)
     }
 }
 
@@ -626,11 +668,15 @@ impl<'a> EffectSubtreeProjection<'a> {
                 return Err(PdfExportError::SceneCycle);
             }
             pending.push(ProjectionFrame::Exit(job.source_id));
-            let payload = shape_payload_bytes(source).ok_or(PdfExportError::ResourceBytes)?;
+            let payload = match job.overrides.as_ref() {
+                Some(lens) => {
+                    override_plan.effective_shape_payload_bound(lens, job.source_id, source)?
+                }
+                None => shape_payload_bytes(source).ok_or(PdfExportError::ResourceBytes)?,
+            };
             override_plan.reserve_memory(
                 payload
-                    .checked_mul(2)
-                    .and_then(|bytes| bytes.checked_add(512))
+                    .checked_add(512)
                     .ok_or(PdfExportError::ResourceBytes)?,
             )?;
             let mut effective = match job.overrides.as_ref() {
@@ -659,18 +705,25 @@ impl<'a> EffectSubtreeProjection<'a> {
                 continue;
             }
 
-            let text_identity = if let Some(lens) = job.overrides.as_ref() {
+            let definition = effective.component_prop_refs.and_then(|refs| refs[1]);
+            let text_source = if let Some(lens) = job.overrides.as_ref() {
                 override_plan
-                    .normalized_text_hash(lens, job.source_id)?
+                    .normalized_text_source(lens, job.source_id)?
                     .or_else(|| {
-                        effective
-                            .component_prop_refs
-                            .and_then(|refs| refs[1])
-                            .and_then(|definition| lens.resolve_text(definition))
-                            .map(override_text_hash)
+                        definition
+                            .filter(|definition| lens.resolve_text(*definition).is_some())
+                            .map(|definition| OccurrenceTextSource::Component {
+                                owner: lens.owner,
+                                definition,
+                            })
+                    })
+                    .unwrap_or(OccurrenceTextSource::Base {
+                        node: job.source_id,
                     })
             } else {
-                None
+                OccurrenceTextSource::Base {
+                    node: job.source_id,
+                }
             };
             if let Some(value) = job.overrides.as_ref().and_then(|lens| {
                 effective
@@ -692,17 +745,18 @@ impl<'a> EffectSubtreeProjection<'a> {
             effective.flip_horizontal = effective_local.flip_horizontal;
             effective.corner_radius = effective_local.corner_radius;
 
-            let text_hash = effective.text.as_ref().map(|text| {
+            let text_key = effective.text.as_ref().map(|text| {
                 let (box_w, box_h) =
                     effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
-                occurrence_text_layout_hash(
-                    text_identity.unwrap_or_else(|| pool.text_version(job.source_id)),
+                OccurrenceTextLayoutKey::new(
+                    pool.scene_revision(),
+                    text_source,
                     box_w,
                     box_h,
                     text_stroke(effective.strokes.as_slice()),
                 )
             });
-            text_keys.insert(job.projected_id, (job.source_id, text_hash));
+            text_keys.insert(job.projected_id, (job.source_id, text_key));
 
             let structural_children = pool.children_of(job.source_id);
             let variant = if matches!(effective.kind, Kind::Instance) {
@@ -832,7 +886,9 @@ impl<'a> EffectSubtreeProjection<'a> {
         self.text_keys.get(&projected_id).map(|(source, _)| *source)
     }
 
-    pub(crate) fn occurrences(&self) -> impl Iterator<Item = (u32, u32, Option<u64>, &Shape)> {
+    pub(crate) fn occurrences(
+        &self,
+    ) -> impl Iterator<Item = (u32, u32, Option<OccurrenceTextLayoutKey>, &Shape)> {
         self.shapes.iter().filter_map(|(&projected, shape)| {
             let &(source, text_hash) = self.text_keys.get(&projected)?;
             Some((projected, source, text_hash, shape))
@@ -859,14 +915,21 @@ impl ShapeSource for EffectSubtreeProjection<'_> {
             .map(|(source, _)| *source as u64)
             .unwrap_or(0)
     }
+
+    fn scene_revision(&self) -> u64 {
+        self.text_keys
+            .values()
+            .find_map(|(_, key)| key.map(|key| key.revision))
+            .unwrap_or(0)
+    }
 }
 
 impl TextLayoutProvider for EffectSubtreeProjection<'_> {
     fn layout(&self, node_id: u32) -> Option<&CachedText> {
-        let (source, override_hash) = self.text_keys.get(&node_id)?;
-        override_hash
-            .and_then(|hash| self.text.layout_override(node_id, hash))
-            .or_else(|| override_hash.and_then(|hash| self.text.layout_override(*source, hash)))
+        let (source, override_key) = self.text_keys.get(&node_id)?;
+        override_key
+            .and_then(|key| self.text.layout_override(node_id, key))
+            .or_else(|| override_key.and_then(|key| self.text.layout_override(*source, key)))
             .or_else(|| self.text.layout(*source))
     }
 }
@@ -1836,8 +1899,11 @@ mod bounded_walk_tests {
             owned.resolve_swap(SWAP_DEF)
         );
         assert_eq!(
-            borrowed.normalized_text_hash(42),
-            owned_plan.normalized_text_hash(&owned, 42).unwrap()
+            borrowed.text_source(42, None),
+            owned_plan
+                .normalized_text_source(&owned, 42)
+                .unwrap()
+                .unwrap()
         );
         let borrowed_shape = borrowed.apply_shape(42, &base).unwrap();
         let owned_shape = owned_plan.apply_shape(&owned, 42, &base).unwrap();

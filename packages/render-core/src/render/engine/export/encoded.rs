@@ -356,7 +356,9 @@ impl RenderState {
             subtree_text: TextLayoutCache::new(),
             override_text: crate::render::engine::OverrideTextLayoutCache::new(),
             effective_override_text: Vec::new(),
+            effective_override_laid_out: 0,
             effective_override_text_keys: std::collections::HashSet::new(),
+            effective_override_text_remaining_bytes: 32 * 1024 * 1024,
             asset_ids: Vec::new(),
             bytes: None,
             failure: None,
@@ -541,17 +543,43 @@ impl RenderState {
                 if shape.text.is_some() {
                     job.pending_text.push(nid);
                     if let Some(occurrence) = occurrence.as_ref() {
-                        if let Some(text_job) =
-                            crate::render::engine::text_overrides::effective_override_text_job(
+                        if let Some(occurrence_key) =
+                            crate::render::engine::text_overrides::effective_override_text_key(
                                 pool,
-                                nid,
                                 shape,
-                                occurrence.normalized_text_hash,
-                                occurrence.component_text,
+                                occurrence.text_source,
                             )
                         {
-                            let key = (text_job.node, text_job.hash);
+                            let key = (nid, occurrence_key);
                             if job.effective_override_text_keys.insert(key) {
+                                let Some(payload_bytes) =
+                                    crate::export::pdf::shape_payload_bytes(shape)
+                                else {
+                                    job.failure = Some(ExportJobFailure::ResourceLimit);
+                                    job.surface = None;
+                                    job.phase = ExportPhase::Done;
+                                    return;
+                                };
+                                let Some(remaining) = job
+                                    .effective_override_text_remaining_bytes
+                                    .checked_sub(payload_bytes)
+                                else {
+                                    job.failure = Some(ExportJobFailure::ResourceLimit);
+                                    job.surface = None;
+                                    job.phase = ExportPhase::Done;
+                                    return;
+                                };
+                                job.effective_override_text_remaining_bytes = remaining;
+                                let Some(text_job) = crate::render::engine::text_overrides::effective_override_text_job(
+                                    pool,
+                                    nid,
+                                    shape,
+                                    occurrence.text_source,
+                                    occurrence.component_text,
+                                ) else {
+                                    continue;
+                                };
+                                debug_assert_eq!(text_job.key, occurrence_key);
                                 job.effective_override_text.push(text_job);
                             }
                         }
@@ -642,11 +670,25 @@ impl RenderState {
         if job.laid_out_text >= job.pending_text.len() {
             match &job.resource_walk {
                 ExportResourceWalk::DocumentRegion(_) => {
-                    crate::render::engine::text_overrides::layout_effective_override_text_jobs(
-                        fonts,
-                        &job.effective_override_text,
-                        &mut job.override_text,
-                    );
+                    let end = (job.effective_override_laid_out
+                        + EXPORT_TEXT_LAYOUTS_PER_STEP as usize)
+                        .min(job.effective_override_text.len());
+                    while job.effective_override_laid_out < end {
+                        crate::render::engine::text_overrides::layout_effective_override_text_job(
+                            fonts,
+                            &job.effective_override_text[job.effective_override_laid_out],
+                            &mut job.override_text,
+                        );
+                        job.effective_override_laid_out += 1;
+                        if clock.now_ms() >= deadline_ms
+                            && job.effective_override_laid_out < job.effective_override_text.len()
+                        {
+                            return;
+                        }
+                    }
+                    if job.effective_override_laid_out < job.effective_override_text.len() {
+                        return;
+                    }
                 }
                 ExportResourceWalk::Node(_) => {
                     crate::render::engine::text_overrides::layout_override_text_for_instances(

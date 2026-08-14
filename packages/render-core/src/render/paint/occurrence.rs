@@ -1,12 +1,13 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use crate::scene::shape::{scoped_instance_override_hash, Kind, Shape};
+use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{SceneWalkError, ShapeSource, SCENE_WALK_VISIT_LIMIT};
 
 use super::{
-    apply_appearance_sections, apply_instance_body_record,
-    apply_normalized_record_without_component_values, OverridePolicyView,
+    reduce_ordered_override_layers, select_occurrence_text_source, ComponentValueBinding,
+    ComponentValuesSource, OrderedOverrideLayerAdapter, OverridePolicyView, OverrideRecordLayer,
+    OverrideReduction,
 };
 
 type ScopeId = u32;
@@ -18,13 +19,6 @@ struct IndexedRecord {
     owner: u32,
     index: usize,
     depth: u32,
-    text_hash: u64,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum ComponentValuesSource {
-    Shape(u32),
-    Record { owner: u32, index: usize },
 }
 
 /// Persistent export-resource scope. Frames clone only scalar source/index
@@ -42,7 +36,7 @@ pub(crate) struct EffectiveOccurrence<'a> {
     pub shape: Cow<'a, Shape>,
     pub visible: bool,
     pub variant: Option<u32>,
-    pub normalized_text_hash: Option<u64>,
+    pub text_source: crate::render::text::OccurrenceTextSource,
     pub component_text: Option<&'a str>,
     pub(crate) values: ComponentValuesSource,
 }
@@ -65,6 +59,13 @@ pub(crate) struct OccurrenceResolver {
     next_scope: ScopeId,
     work_units: usize,
     remaining_bytes: usize,
+}
+
+struct IndexedOverrideLayers<'resolver, 'pool> {
+    resolver: &'resolver mut OccurrenceResolver,
+    pool: &'pool dyn ShapeSource,
+    id: u32,
+    scope: &'resolver OccurrenceScope,
 }
 
 impl OccurrenceResolver {
@@ -146,7 +147,6 @@ impl OccurrenceResolver {
         owner: u32,
         base_scope: ScopeId,
         depth: u32,
-        normalized_hash: u64,
         records: &[crate::scene::shape::InstanceNodeOverride],
     ) -> Result<(), SceneWalkError> {
         self.spend(records.len())?;
@@ -165,14 +165,11 @@ impl OccurrenceResolver {
             if entry.last().is_some_and(|binding| binding.depth == depth) {
                 continue;
             }
-            entry
-                .try_reserve(1)
-                .map_err(|_| SceneWalkError::Limit)?;
+            entry.try_reserve(1).map_err(|_| SceneWalkError::Limit)?;
             entry.push(IndexedRecord {
                 owner,
                 index,
                 depth,
-                text_hash: scoped_instance_override_hash(normalized_hash, &record.scope),
             });
         }
         Ok(())
@@ -194,6 +191,89 @@ impl OccurrenceResolver {
             .get(&(scope, source_id))
             .map(Vec::as_slice)
             .unwrap_or(&[]))
+    }
+
+    fn materialization_payload_bound(
+        &mut self,
+        pool: &dyn ShapeSource,
+        id: u32,
+        source: &Shape,
+        scope: &OccurrenceScope,
+    ) -> Result<usize, SceneWalkError> {
+        let mut bytes = 0usize;
+        let mut has_materialization = false;
+        fn add(
+            bytes: &mut usize,
+            has_materialization: &mut bool,
+            record: &crate::scene::shape::InstanceNodeOverride,
+        ) -> Result<(), SceneWalkError> {
+            *has_materialization = true;
+            *bytes = bytes
+                .checked_add(
+                    crate::export::pdf::override_record_payload_bytes(record)
+                        .ok_or(SceneWalkError::Limit)?,
+                )
+                .ok_or(SceneWalkError::Limit)?;
+            Ok::<(), SceneWalkError>(())
+        }
+        {
+            let records = self.record_slice(scope.scope, id)?;
+            for binding in records.iter().filter(|binding| binding.depth < scope.depth) {
+                let record = pool
+                    .get(binding.owner)
+                    .and_then(|owner| owner.instance_overrides.as_ref())
+                    .and_then(|overrides| overrides.records.get(binding.index))
+                    .ok_or(SceneWalkError::Limit)?;
+                add(&mut bytes, &mut has_materialization, record)?;
+            }
+        }
+        if let Some((parent_scope, source_id, root_id)) = scope.inherited_body {
+            if id == root_id {
+                let records = self.record_slice(parent_scope, source_id)?;
+                for binding in records.iter().filter(|binding| binding.depth < scope.depth) {
+                    let record = pool
+                        .get(binding.owner)
+                        .and_then(|owner| owner.instance_overrides.as_ref())
+                        .and_then(|overrides| overrides.records.get(binding.index))
+                        .ok_or(SceneWalkError::Limit)?;
+                    add(&mut bytes, &mut has_materialization, record)?;
+                }
+            }
+        }
+        if let Some((root_id, _, appearance_source)) = scope.appearance {
+            if id == root_id {
+                has_materialization = true;
+                let appearance = pool.get(appearance_source).ok_or(SceneWalkError::Limit)?;
+                bytes = bytes
+                    .checked_add(
+                        crate::export::pdf::shape_payload_bytes(appearance)
+                            .ok_or(SceneWalkError::Limit)?,
+                    )
+                    .ok_or(SceneWalkError::Limit)?;
+            }
+        }
+        {
+            let records = self.record_slice(scope.scope, id)?;
+            for binding in records
+                .iter()
+                .filter(|binding| binding.depth == scope.depth)
+            {
+                let record = pool
+                    .get(binding.owner)
+                    .and_then(|owner| owner.instance_overrides.as_ref())
+                    .and_then(|overrides| overrides.records.get(binding.index))
+                    .ok_or(SceneWalkError::Limit)?;
+                add(&mut bytes, &mut has_materialization, record)?;
+            }
+        }
+        if has_materialization {
+            bytes = bytes
+                .checked_add(
+                    crate::export::pdf::shape_payload_bytes(source).ok_or(SceneWalkError::Limit)?,
+                )
+                .ok_or(SceneWalkError::Limit)?;
+        }
+        Ok(bytes)
     }
 
     pub fn nested_scope(
@@ -219,12 +299,6 @@ impl OccurrenceResolver {
             .as_ref()
             .map(|overrides| overrides.records.as_slice())
             .unwrap_or(&[]);
-        let normalized_hash = request
-            .instance
-            .instance_overrides
-            .as_ref()
-            .map(|overrides| overrides.hash)
-            .unwrap_or(0);
         let mask = request.appearance_source.instance_appearance_overrides;
         if values_empty && normalized.is_empty() && mask == 0 && request.parent.is_none() {
             return Ok(None);
@@ -238,13 +312,7 @@ impl OccurrenceResolver {
             .parent
             .map(|context| context.depth.saturating_add(1))
             .unwrap_or(1);
-        self.register_records(
-            request.source_id,
-            scope,
-            depth,
-            normalized_hash,
-            normalized,
-        )?;
+        self.register_records(request.source_id, scope, depth, normalized)?;
         Ok(Some(OccurrenceScope {
             values: request.values,
             appearance: (mask != 0).then_some((request.root_id, mask, request.source_id)),
@@ -271,104 +339,30 @@ impl OccurrenceResolver {
                 variant: matches!(source.kind, Kind::Instance)
                     .then_some(source.instance_variant)
                     .flatten(),
-                normalized_text_hash: None,
+                text_source: crate::render::text::OccurrenceTextSource::Base { node: id },
                 component_text: None,
                 values: ComponentValuesSource::Shape(id),
             });
         };
 
-        let mut effective: Option<Shape> = None;
-        let mut values = scope.values;
-        {
-            let records = self.record_slice(scope.scope, id)?;
-            for binding in records.iter().filter(|binding| binding.depth < scope.depth) {
-                let record = pool
-                    .get(binding.owner)
-                    .and_then(|owner| owner.instance_overrides.as_ref())
-                    .and_then(|overrides| overrides.records.get(binding.index))
-                    .ok_or(SceneWalkError::Limit)?;
-                apply_normalized_record_without_component_values(
-                    effective.get_or_insert_with(|| source.clone()),
-                    record,
-                );
-                if record.section_mask
-                    & crate::delta::generated_layout_v2::SECTION_BIT_COMPONENT_PROPS
-                    != 0
-                {
-                    values = ComponentValuesSource::Record {
-                        owner: binding.owner,
-                        index: binding.index,
-                    };
-                }
-            }
-        }
-        if let Some((parent_scope, source_id, root_id)) = scope.inherited_body {
-            if id == root_id {
-                let records = self.record_slice(parent_scope, source_id)?;
-                for binding in records.iter().filter(|binding| binding.depth < scope.depth) {
-                    let record = pool
-                        .get(binding.owner)
-                        .and_then(|owner| owner.instance_overrides.as_ref())
-                        .and_then(|overrides| overrides.records.get(binding.index))
-                        .ok_or(SceneWalkError::Limit)?;
-                    apply_instance_body_record(effective.get_or_insert_with(|| source.clone()), record);
-                }
-            }
-        }
-        if let Some((root_id, mask, appearance_source)) = scope.appearance {
-            if id == root_id {
-                let appearance = pool.get(appearance_source).ok_or(SceneWalkError::Limit)?;
-                let target = effective.get_or_insert_with(|| source.clone());
-                apply_appearance_sections(
-                    target,
-                    mask,
-                    &appearance.fills,
-                    &appearance.strokes,
-                    &appearance.effects,
-                );
-            }
-        }
-        {
-            let records = self.record_slice(scope.scope, id)?;
-            for binding in records
-                .iter()
-                .filter(|binding| binding.depth == scope.depth)
-            {
-                let record = pool
-                    .get(binding.owner)
-                    .and_then(|owner| owner.instance_overrides.as_ref())
-                    .and_then(|overrides| overrides.records.get(binding.index))
-                    .ok_or(SceneWalkError::Limit)?;
-                apply_normalized_record_without_component_values(
-                    effective.get_or_insert_with(|| source.clone()),
-                    record,
-                );
-                if record.section_mask
-                    & crate::delta::generated_layout_v2::SECTION_BIT_COMPONENT_PROPS
-                    != 0
-                {
-                    values = ComponentValuesSource::Record {
-                        owner: binding.owner,
-                        index: binding.index,
-                    };
-                }
-            }
-        }
-
-        let shape = effective.map(Cow::Owned).unwrap_or(Cow::Borrowed(source));
-        let value_slice = match values {
-            ComponentValuesSource::Shape(owner) => pool
-                .get(owner)
-                .and_then(|shape| shape.component_props.as_deref())
-                .unwrap_or(&[]),
-            ComponentValuesSource::Record { owner, index } => pool
-                .get(owner)
-                .and_then(|shape| shape.instance_overrides.as_ref())
-                .and_then(|overrides| overrides.records.get(index))
-                .and_then(|record| record.component_props.as_deref())
-                .unwrap_or(&[]),
+        let materialization_bytes = self.materialization_payload_bound(pool, id, source, scope)?;
+        self.reserve_metadata(materialization_bytes)?;
+        let reduction = {
+            let mut adapter = IndexedOverrideLayers {
+                resolver: self,
+                pool,
+                id,
+                scope,
+            };
+            reduce_ordered_override_layers(Some(source), &mut adapter)?
         };
-        let policy = OverridePolicyView::new(value_slice, &[], 0, 0);
+        let shape = reduction
+            .shape
+            .map(Cow::Owned)
+            .unwrap_or(Cow::Borrowed(source));
+        let values = reduction.values.source;
+        let value_slice = reduction.values.values;
+        let policy = OverridePolicyView::new(value_slice, &[], 0);
         let visible = shape
             .component_prop_refs
             .and_then(|refs| refs[0])
@@ -383,32 +377,161 @@ impl OccurrenceResolver {
                 swapped.or(shape.instance_variant)
             })
             .flatten();
-        let records = self.record_slice(scope.scope, id)?;
-        let normalized_text_hash = records.iter().rev().find_map(|binding| {
-            let record = pool
-                .get(binding.owner)
-                .and_then(|owner| owner.instance_overrides.as_ref())
-                .and_then(|overrides| overrides.records.get(binding.index))?;
-            (record.section_mask & crate::delta::generated_layout_v2::SECTION_BIT_TEXT != 0
-                && record.text.is_some())
-            .then_some(binding.text_hash)
-        });
-        let component_text = normalized_text_hash
-            .is_none()
-            .then(|| {
-                shape
-                    .component_prop_refs
-                    .and_then(|refs| refs[1])
-                    .and_then(|definition| policy.resolve_text(definition))
-            })
-            .flatten();
+        let text = select_occurrence_text_source(
+            id,
+            shape.component_prop_refs.and_then(|refs| refs[1]),
+            reduction.normalized_text_source,
+            reduction.values,
+        );
         Ok(EffectiveOccurrence {
             shape,
             visible,
             variant,
-            normalized_text_hash,
-            component_text,
+            text_source: text.source,
+            component_text: text.component_text,
             values,
         })
+    }
+}
+
+impl<'resolver, 'pool> IndexedOverrideLayers<'resolver, 'pool> {
+    fn values(
+        &self,
+        source: ComponentValuesSource,
+    ) -> &'pool [(u32, crate::scene::shape::PropValue)] {
+        match source {
+            ComponentValuesSource::Shape(owner) => self
+                .pool
+                .get(owner)
+                .and_then(|shape| shape.component_props.as_deref())
+                .unwrap_or(&[]),
+            ComponentValuesSource::Record { owner, index } => self
+                .pool
+                .get(owner)
+                .and_then(|shape| shape.instance_overrides.as_ref())
+                .and_then(|overrides| overrides.records.get(index))
+                .and_then(|record| record.component_props.as_deref())
+                .unwrap_or(&[]),
+        }
+    }
+
+    fn record(
+        pool: &'pool dyn ShapeSource,
+        binding: &IndexedRecord,
+    ) -> Result<&'pool crate::scene::shape::InstanceNodeOverride, SceneWalkError> {
+        pool.get(binding.owner)
+            .and_then(|owner| owner.instance_overrides.as_ref())
+            .and_then(|overrides| overrides.records.get(binding.index))
+            .ok_or(SceneWalkError::Limit)
+    }
+}
+
+impl<'resolver, 'pool> OrderedOverrideLayerAdapter<'pool>
+    for IndexedOverrideLayers<'resolver, 'pool>
+{
+    type Error = SceneWalkError;
+
+    fn initial_values(&self) -> ComponentValueBinding<'pool> {
+        ComponentValueBinding {
+            source: self.scope.values,
+            values: self.values(self.scope.values),
+        }
+    }
+
+    fn apply_inherited(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'pool>,
+    ) -> Result<(), Self::Error> {
+        let pool = self.pool;
+        let records = self.resolver.record_slice(self.scope.scope, self.id)?;
+        for binding in records
+            .iter()
+            .filter(|binding| binding.depth < self.scope.depth)
+        {
+            let record = Self::record(pool, binding)?;
+            reduction.apply_normalized(
+                base,
+                OverrideRecordLayer {
+                    owner: binding.owner,
+                    index: binding.index,
+                    record,
+                },
+                false,
+            );
+        }
+        Ok(())
+    }
+
+    fn apply_body(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'pool>,
+    ) -> Result<(), Self::Error> {
+        let Some((parent_scope, source_id, root_id)) = self.scope.inherited_body else {
+            return Ok(());
+        };
+        if self.id != root_id {
+            return Ok(());
+        }
+        let pool = self.pool;
+        let records = self.resolver.record_slice(parent_scope, source_id)?;
+        for binding in records
+            .iter()
+            .filter(|binding| binding.depth < self.scope.depth)
+        {
+            reduction.apply_body(base, Self::record(pool, binding)?);
+        }
+        Ok(())
+    }
+
+    fn apply_appearance(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'pool>,
+    ) -> Result<(), Self::Error> {
+        let Some((root_id, mask, appearance_source)) = self.scope.appearance else {
+            return Ok(());
+        };
+        if self.id != root_id {
+            return Ok(());
+        }
+        let appearance = self
+            .pool
+            .get(appearance_source)
+            .ok_or(SceneWalkError::Limit)?;
+        reduction.apply_appearance(
+            base,
+            mask,
+            &appearance.fills,
+            &appearance.strokes,
+            &appearance.effects,
+        );
+        Ok(())
+    }
+
+    fn apply_current(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut OverrideReduction<'pool>,
+    ) -> Result<(), Self::Error> {
+        let pool = self.pool;
+        let records = self.resolver.record_slice(self.scope.scope, self.id)?;
+        for binding in records
+            .iter()
+            .filter(|binding| binding.depth == self.scope.depth)
+        {
+            let record = Self::record(pool, binding)?;
+            reduction.apply_normalized(
+                base,
+                OverrideRecordLayer {
+                    owner: binding.owner,
+                    index: binding.index,
+                    record,
+                },
+                false,
+            );
+        }
+        Ok(())
     }
 }

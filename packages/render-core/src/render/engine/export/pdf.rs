@@ -22,7 +22,11 @@ use crate::scene::shapes_pool::{
     SceneWalk, SceneWalkError, SceneWalkEvent, SceneWalkOptions, ShapeSource,
 };
 
-type PdfTextOccurrence = (u32, u32, Option<u64>);
+type PdfTextOccurrence = (
+    u32,
+    u32,
+    Option<crate::render::text::OccurrenceTextLayoutKey>,
+);
 
 // Admit collection storage before allocating it. Each asset candidate can
 // occupy the ordered-id Vec, resolver HashMap/HashSet storage, and the emitter's
@@ -129,14 +133,22 @@ impl TextLayoutProvider for LateProjectionTextLayouts {
         self.layouts.get()?.0.get(&node_id)
     }
 
-    fn layout_override(&self, node_id: u32, text_hash: u64) -> Option<&CachedText> {
-        self.layouts.get()?.1.get(&(node_id, text_hash))
+    fn layout_override(
+        &self,
+        node_id: u32,
+        key: crate::render::text::OccurrenceTextLayoutKey,
+    ) -> Option<&CachedText> {
+        self.layouts.get()?.1.get(&(node_id, key))
     }
 }
 
 fn estimate_projection_text_bytes(
     projection: &EffectSubtreeProjection<'_>,
-    occurrences: &[(u32, u32, Option<u64>)],
+    occurrences: &[(
+        u32,
+        u32,
+        Option<crate::render::text::OccurrenceTextLayoutKey>,
+    )],
     fonts: &crate::text::fonts::FontStore,
     max_bytes: usize,
 ) -> Result<usize, PdfExportError> {
@@ -145,7 +157,7 @@ fn estimate_projection_text_bytes(
 
 fn estimate_projection_text_bytes_with(
     projection: &EffectSubtreeProjection<'_>,
-    occurrences: &[(u32, u32, Option<u64>)],
+    occurrences: &[PdfTextOccurrence],
     fonts: &crate::text::fonts::FontStore,
     max_bytes: usize,
     before_face_set_allocation: impl FnOnce(),
@@ -159,9 +171,7 @@ fn estimate_projection_text_bytes_with(
         + std::mem::size_of::<usize>() * 2;
     let mut bytes = occurrences
         .len()
-        .checked_mul(
-            std::mem::size_of::<CachedText>() + std::mem::size_of::<(u32, u32, Option<u64>)>(),
-        )
+        .checked_mul(std::mem::size_of::<CachedText>() + std::mem::size_of::<PdfTextOccurrence>())
         .ok_or(PdfExportError::ResourceBytes)?;
     let mut alias_slots = fonts
         .layout_global_font_alias_slots()
@@ -374,9 +384,9 @@ impl RenderState {
                     let layout = layout_text(&self.fonts, text, box_w, box_h, version, stroke);
                     if projection.projected_id(source_id) == Some(projected_id) {
                         text_layouts.entry(source_id).or_insert(layout);
-                    } else if let Some(hash) = text_hash {
+                    } else if let Some(key) = text_hash {
                         override_text_layouts
-                            .entry((projected_id, hash))
+                            .entry((projected_id, key))
                             .or_insert(layout);
                     } else {
                         text_layouts.entry(source_id).or_insert(layout);
@@ -815,9 +825,9 @@ mod island_budget_tests {
     use std::sync::Arc;
 
     use crate::export::pdf::{EffectSubtreeProjection, PdfImageMemoryBudget};
-    use crate::render::text::EmptyTextLayoutProvider;
     use crate::render::engine::assets::AssetEntry;
     use crate::render::engine::resources::pinned_assets::AssetRegistration;
+    use crate::render::text::EmptyTextLayoutProvider;
     use crate::scene::modifiers::Modifiers;
     use crate::scene::paint_data::{
         LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
@@ -891,7 +901,10 @@ mod island_budget_tests {
             128,
             || allocated.set(true),
         );
-        assert_eq!(result, Err(crate::export::pdf::PdfExportError::ResourceBytes));
+        assert_eq!(
+            result,
+            Err(crate::export::pdf::PdfExportError::ResourceBytes)
+        );
         assert!(!allocated.get());
     }
 

@@ -1,10 +1,10 @@
-use super::RenderState;
 use super::delta::invalidate_variants_and_repaint_instances;
 use super::resources::pinned_fonts::{FontKey, FontRegistration};
 use super::tiles::{drop_tile, update_subtree_tiles};
+use super::RenderState;
 use crate::render::effects::painted_outset;
 use crate::scene::shape::Kind;
-use crate::tiles::grid::{Bounds, Tile, bounds_overlap, tile_baked_world_rect};
+use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, Bounds, Tile};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -14,9 +14,9 @@ fn font_alias(id: u32, weight: u32, style: u8) -> String {
     format!("{id}-{weight}-{s}")
 }
 
-fn evict_text_layouts_for_nodes<T, U>(
+fn evict_text_layouts_for_nodes<T, U, K>(
     text_layout: &mut HashMap<u32, T>,
-    override_layout: &mut HashMap<(u32, u64), U>,
+    override_layout: &mut HashMap<(u32, K), U>,
     affected: &HashSet<u32>,
 ) {
     text_layout.retain(|id, _| !affected.contains(id));
