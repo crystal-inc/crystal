@@ -28,6 +28,78 @@ afterEach(() => {
 });
 
 describe('Sizing Property-source public lifecycle', () => {
+  it('commits typed sources through the picker hook for every text atomic control', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `text-atomic-picker-source-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.variableStore, {
+      id: 'text-tokens',
+      name: 'Text tokens',
+      variables: {
+        'text.family': {
+          name: 'text.family',
+          type: 'fontFamily',
+          value: { type: 'fontFamily', source: 'Inter' },
+        },
+        'text.weight': {
+          name: 'text.weight',
+          type: 'fontWeight',
+          value: { type: 'fontWeight', source: '700' },
+        },
+        'text.case': {
+          name: 'text.case',
+          type: 'textCase',
+          value: { type: 'textCase', source: 'upper' },
+        },
+        'text.decoration': {
+          name: 'text.decoration',
+          type: 'textDecoration',
+          value: { type: 'textDecoration', source: 'underline' },
+        },
+      },
+    });
+    const page = doc.getPages()[0]!;
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const text = createNode('text');
+    await doc.atomic('Add text', () => page.sceneGraph.addNode(text));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+
+    for (const [field, path] of [
+      ['fontFamily', 'text.family'],
+      ['fontWeight', 'text.weight'],
+      ['textCase', 'text.case'],
+      ['textDecoration', 'text.decoration'],
+    ] as const) {
+      const picker = renderHook(
+        () => useVariablePicker(text.id, { kind: 'text', field }),
+        { wrapper },
+      );
+      let result: Awaited<ReturnType<typeof picker.result.current.setSource>>;
+      await act(async () => {
+        result = await picker.result.current.setSource(`{${path}}`);
+      });
+      expect(result!).toMatchObject({ ok: true });
+      picker.unmount();
+    }
+
+    expect(
+      page.sceneGraph.getNode(text.id)?.components.valueSources?.sources,
+    ).toMatchObject({
+      'text:fontFamily': { source: '{text.family}' },
+      'text:fontWeight': { source: '{text.weight}' },
+      'text:textCase': { source: '{text.case}' },
+      'text:textDecoration': { source: '{text.decoration}' },
+    });
+
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
   it('picker returns and surfaces a canonical policy rejection without writing', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `numeric-picker-error-${crypto.randomUUID()}`,

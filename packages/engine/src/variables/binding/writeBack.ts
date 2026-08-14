@@ -9,12 +9,18 @@ import {
   narrowRGBA,
   narrowPaint,
 } from '../narrowing';
-import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '../../nodes/text/markOps';
-import type { LineHeightValue, LetterSpacingValue } from '../../nodes/text/schema';
+import {
+  applyMarkToYFragment,
+  applyParagraphAttrToYFragment,
+} from '../../nodes/text/markOps';
+import type {
+  LineHeightValue,
+  LetterSpacingValue,
+} from '../../nodes/text/schema';
 import { TEXT_FIELD_SCHEMA, type UnitKind } from './textFields';
 import {
-  resolveTokenSource,
   resolveFromContext,
+  resolvePrimitiveSourceLiteral,
   resolvedValueToParsedLiteral,
 } from '../resolution/references';
 import { makeEvalContext } from '../resolution/context';
@@ -22,7 +28,12 @@ import { applyColorModifier } from '../resolution/modifier';
 import { asPureReference } from '../source/references';
 import { expectedTypeForTarget } from './scoping';
 import { ensureCollectionReferenceId } from './valueSourceEntries';
-import type { Variable, VariableType, ColorModifier, ResolvedValue } from '../types';
+import type {
+  Variable,
+  VariableType,
+  ColorModifier,
+  ResolvedValue,
+} from '../types';
 
 export type ValueSourceWritePort = Pick<
   SceneGraphLike,
@@ -61,14 +72,21 @@ function narrowToTaggedDimension(
   baseFontSize: number,
   units: readonly UnitKind[],
 ): LineHeightValue | LetterSpacingValue {
-  if (literal.type === 'string' && literal.value === 'auto' && units.includes('auto')) {
+  if (
+    literal.type === 'string' &&
+    literal.value === 'auto' &&
+    units.includes('auto')
+  ) {
     return { unit: 'auto' };
   }
   if (literal.type === 'dimension') {
     if (literal.unit === '%' && units.includes('percent')) {
       return { unit: 'percent', value: literal.value };
     }
-    if ((literal.unit === 'rem' || literal.unit === 'em') && units.includes('px')) {
+    if (
+      (literal.unit === 'rem' || literal.unit === 'em') &&
+      units.includes('px')
+    ) {
       return { unit: 'px', value: literal.value * baseFontSize };
     }
     if (units.includes('px')) {
@@ -122,35 +140,55 @@ export function writeResolvedValue(
       // are scaffolded — TransformComponent doesn't carry those fields yet,
       // so updateComponent silently drops unknown keys until the scene model
       // + auto-layout sizing constraints land.
-      graph.updateComponent(nodeId, 'transform', { [target.field]: narrowNumber(literal, baseFontSize) });
+      graph.updateComponent(nodeId, 'transform', {
+        [target.field]: narrowNumber(literal, baseFontSize),
+      });
       break;
 
     case 'appearance':
-      graph.updateComponent(nodeId, 'appearance', { [target.field]: narrowNumber(literal, baseFontSize) });
+      graph.updateComponent(nodeId, 'appearance', {
+        [target.field]: narrowNumber(literal, baseFontSize),
+      });
       break;
 
     case 'appearance-visibility':
-      graph.updateComponent(nodeId, 'appearance', { visible: narrowBoolean(literal) });
+      graph.updateComponent(nodeId, 'appearance', {
+        visible: narrowBoolean(literal),
+      });
       break;
 
     case 'fill': {
       if (!hasComponent(node, 'fills')) break;
-      const idx = graph.findCollectionItemIndex(nodeId, 'fills', target.fillKey);
+      const idx = graph.findCollectionItemIndex(
+        nodeId,
+        'fills',
+        target.fillKey,
+      );
       if (idx < 0) break;
       if (target.field === 'paint') {
-        graph.updateCollectionItem(nodeId, 'fills', idx, { paint: narrowPaint(literal) });
+        graph.updateCollectionItem(nodeId, 'fills', idx, {
+          paint: narrowPaint(literal),
+        });
       } else {
-        graph.updateCollectionItem(nodeId, 'fills', idx, { opacity: narrowNumber(literal, baseFontSize) });
+        graph.updateCollectionItem(nodeId, 'fills', idx, {
+          opacity: narrowNumber(literal, baseFontSize),
+        });
       }
       break;
     }
 
     case 'stroke': {
       if (!hasComponent(node, 'strokes')) break;
-      const idx = graph.findCollectionItemIndex(nodeId, 'strokes', target.strokeKey);
+      const idx = graph.findCollectionItemIndex(
+        nodeId,
+        'strokes',
+        target.strokeKey,
+      );
       if (idx < 0) break;
       if (target.field === 'paint') {
-        graph.updateCollectionItem(nodeId, 'strokes', idx, { paint: narrowPaint(literal) });
+        graph.updateCollectionItem(nodeId, 'strokes', idx, {
+          paint: narrowPaint(literal),
+        });
       } else if (target.field === 'width') {
         // A stroke/width binding sets the UNIFORM weight — byte-identical to the
         // pre-per-side behaviour. Per-side edges bind through the `borderSide`
@@ -159,14 +197,20 @@ export function writeResolvedValue(
           weight: uniformValue(narrowNumber(literal, baseFontSize)),
         });
       } else {
-        graph.updateCollectionItem(nodeId, 'strokes', idx, { opacity: narrowNumber(literal, baseFontSize) });
+        graph.updateCollectionItem(nodeId, 'strokes', idx, {
+          opacity: narrowNumber(literal, baseFontSize),
+        });
       }
       break;
     }
 
     case 'effect': {
       if (!hasComponent(node, 'effects')) break;
-      const idx = graph.findCollectionItemIndex(nodeId, 'effects', target.effectKey);
+      const idx = graph.findCollectionItemIndex(
+        nodeId,
+        'effects',
+        target.effectKey,
+      );
       if (idx < 0) break;
       // `cur.offset` is read from the shadow to preserve the untouched axis
       // on offsetX/offsetY writes. Safe here because this write only mutates
@@ -176,23 +220,35 @@ export function writeResolvedValue(
       if (!cur) break;
       switch (target.field) {
         case 'color':
-          graph.updateCollectionItem(nodeId, 'effects', idx, { color: narrowRGBA(literal) });
+          graph.updateCollectionItem(nodeId, 'effects', idx, {
+            color: narrowRGBA(literal),
+          });
           break;
         case 'radius':
-          graph.updateCollectionItem(nodeId, 'effects', idx, { radius: narrowNumber(literal, baseFontSize) });
+          graph.updateCollectionItem(nodeId, 'effects', idx, {
+            radius: narrowNumber(literal, baseFontSize),
+          });
           break;
         case 'offsetX':
           graph.updateCollectionItem(nodeId, 'effects', idx, {
-            offset: { ...(cur.offset ?? { x: 0, y: 0 }), x: narrowNumber(literal, baseFontSize) },
+            offset: {
+              ...(cur.offset ?? { x: 0, y: 0 }),
+              x: narrowNumber(literal, baseFontSize),
+            },
           });
           break;
         case 'offsetY':
           graph.updateCollectionItem(nodeId, 'effects', idx, {
-            offset: { ...(cur.offset ?? { x: 0, y: 0 }), y: narrowNumber(literal, baseFontSize) },
+            offset: {
+              ...(cur.offset ?? { x: 0, y: 0 }),
+              y: narrowNumber(literal, baseFontSize),
+            },
           });
           break;
         case 'spread':
-          graph.updateCollectionItem(nodeId, 'effects', idx, { spread: narrowNumber(literal, baseFontSize) });
+          graph.updateCollectionItem(nodeId, 'effects', idx, {
+            spread: narrowNumber(literal, baseFontSize),
+          });
           break;
       }
       break;
@@ -205,7 +261,8 @@ export function writeResolvedValue(
           cornerRadius: uniformValue(radius),
         });
       } else {
-        const existing = node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
+        const existing =
+          node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
         graph.updateComponent(nodeId, 'cornerRadius', {
           cornerRadius: withCornerValue(existing, target.field, radius),
         });
@@ -216,7 +273,8 @@ export function writeResolvedValue(
     case 'text': {
       if (!hasComponent(node, 'text')) break;
 
-      const meta = TEXT_FIELD_SCHEMA[target.field as keyof typeof TEXT_FIELD_SCHEMA];
+      const meta =
+        TEXT_FIELD_SCHEMA[target.field as keyof typeof TEXT_FIELD_SCHEMA];
       if (!meta) break; // unknown field — skip
 
       // Fields whose mark schema stores a tagged-unit object (lineHeight,
@@ -280,7 +338,8 @@ export function writeResolvedValue(
     }
 
     case 'layout': {
-      if (!hasComponent(node, 'children') || !node.components.children.layout) break;
+      if (!hasComponent(node, 'children') || !node.components.children.layout)
+        break;
       const cur = node.components.children.layout;
       graph.updateComponent(nodeId, 'children', {
         layout: { ...cur, [target.field]: narrowNumber(literal, baseFontSize) },
@@ -303,7 +362,11 @@ export function writeResolvedValue(
       if (!hasComponent(node, 'strokes')) break;
       const first = graph.getCollectionItem(nodeId, 'strokes', 0);
       if (!first) break;
-      const next = withSideValue(first.weight, target.side, narrowNumber(literal, baseFontSize));
+      const next = withSideValue(
+        first.weight,
+        target.side,
+        narrowNumber(literal, baseFontSize),
+      );
       graph.updateCollectionItem(nodeId, 'strokes', 0, { weight: next });
       break;
     }
@@ -343,8 +406,11 @@ export function resolveAndWriteSource(
       resolved.kind !== 'Resolved' ||
       typeof resolved.value !== 'object' ||
       Array.isArray(resolved.value)
-    ) return false;
-    const part = (resolved.value as unknown as Record<string, unknown>)[subField];
+    )
+      return false;
+    const part = (resolved.value as unknown as Record<string, unknown>)[
+      subField
+    ];
     if (part === undefined) return false;
     const literal = resolvedValueToParsedLiteral(part as ResolvedValue);
     if (!literal) return false;
@@ -355,24 +421,26 @@ export function resolveAndWriteSource(
   const type = expectedTypeForTarget(target) as VariableType;
   const ctx = makeEvalContext(context, new Set());
   const pureReference = asPureReference(source);
-  let literal: ParsedLiteral;
-  if (type === 'color' && pureReference !== null) {
-    const resolved = resolveFromContext(pureReference, context);
-    if (resolved.kind !== 'Resolved') return false;
-    const parsed = resolvedValueToParsedLiteral(resolved.value);
-    if (parsed?.type !== 'color') return false;
-    literal = parsed;
-  } else {
-    const res = resolveTokenSource(source, type, ctx);
-    if (res.kind !== 'Resolved') return false;
-    literal = res.value;
-  }
+  let literal = resolvePrimitiveSourceLiteral(
+    source,
+    type,
+    context,
+    baseFontSize,
+  );
+  if (literal === null) return false;
   if (modifier && literal.type === 'color') {
     const modified = applyColorModifier(literal.rgba, modifier, ctx);
     if (!modified) return false;
     literal = { type: 'color', rgba: modified };
   }
 
-  writeResolvedValue(graph, nodeId, target, literal, baseFontSize, pureReference);
+  writeResolvedValue(
+    graph,
+    nodeId,
+    target,
+    literal,
+    baseFontSize,
+    pureReference,
+  );
   return true;
 }

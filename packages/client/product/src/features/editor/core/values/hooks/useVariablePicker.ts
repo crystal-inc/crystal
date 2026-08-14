@@ -4,7 +4,7 @@ import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import {
   applyVariable,
   clearBindingAt,
-  setDirectPropertySource,
+  setNumericPropertySource,
 } from '@/features/editor/core/operations/values';
 import { isPropertySourceTarget } from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -66,7 +66,7 @@ export function useVariablePicker(
           notify(result.error.message, { error: true });
           return result;
         }
-        const result = await setDirectPropertySource({
+        const result = await setNumericPropertySource({
           doc,
           pageId,
           sceneTarget: { kind: 'node', nodeId },
@@ -122,11 +122,43 @@ export function useVariablePicker(
     [nodeId, target, doc, pageId],
   );
 
+  const setSource = useCallback(
+    async (source: string) => {
+      if (!nodeId || !target || !isPropertySourceTarget(target) || !pageId) {
+        const result = {
+          ok: false as const,
+          error: {
+            code: 'missing-scene-target',
+            message: 'Property source target is not in the active workspace',
+          },
+        };
+        notify(result.error.message, { error: true });
+        return result;
+      }
+      const result = await setNumericPropertySource({
+        doc,
+        pageId,
+        sceneTarget: { kind: 'node', nodeId },
+        target,
+        text: source,
+      });
+      if (!result.ok) {
+        notify(result.error?.message ?? 'Unable to set Property source', {
+          error: true,
+        });
+        return result;
+      }
+      setAnchorRect(null);
+      return result;
+    },
+    [doc, nodeId, pageId, target],
+  );
+
   const detach = useCallback(() => {
     if (nodeId && target) {
       if (isPropertySourceTarget(target)) {
         if (!pageId) return;
-        setDirectPropertySource({
+        setNumericPropertySource({
           doc,
           pageId,
           sceneTarget: { kind: 'node', nodeId },
@@ -143,5 +175,13 @@ export function useVariablePicker(
     setAnchorRect(null);
   }, [nodeId, target, doc, pageId]);
 
-  return { binding, anchorRect, openPicker, closePicker, bind, detach };
+  return {
+    binding,
+    anchorRect,
+    openPicker,
+    closePicker,
+    bind,
+    setSource,
+    detach,
+  };
 }

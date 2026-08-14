@@ -141,7 +141,6 @@ export function useApplyVariable() {
                 );
                 continue;
               }
-              let nodeSucceeded = true;
               for (const target of propertyTargets) {
                 const result = setPropertySource(doc, mutation, {
                   pageId,
@@ -149,12 +148,12 @@ export function useApplyVariable() {
                   bindingTarget: target,
                   authoredSource: allBound ? null : `{${variable.name}}`,
                 });
-                if (!result.ok) {
-                  nodeSucceeded = false;
+                if (result.ok) {
+                  succeeded.add(nodeId);
+                } else {
                   errors.push(result.error.message);
                 }
               }
-              if (nodeSucceeded) succeeded.add(nodeId);
               continue;
             }
             const changed = allBound

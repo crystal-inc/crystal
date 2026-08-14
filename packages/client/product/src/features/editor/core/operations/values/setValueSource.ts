@@ -63,7 +63,7 @@ interface ResolveEnv {
   baseFontSize: number;
 }
 
-export interface SetDirectPropertySourceInput {
+export interface SetNumericPropertySourceInput {
   readonly doc: WorkspaceDoc;
   readonly pageId: string;
   readonly sceneTarget: PropertySourceSceneTarget;
@@ -72,8 +72,8 @@ export interface SetDirectPropertySourceInput {
 }
 
 /** Route every direct atomic Property through the workspace-owned edit. */
-export async function setDirectPropertySource(
-  input: SetDirectPropertySourceInput,
+export async function setNumericPropertySource(
+  input: SetNumericPropertySourceInput,
 ): Promise<OperationResult<PreparedPropertySource>> {
   if (!isPropertySourceTarget(input.target)) {
     return {
@@ -250,7 +250,7 @@ export async function setValueSource(
         },
       };
     }
-    return setDirectPropertySource({
+    return setNumericPropertySource({
       doc,
       pageId,
       sceneTarget: { kind: 'node', nodeId: input.nodeId },

@@ -12,7 +12,7 @@ import { propagateValueSources, WorkspaceActionRunner } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import {
-  setDirectPropertySource,
+  setNumericPropertySource,
   setValueSource,
 } from '@/features/editor/core/operations/values';
 import {
@@ -81,7 +81,13 @@ describe('Property-source adapters', () => {
   });
 
   it.each([
-    ['number', 'card.number', '2rem', '3rem', { kind: 'transform', field: 'width' }],
+    [
+      'number',
+      'card.number',
+      '2rem',
+      '3rem',
+      { kind: 'transform', field: 'width' },
+    ],
     [
       'dimension',
       'card.dimension',
@@ -89,7 +95,13 @@ describe('Property-source adapters', () => {
       '3em',
       { kind: 'transform', field: 'height' },
     ],
-    ['spacing', 'card.spacing', '12px', '13px', { kind: 'transform', field: 'x' }],
+    [
+      'spacing',
+      'card.spacing',
+      '12px',
+      '13px',
+      { kind: 'transform', field: 'x' },
+    ],
     [
       'opacity',
       'card.opacity',
@@ -140,7 +152,7 @@ describe('Property-source adapters', () => {
         page.sceneGraph.addNode(typedCard);
       });
 
-      const picker = await setDirectPropertySource({
+      const picker = await setNumericPropertySource({
         doc,
         pageId: page.id,
         sceneTarget: { kind: 'node', nodeId: card.id },
@@ -165,12 +177,23 @@ describe('Property-source adapters', () => {
       expect(picker.ok).toBe(true);
       expect(typedInput.ok).toBe(true);
       expect(propagation.ok).toBe(true);
-      if (!picker.ok || !typedInput.ok || !propagation.ok) return;
-      expect(typedInput.data).toMatchObject({
-        propertyTarget: picker.data.propertyTarget,
-        authoredSource: picker.data.authoredSource,
-        resolvedValue: picker.data.resolvedValue,
-        source: picker.data.source,
+      const pickerData = picker.data;
+      const typedInputData = typedInput.data;
+      expect(pickerData).toBeDefined();
+      expect(typedInputData).toBeDefined();
+      if (
+        !picker.ok ||
+        !typedInput.ok ||
+        !propagation.ok ||
+        !pickerData ||
+        !typedInputData
+      )
+        return;
+      expect(typedInputData).toMatchObject({
+        propertyTarget: pickerData.propertyTarget,
+        authoredSource: pickerData.authoredSource,
+        resolvedValue: pickerData.resolvedValue,
+        source: pickerData.source,
       });
       expect(propagation.value).toHaveLength(2);
       expect(propagation.value.every((entry) => entry.ok)).toBe(true);
@@ -240,16 +263,31 @@ describe('Property-source adapters', () => {
         setCurrentDoc(null);
         void doc.destroy();
       });
+      let variable: Variable;
+      switch (type) {
+        case 'boolean':
+          variable = { name: path, type, value: { type, source } };
+          break;
+        case 'string':
+          variable = { name: path, type, value: { type, source } };
+          break;
+        case 'fontFamily':
+          variable = { name: path, type, value: { type, source } };
+          break;
+        case 'fontWeight':
+          variable = { name: path, type, value: { type, source } };
+          break;
+        case 'textCase':
+          variable = { name: path, type, value: { type, source } };
+          break;
+        case 'textDecoration':
+          variable = { name: path, type, value: { type, source } };
+          break;
+      }
       addTestSet(doc.variableStore, {
         id: 'atomic',
         name: 'Atomic',
-        variables: {
-          [path]: {
-            name: path,
-            type,
-            value: { type, source },
-          },
-        },
+        variables: { [path]: variable },
       });
       const pickerNode = createNode(nodeType);
       const typedNode = createNode(nodeType);
@@ -258,7 +296,7 @@ describe('Property-source adapters', () => {
         page.sceneGraph.addNode(typedNode);
       });
 
-      const picker = await setDirectPropertySource({
+      const picker = await setNumericPropertySource({
         doc,
         pageId: page.id,
         sceneTarget: { kind: 'node', nodeId: pickerNode.id },

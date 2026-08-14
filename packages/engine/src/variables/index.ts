@@ -11,6 +11,7 @@ export {
 export {
   resolveVariableValue,
   resolveFromContext,
+  resolvePrimitiveSourceLiteral,
   resolveCompositeVariableValue,
   evaluateExpression,
   applyColorModifier,
@@ -26,7 +27,10 @@ export {
   type VariableResolutionLookup,
 } from './resolution';
 export { parseSource, type ParsedSource } from './source/parseSource';
-export { formatNumberLiteral, type ParsedLiteral } from './source/literalParsers';
+export {
+  formatNumberLiteral,
+  type ParsedLiteral,
+} from './source/literalParsers';
 export {
   findReferences,
   containsReference,
@@ -131,12 +135,19 @@ export {
   toggleVariableScopeSelection,
   variableScopesForExport,
 } from './scopes';
-export { isSetStatus, prepareVariableCollection, prepareVariableMode } from './preparedEntities';
+export {
+  isSetStatus,
+  prepareVariableCollection,
+  prepareVariableMode,
+} from './preparedEntities';
 export {
   allocateDuplicateGroupPrefix,
   type DuplicateGroupPrefixAllocation,
 } from './pathAllocation';
-export { defaultTargetsForVariable, compatibleTargetsForVariable } from './apply';
+export {
+  defaultTargetsForVariable,
+  compatibleTargetsForVariable,
+} from './apply';
 export { hasSource, hasParts, isMultiShadow } from './predicates';
 export { forEachSource, mapSources } from './walk';
 export {

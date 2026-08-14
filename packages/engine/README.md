@@ -84,7 +84,7 @@ src/
 │   ├── registry.ts            — stable 24-type catalog and declarative definitions
 │   ├── registryCompiler.ts    — registry invariants and authored-value validation
 │   ├── propertyContracts.ts   — canonical Property target resolution kinds
-│   ├── preparePropertySource.ts — pure Sizing Width/Height source preparation into canonical edit intents
+│   ├── preparePropertySource.ts — pure direct atomic Property-source preparation into canonical edit intents
 │   ├── types.ts               — Token API, schema, draft, and result contracts
 │   └── index.ts               — public subpath surface
 ├── selection/             — one affine per selection scope, per gesture frame
@@ -355,7 +355,7 @@ Color modifiers ride on a vendor extension at `$extensions[COLOR_MODIFY_EXTENSIO
 
 ### Variable binding writes
 
-`variables/binding/writeBack.ts` is the single write path from "resolved variable value" to "node component / mark / paragraph attr". `writeResolvedValue(graph, nodeId, target, literal, baseFontSize?, variablePath?)` dispatches on `target.kind`:
+Direct executable Property sources use `tokens/preparePropertySource.ts` as the canonical target-aware policy and materialization boundary. It resolves the authored source, validates Property compatibility and live collection/effect shape, and emits edit intents; Workspace plans and applies those intents atomically. `variables/binding/writeBack.ts` remains the scalar writer for legacy/composite and inherited-instance paths that do not yet have direct Property-source ownership. Its `writeResolvedValue(graph, nodeId, target, literal, baseFontSize?, variablePath?)` dispatches on `target.kind`:
 
 - `transform` / `appearance` / `cornerRadius` / `cornerSmoothing` — `graph.updateComponent` with the narrowed scalar (`narrowNumber` / `narrowBoolean`).
 - `fill` / `stroke` / `effect` — `graph.findCollectionItemIndex` + `updateCollectionItem` so the write lands on the right item even mid-transaction (CRDT lookup, not POJO shadow).

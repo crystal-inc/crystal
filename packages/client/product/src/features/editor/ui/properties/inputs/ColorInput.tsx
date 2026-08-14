@@ -71,6 +71,7 @@ export function ColorInput({
     openPicker,
     closePicker,
     bind,
+    setSource,
     detach: detachBinding,
   } = useVariablePicker(nodeId, target);
 
@@ -239,7 +240,9 @@ export function ColorInput({
           target={target}
           anchorRect={anchorRect}
           currentBinding={boundPath ?? undefined}
+          currentSource={binding?.source}
           onBind={bind}
+          onSourceCommit={setSource}
           onDetach={detachBinding}
           onClose={closePicker}
         />
