@@ -26,7 +26,17 @@ describe('saveFile', () => {
           subscribe: () => () => {},
         },
         files: { save },
-        renderer: { kind: 'wasm' },
+        renderer: {
+          kind: 'wasm',
+          load: async () => {
+            throw new Error('Render core is unavailable in the save test host');
+          },
+        },
+        detachedRenderer: {
+          createSession(): never {
+            throw new Error('Detached renderer is unavailable in the save test host');
+          },
+        },
         configureViewport: () => () => {},
       }),
     );
@@ -74,7 +84,17 @@ function hostWithSave(save: ClientHost['files']['save']): ClientHost {
       subscribe: () => () => {},
     },
     files: { save },
-    renderer: { kind: 'wasm' },
+    renderer: {
+      kind: 'wasm',
+      load: async () => {
+        throw new Error('Render core is unavailable in the save test host');
+      },
+    },
+    detachedRenderer: {
+      createSession(): never {
+        throw new Error('Detached renderer is unavailable in the save test host');
+      },
+    },
     configureViewport: () => () => {},
   };
 }

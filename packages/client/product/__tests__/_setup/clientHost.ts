@@ -12,7 +12,17 @@ const cleanupHost = installClientHost({
     },
   },
   files: { save: async () => 'saved' },
-  renderer: { kind: 'wasm' },
+  renderer: {
+    kind: 'wasm',
+    load: async () => {
+      throw new Error('Render core is unavailable in the product DOM test host');
+    },
+  },
+  detachedRenderer: {
+    createSession(): never {
+      throw new Error('Detached renderer is unavailable in the product DOM test host');
+    },
+  },
   configureViewport: () => () => {},
 });
 

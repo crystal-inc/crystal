@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { hashCanonicalJsonValue } from '@repo/shared';
 import {
   canonicalizeNativeSceneResourceBundle,
@@ -65,6 +65,127 @@ function bundle() {
 }
 
 describe('NativeSceneResourceBundleV1', () => {
+  it('validates and returns one captured view of a shape-shifting bundle', () => {
+    const expected = bundle();
+    const mutable = JSON.parse(JSON.stringify(expected));
+    const shiftedFonts = [{
+      ...expected.fonts[0]!,
+      contentHash: `sha256:${'0'.repeat(64)}`,
+    }];
+    let fontReads = 0;
+    const shifting = new Proxy(mutable, {
+      get: (target, key, receiver) => {
+        if (key === 'fonts' && ++fontReads >= 4) return shiftedFonts;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+
+    const decoded = decodeNativeSceneResourceBundle(shifting);
+
+    expect(decoded.fonts[0]?.contentHash).toBe(
+      expected.fonts[0]?.contentHash,
+    );
+  });
+
+  it('throws a structured candidate byte limit before allocating that byte array', () => {
+    const value = JSON.parse(JSON.stringify(bundle()));
+    const byteOwnKeys = vi.fn(() => {
+      throw new Error('byte entries must not be inspected');
+    });
+    value.fonts[0].bytes = new Proxy(value.fonts[0].bytes, {
+      ownKeys: byteOwnKeys,
+    });
+    const NativeArray = globalThis.Array;
+    const matchingAllocations = vi.fn();
+    const InstrumentedArray = new Proxy(NativeArray, {
+      construct: (target, argumentsList, newTarget) => {
+        if (argumentsList.length === 1 && argumentsList[0] === 3) {
+          matchingAllocations();
+        }
+        return Reflect.construct(target, argumentsList, newTarget);
+      },
+    });
+    vi.stubGlobal('Array', InstrumentedArray);
+    try {
+      let error: unknown;
+      try {
+        decodeNativeSceneResourceBundle(value, {
+          maxBinaryResourceBytes: 2,
+          maxBinaryResourceCount: 2,
+        });
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toMatchObject({
+        name: 'NativeSceneResourceDecodeLimitError',
+        limit: 'binary-resource-bytes',
+        actual: 3,
+        maximum: 2,
+      });
+      expect(byteOwnKeys).not.toHaveBeenCalled();
+      expect(matchingAllocations).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal('Array', NativeArray);
+    }
+  });
+
+  it('throws a structured candidate resource-count limit', () => {
+    expect(() =>
+      decodeNativeSceneResourceBundle(bundle(), {
+        maxBinaryResourceBytes: 16,
+        maxBinaryResourceCount: 1,
+      }),
+    ).toThrowError(expect.objectContaining({
+      name: 'NativeSceneResourceDecodeLimitError',
+      limit: 'binary-resource-count',
+      actual: 2,
+      maximum: 1,
+    }));
+  });
+
+  it('lets a trusted caller translate a decoder-owned limit with a private sentinel', () => {
+    const sentinel = Object.freeze({});
+    let captured: unknown;
+    let thrown: unknown;
+
+    try {
+      decodeNativeSceneResourceBundle(bundle(), {
+        maxBinaryResourceBytes: 16,
+        maxBinaryResourceCount: 1,
+        onLimitExceeded: (details) => {
+          captured = details;
+          throw sentinel;
+        },
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBe(sentinel);
+    expect(captured).toEqual({
+      limit: 'binary-resource-count',
+      actual: 2,
+      maximum: 1,
+    });
+    expect(Object.isFrozen(captured)).toBe(true);
+  });
+
+  it('checks the variable-per-set cap before reading or copying variable descriptors', () => {
+    const value = JSON.parse(JSON.stringify(bundle()));
+    const keys = Array.from({ length: 10_001 }, (_, index) => `v${index}`);
+    const descriptorReads = vi.fn(() => {
+      throw new Error('variable descriptor must not be read');
+    });
+    value.variableSets[0].variables = new Proxy({}, {
+      ownKeys: () => keys,
+      getOwnPropertyDescriptor: descriptorReads,
+    });
+
+    expect(() => decodeNativeSceneResourceBundle(value)).toThrow(
+      /variables.*count|too many variables/i,
+    );
+    expect(descriptorReads).not.toHaveBeenCalled();
+  });
+
   it('uses standard SHA-256 over canonical UTF-8 JSON', () => {
     expect(hashCanonicalJsonValue('abc')).toBe(
       'sha256:6cc43f858fbb763301637b5af970e2a46b46f461f27e5a0f41e009c59b827b25',

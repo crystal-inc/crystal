@@ -188,6 +188,60 @@ pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32
     Some((dw, dh))
 }
 
+/// Outward-align world bounds to the exact integer device rectangle used by
+/// raster export, preserving fractional origins and edge pixels.
+fn outward_device_geometry(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    scale: f32,
+) -> Option<(i32, i32, i32, i32)> {
+    if !x.is_finite()
+        || !y.is_finite()
+        || !w.is_finite()
+        || !h.is_finite()
+        || !scale.is_finite()
+        || w <= 0.0
+        || h <= 0.0
+        || scale <= 0.0
+    {
+        return None;
+    }
+
+    let scale = f64::from(scale);
+    let left = (f64::from(x) * scale).floor();
+    let top = (f64::from(y) * scale).floor();
+    let right = ((f64::from(x) + f64::from(w)) * scale).ceil();
+    let bottom = ((f64::from(y) + f64::from(h)) * scale).ceil();
+    let in_i32 = |value: f64| {
+        value.is_finite() && value >= f64::from(i32::MIN) && value <= f64::from(i32::MAX)
+    };
+    if !in_i32(left) || !in_i32(top) || !in_i32(right) || !in_i32(bottom) {
+        return None;
+    }
+
+    let left = left as i32;
+    let top = top as i32;
+    let width = (right as i32).checked_sub(left)?;
+    let height = (bottom as i32).checked_sub(top)?;
+    if width <= 0 || height <= 0 || width > MAX_EXPORT_PX || height > MAX_EXPORT_PX {
+        return None;
+    }
+    Some((left, top, width, height))
+}
+
+pub(super) fn compute_node_export_geometry(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    id: u32,
+    scale: f32,
+    contents_only: bool,
+) -> Option<(i32, i32, i32, i32)> {
+    let (x, y, w, h) = export_bounds(pool, modifiers, id, contents_only)?;
+    outward_device_geometry(x, y, w, h, scale)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SliceRasterGeometry {
     pub(crate) device: (i32, i32),

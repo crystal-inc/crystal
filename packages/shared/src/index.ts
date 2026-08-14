@@ -81,6 +81,7 @@ export {
   cloneCanonicalJson,
   hashCanonicalJsonValue,
   sha256,
+  sha256Bytes,
 } from './canonicalJson';
 export { hasMod } from './utils/modifiers';
 export {

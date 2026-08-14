@@ -5,6 +5,35 @@ static mut TEXT_SELECTION_BUF: Vec<u8> = Vec::new();
 static mut TEXT_SNAPSHOT_BUF: Vec<u8> = Vec::new();
 static mut TEXT_EXTENTS_BUF: [f32; 2] = [0.0; 2];
 static mut SAMPLE_PIXELS_BUF: Vec<u8> = Vec::new();
+static mut NODE_EXPORT_GEOMETRY_BUF: [i32; 4] = [0; 4];
+
+#[no_mangle]
+pub extern "C" fn renderer_build_id() -> *const u8 {
+    crate::renderer_build_id().as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn renderer_build_id_len() -> usize {
+    crate::renderer_build_id().len()
+}
+
+#[no_mangle]
+pub extern "C" fn node_export_geometry(
+    id: u32,
+    scale: f32,
+    contents_only: u32,
+) -> *const i32 {
+    let geometry = with_state(|state| {
+        state.and_then(|state| state.node_export_geometry(id, scale, contents_only != 0))
+    });
+    let Some((left, top, width, height)) = geometry else {
+        return std::ptr::null();
+    };
+    unsafe {
+        NODE_EXPORT_GEOMETRY_BUF = [left, top, width, height];
+        (&raw const NODE_EXPORT_GEOMETRY_BUF).cast::<i32>()
+    }
+}
 
 #[no_mangle]
 pub extern "C" fn caret_rect_for(id: u32, pm_pos: u32) -> *const u8 {

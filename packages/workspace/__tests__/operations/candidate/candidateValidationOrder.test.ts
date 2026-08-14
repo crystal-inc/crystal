@@ -44,7 +44,13 @@ describe("candidate validation order", () => {
 
     expect(result).toMatchObject({
       ok: false,
-      diagnostics: [{ code: "invalid-reference", operationIndex: 0 }],
+      // `authority-violation`, not `invalid-reference`: `assertAuthority` runs
+      // first by design and subsumes the undeclared-target rule — under
+      // `candidate-create` a batch may only touch ids it created itself, so an
+      // undeclared target is definitionally a permission failure. Do not
+      // "restore" the older code; that would put the permission gate behind a
+      // well-formedness check.
+      diagnostics: [{ code: "authority-violation", operationIndex: 0 }],
     });
     // Secondary signal: paying the per-item body cost for 10k text marks is
     // seconds of synchronous work, twice (`validateBatch` also re-runs inside
