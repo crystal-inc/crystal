@@ -520,6 +520,126 @@ describe('resolved instance tree', () => {
     });
   });
 
+  it('does not confuse distinct page-qualified variants whose ids contain colons', () => {
+    const consumer = createStandaloneSceneGraph();
+    const outerScene = createStandaloneSceneGraph();
+    const innerScene = createStandaloneSceneGraph();
+    const variantId = 'd';
+    const outerSet = addNode(
+      outerScene,
+      createTestNode('frame', {
+        componentSet: { defaultVariantId: variantId, variantAxes: [] },
+      }),
+      'b:c',
+    );
+    const outerVariant = addNode(
+      outerScene,
+      createTestNode('frame', { componentVariant: { coordinates: {} } }),
+      variantId,
+      outerSet.id,
+    );
+    const innerSet = addNode(
+      innerScene,
+      createTestNode('frame', {
+        componentSet: { defaultVariantId: variantId, variantAxes: [] },
+      }),
+      'c',
+    );
+    const innerVariant = addNode(
+      innerScene,
+      createTestNode('frame', { componentVariant: { coordinates: {} } }),
+      variantId,
+      innerSet.id,
+    );
+    const nested = addNode(
+      outerScene,
+      createTestNode('frame', {
+        componentLayer: { id: componentLayerId('nested') },
+        instance: {
+          componentSetId: innerSet.id,
+          variantId: innerVariant.id,
+        },
+        instanceOverrides: { properties: [] },
+      }),
+      'nested-source',
+      outerVariant.id,
+    );
+    const leaf = addNode(
+      innerScene,
+      createTestNode('rect', {
+        componentLayer: { id: componentLayerId('leaf') },
+      }),
+      'leaf-source',
+      innerVariant.id,
+    );
+    const root = addNode(
+      consumer,
+      createTestNode('frame', {
+        instance: {
+          componentSetId: outerSet.id,
+          variantId: outerVariant.id,
+        },
+        instanceOverrides: { properties: [] },
+      }),
+      'consumer-instance',
+    );
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) => {
+        if (pageId === 'consumer' && nodeId === outerSet.id) {
+          return {
+            address: { pageId: 'a', nodeId: outerSet.id },
+            node: outerSet,
+            scene: outerScene,
+          };
+        }
+        if (pageId === 'a' && nodeId === innerSet.id) {
+          return {
+            address: { pageId: 'a:b', nodeId: innerSet.id },
+            node: innerSet,
+            scene: innerScene,
+          };
+        }
+        return undefined;
+      },
+      getComponentSet: ({ pageId, nodeId }) => {
+        if (pageId === 'a' && nodeId === outerSet.id) return outerSet;
+        if (pageId === 'a:b' && nodeId === innerSet.id) return innerSet;
+        return undefined;
+      },
+      getVariant: ({ pageId, componentSetId, variantId: candidate }) => {
+        if (
+          pageId === 'a' &&
+          componentSetId === outerSet.id &&
+          candidate === outerVariant.id
+        ) {
+          return outerVariant;
+        }
+        if (
+          pageId === 'a:b' &&
+          componentSetId === innerSet.id &&
+          candidate === innerVariant.id
+        ) {
+          return innerVariant;
+        }
+        return undefined;
+      },
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+
+    const tree = resolveInstanceTree({
+      pageId: 'consumer',
+      graph: consumer,
+      components,
+      instanceId: root.id,
+    });
+
+    expect(tree?.layers.map(({ sourceNode }) => sourceNode.id)).toEqual([
+      nested.id,
+      leaf.id,
+    ]);
+  });
+
   it('uses the same effective nested-instance geometry in tree and direct resolution', () => {
     const graph = createStandaloneSceneGraph();
     const outer = setAndVariant(graph, 'geometry-host');

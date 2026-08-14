@@ -9,6 +9,7 @@ pub enum ExportOutcome {
     Cancelled,
     Failed,
     ResourceLimit,
+    ResourceBytes,
     SceneCycle,
 }
 
@@ -22,6 +23,7 @@ pub enum ExportStatus {
     Cancelled,
     Failed,
     ResourceLimit,
+    ResourceBytes,
     SceneCycle,
 }
 
@@ -89,6 +91,13 @@ impl<A> ExportQueue<A> {
             .map(|active| (active.id, &active.payload))
     }
 
+    #[cfg(all(test, feature = "metal"))]
+    pub(super) fn active_mut(&mut self) -> Option<(ExportRequestId, &mut A)> {
+        self.active
+            .as_mut()
+            .map(|active| (active.id, &mut active.payload))
+    }
+
     pub(super) fn take_active(&mut self) -> Option<(ExportRequestId, A)> {
         self.active.take().map(|active| (active.id, active.payload))
     }
@@ -119,6 +128,7 @@ impl<A> ExportQueue<A> {
                 Some(ExportOutcome::Cancelled) => ExportStatus::Cancelled,
                 Some(ExportOutcome::Failed) => ExportStatus::Failed,
                 Some(ExportOutcome::ResourceLimit) => ExportStatus::ResourceLimit,
+                Some(ExportOutcome::ResourceBytes) => ExportStatus::ResourceBytes,
                 Some(ExportOutcome::SceneCycle) => ExportStatus::SceneCycle,
                 None => ExportStatus::Unknown,
             }

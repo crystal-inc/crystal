@@ -72,6 +72,7 @@
 use skia_safe::{Color, Matrix, Surface};
 
 use super::super::resources::pinned_assets::AssetStore;
+use super::super::resources::pinned_fonts::FontExportSnapshotCursor;
 use super::super::{OverrideTextLayoutCache, TextLayoutCache};
 use super::region_resources::ExportResourceWalk;
 use crate::render::engine::text_overrides::ExportOverrideTextJob;
@@ -128,6 +129,7 @@ pub(crate) enum ExportPhase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExportJobFailure {
     ResourceLimit,
+    ResourceBytes,
     SceneCycle,
 }
 
@@ -192,10 +194,9 @@ pub(crate) struct ExportJob {
     pub cleared: bool,
     /// Text node candidates the walk found, in walk order.
     pub pending_text: Vec<u32>,
-    /// Effective-visible instances discovered by the resource walk. Override
-    /// text preparation consumes this list instead of independently rewalking
-    /// hidden or malformed scene branches.
-    pub visible_instances: Vec<u32>,
+    /// Deduplicates physical base layouts when the same component text source is
+    /// reached through several effective occurrences.
+    pub pending_text_keys: std::collections::HashSet<u32>,
     /// How much of `pending_text` the layout batches have consumed. The resume
     /// point is `pending_text[laid_out_text..]` — the queue is SLICED rather than
     /// re-handed whole, because each batch walks its entire candidate slice to
@@ -210,30 +211,34 @@ pub(crate) struct ExportJob {
     /// every layout makes that impossible rather than unlikely.
     pub subtree_text: TextLayoutCache,
     pub override_text: OverrideTextLayoutCache,
-    /// Effective Slice text occurrences whose override-specific layout is
-    /// required by paint. Collected only by the DocumentRegion resource walk.
+    /// Effective text occurrences whose override-specific layout is required by
+    /// paint. Both Slice and ordinary exports use the occurrence-aware walk.
     pub effective_override_text: Vec<ExportOverrideTextJob>,
     pub effective_override_laid_out: usize,
     pub effective_override_text_keys:
         std::collections::HashSet<(u32, crate::render::text::OccurrenceTextLayoutKey)>,
-    pub effective_override_text_remaining_bytes: usize,
+    /// Shared admission ceiling for every retained base or override layout.
+    pub text_working_remaining_bytes: usize,
     /// Set only after the effective resource walk has selected the exact asset
     /// and font dependencies retained into the export-local stores.
     pub resources_snapshotted: bool,
+    /// Set after the effective walk's append-only resource ids are sorted once.
+    pub resources_finalized: bool,
     pub snapshotted_assets: usize,
-    pub snapshotted_font_families: usize,
+    pub font_snapshot_cursor: FontExportSnapshotCursor,
     /// Matches the engine's retained CPU image ceiling. Selected asset/font
     /// payloads must be admitted before their export-local materialization.
     pub resource_snapshot_remaining_bytes: usize,
-    /// Referenced image asset ids, SORTED AND UNIQUE — the walk maintains that on
-    /// insertion so the sweeps that read the list on every step re-establish
-    /// nothing. KEPT (not drained) for the job's life: `Paint` re-materializes
+    /// Referenced image asset ids, append-only during discovery and sorted once
+    /// before snapshots. KEPT (not drained) for the job's life: `Paint` re-materializes
     /// them, because `enforce_cpu_asset_budget` can drop a `cpu_source` between
     /// the two phases, and a job that forgot its own dependency list could not
     /// recover it.
     pub asset_ids: Vec<u32>,
+    pub asset_id_set: std::collections::HashSet<u32>,
     /// Referenced logical font family ids, sorted and unique like `asset_ids`.
     pub font_family_ids: Vec<u32>,
+    pub font_family_id_set: std::collections::HashSet<u32>,
     /// The encoded bytes, set exactly once by `Encode`. `None` until then, and
     /// `None` forever if the job failed closed.
     pub bytes: Option<Vec<u8>>,

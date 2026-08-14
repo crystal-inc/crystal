@@ -84,8 +84,9 @@ function remoteOutcome(value: unknown): TransportOutcome {
             : 'native host failed the export request',
       };
     case 'resourceLimit':
-      return outcome.limit === 'scene' && typeof outcome.detail === 'string'
-        ? { kind: 'resource-limit', limit: 'scene', detail: outcome.detail }
+      return (outcome.limit === 'scene' || outcome.limit === 'bytes') &&
+        typeof outcome.detail === 'string'
+        ? { kind: 'resource-limit', limit: outcome.limit, detail: outcome.detail }
         : {
             kind: 'failed',
             detail: 'native host returned a malformed resource-limit outcome',

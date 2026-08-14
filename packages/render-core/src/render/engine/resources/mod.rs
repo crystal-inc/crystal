@@ -28,7 +28,10 @@ mod tests {
     use crate::scene::versioned::PinRegistry;
 
     use super::pinned_assets::{AssetRegistration, AssetStore};
-    use super::pinned_fonts::{FontKey, FontRegistration, FontResourceStore};
+    use super::pinned_fonts::{
+        FontExportSnapshotCursor, FontExportSnapshotStep, FontKey, FontRegistration,
+        FontResourceStore,
+    };
 
     fn asset(bytes: &[u8]) -> Arc<AssetRegistration> {
         Arc::new(AssetRegistration::encoded(bytes.to_vec()))
@@ -180,6 +183,53 @@ mod tests {
         assert_eq!(registrations[0].family_alias(), "5-400-normal");
         assert_eq!(registrations[1].family_alias(), "5-400-normal");
         assert_ne!(registrations[0].alias(), registrations[1].alias());
+    }
+
+    #[test]
+    fn selected_font_snapshot_processes_one_face_per_cursor_step_and_keeps_global_fallbacks() {
+        let registry = PinRegistry::new();
+        let mut fonts = FontResourceStore::with_pin_registry(registry.clone());
+        let bytes = include_bytes!("../../../text/text_fonts/Inter-Regular.ttf");
+        for registration in [
+            FontRegistration::new(FontKey::for_face(5, 5, 400, 0), bytes.to_vec(), 0),
+            FontRegistration::new(
+                FontKey::for_face(5, 0x8000_0000, 400, 0),
+                bytes.to_vec(),
+                0,
+            ),
+            FontRegistration::new(FontKey::for_face(9, 9, 400, 0), bytes.to_vec(), 1),
+        ] {
+            assert!(fonts.register(Arc::new(registration)));
+        }
+        let pin = registry.pin();
+        let mut cursor = FontExportSnapshotCursor::new();
+        let mut snapshot = crate::text::fonts::FontStore::with_bundled();
+        let mut remaining = 16 * 1024 * 1024;
+        fonts.reset_export_snapshot_touches_for_test();
+        let mut previous_touches = 0usize;
+        loop {
+            match fonts.export_snapshot_selected_next(
+                &pin,
+                &[5],
+                &mut cursor,
+                &mut snapshot,
+                &mut remaining,
+            ) {
+                FontExportSnapshotStep::Progress => {
+                    let touches = fonts.export_snapshot_touches_for_test();
+                    assert!(
+                        touches - previous_touches <= 1,
+                        "one continuation step decoded more than one physical face",
+                    );
+                    previous_touches = touches;
+                }
+                FontExportSnapshotStep::Done => break,
+                FontExportSnapshotStep::ResourceBytes => panic!("fixture fits its byte budget"),
+            }
+        }
+        assert_eq!(previous_touches, 3);
+        assert!(snapshot.uses_family("5-400-normal"));
+        assert!(snapshot.fallback_chain().iter().any(|alias| alias == "9-400-normal"));
     }
 
     #[test]

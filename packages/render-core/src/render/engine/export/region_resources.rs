@@ -5,10 +5,9 @@ use crate::render::paint::{
     MAX_PAINT_DEPTH,
 };
 use crate::scene::shape::Kind;
-use crate::scene::shapes_pool::{SceneWalkBudget, SceneWalkError, SceneWalkState, ShapeSource};
+use crate::scene::shapes_pool::{SceneWalkBudget, SceneWalkError, ShapeSource};
 
 pub(in crate::render::engine) enum ExportResourceWalk {
-    Node(SceneWalkState),
     DocumentRegion(DocumentRegionResourceWalk),
 }
 
@@ -17,7 +16,6 @@ impl ExportResourceWalk {
     #[allow(dead_code)]
     pub(super) fn visits(&self) -> usize {
         match self {
-            Self::Node(walk) => walk.visits(),
             Self::DocumentRegion(walk) => walk.budget.visits(),
         }
     }

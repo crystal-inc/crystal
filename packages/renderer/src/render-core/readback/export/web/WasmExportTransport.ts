@@ -57,6 +57,7 @@ const STATUS_CANCELLED = 5;
 const STATUS_FAILED = 6;
 const STATUS_RESOURCE_LIMIT = 7;
 const STATUS_SCENE_CYCLE = 8;
+const STATUS_RESOURCE_BYTES = 9;
 
 export class WasmExportTransport implements ExportTransport {
   private readonly pending = new Map<number, PendingRequest>();
@@ -258,6 +259,14 @@ export class WasmExportTransport implements ExportTransport {
         this.settle(id, pending, {
           kind: 'failed',
           detail: 'render-core export scene contains a cycle',
+        });
+        return;
+      case STATUS_RESOURCE_BYTES:
+        this.retire(id);
+        this.settle(id, pending, {
+          kind: 'resource-limit',
+          limit: 'bytes',
+          detail: 'render-core raster export exceeded its byte budget',
         });
         return;
       case STATUS_UNKNOWN:

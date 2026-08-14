@@ -211,6 +211,11 @@ describe('WasmExportTransport', () => {
       detail: 'render-core scene walk exceeded its export limit',
     }],
     [8, { kind: 'failed', detail: 'render-core export scene contains a cycle' }],
+    [9, {
+      kind: 'resource-limit',
+      limit: 'bytes',
+      detail: 'render-core raster export exceeded its byte budget',
+    }],
   ])('maps terminal status %i before taking bytes', async (status, expected) => {
     const host = wasmModule();
     const manual = manualScheduler();

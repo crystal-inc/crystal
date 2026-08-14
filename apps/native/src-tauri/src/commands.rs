@@ -413,6 +413,10 @@ impl From<ExportOutcome> for NativeExportOutcome {
                 limit: "scene",
                 detail: "render-core scene walk exceeded its export limit",
             },
+            ExportOutcome::ResourceBytes => Self::ResourceLimit {
+                limit: "bytes",
+                detail: "render-core raster export exceeded its byte budget",
+            },
             ExportOutcome::SceneCycle => Self::SceneCycle {
                 detail: "render-core export scene contains a cycle",
             },
@@ -834,6 +838,17 @@ mod tests {
                 "kind": "resourceLimit",
                 "limit": "scene",
                 "detail": "render-core scene walk exceeded its export limit",
+            })
+        );
+
+        let bytes = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::ResourceBytes))
+            .expect("serialize raster byte limit");
+        assert_eq!(
+            bytes,
+            serde_json::json!({
+                "kind": "resourceLimit",
+                "limit": "bytes",
+                "detail": "render-core raster export exceeded its byte budget",
             })
         );
 
