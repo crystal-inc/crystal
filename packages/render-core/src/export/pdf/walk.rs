@@ -71,10 +71,13 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
             {
                 ctx.report.note(DegradationCode::BackdropUnsupported, id);
             }
-            emit_effect_island(surface, ctx, id);
-            pop_composition(surface, opacity_pushed, isolated_pushed, blend_pushed);
-            surface.pop(); // local
-            return; // the island IS the whole subtree — no vector body/children
+            if emit_effect_island(surface, ctx, id) {
+                pop_composition(surface, opacity_pushed, isolated_pushed, blend_pushed);
+                surface.pop(); // local
+                return; // the island IS the whole subtree — no vector body/children
+            }
+            ctx.report
+                .note(DegradationCode::EffectRasterizationFailed, id);
         }
         EffectDisposition::VectorWithoutEffect => {
             // The body emits as ordinary vector content; only the effect is
@@ -210,20 +213,22 @@ fn with_paint_blend(
 }
 
 /// Draw a node's raster-isolated effect island under its already-pushed `local`
-/// matrix, then record `effect-rasterized`. The island's `local_rect` places + sizes
+/// matrix, then record `effect-rasterized` only when pixels materialized. The island's `local_rect` places + sizes
 /// the image in the node's own frame, so the surface CTM (which carries `local`, incl.
 /// rotation, plus every ancestor's opacity/clip) lands it exactly where the canvas
-/// paints. Never-silent: the degradation is recorded whether or not the island
-/// materialized (an over-cap / absent island still records — the subtree just paints
-/// no pixels, mirroring the raster export's over-cap→empty policy).
-fn emit_effect_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) {
-    draw_island(surface, ctx, id);
+/// paints. An absent/invalid island returns `false`; the caller vector-emits the
+/// subtree without the unsupported effect and records the failed rasterization.
+fn emit_effect_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) -> bool {
+    if !draw_island(surface, ctx, id) {
+        return false;
+    }
     ctx.report.note(DegradationCode::EffectRasterized, id);
+    true
 }
 
 /// Draw a node's raster island, if one was baked. Shared by every reason a node
 /// can lose its vector form; the caller reports which one.
-fn draw_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) {
+fn draw_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) -> bool {
     if let Some(island) = ctx.effects.rasterize(id) {
         let (lx, ly, lw, lh) = island.local_rect;
         if island.px_w > 0 && island.px_h > 0 {
@@ -232,9 +237,11 @@ fn draw_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) {
                 surface.push_transform(&KTransform::from_translate(lx, ly));
                 surface.draw_image(kimage, size);
                 surface.pop();
+                return true;
             }
         }
     }
+    false
 }
 
 /// The node's own painted content, in the raster order: image, then fills
@@ -262,8 +269,12 @@ fn emit_body(
             // instance in full whenever it happened to carry an effect, because
             // the effect branch above isolated it first. One rule now, whichever
             // way the node arrives here.
-            draw_island(surface, ctx, id);
-            ctx.report.note(DegradationCode::InstanceNotVectorized, id);
+            let code = if draw_island(surface, ctx, id) {
+                DegradationCode::InstanceRasterized
+            } else {
+                DegradationCode::InstanceNotVectorized
+            };
+            ctx.report.note(code, id);
             return;
         }
         _ => {}

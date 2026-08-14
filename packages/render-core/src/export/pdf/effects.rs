@@ -5,13 +5,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use skia_safe::Matrix;
+use skia_safe::{Matrix, Rect};
 
 use crate::render::effects::{
     body_painted_outset_per_side, degrades_in_pdf, requires_pdf_raster,
     subtree_effect_outset_per_side,
 };
-use crate::render::instances::resolved_painted_outset_per_side;
+use crate::render::instances::snapshot_base_matrix;
 use crate::render::text::{text_extent_height, TextLayoutProvider};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
@@ -20,8 +20,8 @@ use crate::scene::shapes_pool::{local_affine, Aabb, ShapeSource};
 
 /// The device cap for an effect island (same 4096² limit the raster export honors).
 /// An island whose reach-inflated box exceeds it in either axis is not baked — the
-/// effect is still REPORTED (`effect-rasterized`), just with no pixels, never a
-/// silent drop.
+/// failed island is reported honestly and the emitter preserves vector content
+/// without the unsupported effect.
 pub const MAX_EFFECT_ISLAND_PX: i32 = 4096;
 
 /// A raster-isolated effect subtree (Task 5.5): the RGBA pixels of a node's subtree
@@ -48,8 +48,8 @@ pub struct RasterIsland {
 /// a pre-baked map.
 pub trait PdfEffectRasterizer {
     /// The island for node `id`, or `None` when it can't be produced (degenerate /
-    /// over-cap size, or no rasterizer wired). `None` is NOT a silent drop — the
-    /// emitter still records `effect-rasterized`.
+    /// over-cap size, or no rasterizer wired). `None` makes the emitter preserve
+    /// vector content and report `effect-rasterization-failed`.
     fn rasterize(&self, id: u32) -> Option<RasterIsland>;
 }
 
@@ -165,126 +165,191 @@ pub fn effect_subtree_island_geometry(
 ) -> Option<EffectIslandGeometry> {
     const MAX_VISITS: usize = 100_000;
 
-    #[derive(Clone, Copy)]
-    enum Visit {
-        Enter(u32),
-        Exit(u32),
+    struct Frame {
+        id: u32,
+        entered: bool,
+        next_child: usize,
+        variant_scheduled: bool,
     }
 
     let root = pool.get(id)?;
     let root_local = local_matrix(&modifiers.effective_local(root));
-    let mut stack = vec![Visit::Enter(id)];
+    let mut stack = vec![Frame {
+        id,
+        entered: false,
+        next_child: 0,
+        variant_scheduled: false,
+    }];
     let mut active = HashSet::new();
     let mut complete = HashSet::new();
     let mut bounds: HashMap<u32, Option<Aabb>> = HashMap::new();
     let mut visits = 0usize;
 
-    while let Some(visit) = stack.pop() {
-        match visit {
-            Visit::Enter(nid) => {
-                visits += 1;
-                if visits > MAX_VISITS || active.contains(&nid) {
+    while !stack.is_empty() {
+        let frame_index = stack.len() - 1;
+        let nid = stack[frame_index].id;
+        if !stack[frame_index].entered {
+            visits += 1;
+            if visits > MAX_VISITS || active.contains(&nid) {
+                return None;
+            }
+            if complete.contains(&nid) {
+                continue;
+            }
+            let Some(shape) = pool.get(nid) else {
+                complete.insert(nid);
+                bounds.insert(nid, None);
+                stack.pop();
+                continue;
+            };
+            if !shape.visible {
+                complete.insert(nid);
+                bounds.insert(nid, None);
+                stack.pop();
+                continue;
+            }
+            let virtual_edges = usize::from(
+                matches!(shape.kind, crate::scene::shape::Kind::Instance)
+                    && shape.instance_variant.is_some(),
+            );
+            if pool.children_of(nid).len() + virtual_edges > MAX_VISITS.saturating_sub(visits) {
+                return None;
+            }
+            active.insert(nid);
+            stack[frame_index].entered = true;
+            continue;
+        }
+
+        let children = pool.children_of(nid);
+        if stack[frame_index].next_child < children.len() {
+            let child = children[stack[frame_index].next_child];
+            stack[frame_index].next_child += 1;
+            if complete.contains(&child) {
+                continue;
+            }
+            if active.contains(&child) {
+                return None;
+            }
+            stack.push(Frame {
+                id: child,
+                entered: false,
+                next_child: 0,
+                variant_scheduled: false,
+            });
+            continue;
+        }
+
+        if !stack[frame_index].variant_scheduled {
+            stack[frame_index].variant_scheduled = true;
+            let variant = pool.get(nid).and_then(|shape| {
+                matches!(shape.kind, crate::scene::shape::Kind::Instance)
+                    .then_some(shape.instance_variant)
+                    .flatten()
+            });
+            if let Some(variant) = variant {
+                if active.contains(&variant) {
                     return None;
                 }
-                if complete.contains(&nid) {
-                    continue;
-                }
-                let Some(shape) = pool.get(nid) else {
-                    complete.insert(nid);
-                    bounds.insert(nid, None);
-                    continue;
-                };
-                if !shape.visible {
-                    complete.insert(nid);
-                    bounds.insert(nid, None);
-                    continue;
-                }
-                active.insert(nid);
-                stack.push(Visit::Exit(nid));
-                for &child in pool.children_of(nid).iter().rev() {
-                    stack.push(Visit::Enter(child));
-                }
-            }
-            Visit::Exit(nid) => {
-                active.remove(&nid);
-                complete.insert(nid);
-                let Some(shape) = pool.get(nid) else {
-                    bounds.insert(nid, None);
-                    continue;
-                };
-                let eff = modifiers.effective_local(shape);
-                let reach = if matches!(shape.kind, crate::scene::shape::Kind::Instance) {
-                    resolved_painted_outset_per_side(pool, shape)
-                } else {
-                    body_painted_outset_per_side(shape)
-                };
-                let [left, top, right, bottom] = reach;
-                let body_height = if matches!(shape.kind, crate::scene::shape::Kind::Text) {
-                    text_extent_height(
-                        eff.h,
-                        text_layout.layout(nid).map(|layout| layout.total_height),
-                    )
-                } else {
-                    eff.h
-                };
-                let mut union = valid_aabb(Aabb {
-                    x: -left,
-                    y: -top,
-                    w: eff.w + left + right,
-                    h: body_height + top + bottom,
-                });
-                let descendant_clip = (matches!(shape.kind, crate::scene::shape::Kind::Frame)
-                    && shape.clip_content)
-                    .then_some(Aabb {
-                        x: 0.0,
-                        y: 0.0,
-                        w: eff.w,
-                        h: eff.h,
+                if !complete.contains(&variant) {
+                    stack.push(Frame {
+                        id: variant,
+                        entered: false,
+                        next_child: 0,
+                        variant_scheduled: false,
                     });
-
-                for &child in pool.children_of(nid) {
-                    let Some(Some(child_bounds)) = bounds.get(&child).copied() else {
-                        continue;
-                    };
-                    let Some(child_shape) = pool.get(child) else {
-                        continue;
-                    };
-                    let child_local = local_affine(&modifiers.effective_local(child_shape));
-                    let mapped = child_local.map_rect_aabb_ltrb(
-                        child_bounds.x,
-                        child_bounds.y,
-                        child_bounds.x + child_bounds.w,
-                        child_bounds.y + child_bounds.h,
-                    );
-                    let visible = descendant_clip
-                        .and_then(|clip| intersect_aabb(mapped, clip))
-                        .or_else(|| descendant_clip.is_none().then_some(mapped));
-                    union = union_aabb(union, visible);
+                    continue;
                 }
-
-                if let Some(mut subtree) = union {
-                    // An instance's resolved reach already includes the variant
-                    // root's subtree effect. Applying the instance bag again
-                    // would double-pad appearance overrides.
-                    let [left, top, right, bottom] =
-                        if matches!(shape.kind, crate::scene::shape::Kind::Instance) {
-                            [0.0; 4]
-                        } else {
-                            subtree_effect_outset_per_side(shape)
-                        };
-                    subtree.x -= left;
-                    subtree.y -= top;
-                    subtree.w += left + right;
-                    subtree.h += top + bottom;
-                    union = valid_aabb(subtree);
-                }
-                bounds.insert(nid, union);
             }
         }
+
+        stack.pop();
+        active.remove(&nid);
+        complete.insert(nid);
+        let Some(shape) = pool.get(nid) else {
+            bounds.insert(nid, None);
+            continue;
+        };
+        let eff = modifiers.effective_local(shape);
+        let reach = body_painted_outset_per_side(shape);
+        let [left, top, right, bottom] = reach;
+        let body_height = if matches!(shape.kind, crate::scene::shape::Kind::Text) {
+            text_extent_height(
+                eff.h,
+                text_layout.layout(nid).map(|layout| layout.total_height),
+            )
+        } else {
+            eff.h
+        };
+        let mut union = valid_aabb(Aabb {
+            x: -left,
+            y: -top,
+            w: eff.w + left + right,
+            h: body_height + top + bottom,
+        });
+        let descendant_clip = (matches!(shape.kind, crate::scene::shape::Kind::Frame)
+            && shape.clip_content)
+            .then_some(Aabb {
+                x: 0.0,
+                y: 0.0,
+                w: eff.w,
+                h: eff.h,
+            });
+
+        for &child in pool.children_of(nid) {
+            let Some(Some(child_bounds)) = bounds.get(&child).copied() else {
+                continue;
+            };
+            let Some(child_shape) = pool.get(child) else {
+                continue;
+            };
+            let child_local = local_affine(&modifiers.effective_local(child_shape));
+            let mapped = child_local.map_rect_aabb_ltrb(
+                child_bounds.x,
+                child_bounds.y,
+                child_bounds.x + child_bounds.w,
+                child_bounds.y + child_bounds.h,
+            );
+            let visible = descendant_clip
+                .and_then(|clip| intersect_aabb(mapped, clip))
+                .or_else(|| descendant_clip.is_none().then_some(mapped));
+            union = union_aabb(union, visible);
+        }
+
+        if matches!(shape.kind, crate::scene::shape::Kind::Instance) {
+            if let Some(variant_id) = shape.instance_variant {
+                if let (Some(Some(variant_bounds)), Some(variant)) =
+                    (bounds.get(&variant_id).copied(), pool.get(variant_id))
+                {
+                    let variant_matrix = snapshot_base_matrix(variant.x, variant.y, 1.0)
+                        * local_matrix(&modifiers.effective_local(variant));
+                    union = union_aabb(union, map_matrix_aabb(&variant_matrix, variant_bounds));
+                }
+            }
+        }
+
+        if let Some(mut subtree) = union {
+            let [left, top, right, bottom] = subtree_effect_outset_per_side(shape);
+            subtree.x -= left;
+            subtree.y -= top;
+            subtree.w += left + right;
+            subtree.h += top + bottom;
+            union = valid_aabb(subtree);
+        }
+        bounds.insert(nid, union);
     }
 
     let local_rect = bounds.remove(&id).flatten()?;
     effect_island_geometry_for_rect(local_rect, &root_local, scale)
+}
+
+fn map_matrix_aabb(matrix: &Matrix, bounds: Aabb) -> Option<Aabb> {
+    let (mapped, _) = matrix.map_rect(Rect::from_xywh(bounds.x, bounds.y, bounds.w, bounds.h));
+    valid_aabb(Aabb {
+        x: mapped.left,
+        y: mapped.top,
+        w: mapped.width(),
+        h: mapped.height(),
+    })
 }
 
 fn effect_island_geometry_for_rect(
@@ -362,4 +427,67 @@ pub struct EffectIslandGeometry {
     pub base: Matrix,
     /// The node-local rect the baked image covers (`[x, y, w, h]`).
     pub local_rect: (f32, f32, f32, f32),
+}
+
+#[cfg(test)]
+mod bounded_walk_tests {
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::render::text::EmptyTextLayoutProvider;
+    use crate::scene::shape::Kind;
+
+    struct WideSource {
+        root: Shape,
+        children: Vec<u32>,
+        get_calls: Cell<usize>,
+    }
+
+    impl ShapeSource for WideSource {
+        fn get(&self, id: u32) -> Option<&Shape> {
+            self.get_calls.set(self.get_calls.get() + 1);
+            (id == self.root.id).then_some(&self.root)
+        }
+
+        fn children_of(&self, parent: u32) -> &[u32] {
+            if parent == self.root.id {
+                &self.children
+            } else {
+                &[]
+            }
+        }
+
+        fn text_version(&self, _id: u32) -> u64 {
+            0
+        }
+    }
+
+    #[test]
+    fn rejects_wide_fanout_before_scheduling_child_enters() {
+        let source = WideSource {
+            root: Shape {
+                id: 1,
+                kind: Kind::Frame,
+                visible: true,
+                w: 10.0,
+                h: 10.0,
+                ..Shape::default()
+            },
+            children: (2..=100_002).collect(),
+            get_calls: Cell::new(0),
+        };
+
+        assert!(effect_subtree_island_geometry(
+            &source,
+            &Modifiers::new(),
+            1,
+            &EmptyTextLayoutProvider,
+            1.0,
+        )
+        .is_none());
+        assert!(
+            source.get_calls.get() <= 2,
+            "fanout must be rejected before child nodes are scheduled or visited"
+        );
+    }
 }

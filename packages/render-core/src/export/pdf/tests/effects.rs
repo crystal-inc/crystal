@@ -205,6 +205,23 @@ fn plain_node_without_effects_is_unchanged_vector_output() {
     assert!(!report.has(DegradationCode::BackdropUnsupported));
 }
 
+#[test]
+fn failed_effect_island_keeps_vector_content_and_reports_the_omitted_effect() {
+    let pool = effect_rect(drop_shadow());
+
+    let (bytes, report) = emit_fx(&pool, 1, &NoEffects).expect("emit fallback");
+    assert!(
+        contains(&bytes, b"Shading"),
+        "the gradient body survives when no raster island materializes"
+    );
+    assert!(!report.has(DegradationCode::EffectRasterized));
+    assert!(report.has(DegradationCode::EffectRasterizationFailed));
+    assert_eq!(
+        report.to_json(),
+        "[{\"code\":\"effect-rasterization-failed\",\"status\":\"omitted\",\"node\":1}]"
+    );
+}
+
 /// A node carrying BOTH a rasterizing effect and a backdrop-reading one keeps
 /// the better picture (the island) AND reports the loss. Reporting only the
 /// rasterization would call the export faithful while the frosting is gone: an
@@ -224,7 +241,8 @@ fn a_node_with_both_effects_rasterizes_and_still_reports_the_lost_frost() {
         "the raster island is the better picture, so it wins the routing",
     );
 
-    let (_, report) = emit_fx(&pool, 1, &NoEffects).expect("emit");
+    let map = island_map(1, (-40.0, -40.0, 120.0, 120.0));
+    let (_, report) = emit_fx(&pool, 1, &map).expect("emit");
     assert!(report.has(DegradationCode::EffectRasterized));
     assert!(
         report.has(DegradationCode::BackdropUnsupported),
@@ -255,10 +273,8 @@ fn an_instance_is_raster_isolated_rather_than_dropped() {
         contains(&bytes, b"/XObject"),
         "the instance embeds as a raster image rather than leaving a hole",
     );
-    assert!(
-        report.has(DegradationCode::InstanceNotVectorized),
-        "and the loss of vector fidelity is still reported",
-    );
+    assert!(report.has(DegradationCode::InstanceRasterized));
+    assert!(!report.has(DegradationCode::InstanceNotVectorized));
 }
 
 /// `effect_disposition` classifies each effect kind deterministically.

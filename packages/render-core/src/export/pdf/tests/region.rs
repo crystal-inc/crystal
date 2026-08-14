@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use skia_safe::Matrix;
 
 use crate::export::pdf::{
-    emit_slice_region_pdf, DegradationCode, NoImages, RasterIsland, SkiaTypefaceEmbedder,
+    emit_slice_region_pdf, DegradationCode, DegradationStatus, NoImages, RasterIsland,
+    SkiaTypefaceEmbedder,
 };
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
@@ -128,5 +129,11 @@ fn region_keeps_instances_visible_as_reported_raster_islands() {
     );
     let (bytes, report) = emit_region(&pool, 3, &islands);
     assert!(contains(&bytes, b"/XObject"));
-    assert!(report.has(DegradationCode::InstanceNotVectorized));
+    let outcome = report
+        .degradations
+        .iter()
+        .find(|degradation| degradation.code == DegradationCode::InstanceRasterized)
+        .expect("successful instance island is reported as rasterized");
+    assert_eq!(outcome.code.status(), DegradationStatus::Rasterized);
+    assert!(!report.has(DegradationCode::InstanceNotVectorized));
 }

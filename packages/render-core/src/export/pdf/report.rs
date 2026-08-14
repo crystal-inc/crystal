@@ -47,6 +47,8 @@ pub enum DegradationCode {
     /// A component instance was not vectorized (instance/variant expansion is a
     /// follow-up); its body was skipped.
     InstanceNotVectorized,
+    /// A component instance was preserved as a successfully baked raster island.
+    InstanceRasterized,
     /// A text node had no laid-out layout available, so its glyphs could not be
     /// embedded — the caller must provide the subtree's text layout. (Wire code
     /// kept stable across the 5.3 outline → 5.4 embedded-font upgrade.)
@@ -61,6 +63,11 @@ pub enum DegradationCode {
     /// that image (its descendants are NOT also vector-emitted). Status:
     /// `Rasterized`.
     EffectRasterized,
+    /// A raster-required effect could not produce an island (missing rasterizer,
+    /// degenerate/over-cap bounds, or allocation/readback failure). The node and
+    /// descendants fall back to ordinary vector emission; only the unsupported
+    /// effect is omitted. Status: `Omitted`.
+    EffectRasterizationFailed,
     /// A node carried a visible `backgroundBlur` (backdrop) effect. A backdrop
     /// samples the composited screen content BENEATH the node, which a minimal
     /// subtree bake can't faithfully capture. The node's body IS emitted as
@@ -112,9 +119,11 @@ impl DegradationCode {
             DegradationCode::StrokeGradientFlattened => "stroke-gradient-flattened",
             DegradationCode::ImageAssetMissing => "image-asset-missing",
             DegradationCode::InstanceNotVectorized => "instance-not-vectorized",
+            DegradationCode::InstanceRasterized => "instance-rasterized",
             DegradationCode::TextOutlinesDeferred => "text-outlines-deferred",
             DegradationCode::UnconvertedGlyphs => "unconverted-glyphs",
             DegradationCode::EffectRasterized => "effect-rasterized",
+            DegradationCode::EffectRasterizationFailed => "effect-rasterization-failed",
             DegradationCode::BackdropUnsupported => "backdrop-unsupported",
             DegradationCode::BlendModeUnsupported => "blend-mode-unsupported",
         }
@@ -125,7 +134,9 @@ impl DegradationCode {
     /// never-silent contract stays legible per code.
     pub fn status(self) -> DegradationStatus {
         match self {
-            DegradationCode::EffectRasterized => DegradationStatus::Rasterized,
+            DegradationCode::EffectRasterized | DegradationCode::InstanceRasterized => {
+                DegradationStatus::Rasterized
+            }
             DegradationCode::AngularGradientFlattened
             | DegradationCode::DiamondGradientFlattened
             | DegradationCode::GradientTransformApproximated
@@ -133,6 +144,7 @@ impl DegradationCode {
             | DegradationCode::StrokeGradientFlattened => DegradationStatus::Approximated,
             DegradationCode::BlendModeUnsupported => DegradationStatus::Approximated,
             DegradationCode::ImageAssetMissing
+            | DegradationCode::EffectRasterizationFailed
             | DegradationCode::InstanceNotVectorized
             | DegradationCode::TextOutlinesDeferred
             | DegradationCode::UnconvertedGlyphs

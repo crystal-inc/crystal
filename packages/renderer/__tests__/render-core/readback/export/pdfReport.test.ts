@@ -15,6 +15,8 @@ describe('decodePdfExportReport', () => {
         { code: 'effect-rasterized', status: 'rasterized', node: 7 },
         { code: 'stroke-alignment-approximated', status: 'approximated', node: 8 },
         { code: 'backdrop-unsupported', status: 'omitted', node: 9 },
+        { code: 'effect-rasterization-failed', status: 'omitted', node: 10 },
+        { code: 'instance-rasterized', status: 'rasterized', node: 11 },
       ]),
     );
 
@@ -22,6 +24,8 @@ describe('decodePdfExportReport', () => {
       { kind: 'rasterized', nodeId: '7', reason: { code: 'effect-rasterized' } },
       { kind: 'approximated', nodeId: '8', reason: { code: 'stroke-alignment-approximated' } },
       { kind: 'omitted', nodeId: '9', reason: { code: 'backdrop-unsupported' } },
+      { kind: 'omitted', nodeId: '10', reason: { code: 'effect-rasterization-failed' } },
+      { kind: 'rasterized', nodeId: '11', reason: { code: 'instance-rasterized' } },
     ]);
   });
 
