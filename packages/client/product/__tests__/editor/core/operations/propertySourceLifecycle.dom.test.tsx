@@ -6,6 +6,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import { propagateValueSources, WorkspaceActionRunner } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { setValueSource } from '@/features/editor/core/operations/values';
 import { useVariablePicker } from '@/features/editor/core/values/hooks/useVariablePicker';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
@@ -14,9 +15,69 @@ import { addTestSet } from '../../../_variableTestUtils';
 
 afterEach(() => {
   cleanup();
+  useActivePageStore.getState().setActivePageId(null);
 });
 
 describe('Sizing Property-source public lifecycle', () => {
+  it('routes picker edits to the active page when node ids repeat', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `property-source-page-routing-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.variableStore, {
+      id: 'tokens',
+      name: 'Tokens',
+      variables: {
+        'card.size': {
+          name: 'card.size',
+          type: 'sizing',
+          value: { type: 'sizing', source: '4rem' },
+        },
+      },
+    });
+
+    const firstPage = doc.getPages()[0]!;
+    const secondPageId = doc.addPage('Second page');
+    const secondPage = doc.getPage(secondPageId)!;
+    const card = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+    });
+    await doc.atomic('Add cards', () => {
+      firstPage.sceneGraph.addNode(card);
+      secondPage.sceneGraph.addNode(card);
+    });
+
+    const detachGraph = attachSceneGraph(secondPage.sceneGraph);
+    useActivePageStore.getState().setActivePageId(secondPage.id);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const picker = renderHook(
+      () =>
+        useVariablePicker(card.id, {
+          kind: 'transform',
+          field: 'width',
+        }),
+      { wrapper },
+    );
+
+    act(() => {
+      picker.result.current.bind({ name: 'card.size', type: 'sizing' });
+    });
+    await act(async () => awaitWorkspaceActionsIdle(doc));
+
+    expect(
+      firstPage.sceneGraph.getNode(card.id)?.components.transform.width,
+    ).toBe(100);
+    expect(
+      secondPage.sceneGraph.getNode(card.id)?.components.transform.width,
+    ).toBe(64);
+
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
   it('binds through the picker hook, types Height, propagates, detaches, and undo/redoes', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `property-source-lifecycle-${crypto.randomUUID()}`,
