@@ -29,10 +29,11 @@ export type {
 // Local canvas-preference preview slot.
 export { CANVAS_BACKGROUND_GESTURE_SLOT } from './core/PresenceProvider';
 export {
+  createAuthoredEditProjectionPublisher,
   getActiveAuthoredEditProjection,
-  setActiveAuthoredEditProjection,
   subscribeActiveAuthoredEditProjection,
 } from './core/AuthoredEditProjection';
+export type { AuthoredEditProjectionPublisher } from './core/AuthoredEditProjection';
 export {
   createEffectiveTransformFrame,
   getEffectiveWorldCorners,

@@ -1,8 +1,7 @@
-import {
-  setActiveAuthoredEditProjection,
-  type GesturePresence,
-  type KeyedPresence,
-  type PresenceProvider,
+import type {
+  GesturePresence,
+  KeyedPresence,
+  PresenceProvider,
 } from '@repo/renderer';
 
 const LOCAL_USER_ID = 'local';
@@ -35,7 +34,6 @@ class LocalPresenceProvider implements PresenceProvider {
 
   setLocalPresence(next: GesturePresence | null): void {
     this.localPresence = next;
-    setActiveAuthoredEditProjection(this, next);
     this.notify();
   }
 
@@ -76,7 +74,6 @@ class LocalPresenceProvider implements PresenceProvider {
   clearLocal(): void {
     const localKeys = [...(this.keyedData.get(LOCAL_USER_ID)?.keys() ?? [])];
     this.localPresence = null;
-    setActiveAuthoredEditProjection(this, null);
     this.keyedData.delete(LOCAL_USER_ID);
     this.notify();
     for (const key of localKeys) {
