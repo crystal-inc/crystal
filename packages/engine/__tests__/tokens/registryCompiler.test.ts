@@ -50,6 +50,19 @@ describe('compileTokenTypeRegistry', () => {
         }),
       ]),
     ).toThrow(/Token type 'opacity'.*defaultValue/);
+
+    expect(() =>
+      compileTokenTypeRegistry([
+        primitive({
+          authoring: {
+            kind: 'number-source',
+            units: ['unitless'],
+            functions: ['reference', 'arithmetic'],
+          },
+          defaultValue: { type: 'number', source: '1 / 0' },
+        }),
+      ]),
+    ).toThrow(/Token type 'number'.*defaultValue/);
   });
 
   it('rejects missing or incompatible Property contracts', () => {

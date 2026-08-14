@@ -120,6 +120,18 @@ describe('TokenDomain', () => {
 
     expect(
       TOKEN_DOMAIN.prepare(
+        { type: 'number', value: { type: 'number', source: '{alias}' } },
+        {
+          values: new Map([
+            ['alias', { type: 'number' as const, source: '{raw}' }],
+            ['raw', { type: 'string' as const, source: '2' }],
+          ]),
+        },
+      ).ok,
+    ).toBe(false);
+
+    expect(
+      TOKEN_DOMAIN.prepare(
         {
           type: 'textCase',
           value: { type: 'textCase', source: '{choice}' },
