@@ -32,8 +32,8 @@ export {
   createAuthoredEditProjectionPublisher,
   getActiveAuthoredEditProjection,
   subscribeActiveAuthoredEditProjection,
+  type AuthoredEditProjectionPublisher,
 } from './core/AuthoredEditProjection';
-export type { AuthoredEditProjectionPublisher } from './core/AuthoredEditProjection';
 export {
   createEffectiveTransformFrame,
   getEffectiveWorldCorners,
