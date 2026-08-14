@@ -654,6 +654,80 @@
     }
 
     #[test]
+    fn pdf_export_is_a_persistent_job_with_a_scheduling_boundary() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state
+            .pool
+            .upsert(solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
+
+        let request = state.begin_node_pdf_export(1, true);
+        assert!(matches!(
+            state.pdf_export_status(request),
+            ExportStatus::Queued | ExportStatus::Active
+        ));
+        assert_eq!(state.export_step(0.0, &InstantClock::default()), FrameType::Partial);
+        assert!(state.take_pdf_export_outcome(request).is_none());
+
+        for _ in 0..32 {
+            if state.export_step(f64::INFINITY, &InstantClock::default()) == FrameType::Full
+                && !matches!(
+                    state.pdf_export_status(request),
+                    ExportStatus::Queued | ExportStatus::Active
+                )
+            {
+                break;
+            }
+        }
+        let (bytes, report) = state
+            .take_pdf_export_outcome(request)
+            .expect("terminal PDF outcome")
+            .expect("PDF export succeeds");
+        assert!(bytes.starts_with(b"%PDF-"));
+        assert!(report.degradations.is_empty());
+    }
+
+    #[test]
+    fn queued_pdf_finishes_from_the_accepted_scene_revision() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state
+            .pool
+            .upsert(solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
+        let expected = state
+            .export_node_pdf(1, true)
+            .expect("accepted revision exports")
+            .0;
+
+        let request = state.begin_node_pdf_export(1, true);
+        let mut hidden = solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0x0000FFFF);
+        hidden.visible = false;
+        state.pool.upsert(hidden);
+        assert!(!state.pool.get(1).expect("live node").visible);
+        for _ in 0..32 {
+            state.export_step(f64::INFINITY, &InstantClock::default());
+            if !matches!(
+                state.pdf_export_status(request),
+                ExportStatus::Queued | ExportStatus::Active
+            ) {
+                break;
+            }
+        }
+        let actual = state
+            .take_pdf_export_outcome(request)
+            .expect("terminal PDF outcome")
+            .expect("PDF export succeeds")
+            .0;
+        assert_eq!(actual, expected, "queued PDF uses its accepted scene pin");
+    }
+
+    #[test]
     fn public_slice_pdf_uses_the_slice_page_and_composes_independent_roots() {
         let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
             eprintln!("public_slice_pdf_uses_the_slice_page_and_composes_independent_roots: no Metal device; skipping");

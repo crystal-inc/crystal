@@ -474,6 +474,8 @@ pub struct RenderState {
     variant_refs_dirty: bool,
     /// Canonical id owner for queued, active, and unconsumed terminal exports.
     export_queue: export::queue::ExportQueue<export::ExportJob>,
+    /// Persistent vector-PDF work, driven by the same host pump as raster export.
+    pdf_export_queue: export::PdfExportQueue,
 }
 
 impl RenderState {
@@ -584,6 +586,7 @@ impl RenderState {
             variant_facts: std::collections::HashMap::new(),
             variant_refs_dirty: true,
             export_queue: export::queue::ExportQueue::new(),
+            pdf_export_queue: export::PdfExportQueue::new(),
         }
     }
 }

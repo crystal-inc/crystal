@@ -52,12 +52,19 @@ function wasmTransport(status: number): WasmExportTransport {
     _export_take_len: () => 0,
     _export_node_pdf: () => 0,
     _export_node_pdf_status: () => status,
+    _export_node_pdf_begin: () => 0x80000000,
+    _export_node_pdf_job_status: () => status,
+    _export_node_pdf_take: () => 0,
+    _export_node_pdf_cancel: () => {},
     _export_node_pdf_len: () => 0,
     _export_node_pdf_report: () => REPORT_PTR,
     _export_node_pdf_report_len: () => REPORT_BYTES.length,
     HEAPU8: heap,
   };
-  return new WasmExportTransport(mod, { schedule() {}, dispose() {} });
+  return new WasmExportTransport(mod, {
+    schedule(step) { queueMicrotask(step); },
+    dispose() {},
+  });
 }
 
 function nativeTransport(status: number): NativeExportTransport {

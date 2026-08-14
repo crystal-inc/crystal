@@ -107,6 +107,8 @@ pub(super) fn emit_nodes(
                 let isolated_pushed = ctx.framing.preserves_scene_compositing()
                     && (blend_pushed
                         || (shape.blend_mode == BlendMode::Normal
+                            && !(ctx.vectorized_instances
+                                && matches!(shape.kind, Kind::Instance))
                             && !ctx.pool.children_of(id).is_empty()));
                 if isolated_pushed {
                     surface.push_isolated();
@@ -123,20 +125,22 @@ pub(super) fn emit_nodes(
                             stack.pop();
                             continue;
                         }
-                        ctx.report
-                            .note(DegradationCode::EffectRasterizationFailed, id);
+                        ctx.note(DegradationCode::EffectRasterizationFailed, id);
                     }
                     EffectDisposition::VectorWithoutEffect => {
-                        ctx.report.note(DegradationCode::BackdropUnsupported, id);
+                        ctx.note(DegradationCode::BackdropUnsupported, id);
                     }
                     EffectDisposition::Plain => {}
                 }
 
-                // Instance bodies are precomposed raster islands. Their effective
-                // opacity (including normalized descendant overrides) is already
-                // consumed by the raster walk, so wrapping the image in the raw
-                // instance opacity would apply that value a second time.
-                let opacity_pushed = shape.opacity < 1.0 && !matches!(shape.kind, Kind::Instance);
+                // Ordinary instance bodies are precomposed raster islands. Their
+                // effective opacity is already consumed by the raster walk, so an
+                // outer opacity scope would apply it twice. A document-region
+                // projection instead materializes the active variant as a child;
+                // its physical instance scope therefore owns opacity here, once,
+                // around that vector subtree.
+                let opacity_pushed = shape.opacity < 1.0
+                    && (ctx.vectorized_instances || !matches!(shape.kind, Kind::Instance));
                 if opacity_pushed {
                     surface.push_opacity(norm(shape.opacity));
                 }
@@ -263,7 +267,7 @@ fn push_blend_scope(
         return true;
     }
     if matches!(mode, BlendMode::LinearDodge | BlendMode::LinearBurn) {
-        ctx.report.note(DegradationCode::BlendModeUnsupported, id);
+        ctx.note(DegradationCode::BlendModeUnsupported, id);
     }
     false
 }
@@ -295,7 +299,7 @@ fn emit_effect_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32)
         return false;
     };
     report_island_limitations(ctx, &limitations);
-    ctx.report.note(DegradationCode::EffectRasterized, id);
+    ctx.note(DegradationCode::EffectRasterized, id);
     true
 }
 
@@ -332,7 +336,7 @@ fn draw_island(
 
 fn report_island_limitations(ctx: &mut EmitCtx<'_>, limitations: &EffectSubtreeLimitations) {
     for &node in &limitations.backdrop_unsupported_nodes {
-        ctx.report.note(DegradationCode::BackdropUnsupported, node);
+        ctx.note(DegradationCode::BackdropUnsupported, node);
     }
 }
 
@@ -355,6 +359,9 @@ fn emit_body(
             return;
         }
         Kind::Instance => {
+            if ctx.vectorized_instances {
+                return;
+            }
             // Vectorizing a variant subtree is a follow-up. Until then the node
             // is raster-isolated rather than skipped: dropping it put a hole
             // where a component was, and the same export rendered a SIBLING
@@ -368,7 +375,7 @@ fn emit_body(
                 }
                 None => DegradationCode::InstanceNotVectorized,
             };
-            ctx.report.note(code, id);
+            ctx.note(code, id);
             return;
         }
         _ => {}
@@ -386,11 +393,9 @@ fn emit_body(
                     surface.draw_image(image.clone(), box_size);
                 }
             }
-            PdfImageMaterialization::Missing => {
-                ctx.report.note(DegradationCode::ImageAssetMissing, id)
-            }
+            PdfImageMaterialization::Missing => ctx.note(DegradationCode::ImageAssetMissing, id),
             PdfImageMaterialization::BudgetRejected => {
-                ctx.report.note(DegradationCode::ImageBudgetRejected, id)
+                ctx.note(DegradationCode::ImageBudgetRejected, id)
             }
         }
     }

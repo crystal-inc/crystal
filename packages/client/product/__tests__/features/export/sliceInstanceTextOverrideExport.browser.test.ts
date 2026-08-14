@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { decodeSvg } from './_decodeSvg';
 
 vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
@@ -81,7 +82,10 @@ function textDoc(text: string) {
   ]);
 }
 
-function textOverride(layerId: ReturnType<typeof componentLayerId>, value: string) {
+function textOverride(
+  layerId: ReturnType<typeof componentLayerId>,
+  value: string,
+) {
   return {
     layerPath: [layerId],
     property: { kind: 'text-field' as const, field: 'content' as const },
@@ -174,21 +178,6 @@ async function setup() {
   return { doc, slice };
 }
 
-async function decodeSvg(svg: string): Promise<ImageData> {
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
-    const context = canvas.getContext('2d')!;
-    context.drawImage(image, 0, 0);
-    return context.getImageData(0, 0, canvas.width, canvas.height);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
 function expectDistinctOverrideText(svg: string): void {
   expect(svg).toContain(`>${LEFT_TEXT}</tspan>`);
   expect(svg).toContain(`>${RIGHT_TEXT}</tspan>`);
@@ -275,6 +264,8 @@ describe('Slice SVG instance text occurrence export', () => {
     expect(result.ok).toBe(true);
     expect(result.data!.svg).toContain('>ORDINARY</tspan>');
     const image = await decodeSvg(result.data!.svg!);
-    expect([...image.data].some((value, index) => index % 4 === 3 && value > 32)).toBe(true);
+    expect(
+      [...image.data].some((value, index) => index % 4 === 3 && value > 32),
+    ).toBe(true);
   });
 });

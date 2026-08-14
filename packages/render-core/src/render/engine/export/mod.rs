@@ -267,6 +267,7 @@ pub(crate) fn slice_region_base(
 mod encoded;
 mod job;
 mod pdf;
+pub(crate) use pdf::PdfExportQueue;
 pub(super) mod queue;
 mod region_resources;
 mod request;

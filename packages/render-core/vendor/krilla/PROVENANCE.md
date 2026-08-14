@@ -7,4 +7,6 @@
 - Included files: normalized `Cargo.toml`, `src/`, required `icc/` profiles,
   upstream README, and the MIT/Apache-2.0 license texts declared by the crate.
 
-Local modifications are documented in [PATCHES.md](PATCHES.md).
+Local modifications—including bounded serialization, the Emscripten image
+channel workaround, and collision-safe exact image identity—are documented in
+[PATCHES.md](PATCHES.md).

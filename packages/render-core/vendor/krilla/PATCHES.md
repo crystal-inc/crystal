@@ -29,16 +29,16 @@ Only on Emscripten, and only for the two raw channels supplied through
 other Krilla compression sites are unchanged. Tests round-trip empty and
 multi-block streams through flate2's decoder.
 
-## Collision-safe custom-image identity
+## Collision-safe image identity
 
 File: `src/graphics/image.rs`
 
-Upstream reduces a `CustomImage` to a 128-bit SipHash and also uses that digest
-as equality, so a final digest collision can alias distinct pixel payloads in
-the document resource cache. Custom images now retain a type-erased exact
-identity and compare it after the digest fast path. The public custom-image
-contract therefore requires `Eq`; the serializer's image cache retains the
-exact `Image` key so `HashMap` resolves a final digest collision through that
-equality. Encoded upstream image formats retain their existing identity
-behavior. A forced final-SipHash collision test serializes two different custom
-pixel channels into one document and proves both image objects remain distinct.
+Upstream reduces images to a 128-bit SipHash and also uses that digest as
+equality, so a final digest collision can alias distinct pixel payloads in the
+document resource cache. Images now compare interpolation, effective metadata,
+format, and exact encoded/raw bytes after the digest fast path. Custom images
+retain a type-erased exact identity; their public contract therefore requires
+`Eq`. The serializer's image cache retains the exact `Image` key so `HashMap`
+resolves a final digest collision through that equality. Regressions cover
+opposite interpolation for identical encoded bytes and forced final-SipHash
+collisions for both encoded and custom pixel channels.

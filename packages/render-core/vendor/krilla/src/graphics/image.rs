@@ -196,6 +196,7 @@ fn stored_zlib(data: &[u8]) -> Vec<u8> {
     encoded
 }
 
+#[derive(Eq, PartialEq)]
 struct ImageMetadata {
     size: (u32, u32),
     color_space: ImageColorspace,
@@ -208,8 +209,50 @@ struct ImageRepr {
     inner: Deferred<Result<Repr, String>>,
     metadata: ImageMetadata,
     sip: u128,
-    custom_identity: Option<Arc<dyn ExactCustomImageIdentity>>,
+    exact_identity: ExactImageIdentity,
     interpolate: bool,
+}
+
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum EncodedImageFormat {
+    Png,
+    Jpeg,
+    Gif,
+    Webp,
+    Rgba8,
+}
+
+struct ExactEncodedImageIdentity {
+    format: EncodedImageFormat,
+    data: Data,
+    icc_profile: Option<Data>,
+}
+
+impl ExactEncodedImageIdentity {
+    fn equals(&self, other: &Self) -> bool {
+        self.format == other.format
+            && self.data.as_ref() == other.data.as_ref()
+            && match (&self.icc_profile, &other.icc_profile) {
+                (Some(left), Some(right)) => left.as_ref() == right.as_ref(),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+enum ExactImageIdentity {
+    Encoded(ExactEncodedImageIdentity),
+    Custom(Arc<dyn ExactCustomImageIdentity>),
+}
+
+impl ExactImageIdentity {
+    fn equals(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Encoded(left), Self::Encoded(right)) => left.equals(right),
+            (Self::Custom(left), Self::Custom(right)) => left.equals(right.as_ref()),
+            _ => false,
+        }
+    }
 }
 
 trait ExactCustomImageIdentity: Send + Sync {
@@ -255,16 +298,10 @@ impl Hash for ImageRepr {
 
 impl PartialEq for ImageRepr {
     fn eq(&self, other: &Self) -> bool {
-        if self.sip != other.sip {
-            return false;
-        }
-        match (&self.custom_identity, &other.custom_identity) {
-            (Some(left), Some(right)) => {
-                self.interpolate == other.interpolate && left.equals(right.as_ref())
-            }
-            (None, None) => true,
-            _ => false,
-        }
+        self.sip == other.sip
+            && self.interpolate == other.interpolate
+            && self.metadata == other.metadata
+            && self.exact_identity.equals(&other.exact_identity)
     }
 }
 
@@ -281,12 +318,17 @@ impl Image {
     pub fn from_png(data: Data, interpolate: bool) -> Result<Image, String> {
         let hash = data.as_ref().sip_hash();
         let metadata = png_metadata(data.as_ref())?;
+        let identity_data = data.clone();
 
         Ok(Self(Arc::new(ImageRepr {
             inner: Deferred::new(move || decode_png(data.as_ref())),
             metadata,
             sip: hash,
-            custom_identity: None,
+            exact_identity: ExactImageIdentity::Encoded(ExactEncodedImageIdentity {
+                format: EncodedImageFormat::Png,
+                data: identity_data,
+                icc_profile: None,
+            }),
             interpolate,
         })))
     }
@@ -295,12 +337,17 @@ impl Image {
     pub fn from_jpeg(data: Data, interpolate: bool) -> Result<Image, String> {
         let hash = data.as_ref().sip_hash();
         let metadata = jpeg_metadata(data.as_ref())?;
+        let identity_data = data.clone();
 
         Ok(Self(Arc::new(ImageRepr {
             inner: Deferred::new(move || decode_jpeg(data)),
             metadata,
             sip: hash,
-            custom_identity: None,
+            exact_identity: ExactImageIdentity::Encoded(ExactEncodedImageIdentity {
+                format: EncodedImageFormat::Jpeg,
+                data: identity_data,
+                icc_profile: None,
+            }),
             interpolate,
         })))
     }
@@ -314,6 +361,8 @@ impl Image {
     ) -> Result<Image, String> {
         let hash = data.as_ref().sip_hash();
         let mut metadata = jpeg_metadata(data.as_ref())?;
+        let identity_data = data.clone();
+        let identity_icc_profile = icc_profile.clone();
         let icc_profile =
             icc_profile.and_then(|d| get_icc_profile_type(d.as_ref(), metadata.color_space));
         metadata.icc = icc_profile;
@@ -322,7 +371,11 @@ impl Image {
             inner: Deferred::new(move || decode_jpeg(data)),
             metadata,
             sip: hash,
-            custom_identity: None,
+            exact_identity: ExactImageIdentity::Encoded(ExactEncodedImageIdentity {
+                format: EncodedImageFormat::Jpeg,
+                data: identity_data,
+                icc_profile: identity_icc_profile,
+            }),
             interpolate,
         })))
     }
@@ -331,12 +384,17 @@ impl Image {
     pub fn from_gif(data: Data, interpolate: bool) -> Result<Image, String> {
         let hash = data.as_ref().sip_hash();
         let metadata = gif_metadata(data.as_ref())?;
+        let identity_data = data.clone();
 
         Ok(Self(Arc::new(ImageRepr {
             inner: Deferred::new(move || decode_gif(data)),
             metadata,
             sip: hash,
-            custom_identity: None,
+            exact_identity: ExactImageIdentity::Encoded(ExactEncodedImageIdentity {
+                format: EncodedImageFormat::Gif,
+                data: identity_data,
+                icc_profile: None,
+            }),
             interpolate,
         })))
     }
@@ -347,12 +405,17 @@ impl Image {
     pub fn from_webp(data: Data, interpolate: bool) -> Result<Image, String> {
         let hash = data.as_ref().sip_hash();
         let metadata = webp_metadata(data.as_ref())?;
+        let identity_data = data.clone();
 
         Ok(Self(Arc::new(ImageRepr {
             inner: Deferred::new(move || decode_webp(data)),
             metadata,
             sip: hash,
-            custom_identity: None,
+            exact_identity: ExactImageIdentity::Encoded(ExactEncodedImageIdentity {
+                format: EncodedImageFormat::Webp,
+                data: identity_data,
+                icc_profile: None,
+            }),
             interpolate,
         })))
     }
@@ -398,14 +461,16 @@ impl Image {
             }),
             metadata,
             sip: hash,
-            custom_identity: Some(custom_identity),
+            exact_identity: ExactImageIdentity::Custom(custom_identity),
             interpolate,
         })))
     }
 
     /// Create a new RGB image from raw RGBA pixels.
     pub fn from_rgba8(data: Vec<u8>, width: u32, height: u32) -> Self {
-        let hash = data.sip_hash();
+        let data: Data = data.into();
+        let hash = data.as_ref().sip_hash();
+        let identity_data = data.clone();
         let metadata = ImageMetadata {
             has_alpha: true,
             size: (width, height),
@@ -417,7 +482,7 @@ impl Image {
         Self(Arc::new(ImageRepr {
             inner: Deferred::new(move || {
                 let (color_channel, alpha_channel, bits_per_component) =
-                    handle_u8_image(&data, ColorSpace::RGBA);
+                    handle_u8_image(data.as_ref(), ColorSpace::RGBA);
 
                 Ok(Repr::Sampled(SampledRepr {
                     color_channel,
@@ -427,7 +492,11 @@ impl Image {
             }),
             metadata,
             sip: hash,
-            custom_identity: None,
+            exact_identity: ExactImageIdentity::Encoded(ExactEncodedImageIdentity {
+                format: EncodedImageFormat::Rgba8,
+                data: identity_data,
+                icc_profile: None,
+            }),
             interpolate: false,
         }))
     }
@@ -916,6 +985,36 @@ mod tests {
 
     use super::stored_zlib;
 
+    fn png_pixel(rgb: [u8; 3]) -> crate::Data {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().expect("encode PNG header");
+            writer.write_image_data(&rgb).expect("encode PNG pixel");
+        }
+        bytes.into()
+    }
+
+    fn serialized_image_object_count(images: impl IntoIterator<Item = Image>) -> usize {
+        let images = images.into_iter().collect::<Vec<_>>();
+        let mut document = Document::new();
+        {
+            let mut page =
+                document.start_page_with(PageSettings::from_wh(images.len() as f32, 1.0).unwrap());
+            let mut surface = page.surface();
+            let size = Size::from_wh(1.0, 1.0).unwrap();
+            for image in images {
+                surface.draw_image(image, size);
+            }
+        }
+        let pdf = document.finish().expect("serialize images");
+        pdf.windows(b"/Subtype/Image".len())
+            .filter(|window| *window == b"/Subtype/Image")
+            .count()
+    }
+
     #[derive(Clone, Eq, Hash, PartialEq)]
     struct ExactPixel([u8; 3]);
 
@@ -941,6 +1040,27 @@ mod tests {
     }
 
     #[test]
+    fn encoded_image_identity_includes_interpolation() {
+        let bytes = png_pixel([255, 0, 0]);
+        let nearest = Image::from_png(bytes.clone(), false).unwrap();
+        let interpolated = Image::from_png(bytes, true).unwrap();
+
+        assert_ne!(nearest, interpolated);
+        assert_eq!(serialized_image_object_count([nearest, interpolated]), 2);
+    }
+
+    #[test]
+    fn encoded_image_identity_checks_exact_content_after_final_sip_collision() {
+        let mut red = Image::from_png(png_pixel([255, 0, 0]), false).unwrap();
+        let mut blue = Image::from_png(png_pixel([0, 0, 255]), false).unwrap();
+        Arc::get_mut(&mut red.0).unwrap().sip = 7;
+        Arc::get_mut(&mut blue.0).unwrap().sip = 7;
+
+        assert_ne!(red, blue);
+        assert_eq!(serialized_image_object_count([red, blue]), 2);
+    }
+
+    #[test]
     fn custom_image_equality_checks_exact_content_after_final_sip_collision() {
         let mut first = Image::from_custom(ExactPixel([1, 2, 3]), false).unwrap();
         let mut second = Image::from_custom(ExactPixel([9, 8, 7]), false).unwrap();
@@ -957,22 +1077,9 @@ mod tests {
         Arc::get_mut(&mut first.0).unwrap().sip = 7;
         Arc::get_mut(&mut second.0).unwrap().sip = 7;
 
-        let mut document = Document::new();
-        {
-            let mut page = document.start_page_with(PageSettings::from_wh(2.0, 1.0).unwrap());
-            let mut surface = page.surface();
-            let size = Size::from_wh(1.0, 1.0).unwrap();
-            surface.draw_image(first, size);
-            surface.draw_image(second, size);
-        }
-        let pdf = document.finish().expect("serialize custom images");
-        let image_objects = pdf
-            .windows(b"/Subtype/Image".len())
-            .filter(|window| *window == b"/Subtype/Image")
-            .count();
-
         assert_eq!(
-            image_objects, 2,
+            serialized_image_object_count([first, second]),
+            2,
             "a final digest collision aliased distinct custom-image payloads",
         );
     }

@@ -62,8 +62,8 @@ pub(super) fn emit_text(
     // (`visit` needs `&mut`), then release the borrow before touching the embedder /
     // report (sibling ctx fields). `x0`/`y0` place the paragraph under the box.
     let per_para: Vec<(f32, f32, usize, Vec<RunData>)> = {
-        let Some(cached) = ctx.text_layouts.get_mut(&id) else {
-            ctx.report.note(DegradationCode::TextOutlinesDeferred, id);
+        let Some(cached) = ctx.text_layouts.layout_mut(id) else {
+            ctx.note(DegradationCode::TextOutlinesDeferred, id);
             return;
         };
         let v_offset = text_v_offset(text, eff.h, cached.total_height);
@@ -119,7 +119,7 @@ pub(super) fn emit_text(
         }
     }
     if any_unconverted {
-        ctx.report.note(DegradationCode::UnconvertedGlyphs, id);
+        ctx.note(DegradationCode::UnconvertedGlyphs, id);
     }
 }
 

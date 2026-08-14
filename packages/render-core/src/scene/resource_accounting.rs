@@ -399,6 +399,7 @@ fn payload_bytes(subject: PayloadSubject<'_>) -> Option<usize> {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn override_record_payload_bytes(record: &InstanceNodeOverride) -> Option<usize> {
     payload_bytes(PayloadSubject::Record(record))
 }
