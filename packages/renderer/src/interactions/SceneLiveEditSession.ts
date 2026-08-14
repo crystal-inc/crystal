@@ -14,6 +14,10 @@ import type {
 import { generateId } from '@repo/shared';
 import type { CanvasStateProvider } from '../types';
 import type { GestureKind, PresenceProvider } from '../core/PresenceProvider';
+import {
+  getActiveAuthoredEditProjection,
+  setActiveAuthoredEditProjection,
+} from '../core/AuthoredEditProjection';
 import { LiveEditSession, type LiveEditProjection } from './LiveEditSession';
 import { projectPlannedEditIntents } from './projectPlannedEditIntents';
 
@@ -75,12 +79,14 @@ class SceneLiveEditProjection implements LiveEditProjection<
 
   begin(): void {
     if (this.previewTarget.kind !== 'presence') return;
-    this.previewTarget.presence.setLocalPresence({
+    const snapshot = {
       gestureId: this.gestureId!,
       kind: this.previewTarget.gestureKind,
       nodeIds: this.previewTarget.seedNodeIds ?? [],
       overrides: new Map(),
-    });
+    };
+    this.previewTarget.presence.setLocalPresence(snapshot);
+    setActiveAuthoredEditProjection(this.previewTarget.presence, snapshot);
   }
 
   preview(_owner: symbol | string, intents: readonly EditIntent[]): void {
@@ -90,12 +96,14 @@ class SceneLiveEditProjection implements LiveEditProjection<
     if (this.previewTarget.kind === 'presence') {
       const nodeIds = new Set(this.previewTarget.seedNodeIds);
       for (const nodeId of projections.keys()) nodeIds.add(nodeId);
-      this.previewTarget.presence.setLocalPresence({
+      const snapshot = {
         gestureId: this.gestureId!,
         kind: this.previewTarget.gestureKind,
         nodeIds: [...nodeIds],
         overrides: projections,
-      });
+      };
+      this.previewTarget.presence.setLocalPresence(snapshot);
+      setActiveAuthoredEditProjection(this.previewTarget.presence, snapshot);
       this.projectedNodeIds = new Set(projections.keys());
       return;
     }
@@ -142,6 +150,13 @@ class SceneLiveEditProjection implements LiveEditProjection<
       this.gestureId
     ) {
       this.previewTarget.presence.setLocalPresence(null);
+    }
+    if (
+      this.previewTarget.kind === 'presence' &&
+      getActiveAuthoredEditProjection(this.previewTarget.presence)
+        ?.gestureId === this.gestureId
+    ) {
+      setActiveAuthoredEditProjection(this.previewTarget.presence, null);
     }
     this.projectedNodeIds.clear();
   }

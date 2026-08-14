@@ -1,0 +1,365 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { WorldTransformCache, type Point } from '@repo/engine/geometry';
+import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
+import { createTestNode } from '@repo/engine/testing';
+import { SelectionHandler } from '@repo/renderer';
+import { uniformValue } from '@repo/shared';
+import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
+import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import {
+  clearLocalPresence,
+  presenceProvider,
+} from '@/features/editor/core/engine/presenceProvider';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import {
+  attachSceneGraph,
+  useSceneStore,
+} from '@/features/editor/core/stores/scene';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import {
+  interactionContext,
+  pointer,
+} from '@test/editor/core/engine/_stateProviderInteractionDomFixtures';
+import { renderWithDoc } from '../../../_test-utils';
+
+let activeHandler: SelectionHandler | null = null;
+
+afterEach(() => {
+  activeHandler?.destroy();
+  activeHandler = null;
+  cleanup();
+  clearLocalPresence();
+  useActivePageStore.setState({ activePageId: null });
+  useSelectionStore.setState({ selection: createSceneSelection() });
+  useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+  setCurrentLocalScene(null);
+});
+
+function inputValue(name: string): string {
+  return (screen.getByLabelText(name) as HTMLInputElement).value;
+}
+
+describe('PropertiesPanel — live authored edits', () => {
+  it('shows effective move coordinates before canonical commit', async () => {
+    const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0]!;
+        page.sceneGraph.addNode({
+          ...createTestNode('rect', {
+            transform: { x: 10, y: 20, width: 100, height: 80 },
+          }),
+          id: 'target',
+        });
+        attachSceneGraph(page.sceneGraph);
+        useActivePageStore.setState({ activePageId: page.id });
+        useSelectionStore.getState().setSelection([nodeSceneTarget('target')]);
+      },
+    });
+    const graph = rendered.doc.getPages()[0]!.sceneGraph;
+    const committed = graph.getNode('target')!.components.transform;
+
+    act(() => {
+      presenceProvider.setLocalPresence({
+        gestureId: 'held-move',
+        kind: 'drag',
+        nodeIds: ['target'],
+        overrides: new Map([
+          ['target', { transform: { ...committed, x: 45, y: 70 } }],
+        ]),
+      });
+    });
+
+    await waitFor(() => {
+      expect(inputValue('X')).toBe('45');
+      expect(inputValue('Y')).toBe('70');
+    });
+    expect(graph.getNode('target')!.components.transform).toEqual(committed);
+  });
+
+  it.each([
+    {
+      kind: 'scale' as const,
+      transform: {
+        x: 120,
+        y: 80,
+        width: 150,
+        height: 160,
+        rotation: 0,
+      },
+      expected: {
+        x: '20',
+        y: '30',
+        width: '150',
+        height: '160',
+        rotation: '0',
+      },
+    },
+    {
+      kind: 'rotate' as const,
+      transform: {
+        x: 115,
+        y: 75,
+        width: 100,
+        height: 80,
+        rotation: 45,
+      },
+      expected: {
+        x: '15',
+        y: '25',
+        width: '100',
+        height: '80',
+        rotation: '45',
+      },
+    },
+  ])(
+    'shows decoded $kind values in parent-local inspector units',
+    async ({ kind, transform, expected }) => {
+      await renderWithDoc(<PrimaryPropertiesPanel />, {
+        setup: (doc) => {
+          const page = doc.getPages()[0]!;
+          page.sceneGraph.addNode({
+            ...createTestNode('frame', {
+              transform: { x: 100, y: 50, width: 400, height: 300 },
+            }),
+            id: 'parent',
+          });
+          page.sceneGraph.addNode(
+            {
+              ...createTestNode('rect', {
+                transform: { x: 10, y: 20, width: 100, height: 80 },
+              }),
+              id: 'target',
+            },
+            'parent',
+          );
+          attachSceneGraph(page.sceneGraph);
+          useActivePageStore.setState({ activePageId: page.id });
+          useSelectionStore
+            .getState()
+            .setSelection([nodeSceneTarget('target')]);
+        },
+      });
+
+      act(() => {
+        presenceProvider.setLocalPresence({
+          gestureId: `held-${kind}`,
+          kind,
+          nodeIds: ['target'],
+          overrides: new Map([['target', { transform }]]),
+        });
+      });
+
+      await waitFor(() => {
+        expect(inputValue('X')).toBe(expected.x);
+        expect(inputValue('Y')).toBe(expected.y);
+        expect(inputValue('Width')).toBe(expected.width);
+        expect(inputValue('Height')).toBe(expected.height);
+        expect(inputValue('Rotation')).toBe(expected.rotation);
+      });
+    },
+  );
+
+  it('shows the effective corner radius before canonical commit', async () => {
+    const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0]!;
+        page.sceneGraph.addNode({
+          ...createTestNode('rect'),
+          id: 'target',
+        });
+        attachSceneGraph(page.sceneGraph);
+        useActivePageStore.setState({ activePageId: page.id });
+        useSelectionStore.getState().setSelection([nodeSceneTarget('target')]);
+      },
+    });
+    const graph = rendered.doc.getPages()[0]!.sceneGraph;
+
+    act(() => {
+      presenceProvider.setLocalPresence({
+        gestureId: 'held-corner-radius',
+        kind: 'corner-radius',
+        nodeIds: ['target'],
+        overrides: new Map([
+          ['target', { cornerRadius: { cornerRadius: uniformValue(24) } }],
+        ]),
+      });
+    });
+
+    await waitFor(() => {
+      expect(inputValue('Corner radius')).toBe('24');
+    });
+    expect(
+      graph.getNode('target')!.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(0));
+  });
+
+  it('derives concrete and mixed multi-selection values from effective nodes', async () => {
+    await renderWithDoc(<PrimaryPropertiesPanel />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0]!;
+        for (const id of ['first', 'second']) {
+          page.sceneGraph.addNode({
+            ...createTestNode('rect', {
+              transform: { x: 10, y: 20, width: 100, height: 80 },
+            }),
+            id,
+          });
+        }
+        attachSceneGraph(page.sceneGraph);
+        useActivePageStore.setState({ activePageId: page.id });
+        useSelectionStore
+          .getState()
+          .setSelection([nodeSceneTarget('first'), nodeSceneTarget('second')]);
+      },
+    });
+    const transform = {
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 80,
+      rotation: 0,
+    };
+
+    act(() => {
+      presenceProvider.setLocalPresence({
+        gestureId: 'held-multi-mixed',
+        kind: 'drag',
+        nodeIds: ['first', 'second'],
+        overrides: new Map([
+          ['first', { transform: { ...transform, x: 30 } }],
+          ['second', { transform: { ...transform, x: 40 } }],
+        ]),
+      });
+    });
+    await waitFor(() => {
+      const x = screen.getByLabelText('X') as HTMLInputElement;
+      expect(x.value).toBe('');
+      expect(x.placeholder).toBe('Mixed');
+    });
+
+    act(() => {
+      presenceProvider.setLocalPresence({
+        gestureId: 'held-multi-concrete',
+        kind: 'drag',
+        nodeIds: ['first', 'second'],
+        overrides: new Map([
+          ['first', { transform: { ...transform, x: 50 } }],
+          ['second', { transform: { ...transform, x: 50 } }],
+        ]),
+      });
+    });
+    await waitFor(() => expect(inputValue('X')).toBe('50'));
+  });
+
+  it('ignores LocalScene and keyed AI previews', async () => {
+    const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0]!;
+        page.sceneGraph.addNode({
+          ...createTestNode('rect', {
+            transform: { x: 10, y: 20, width: 100, height: 80 },
+          }),
+          id: 'target',
+        });
+        attachSceneGraph(page.sceneGraph);
+        useActivePageStore.setState({ activePageId: page.id });
+        useSelectionStore.getState().setSelection([nodeSceneTarget('target')]);
+      },
+    });
+    const graph = rendered.doc.getPages()[0]!.sceneGraph;
+    const localScene = new LocalScene(graph);
+    setCurrentLocalScene(localScene);
+
+    act(() => {
+      localScene.forOwner('local-only-test').overrideNode('target', {
+        transform: { x: 999, y: 999, width: 999, height: 999, rotation: 0 },
+      });
+      presenceProvider.setLocalKey('ai/preview/test', {
+        nodeId: 'target',
+        transform: { x: 777, y: 777, width: 777, height: 777, rotation: 0 },
+      });
+    });
+
+    expect(inputValue('X')).toBe('10');
+    expect(inputValue('Y')).toBe('20');
+    expect(inputValue('Width')).toBe('100');
+    expect(inputValue('Height')).toBe('80');
+  });
+
+  it('shows effective resize values while the real canvas pointer remains held', async () => {
+    const rendered = await renderWithDoc(<PrimaryPropertiesPanel />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0]!;
+        page.sceneGraph.addNode({
+          ...createTestNode('rect', {
+            transform: { x: 10, y: 20, width: 100, height: 80 },
+          }),
+          id: 'target',
+        });
+        attachSceneGraph(page.sceneGraph);
+        useActivePageStore.setState({ activePageId: page.id });
+        useViewportStore.setState({ x: 0, y: 0, scale: 1 });
+        useSelectionStore.getState().setSelection([nodeSceneTarget('target')]);
+      },
+    });
+    const graph = rendered.doc.getPages()[0]!.sceneGraph;
+    const context = interactionContext(
+      createStateProvider(),
+      graph,
+      new WorldTransformCache(),
+      presenceProvider,
+    );
+    const handler = new SelectionHandler();
+    activeHandler = handler;
+    handler.init(context);
+    const transformInteraction = (
+      handler as unknown as {
+        transformInteraction: {
+          hitTestSelectionHandles(
+            x: number,
+            y: number,
+          ): {
+            geometry: {
+              handles: Array<{
+                position: string;
+                screenX: number;
+                screenY: number;
+              }>;
+            };
+          };
+        };
+      }
+    ).transformInteraction;
+    const southeast = transformInteraction
+      .hitTestSelectionHandles(
+        Number.NEGATIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+      )
+      .geometry.handles.find(({ position }) => position === 'se');
+    if (!southeast) throw new Error('selected node has no southeast handle');
+    const start: Point = { x: southeast.screenX, y: southeast.screenY };
+    const held: Point = { x: start.x + 40, y: start.y + 20 };
+
+    handler.onPointerDown(pointer('pointerdown', start), context.canvas);
+    handler.onPointerMove(pointer('pointermove', held), context.canvas);
+
+    await waitFor(() => {
+      expect(inputValue('X')).toBe('10');
+      expect(inputValue('Y')).toBe('20');
+      expect(inputValue('Width')).toBe('140');
+      expect(inputValue('Height')).toBe('100');
+    });
+    expect(graph.getNode('target')!.components.transform).toMatchObject({
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 80,
+    });
+
+    await handler.onPointerUp(pointer('pointercancel', held), context.canvas);
+  });
+});

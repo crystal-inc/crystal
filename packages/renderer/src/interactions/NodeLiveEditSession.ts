@@ -14,6 +14,10 @@ import type {
   PresenceProvider,
   GestureKind,
 } from '../core/PresenceProvider';
+import {
+  getActiveAuthoredEditProjection,
+  setActiveAuthoredEditProjection,
+} from '../core/AuthoredEditProjection';
 import type { CanvasStateProvider } from '../types';
 import { LiveEditSession, type LiveEditProjection } from './LiveEditSession';
 
@@ -47,6 +51,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
   private readonly overlay: OverlayBackend | undefined;
   private readonly gestureId: string;
   private readonly kind: GestureKind;
+  private readonly publishAuthoredEdit: boolean;
   private overrides = new Map<string, NodeComponentOverride>();
   private transformSpaces = new Map<string, 'world' | 'local'>();
   private usedPresence = false;
@@ -59,12 +64,16 @@ class NodeLiveEditProjection implements LiveEditProjection<
     readonly overlay?: OverlayBackend;
     readonly gestureId?: string;
     readonly kind?: GestureKind;
+    /** Publish this authored edit even when LocalScene renders its preview. */
+    readonly publishAuthoredEdit?: boolean;
   }) {
     this.presence = options.presence;
     this.localScene = options.localScene;
     this.overlay = options.overlay;
     this.gestureId = options.gestureId ?? generateId();
     this.kind = options.kind ?? 'drag';
+    this.publishAuthoredEdit =
+      options.publishAuthoredEdit ?? options.overlay === 'presence';
     devTrace('node-projection.created', () => ({
       projectionId: this.debugId,
       overlay: this.overlay ?? 'routed',
@@ -105,7 +114,18 @@ class NodeLiveEditProjection implements LiveEditProjection<
     }));
     if (this.seedNodeIds !== undefined && this.overlay === 'presence') {
       this.usedPresence = true;
-      this.presence.setLocalPresence({
+      const snapshot = {
+        gestureId: this.gestureId,
+        kind: this.kind,
+        nodeIds: this.seedNodeIds,
+        overrides: new Map(),
+      };
+      this.presence.setLocalPresence(snapshot);
+      if (this.publishAuthoredEdit) {
+        setActiveAuthoredEditProjection(this.presence, snapshot);
+      }
+    } else if (this.seedNodeIds !== undefined && this.publishAuthoredEdit) {
+      setActiveAuthoredEditProjection(this.presence, {
         gestureId: this.gestureId,
         kind: this.kind,
         nodeIds: this.seedNodeIds,
@@ -127,14 +147,18 @@ class NodeLiveEditProjection implements LiveEditProjection<
       overrideCount: this.overrides.size,
       backend: this.backendFor(intent.patch),
     }));
+    const snapshot = {
+      gestureId: this.gestureId,
+      kind: this.kind,
+      nodeIds: [...this.overrides.keys()],
+      overrides: new Map(this.overrides),
+    };
+    if (this.publishAuthoredEdit) {
+      setActiveAuthoredEditProjection(this.presence, snapshot);
+    }
     if (this.backendFor(intent.patch) === 'presence') {
       this.usedPresence = true;
-      this.presence.setLocalPresence({
-        gestureId: this.gestureId,
-        kind: this.kind,
-        nodeIds: [...this.overrides.keys()],
-        overrides: new Map(this.overrides),
-      });
+      this.presence.setLocalPresence(snapshot);
       return;
     }
     this.localScene.overrideNode(intent.id, intent.patch);
@@ -177,6 +201,13 @@ class NodeLiveEditProjection implements LiveEditProjection<
       this.presence.getLocalPresence()?.gestureId === this.gestureId
     ) {
       this.presence.setLocalPresence(null);
+    }
+    if (
+      this.publishAuthoredEdit &&
+      getActiveAuthoredEditProjection(this.presence)?.gestureId ===
+        this.gestureId
+    ) {
+      setActiveAuthoredEditProjection(this.presence, null);
     }
     this.localScene.clear();
     this.overrides.clear();
@@ -247,6 +278,8 @@ export class NodeLiveEditSession {
     readonly overlay?: OverlayBackend;
     readonly gestureId?: string;
     readonly kind?: GestureKind;
+    /** Publish this authored edit even when LocalScene renders its preview. */
+    readonly publishAuthoredEdit?: boolean;
     readonly owner?: OverlayOwner;
   }) {
     this.projection = new NodeLiveEditProjection(options);

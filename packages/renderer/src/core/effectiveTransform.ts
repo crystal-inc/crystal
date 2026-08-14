@@ -30,7 +30,7 @@ import {
   type Point,
   type WorldTransformCache,
 } from '@repo/engine/geometry';
-import type { TransformComponent } from '@repo/engine/nodes';
+import type { BaseNode, TransformComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type {
   GesturePresence,
@@ -127,8 +127,16 @@ function hasBoxTransformInAncestry(
 
 function isBoxTransformGesture(
   kind: GestureKind,
-): kind is Extract<GestureKind, 'local-transform' | 'resize' | 'rotate' | 'scale'> {
-  return kind === 'local-transform' || kind === 'resize' || kind === 'rotate' || kind === 'scale';
+): kind is Extract<
+  GestureKind,
+  'local-transform' | 'resize' | 'rotate' | 'scale'
+> {
+  return (
+    kind === 'local-transform' ||
+    kind === 'resize' ||
+    kind === 'rotate' ||
+    kind === 'scale'
+  );
 }
 
 /**
@@ -236,6 +244,37 @@ export function resolveEffectiveLocalTransform(
   }
   frame.localTransforms.set(nodeId, local);
   return local;
+}
+
+/**
+ * Project one canonical authored node through the active local gesture.
+ *
+ * The gesture already owns the complete component overrides. This reader only
+ * applies their replace semantics and delegates transform transport decoding to
+ * the same effective-transform path used by canvas chrome and body rendering.
+ * LocalScene and keyed-presence previews never enter this projection.
+ */
+export function projectAuthoredEditNode(
+  graph: SceneGraphLike,
+  worldTransformCache: WorldTransformCache,
+  node: BaseNode,
+  presence: GesturePresence | null,
+  frame = createEffectiveTransformFrame(presence),
+): BaseNode {
+  const override = presence?.overrides.get(node.id);
+  if (!override) return node;
+
+  const transform = override.transform
+    ? resolveEffectiveLocalTransform(graph, worldTransformCache, node.id, frame)
+    : null;
+  return {
+    ...node,
+    components: {
+      ...node.components,
+      ...override,
+      ...(transform ? { transform } : {}),
+    },
+  };
 }
 
 /** Compose one captured frame through the node's committed ancestor chain. */

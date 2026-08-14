@@ -28,7 +28,16 @@ export type {
 } from './core/PresenceProvider';
 // Local canvas-preference preview slot.
 export { CANVAS_BACKGROUND_GESTURE_SLOT } from './core/PresenceProvider';
-export { getEffectiveWorldCorners } from './core/effectiveTransform';
+export {
+  getActiveAuthoredEditProjection,
+  setActiveAuthoredEditProjection,
+  subscribeActiveAuthoredEditProjection,
+} from './core/AuthoredEditProjection';
+export {
+  createEffectiveTransformFrame,
+  getEffectiveWorldCorners,
+  projectAuthoredEditNode,
+} from './core/effectiveTransform';
 export type {
   InputHandler,
   InteractionCancelReason,
