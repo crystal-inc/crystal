@@ -9,11 +9,31 @@ import {
 
 describe('COMPONENT_CONFIG', () => {
   it('data-carrier components have defaults', () => {
-    const carrierDefaults = { inertContainer: false, autoFitsToChildren: false, autoFitPadding: 0, acceptsChildren: 'any', validate: null, hoverBehaviorOverride: null, suppressesHoverOverride: false };
-    expect(COMPONENT_CONFIG.transform).toEqual({ ...carrierDefaults, allowedNodeTypes: null });
-    expect(COMPONENT_CONFIG.exportSettings).toEqual({ ...carrierDefaults, allowedNodeTypes: null });
-    expect(COMPONENT_CONFIG.fills).toEqual({ ...carrierDefaults, allowedNodeTypes: expect.arrayContaining(['rect']) });
-    expect(COMPONENT_CONFIG.text).toEqual({ ...carrierDefaults, allowedNodeTypes: ['text'] });
+    const carrierDefaults = {
+      inertContainer: false,
+      autoFitsToChildren: false,
+      autoFitPadding: 0,
+      acceptsChildren: 'any',
+      validate: null,
+      hoverBehaviorOverride: null,
+      suppressesHoverOverride: false,
+    };
+    expect(COMPONENT_CONFIG.transform).toEqual({
+      ...carrierDefaults,
+      allowedNodeTypes: null,
+    });
+    expect(COMPONENT_CONFIG.exportSettings).toEqual({
+      ...carrierDefaults,
+      allowedNodeTypes: null,
+    });
+    expect(COMPONENT_CONFIG.fills).toEqual({
+      ...carrierDefaults,
+      allowedNodeTypes: expect.arrayContaining(['rect']),
+    });
+    expect(COMPONENT_CONFIG.text).toEqual({
+      ...carrierDefaults,
+      allowedNodeTypes: ['text'],
+    });
   });
 
   it('componentSet is inert, auto-fits to children, and has a validate enforcing own-variants restriction', () => {
@@ -30,8 +50,8 @@ describe('COMPONENT_CONFIG', () => {
     expect(typeof COMPONENT_CONFIG.instance.validate).toBe('function');
   });
 
-  it('component (variant marker) has a validate enforcing componentSet parent (with self-componentSet exception)', () => {
-    expect(typeof COMPONENT_CONFIG.component.validate).toBe('function');
+  it('componentVariant has a validate enforcing its componentSet parent', () => {
+    expect(typeof COMPONENT_CONFIG.componentVariant.validate).toBe('function');
   });
 });
 
@@ -49,6 +69,10 @@ describe('Precomputed indices', () => {
   });
 
   it('COMPONENTS_WITH_VALIDATORS contains all 3 behavioral markers', () => {
-    expect([...COMPONENTS_WITH_VALIDATORS].sort()).toEqual(['component', 'componentSet', 'instance']);
+    expect([...COMPONENTS_WITH_VALIDATORS].sort()).toEqual([
+      'componentSet',
+      'componentVariant',
+      'instance',
+    ]);
   });
 });

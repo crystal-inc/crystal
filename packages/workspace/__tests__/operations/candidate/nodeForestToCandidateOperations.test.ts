@@ -1,8 +1,8 @@
 import {
   buildTextDocFragment,
-  createNode,
   createStandaloneTextFragment,
 } from "@repo/engine/nodes";
+import { createTestNode as createNode } from "@repo/engine/testing";
 import { describe, expect, it } from "vitest";
 import { nodeForestToCandidateOperations } from "../../../src/operations/candidate/nodeForestToCandidateOperations";
 

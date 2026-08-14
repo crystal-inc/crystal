@@ -230,16 +230,18 @@ describe("createCandidatePlacementAuthorization", () => {
     await withPage("placement-authorizer-instance-parent", (page) => {
       const componentSet = createNode("frame");
       componentSet.id = "component-set";
-      componentSet.components.component = { isComponent: true };
-      componentSet.components.componentSet = { defaultVariantId: "variant" };
+      componentSet.components.componentSet = {
+        defaultVariantId: "variant",
+        variantAxes: [],
+      };
       const variant = createNode("frame");
       variant.id = "variant";
-      variant.components.component = { isComponent: true };
+      variant.components.componentVariant = { coordinates: {} };
       const instance = createNode("frame");
       instance.id = "instance";
       instance.components.instance = {
-        mainComponentId: componentSet.id,
-        activeVariantId: variant.id,
+        componentSetId: componentSet.id,
+        variantId: variant.id,
       };
       page.sceneGraph.addNode(componentSet);
       page.sceneGraph.addNode(variant, componentSet.id);

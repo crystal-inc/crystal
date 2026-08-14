@@ -6,13 +6,16 @@ import {
 import {
   getDisplayConfig,
   getParentingConfig,
-  hasComponent,
   type BaseNode,
 } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
 import { CONTAINER_LABEL_GAP_PX, CONTAINER_LABEL_MIN_WIDTH_PX } from '../../config';
+import {
+  resolveNodeInteractionColor,
+  type NodeInteractionColors,
+} from './componentAccent';
 
 interface GraphShim {
   getParent(id: string): BaseNode | null;
@@ -26,8 +29,12 @@ export interface LabelAnchor {
 
 /**
  * Compute the screen-space anchor point for a container label.
- * Anchor is at the rotated top-left corner of the frame, projected to screen,
- * then lifted by `gapPx` in screen-space y.
+ * Anchor is at the transformed top-left corner of the frame, projected to
+ * screen, then lifted by `gapPx` in screen-space y.
+ *
+ * `skewDeg` has no default, mirroring `getRotatedCornersWorld`: the label has to
+ * sit on the corner the canvas actually draws, and a shear moves that corner
+ * without any other symptom.
  */
 export function computeContainerLabelLayout(
   worldX: number,
@@ -35,10 +42,11 @@ export function computeContainerLabelLayout(
   width: number,
   height: number,
   rotationDeg: number,
+  skewDeg: number,
   viewport: ViewportState,
   gapPx: number,
 ): LabelAnchor {
-  const corners = getRotatedCornersWorld(worldX, worldY, width, height, rotationDeg);
+  const corners = getRotatedCornersWorld(worldX, worldY, width, height, rotationDeg, skewDeg);
   const tl = corners[0]!;
   return {
     x: tl.x * viewport.scale + viewport.x,
@@ -118,15 +126,8 @@ export interface LabelMeasure {
   height: number;
 }
 
-/** The theme-driven colors a label can take (24-bit `0xRRGGBB` fills). */
-export interface ContainerLabelColors {
-  /** The idle gray (theme-default) label color. */
-  default: number;
-  /** Selection accent — used when the node is selected or hovered. */
-  selection: number;
-  /** Component accent (purple) — used when the node is a component/component-set. */
-  component: number;
-}
+/** Family palettes for idle and interactive label states (24-bit `0xRRGGBB`). */
+export type ContainerLabelColors = NodeInteractionColors;
 
 /** A single eligible container label, fully laid out and surviving collision. */
 export interface LaidOutContainerLabel {
@@ -199,6 +200,7 @@ export function layoutContainerLabels(
       size.width,
       size.height,
       world.rotation,
+      world.skew,
       viewport,
       CONTAINER_LABEL_GAP_PX,
     );
@@ -227,12 +229,7 @@ export function layoutContainerLabels(
 
     const isSelected = selectedIds.has(id);
     const isHovered = hoveredId === id;
-    const isComponent = hasComponent(node, 'component');
-    const color = isComponent
-      ? colors.component
-      : isSelected || isHovered
-        ? colors.selection
-        : colors.default;
+    const color = resolveNodeInteractionColor(graph, node, isSelected || isHovered, colors);
     const fontSize = getDisplayConfig(node).containerLabelFontSizePx;
 
     // Truncate the name to fit the box width. `truncateToWidth`'s strict-< guard

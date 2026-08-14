@@ -1,22 +1,27 @@
 //! GUARD: the render-thread message enum (`src/native_api/messages.rs::Msg`)
-//! must stay a 1:1 mirror of the wasm export surface (`src/wasm_api.rs`).
+//! must stay a 1:1 mirror of the wasm export surface (`src/wasm_api`).
 //!
 //! WHY THIS EXISTS: `messages.rs` claims "one variant per wasm export"; that
 //! claim had NO automated check, and the equivalence has drifted once before in
-//! this codebase's history. A new `#[no_mangle]` export added to `wasm_api.rs`
+//! this codebase's history. A new `#[no_mangle]` export added to `wasm_api`
 //! without a matching `Msg` variant means the native (Tauri/Metal) host silently
 //! can't drive that export. This native test (plain `cargo test`, no metal/emsdk
 //! needed — it READS the two source files as text, exactly like the sibling
 //! `tests/wasm_exports_consistency.rs`) fails the moment the two drift.
 
+#[path = "support/wasm_api_source.rs"]
+mod wasm_api_source;
+
 use std::collections::BTreeSet;
 use std::fs;
 
-/// Exports in `wasm_api.rs` with NO `Msg` twin, by design. Mirrors the allow-list
+/// Exports in `wasm_api` with NO `Msg` twin, by design. Mirrors the allow-list
 /// documented in the `native_api::messages` module doc — keep the two in sync:
 ///   * `init_gl` / `reinit_gl` — construction (builder + spawn), not a message.
 ///   * `render` — the render loop owns rendering; TS never calls it.
 ///   * the `*_len` companions — the reply `Vec<u8>` carries its own length.
+///   * `export_step` / `export_status` / `export_take` — the render loop owns
+///     stepping and addressed terminal publication.
 ///   * `unregister_font` — a wasm no-op stub that mutates no `RenderState`.
 const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "init_gl",
@@ -25,41 +30,38 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "selection_rects_len",
     "text_layout_snapshot_len",
     "sample_pixels_len",
-    "export_node_len",
+    // One addressed take buffer is consumed immediately after each terminal
+    // status; the native host publishes the corresponding explicit outcome.
+    "export_take_len",
     "export_node_pdf_len",
+    // Synchronous wasm reports its terminal PDF status beside the raw pointer.
+    // Native returns a request/reply value and therefore needs no status getter.
+    "export_node_pdf_status",
+    // Browser-only addressed PDF lifecycle. Native begins the same persistent
+    // job from `Msg::ExportNodePdf`; its render loop owns stepping/status/take.
+    "export_node_pdf_begin",
+    "export_node_pdf_job_status",
+    "export_node_pdf_take",
+    "export_node_pdf_cancel",
+    // The PDF degradation report reaches the native host INSIDE the
+    // `ExportNodePdf` reply (`PdfExportOutcome::Completed(PdfExport { ... })`),
+    // while terminal renderer errors use the other typed outcome variant. A
+    // request-reply channel carries either in one round trip. The wasm side has
+    // no such envelope — a `*const u8` return can hand back one buffer — so it
+    // publishes status and report beside the bytes for the same call. Different
+    // plumbing, same guarantee: every terminal result leaves the renderer.
+    "export_node_pdf_report",
+    "export_node_pdf_report_len",
+    // No `Msg` twin BY DESIGN, not by drift: the native render thread steps its
+    // OWN export between frames and replies once with the finished bytes (see
+    // `native_api::mod`), so there is no per-step message to send and nothing
+    // left to take afterwards. A per-step message would be a thread round-trip
+    // per 4 ms of work. Same reasoning as `render`, which the loop also owns.
+    "export_step",
+    "export_status",
+    "export_take",
     "unregister_font",
-    "renderer_build_id",
-    "renderer_build_id_len",
 ];
-
-const NATIVE_ONLY_MSG_VARIANTS: &[&str] = &["WaitUntilFull"];
-
-/// Every `#[no_mangle] pub extern "C" fn <name>` in `src/wasm_api.rs` (the same
-/// parse `tests/wasm_exports_consistency.rs` uses).
-fn wasm_api_exports() -> BTreeSet<String> {
-    let src = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/wasm_api.rs"))
-        .expect("read src/wasm_api.rs");
-    let lines: Vec<&str> = src.lines().collect();
-    let mut out = BTreeSet::new();
-    for (i, line) in lines.iter().enumerate() {
-        let Some(rest) = line.trim_start().strip_prefix("pub extern \"C\" fn ") else {
-            continue;
-        };
-        // Only `#[no_mangle]`-preceded fns become exported wasm symbols.
-        let prev = lines[..i].iter().rev().find(|l| !l.trim().is_empty());
-        if prev.map(|p| p.trim()) != Some("#[no_mangle]") {
-            continue;
-        }
-        let name: String = rest
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
-        if !name.is_empty() {
-            out.insert(name);
-        }
-    }
-    out
-}
 
 /// Every top-level variant identifier of `pub(crate) enum Msg { … }` in
 /// `src/native_api/messages.rs`. Tracks brace depth so field names inside a
@@ -126,7 +128,7 @@ fn snake_to_camel(snake: &str) -> String {
 
 #[test]
 fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
-    let exports = wasm_api_exports();
+    let exports: BTreeSet<String> = wasm_api_source::exports().into_keys().collect();
     let variants = msg_variants();
     let excluded: BTreeSet<&str> = EXPORTS_WITHOUT_MSG_TWIN.iter().copied().collect();
 
@@ -174,8 +176,14 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
     // export — catches a variant with no export twin.
     let mut orphan_variants = Vec::new();
     for variant in &variants {
-        if variant == "Shutdown" || NATIVE_ONLY_MSG_VARIANTS.contains(&variant.as_str()) {
+        if variant == "Shutdown" {
             continue; // lifecycle-only; no wasm export
+        }
+        if variant == "FrameCommit" {
+            // Native-only TRANSPORT batching: the wasm host's calls are already
+            // atomic within one JS tick, so it needs nothing to batch. See the
+            // variant's doc comment in messages.rs.
+            continue;
         }
         let has_export = exports.iter().any(|e| &snake_to_camel(e) == variant);
         if !has_export {

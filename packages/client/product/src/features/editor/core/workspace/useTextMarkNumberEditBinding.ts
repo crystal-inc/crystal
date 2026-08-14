@@ -7,6 +7,7 @@ import { applyMarkAtScope, StoredMarkLiveEditSession } from '@/features/editor/c
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getCurrentLocalScene, subscribeCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
 import {
   TextStyleLiveEditSession,
   type TextStyleLiveEditIntent,
@@ -79,8 +80,6 @@ function intent(options: TextMarkNumberEditOptions, value: number): TextStyleLiv
 /** Number-input adapter for semantic text-mark live editing. */
 export function useTextMarkNumberEditBinding(options: TextMarkNumberEditOptions): NumberEditBinding {
   const activePageId = useActivePageStore((state) => state.activePageId);
-  const optionsRef = useRef(options);
-  optionsRef.current = options;
   const activeRef = useRef<ActiveEdit | null>(null);
 
   const cancel = useCallback(() => {
@@ -91,13 +90,17 @@ export function useTextMarkNumberEditBinding(options: TextMarkNumberEditOptions)
 
   const begin = useCallback(() => {
     cancel();
-    const current = optionsRef.current;
+    const current = options;
     const key = editKey(current, activePageId);
     if (current.scope.kind === 'cursor') {
       const session = new StoredMarkLiveEditSession();
       session.begin();
       activeRef.current = { kind: 'cursor', key, session, options: current };
       return;
+    }
+    if (current.scope.kind === 'range') {
+      const context = getActiveTextEditingContext();
+      if (context?.nodeId === current.scope.nodeId) context.view.focus();
     }
     const doc = getCurrentDoc();
     const localScene = getCurrentLocalScene();
@@ -110,11 +113,11 @@ export function useTextMarkNumberEditBinding(options: TextMarkNumberEditOptions)
     });
     session.begin();
     activeRef.current = { kind: 'document', key, session, options: current };
-  }, [activePageId, cancel]);
+  }, [activePageId, cancel, options]);
 
   const write = useCallback(
     (value: number) => {
-      const current = optionsRef.current;
+      const current = options;
       const currentKey = editKey(current, activePageId);
       let active = activeRef.current;
       if (active && active.key !== currentKey) {
@@ -142,14 +145,14 @@ export function useTextMarkNumberEditBinding(options: TextMarkNumberEditOptions)
         active.session.preview(intent(active.options, value));
       }
     },
-    [activePageId, begin, cancel],
+    [activePageId, begin, cancel, options],
   );
 
   const end = useCallback(() => {
     const active = activeRef.current;
     activeRef.current = null;
     if (!active) return;
-    if (active.key !== editKey(optionsRef.current, activePageId)) {
+    if (active.key !== editKey(options, activePageId)) {
       active.session.cancel();
       return;
     }
@@ -159,7 +162,7 @@ export function useTextMarkNumberEditBinding(options: TextMarkNumberEditOptions)
         console.error('[text-style-live-edit] commit failed', error);
       });
     }
-  }, [activePageId]);
+  }, [activePageId, options]);
 
   useMountEffect(() => {
     const unsubscribeScene = subscribeCurrentLocalScene(cancel);

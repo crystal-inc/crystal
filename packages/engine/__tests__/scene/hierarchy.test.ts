@@ -19,12 +19,12 @@ describe('findFrameAtPoint', () => {
     const outer = createNode('frame', { transform: { x: 0,
       y: 0,
       width: 500,
-      height: 500 } });
+      height: 500, rotation: 0 } });
     g.addNode(outer);
     const inner = createNode('frame', { transform: { x: 10,
       y: 10,
       width: 100,
-      height: 100 } });
+      height: 100, rotation: 0 } });
     g.addNode(inner, outer.id);
 
     expect(findFrameAtPoint(g, 50, 50)).toBe(inner.id);
@@ -37,7 +37,7 @@ describe('findFrameAtPoint', () => {
     const rect = createNode('rect', { transform: { x: 0,
       y: 0,
       width: 100,
-      height: 100 } });
+      height: 100, rotation: 0 } });
     g.addNode(rect);
     expect(findFrameAtPoint(g, 50, 50)).toBeNull();
   });
@@ -49,7 +49,7 @@ describe('findDropTargetContainer', () => {
     const frame = createNode('frame', { transform: { x: 0,
       y: 0,
       width: 200,
-      height: 200 } });
+      height: 200, rotation: 0 } });
     g.addNode(frame);
 
     const draggedBounds = { x: 10, y: 10, width: 50, height: 50 };
@@ -63,7 +63,7 @@ describe('findDropTargetContainer', () => {
     const frame = createNode('frame', { transform: { x: 0,
       y: 0,
       width: 200,
-      height: 200 } });
+      height: 200, rotation: 0 } });
     g.addNode(frame);
 
     const draggedBounds = { x: 10, y: 10, width: 50, height: 50 };

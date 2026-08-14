@@ -1,7 +1,17 @@
 import type { BaseNode, NodeComponents } from './types';
 import type { Paint } from '@repo/paint';
-import { cloneCornerValue, cloneSideValue } from '@repo/shared';
+import {
+  cloneCanonicalJson,
+  cloneCornerValue,
+  cloneSideValue,
+} from '@repo/shared';
 import { cloneTextDocFragment } from './text/textDocFragment';
+import {
+  createCloneIdentityContext,
+  type CloneIdentityContext,
+  type CloneMode,
+  type ComponentLayerIdentityScope,
+} from './cloneMode';
 
 export function clonePaint(paint: Paint): Paint {
   if (paint.type === 'solid') {
@@ -11,7 +21,9 @@ export function clonePaint(paint: Paint): Paint {
     return {
       ...paint,
       ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
-      ...(paint.cropTransform ? { cropTransform: [...paint.cropTransform] } : {}),
+      ...(paint.cropTransform
+        ? { cropTransform: [...paint.cropTransform] }
+        : {}),
     };
   }
   return {
@@ -19,11 +31,40 @@ export function clonePaint(paint: Paint): Paint {
     stops: paint.stops.map((s) => ({ ...s, color: { ...s.color } })),
     // The 2×3 gradient transform is a fixed-length tuple — copy it by value so
     // a clone never shares the source array (mutating one wouldn't leak).
-    ...(paint.transform ? { transform: [...paint.transform] as typeof paint.transform } : {}),
+    ...(paint.transform
+      ? { transform: [...paint.transform] as typeof paint.transform }
+      : {}),
   } as Paint;
 }
 
-export function cloneNode(node: BaseNode): BaseNode {
+/** Clone one node with an explicit component-identity relationship. */
+export function cloneNode(node: BaseNode, mode: CloneMode): BaseNode {
+  return cloneNodes([node], mode, () => node.id)[0]!;
+}
+
+/**
+ * Clone a related node batch through one shared identity context.
+ *
+ * `componentLayerScope` identifies the owning component family for each node;
+ * ids from different families must never be conflated merely because their
+ * persisted string happens to match.
+ */
+export function cloneNodes(
+  nodes: readonly BaseNode[],
+  mode: CloneMode,
+  componentLayerScope: (node: BaseNode) => ComponentLayerIdentityScope,
+): BaseNode[] {
+  const identity = createCloneIdentityContext(mode);
+  return nodes.map((node) =>
+    cloneNodeWithIdentity(node, identity, componentLayerScope(node)),
+  );
+}
+
+function cloneNodeWithIdentity(
+  node: BaseNode,
+  identity: CloneIdentityContext,
+  componentLayerScope: ComponentLayerIdentityScope,
+): BaseNode {
   const c = node.components;
   const components: NodeComponents = {
     transform: { ...c.transform },
@@ -67,7 +108,9 @@ export function cloneNode(node: BaseNode): BaseNode {
     components.text = { ...c.text, doc: cloneTextDocFragment(c.text.doc) };
   }
   if (c.points) {
-    components.points = { points: c.points.points.map((p) => [...p] as [number, number]) };
+    components.points = {
+      points: c.points.points.map((p) => [...p] as [number, number]),
+    };
   }
   if (c.arrowheads) {
     components.arrowheads = { ...c.arrowheads };
@@ -77,9 +120,20 @@ export function cloneNode(node: BaseNode): BaseNode {
       ...c.image,
       // Deep-copy the nested value objects so a clone can never share (and
       // then mutate) the source's adjustment object / crop tuple.
-      ...(c.image.adjustments ? { adjustments: { ...c.image.adjustments } } : {}),
+      ...(c.image.adjustments
+        ? { adjustments: { ...c.image.adjustments } }
+        : {}),
       ...(c.image.cropTransform
-        ? { cropTransform: [...c.image.cropTransform] as [number, number, number, number, number, number] }
+        ? {
+            cropTransform: [...c.image.cropTransform] as [
+              number,
+              number,
+              number,
+              number,
+              number,
+              number,
+            ],
+          }
         : {}),
     };
   }
@@ -121,23 +175,41 @@ export function cloneNode(node: BaseNode): BaseNode {
       settings: c.exportSettings.settings.map((s) => ({ ...s })),
     };
   }
-  if (c.component) {
-    components.component = { ...c.component };
-  }
   if (c.componentSet) {
-    components.componentSet = { ...c.componentSet };
+    components.componentSet = {
+      ...c.componentSet,
+      variantAxes: c.componentSet.variantAxes.map((axis) => ({
+        ...axis,
+        values: [...axis.values],
+      })),
+    };
+  }
+  if (c.componentVariant) {
+    components.componentVariant = {
+      coordinates: { ...c.componentVariant.coordinates },
+    };
+  }
+  if (c.componentLayer) {
+    components.componentLayer = {
+      id: identity.componentLayerId(componentLayerScope, c.componentLayer.id),
+    };
   }
   if (c.instance) {
     components.instance = { ...c.instance };
   }
+  if (c.instanceOverrides) {
+    components.instanceOverrides = {
+      properties: cloneCanonicalJson(c.instanceOverrides.properties),
+    };
+  }
   if (c.componentPropertyDefs) {
-    // Each def is a flat object with two optional string arrays; spread the def
-    // and copy those arrays so the clone shares no nested references.
+    // Each def is flat apart from the optional preferred-values array.
     components.componentPropertyDefs = {
       definitions: c.componentPropertyDefs.definitions.map((d) => ({
         ...d,
-        ...(d.variantOptions ? { variantOptions: [...d.variantOptions] } : {}),
-        ...(d.preferredValues ? { preferredValues: [...d.preferredValues] } : {}),
+        ...(d.preferredValues
+          ? { preferredValues: [...d.preferredValues] }
+          : {}),
       })),
     };
   }
@@ -147,10 +219,15 @@ export function cloneNode(node: BaseNode): BaseNode {
   }
   if (c.componentProperties) {
     // A flat def.id → value record — copy the record so the clone is independent.
-    components.componentProperties = { values: { ...c.componentProperties.values } };
+    components.componentProperties = {
+      values: { ...c.componentProperties.values },
+    };
   }
   if (c.valueSources) {
-    const clonedSources: Record<string, typeof c.valueSources.sources[string]> = {};
+    const clonedSources: Record<
+      string,
+      (typeof c.valueSources.sources)[string]
+    > = {};
     for (const [key, src] of Object.entries(c.valueSources.sources)) {
       clonedSources[key] = {
         ...src,

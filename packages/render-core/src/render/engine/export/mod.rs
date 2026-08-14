@@ -3,37 +3,117 @@
 //! PNG or JPEG. The bytes are pixel-identical to what the on-screen canvas
 //! paints, because the bake reuses the SAME `paint_subtree` walk (via
 //! `paint_export_subtree`) that the tile raster + variant snapshots use — this
-//! file only computes the export bounds/size, allocates the surface, wires the
-//! LIVE image/instance/text providers, and encodes.
+//! file computes bounds/size, allocates the surface, and wires request-local
+//! retained providers before encoding.
 //!
 //! The Export button / context-menu / plugin `exportNode` façade call this
-//! through the wasm `export_node` FFI (`wasm_api.rs`). SVG export is a separate,
+//! through the wasm `export_node` FFI (`wasm_api::export`). SVG export is a separate,
 //! pure-engine serialization path (X1) — this is ONLY the raster (PNG/JPG) half.
 //!
-//! Main-thread: the wasm call is synchronous; the async Promise wrapper lives at
-//! the SDK/renderer TS layer, so a future OffscreenCanvas/worker move is
-//! transparent to callers.
+//! BUDGETED AND RESUMABLE. `export_node` / `export_region` do not produce bytes —
+//! they START a job (`job::ExportJob`, held on `RenderState`). The caller then
+//! drives it exactly as it drives the frame loop: `export_step(budget_ms, clock)`
+//! advances one active job within a deadline. Stable ids expose explicit status
+//! and terminal outcomes while accepted requests retain their logical revision.
 
 use skia_safe::{EncodedImageFormat, Matrix};
 
-use crate::render::effects::painted_outset;
+use crate::export::framing::ExportFraming;
+use crate::render::instances::resolved_painted_outset;
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+use crate::scene::shapes_pool::{
+    SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource, ROOT_PARENT,
+};
 
 /// Encoded-format code as it crosses the FFI: `0` = PNG, `1` = JPEG.
 pub(super) const EXPORT_FORMAT_PNG: u32 = 0;
 pub(super) const EXPORT_FORMAT_JPEG: u32 = 1;
 
+/// Encoder quality for the region (preview) bake. The region export is opaque by
+/// contract and is displayed at dashboard-card size, so it trades a lossless
+/// encoder for a frame: measured on the bench scenes, PNG deflate costs 15–19 ms
+/// and JPEG 2 ms on the identical image — and PNG's cost is the one phase of an
+/// export that cannot be divided across frames.
+///
+/// This constant must never be read by `export_node`: the user's export owns its
+/// own format and quality, and no preview decision may reach it.
+pub(super) const PREVIEW_JPEG_QUALITY: u32 = 85;
+
+/// A fixed offscreen camera and output region — the request every host hands to
+/// `RenderState::export_region`, whether it arrives over the wasm FFI or the
+/// native IPC channel. Kept as one value so the two hosts cannot drift in
+/// argument order, and so neither call site needs seven positional floats.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RegionExportRequest {
+    /// World-to-screen camera translation, in CSS pixels.
+    pub viewport_x: f32,
+    pub viewport_y: f32,
+    /// World-to-screen camera scale. Must be positive and finite.
+    pub scale: f32,
+    /// Output size in CSS pixels, multiplied by `dpr` for the device surface.
+    pub width: f32,
+    pub height: f32,
+    pub dpr: f32,
+    /// Opaque background as `0x00RRGGBB`; the region export has no alpha.
+    pub background_rgb: u32,
+}
+
+struct RegionExportGeometry {
+    offset_x: f32,
+    offset_y: f32,
+    factor: f32,
+    device: (i32, i32),
+}
+
+fn region_export_geometry(request: RegionExportRequest) -> Option<RegionExportGeometry> {
+    let RegionExportRequest {
+        viewport_x,
+        viewport_y,
+        scale,
+        width,
+        height,
+        dpr,
+        ..
+    } = request;
+    if !viewport_x.is_finite()
+        || !viewport_y.is_finite()
+        || !scale.is_finite()
+        || scale <= 0.0
+        || !width.is_finite()
+        || !height.is_finite()
+        || !dpr.is_finite()
+        || dpr <= 0.0
+    {
+        return None;
+    }
+    let factor = scale * dpr;
+    let offset_x = viewport_x * dpr;
+    let offset_y = viewport_y * dpr;
+    let device_width = width * dpr;
+    let device_height = height * dpr;
+    if ![factor, offset_x, offset_y, device_width, device_height]
+        .into_iter()
+        .all(f32::is_finite)
+    {
+        return None;
+    }
+    Some(RegionExportGeometry {
+        offset_x,
+        offset_y,
+        factor,
+        device: export_device_size(width, height, dpr)?,
+    })
+}
+
 /// The offscreen export texture cap — the same 4096² device limit the snapshot
 /// bake honors. A `bounds × scale` device size exceeding it in either axis is
-/// rejected (empty bytes → the TS caller reports), NEVER silently downscaled to a
-/// wrong-resolution image.
+/// rejected, NEVER silently downscaled to a wrong-resolution image.
 pub(super) const MAX_EXPORT_PX: i32 = 4096;
 
 /// Map the FFI format code to a Skia encoder. `None` for an unknown code — the
-/// caller returns empty bytes rather than silently defaulting to some format
-/// (never-silent, Rule 2). PDF is intentionally absent (the web Skia build lacks
+/// caller returns `Rejected` rather than silently defaulting to some format. PDF
+/// is intentionally absent (the web Skia build lacks
 /// the `pdf` feature — a documented v1 gap; the UI disables it).
 pub(super) fn export_encoded_format(format: u32) -> Option<EncodedImageFormat> {
     match format {
@@ -52,24 +132,30 @@ pub(super) fn export_encoded_format(format: u32) -> Option<EncodedImageFormat> {
 /// every descendant are unioned iteratively. `None` when the id is unknown or
 /// the resulting box is degenerate (≤ 0 in either axis).
 pub(super) fn export_bounds(
-    pool: &ShapesPool,
+    pool: &dyn ShapeSource,
     modifiers: &Modifiers,
     id: u32,
     contents_only: bool,
 ) -> Option<(f32, f32, f32, f32)> {
     pool.get(id)?;
-    let mut stack = vec![id];
+    let roots = [id];
+    let mut walk = SceneWalk::new(
+        pool,
+        &roots,
+        SceneWalkOptions {
+            follow_instance_variants: false,
+            visible_only: false,
+        },
+    );
     let mut union: Option<(f32, f32, f32, f32)> = None;
-    let mut hops = 0usize;
-    while let Some(nid) = stack.pop() {
-        hops += 1;
-        if hops > 100_000 {
-            break;
-        }
+    while let Some(event) = walk.next_event().ok()? {
+        let SceneWalkEvent::Enter(nid) = event else {
+            continue;
+        };
         let Some(shape) = pool.get(nid) else { continue };
         if let Some(aabb) = pool
             .world_aabb(nid, modifiers)
-            .map(|b| b.outset(painted_outset(shape)))
+            .map(|b| b.outset(resolved_painted_outset(pool, shape)))
         {
             if aabb.w > 0.0 && aabb.h > 0.0 {
                 union = Some(match union {
@@ -84,17 +170,26 @@ pub(super) fn export_bounds(
             }
         }
         if contents_only {
-            break;
+            return union.map(|(l, t, r, b)| (l, t, r - l, b - t));
         }
-        stack.extend(pool.children_of(nid).iter().copied());
     }
     union.map(|(l, t, r, b)| (l, t, r - l, b - t))
 }
 
-/// Outward-align a WORLD bounds box to integer device pixels. Returning the
-/// integer left/top as well as width/height preserves fractional world origins:
-/// the compositor and raster export use the same device-space footprint, with
-/// transparent/partially covered edge pixels retained instead of rounded away.
+/// The offscreen device size `(dw, dh) = ceil(bounds × scale)`. `None` when the
+/// result is non-positive OR exceeds the texture cap in either axis (over-cap →
+/// empty export, never a truncated/wrong-scale image).
+pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32)> {
+    let dw = (w * scale).ceil() as i32;
+    let dh = (h * scale).ceil() as i32;
+    if dw <= 0 || dh <= 0 || dw > MAX_EXPORT_PX || dh > MAX_EXPORT_PX {
+        return None;
+    }
+    Some((dw, dh))
+}
+
+/// Outward-align world bounds to the exact integer device rectangle used by
+/// raster export, preserving fractional origins and edge pixels.
 fn outward_device_geometry(
     x: f32,
     y: f32,
@@ -128,10 +223,8 @@ fn outward_device_geometry(
 
     let left = left as i32;
     let top = top as i32;
-    let right = right as i32;
-    let bottom = bottom as i32;
-    let width = right.checked_sub(left)?;
-    let height = bottom.checked_sub(top)?;
+    let width = (right as i32).checked_sub(left)?;
+    let height = (bottom as i32).checked_sub(top)?;
     if width <= 0 || height <= 0 || width > MAX_EXPORT_PX || height > MAX_EXPORT_PX {
         return None;
     }
@@ -139,7 +232,7 @@ fn outward_device_geometry(
 }
 
 pub(super) fn compute_node_export_geometry(
-    pool: &ShapesPool,
+    pool: &dyn ShapeSource,
     modifiers: &Modifiers,
     id: u32,
     scale: f32,
@@ -149,12 +242,22 @@ pub(super) fn compute_node_export_geometry(
     outward_device_geometry(x, y, w, h, scale)
 }
 
-/// The offscreen device size `(dw, dh)` using the same outward-alignment source
-/// as node geometry. `None` when the result is non-positive or over the cap.
-#[cfg(test)]
-pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32)> {
-    let (_, _, width, height) = outward_device_geometry(0.0, 0.0, w, h, scale)?;
-    Some((width, height))
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SliceRasterGeometry {
+    pub(crate) device: (i32, i32),
+    pub(crate) exact_clip: (f32, f32),
+}
+
+/// Keep integer allocation and the exact authored crop together.
+pub(crate) fn slice_raster_geometry(w: f32, h: f32, scale: f32) -> Option<SliceRasterGeometry> {
+    let exact_clip = (w * scale, h * scale);
+    if !exact_clip.0.is_finite() || !exact_clip.1.is_finite() {
+        return None;
+    }
+    Some(SliceRasterGeometry {
+        device: export_device_size(w, h, scale)?,
+        exact_clip,
+    })
 }
 
 /// The composed WORLD matrix of `id`'s PARENT chain (root-down, EXCLUDING `id`'s
@@ -164,7 +267,11 @@ pub(super) fn export_device_size(w: f32, h: f32, scale: f32) -> Option<(i32, i32
 /// directly, since the export paint composes it with the world→surface CTM. The
 /// same hop cap guards a malformed parent cycle; an unknown ancestor (forward
 /// reference) is treated as root. Identity for a root-level node.
-pub(super) fn parent_world_matrix(pool: &ShapesPool, modifiers: &Modifiers, id: u32) -> Matrix {
+pub(super) fn parent_world_matrix(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    id: u32,
+) -> Matrix {
     let mut chain: Vec<u32> = Vec::new();
     let mut current = match pool.get(id) {
         Some(s) => s,
@@ -187,24 +294,63 @@ pub(super) fn parent_world_matrix(pool: &ShapesPool, modifiers: &Modifiers, id: 
             continue;
         };
         let eff = modifiers.effective_local(shape);
-        world = world * local_matrix(&eff, shape.flip_horizontal);
+        world = world * local_matrix(&eff);
     }
     world
 }
 
+/// World-to-Slice-local camera for a Slice region export. The complete scene is
+/// painted through this matrix, then the output surface crops it to the Slice's
+/// own local `w × h` box. This is the shared raster/vector region contract:
+/// compose first, crop last; the Slice never selects a subtree.
+pub(crate) fn slice_region_base(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    id: u32,
+    scale: f32,
+) -> Option<Matrix> {
+    let shape = pool.get(id)?;
+    if ExportFraming::for_kind(&shape.kind) != ExportFraming::DocumentRegion {
+        return None;
+    }
+    let eff = modifiers.effective_local(shape);
+    let world = parent_world_matrix(pool, modifiers, id) * local_matrix(&eff);
+    Some(Matrix::scale((scale, scale)) * world.invert()?)
+}
+
 mod encoded;
+mod job;
 mod pdf;
+pub(crate) use pdf::PdfExportQueue;
+pub(super) mod queue;
+mod region_resources;
+mod request;
+
+pub(super) use job::ExportJob;
+pub use queue::{ExportOutcome, ExportStatus, RasterExportStatus};
+pub(super) use request::ExportRequest;
+pub use request::{ExportRequestId, NodeExportRequest};
 
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod resource_admission_tests_metal;
 /// Offscreen-export regressions that need a real GPU context (gated on the native
 /// Metal build). Two independent bugs are covered:
 ///   * text scrolled off-screen exported BLANK-of-text (the frame text cache
 ///     evicts off-screen text; export must lay it out locally), and
 ///   * a node NOT at world origin exported BLANK (the world→surface CTM never
 ///     reached the canvas, so the node painted off the `dw × dh` surface).
-///     Each test builds a `RenderState`, drives the scene, calls `export_node`, and
-///     counts opaque pixels in the decoded PNG — a blank export is ~0 opaque px.
+///
+/// Each test builds a `RenderState`, drives the scene, calls `export_node`, and
+/// counts opaque pixels in the decoded PNG — a blank export is ~0 opaque px.
+///
+/// It also carries the job's BUDGET INVARIANT — that no step advances more than
+/// one indivisible unit of work past a spent deadline. That one lives here rather
+/// than beside its siblings in `tests/export_resumable_metal.rs` because it is
+/// stated in units: it reads the chunk sizes in `job.rs` and the job's own work
+/// counters, and neither is (or should become) public surface just to be
+/// measurable from outside the crate.
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod tests_metal;

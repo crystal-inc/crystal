@@ -36,7 +36,7 @@ pub mod budget;
 pub mod platform;
 
 // Native driver: the render thread owning `RenderState` behind an
-// export-mirroring channel (the native analog of `wasm_api.rs`). Gated to the
+// export-mirroring channel (the native analog of `wasm_api`). Gated to the
 // native Metal build — it must NOT leak into the featureless or emscripten
 // builds: it drives render OFF the input thread via std threads (the native
 // model), which the single-threaded emscripten target neither has nor wants.

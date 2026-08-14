@@ -23,6 +23,7 @@ import type {
   ImageComponent,
   LayoutGridComponent,
   NodeComponents,
+  NodeType,
   OptionalComponentKey,
   PathComponent,
   PointsComponent,
@@ -30,14 +31,23 @@ import type {
   ValueSourcesComponent,
   VariableModeOverridesComponent,
 } from '../nodes/types';
+import type { AddNodeOptions } from './SceneGraphLike';
 import type { RadialShapeComponent } from '../nodes/radialShape';
-import { roundTransform } from '../nodes/roundTransform';
-import { hydrateTextFragment, textFragmentToPmJson } from '../nodes/text/textDocFragment';
+import { normalizeTransformForWrite } from '../nodes/normalizeTransformForWrite';
+import {
+  hydrateTextFragment,
+  textFragmentToPmJson,
+} from '../nodes/text/textDocFragment';
 import { deepClone } from '../utils/clone';
 import { shallowEqual } from '../utils/equality';
 import { indexAfter } from '../crdt/FractionalIndex';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
+import {
+  decodeCanonicalSkew,
+  decodeCanonicalTransformBasis,
+  type TransformBasis,
+} from './transformBasisSchema';
 import { IS_DEV } from '../utils/env';
 import { decodeCornerRadius } from './cornerRadiusSchema';
 import {
@@ -55,7 +65,7 @@ import {
   ARROWHEADS_START,
   CHILDREN_CLIP,
   CHILDREN_LAYOUT,
-  COMPONENT_IS_COMPONENT,
+  COMPONENT_LAYER_ID,
   COMPONENT_PROPERTIES,
   COMPONENT_PROPERTY_DEFS_PRESENT,
   COMPONENT_PROPERTY_DEF_ORDER_PREFIX,
@@ -64,6 +74,8 @@ import {
   COMPONENT_PROPERTY_REF_MAIN_COMPONENT,
   COMPONENT_PROPERTY_REF_VISIBLE,
   COMPONENT_SET_DEFAULT_VARIANT_ID,
+  COMPONENT_SET_VARIANT_AXES,
+  COMPONENT_VARIANT_COORDINATES,
   CONSTRAINTS_HORIZONTAL,
   CONSTRAINTS_PRESENT,
   CONSTRAINTS_VERTICAL,
@@ -79,8 +91,9 @@ import {
   IMAGE_FIT,
   IMAGE_SRC,
   IMAGE_TILE_SCALE,
-  INSTANCE_ACTIVE_VARIANT_ID,
-  INSTANCE_MAIN_COMPONENT_ID,
+  INSTANCE_VARIANT_ID,
+  INSTANCE_COMPONENT_SET_ID,
+  INSTANCE_OVERRIDES_PROPERTIES,
   LAYOUT_CHILD,
   LAYOUT_GRIDS_PRESENT,
   LAYOUT_GRID_ORDER_PREFIX,
@@ -105,9 +118,9 @@ import {
   TEXT_MAX_LINES,
   TEXT_TRUNCATION,
   TEXT_VERTICAL_ALIGN,
+  TRANSFORM_BASIS,
   TRANSFORM_FLIP_HORIZONTAL,
   TRANSFORM_HEIGHT,
-  TRANSFORM_ROTATION,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
@@ -127,6 +140,7 @@ export function buildNodeYMap(
   node: BaseNode,
   parentId: string | null,
   sysIndex: string,
+  options?: AddNodeOptions,
 ): Y.Map<unknown> {
   const yNode = new Y.Map<unknown>();
   yNode.set(SYS_ID, node.id);
@@ -135,13 +149,19 @@ export function buildNodeYMap(
   yNode.set(SYS_PARENT_ID, parentId);
   yNode.set(SYS_INDEX, sysIndex);
   yNode.set(SYS_VERSION, 1);
-  writeTransform(yNode, node.components.transform);
+  writeTransform(yNode, node.type, node.components.transform, options);
   writeAppearance(yNode, node.components.appearance);
   if (node.components.cornerRadius) {
-    yNode.set(CORNER_RADIUS, decodeCornerRadius(node.components.cornerRadius.cornerRadius));
+    yNode.set(
+      CORNER_RADIUS,
+      decodeCornerRadius(node.components.cornerRadius.cornerRadius),
+    );
   }
   if (node.components.cornerSmoothing) {
-    yNode.set(CORNER_SMOOTHING, node.components.cornerSmoothing.cornerSmoothing);
+    yNode.set(
+      CORNER_SMOOTHING,
+      node.components.cornerSmoothing.cornerSmoothing,
+    );
   }
   if (node.components.children) {
     yNode.set(CHILDREN_CLIP, node.components.children.clipContent ?? false);
@@ -166,13 +186,18 @@ export function buildNodeYMap(
     );
   }
   if (node.components.image) writeImage(yNode, node.components.image);
-  if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
-  if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
+  if (node.components.points)
+    yNode.set(POINTS, deepClone(node.components.points.points));
+  if (node.components.arrowheads)
+    writeArrowheads(yNode, node.components.arrowheads);
   if (node.components.path) yNode.set(PATH, deepClone(node.components.path));
   if (node.components.radialShape) {
     yNode.set(RADIAL_SHAPE_POINT_COUNT, node.components.radialShape.pointCount);
     if (node.components.radialShape.innerRatio !== undefined) {
-      yNode.set(RADIAL_SHAPE_INNER_RATIO, node.components.radialShape.innerRatio);
+      yNode.set(
+        RADIAL_SHAPE_INNER_RATIO,
+        node.components.radialShape.innerRatio,
+      );
     }
   }
   if (node.components.exportSettings) {
@@ -183,13 +208,36 @@ export function buildNodeYMap(
       node.components.exportSettings.settings,
     );
   }
-  if (node.components.component?.isComponent) yNode.set(COMPONENT_IS_COMPONENT, true);
   if (node.components.componentSet) {
-    yNode.set(COMPONENT_SET_DEFAULT_VARIANT_ID, node.components.componentSet.defaultVariantId);
+    yNode.set(
+      COMPONENT_SET_DEFAULT_VARIANT_ID,
+      node.components.componentSet.defaultVariantId,
+    );
+    yNode.set(
+      COMPONENT_SET_VARIANT_AXES,
+      deepClone(node.components.componentSet.variantAxes),
+    );
   }
+  if (node.components.componentVariant) {
+    yNode.set(
+      COMPONENT_VARIANT_COORDINATES,
+      deepClone(node.components.componentVariant.coordinates),
+    );
+  }
+  if (node.components.componentLayer)
+    yNode.set(COMPONENT_LAYER_ID, node.components.componentLayer.id);
   if (node.components.instance) {
-    yNode.set(INSTANCE_MAIN_COMPONENT_ID, node.components.instance.mainComponentId);
-    yNode.set(INSTANCE_ACTIVE_VARIANT_ID, node.components.instance.activeVariantId);
+    yNode.set(
+      INSTANCE_COMPONENT_SET_ID,
+      node.components.instance.componentSetId,
+    );
+    yNode.set(INSTANCE_VARIANT_ID, node.components.instance.variantId);
+  }
+  if (node.components.instanceOverrides) {
+    yNode.set(
+      INSTANCE_OVERRIDES_PROPERTIES,
+      deepClone(node.components.instanceOverrides.properties),
+    );
   }
   if (node.components.componentPropertyRefs) {
     writeComponentPropertyRefs(yNode, node.components.componentPropertyRefs);
@@ -197,9 +245,12 @@ export function buildNodeYMap(
   // writeArrayCollection pushes into a fresh Y.Array without reading — safe
   // to call on a detached yNode, but kept here with the other collection
   // writers for consistency.
-  if (node.components.fills) writeArrayCollection(yNode, FILLS, node.components.fills.fills);
-  if (node.components.strokes) writeArrayCollection(yNode, STROKES, node.components.strokes.strokes);
-  if (node.components.effects) writeArrayCollection(yNode, EFFECTS, node.components.effects.effects);
+  if (node.components.fills)
+    writeArrayCollection(yNode, FILLS, node.components.fills.fills);
+  if (node.components.strokes)
+    writeArrayCollection(yNode, STROKES, node.components.strokes.strokes);
+  if (node.components.effects)
+    writeArrayCollection(yNode, EFFECTS, node.components.effects.effects);
   return yNode;
 }
 
@@ -209,26 +260,37 @@ export function buildNodeYMap(
  * so that the nested Y.XmlFragment / Y.Map types are integrated into the
  * document before any read (toArray / keys / get) occurs.
  */
-export function populateNestedYTypes(yNode: Y.Map<unknown>, node: BaseNode): void {
+export function populateNestedYTypes(
+  yNode: Y.Map<unknown>,
+  node: BaseNode,
+): void {
   if (node.components.text) writeText(yNode, node.components.text);
-  if (node.components.valueSources) writeValueSources(yNode, node.components.valueSources);
-  if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
+  if (node.components.valueSources)
+    writeValueSources(yNode, node.components.valueSources);
+  if (node.components.variableModeOverrides)
+    writeModeOverrides(yNode, node.components.variableModeOverrides);
   if (node.components.componentPropertyDefs) {
     writeComponentPropertyDefs(yNode, node.components.componentPropertyDefs);
   }
-  if (node.components.componentProperties) writeComponentProperties(yNode, node.components.componentProperties);
+  if (node.components.componentProperties)
+    writeComponentProperties(yNode, node.components.componentProperties);
 }
 
 function writeTransform(
   yNode: Y.Map<unknown>,
+  type: NodeType,
   t: NodeComponents['transform'],
+  options?: AddNodeOptions,
 ): void {
-  const r = roundTransform(t);
+  const r = transformForWrite(t, type, options);
   yNode.set(TRANSFORM_X, r.x);
   yNode.set(TRANSFORM_Y, r.y);
   yNode.set(TRANSFORM_WIDTH, r.width);
   yNode.set(TRANSFORM_HEIGHT, r.height);
-  yNode.set(TRANSFORM_ROTATION, r.rotation);
+  yNode.set(TRANSFORM_BASIS, {
+    rotation: r.rotation,
+    skew: r.skew ?? 0,
+  } satisfies TransformBasis);
   yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal ?? false);
 }
 
@@ -249,19 +311,29 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
 ): void {
   switch (key) {
     case 'transform':
-      writeTransformPartial(yNode, partial as Partial<NodeComponents['transform']>);
+      writeTransformPartial(
+        yNode,
+        partial as Partial<NodeComponents['transform']>,
+      );
       return;
     case 'appearance':
-      writeAppearancePartial(yNode, partial as Partial<NodeComponents['appearance']>);
+      writeAppearancePartial(
+        yNode,
+        partial as Partial<NodeComponents['appearance']>,
+      );
       return;
     case 'cornerRadius': {
       const p = partial as Partial<NonNullable<NodeComponents['cornerRadius']>>;
-      if (p.cornerRadius !== undefined) yNode.set(CORNER_RADIUS, decodeCornerRadius(p.cornerRadius));
+      if (p.cornerRadius !== undefined)
+        yNode.set(CORNER_RADIUS, decodeCornerRadius(p.cornerRadius));
       return;
     }
     case 'cornerSmoothing': {
-      const p = partial as Partial<NonNullable<NodeComponents['cornerSmoothing']>>;
-      if (p.cornerSmoothing !== undefined) yNode.set(CORNER_SMOOTHING, p.cornerSmoothing);
+      const p = partial as Partial<
+        NonNullable<NodeComponents['cornerSmoothing']>
+      >;
+      if (p.cornerSmoothing !== undefined)
+        yNode.set(CORNER_SMOOTHING, p.cornerSmoothing);
       return;
     }
     case 'children': {
@@ -274,7 +346,10 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       return;
     }
     case 'layoutChild': {
-      yNode.set(LAYOUT_CHILD, deepClone(partial));
+      const current = yNode.get(LAYOUT_CHILD) as
+        | NonNullable<NodeComponents['layoutChild']>
+        | undefined;
+      yNode.set(LAYOUT_CHILD, deepClone({ ...current, ...partial }));
       return;
     }
     case 'constraints': {
@@ -308,11 +383,13 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       // untouched. A single-field update like `{ fit }` therefore must never
       // wipe the sibling sub-fields, yet `{ adjustments: undefined }` can unset.
       if ('adjustments' in p) {
-        if (p.adjustments !== undefined) yNode.set(IMAGE_ADJUSTMENTS, deepClone(p.adjustments));
+        if (p.adjustments !== undefined)
+          yNode.set(IMAGE_ADJUSTMENTS, deepClone(p.adjustments));
         else yNode.delete(IMAGE_ADJUSTMENTS);
       }
       if ('cropTransform' in p) {
-        if (p.cropTransform !== undefined) yNode.set(IMAGE_CROP, [...p.cropTransform]);
+        if (p.cropTransform !== undefined)
+          yNode.set(IMAGE_CROP, [...p.cropTransform]);
         else yNode.delete(IMAGE_CROP);
       }
       if ('tileScale' in p) {
@@ -328,15 +405,18 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
     }
     case 'arrowheads': {
       const p = partial as Partial<ArrowheadComponent>;
-      if (p.startArrowhead !== undefined) yNode.set(ARROWHEADS_START, p.startArrowhead);
-      if (p.endArrowhead !== undefined) yNode.set(ARROWHEADS_END, p.endArrowhead);
+      if (p.startArrowhead !== undefined)
+        yNode.set(ARROWHEADS_START, p.startArrowhead);
+      if (p.endArrowhead !== undefined)
+        yNode.set(ARROWHEADS_END, p.endArrowhead);
       return;
     }
     case 'path': {
       const p = partial as Partial<PathComponent>;
       // Path is stored as a single JSON blob; merge partial into current value.
       const cur = (yNode.get(PATH) as PathComponent | undefined) ?? {
-        subPaths: [], fillRule: 'nonzero' as const,
+        subPaths: [],
+        fillRule: 'nonzero' as const,
       };
       yNode.set(PATH, deepClone({ ...cur, ...p }));
       return;
@@ -358,33 +438,65 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       }
       return;
     }
-    case 'component': {
-      const p = partial as Partial<NonNullable<NodeComponents['component']>>;
-      if (p.isComponent !== undefined) yNode.set(COMPONENT_IS_COMPONENT, p.isComponent);
-      return;
-    }
     case 'componentSet': {
       const p = partial as Partial<NonNullable<NodeComponents['componentSet']>>;
-      if (p.defaultVariantId !== undefined) yNode.set(COMPONENT_SET_DEFAULT_VARIANT_ID, p.defaultVariantId);
+      if (p.defaultVariantId !== undefined)
+        yNode.set(COMPONENT_SET_DEFAULT_VARIANT_ID, p.defaultVariantId);
+      if (p.variantAxes !== undefined)
+        yNode.set(COMPONENT_SET_VARIANT_AXES, deepClone(p.variantAxes));
+      return;
+    }
+    case 'componentVariant': {
+      const p = partial as Partial<
+        NonNullable<NodeComponents['componentVariant']>
+      >;
+      if (p.coordinates !== undefined)
+        yNode.set(COMPONENT_VARIANT_COORDINATES, deepClone(p.coordinates));
+      return;
+    }
+    case 'componentLayer': {
+      const p = partial as Partial<
+        NonNullable<NodeComponents['componentLayer']>
+      >;
+      if (p.id !== undefined) yNode.set(COMPONENT_LAYER_ID, p.id);
       return;
     }
     case 'instance': {
       const p = partial as Partial<NonNullable<NodeComponents['instance']>>;
-      if (p.mainComponentId !== undefined) yNode.set(INSTANCE_MAIN_COMPONENT_ID, p.mainComponentId);
-      if (p.activeVariantId !== undefined) yNode.set(INSTANCE_ACTIVE_VARIANT_ID, p.activeVariantId);
+      if (p.componentSetId !== undefined)
+        yNode.set(INSTANCE_COMPONENT_SET_ID, p.componentSetId);
+      if (p.variantId !== undefined)
+        yNode.set(INSTANCE_VARIANT_ID, p.variantId);
+      return;
+    }
+    case 'instanceOverrides': {
+      const p = partial as Partial<
+        NonNullable<NodeComponents['instanceOverrides']>
+      >;
+      if (p.properties !== undefined)
+        yNode.set(INSTANCE_OVERRIDES_PROPERTIES, deepClone(p.properties));
       return;
     }
     case 'componentPropertyDefs': {
-      writeComponentPropertyDefs(yNode, partial as Partial<ComponentPropertyDefsComponent>);
+      writeComponentPropertyDefs(
+        yNode,
+        partial as Partial<ComponentPropertyDefsComponent>,
+      );
       return;
     }
     case 'componentPropertyRefs': {
       // Per-scalar set (like `arrowheads`) — each field is an individual key.
-      writeComponentPropertyRefs(yNode, partial as Partial<ComponentPropertyRefsComponent>);
+      writeComponentPropertyRefs(
+        yNode,
+        partial as Partial<ComponentPropertyRefsComponent>,
+      );
       return;
     }
     case 'componentProperties':
-      writeComponentProperties(yNode, partial as Partial<ComponentPropertiesComponent>);
+      writeComponentProperties(
+        yNode,
+        partial as Partial<ComponentPropertiesComponent>,
+      );
       return;
     case 'fills':
     case 'strokes':
@@ -406,7 +518,10 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       writeValueSources(yNode, partial as Partial<ValueSourcesComponent>);
       return;
     case 'variableModeOverrides':
-      writeModeOverrides(yNode, partial as Partial<VariableModeOverridesComponent>);
+      writeModeOverrides(
+        yNode,
+        partial as Partial<VariableModeOverridesComponent>,
+      );
       return;
     default: {
       // Exhaustive via the `never` type of `key`; the custom message carries
@@ -424,13 +539,40 @@ function writeTransformPartial(
   yNode: Y.Map<unknown>,
   p: Partial<NodeComponents['transform']>,
 ): void {
-  const r = roundTransform(p);
+  const type = yNode.get(SYS_TYPE) as NodeType;
+  const r = transformForWrite(p, type);
+  const changesBasis = r.rotation !== undefined || 'skew' in p;
+  const nextBasis = changesBasis
+    ? decodeCanonicalTransformBasis({
+        ...decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS)),
+        ...(r.rotation === undefined ? {} : { rotation: r.rotation }),
+        ...(!('skew' in p) ? {} : { skew: r.skew ?? 0 }),
+      })
+    : undefined;
   if (r.x !== undefined) yNode.set(TRANSFORM_X, r.x);
   if (r.y !== undefined) yNode.set(TRANSFORM_Y, r.y);
   if (r.width !== undefined) yNode.set(TRANSFORM_WIDTH, r.width);
   if (r.height !== undefined) yNode.set(TRANSFORM_HEIGHT, r.height);
-  if (r.rotation !== undefined) yNode.set(TRANSFORM_ROTATION, r.rotation);
-  if (r.flipHorizontal !== undefined) yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal);
+  if (nextBasis !== undefined) yNode.set(TRANSFORM_BASIS, nextBasis);
+  if ('flipHorizontal' in p)
+    yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal ?? false);
+}
+
+function transformForWrite<T extends Partial<NodeComponents['transform']>>(
+  transform: T,
+  type: NodeType,
+  options?: AddNodeOptions,
+): T {
+  const normalized = normalizeTransformForWrite(type, transform);
+  if (options?.preserveFractionalPosition) {
+    normalized.x = transform.x;
+    normalized.y = transform.y;
+  }
+  // Both write paths funnel through here — the full-node write and the partial
+  // update — so this is the one place that keeps a singular skew out of the
+  // document. Validate the NORMALIZED value, since that is what gets stored.
+  decodeCanonicalSkew(normalized.skew);
+  return normalized;
 }
 
 function writeAppearancePartial(
@@ -443,16 +585,34 @@ function writeAppearancePartial(
   if (p.blendMode !== undefined) yNode.set(APPEARANCE_BLEND_MODE, p.blendMode);
 }
 
-export function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void {
+export function clearComponent(
+  yNode: Y.Map<unknown>,
+  key: OptionalComponentKey,
+): void {
   switch (key) {
-    case 'cornerRadius':        yNode.delete(CORNER_RADIUS); return;
-    case 'cornerSmoothing':     yNode.delete(CORNER_SMOOTHING); return;
-    case 'children':            yNode.delete(CHILDREN_CLIP); yNode.delete(CHILDREN_LAYOUT); return;
-    case 'layoutChild':         yNode.delete(LAYOUT_CHILD); return;
+    case 'cornerRadius':
+      yNode.delete(CORNER_RADIUS);
+      return;
+    case 'cornerSmoothing':
+      yNode.delete(CORNER_SMOOTHING);
+      return;
+    case 'children':
+      yNode.delete(CHILDREN_CLIP);
+      yNode.delete(CHILDREN_LAYOUT);
+      return;
+    case 'layoutChild':
+      yNode.delete(LAYOUT_CHILD);
+      return;
     case 'constraints':
-      yNode.delete(CONSTRAINTS_PRESENT); yNode.delete(CONSTRAINTS_HORIZONTAL); yNode.delete(CONSTRAINTS_VERTICAL); return;
+      yNode.delete(CONSTRAINTS_PRESENT);
+      yNode.delete(CONSTRAINTS_HORIZONTAL);
+      yNode.delete(CONSTRAINTS_VERTICAL);
+      return;
     case 'layoutGrids':
-      yNode.delete(LAYOUT_GRIDS_PRESENT); deletePrefixed(yNode, LAYOUT_GRID_ROW_PREFIX); deletePrefixed(yNode, LAYOUT_GRID_ORDER_PREFIX); return;
+      yNode.delete(LAYOUT_GRIDS_PRESENT);
+      deletePrefixed(yNode, LAYOUT_GRID_ROW_PREFIX);
+      deletePrefixed(yNode, LAYOUT_GRID_ORDER_PREFIX);
+      return;
     case 'text':
       yNode.delete(TEXT_AUTO_RESIZE);
       yNode.delete(TEXT_VERTICAL_ALIGN);
@@ -463,26 +623,57 @@ export function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey)
       yNode.delete(TEXT_HANGING_LIST);
       yNode.delete(TEXT_DOC);
       return;
-    case 'image':               yNode.delete(IMAGE_SRC); yNode.delete(IMAGE_FIT); yNode.delete(IMAGE_ADJUSTMENTS); yNode.delete(IMAGE_CROP); yNode.delete(IMAGE_TILE_SCALE); return;
-    case 'points':              yNode.delete(POINTS); return;
-    case 'arrowheads':          yNode.delete(ARROWHEADS_START); yNode.delete(ARROWHEADS_END); return;
-    case 'path':                yNode.delete(PATH); return;
-    case 'radialShape':         yNode.delete(RADIAL_SHAPE_POINT_COUNT); yNode.delete(RADIAL_SHAPE_INNER_RATIO); return;
+    case 'image':
+      yNode.delete(IMAGE_SRC);
+      yNode.delete(IMAGE_FIT);
+      yNode.delete(IMAGE_ADJUSTMENTS);
+      yNode.delete(IMAGE_CROP);
+      yNode.delete(IMAGE_TILE_SCALE);
+      return;
+    case 'points':
+      yNode.delete(POINTS);
+      return;
+    case 'arrowheads':
+      yNode.delete(ARROWHEADS_START);
+      yNode.delete(ARROWHEADS_END);
+      return;
+    case 'path':
+      yNode.delete(PATH);
+      return;
+    case 'radialShape':
+      yNode.delete(RADIAL_SHAPE_POINT_COUNT);
+      yNode.delete(RADIAL_SHAPE_INNER_RATIO);
+      return;
     case 'exportSettings':
-      yNode.delete(EXPORT_SETTINGS_PRESENT); deletePrefixed(yNode, EXPORT_SETTING_ROW_PREFIX); deletePrefixed(yNode, EXPORT_SETTING_ORDER_PREFIX); return;
-    case 'component':           yNode.delete(COMPONENT_IS_COMPONENT); return;
-    case 'componentSet':        yNode.delete(COMPONENT_SET_DEFAULT_VARIANT_ID); return;
+      yNode.delete(EXPORT_SETTINGS_PRESENT);
+      deletePrefixed(yNode, EXPORT_SETTING_ROW_PREFIX);
+      deletePrefixed(yNode, EXPORT_SETTING_ORDER_PREFIX);
+      return;
+    case 'componentSet':
+      yNode.delete(COMPONENT_SET_DEFAULT_VARIANT_ID);
+      yNode.delete(COMPONENT_SET_VARIANT_AXES);
+      return;
+    case 'componentVariant':
+      yNode.delete(COMPONENT_VARIANT_COORDINATES);
+      return;
+    case 'componentLayer':
+      yNode.delete(COMPONENT_LAYER_ID);
+      return;
     case 'instance':
-      yNode.delete(INSTANCE_MAIN_COMPONENT_ID);
-      yNode.delete(INSTANCE_ACTIVE_VARIANT_ID);
+      yNode.delete(INSTANCE_COMPONENT_SET_ID);
+      yNode.delete(INSTANCE_VARIANT_ID);
+      return;
+    case 'instanceOverrides':
+      yNode.delete(INSTANCE_OVERRIDES_PROPERTIES);
       return;
     case 'componentPropertyDefs':
       yNode.delete(COMPONENT_PROPERTY_DEFS_PRESENT);
       for (const field of yNode.keys()) {
         if (
-          field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)
-          || field.startsWith(COMPONENT_PROPERTY_DEF_ORDER_PREFIX)
-        ) yNode.delete(field);
+          field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX) ||
+          field.startsWith(COMPONENT_PROPERTY_DEF_ORDER_PREFIX)
+        )
+          yNode.delete(field);
       }
       return;
     case 'componentPropertyRefs':
@@ -490,12 +681,24 @@ export function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey)
       yNode.delete(COMPONENT_PROPERTY_REF_CHARACTERS);
       yNode.delete(COMPONENT_PROPERTY_REF_MAIN_COMPONENT);
       return;
-    case 'componentProperties': yNode.delete(COMPONENT_PROPERTIES); return;
-    case 'fills':               yNode.delete(FILLS); return;
-    case 'strokes':             yNode.delete(STROKES); return;
-    case 'effects':             yNode.delete(EFFECTS); return;
-    case 'valueSources':        yNode.delete(VALUE_SOURCES); return;
-    case 'variableModeOverrides': yNode.delete(MODE_OVERRIDES); return;
+    case 'componentProperties':
+      yNode.delete(COMPONENT_PROPERTIES);
+      return;
+    case 'fills':
+      yNode.delete(FILLS);
+      return;
+    case 'strokes':
+      yNode.delete(STROKES);
+      return;
+    case 'effects':
+      yNode.delete(EFFECTS);
+      return;
+    case 'valueSources':
+      yNode.delete(VALUE_SOURCES);
+      return;
+    case 'variableModeOverrides':
+      yNode.delete(MODE_OVERRIDES);
+      return;
     default: {
       const _exhaustive: never = key;
       const nodeId = yNode.get(SYS_ID);
@@ -525,16 +728,22 @@ function writeText(yNode: Y.Map<unknown>, t: TextComponent): void {
   hydrateTextFragment(fragment, textFragmentToPmJson(t.doc));
 }
 
-function writeTextPartial(yNode: Y.Map<unknown>, p: Partial<TextComponent>): void {
+function writeTextPartial(
+  yNode: Y.Map<unknown>,
+  p: Partial<TextComponent>,
+): void {
   // Container-level fields support partial update — the editor-side mutates
   // the doc via PM transactions, not via writeTextPartial, so `doc` is not
   // partial-updated here.
   if (p.autoResize !== undefined) yNode.set(TEXT_AUTO_RESIZE, p.autoResize);
-  if (p.verticalAlign !== undefined) yNode.set(TEXT_VERTICAL_ALIGN, p.verticalAlign);
-  if (p.textTruncation !== undefined) yNode.set(TEXT_TRUNCATION, p.textTruncation);
+  if (p.verticalAlign !== undefined)
+    yNode.set(TEXT_VERTICAL_ALIGN, p.verticalAlign);
+  if (p.textTruncation !== undefined)
+    yNode.set(TEXT_TRUNCATION, p.textTruncation);
   if (p.maxLines !== undefined) yNode.set(TEXT_MAX_LINES, p.maxLines);
   if (p.leadingTrim !== undefined) yNode.set(TEXT_LEADING_TRIM, p.leadingTrim);
-  if (p.hangingPunctuation !== undefined) yNode.set(TEXT_HANGING_PUNCTUATION, p.hangingPunctuation);
+  if (p.hangingPunctuation !== undefined)
+    yNode.set(TEXT_HANGING_PUNCTUATION, p.hangingPunctuation);
   if (p.hangingList !== undefined) yNode.set(TEXT_HANGING_LIST, p.hangingList);
   // If `p.doc` is ever set (rare — would mean wholesale doc replacement, e.g.
   // paste-as-text), perform the same detached-fragment replacement:
@@ -558,9 +767,11 @@ function writeImage(yNode: Y.Map<unknown>, i: ImageComponent): void {
   yNode.set(IMAGE_FIT, i.fit);
   // Optional tone / crop / tile fields — stored only when present so a plain
   // image keeps a minimal Y.Map (and the shadow rebuild leaves them undefined).
-  if (i.adjustments !== undefined) yNode.set(IMAGE_ADJUSTMENTS, deepClone(i.adjustments));
+  if (i.adjustments !== undefined)
+    yNode.set(IMAGE_ADJUSTMENTS, deepClone(i.adjustments));
   else yNode.delete(IMAGE_ADJUSTMENTS);
-  if (i.cropTransform !== undefined) yNode.set(IMAGE_CROP, [...i.cropTransform]);
+  if (i.cropTransform !== undefined)
+    yNode.set(IMAGE_CROP, [...i.cropTransform]);
   else yNode.delete(IMAGE_CROP);
   if (i.tileScale !== undefined) yNode.set(IMAGE_TILE_SCALE, i.tileScale);
   else yNode.delete(IMAGE_TILE_SCALE);
@@ -571,7 +782,10 @@ function writeArrowheads(yNode: Y.Map<unknown>, a: ArrowheadComponent): void {
   yNode.set(ARROWHEADS_END, a.endArrowhead);
 }
 
-function writeValueSources(yNode: Y.Map<unknown>, b: Partial<ValueSourcesComponent>): void {
+function writeValueSources(
+  yNode: Y.Map<unknown>,
+  b: Partial<ValueSourcesComponent>,
+): void {
   if (!b.sources) return;
   let yMap = yNode.get(VALUE_SOURCES) as Y.Map<unknown> | undefined;
   if (!yMap) {
@@ -589,7 +803,10 @@ function writeValueSources(yNode: Y.Map<unknown>, b: Partial<ValueSourcesCompone
   }
 }
 
-function writeModeOverrides(yNode: Y.Map<unknown>, m: Partial<VariableModeOverridesComponent>): void {
+function writeModeOverrides(
+  yNode: Y.Map<unknown>,
+  m: Partial<VariableModeOverridesComponent>,
+): void {
   if (!m.overrides) return;
   let yMap = yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined;
   if (!yMap) {
@@ -607,34 +824,52 @@ function writeModeOverrides(yNode: Y.Map<unknown>, m: Partial<VariableModeOverri
 }
 
 /** 3 prefixed scalars (like `writeArrowheads`) — set only the fields present. */
-function writeComponentPropertyRefs(yNode: Y.Map<unknown>, r: Partial<ComponentPropertyRefsComponent>): void {
-  if (r.visible !== undefined) yNode.set(COMPONENT_PROPERTY_REF_VISIBLE, r.visible);
-  if (r.characters !== undefined) yNode.set(COMPONENT_PROPERTY_REF_CHARACTERS, r.characters);
-  if (r.mainComponent !== undefined) yNode.set(COMPONENT_PROPERTY_REF_MAIN_COMPONENT, r.mainComponent);
+function writeComponentPropertyRefs(
+  yNode: Y.Map<unknown>,
+  r: Partial<ComponentPropertyRefsComponent>,
+): void {
+  if (r.visible !== undefined)
+    yNode.set(COMPONENT_PROPERTY_REF_VISIBLE, r.visible);
+  if (r.characters !== undefined)
+    yNode.set(COMPONENT_PROPERTY_REF_CHARACTERS, r.characters);
+  if (r.mainComponent !== undefined)
+    yNode.set(COMPONENT_PROPERTY_REF_MAIN_COMPONENT, r.mainComponent);
 }
 
-function writeConstraints(yNode: Y.Map<unknown>, c: Partial<ConstraintsComponent>): void {
+function writeConstraints(
+  yNode: Y.Map<unknown>,
+  c: Partial<ConstraintsComponent>,
+): void {
   const horizontal = c.horizontal ?? yNode.get(CONSTRAINTS_HORIZONTAL);
   const vertical = c.vertical ?? yNode.get(CONSTRAINTS_VERTICAL);
   decodeCanonicalConstraints(horizontal, vertical);
-  if (c.horizontal !== undefined) yNode.set(CONSTRAINTS_HORIZONTAL, c.horizontal);
+  if (c.horizontal !== undefined)
+    yNode.set(CONSTRAINTS_HORIZONTAL, c.horizontal);
   if (c.vertical !== undefined) yNode.set(CONSTRAINTS_VERTICAL, c.vertical);
   yNode.set(CONSTRAINTS_PRESENT, true);
 }
 
-function writeRadialShape(yNode: Y.Map<unknown>, c: Partial<RadialShapeComponent>): void {
+function writeRadialShape(
+  yNode: Y.Map<unknown>,
+  c: Partial<RadialShapeComponent>,
+): void {
   const pointCount = c.pointCount ?? yNode.get(RADIAL_SHAPE_POINT_COUNT);
   // `innerRatio` is a distinct field: present-in-patch means set/clear, absent
   // means leave the stored value untouched (mirrors the image optional fields).
-  const innerRatio = 'innerRatio' in c
-    ? c.innerRatio
-    : (yNode.has(RADIAL_SHAPE_INNER_RATIO) ? yNode.get(RADIAL_SHAPE_INNER_RATIO) : undefined);
+  const innerRatio =
+    'innerRatio' in c
+      ? c.innerRatio
+      : yNode.has(RADIAL_SHAPE_INNER_RATIO)
+        ? yNode.get(RADIAL_SHAPE_INNER_RATIO)
+        : undefined;
   // Validate the MERGED result against the persisted model — fail closed,
   // never store corrupt geometry.
   decodeCanonicalRadialShape(pointCount, innerRatio);
-  if (c.pointCount !== undefined) yNode.set(RADIAL_SHAPE_POINT_COUNT, c.pointCount);
+  if (c.pointCount !== undefined)
+    yNode.set(RADIAL_SHAPE_POINT_COUNT, c.pointCount);
   if ('innerRatio' in c) {
-    if (c.innerRatio !== undefined) yNode.set(RADIAL_SHAPE_INNER_RATIO, c.innerRatio);
+    if (c.innerRatio !== undefined)
+      yNode.set(RADIAL_SHAPE_INNER_RATIO, c.innerRatio);
     else yNode.delete(RADIAL_SHAPE_INNER_RATIO);
   }
 }
@@ -650,9 +885,14 @@ function writeRadialShape(yNode: Y.Map<unknown>, c: Partial<RadialShapeComponent
  * removal uses `removeComponentPropertyValue`, which
  * deletes from this same nested map in place.
  */
-function writeComponentProperties(yNode: Y.Map<unknown>, c: Partial<ComponentPropertiesComponent>): void {
+function writeComponentProperties(
+  yNode: Y.Map<unknown>,
+  c: Partial<ComponentPropertiesComponent>,
+): void {
   if (!c.values) return;
-  let yMap = yNode.get(COMPONENT_PROPERTIES) as Y.Map<string | boolean> | undefined;
+  let yMap = yNode.get(COMPONENT_PROPERTIES) as
+    | Y.Map<string | boolean>
+    | undefined;
   if (!yMap) {
     yMap = new Y.Map<string | boolean>();
     yNode.set(COMPONENT_PROPERTIES, yMap);

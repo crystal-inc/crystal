@@ -12,10 +12,28 @@ publish = false
 # Standalone — this app lives OUTSIDE the pnpm and cargo workspaces so its
 # Metal/skia toolchain pins never leak into (or inherit from) the monorepo root.
 [workspace]
+members = ["plugins/tauri-plugin-glaze-e2e-runtime"]
+resolver = "2"
 
 [lib]
 name = "glaze_native_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+# Tauri dev runs this unbundled; macOS uses its filename as the Dock label.
+[[bin]]
+name = "Crystal"
+path = "src/main.rs"
+
+[features]
+default = []
+e2e-webdriver = [
+    "dep:tauri-plugin-wdio",
+    "dep:tauri-plugin-wdio-webdriver",
+]
+e2e-runtime = [
+    "e2e-webdriver",
+    "dep:tauri-plugin-glaze-e2e-runtime",
+]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -27,7 +45,10 @@ serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.10.9"
 url = "2.5.8"
 zip = { version = "7.2.0", default-features = false, features = ["deflate"] }
-tauri = { version = "2", features = ["macos-private-api"] }
+tauri = { version = "~2.11.5", features = ["macos-private-api"] }
+tauri-plugin-wdio = { version = "1", optional = true }
+tauri-plugin-wdio-webdriver = { version = "1", optional = true }
+tauri-plugin-glaze-e2e-runtime = { path = "plugins/tauri-plugin-glaze-e2e-runtime", optional = true }
 # Native file export: the save dialog picks a path (auto-granting it to the fs
 # scope) and plugin-fs writes the encoded PNG/JPG/SVG/JSON bytes there — the
 # WKWebView `<a download>` is a no-op, so the native ClientHost routes saves here.
@@ -41,12 +62,12 @@ render-core = { path = "../../../packages/render-core", features = ["metal"] }
 
 objc2 = { version = "0.6.3", default-features = false }
 objc2-core-foundation = { version = "0.3.2", default-features = false }
-objc2-foundation = { version = "0.3.2", default-features = false }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSProcessInfo"] }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-metal", "CAMetalLayer", "CATransaction"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSColor", "NSGlassEffectView", "NSGraphics", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSApplication", "NSColor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow"] }
 # The plugin platform crate: the sandbox launcher + XPC host embedding (`macos-host`)
 # and the plugin network broker (`native-host`). The app consumes the reusable host
 # runtime; it is NOT re-implemented here.
@@ -67,3 +88,9 @@ glaze-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime
 
 [dev-dependencies]
 render-core = { path = "../../../packages/render-core", features = ["metal", "test-seams"] }
+
+# Cargo ignores `[patch]` sections declared by dependencies. Repeat render-core's
+# audited Krilla patch at this native workspace root so native and WASM use the
+# same bounded serializer and image-stream fixes.
+[patch.crates-io]
+krilla = { path = "../../../packages/render-core/vendor/krilla" }

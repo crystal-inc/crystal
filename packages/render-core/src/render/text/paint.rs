@@ -173,9 +173,11 @@ pub fn paint_text_shadows(
     effects: &[crate::scene::paint_data::Effect],
     world_opacity: f32,
 ) {
-    use crate::scene::paint_data::EffectKind;
     for effect in effects {
-        if !effect.visible || effect.kind != EffectKind::DropShadow {
+        // Glyph shadows are cast from the laid-out runs, not from the node's
+        // silhouette, so only the kinds the registry marks as glyph-casting
+        // participate here.
+        if !effect.visible || !crate::render::effects::shadows_text_glyphs(effect) {
             continue;
         }
         let sigma = effect.radius * 0.5;

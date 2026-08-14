@@ -1,48 +1,69 @@
-import { resolve } from "node:path";
-
-import type { StaticServerOptions } from "@wdio/static-server-service";
+import type { StaticServerOptions } from '@wdio/static-server-service';
 
 import {
   configureTarget,
   WEB_TARGET,
-} from "../../harness/core/runtime/target.ts";
-import { configureExecution } from "../../harness/core/runtime/execution.ts";
-import { createWdioConfig, repoRoot } from "../createWdioConfig.ts";
+  webAppBuildOutputPath,
+} from '../../harness/core/runtime/target.ts';
+import { configureExecution } from '../../harness/core/runtime/execution.ts';
+import {
+  configureAutomationProfile,
+  WEB_CHROMIUM_PROFILE,
+} from '../../harness/core/runtime/automationProfile.ts';
+import { createWdioConfig } from '../createWdioConfig.ts';
 import {
   createExecutionContext,
   createTargetExecutionProfile,
-} from "../executionProfile.ts";
+} from '../executionProfile.ts';
 import {
   composeSessionConfig,
   resolveRemoteSession,
-} from "../remoteProvider.ts";
+} from '../remoteProvider.ts';
+import { parseProfileScope } from '../profileScope.ts';
+import { resolveWebE2EServer } from '../webServer.ts';
 
 const target = configureTarget(WEB_TARGET);
+const automationProfile = configureAutomationProfile(
+  target,
+  WEB_CHROMIUM_PROFILE,
+);
 const remote = resolveRemoteSession();
 export const execution = configureExecution(
   createExecutionContext(
-    createTargetExecutionProfile(target, {
-      deviceName: process.env.GLAZE_WEB_DEVICE ?? "Chromium",
-      osVersion: process.env.GLAZE_WEB_VERSION ?? "managed",
-      execution: remote === null ? "local" : "remote",
+    createTargetExecutionProfile(target, automationProfile, {
+      deviceName: process.env.GLAZE_WEB_DEVICE ?? 'Chromium',
+      osVersion: process.env.GLAZE_WEB_VERSION ?? 'managed',
+      execution: remote === null ? 'local' : 'remote',
     }),
   ),
 );
-const baseConfig = createWdioConfig(target, execution);
+const profileScope = parseProfileScope(process.argv);
+const baseConfig = createWdioConfig(
+  target,
+  automationProfile,
+  execution,
+  profileScope,
+);
+const webServer = resolveWebE2EServer();
 const staticServerOptions = {
   folders: [
     {
-      mount: "/",
-      path: resolve(repoRoot, "apps/web/dist"),
+      mount: '/',
+      path: webAppBuildOutputPath(),
     },
   ],
-  port: 4173,
+  port: webServer.port,
 } satisfies StaticServerOptions;
 const capabilities = {
-  browserName: "chrome",
+  browserName: 'chrome',
+  // BiDi is an intentional platform boundary: visual emulation and future
+  // event-driven diagnostics depend on it. Do not switch this target to
+  // `wdio:enforceWebDriverClassic` / Classic `performActions` just to avoid
+  // browser chrome. The harness pins the logical application viewport through
+  // BiDi, independently from changes to the surrounding Chrome window.
   webSocketUrl: true,
-  "goog:chromeOptions": {
-    args: ["--window-size=1200,800"],
+  'goog:chromeOptions': {
+    args: ['--window-size=1200,800'],
   },
 } satisfies WebdriverIO.Capabilities;
 export const session = composeSessionConfig({ remote, capabilities });
@@ -50,10 +71,10 @@ export const session = composeSessionConfig({ remote, capabilities });
 export const config: WebdriverIO.Config = {
   ...baseConfig,
   ...session.connection,
-  baseUrl: "http://127.0.0.1:4173",
+  baseUrl: webServer.baseUrl,
   services: [
     ...(baseConfig.services ?? []),
-    ["static-server", staticServerOptions],
+    ['static-server', staticServerOptions],
   ],
   capabilities: session.capabilities,
 };

@@ -15,9 +15,12 @@ import type { SceneState } from '@/features/editor/core/stores/scene';
  */
 export function wrapVariantInComponentSet(variant: BaseNode): BaseNode {
   const t = variant.components.transform;
-  const synthetic = createNode('frame', {
-    transform: { x: t.x, y: t.y, width: t.width, height: t.height },
-  });
+  // The Set takes the variant's placement WHOLE. Enumerating the fields is what
+  // makes this copy go stale the moment the transform gains one — it had already
+  // silently dropped `skew`, which would have left the Set upright around a
+  // sheared variant. A spread copies whatever the component holds, today and
+  // after the next field.
+  const synthetic = createNode('frame', { transform: { ...t } });
   synthetic.name = 'variant-set';
   synthetic.parentId = variant.parentId;
   // A ComponentSet is an organizational container (rendered as a dashed

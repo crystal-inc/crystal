@@ -1,3 +1,4 @@
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
@@ -8,13 +9,15 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useArrowheads } from '@/features/editor/ui/properties/hooks/useArrowheads';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `t-${crypto.randomUUID()}`,
+  });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
@@ -29,11 +32,16 @@ describe('useArrowheads', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'circle' } }),
+      ...createTestNode('arrow', {
+        arrowheads: { startArrowhead: 'arrow', endArrowhead: 'circle' },
+      }),
       id: 'a',
     });
 
-    const { result } = renderHook(() => useArrowheads(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useArrowheads(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     expect(result.current.startArrowhead).toBe('arrow');
     expect(result.current.endArrowhead).toBe('circle');
   });
@@ -42,15 +50,22 @@ describe('useArrowheads', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', {
+        arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' },
+      }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', {
+        arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' },
+      }),
       id: 'b',
     });
 
-    const { result } = renderHook(() => useArrowheads(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useArrowheads(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     expect(result.current.startArrowhead).toBe('arrow');
   });
 
@@ -58,15 +73,22 @@ describe('useArrowheads', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', {
+        arrowheads: { startArrowhead: 'arrow', endArrowhead: 'none' },
+      }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'circle', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', {
+        arrowheads: { startArrowhead: 'circle', endArrowhead: 'none' },
+      }),
       id: 'b',
     });
 
-    const { result } = renderHook(() => useArrowheads(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useArrowheads(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     expect(result.current.startArrowhead).toBe(MIXED);
     expect(result.current.endArrowhead).toBe('none');
   });
@@ -75,11 +97,15 @@ describe('useArrowheads', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'none', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', {
+        arrowheads: { startArrowhead: 'none', endArrowhead: 'none' },
+      }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('arrow', { arrowheads: { startArrowhead: 'none', endArrowhead: 'none' } }),
+      ...createTestNode('arrow', {
+        arrowheads: { startArrowhead: 'none', endArrowhead: 'none' },
+      }),
       id: 'b',
     });
 
@@ -87,21 +113,32 @@ describe('useArrowheads', () => {
     // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useArrowheads(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useArrowheads(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.setStartArrowhead('arrow');
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    expect(page.sceneGraph.getNode('a')?.components.arrowheads?.startArrowhead).toBe('arrow');
-    expect(page.sceneGraph.getNode('b')?.components.arrowheads?.startArrowhead).toBe('arrow');
+    expect(
+      page.sceneGraph.getNode('a')?.components.arrowheads?.startArrowhead,
+    ).toBe('arrow');
+    expect(
+      page.sceneGraph.getNode('b')?.components.arrowheads?.startArrowhead,
+    ).toBe('arrow');
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
     await act(async () => {
       doc.undo.undo();
     });
-    expect(page.sceneGraph.getNode('a')?.components.arrowheads?.startArrowhead).toBe('none');
-    expect(page.sceneGraph.getNode('b')?.components.arrowheads?.startArrowhead).toBe('none');
+    expect(
+      page.sceneGraph.getNode('a')?.components.arrowheads?.startArrowhead,
+    ).toBe('none');
+    expect(
+      page.sceneGraph.getNode('b')?.components.arrowheads?.startArrowhead,
+    ).toBe('none');
   });
 });

@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getSelectionCapabilityVisibility,
   getSelectionConfig,
-  shouldHideSelectionHandles,
 } from '../../../src/nodes/typeConfig/accessors';
-import { createNode } from '../../../src/nodes/factory';
+import { createTestNode } from '../../../src/testing';
 import type { SelectionVisualState } from '../../../src/nodes/typeConfig/types';
 
 function makeState(
-  overrides: Partial<Omit<SelectionVisualState, 'node'>> & { nodeType?: Parameters<typeof createNode>[0] } = {},
+  overrides: Partial<Omit<SelectionVisualState, 'node'>> & {
+    nodeType?: Parameters<typeof createTestNode>[0];
+  } = {},
 ): SelectionVisualState {
   const { nodeType = 'rect', ...rest } = overrides;
   return {
-    node: createNode(nodeType),
+    node: createTestNode(nodeType),
     isSelected: true,
     isHovered: false,
     isEditing: false,
@@ -20,97 +22,133 @@ function makeState(
 }
 
 describe('getSelectionConfig', () => {
-  it('returns the selection config for a text node (has hideHandles)', () => {
-    const node = createNode('text');
+  it('returns the selection config for a text node (has capability visibility)', () => {
+    const node = createTestNode('text');
     const cfg = getSelectionConfig(node);
-    expect(typeof cfg.hideHandles).toBe('function');
+    expect(typeof cfg.capabilityVisibility).toBe('function');
   });
 
-  it('returns empty selection config for rect (no hideHandles)', () => {
-    const node = createNode('rect');
+  it('returns default capability visibility for rect', () => {
+    const node = createTestNode('rect');
     const cfg = getSelectionConfig(node);
-    expect(cfg.hideHandles).toBeUndefined();
+    expect(cfg.capabilityVisibility).toBeUndefined();
   });
 
-  it('returns empty selection config for frame (no hideHandles)', () => {
-    const node = createNode('frame');
+  it('returns default capability visibility for frame', () => {
+    const node = createTestNode('frame');
     const cfg = getSelectionConfig(node);
-    expect(cfg.hideHandles).toBeUndefined();
+    expect(cfg.capabilityVisibility).toBeUndefined();
   });
 
-  it('returns empty selection config for ellipse (no hideHandles)', () => {
-    const node = createNode('ellipse');
+  it('returns default capability visibility for ellipse', () => {
+    const node = createTestNode('ellipse');
     const cfg = getSelectionConfig(node);
-    expect(cfg.hideHandles).toBeUndefined();
+    expect(cfg.capabilityVisibility).toBeUndefined();
   });
 
-  it('returns empty selection config for section (no hideHandles)', () => {
-    const node = createNode('section');
+  it('returns default capability visibility for section', () => {
+    const node = createTestNode('section');
     const cfg = getSelectionConfig(node);
-    expect(cfg.hideHandles).toBeUndefined();
+    expect(cfg.capabilityVisibility).toBeUndefined();
   });
 });
 
-describe('shouldHideSelectionHandles', () => {
-  it('returns true for text node when isEditing is true', () => {
-    const textNode = createNode('text');
+describe('getSelectionCapabilityVisibility', () => {
+  it('hides resize presentation for a text node while editing', () => {
+    const textNode = createTestNode('text');
     const state: SelectionVisualState = {
       node: textNode,
       isSelected: true,
       isHovered: false,
       isEditing: true,
     };
-    expect(shouldHideSelectionHandles(state)).toBe(true);
+    expect(getSelectionCapabilityVisibility(state)).toEqual({ resize: false });
   });
 
-  it('returns false for text node when isEditing is false', () => {
-    const textNode = createNode('text');
+  it('leaves text resize visibility at its default outside editing', () => {
+    const textNode = createTestNode('text');
     const state: SelectionVisualState = {
       node: textNode,
       isSelected: true,
       isHovered: false,
       isEditing: false,
     };
-    expect(shouldHideSelectionHandles(state)).toBe(false);
+    expect(getSelectionCapabilityVisibility(state)).toEqual({});
   });
 
-  it('returns false for text node when hovered but not editing', () => {
-    const textNode = createNode('text');
+  it('does not couple hover to capability visibility', () => {
+    const textNode = createTestNode('text');
     const state: SelectionVisualState = {
       node: textNode,
       isSelected: true,
       isHovered: true,
       isEditing: false,
     };
-    expect(shouldHideSelectionHandles(state)).toBe(false);
+    expect(getSelectionCapabilityVisibility(state)).toEqual({});
   });
 
   it('returns false for rect node regardless of editing state', () => {
-    expect(shouldHideSelectionHandles(makeState({ nodeType: 'rect', isEditing: true }))).toBe(false);
-    expect(shouldHideSelectionHandles(makeState({ nodeType: 'rect', isEditing: false }))).toBe(false);
+    expect(
+      getSelectionCapabilityVisibility(
+        makeState({ nodeType: 'rect', isEditing: true }),
+      ),
+    ).toEqual({});
+    expect(
+      getSelectionCapabilityVisibility(
+        makeState({ nodeType: 'rect', isEditing: false }),
+      ),
+    ).toEqual({});
   });
 
   it('returns false for frame node regardless of editing state', () => {
-    expect(shouldHideSelectionHandles(makeState({ nodeType: 'frame', isEditing: true }))).toBe(false);
-    expect(shouldHideSelectionHandles(makeState({ nodeType: 'frame', isEditing: false }))).toBe(false);
+    expect(
+      getSelectionCapabilityVisibility(
+        makeState({ nodeType: 'frame', isEditing: true }),
+      ),
+    ).toEqual({});
+    expect(
+      getSelectionCapabilityVisibility(
+        makeState({ nodeType: 'frame', isEditing: false }),
+      ),
+    ).toEqual({});
   });
 
   it('returns false for ellipse node regardless of editing state', () => {
-    expect(shouldHideSelectionHandles(makeState({ nodeType: 'ellipse', isEditing: true }))).toBe(false);
+    expect(
+      getSelectionCapabilityVisibility(
+        makeState({ nodeType: 'ellipse', isEditing: true }),
+      ),
+    ).toEqual({});
   });
 
   it('returns false for section node regardless of editing state', () => {
-    expect(shouldHideSelectionHandles(makeState({ nodeType: 'section', isEditing: true }))).toBe(false);
+    expect(
+      getSelectionCapabilityVisibility(
+        makeState({ nodeType: 'section', isEditing: true }),
+      ),
+    ).toEqual({});
   });
 
   it('evaluates the callback with the supplied state — custom scenario', () => {
     // Verify the callback receives and uses all state fields correctly.
     // We pass a text node with isEditing=true — only that field triggers hide.
-    const textNode = createNode('text');
-    const editingState: SelectionVisualState = { node: textNode, isSelected: true, isHovered: false, isEditing: true };
-    const idleState: SelectionVisualState = { node: textNode, isSelected: false, isHovered: true, isEditing: false };
+    const textNode = createTestNode('text');
+    const editingState: SelectionVisualState = {
+      node: textNode,
+      isSelected: true,
+      isHovered: false,
+      isEditing: true,
+    };
+    const idleState: SelectionVisualState = {
+      node: textNode,
+      isSelected: false,
+      isHovered: true,
+      isEditing: false,
+    };
 
-    expect(shouldHideSelectionHandles(editingState)).toBe(true);
-    expect(shouldHideSelectionHandles(idleState)).toBe(false);
+    expect(getSelectionCapabilityVisibility(editingState)).toEqual({
+      resize: false,
+    });
+    expect(getSelectionCapabilityVisibility(idleState)).toEqual({});
   });
 });

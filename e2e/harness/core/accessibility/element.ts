@@ -5,6 +5,7 @@ import {
   type AccessibilityAdapterKey,
 } from "../runtime/adapters.ts";
 import type { E2ETarget } from "../runtime/target.ts";
+import type { AutomationProfile } from "../runtime/automationProfile.ts";
 import {
   observedValue,
   retryableObservation,
@@ -96,6 +97,16 @@ async function readWebCheckboxChecked(
   );
 }
 
+async function readWebEnabled(element: WebdriverIO.Element): Promise<boolean> {
+  const disabled = await browser.execute(
+    (control: Element) =>
+      control.matches(":disabled") ||
+      control.closest('[aria-disabled="true"]') !== null,
+    element,
+  );
+  return !disabled;
+}
+
 async function readUiAutomatorChecked(
   element: WebdriverIO.Element,
 ): Promise<boolean> {
@@ -118,6 +129,9 @@ export interface LocatorStrategy {
   selectedMarkerSelector(): string;
   readonly accessibleNameAttribute: string;
   isChecked(element: WebdriverIO.Element): Promise<boolean>;
+  isEnabled(element: WebdriverIO.Element): Promise<boolean>;
+  isFocused(element: WebdriverIO.Element): Promise<boolean>;
+  isSelected(element: WebdriverIO.Element): Promise<boolean>;
 }
 
 const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
@@ -128,6 +142,10 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => '[role="treeitem"][aria-selected="true"]',
     accessibleNameAttribute: "aria-label",
     isChecked: readWebCheckboxChecked,
+    isEnabled: readWebEnabled,
+    isFocused: (element) => element.isFocused(),
+    isSelected: async (element) =>
+      (await element.getAttribute("aria-selected")) === "true",
   },
   // macOS (live, proven): Appium Mac2 exposes the accessible name as the
   // XCUIElement `title`, WAI-ARIA selection as the supported native `selected`
@@ -138,6 +156,11 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "title",
     isChecked: readXcTestCheckboxValue,
+    isEnabled: (element) => element.isEnabled(),
+    isFocused: async (element) =>
+      (await element.getAttribute("focused")) === "true",
+    isSelected: async (element) =>
+      (await element.getAttribute("selected")) === "true",
   },
   // iOS: XCUITest exposes the accessible name as `name`/`label` (NOT the Mac2
   // `title`) and a switch's state as a "0"/"1" `value` like Mac2. UNVERIFIED
@@ -148,6 +171,11 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "name",
     isChecked: readXcTestCheckboxValue,
+    isEnabled: (element) => element.isEnabled(),
+    isFocused: async (element) =>
+      (await element.getAttribute("focused")) === "true",
+    isSelected: async (element) =>
+      (await element.getAttribute("selected")) === "true",
   },
   // Android: UiAutomator2 matches the accessibility content-description and
   // reports the checked state as a "true"/"false" `checked` attribute.
@@ -158,30 +186,45 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
     selectedMarkerSelector: () => "android=new UiSelector().selected(true)",
     accessibleNameAttribute: "content-desc",
     isChecked: readUiAutomatorChecked,
+    isEnabled: (element) => element.isEnabled(),
+    isFocused: async (element) =>
+      (await element.getAttribute("focused")) === "true",
+    isSelected: async (element) =>
+      (await element.getAttribute("selected")) === "true",
   },
 };
 
-function locatorStrategyFor(target: Readonly<E2ETarget>): LocatorStrategy {
-  return LOCATOR_STRATEGIES[accessibilityAdapterKey(target)];
+function locatorStrategyFor(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): LocatorStrategy {
+  return LOCATOR_STRATEGIES[accessibilityAdapterKey(target, automationProfile)];
 }
 
 export function selectorForAccessibleName(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): string {
-  return locatorStrategyFor(target).accessibleNameSelector(name);
+  return locatorStrategyFor(target, automationProfile).accessibleNameSelector(
+    name,
+  );
 }
 
-export function selectorForSelectedMarker(target: Readonly<E2ETarget>): string {
-  return locatorStrategyFor(target).selectedMarkerSelector();
+export function selectorForSelectedMarker(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): string {
+  return locatorStrategyFor(target, automationProfile).selectedMarkerSelector();
 }
 
 export async function readAccessibleName(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   element: WebdriverIO.Element,
 ): Promise<string> {
   const name = await element.getAttribute(
-    locatorStrategyFor(target).accessibleNameAttribute,
+    locatorStrategyFor(target, automationProfile).accessibleNameAttribute,
   );
   if (typeof name !== "string" || name.length === 0) {
     throw new Error("Element is missing its accessible name");
@@ -189,12 +232,44 @@ export async function readAccessibleName(
   return name;
 }
 
+export function readElementFocused(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  element: WebdriverIO.Element,
+): Promise<boolean> {
+  return locatorStrategyFor(target, automationProfile).isFocused(element);
+}
+
+export function readElementEnabled(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  element: WebdriverIO.Element,
+): Promise<boolean> {
+  return locatorStrategyFor(target, automationProfile).isEnabled(element);
+}
+
+export function readElementSelected(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  element: WebdriverIO.Element,
+): Promise<boolean> {
+  return locatorStrategyFor(target, automationProfile).isSelected(element);
+}
+
 export async function findAllByAccessibleName<Element>(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
   root: AccessibleNameSearchRoot<Element>,
 ): Promise<readonly Element[]> {
-  const selector = selectorForAccessibleName(target, name);
+  const selector = selectorForAccessibleName(target, automationProfile, name);
+  return findAllElements(root, selector);
+}
+
+export async function findAllElements<Element>(
+  root: AccessibleNameSearchRoot<Element>,
+  selector: string,
+): Promise<readonly Element[]> {
   const query = root.$$(selector);
   const matches = isWdioQuery(query) ? await query.getElements() : await query;
   return Array.from(matches);
@@ -202,10 +277,16 @@ export async function findAllByAccessibleName<Element>(
 
 export async function findUniqueByAccessibleName<Element>(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
   root: AccessibleNameSearchRoot<Element>,
 ): Promise<Element> {
-  const matches = await findAllByAccessibleName(target, name, root);
+  const matches = await findAllByAccessibleName(
+    target,
+    automationProfile,
+    name,
+    root,
+  );
 
   if (matches.length !== 1) {
     throw new Error(
@@ -241,6 +322,7 @@ export type WaitForAccessibleNameOptions = Omit<
  */
 export async function waitForUniqueByAccessibleName(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
   options: WaitForAccessibleNameOptions = {},
 ): Promise<WebdriverIO.Element> {
@@ -248,7 +330,12 @@ export async function waitForUniqueByAccessibleName(
     async () => {
       let matches: readonly WebdriverIO.Element[];
       try {
-        matches = await findAllByAccessibleName(target, name, browser);
+        matches = await findAllByAccessibleName(
+          target,
+          automationProfile,
+          name,
+          browser,
+        );
       } catch (error: unknown) {
         if (isRetryableElementLookupError(error)) {
           return retryableObservation(error);
@@ -283,6 +370,7 @@ export async function waitForUniqueByAccessibleName(
  */
 export async function waitForAbsentByAccessibleName(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
   options: WaitForAccessibleNameOptions = {},
 ): Promise<void> {
@@ -290,7 +378,12 @@ export async function waitForAbsentByAccessibleName(
     async () => {
       let matches: readonly WebdriverIO.Element[];
       try {
-        matches = await findAllByAccessibleName(target, name, browser);
+        matches = await findAllByAccessibleName(
+          target,
+          automationProfile,
+          name,
+          browser,
+        );
       } catch (error: unknown) {
         if (isRetryableElementLookupError(error)) {
           return retryableObservation(error);
@@ -316,9 +409,58 @@ export async function elementBounds(
   });
 }
 
+export async function domElementBounds(
+  element: WebdriverIO.Element,
+): Promise<Readonly<{ x: number; y: number; width: number; height: number }>> {
+  const serialized = await element.execute((domElement) => {
+    const rect = domElement.getBoundingClientRect();
+    return JSON.stringify({
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+    });
+  });
+  const parsed: unknown = JSON.parse(serialized);
+  if (parsed === null || typeof parsed !== "object") {
+    throw new Error("DOM element returned a non-object bounding rect");
+  }
+  const candidate = parsed as Readonly<Record<string, unknown>>;
+  const { x, y, width, height } = candidate;
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height)
+  ) {
+    throw new Error(`DOM element returned invalid bounding rect ${serialized}`);
+  }
+  return Object.freeze({ x, y, width, height });
+}
+
+/**
+ * Resolve geometry in the coordinate space owned by the active accessibility
+ * transport. DOM-backed elements report CSS viewport bounds directly; native
+ * accessibility transports report their platform element rectangle.
+ */
+export function accessibleElementBounds(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  element: WebdriverIO.Element,
+): Promise<Readonly<{ x: number; y: number; width: number; height: number }>> {
+  return accessibilityAdapterKey(target, automationProfile) === 'web-aria'
+    ? domElementBounds(element)
+    : elementBounds(element);
+}
+
 export async function isCheckboxChecked(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   element: WebdriverIO.Element,
 ): Promise<boolean> {
-  return locatorStrategyFor(target).isChecked(element);
+  return locatorStrategyFor(target, automationProfile).isChecked(element);
 }

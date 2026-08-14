@@ -84,8 +84,8 @@ it.prop(
       'instance',
       {
         instance: {
-          mainComponentId: 'set',
-          activeVariantId: useActiveVariant ? 'variant-b' : 'variant-a',
+          componentSetId: 'set',
+          variantId: useActiveVariant ? 'variant-b' : 'variant-a',
         },
         componentProperties: {
           values: {
@@ -96,8 +96,7 @@ it.prop(
       'screen',
     );
     addNode(graph, 'set', {
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: 'variant-a' },
+      componentSet: { defaultVariantId: 'variant-a', variantAxes: [] },
       componentPropertyDefs: {
         definitions: [
           {
@@ -116,8 +115,18 @@ it.prop(
         ],
       },
     });
-    addNode(graph, 'variant-a', { component: { isComponent: true } }, 'set');
-    addNode(graph, 'variant-b', { component: { isComponent: true } }, 'set');
+    addNode(
+      graph,
+      'variant-a',
+      { componentVariant: { coordinates: {} } },
+      'set',
+    );
+    addNode(
+      graph,
+      'variant-b',
+      { componentVariant: { coordinates: {} } },
+      'set',
+    );
     addNode(
       graph,
       'definition-owner-child',
@@ -126,13 +135,15 @@ it.prop(
     );
     for (const prefix of ['default', 'preferred', 'override'] as const) {
       addNode(graph, `${prefix}-set`, {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: `${prefix}-variant` },
+        componentSet: {
+          defaultVariantId: `${prefix}-variant`,
+          variantAxes: [],
+        },
       });
       addNode(
         graph,
         `${prefix}-variant`,
-        { component: { isComponent: true } },
+        { componentVariant: { coordinates: {} } },
         `${prefix}-set`,
       );
     }

@@ -7,7 +7,7 @@
  * collision avoidance, …). This interface is that boundary.
  *
  * The read-backs are decoded from render-core's wasm exports (C.1 + C.2 in
- * `wasm_api.rs`):
+ * `wasm_api::readback`):
  *   - `text_layout_snapshot(id)` + `text_layout_snapshot_len(id)` → a binary
  *     per-line + per-run snapshot decoded by {@link decodeLayoutSnapshot}.
  *   - `text_extents(id)` → 2×f32 `[content_width, total_height]`.
@@ -360,7 +360,7 @@ export function createRenderCoreReadbackChannel(
       const id = idResolver(nodeId);
       if (id === undefined) return null;
 
-      // ORDER CONTRACT (render-core `wasm_api.rs`): `_text_layout_snapshot(id)`
+      // ORDER CONTRACT (render-core `wasm_api::readback`): `_text_layout_snapshot(id)`
       // SERIALIZES into the static buffer and returns its pointer;
       // `_text_layout_snapshot_len` returns the length of THAT last serialize —
       // it must be read AFTER the snapshot call. Reading it first returned the

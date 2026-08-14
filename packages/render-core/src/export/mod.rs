@@ -2,3 +2,4 @@
 // the render-core scene mirror and emits a resolution-independent PDF via krilla,
 // reusing the raster export's traversal + geometry helpers (no display-list wire).
 pub mod pdf;
+pub(crate) mod framing;

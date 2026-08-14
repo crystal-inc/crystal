@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { MIXED, commonOrMixed, isMixed, reduceToMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
+import {
+  MIXED,
+  commonOrMixed,
+  isMixed,
+  reduceToMixed,
+  valueOrFallback,
+  type WithMixed,
+} from '@/features/editor/core/utils/mixed';
 
 describe('commonOrMixed', () => {
   it('returns undefined for empty ids', () => {
@@ -82,7 +89,11 @@ describe('reduceToMixed', () => {
     const nodeC = reduceToMixed<number>([16], 0);                  // → 16
     expect(reduceToMixed<number>([nodeA, nodeB, nodeC], 0)).toBe(MIXED);
 
-    const all16 = [reduceToMixed<number>([16, 16], 0), reduceToMixed<number>([16], 0)];
+    // Annotated: a bare array literal widens `typeof MIXED` to `symbol`.
+    const all16: WithMixed<number>[] = [
+      reduceToMixed<number>([16, 16], 0),
+      reduceToMixed<number>([16], 0),
+    ];
     expect(reduceToMixed<number>(all16, 0)).toBe(16);
   });
 });

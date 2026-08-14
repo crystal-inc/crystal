@@ -1,23 +1,21 @@
 import { useMemo } from 'react';
-import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
-import { PanelCard } from './PanelCard';
+import { Panel } from '@/shared/panel';
 import {
-  useSelectedIds,
-  useSceneActions,
   useInspectorContent,
+  useResolvedSceneTargets,
+  useSelectedScene,
 } from '@/features/editor/core/hooks';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
-import {
-  ELEMENT_SECTIONS,
-  type SectionType,
-} from '@/features/editor/core/constants/elementSections';
-import { getMultiSelectionSections } from '@/features/editor/core/utils/getMultiSelectionSections';
 import { hasComponent } from '@repo/engine/nodes';
-import { resolveStyleTargetIds } from '@repo/engine/scene';
+import {
+  nodeSceneTarget,
+  resolveStyleTargetIds,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import { Properties } from '@/features/editor/ui/properties';
+import { InstanceOptionsMenu } from '@/features/editor/ui/properties/instance-menu';
 import {
   NodeNameInput,
-  FramePresetsGrid,
+  FramePresetsPanel,
   TransformInputs,
   LayoutGridSection,
   FillInputs,
@@ -38,18 +36,20 @@ import {
   AlignDistributeSection,
   ExportSection,
 } from '@/features/editor/ui/properties/sections';
+import {
+  createPropertyPanelSelection,
+  type PropertyPanelSectionId,
+} from '@/features/editor/ui/properties/propertyPanelRegistry';
+import { PropertyDecisionBoundary } from '@/features/editor/ui/properties/PropertyDecisionBoundary';
+import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 
 export function PrimaryPropertiesPanel() {
-  // Mirrors `Sidebar`: the panel OWNS its inner card, so the surface around it
-  // (the sidebar's docked `Panel.Root`, the inspector's `FloatingContainer`)
-  // only has to supply the silhouette. `min-h-0` lets the scroll container
-  // shrink in the flex column (scrolls instead of clipping).
   return (
-    <PanelCard className="flex flex-col flex-1 min-h-0">
-      <ScrollArea className="flex-1 min-h-0">
+    <Panel.Content className='pb-12'>
+      <Panel.Body>
         <PropertiesPanelContent />
-      </ScrollArea>
-    </PanelCard>
+      </Panel.Body>
+    </Panel.Content>
   );
 }
 
@@ -74,12 +74,12 @@ function PropertiesPanelContent() {
     case 'frame-presets':
       return (
         <div className='pt-3'>
-          <FramePresetsGrid />
+          <FramePresetsPanel />
         </div>
       );
     case 'default':
       return (
-        <Properties.Stack className='pt-3'>
+        <Properties.Stack gap='0' className='pt-3'>
           <PageSection />
           <PreferencesSection />
         </Properties.Stack>
@@ -88,69 +88,192 @@ function PropertiesPanelContent() {
 }
 
 /**
- * Renders the selected-node inspector for either single- or multi-selection.
- * Single-selection: sections come from the static `ELEMENT_SECTIONS` registry.
- * Multi-selection: `getMultiSelectionSections` intersects them — strict on
- * node-type capability, lenient on per-instance presence for fills/strokes/
- * effects/cornerRadius (with `missingIds` tracked but not used by the panel today).
+ * Renders the exact selected scene targets. Product owns presentation order;
+ * Engine decides support and editability for ordinary nodes and virtual
+ * instance layers through the same property schema.
  */
 function SelectionInspector() {
-  const selectedIds = useSelectedIds();
-  const { getNode } = useSceneActions();
-  const graph = useSceneStore((s) => s.graph);
+  const { targets, graph } = useSelectedScene();
+  const selection = useMemo(
+    () => createPropertyPanelSelection(targets),
+    [targets],
+  );
+  const singleTarget = targets.length === 1 ? targets[0] : undefined;
+  const isMultiInstanceSelection =
+    selection.nodeIds.length >= 2 &&
+    selection.nodeIds.length === targets.length &&
+    selection.nodes.every((node) => hasComponent(node, 'instance'));
 
-  const ids = useMemo(() => [...selectedIds], [selectedIds]);
-  const singleNode = ids.length === 1 ? getNode(ids[0]) : null;
-
-  const sectionTypes = useMemo<readonly SectionType[]>(() => {
-    if (ids.length === 0 || !graph) return [];
-    if (singleNode) {
-      return ELEMENT_SECTIONS[singleNode.type]?.map((s) => s.type) ?? [];
-    }
-    return getMultiSelectionSections(graph, ids).map((s) => s.type);
-  }, [ids, graph, singleNode]);
-
-  const has = (type: SectionType) => sectionTypes.includes(type);
+  const sectionTypes = useMemo(
+    () => new Set(selection.sections.map(({ id }) => id)),
+    [selection],
+  );
+  const has = (type: PropertyPanelSectionId) => sectionTypes.has(type);
 
   // A group has no paint box, but it does own subtree-composited properties.
   // Resolve every style property through the engine's explicit policy so reads,
   // mixed-state detection, writes, and future callers cannot drift apart.
-  const styleTargetIds = useMemo(() => {
-    if (!graph) {
-      return { fill: [], stroke: [], cornerRadius: [], effect: [] };
+  const styleSceneTargets = useMemo(() => {
+    const selectedSceneTargets = targets.map(({ target }) => target);
+    if (!graph || selection.nodeIds.length !== targets.length) {
+      return {
+        fill: selectedSceneTargets,
+        stroke: selectedSceneTargets,
+        cornerRadius: selectedSceneTargets,
+        effect: selectedSceneTargets,
+      };
     }
+    const resolve = (
+      property: Parameters<typeof resolveStyleTargetIds>[2],
+    ): SceneTarget[] =>
+      resolveStyleTargetIds(graph, selection.nodeIds, property).map(
+        nodeSceneTarget,
+      );
     return {
-      fill: resolveStyleTargetIds(graph, ids, 'fill'),
-      stroke: resolveStyleTargetIds(graph, ids, 'stroke'),
-      cornerRadius: resolveStyleTargetIds(graph, ids, 'cornerRadius'),
-      effect: resolveStyleTargetIds(graph, ids, 'effect'),
+      fill: resolve('fill'),
+      stroke: resolve('stroke'),
+      cornerRadius: resolve('cornerRadius'),
+      effect: resolve('effect'),
     };
-  }, [graph, ids]);
+  }, [graph, selection.nodeIds, targets]);
+  const { targets: fillTargets } = useResolvedSceneTargets(
+    styleSceneTargets.fill,
+  );
+  const { targets: strokeTargets } = useResolvedSceneTargets(
+    styleSceneTargets.stroke,
+  );
+  const { targets: cornerRadiusTargets } = useResolvedSceneTargets(
+    styleSceneTargets.cornerRadius,
+  );
+  const { targets: effectTargets } = useResolvedSceneTargets(
+    styleSceneTargets.effect,
+  );
+  const fillSelection = useMemo(
+    () => createPropertyPanelSelection(fillTargets),
+    [fillTargets],
+  );
+  const strokeSelection = useMemo(
+    () => createPropertyPanelSelection(strokeTargets),
+    [strokeTargets],
+  );
+  const cornerRadiusSelection = useMemo(
+    () => createPropertyPanelSelection(cornerRadiusTargets),
+    [cornerRadiusTargets],
+  );
+  const effectSelection = useMemo(
+    () => createPropertyPanelSelection(effectTargets),
+    [effectTargets],
+  );
 
-  // Empty multi-selection (every node missing from the graph) — render nothing.
-  if (ids.length >= 2 && sectionTypes.length === 0) return null;
+  if (targets.length === 0) return null;
 
   return (
-    <Properties.Stack>
-      {ids.length >= 2 && <AlignDistributeSection ids={ids} />}
-      {singleNode && <NodeNameInput nodeId={singleNode.id} />}
-      {singleNode && <ComponentSection nodeId={singleNode.id} />}
-      {has('transform') && <TransformInputs ids={ids} />}
-      {has('layoutGrid') && <LayoutGridSection ids={ids} />}
-      {has('radialShape') && <RadialShapeInputs ids={ids} />}
-      {singleNode && <LayoutChildInputs ids={ids} />}
-      {has('fill') && <FillInputs ids={styleTargetIds.fill} />}
-      {has('stroke') && <StrokeInputs ids={styleTargetIds.stroke} />}
-      {has('cornerRadius') && <CornerRadiusInputs ids={styleTargetIds.cornerRadius} />}
-      {has('text') && <TextInputs ids={ids} />}
-      {has('effects') && <EffectsInputs ids={styleTargetIds.effect} />}
-      {singleNode && hasComponent(singleNode, 'children') && (
-        <ModeOverrideSection nodeId={singleNode.id} />
+    <Properties.Stack gap='0'>
+      {selection.nodeIds.length >= 2 &&
+        selection.nodeIds.length === targets.length && (
+          <AlignDistributeSection
+            ids={selection.nodeIds}
+            action={
+              isMultiInstanceSelection ? (
+                <InstanceOptionsMenu
+                  targets={targets.map(({ target }) => target)}
+                />
+              ) : undefined
+            }
+          />
+        )}
+      {singleTarget && <NodeNameInput selection={selection} />}
+      {singleTarget && <ComponentSection selection={selection} />}
+      {has('transform') && <TransformInputs selection={selection} />}
+      {has('layoutGrid') && (
+        <PropertyDecisionBoundary
+          availability={selection.property(PROPERTY_TARGET.layoutGrids)}
+        >
+          <LayoutGridSection selection={selection} />
+        </PropertyDecisionBoundary>
       )}
-      {has('appearance') && <AppearanceInputs ids={ids} />}
-      {has('arrowheads') && <ArrowheadInputs ids={ids} />}
-      {has('image') && <ImageInputs ids={ids} />}
-      {has('export') && <ExportSection ids={ids} />}
+      {has('radialShape') && (
+        <PropertyDecisionBoundary
+          availability={selection.property(
+            PROPERTY_TARGET.radialShape.pointCount,
+          )}
+        >
+          <RadialShapeInputs selection={selection} />
+        </PropertyDecisionBoundary>
+      )}
+      {singleTarget && (
+        <PropertyDecisionBoundary
+          availability={selection.property(
+            PROPERTY_TARGET.layoutChild.isAbsolute,
+          )}
+        >
+          <LayoutChildInputs selection={selection} />
+        </PropertyDecisionBoundary>
+      )}
+      {fillSelection.property(PROPERTY_TARGET.fills).supported && (
+        <PropertyDecisionBoundary
+          availability={fillSelection.property(PROPERTY_TARGET.fills)}
+        >
+          <FillInputs selection={fillSelection} />
+        </PropertyDecisionBoundary>
+      )}
+      {strokeSelection.property(PROPERTY_TARGET.strokes).supported && (
+        <PropertyDecisionBoundary
+          availability={strokeSelection.property(PROPERTY_TARGET.strokes)}
+        >
+          <StrokeInputs selection={strokeSelection} />
+        </PropertyDecisionBoundary>
+      )}
+      {cornerRadiusSelection.property(PROPERTY_TARGET.cornerRadius)
+        .supported && (
+        <PropertyDecisionBoundary
+          availability={cornerRadiusSelection.property(
+            PROPERTY_TARGET.cornerRadius,
+          )}
+        >
+          <CornerRadiusInputs selection={cornerRadiusSelection} />
+        </PropertyDecisionBoundary>
+      )}
+      {has('text') && <TextInputs selection={selection} />}
+      {effectSelection.property(PROPERTY_TARGET.effects).supported && (
+        <PropertyDecisionBoundary
+          availability={effectSelection.property(PROPERTY_TARGET.effects)}
+        >
+          <EffectsInputs selection={effectSelection} />
+        </PropertyDecisionBoundary>
+      )}
+      {singleTarget?.target.kind === 'node' &&
+        hasComponent(singleTarget.node, 'children') && (
+          <ModeOverrideSection nodeId={singleTarget.target.nodeId} />
+        )}
+      {has('appearance') && (
+        <PropertyDecisionBoundary
+          availability={selection.property(PROPERTY_TARGET.appearance.opacity)}
+        >
+          <AppearanceInputs selection={selection} />
+        </PropertyDecisionBoundary>
+      )}
+      {has('arrowheads') && (
+        <PropertyDecisionBoundary
+          availability={selection.property(PROPERTY_TARGET.arrowheads.start)}
+        >
+          <ArrowheadInputs selection={selection} />
+        </PropertyDecisionBoundary>
+      )}
+      {has('image') && (
+        <PropertyDecisionBoundary
+          availability={selection.property(PROPERTY_TARGET.image.src)}
+        >
+          <ImageInputs selection={selection} />
+        </PropertyDecisionBoundary>
+      )}
+      {has('export') && (
+        <PropertyDecisionBoundary
+          availability={selection.property(PROPERTY_TARGET.exportSettings)}
+        >
+          <ExportSection selection={selection} />
+        </PropertyDecisionBoundary>
+      )}
     </Properties.Stack>
   );
 }

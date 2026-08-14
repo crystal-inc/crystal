@@ -1,19 +1,19 @@
 import { normalizeHeldKeys, type WheelOptions } from "./gesture.ts";
 import {
-  compileInputSequence,
+  createInputProgram,
+  inputTick,
   keyDown,
   keyUp,
-  pause as inputPause,
   pointerDown,
   pointerMove,
   pointerUp,
-  tick,
+  waitTick,
   wheelScroll,
-  type InputSequence,
+  type InputProgram,
   type InputTick,
   type PointerButton,
   type ViewportPoint,
-} from "./sequence.ts";
+} from "./program.ts";
 import { WHEEL_SCROLL_DURATION_MS } from "./motionProfile.ts";
 import {
   assertViewportPoint,
@@ -36,7 +36,7 @@ export interface InputComposer {
   perform(): Promise<void>;
 }
 
-export type InputSequenceExecutor = (sequence: InputSequence) => Promise<void>;
+export type InputProgramExecutor = (program: InputProgram) => Promise<void>;
 
 type InputIntent =
   | Readonly<{
@@ -54,7 +54,7 @@ class ComposedInput implements InputComposer {
   readonly #intents: InputIntent[] = [];
   #performed = false;
 
-  constructor(private readonly execute: InputSequenceExecutor) {}
+  constructor(private readonly execute: InputProgramExecutor) {}
 
   #append(intent: InputIntent): this {
     if (this.#performed) throw new Error("Input composer already performed");
@@ -111,10 +111,8 @@ class ComposedInput implements InputComposer {
   }
 
   pause(durationMs: number): this {
-    if (!Number.isSafeInteger(durationMs) || durationMs < 0) {
-      throw new Error(
-        "Input pause duration must be a non-negative safe integer",
-      );
+    if (!Number.isSafeInteger(durationMs) || durationMs <= 0) {
+      throw new Error("Input pause duration must be a positive safe integer");
     }
     return this.#append({ type: "pause", durationMs });
   }
@@ -143,28 +141,28 @@ class ComposedInput implements InputComposer {
             intent.at,
           );
           currentTarget = intent.target;
-          ticks.push(tick(pointerMove(currentPoint)));
+          ticks.push(inputTick([pointerMove(currentPoint)]));
           break;
         }
         case "moveToViewport":
           currentPoint = intent.point;
           currentTarget = undefined;
-          ticks.push(tick(pointerMove(intent.point)));
+          ticks.push(inputTick([pointerMove(intent.point)]));
           break;
         case "pointerDown":
-          ticks.push(tick(pointerDown(intent.button)));
+          ticks.push(inputTick([pointerDown(intent.button)]));
           break;
         case "pointerUp":
-          ticks.push(tick(pointerUp(intent.button)));
+          ticks.push(inputTick([pointerUp(intent.button)]));
           break;
         case "keyDown":
-          ticks.push(tick(keyDown(intent.key)));
+          ticks.push(inputTick([keyDown(intent.key)]));
           break;
         case "keyUp":
-          ticks.push(tick(keyUp(intent.key)));
+          ticks.push(inputTick([keyUp(intent.key)]));
           break;
         case "pause":
-          ticks.push(tick(inputPause(intent.durationMs)));
+          ticks.push(waitTick(intent.durationMs));
           break;
         case "wheel": {
           if (intent.options.at !== undefined) {
@@ -182,32 +180,35 @@ class ComposedInput implements InputComposer {
             throw new Error("Wheel input requires a current pointer point");
           }
           const modifiers = normalizeHeldKeys(intent.options);
-          for (const modifier of modifiers) ticks.push(tick(keyDown(modifier)));
+          for (const modifier of modifiers) {
+            ticks.push(inputTick([keyDown(modifier)]));
+          }
           ticks.push(
-            tick(
-              wheelScroll(
-                currentPoint,
-                intent.options.deltaX ?? 0,
-                intent.options.deltaY ?? 0,
-                WHEEL_SCROLL_DURATION_MS,
-              ),
+            inputTick(
+              [
+                wheelScroll(
+                  currentPoint,
+                  intent.options.deltaX ?? 0,
+                  intent.options.deltaY ?? 0,
+                ),
+              ],
+              WHEEL_SCROLL_DURATION_MS,
             ),
           );
           for (const modifier of modifiers.toReversed()) {
-            ticks.push(tick(keyUp(modifier)));
+            ticks.push(inputTick([keyUp(modifier)]));
           }
           break;
         }
       }
     }
 
-    const sequence = compileInputSequence("composed-input", ticks);
-    await this.execute(sequence);
+    await this.execute(createInputProgram("composed-input", ticks));
   }
 }
 
 export function createInputComposer(
-  execute: InputSequenceExecutor,
+  execute: InputProgramExecutor,
 ): InputComposer {
   return new ComposedInput(execute);
 }

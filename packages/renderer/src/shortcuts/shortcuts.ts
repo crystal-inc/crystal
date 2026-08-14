@@ -7,7 +7,7 @@ export interface KeyboardShortcut {
   modifiers?: ModifierKey[];
   /** Whether the keyboard handler auto-calls `e.preventDefault()` before invoking the action. Default `true`. */
   preventDefault?: boolean;
-  action: (context: SharedEngineContext, key: string) => void;
+  action: (context: SharedEngineContext, key: string) => void | Promise<void>;
 }
 
 // Copy / paste are deliberately absent — they're handled by ClipboardHandler
@@ -16,7 +16,7 @@ export interface KeyboardShortcut {
 // external content (SVG markup, images, …).
 export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   { key: 'enter', preventDefault: false, action: handleEnterEditing },
-  { key: ['delete', 'backspace'], preventDefault: false, action: handleDelete },
+  { key: ['delete', 'backspace'], action: handleDelete },
   { key: ['u', 's', 'i', 'e'], modifiers: ['mod', 'alt'], action: handleBooleanOp },
   { key: 'k', modifiers: ['mod', 'alt'], action: (ctx) => ctx.state.createComponentFromSelection() },
   { key: 'e', modifiers: ['mod'], action: handleFlatten },

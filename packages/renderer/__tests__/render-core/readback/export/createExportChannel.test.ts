@@ -1,0 +1,578 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ExportError, ExportResult } from '@repo/engine/export';
+import { createExportChannel } from '../../../../src/render-core/readback/export/createExportChannel';
+import { NativeExportTransport } from '../../../../src/render-core/readback/export/native/NativeExportTransport';
+import type {
+  ExportRequest,
+  ExportTicket,
+  ExportTransport,
+  TransportOutcome,
+} from '../../../../src/render-core/readback/export/ExportTransport';
+import type { ExportNodeOptions } from '../../../../src/render-core/readback/export/types';
+
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]);
+const FINITE_F32_NEAR_MAX = 3e38;
+const REGION = {
+  viewport: { x: 2, y: 3, scale: 1.5 },
+  width: 20,
+  height: 10,
+  dpr: 2,
+  background: 0xfafafa,
+};
+
+function errorOf(result: ExportResult): ExportError {
+  if (result.ok) throw new Error('expected error result');
+  return result.error;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
+}
+
+function fakeTransport(outcome: TransportOutcome | Promise<TransportOutcome>) {
+  const requests: ExportRequest[] = [];
+  let cancellations = 0;
+  const transport: ExportTransport = {
+    submit(request): ExportTicket {
+      requests.push(request);
+      return {
+        id: 41,
+        result: Promise.resolve(outcome),
+        cancel: () => {
+          cancellations += 1;
+        },
+      };
+    },
+    dispose() {},
+  };
+  return {
+    transport,
+    requests,
+    get cancellations() {
+      return cancellations;
+    },
+  };
+}
+
+describe('createExportChannel', () => {
+  it('keeps synchronous PDF options outside the resumable cancellation contract', () => {
+    const pdf: ExportNodeOptions = {
+      scale: 1,
+      format: 'pdf',
+      contentsOnly: true,
+      limits: { maxBytes: 1024 },
+    };
+    const signal = new AbortController().signal;
+
+    // @ts-expect-error synchronous PDF cannot observe an AbortSignal while its wasm call blocks
+    const cancellablePdf: ExportNodeOptions = { ...pdf, signal };
+    const timedPdf: ExportNodeOptions = {
+      ...pdf,
+      limits: {
+        // @ts-expect-error maxMs is only guaranteed by resumable raster exports
+        maxMs: 5,
+      },
+    };
+
+    expect(pdf.limits).toEqual({ maxBytes: 1024 });
+    void cancellablePdf;
+    void timedPdf;
+  });
+
+  it('preflights node inputs before submitting transport work', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+
+    expect(
+      errorOf(await channel.exportNode('gone', { scale: 0, format: 'png' }))
+        .kind,
+    ).toBe('failed');
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('rejects a non-finite node scale before submitting transport work', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+
+    expect(
+      errorOf(
+        await channel.exportNode('node-a', {
+          scale: Number.POSITIVE_INFINITY,
+          format: 'png',
+        }),
+      ).kind,
+    ).toBe('failed');
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('submits the resolved node request and publishes exact completed bytes', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+
+    const result = await channel.exportNode('node-a', {
+      scale: 2,
+      format: 'jpg',
+      quality: 81.6,
+    });
+
+    expect(result.ok && [...result.bytes]).toEqual([...PNG]);
+    expect(fake.requests).toEqual([
+      {
+        kind: 'node',
+        nodeId: 7,
+        scale: 2,
+        format: 1,
+        quality: 82,
+        contentsOnly: true,
+      },
+    ]);
+  });
+
+  it('routes PDF through the same node policy with its resolved source', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+
+    const result = await channel.exportNode('node-a', {
+      scale: 1,
+      format: 'pdf',
+      contentsOnly: false,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(fake.requests).toEqual([
+      {
+        kind: 'pdf',
+        nodeId: 7,
+        contentsOnly: false,
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core PDF scene walk exceeded its export limit',
+      } as const,
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core PDF scene walk exceeded its export limit',
+      },
+    ],
+    [
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export scene contains a cycle',
+      } as const,
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export scene contains a cycle',
+      },
+    ],
+  ])('publishes typed PDF scene failure %o', async (outcome, expected) => {
+    const fake = fakeTransport(outcome);
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+
+    const result = await channel.exportNode('node-a', {
+      scale: 1,
+      format: 'pdf',
+    });
+
+    expect(errorOf(result)).toEqual(expected);
+  });
+
+  it.each([
+    [
+      7,
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core PDF scene walk exceeded its export limit',
+      },
+    ],
+    [
+      8,
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export scene contains a cycle',
+      },
+    ],
+  ])(
+    'publishes native PDF terminal status %i through ExportResult',
+    async (status, expected) => {
+      const transport = new NativeExportTransport({
+        orderedInvoke: vi
+          .fn()
+          .mockResolvedValue(Uint8Array.from([status, 0, 0, 0, 0])),
+        invoke: vi.fn(),
+      });
+      const channel = createExportChannel(transport, () => ({
+        id: 7,
+        generation: 'doc-a',
+      }));
+
+      const result = await channel.exportNode('node-a', {
+        scale: 1,
+        format: 'pdf',
+      });
+
+      expect(errorOf(result)).toEqual(expected);
+    },
+  );
+
+  it('rejects an unknown source before transport submission', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => undefined);
+
+    expect(
+      errorOf(await channel.exportNode('gone', { scale: 1, format: 'png' }))
+        .kind,
+    ).toBe('failed');
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('rejects an already-aborted request before transport submission', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+    const controller = new AbortController();
+    controller.abort();
+
+    expect(
+      errorOf(
+        await channel.exportNode('node-a', {
+          scale: 1,
+          format: 'png',
+          signal: controller.signal,
+        }),
+      ).kind,
+    ).toBe('cancelled');
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('enforces the pixel ceiling before transport submission', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+
+    const error = errorOf(
+      await channel.exportNode('node-a', {
+        scale: 2,
+        format: 'png',
+        bounds: { width: 100, height: 40 },
+        limits: { maxPixels: 10_000 },
+      }),
+    );
+
+    expect(error).toMatchObject({ kind: 'resource-limit', limit: 'pixels' });
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('preflights and submits region requests through the same channel', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => undefined);
+
+    const result = await channel.exportRegion(REGION);
+
+    expect(result.ok).toBe(true);
+    expect(fake.requests).toEqual([
+      {
+        kind: 'region',
+        viewportX: 2,
+        viewportY: 3,
+        scale: 1.5,
+        width: 20,
+        height: 10,
+        dpr: 2,
+        background: 0xfafafa,
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      name: 'scale',
+      region: {
+        ...REGION,
+        viewport: { ...REGION.viewport, scale: FINITE_F32_NEAR_MAX },
+      },
+    },
+    {
+      name: 'viewport x',
+      region: {
+        ...REGION,
+        viewport: { ...REGION.viewport, x: FINITE_F32_NEAR_MAX },
+      },
+    },
+    {
+      name: 'viewport y',
+      region: {
+        ...REGION,
+        viewport: { ...REGION.viewport, y: FINITE_F32_NEAR_MAX },
+      },
+    },
+    { name: 'width', region: { ...REGION, width: FINITE_F32_NEAR_MAX } },
+    { name: 'height', region: { ...REGION, height: FINITE_F32_NEAR_MAX } },
+  ])(
+    'rejects a finite $name whose device transform overflows',
+    async ({ region }) => {
+      const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+      const channel = createExportChannel(fake.transport, () => undefined);
+
+      const error = errorOf(
+        await channel.exportRegion({
+          ...region,
+          dpr: 2,
+        }),
+      );
+
+      expect(error.kind).toBe('failed');
+      expect(fake.requests).toEqual([]);
+    },
+  );
+
+  it.each([
+    [{ kind: 'rejected' } as const, { kind: 'failed' }],
+    [{ kind: 'cancelled' } as const, { kind: 'cancelled' }],
+    [
+      { kind: 'failed', detail: 'encoder stopped' } as const,
+      { kind: 'failed', detail: 'encoder stopped' },
+    ],
+    [
+      { kind: 'resource-limit', limit: 'scene', detail: 'scene walk limit' } as const,
+      { kind: 'resource-limit', limit: 'scene', detail: 'scene walk limit' },
+    ],
+  ])(
+    'maps transport outcome %o without throwing',
+    async (outcome, expected) => {
+      const fake = fakeTransport(outcome);
+      const channel = createExportChannel(fake.transport, () => ({
+        id: 7,
+        generation: 'doc-a',
+      }));
+
+      expect(
+        errorOf(
+          await channel.exportNode('node-a', { scale: 1, format: 'png' }),
+        ),
+      ).toMatchObject(expected);
+    },
+  );
+
+  it('enforces the encoded byte ceiling after transport completion', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+
+    const error = errorOf(
+      await channel.exportNode('node-a', {
+        scale: 1,
+        format: 'png',
+        limits: { maxBytes: 2 },
+      }),
+    );
+
+    expect(error).toMatchObject({ kind: 'resource-limit', limit: 'bytes' });
+  });
+
+  it('enforces the encoded byte ceiling for region completion', async () => {
+    const fake = fakeTransport({ kind: 'completed', bytes: PNG });
+    const channel = createExportChannel(fake.transport, () => undefined);
+
+    const error = errorOf(
+      await channel.exportRegion({
+        ...REGION,
+        limits: { maxBytes: 2 },
+      }),
+    );
+
+    expect(error).toMatchObject({ kind: 'resource-limit', limit: 'bytes' });
+  });
+
+  it('maps a synchronous transport submission failure without throwing', async () => {
+    const transport: ExportTransport = {
+      submit() {
+        throw new Error('host unavailable');
+      },
+      dispose() {},
+    };
+    const channel = createExportChannel(transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+
+    expect(
+      errorOf(await channel.exportNode('node-a', { scale: 1, format: 'png' })),
+    ).toMatchObject({
+      kind: 'failed',
+      detail: expect.stringContaining('host unavailable'),
+    });
+  });
+
+  it('rejects completion when the numeric node id changed', async () => {
+    const work = deferred<TransportOutcome>();
+    const fake = fakeTransport(work.promise);
+    let source = { id: 7, generation: 'doc-a' };
+    const channel = createExportChannel(fake.transport, () => source);
+    const pending = channel.exportNode('node-a', { scale: 1, format: 'png' });
+
+    source = { id: 9, generation: 'doc-a' };
+    work.resolve({ kind: 'completed', bytes: PNG });
+
+    expect(errorOf(await pending).kind).toBe('failed');
+  });
+
+  it('rejects same-number completion from a replaced source generation', async () => {
+    const work = deferred<TransportOutcome>();
+    const fake = fakeTransport(work.promise);
+    let source = { id: 7, generation: 'doc-a' };
+    const channel = createExportChannel(fake.transport, () => source);
+    const pending = channel.exportNode('node-a', { scale: 1, format: 'png' });
+
+    source = { id: 7, generation: 'doc-b' };
+    work.resolve({ kind: 'completed', bytes: PNG });
+
+    expect(errorOf(await pending).kind).toBe('failed');
+  });
+
+  it('cancels exactly once when abort and timeout compete', async () => {
+    vi.useFakeTimers();
+    try {
+      const work = deferred<TransportOutcome>();
+      const fake = fakeTransport(work.promise);
+      const channel = createExportChannel(fake.transport, () => ({
+        id: 7,
+        generation: 'doc-a',
+      }));
+      const controller = new AbortController();
+      const pending = channel.exportNode('node-a', {
+        scale: 1,
+        format: 'png',
+        signal: controller.signal,
+        limits: { maxMs: 5 },
+      });
+
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(5);
+
+      expect(errorOf(await pending).kind).toBe('cancelled');
+      expect(fake.cancellations).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('observes an abort that races transport submission', async () => {
+    const work = deferred<TransportOutcome>();
+    const controller = new AbortController();
+    let cancellations = 0;
+    const transport: ExportTransport = {
+      submit: () => {
+        controller.abort();
+        return {
+          id: 41,
+          result: work.promise,
+          cancel: () => {
+            cancellations += 1;
+          },
+        };
+      },
+      dispose() {},
+    };
+    const channel = createExportChannel(transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+
+    const result = await channel.exportNode('node-a', {
+      scale: 1,
+      format: 'png',
+      signal: controller.signal,
+    });
+
+    expect(errorOf(result).kind).toBe('cancelled');
+    expect(cancellations).toBe(1);
+  });
+
+  it('cancels before resolving a time limit', async () => {
+    vi.useFakeTimers();
+    try {
+      const work = deferred<TransportOutcome>();
+      const fake = fakeTransport(work.promise);
+      const channel = createExportChannel(fake.transport, () => ({
+        id: 7,
+        generation: 'doc-a',
+      }));
+      const pending = channel.exportNode('node-a', {
+        scale: 1,
+        format: 'png',
+        limits: { maxMs: 5 },
+      });
+
+      await vi.advanceTimersByTimeAsync(5);
+
+      expect(errorOf(await pending)).toMatchObject({
+        kind: 'resource-limit',
+        limit: 'time',
+      });
+      expect(fake.cancellations).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still settles cancellation when the transport cancel call throws', async () => {
+    const work = deferred<TransportOutcome>();
+    const controller = new AbortController();
+    const transport: ExportTransport = {
+      submit: () => ({
+        id: 41,
+        result: work.promise,
+        cancel: () => {
+          throw new Error('host disappeared');
+        },
+      }),
+      dispose() {},
+    };
+    const channel = createExportChannel(transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+    const pending = channel.exportNode('node-a', {
+      scale: 1,
+      format: 'png',
+      signal: controller.signal,
+    });
+
+    controller.abort();
+
+    expect(errorOf(await pending).kind).toBe('cancelled');
+  });
+});

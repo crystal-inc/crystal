@@ -30,7 +30,13 @@ export function seedManyNodes(graph: SceneGraphLike, count: number): void {
       const col = i % cols;
       const row = Math.floor(i / cols);
       const node = createNode('rect', {
-        transform: { x: col * stride, y: row * stride, width: RECT_SIZE, height: RECT_SIZE },
+        transform: {
+          x: col * stride,
+          y: row * stride,
+          width: RECT_SIZE,
+          height: RECT_SIZE,
+          rotation: 0,
+        },
         fills: {
           fills: [
             {

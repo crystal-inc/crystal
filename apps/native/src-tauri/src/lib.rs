@@ -15,11 +15,12 @@ mod platform;
 mod plugin_artifact_store;
 mod plugin_network;
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
 
-use render_core::native_api::RenderHost;
+use render_core::native_api::{ExportTicket, RenderHost};
 use render_core::platform::metal::SendLayer;
 use render_core::render::Viewport;
 
@@ -30,8 +31,11 @@ pub(crate) struct AppState {
     /// the blocking read-back/`apply_deltas` commands can clone the handle into a
     /// `spawn_blocking` closure (off Tauri's main thread) without moving the
     /// non-`'static` `State` borrow.
-    pub(crate) host: Arc<Mutex<Option<RenderHost>>>,
+    pub(crate) host: Mutex<Option<Arc<RenderHost>>>,
     pub(crate) detached_sessions: Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>>,
+    /// Tickets accepted by the render thread and awaiting an explicit
+    /// `await_export` call from the webview.
+    pub(crate) export_tickets: Arc<Mutex<HashMap<u32, ExportTicket>>>,
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
     pub(crate) main_layer: Mutex<Option<SendLayer>>,
@@ -105,21 +109,25 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
     let size = {
         let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
         guard.as_ref().and_then(|layer| {
+            // SAFETY: `sync_canvas_surface` is dispatched from the native main
+            // thread. This is the main-role handle; scale updates and bounds/
+            // scale reads are exactly its audited layer-tree operations.
+            let layer = unsafe { layer.as_raw_unchecked() };
             // Keep density current: the device size below is `bounds ×
             // contentsScale`, and the web side derives the same size from
             // `devicePixelRatio`. A stale scale (window moved to a display of
             // another density) makes the two disagree, and both push
             // `resize_surface`.
             if let Some(scale) = scale {
-                platform::apple::layer::set_layer_scale(&layer.0, scale);
+                platform::apple::layer::set_layer_scale(layer, scale);
             }
-            platform::apple::layer::canvas_device_size(&layer.0)
+            platform::apple::layer::canvas_device_size(layer)
         })
     };
     let Some((width, height)) = size else { return };
 
-    let host = state.host.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(host) = host.as_ref() {
+    let host = state.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(host) = host {
         let _ = host.resize_surface(width, height);
     }
 }
@@ -146,13 +154,33 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
 /// `RunEvent` — recorded as a follow-up, not built for the simulator-verified v1.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut context = tauri::generate_context!();
+    #[cfg(feature = "e2e-runtime")]
+    for window in &mut context.config_mut().app.windows {
+        // A packaged E2E build changes frequently while keeping the production
+        // bundle identifier. A non-persistent store makes each launched test
+        // process read the assets embedded in that exact binary instead of a
+        // prior WKWebView network cache. Product builds retain their normal
+        // persistent store and application data.
+        window.incognito = true;
+    }
+
+    let builder = tauri::Builder::default();
+    #[cfg(feature = "e2e-webdriver")]
+    let builder = builder
+        .plugin(tauri_plugin_wdio::init())
+        .plugin(tauri_plugin_wdio_webdriver::init());
+    #[cfg(feature = "e2e-runtime")]
+    let builder = builder.plugin(tauri_plugin_glaze_e2e_runtime::init());
+
+    builder
         // Native file export (save dialog + fs write) for the native ClientHost.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(AppState {
-            host: Arc::new(Mutex::new(None)),
+            host: Mutex::new(None),
             detached_sessions: production_detached_sessions(),
+            export_tickets: Arc::new(Mutex::new(HashMap::new())),
             main_layer: Mutex::new(None),
             #[cfg(target_os = "macos")]
             toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
@@ -198,7 +226,8 @@ pub fn run() {
                 {
                     Ok(host) => {
                         let state = app.state::<AppState>();
-                        *state.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
+                        *state.host.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(Arc::new(host));
                         *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
                             Some(main_layer);
 
@@ -217,7 +246,9 @@ pub fn run() {
                         // zero-size layer would be orphaned in the view. Remove it
                         // (main-thread-safe here — setup runs on the main thread) so
                         // nothing remains visible behind the product canvas.
-                        main_layer.0.removeFromSuperlayer();
+                        // SAFETY: setup and this failure cleanup both run on the
+                        // main thread; removal is a main-role layer-tree mutation.
+                        unsafe { main_layer.as_raw_unchecked() }.removeFromSuperlayer();
                     }
                 }
             }
@@ -229,6 +260,15 @@ pub fn run() {
                 _window.label(),
                 _event,
             );
+
+            // Development and pre-macOS 26 releases use flattened fallbacks.
+            // macOS 26+ release bundles leave the layered asset untouched.
+            #[cfg(target_os = "macos")]
+            if let Some(theme) = platform::macos::app_icon::theme_change(_event) {
+                if let Err(error) = platform::macos::app_icon::apply(theme) {
+                    eprintln!("[glaze-native] application icon update failed: {error}");
+                }
+            }
             // Drive the surface from the OS resize, not the webview: WKWebView
             // withholds `resize` from page JS until the gesture ends, so a
             // JS-driven rebuild leaves the whole drag on a stale drawable.
@@ -246,15 +286,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            commands::apply_deltas,
-            commands::set_chrome,
-            commands::set_viewport,
+            commands::frame_commit,
             commands::resize_surface,
-            commands::set_background,
-            commands::set_modifier,
-            commands::set_modifier_box,
-            commands::set_modifier_corner,
-            commands::clean_modifiers,
             commands::set_debug_tiles,
             commands::set_phantom_check,
             commands::register_font,
@@ -264,7 +297,10 @@ pub fn run() {
             commands::text_layout_snapshot,
             commands::read_frame_metrics,
             commands::sample_pixels,
-            commands::export_node,
+            commands::begin_export_node,
+            commands::begin_export_region,
+            commands::await_export,
+            commands::cancel_export,
             commands::export_node_pdf,
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
@@ -290,9 +326,33 @@ pub fn run() {
             detached_renderer::detached_renderer_wait_until_full,
             detached_renderer::detached_renderer_export_node,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app_handle, event| {
+            // Tauri applies its configured development icon during its own
+            // Ready handling. Reapply the appearance-aware fallback afterward
+            // in development and pre-macOS 26 releases. Newer release bundles
+            // use Assets.car and are left untouched.
+            #[cfg(target_os = "macos")]
+            if platform::macos::app_icon::initial_update(&event) {
+                if let Some(window) = app_handle.get_webview_window("main") {
+                    match window.theme() {
+                        Ok(theme) => {
+                            if let Err(error) = platform::macos::app_icon::apply(theme) {
+                                eprintln!(
+                                    "[glaze-native] application icon update failed: {error}"
+                                );
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("[glaze-native] failed to read system theme: {error}");
+                        }
+                    }
+                } else {
+                    eprintln!("[glaze-native] main window missing during icon setup");
+                }
+            }
+
             // Explicit shutdown on process exit: take the host out of state and
             // stop + join its render thread. `shutdown()` is idempotent and Drop
             // remains the backstop, but draining here guarantees the render thread
@@ -305,9 +365,14 @@ pub fn run() {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .take();
-                if let Some(mut host) = host {
+                if let Some(host) = host {
                     host.shutdown();
                 }
+                state
+                    .export_tickets
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .clear();
             }
         });
 }

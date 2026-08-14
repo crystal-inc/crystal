@@ -12,6 +12,7 @@ const excludeVendor = ['**/node_modules/**', '**/dist/**'];
 const aliasResolve = {
   alias: {
     '@': resolve(__dirname, 'src'),
+    '@test': resolve(__dirname, '__tests__'),
     '@engine-test': resolve(__dirname, '../../engine/__tests__'),
   },
 };
@@ -31,7 +32,7 @@ export default defineConfig({
           include,
           exclude: [
             ...excludeVendor,
-            '**/*.dom.test.tsx',
+            '**/*.dom.test.{ts,tsx}',
             '**/*.browser.test.ts',
             '**/*.types.test.ts',
           ],
@@ -49,13 +50,17 @@ export default defineConfig({
         test: {
           name: 'dom',
           environment: 'jsdom',
-          include: ['__tests__/**/*.dom.test.tsx'],
+          // `.tsx` for component tests, `.ts` for a test that needs browser
+          // globals without rendering anything — the suffix says which
+          // ENVIRONMENT a file needs, and the extension says whether it has JSX.
+          include: ['__tests__/**/*.dom.test.{ts,tsx}'],
           exclude: [...excludeVendor, '**/*.browser.test.ts'],
           setupFiles: [
             'fake-indexeddb/auto',
             './__tests__/_setup/localStorage.ts',
             './__tests__/_setup/clientHost.ts',
             './__tests__/_setup/resizeObserver.ts',
+            './__tests__/_setup/pointerEvents.ts',
           ],
         },
       },

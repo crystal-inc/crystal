@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createNode } from '../../src/nodes';
-import { createStandaloneSceneGraph } from '../../src/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode as createNode,
+} from '../../src/testing';
 import {
   decodeNativeSceneSnapshot,
   encodeNativeSceneSnapshot,

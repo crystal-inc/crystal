@@ -966,8 +966,6 @@ dependencies = [
 [[package]]
 name = "krilla"
 version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27da593198b20eeba65caeb73c2bbeec3e53ab08fa549898312ce81c4fce5e33"
 dependencies = [
  "base64",
  "bumpalo",
@@ -1824,6 +1822,7 @@ version = "0.1.0"
 dependencies = [
  "figma_squircle",
  "hayro",
+ "imagesize",
  "krilla",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",

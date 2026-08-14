@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { uniformValue } from '@repo/shared';
+import type { Effect, Stroke } from '@repo/paint';
+import { createNode } from '../../src/nodes';
+import { getNodeRotatedVisualBounds } from '../../src/geometry';
+import { getVisibleContentBounds } from '../../src/scene';
+import { createStandaloneSceneGraph } from '../../src/testing';
+
+const black = { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } };
+
+function stroke(overrides: Partial<Stroke> = {}): Stroke {
+  return {
+    paint: black,
+    weight: uniformValue(1),
+    opacity: 1,
+    position: 'center',
+    visible: true,
+    ...overrides,
+  };
+}
+
+function effect(overrides: Partial<Effect> = {}): Effect {
+  return { type: 'dropShadow', visible: true, radius: 0, ...overrides };
+}
+
+describe('getVisibleContentBounds', () => {
+  it('reports no content for an empty page', () => {
+    expect(getVisibleContentBounds(createStandaloneSceneGraph())).toBeNull();
+  });
+
+  it('excludes a hidden root and its visible descendants', () => {
+    const graph = createStandaloneSceneGraph();
+    const hiddenRoot = createNode('frame', {
+      transform: { x: 1000, y: 1000, width: 100, height: 100, rotation: 0 },
+      appearance: { visible: false },
+    });
+    const hiddenChild = createNode('rect', {
+      transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 },
+    });
+    const visible = createNode('rect', {
+      transform: { x: -40, y: 25, width: 80, height: 20, rotation: 0 },
+    });
+    graph.addNode(hiddenRoot);
+    graph.addNode(hiddenChild, hiddenRoot.id);
+    graph.addNode(visible);
+
+    expect(getVisibleContentBounds(graph)).toEqual(
+      getNodeRotatedVisualBounds(graph, visible.id),
+    );
+  });
+
+  it('excludes a hidden descendant while retaining its visible ancestors and siblings', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const hidden = createNode('rect', {
+      transform: { x: 1000, y: 0, width: 50, height: 50, rotation: 0 },
+      appearance: { visible: false },
+    });
+    const sibling = createNode('rect', {
+      transform: { x: 150, y: 0, width: 25, height: 25, rotation: 0 },
+    });
+    graph.addNode(root);
+    graph.addNode(hidden, root.id);
+    graph.addNode(sibling, root.id);
+
+    expect(getVisibleContentBounds(graph)).toEqual({
+      x: 0,
+      y: 0,
+      width: 175,
+      height: 100,
+    });
+  });
+
+  it('unions rotated visual bounds including strokes, effects, and negative coordinates', () => {
+    const graph = createStandaloneSceneGraph();
+    const decorated = createNode('rect', {
+      transform: { x: -100, y: -50, width: 80, height: 40, rotation: 45 },
+      strokes: { strokes: [stroke({ position: 'outside', weight: uniformValue(8) })] },
+      effects: { effects: [effect({ radius: 10, spread: 4, offset: { x: 6, y: -3 } })] },
+    });
+    const other = createNode('rect', {
+      transform: { x: 200, y: 50, width: 20, height: 10, rotation: 0 },
+    });
+    graph.addNode(decorated);
+    graph.addNode(other);
+
+    const a = getNodeRotatedVisualBounds(graph, decorated.id);
+    const b = getNodeRotatedVisualBounds(graph, other.id);
+
+    expect(getVisibleContentBounds(graph)).toEqual({
+      x: Math.min(a.x, b.x),
+      y: Math.min(a.y, b.y),
+      width: Math.max(a.x + a.width, b.x + b.width) - Math.min(a.x, b.x),
+      height: Math.max(a.y + a.height, b.y + b.height) - Math.min(a.y, b.y),
+    });
+  });
+
+  it('keeps a line that is degenerate on one axis', () => {
+    const graph = createStandaloneSceneGraph();
+    const line = createNode('line', {
+      transform: { x: -10, y: 20, width: 0, height: 80, rotation: 0 },
+    });
+    graph.addNode(line);
+
+    const bounds = getNodeRotatedVisualBounds(graph, line.id);
+    expect(bounds.width).toBeGreaterThan(0);
+    expect(getVisibleContentBounds(graph)).toEqual(bounds);
+  });
+});

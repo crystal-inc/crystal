@@ -124,26 +124,74 @@ pub fn present_drawable(
 
 // ───────────────────────── on-screen target (Task 8) ─────────────────────────
 
-/// A `CAMetalLayer` that crosses the main→render thread boundary. The layer is
-/// created on the MAIN thread (it must be attached to an `NSView`), but drawable
-/// acquisition + present happen on the RENDER thread. Core Animation permits
-/// `nextDrawable`/`present` from a background thread when each frame runs in its
-/// own `autoreleasepool`.
+/// An explicitly audited `CAMetalLayer` handle that may cross the main→render
+/// thread boundary.
 ///
-/// SAFETY: after the render thread is spawned, the layer is MUTATED exclusively
-/// by that thread — drawable acquisition/present AND every CA property write
-/// (`setDrawableSize` is driven by the render-thread `resize` closure, see
-/// `LayerTarget`). The precise invariant is render-thread-exclusive MUTATION, not
-/// sole ownership: the main-thread `NSView` still RETAINS the layer (it is the
-/// view's backing layer) — but it performs NO CA property writes on it
-/// post-spawn, so there is never concurrent mutation. That is what makes `Send`
-/// sound here. Adapted (pattern + safety argument) from the spike's `SendLayer`
-/// (`spikes/tauri-hybrid/src-tauri/src/render.rs`).
-pub struct SendLayer(pub Retained<CAMetalLayer>);
+/// This is NOT a general-purpose thread-safe `CALayer`. A view-owned layer still
+/// has main-thread aliases: AppKit/UIKit updates its geometry and the native shell
+/// updates visibility/scale, while the render thread acquires and presents Metal
+/// drawables. Apple's [`nextDrawable`](https://developer.apple.com/documentation/quartzcore/cametallayer/nextdrawable())
+/// contract explicitly describes blocking the calling thread, and the
+/// [Metal drawable guidance](https://developer.apple.com/library/archive/documentation/3DDrawing/Conceptual/MTLBestPracticesGuide/Drawables.html)
+/// treats drawable acquisition as the render loop's blocking boundary. It does
+/// not turn arbitrary `CALayer` messaging into a safe cross-thread operation.
+///
+/// Therefore construction AND raw access are `unsafe`: each platform integration
+/// must audit that main-thread code is limited to layer-tree properties and that
+/// render-thread code is limited to device/drawable operations, with Core
+/// Animation transactions owning the main-thread mutations. Keeping the field
+/// private prevents safe code from silently widening that contract.
+///
+/// The raw tuple constructor must stay private so cross-thread aliasing cannot
+/// bypass the audited unsafe boundary:
+///
+/// ```compile_fail
+/// use objc2::rc::Retained;
+/// use objc2_quartz_core::CAMetalLayer;
+/// use render_core::platform::metal::SendLayer;
+///
+/// fn bypass_contract(layer: Retained<CAMetalLayer>) {
+///     let _ = SendLayer(layer);
+/// }
+/// ```
+pub struct SendLayer(Retained<CAMetalLayer>);
 
-// SAFETY: see the type doc — post-spawn the render thread is the layer's sole
-// MUTATOR (draws + all CA property writes); the retaining main-thread NSView
-// never writes CA properties on it, so there is no concurrent mutation.
+impl SendLayer {
+    /// Wrap a retained layer for a platform-audited cross-thread role.
+    ///
+    /// # Safety
+    ///
+    /// The caller must audit every retained alias and guarantee that later raw
+    /// accesses obey the main/render split documented on [`SendLayer`]. Dropping
+    /// the retained handle must also be valid on the thread it is moved to.
+    pub unsafe fn new_unchecked(layer: Retained<CAMetalLayer>) -> Self {
+        Self(layer)
+    }
+
+    /// Borrow the raw layer at an audited access site.
+    ///
+    /// # Safety
+    ///
+    /// The caller must be on the role/thread promised when this handle was
+    /// constructed and may invoke only the operations allowed by that role.
+    pub unsafe fn as_raw_unchecked(&self) -> &CAMetalLayer {
+        &self.0
+    }
+
+    /// Consume the wrapper at an audited render-thread access site.
+    ///
+    /// # Safety
+    ///
+    /// The caller must preserve the construction-time aliasing contract for the
+    /// returned retained handle and all of its clones.
+    pub unsafe fn into_raw_unchecked(self) -> Retained<CAMetalLayer> {
+        self.0
+    }
+}
+
+// SAFETY: safe code can only move/drop the opaque retained handle. Constructing
+// it or messaging the layer requires an unsafe call site that owns the platform
+// aliasing/thread audit documented above.
 unsafe impl Send for SendLayer {}
 
 /// On-screen [`FrameTarget`](crate::native_api::FrameTarget): each `begin_frame`
@@ -156,11 +204,9 @@ unsafe impl Send for SendLayer {}
 /// closure (it calls `setDrawableSize` synchronously with rebuilding the screen
 /// surface to the same size).
 ///
-/// It is NOT render-thread-exclusive, though: `CAMetalLayer` re-derives
-/// `drawableSize` from its own `bounds`, so a main-thread geometry change (a host
-/// pinning the layer to a window being resized) resizes the drawable without
-/// going through `resize`. `begin_frame` therefore cannot assume the drawable
-/// matches the screen surface, and refuses to present one that does not.
+/// The layer itself is NOT render-thread-exclusive: it re-derives `drawableSize`
+/// from main-thread-owned `bounds`. `begin_frame` therefore cannot assume the
+/// drawable matches the screen surface, and refuses to present one that does not.
 pub struct LayerTarget {
     layer: SendLayer,
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
@@ -198,7 +244,10 @@ impl LayerTarget {
             return;
         }
         self.device_checked = true;
-        if let Some(layer_device) = self.layer.0.device() {
+        // SAFETY: `LayerTarget` lives only on the render thread; device metadata
+        // is part of the render role established by its `SendLayer` constructor.
+        let layer = unsafe { self.layer.as_raw_unchecked() };
+        if let Some(layer_device) = layer.device() {
             let queue_device = self.queue.device();
             debug_assert_eq!(
                 Retained::as_ptr(&layer_device),
@@ -222,14 +271,19 @@ impl crate::native_api::FrameTarget for LayerTarget {
         // so it ESCAPES the pool (stashed in `pending`); the Skia `Surface` holds
         // its own refs, so it survives the pool too.
         autoreleasepool(|_| {
-            let Some(drawable) = self.layer.0.nextDrawable() else {
+            // SAFETY: `begin_frame` runs only on the render thread and restricts
+            // raw access to drawable acquisition/metadata, the audited render
+            // role of this handle.
+            let Some(drawable) = unsafe { self.layer.as_raw_unchecked() }.nextDrawable() else {
                 // Pool momentarily exhausted — skip the frame. `nextDrawable`
                 // usually BLOCKS (swapchain backpressure), so this is rare.
                 return false;
             };
             #[cfg(debug_assertions)]
             self.debug_assert_device_parity();
-            let size = self.layer.0.drawableSize();
+            // SAFETY: same short render-role access as above; the previous raw
+            // borrow ended before the mutable debug-latch update.
+            let size = unsafe { self.layer.as_raw_unchecked() }.drawableSize();
             let (w, h) = (size.width as i32, size.height as i32);
             // Never present a drawable nothing will draw into. `swap_screen` is
             // same-size only: on a mismatch it keeps the OLD screen surface, the

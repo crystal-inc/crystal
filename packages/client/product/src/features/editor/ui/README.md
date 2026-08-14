@@ -1,18 +1,18 @@
 # UI Compound Components
 
-Shared compound component families for the editor. Zero domain logic — purely structural UI containers with React Context.
+Shared compound component families for the editor. They provide structural UI
+containers and install editor runtime hooks without owning domain state.
 
 ## Families
 
 ### Editor (`ui/editor/`)
 
-Shell layout for the entire editor viewport.
+Editor runtime and canvas/content structure. `AppShell` owns viewport shell
+chrome and panel positioning.
 
 | Component | Use when |
 |-----------|----------|
-| `Editor.Provider` | Wrap entire editor — manages panel visibility |
-| `Editor.Shell` | Root container — full viewport, flex column |
-| `Editor.TopBar` | Horizontal bar slot at top |
+| `Editor.Provider` | Wrap the editor — installs workspace and keyboard hooks |
 | `Editor.Content` | Main area — flex row for panels + canvas |
 | `Editor.Canvas` | Render-core canvas mount point |
 
@@ -32,18 +32,18 @@ Tool button layout with orientation, grouping, and dropdown menus.
 | `Toolbar.Menu.Items` | Slot for dropdown items (Button children render as rows here) |
 | `Toolbar.ShortcutBadge` | Keyboard shortcut display (⌘, ⇧, etc.) |
 
-### Panel (`ui/panel/`)
+### Panel (`shared/panel/`)
 
 Generic collapsible/resizable panel container.
 
 | Component | Use when |
 |-----------|----------|
-| `Panel.Provider` | Wrap a panel — owns width, collapse, persistence and resize |
-| `Panel.Root` | Docked aside container — hides when collapsed. A module floating over the canvas uses `FloatingContainer` (`@repo/ui-kit`) instead |
-| `Panel.Header` | Title + action slot + collapse toggle |
+| `Panel.Provider` | Inject a panel controller's state, actions, and metadata |
+| `usePanelController` | Own width, collapse, clamping, and optional persistence |
+| `Panel.Docked` | Docked aside container — hides when collapsed. AppShell owns right-panel positioning and its shared floating surface. |
+| `Panel.Content` | Inset, clipped flex frame for panel content |
+| `Panel.Header` | Title + action slot |
 | `Panel.Body` | Scrollable content area |
-| `Panel.Tabs` | Tab strip switching between `Panel.Tab` children |
-| `Panel.Tab` | Single tab slot with label |
 
 ### Layers (`ui/layers/`)
 
@@ -85,7 +85,7 @@ Menu trigger icons showing the active sub-tool for a tool group. Shared across t
 
 Each section wires a property hook to Properties layout. Same inputs across all templates.
 
-`TransformInputs`, `FillInputs`, `StrokeInputs`, `TextInputs`, `CornerRadiusInputs`, `EffectsInputs`, `AppearanceInputs`, `ArrowheadInputs`, `ImageInputs`, `BackgroundInputs`, `NodeNameInput`, `FramePresetsGrid`, `AlignDistributeSection`
+`TransformInputs`, `FillInputs`, `StrokeInputs`, `TextInputs`, `CornerRadiusInputs`, `EffectsInputs`, `AppearanceInputs`, `ArrowheadInputs`, `ImageInputs`, `BackgroundInputs`, `NodeNameInput`, `FramePresetsPanel`, `AlignDistributeSection`
 
 ## Core Hooks (`core/hooks/`)
 

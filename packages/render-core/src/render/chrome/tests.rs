@@ -1,6 +1,11 @@
+use super::consts::{
+    COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, COMPONENT_SET_OUTLINE_DASH_WORLD,
+    COMPONENT_SET_OUTLINE_GAP_WORLD, COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX,
+    MEASURE_MAGENTA, SNAP_RED,
+};
+use super::handles::corner_handle_world_position;
 use super::*;
-use super::consts::{HANDLE_PX, MEASURE_MAGENTA, SNAP_RED};
-use crate::scene::chrome_state::ChromeBox;
+use crate::scene::chrome_state::{ChromeBox, ChromeCornerHandles};
 
 fn vp(scale: f32, dpr: f32) -> Viewport {
     Viewport {
@@ -37,6 +42,7 @@ fn handle_size_is_zoom_invariant() {
         w: 200.0,
         h: 120.0,
         rotation: 0.0,
+        skew: 0.0,
     };
 
     // The handle half-extent the draw path uses (constant px).
@@ -71,7 +77,10 @@ fn handle_size_is_zoom_invariant() {
 #[test]
 fn chrome_constants_match_canonical_targets() {
     // Handle side: SELECTION_HANDLE_SIZE = 8.
-    assert_eq!(HANDLE_PX, 8.0, "handle side must match SELECTION_HANDLE_SIZE");
+    assert_eq!(
+        HANDLE_PX, 8.0,
+        "handle side must match SELECTION_HANDLE_SIZE"
+    );
 
     // Selection, hover, and handle-border hairline = 1 CSS px.
     assert_eq!(HAIRLINE_PX, 1.0, "hairline must be a 1px CSS stroke");
@@ -91,6 +100,11 @@ fn chrome_constants_match_canonical_targets() {
 
     // Drop target: a 2× solid stroke, never dashed.
     assert_eq!(DROP_TARGET_STROKE_MUL, 2.0, "drop-target stroke = 2 CSS px");
+
+    assert_eq!(COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, 8.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_DASH_WORLD, 8.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_GAP_WORLD, 4.0);
+    assert_eq!(COMPONENT_SET_OUTLINE_STROKE_WORLD, 1.0);
 }
 
 /// The drop-target outline is a SOLID thick stroke (no dash). GPU-free: paint
@@ -108,8 +122,15 @@ fn drop_target_outline_is_solid() {
     let v = vp(1.0, 1.0);
     let chrome = ChromeState {
         selection: vec![ChromeSelection {
-            bbox: ChromeBox { x: 8.0, y: 8.0, w: 48.0, h: 48.0, rotation: 0.0 },
-            is_component: false,
+            bbox: ChromeBox {
+                x: 8.0,
+                y: 8.0,
+                w: 48.0,
+                h: 48.0,
+                rotation: 0.0,
+                skew: 0.0,
+            },
+            uses_component_accent: false,
             is_primary: false,
             show_handles: false,
             is_drop_target: true,
@@ -150,6 +171,391 @@ fn drop_target_outline_is_solid() {
             "drop-target top edge at x={x} is white (stroke not solid): {px:?}",
         );
     }
+}
+
+#[test]
+fn component_accent_selection_uses_the_transported_color_instead_of_the_ordinary_selection_color() {
+    use crate::scene::chrome_state::{ChromeBox, ChromeSelection};
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((80, 40)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let selection = |x: f32, uses_component_accent: bool| ChromeSelection {
+        bbox: ChromeBox {
+            x,
+            y: 5.0,
+            w: 24.0,
+            h: 24.0,
+            rotation: 0.0,
+            skew: 0.0,
+        },
+        uses_component_accent,
+        is_primary: true,
+        show_handles: false,
+        is_drop_target: false,
+        handle_mask: 0,
+    };
+    let chrome = ChromeState {
+        selection: vec![selection(5.0, false), selection(45.0, true)],
+        selection_color: 0xFF0000FF,
+        component_selection_color: 0x00FF00FF,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::default(),
+        false,
+    );
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32| -> [u8; 4] {
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, 5),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        pixel
+    };
+
+    let ordinary = read(17);
+    let component = read(57);
+    assert!(
+        ordinary[0] > ordinary[1],
+        "ordinary outline is not red: {ordinary:?}"
+    );
+    assert!(
+        component[1] > component[0],
+        "component outline is not green: {component:?}"
+    );
+}
+
+#[test]
+fn component_accent_hover_uses_the_transported_color_instead_of_the_ordinary_selection_color() {
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((80, 40)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let hover = |x: f32, hover_uses_component_accent: bool| ChromeState {
+        hover: Some(ChromeBox {
+            x,
+            y: 5.0,
+            w: 24.0,
+            h: 24.0,
+            rotation: 0.0,
+            skew: 0.0,
+        }),
+        hover_uses_component_accent,
+        selection_color: 0xFF0000FF,
+        component_selection_color: 0x00FF00FF,
+        ..ChromeState::default()
+    };
+
+    let viewport = vp(1.0, 1.0);
+    let fonts = FontStore::default();
+    paint_chrome(
+        surface.canvas(),
+        &hover(5.0, false),
+        &viewport,
+        &fonts,
+        false,
+    );
+    paint_chrome(
+        surface.canvas(),
+        &hover(45.0, true),
+        &viewport,
+        &fonts,
+        false,
+    );
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32| -> [u8; 4] {
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, 5),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        pixel
+    };
+
+    let ordinary = read(17);
+    let component = read(57);
+    assert!(
+        ordinary[0] > ordinary[1],
+        "ordinary hover is not red: {ordinary:?}"
+    );
+    assert!(
+        component[1] > component[0],
+        "component hover is not green: {component:?}"
+    );
+}
+
+#[test]
+fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
+    use crate::scene::chrome_state::ChromeSelection;
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((96, 80)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let chrome = ChromeState {
+        selection: vec![ChromeSelection {
+            bbox: ChromeBox {
+                x: 40.0,
+                y: 16.0,
+                w: 12.0,
+                h: 12.0,
+                rotation: 0.0,
+                skew: 0.0,
+            },
+            uses_component_accent: false,
+            is_primary: true,
+            show_handles: false,
+            is_drop_target: false,
+            handle_mask: 0,
+        }],
+        component_set_outlines: vec![ChromeBox {
+            x: 16.0,
+            y: 16.0,
+            w: 64.0,
+            h: 48.0,
+            rotation: 0.0,
+            skew: 0.0,
+        }],
+        selection_color: 0xFF0000FF,
+        component_selection_color: 0x9747FFFF,
+        ..ChromeState::default()
+    };
+
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::default(),
+        false,
+    );
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32, y: i32| -> [u8; 4] {
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut pixel,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow,
+        ));
+        pixel
+    };
+
+    assert_eq!(
+        read(16, 16),
+        [255, 255, 255, 255],
+        "rounded corner must be cut away"
+    );
+    assert_eq!(
+        read(48, 40),
+        [255, 255, 255, 255],
+        "wrapper must not fill its interior"
+    );
+
+    let top_edge: Vec<_> = (24..73).map(|x| read(x, 16)).collect();
+    assert!(
+        top_edge.iter().any(|pixel| pixel[2] > pixel[0]),
+        "a dash on the top edge must use the purple component accent",
+    );
+    assert!(
+        top_edge.iter().any(|pixel| *pixel == [255, 255, 255, 255]),
+        "the top edge must contain a real gap between dashes",
+    );
+
+    let overlap = read(46, 16);
+    assert!(
+        overlap[0] > overlap[2],
+        "ordinary red selection must paint above the purple persistent wrapper: {overlap:?}",
+    );
+}
+
+#[test]
+fn component_set_outline_style_scales_with_canvas_zoom() {
+    use skia_safe::surfaces;
+
+    #[derive(Debug)]
+    struct Metrics {
+        dash: usize,
+        gap: usize,
+        stroke_coverage: usize,
+        corner_distance_squared: usize,
+    }
+
+    let measure = |scale: f32| -> Metrics {
+        let mut surface = surfaces::raster_n32_premul((384, 256)).expect("raster surface");
+        surface.canvas().clear(Color::WHITE);
+
+        let chrome = ChromeState {
+            component_set_outlines: vec![ChromeBox {
+                x: 32.0,
+                y: 32.0,
+                w: 128.0,
+                h: 64.0,
+                rotation: 0.0,
+                skew: 0.0,
+            }],
+            component_selection_color: 0x9747FFFF,
+            ..ChromeState::default()
+        };
+
+        paint_chrome(
+            surface.canvas(),
+            &chrome,
+            &vp(scale, 1.0),
+            &FontStore::default(),
+            false,
+        );
+
+        let image = surface.image_snapshot();
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let read = |x: i32, y: i32| -> [u8; 4] {
+            let mut pixel = [0u8; 4];
+            assert!(image.read_pixels(
+                &info,
+                &mut pixel,
+                4,
+                (x, y),
+                skia_safe::image::CachingHint::Allow,
+            ));
+            pixel
+        };
+        let is_accent = |x: i32, y: i32| {
+            let pixel = read(x, y);
+            pixel[2] > pixel[0]
+        };
+
+        let top = (32.0 * scale) as i32;
+        let scan_start = (64.0 * scale) as i32;
+        let scan_end = (128.0 * scale) as i32;
+        let mut longest_dash = 0;
+        let mut longest_gap = 0;
+        let mut current = 0;
+        let mut current_is_dash = is_accent(scan_start, top);
+        let mut run_start = scan_start;
+        let mut dash_sample_x = None;
+
+        for x in scan_start..=scan_end {
+            let accent = is_accent(x, top);
+            if accent == current_is_dash {
+                current += 1;
+            } else {
+                if current_is_dash {
+                    if current > longest_dash {
+                        longest_dash = current;
+                        dash_sample_x = Some(run_start + current as i32 / 2);
+                    }
+                } else {
+                    longest_gap = longest_gap.max(current);
+                }
+                current = 1;
+                current_is_dash = accent;
+                run_start = x;
+            }
+        }
+        if current_is_dash {
+            if current > longest_dash {
+                longest_dash = current;
+                dash_sample_x = Some(run_start + current as i32 / 2);
+            }
+        } else {
+            longest_gap = longest_gap.max(current);
+        }
+
+        let dash_sample_x = dash_sample_x.expect("top edge must contain a dash");
+        let stroke_coverage = ((top - 8)..=(top + 8))
+            .map(|y| {
+                let pixel = read(dash_sample_x, y);
+                pixel[2].saturating_sub(pixel[0]) as usize
+            })
+            .sum();
+
+        let corner = (32.0 * scale) as i32;
+        let corner_limit = (24.0 * scale) as i32;
+        let mut corner_distance_squared = None;
+        for x in corner..=corner + corner_limit {
+            for y in corner..=corner + corner_limit {
+                if is_accent(x, y) {
+                    let dx = (x - corner) as usize;
+                    let dy = (y - corner) as usize;
+                    let distance_squared = dx * dx + dy * dy;
+                    corner_distance_squared = Some(
+                        corner_distance_squared.map_or(distance_squared, |current: usize| {
+                            current.min(distance_squared)
+                        }),
+                    );
+                }
+            }
+        }
+        let corner_distance_squared =
+            corner_distance_squared.expect("rounded corner must contain outline pixels");
+
+        Metrics {
+            dash: longest_dash,
+            gap: longest_gap,
+            stroke_coverage,
+            corner_distance_squared,
+        }
+    };
+
+    let at_1x = measure(1.0);
+    let at_2x = measure(2.0);
+
+    assert!(
+        at_2x.dash >= at_1x.dash * 2 - 2,
+        "dash must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
+    );
+    assert!(
+        at_2x.gap >= at_1x.gap * 2 - 2,
+        "gap must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
+    );
+    assert!(
+        at_2x.stroke_coverage >= at_1x.stroke_coverage * 2 - 4,
+        "stroke must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
+    );
+    assert!(
+        at_2x.corner_distance_squared >= at_1x.corner_distance_squared * 3,
+        "corner radius must scale with zoom: 1x={at_1x:?}, 2x={at_2x:?}",
+    );
 }
 
 #[test]
@@ -229,7 +635,10 @@ fn pen_rubber_band_paints_a_line() {
     // The rubber band is blue at ~0.4 alpha over white → blue channel stays
     // high, red is pulled down below the white 255.
     assert!(px[2] > 200, "rubber-band midpoint blue channel low: {px:?}");
-    assert!(px[0] < 230, "rubber-band midpoint not tinted (still white): {px:?}");
+    assert!(
+        px[0] < 230,
+        "rubber-band midpoint not tinted (still white): {px:?}"
+    );
 }
 
 /// The pen hint-ring + connect cross paint near a vertex anchor. GPU-free:
@@ -310,8 +719,20 @@ fn layout_grid_bands_fill_inside_not_gap() {
     // red so the tint is unambiguous over white (the real overlay uses low
     // alpha; opacity handling is Skia's, not this test's concern).
     let grids = vec![
-        ChromeLayoutGrid { x: 8.0, y: 8.0, w: 12.0, h: 48.0, color: 0xFF0000FF },
-        ChromeLayoutGrid { x: 40.0, y: 8.0, w: 12.0, h: 48.0, color: 0xFF0000FF },
+        ChromeLayoutGrid {
+            x: 8.0,
+            y: 8.0,
+            w: 12.0,
+            h: 48.0,
+            color: 0xFF0000FF,
+        },
+        ChromeLayoutGrid {
+            x: 40.0,
+            y: 8.0,
+            w: 12.0,
+            h: 48.0,
+            color: 0xFF0000FF,
+        },
     ];
     draw_layout_grids(surface.canvas(), &grids, &v);
 
@@ -336,13 +757,23 @@ fn layout_grid_bands_fill_inside_not_gap() {
 
     // Inside band A (x=14) → red (r high, g/b low).
     let in_a = read(14, 32);
-    assert!(in_a[0] > 200 && in_a[1] < 60 && in_a[2] < 60, "band A not red: {in_a:?}");
+    assert!(
+        in_a[0] > 200 && in_a[1] < 60 && in_a[2] < 60,
+        "band A not red: {in_a:?}"
+    );
     // In the gap (x=30) → still white (unpainted).
     let gap = read(30, 32);
-    assert_eq!(gap, [255, 255, 255, 255], "gap between bands must stay white: {gap:?}");
+    assert_eq!(
+        gap,
+        [255, 255, 255, 255],
+        "gap between bands must stay white: {gap:?}"
+    );
     // Inside band B (x=46) → red.
     let in_b = read(46, 32);
-    assert!(in_b[0] > 200 && in_b[1] < 60 && in_b[2] < 60, "band B not red: {in_b:?}");
+    assert!(
+        in_b[0] > 200 && in_b[1] < 60 && in_b[2] < 60,
+        "band B not red: {in_b:?}"
+    );
 }
 
 #[test]
@@ -354,6 +785,7 @@ fn rotated_box_corners_form_a_quad() {
         w: 100.0,
         h: 40.0,
         rotation: std::f32::consts::FRAC_PI_2,
+        skew: 0.0,
     };
     let corners = device_corners(&b, &vp(1.0, 1.0));
     // All four corners distinct (a non-degenerate quad).
@@ -365,6 +797,105 @@ fn rotated_box_corners_form_a_quad() {
                 "corners {i} and {j} coincide"
             );
         }
+    }
+}
+
+/// A SHEARED selection box must project to the SAME parallelogram the body
+/// paints — the whole reason `skew` rides the chrome wire.
+///
+/// The oracle is the body's own local matrix (`local_affine`, the tile-indexing
+/// twin of the paint matrix), fed the identical box. Deriving the expected
+/// corners here by hand would just be a second copy of the shear convention,
+/// and a sign error would land in both.
+///
+/// The fixture is turned AND sheared, at an angle that is neither 0 (where a
+/// shear cannot be told from an unsheared box) nor 45° (where `sin` and `cos`
+/// coincide and a swapped pair passes), with `w != h` so a transposed axis
+/// cannot pass either.
+#[test]
+fn a_sheared_selection_box_projects_to_the_bodys_parallelogram() {
+    use crate::scene::modifiers::EffectiveLocal;
+    use crate::scene::shapes_pool::local_affine;
+
+    let b = ChromeBox {
+        x: 30.0,
+        y: 70.0,
+        w: 160.0,
+        h: 90.0,
+        rotation: 33.0f32.to_radians(),
+        skew: -21.0f32.to_radians(),
+    };
+    // Same geometry, the body's way: `local_affine` takes DEGREES.
+    let eff = EffectiveLocal {
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: b.h,
+        rotation: b.rotation.to_degrees(),
+        skew: b.skew.to_degrees(),
+        flip_horizontal: false,
+        corner_radius: [0.0; 4],
+    };
+    let body = local_affine(&eff);
+
+    // Identity viewport (scale 1, dpr 1, no pan) so device px ARE world units.
+    let got = device_corners(&b, &vp(1.0, 1.0));
+    for (i, (lx, ly)) in [(0.0, 0.0), (b.w, 0.0), (b.w, b.h), (0.0, b.h)]
+        .into_iter()
+        .enumerate()
+    {
+        let expected = body.map_point(lx, ly);
+        assert!(
+            (got[i].0 - expected.0).abs() < 1e-3 && (got[i].1 - expected.1).abs() < 1e-3,
+            "corner {i}: chrome {:?} vs body {:?}",
+            got[i],
+            expected
+        );
+    }
+
+    // …and the case is not vacuous: an unsheared box of the same size and
+    // rotation lands somewhere else entirely.
+    let unsheared = ChromeBox {
+        skew: 0.0,
+        ..b.clone()
+    };
+    let plain = device_corners(&unsheared, &vp(1.0, 1.0));
+    assert!(
+        (plain[3].0 - got[3].0).abs() > 1.0 || (plain[3].1 - got[3].1).abs() > 1.0,
+        "the shear must move the bottom-left corner"
+    );
+}
+
+/// `skew == 0` must leave a box bit-for-bit where it was before the field
+/// existed — `sin 0` / `cos 0` are exactly `0` / `1`, so the shear factor is the
+/// exact identity and every unsheared outline is untouched.
+#[test]
+fn an_unsheared_box_is_unmoved_by_the_shear_factor() {
+    let b = ChromeBox {
+        x: 12.5,
+        y: -3.25,
+        w: 77.0,
+        h: 41.0,
+        rotation: 0.4,
+        skew: 0.0,
+    };
+    let cx = b.x + b.w * 0.5;
+    let cy = b.y + b.h * 0.5;
+    let (sin, cos) = b.rotation.sin_cos();
+    let rotate = |px: f32, py: f32| -> (f32, f32) {
+        let ox = px - cx;
+        let oy = py - cy;
+        (cx + ox * cos - oy * sin, cy + ox * sin + oy * cos)
+    };
+    let want = [
+        rotate(b.x, b.y),
+        rotate(b.x + b.w, b.y),
+        rotate(b.x + b.w, b.y + b.h),
+        rotate(b.x, b.y + b.h),
+    ];
+    let got = device_corners(&b, &vp(1.0, 1.0));
+    for i in 0..4 {
+        assert_eq!(got[i], want[i], "corner {i} moved");
     }
 }
 
@@ -450,4 +981,24 @@ fn corner_handle_with_ordinary_dimensions_still_paints() {
     // pixel-wise by `draw_chrome_corner_radius` in `testing.rs`'s golden —
     // this is just the no-panic half of that same claim, cheaply).
     decode_and_paint_corner_handle(100.0, 50.0);
+}
+
+#[test]
+fn corner_handle_position_uses_the_box_shear() {
+    let handles = ChromeCornerHandles {
+        bbox: ChromeBox {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 80.0,
+            rotation: 0.0,
+            skew: 30.0f32.to_radians(),
+        },
+        radii: [10.0; 4],
+    };
+
+    let (x, y) = corner_handle_world_position(&handles, 0, 0.0);
+
+    assert!((x - -5.0).abs() < 0.0001, "x = {x}");
+    assert!((y - 14.019_238).abs() < 0.0001, "y = {y}");
 }

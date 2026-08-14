@@ -2,8 +2,13 @@ import { browser } from "@wdio/globals";
 
 import { actionFailure, recordAction } from "./actionTrace.ts";
 import { inputAdapterKey, type InputAdapterKey } from "../runtime/adapters.ts";
-import { createControlActivation } from "./controlActivation.ts";
 import {
+  createControlActivation,
+  type ControlActivationOptions,
+  type ControlElement,
+} from "./controlActivation.ts";
+import {
+  beginDragByGesture,
   dragAndCancelGesture,
   dragByGesture,
   dragGesture,
@@ -23,13 +28,21 @@ import type { InputBinding } from "./binding.ts";
 import {
   createInputComposer,
   type InputComposer,
-  type InputSequenceExecutor,
+  type InputProgramExecutor,
 } from "./composer.ts";
-import type { InputSequence, PointerSequenceInputSource } from "./sequence.ts";
-import { viewportPoint } from "./sequence.ts";
 import {
-  createInputSequenceTransport,
-  performInputSequence,
+  encodeW3cInputProgram,
+  type W3cPointerInputSource,
+} from "./encoding/w3c.ts";
+import {
+  requiredCapabilities,
+  viewportPoint,
+  type InputProgram,
+} from "./program.ts";
+import {
+  beginInputProgram,
+  createInputProgramTransport,
+  performInputProgram,
 } from "./transport/transport.ts";
 import type { Keyboard } from "./keyboard.ts";
 import { createKeyboard } from "./keyboard.ts";
@@ -46,6 +59,8 @@ import {
   type E2ETarget,
 } from "../runtime/target.ts";
 import { createTouchInputBinding } from "./touch.ts";
+import type { AutomationProfile } from "../runtime/automationProfile.ts";
+import { releaseAllInputActions } from "./transport/lifecycle.ts";
 
 export {
   CENTER,
@@ -55,7 +70,7 @@ export {
   type Rect,
   type RelativePoint,
 } from "./geometry.ts";
-export { viewportPoint, type ViewportPoint } from "./sequence.ts";
+export { viewportPoint, type ViewportPoint } from "./program.ts";
 export type {
   BoundsDragOptions,
   ClickOptions,
@@ -88,10 +103,11 @@ export class InputUnavailableError extends Error {
 }
 
 function requireSinglePointerSource(
-  sequence: InputSequence,
-): PointerSequenceInputSource {
-  const [source] = sequence.sources;
-  if (sequence.sources.length !== 1 || source?.type !== "pointer") {
+  program: InputProgram,
+): W3cPointerInputSource {
+  const sources = encodeW3cInputProgram(program);
+  const [source] = sources;
+  if (sources.length !== 1 || source?.type !== "pointer") {
     throw new Error(
       "Single-pointer input fallback requires exactly one pointer source",
     );
@@ -99,11 +115,11 @@ function requireSinglePointerSource(
   return source;
 }
 
-export async function performSinglePointerSequence(
+export async function performSinglePointerProgram(
   binding: InputBinding,
-  sequence: InputSequence,
+  program: InputProgram,
 ): Promise<void> {
-  await binding.perform(requireSinglePointerSource(sequence));
+  await binding.perform(requireSinglePointerSource(program));
 }
 
 async function performPinchWithTrace(
@@ -131,7 +147,10 @@ async function performPinchWithTrace(
 }
 
 export interface PointerInput {
-  clickControl(element: WebdriverIO.Element): Promise<void>;
+  clickControl(
+    element: ControlElement,
+    options?: ControlActivationOptions,
+  ): Promise<void>;
   movePointerTo(bounds: Rect, at?: RelativePoint): Promise<void>;
   clickBounds(bounds: Rect, options?: ClickOptions): Promise<void>;
   doubleClick(bounds: Rect, options?: ClickOptions): Promise<void>;
@@ -143,6 +162,11 @@ export interface PointerInput {
     delta: Point,
     options?: GestureOptions,
   ): Promise<void>;
+  beginDragBoundsBy(
+    bounds: Rect,
+    delta: Point,
+    options?: GestureOptions,
+  ): Promise<HeldPointerGesture>;
   dragBoundsThrough(
     bounds: Rect,
     points: readonly RelativePoint[],
@@ -158,33 +182,39 @@ export interface PointerInput {
   sequence(): InputComposer;
 }
 
+export interface HeldPointerGesture {
+  release(): Promise<void>;
+}
+
 export interface Input extends PointerInput {
   readonly keyboard: Keyboard;
+  releaseAll(): Promise<void>;
 }
 
 type NamedExecutorFactory = (options: {
   readonly adapterKey: InputAdapterKey;
-  readonly executeSequence: InputSequenceExecutor;
+  readonly executeProgram: InputProgramExecutor;
   readonly binding?: InputBinding;
-}) => InputSequenceExecutor;
+}) => InputProgramExecutor;
+
+const MACOS_BUNDLE_ID = "com.glaze.editor";
 
 const NAMED_EXECUTOR_POLICIES = Object.freeze({
-  "web-bidi": ({ executeSequence }) => executeSequence,
-  "macos-w3c": ({ executeSequence }) => executeSequence,
+  "web-bidi": ({ executeProgram }) => executeProgram,
+  "macos-native-pointer": ({ executeProgram }) => executeProgram,
+  "macos-w3c": ({ executeProgram }) => executeProgram,
   "appium-touch":
     ({ adapterKey, binding }) =>
-    async (sequence) => {
+    async (program) => {
       if (binding === undefined) {
         throw new Error("appium-touch named input requires its input binding");
       }
       try {
-        await performSinglePointerSequence(binding, sequence);
+        await performSinglePointerProgram(binding, program);
       } catch (error: unknown) {
-        if (
-          sequence.sources.length !== 1 ||
-          sequence.sources[0]?.type !== "pointer"
-        ) {
-          throw new InputUnavailableError(adapterKey, sequence.id, error);
+        const capabilities = requiredCapabilities(program);
+        if (capabilities.length !== 1 || capabilities[0] !== "pointer") {
+          throw new InputUnavailableError(adapterKey, program.id, error);
         }
         throw error;
       }
@@ -200,46 +230,95 @@ function destinationPoint(bounds: Rect, destination: DragDestination) {
   );
 }
 
-export function createInput(target: Readonly<E2ETarget>): Input {
-  const pointerAdapterKey = inputAdapterKey(target, "pointer");
+export function createInput(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Input {
+  const pointerAdapterKey = inputAdapterKey(
+    target,
+    automationProfile,
+    "pointer",
+  );
   const touchBinding =
     pointerAdapterKey === "appium-touch"
       ? createTouchInputBinding(browser)
       : undefined;
-  const transports = new Map<
-    string,
-    ReturnType<typeof createInputSequenceTransport>
-  >();
 
-  const executeSequence: InputSequenceExecutor = async (sequence) => {
-    const capabilityKey = sequence.requiredCapabilities.join("\u0000");
-    let transport = transports.get(capabilityKey);
-    if (transport === undefined) {
-      try {
-        transport = createInputSequenceTransport(target, sequence, browser);
-      } catch (error: unknown) {
-        throw new InputUnavailableError(pointerAdapterKey, sequence.id, error);
-      }
-      transports.set(capabilityKey, transport);
+  // Resolve every program independently: Mac2 transport selection depends on
+  // the exact action shape (for example Shift+pointer versus Space+pointer),
+  // not only on its required capability set. The transport factories are
+  // stateless; native capability negotiation remains cached by the service.
+  const executeProgram: InputProgramExecutor = async (program) => {
+    let transport: ReturnType<typeof createInputProgramTransport>;
+    try {
+      transport = createInputProgramTransport(
+        target,
+        automationProfile,
+        program,
+        browser,
+      );
+    } catch (error: unknown) {
+      throw new InputUnavailableError(pointerAdapterKey, program.id, error);
     }
-    await performInputSequence(transport, sequence);
+
+    // Validate the route before touching the driver. Unsupported mixed-input
+    // programs must keep failing without foregrounding or dispatching anything.
+    transport.validate?.(program);
+
+    const capabilities = requiredCapabilities(program);
+    if (
+      automationProfile.id === "macos-mac2" &&
+      (capabilities.includes("pointer") ||
+        capabilities.includes("scrollWheel"))
+    ) {
+      await browser.execute("macos: activateApp", {
+        bundleId: MACOS_BUNDLE_ID,
+      });
+    }
+
+    await performInputProgram(transport, program);
+  };
+
+  const beginHeldProgram = async (
+    program: InputProgram,
+  ): Promise<HeldPointerGesture> => {
+    try {
+      const transport = createInputProgramTransport(
+        target,
+        automationProfile,
+        program,
+        browser,
+      );
+      // `beginInputProgram` performs only the synchronous support check here.
+      // Return its promise without awaiting so driver perform/cleanup failures
+      // retain their protocol identity instead of becoming "unavailable".
+      return beginInputProgram(transport, program);
+    } catch (error: unknown) {
+      throw new InputUnavailableError(pointerAdapterKey, program.id, error);
+    }
   };
 
   const executeNamed = NAMED_EXECUTOR_POLICIES[pointerAdapterKey]({
     adapterKey: pointerAdapterKey,
-    executeSequence,
+    executeProgram,
     ...(touchBinding === undefined ? {} : { binding: touchBinding }),
   });
-  const controlActivation = createControlActivation(pointerAdapterKey, {
+  const controlActivation = createControlActivation(target, automationProfile, {
     driver: browser,
-    executeSequence,
+    executeProgram,
     ...(touchBinding === undefined ? {} : { touchBinding }),
   });
 
   return Object.freeze({
-    keyboard: createKeyboard(executeSequence),
-    async clickControl(element: WebdriverIO.Element): Promise<void> {
-      const activation = await controlActivation.prepare(element);
+    keyboard: createKeyboard(executeProgram),
+    async releaseAll(): Promise<void> {
+      await releaseAllInputActions(automationProfile, browser);
+    },
+    async clickControl(
+      element: ControlElement,
+      options: ControlActivationOptions = {},
+    ): Promise<void> {
+      const activation = await controlActivation.prepare(element, options);
       await activation.activate();
     },
     async movePointerTo(
@@ -278,6 +357,14 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       const sequence = dragByGesture(start, delta, options);
       await executeNamed(sequence);
     },
+    async beginDragBoundsBy(
+      bounds: Rect,
+      delta: Point,
+      options: GestureOptions = {},
+    ): Promise<HeldPointerGesture> {
+      const start = pointInBounds(bounds);
+      return beginHeldProgram(beginDragByGesture(start, delta, options));
+    },
     async dragBoundsThrough(
       bounds: Rect,
       points: readonly RelativePoint[],
@@ -305,7 +392,11 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       if (!supportsCapability(target, "multiTouch")) {
         throw new CapabilityUnavailableError("multiTouch", target.id);
       }
-      const bindingKey = inputAdapterKey(target, "multiTouch");
+      const bindingKey = inputAdapterKey(
+        target,
+        automationProfile,
+        "multiTouch",
+      );
       const binding =
         bindingKey === pointerAdapterKey && touchBinding !== undefined
           ? touchBinding
@@ -325,7 +416,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       );
     },
     sequence(): InputComposer {
-      return createInputComposer(executeSequence);
+      return createInputComposer(executeProgram);
     },
   });
 }

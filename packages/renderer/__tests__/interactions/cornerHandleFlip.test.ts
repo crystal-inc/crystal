@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toVisualCornerOrder } from '../../src/interactions/helpers/selectionHitGeometry';
+import { toVisualCornerOrder } from '../../src/selection/cornerGeometry';
 import { cornerHandleScreenPositions } from '../../src/interactions/helpers/chromeHitTest';
 
 /**
@@ -38,7 +38,10 @@ describe('cornerHandleScreenPositions box corners are flip-invariant', () => {
   };
 
   it('places the four handles at the four box corners regardless of flip', () => {
-    const handles = cornerHandleScreenPositions({ ...base, radii: [0, 0, 0, 0] });
+    const handles = cornerHandleScreenPositions({
+      ...base,
+      radii: [0, 0, 0, 0],
+    });
     expect(handles).toHaveLength(4);
     // handle 0 = box TL (left half), handle 1 = box TR (right half).
     const tl = handles.find((h) => h.cornerIndex === 0)!;

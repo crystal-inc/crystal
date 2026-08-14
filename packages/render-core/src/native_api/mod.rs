@@ -1,1534 +1,102 @@
-//! Native driver: a render thread that OWNS a `RenderState` behind a channel
-//! that mirrors the wasm export surface (`wasm_api.rs`). The Tauri/native shell
-//! constructs a `RenderHost`, then calls the export-twin methods — fire-and-forget
-//! for the void exports (`set_viewport`, `register_font`, …) and blocking
-//! request-reply for the value-returning ones (`apply_deltas`, `sample_pixels`,
-//! the text read-backs, …). The loop is render-on-demand: it parks on `recv`
-//! when idle (zero frames) and renders only after a message implies a possible
-//! visual change.
-//!
-//! Design mirrors the wasm shim's split of responsibility: this module owns the
-//! thread + channel boundary; every `RenderState` method it calls is the SAME
-//! cross-target method the wasm exports forward to (zero render logic here).
-//!
-//! ## Why a thread (and not a thread-local like wasm)
-//! On web the render runs on the main thread (the D0c verdict). Native Metal runs
-//! render OFF the input thread — the whole point of this driver. So the state
-//! lives on a dedicated thread; callers talk to it over `mpsc`.
-//!
-//! ## Determinism (read-backs)
-//! A read-back (`sample_pixels`, the text queries, the metrics) reads state a
-//! pending render would change. When the state is dirty the loop renders-until-
-//! `Full` BEFORE answering (see [`Msg::is_readback`]) — so a caller that does
-//! `apply_deltas(...)` then `sample_pixels(...)` reads the rendered frame without
-//! a `wait_idle` API. Over-rendering one frame on a pure read-back is acceptable
-//! v1.
-//!
-//! ## Liveness
-//! Any channel error (thread panicked / dropped its receiver) surfaces as
-//! `Err(HostDead)` from every method — there is no `-9` "no state" path inside a
-//! LIVE host (that wasm code only fired before `init_gl`; here the state is built
-//! before the host handle exists). The shell maps `HostDead` to the wasm-fallback
-//! path (Phase 2/3).
+//! Thread-safe native render host and its ordered render-loop protocol.
 
+mod export_replies;
+mod frame_commit;
 mod frame_target;
+mod host;
+mod r#loop;
 mod messages;
 
 pub use frame_target::{FrameTarget, OffscreenTarget};
+pub use host::{
+    BuiltTarget, ExportTicket, HostConfig, HostDead, RenderDrivePolicy, RenderHost,
+    RenderHostCancellation, RenderSettleError, RenderSettleEvidence, RenderSettleStatus, ResizeFn,
+    SpawnError,
+};
+#[cfg(feature = "test-seams")]
+pub use host::RegistrationAckGate;
+pub use messages::{PdfExport, PdfExportOutcome};
 
-use std::cell::Cell;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::thread::JoinHandle;
-use std::time::Duration;
-
+#[cfg(test)]
+use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};
+#[cfg(test)]
+use crate::render::InstantClock;
+#[cfg(test)]
+use messages::Msg;
+#[cfg(test)]
+use r#loop::{
+    receive_strategy, render_until_full, reply_empty_to_unready_readback, run_thread,
+    ReceiveStrategy,
+};
+#[cfg(test)]
 use skia_safe::gpu::DirectContext;
-use skia_safe::Surface;
-
-use crate::render::{Clock, InstantClock, RenderState, Viewport};
-use messages::{Msg, Reply};
-
-/// Rebuilds the screen surface at a new device size (the `resize_surface` twin).
-/// Receives `RenderState`'s OWN context (surfaces are context-bound) plus the new
-/// `(width, height)`; returns `None` if the wrap fails (old surface kept).
-pub type ResizeFn = Box<dyn FnMut(&mut DirectContext, i32, i32) -> Option<Surface>>;
-
-/// Construction config for the render thread.
-pub struct HostConfig {
-    /// Initial viewport (its `surface_w/h` must match the built screen surface).
-    pub viewport: Viewport,
-    /// VRAM budget; `None` uses [`crate::budget::VramBudget::default`].
-    pub budget: Option<crate::budget::VramBudget>,
-    /// Per-frame timeslice budget in ms (the wasm shell passes 16.0).
-    pub frame_budget_ms: f64,
-    /// Autonomous visible rendering or detached explicit bounded drive.
-    pub render_drive: RenderDrivePolicy,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RenderDrivePolicy {
-    Autonomous,
-    Explicit,
-}
-
-struct RenderLoopPolicy {
-    frame_budget_ms: f64,
-    render_drive: RenderDrivePolicy,
-    registration_ack: RegistrationAckHook,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RenderSettleStatus {
-    Full,
-    Exhausted,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RenderSettleEvidence {
-    pub status: RenderSettleStatus,
-    pub frames: u32,
-    pub elapsed_ms: f64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RenderSettleError {
-    InvalidBudget,
-    BackgroundUnready,
-    Cancelled,
-    HostDead,
-    WrongDrivePolicy,
-}
-
-#[cfg(feature = "test-seams")]
-#[derive(Clone, Default)]
-pub struct RegistrationAckGate {
-    inner: Arc<(Mutex<RegistrationAckGateState>, Condvar)>,
-}
-
-#[cfg(feature = "test-seams")]
-#[derive(Clone, Copy)]
-enum RegistrationAckAction {
-    Continue,
-    Panic,
-}
-
-#[cfg(feature = "test-seams")]
-#[derive(Default)]
-struct RegistrationAckGateState {
-    entered: usize,
-    actions: Vec<RegistrationAckAction>,
-}
-
-#[cfg(feature = "test-seams")]
-impl RegistrationAckGate {
-    pub fn wait_until_entered(&self, count: usize, timeout: Duration) -> bool {
-        let (mutex, changed) = &*self.inner;
-        let state = mutex.lock().unwrap_or_else(|error| error.into_inner());
-        let (state, _) = changed
-            .wait_timeout_while(state, timeout, |state| state.entered < count)
-            .unwrap_or_else(|error| error.into_inner());
-        state.entered >= count
-    }
-
-    pub fn release_next(&self) {
-        self.push_action(RegistrationAckAction::Continue);
-    }
-
-    pub fn panic_next(&self) {
-        self.push_action(RegistrationAckAction::Panic);
-    }
-
-    fn push_action(&self, action: RegistrationAckAction) {
-        let (mutex, changed) = &*self.inner;
-        let mut state = mutex.lock().unwrap_or_else(|error| error.into_inner());
-        state.actions.push(action);
-        changed.notify_all();
-    }
-
-    fn block_after_registration(&self) {
-        let (mutex, changed) = &*self.inner;
-        let mut state = mutex.lock().unwrap_or_else(|error| error.into_inner());
-        let action_index = state.entered;
-        state.entered += 1;
-        changed.notify_all();
-        while state.actions.len() <= action_index {
-            state = changed
-                .wait(state)
-                .unwrap_or_else(|error| error.into_inner());
-        }
-        let action = state.actions[action_index];
-        drop(state);
-        match action {
-            RegistrationAckAction::Continue => {}
-            RegistrationAckAction::Panic => panic!("injected registration acknowledgement panic"),
-        }
-    }
-}
-
-type RegistrationAckHook = Option<Arc<dyn Fn() + Send + Sync>>;
-
-/// Everything the builder closure hands back — created ON the render thread
-/// because `DirectContext` / `Surface` / the `FrameTarget` are !Send.
-pub struct BuiltTarget {
-    /// The GPU context. `RenderState` is built from a clone of this; the loop
-    /// keeps this handle for `begin_frame` / `end_frame`.
-    pub ctx: DirectContext,
-    /// The initial on-screen (or offscreen) surface `RenderState` renders into.
-    pub screen: Surface,
-    /// The per-frame surface lifecycle (offscreen flush, or on-screen swap+present).
-    pub target: Box<dyn FrameTarget>,
-    /// Rebuilds the screen surface at a new size (the `resize_surface` twin).
-    pub resize: ResizeFn,
-}
-
-const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ReceiveStrategy {
-    Block,
-    Poll,
-    Retry,
-}
-
-fn receive_strategy(
-    dirty: bool,
-    has_background: bool,
-    retry_after_missing_drawable: bool,
-) -> ReceiveStrategy {
-    if !dirty || !has_background {
-        ReceiveStrategy::Block
-    } else if retry_after_missing_drawable {
-        ReceiveStrategy::Retry
-    } else {
-        ReceiveStrategy::Poll
-    }
-}
-
-/// The render thread refused to start (the builder returned `None` — no target
-/// could be constructed, e.g. no Metal device).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SpawnError;
-
-/// The render thread is gone (panicked or shut down). Every method returns this
-/// once the thread is unreachable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HostDead;
-
-#[derive(Debug)]
-struct RenderHostControlState {
-    cancel_requested: bool,
-    work_active: bool,
-    thread_alive: bool,
-}
-
-#[derive(Debug)]
-struct RenderHostControl {
-    state: Mutex<RenderHostControlState>,
-    work_finished: Condvar,
-}
-
-fn control_state(control: &RenderHostControl) -> MutexGuard<'_, RenderHostControlState> {
-    control
-        .state
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-#[derive(Clone, Debug)]
-pub struct RenderHostCancellation {
-    control: Arc<RenderHostControl>,
-}
-
-impl RenderHostCancellation {
-    pub fn request_cancel(&self) {
-        let mut state = control_state(&self.control);
-        state.cancel_requested = true;
-        self.control.work_finished.notify_all();
-    }
-
-    pub fn wait_until_quiescent(&self) {
-        let mut state = control_state(&self.control);
-        while state.work_active && state.thread_alive {
-            state = self
-                .control
-                .work_finished
-                .wait(state)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-        }
-    }
-
-    pub fn cancel_and_wait(&self) {
-        self.request_cancel();
-        self.wait_until_quiescent();
-    }
-
-    pub fn is_cancelled(&self) -> bool {
-        control_state(&self.control).cancel_requested
-    }
-}
-
-struct RenderThreadLifetimeGuard {
-    control: Arc<RenderHostControl>,
-}
-
-impl RenderThreadLifetimeGuard {
-    fn start(control: Arc<RenderHostControl>) -> Self {
-        {
-            let mut state = control_state(&control);
-            state.thread_alive = true;
-            state.work_active = false;
-            control.work_finished.notify_all();
-        }
-        Self { control }
-    }
-}
-
-impl Drop for RenderThreadLifetimeGuard {
-    fn drop(&mut self) {
-        let mut state = control_state(&self.control);
-        state.thread_alive = false;
-        state.work_active = false;
-        self.control.work_finished.notify_all();
-    }
-}
-
-struct RenderWorkGuard {
-    control: Arc<RenderHostControl>,
-}
-
-impl RenderWorkGuard {
-    fn try_start(control: &Arc<RenderHostControl>) -> Option<Self> {
-        let mut state = control_state(control);
-        if state.cancel_requested || !state.thread_alive {
-            return None;
-        }
-        debug_assert!(!state.work_active);
-        state.work_active = true;
-        Some(Self {
-            control: Arc::clone(control),
-        })
-    }
-}
-
-impl Drop for RenderWorkGuard {
-    fn drop(&mut self) {
-        let mut state = control_state(&self.control);
-        state.work_active = false;
-        self.control.work_finished.notify_all();
-    }
-}
-
-/// A handle to the render thread. Cheap to hold; NOT `Clone` (there is one owner
-/// of the shutdown/join). Send messages via the export-twin methods.
-pub struct RenderHost {
-    tx: Sender<Msg>,
-    join: Option<JoinHandle<()>>,
-    /// Latches once the thread is known-unreachable so subsequent calls short-
-    /// circuit to `HostDead` without touching the channel.
-    dead: Cell<bool>,
-    control: Arc<RenderHostControl>,
-    render_drive: RenderDrivePolicy,
-}
-
-impl RenderHost {
-    /// Spawn the render thread, run `build` ON it (so the !Send target is
-    /// constructed thread-side), construct `RenderState`, and block until the
-    /// thread reports build success or failure.
-    pub fn spawn<F>(build: F, config: HostConfig) -> Result<RenderHost, SpawnError>
-    where
-        F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
-    {
-        Self::spawn_inner(build, config, None)
-    }
-
-    #[cfg(feature = "test-seams")]
-    pub fn spawn_with_registration_ack_gate<F>(
-        build: F,
-        config: HostConfig,
-        gate: RegistrationAckGate,
-    ) -> Result<RenderHost, SpawnError>
-    where
-        F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
-    {
-        let hook: Arc<dyn Fn() + Send + Sync> =
-            Arc::new(move || gate.block_after_registration());
-        Self::spawn_inner(build, config, Some(hook))
-    }
-
-    fn spawn_inner<F>(
-        build: F,
-        config: HostConfig,
-        registration_ack: RegistrationAckHook,
-    ) -> Result<RenderHost, SpawnError>
-    where
-        F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
-    {
-        let (tx, rx) = mpsc::channel::<Msg>();
-        let control = Arc::new(RenderHostControl {
-            state: Mutex::new(RenderHostControlState {
-                cancel_requested: false,
-                work_active: false,
-                thread_alive: false,
-            }),
-            work_finished: Condvar::new(),
-        });
-        let thread_control = Arc::clone(&control);
-        let render_drive = config.render_drive;
-        // Rendezvous: the caller learns build success/failure before it gets a
-        // handle. `sync_channel(0)` would also work; `(1)` avoids the sender
-        // blocking if the caller is momentarily slow to recv.
-        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), SpawnError>>(1);
-
-        let join = std::thread::Builder::new()
-            .name("render-core".to_string())
-            .spawn(move || {
-                let Some(built) = build() else {
-                    // No target — report failure and exit; the caller joins us.
-                    let _ = ready_tx.send(Err(SpawnError));
-                    return;
-                };
-                let BuiltTarget {
-                    ctx,
-                    screen,
-                    target,
-                    resize,
-                } = built;
-                let state = match config.budget {
-                    Some(b) => RenderState::with_budget(ctx.clone(), screen, config.viewport, b),
-                    None => RenderState::new(ctx.clone(), screen, config.viewport),
-                };
-                let _lifetime = RenderThreadLifetimeGuard::start(Arc::clone(&thread_control));
-                // Build succeeded — hand the caller its handle, then run the loop.
-                let _ = ready_tx.send(Ok(()));
-                run_thread(
-                    state,
-                    ctx,
-                    target,
-                    resize,
-                    RenderLoopPolicy {
-                        frame_budget_ms: config.frame_budget_ms,
-                        render_drive: config.render_drive,
-                        registration_ack,
-                    },
-                    rx,
-                    thread_control,
-                );
-            })
-            .map_err(|_| SpawnError)?;
-
-        match ready_rx.recv() {
-            Ok(Ok(())) => Ok(RenderHost {
-                tx,
-                join: Some(join),
-                dead: Cell::new(false),
-                control,
-                render_drive,
-            }),
-            // Builder failed or the thread died before reporting — join it so no
-            // zombie thread survives, then surface the error.
-            Ok(Err(e)) => {
-                let _ = join.join();
-                Err(e)
-            }
-            Err(_) => {
-                let _ = join.join();
-                Err(SpawnError)
-            }
-        }
-    }
-
-    /// Queue a fire-and-forget message. `HostDead` if the thread is unreachable.
-    fn send(&self, msg: Msg) -> Result<(), HostDead> {
-        if self.dead.get() {
-            return Err(HostDead);
-        }
-        let control = control_state(&self.control);
-        if control.cancel_requested || !control.thread_alive {
-            return Err(HostDead);
-        }
-        let result = self.tx.send(msg);
-        drop(control);
-        result.map_err(|_| {
-            self.dead.set(true);
-            HostDead
-        })
-    }
-
-    /// Send a request and block on its one-shot reply. `HostDead` on any channel
-    /// failure (thread gone before or during the round-trip).
-    fn request<T>(&self, make: impl FnOnce(Reply<T>) -> Msg) -> Result<T, HostDead> {
-        if self.dead.get() {
-            return Err(HostDead);
-        }
-        let (rtx, rrx) = mpsc::sync_channel::<T>(1);
-        let control = control_state(&self.control);
-        if control.cancel_requested || !control.thread_alive {
-            return Err(HostDead);
-        }
-        let sent = self.tx.send(make(rtx));
-        drop(control);
-        sent.map_err(|_| {
-            self.dead.set(true);
-            HostDead
-        })?;
-        rrx.recv().map_err(|_| {
-            self.dead.set(true);
-            HostDead
-        })
-    }
-
-    // ── export twins ─────────────────────────────────────────────────────────
-
-    pub fn apply_deltas(&self, buf: Vec<u8>) -> Result<i32, HostDead> {
-        self.request(|reply| Msg::ApplyDeltas { buf, reply })
-    }
-
-    pub fn register_asset(&self, id: u32, bytes: Vec<u8>) -> Result<(), HostDead> {
-        self.request(|reply| Msg::RegisterAsset { id, bytes, reply })
-    }
-
-    pub fn register_asset_rgba(
-        &self,
-        id: u32,
-        rgba: Vec<u8>,
-        width: u32,
-        height: u32,
-    ) -> Result<(), HostDead> {
-        self.request(|reply| Msg::RegisterAssetRgba {
-            id,
-            rgba,
-            width,
-            height,
-            reply,
-        })
-    }
-
-    pub fn unregister_asset(&self, id: u32) -> Result<(), HostDead> {
-        self.send(Msg::UnregisterAsset { id })
-    }
-
-    pub fn register_font(
-        &self,
-        id: u32,
-        bytes: Vec<u8>,
-        weight: u32,
-        style: u8,
-        flags: u8,
-    ) -> Result<(), HostDead> {
-        self.request(|reply| Msg::RegisterFont {
-            id,
-            bytes,
-            weight,
-            style,
-            flags,
-            reply,
-        })
-    }
-
-    pub fn set_viewport(
-        &self,
-        x: f32,
-        y: f32,
-        scale: f32,
-        width: f32,
-        height: f32,
-        dpr: f32,
-    ) -> Result<(), HostDead> {
-        self.send(Msg::SetViewport {
-            x,
-            y,
-            scale,
-            width,
-            height,
-            dpr,
-        })
-    }
-
-    pub fn resize_surface(&self, width: i32, height: i32) -> Result<i32, HostDead> {
-        self.request(|reply| Msg::ResizeSurface {
-            width,
-            height,
-            reply,
-        })
-    }
-
-    pub fn set_fast_mode(&self, on: bool) -> Result<(), HostDead> {
-        self.send(Msg::SetFastMode { on })
-    }
-
-    pub fn clear_fast_mode(&self) -> Result<(), HostDead> {
-        self.send(Msg::ClearFastMode)
-    }
-
-    pub fn set_debug_tiles(&self, on: bool) -> Result<(), HostDead> {
-        self.send(Msg::SetDebugTiles { on })
-    }
-
-    pub fn set_phantom_check(&self, on: bool) -> Result<(), HostDead> {
-        self.send(Msg::SetPhantomCheck { on })
-    }
-
-    pub fn set_background(
-        &self,
-        bg_color: u32,
-        dot_color: u32,
-        pattern: u32,
-    ) -> Result<(), HostDead> {
-        self.send(Msg::SetBackground {
-            bg_color,
-            dot_color,
-            pattern,
-        })
-    }
-
-    pub fn set_chrome(&self, buf: Vec<u8>) -> Result<(), HostDead> {
-        self.send(Msg::SetChrome { buf })
-    }
-
-    pub fn set_modifier(&self, id: u32, tx: f32, ty: f32) -> Result<(), HostDead> {
-        self.send(Msg::SetModifier { id, tx, ty })
-    }
-
-    pub fn set_modifier_box(
-        &self,
-        id: u32,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        rotation: f32,
-    ) -> Result<(), HostDead> {
-        self.send(Msg::SetModifierBox {
-            id,
-            x,
-            y,
-            w,
-            h,
-            rotation,
-        })
-    }
-
-    pub fn set_modifier_corner(&self, id: u32, radii: [f32; 4]) -> Result<(), HostDead> {
-        self.send(Msg::SetModifierCorner { id, radii })
-    }
-
-    pub fn clean_modifiers(&self) -> Result<(), HostDead> {
-        self.send(Msg::CleanModifiers)
-    }
-
-    pub fn saved_layer_count(&self) -> Result<u32, HostDead> {
-        self.request(|reply| Msg::SavedLayerCount { reply })
-    }
-
-    pub fn read_frame_metrics(&self) -> Result<Vec<u8>, HostDead> {
-        self.request(|reply| Msg::ReadFrameMetrics { reply })
-    }
-
-    pub fn caret_rect_for(&self, id: u32, pm_pos: u32) -> Result<[f32; 3], HostDead> {
-        self.request(|reply| Msg::CaretRectFor { id, pm_pos, reply })
-    }
-
-    pub fn selection_rects_for(&self, id: u32, from: u32, to: u32) -> Result<Vec<u8>, HostDead> {
-        self.request(|reply| Msg::SelectionRectsFor {
-            id,
-            from,
-            to,
-            reply,
-        })
-    }
-
-    pub fn pm_pos_at_point(&self, id: u32, x: f32, y: f32) -> Result<u32, HostDead> {
-        self.request(|reply| Msg::PmPosAtPoint { id, x, y, reply })
-    }
-
-    pub fn text_layout_snapshot(&self, id: u32) -> Result<Vec<u8>, HostDead> {
-        self.request(|reply| Msg::TextLayoutSnapshot { id, reply })
-    }
-
-    pub fn text_extents(&self, id: u32) -> Result<[f32; 2], HostDead> {
-        self.request(|reply| Msg::TextExtents { id, reply })
-    }
-
-    pub fn sample_pixels(&self, x: i32, y: i32, w: i32, h: i32) -> Result<Vec<u8>, HostDead> {
-        self.request(|reply| Msg::SamplePixels { x, y, w, h, reply })
-    }
-
-    /// Raster-export a node subtree to encoded image bytes (the native twin of
-    /// the wasm `export_node` FFI). A read-back — the loop renders-until-`Full`
-    /// first when dirty, so an `apply_deltas` → `export_node` sequence exports
-    /// the fresh frame. `format`/`quality` mirror the wasm contract.
-    pub fn export_node(
-        &self,
-        id: u32,
-        scale: f32,
-        format: u32,
-        quality: u32,
-        contents_only: bool,
-    ) -> Result<Vec<u8>, HostDead> {
-        self.request(|reply| Msg::ExportNode {
-            id,
-            scale,
-            format,
-            quality,
-            contents_only,
-            reply,
-        })
-    }
-
-    /// Emit a node subtree as a VECTOR PDF (the native twin of the wasm
-    /// `export_node_pdf` FFI). A read-back — the loop renders-until-`Full` first
-    /// when dirty, so an `apply_deltas` → `export_node_pdf` sequence exports the
-    /// fresh scene. Vector + resolution-independent, so no scale/format/quality;
-    /// an empty `Vec` = a hard `PdfExportError` (mirrors the wasm contract).
-    pub fn export_node_pdf(&self, id: u32, contents_only: bool) -> Result<Vec<u8>, HostDead> {
-        self.request(|reply| Msg::ExportNodePdf {
-            id,
-            contents_only,
-            reply,
-        })
-    }
-
-    pub fn node_export_geometry(
-        &self,
-        id: u32,
-        scale: f32,
-        contents_only: bool,
-    ) -> Result<Option<[i32; 4]>, HostDead> {
-        self.request(|reply| Msg::NodeExportGeometry {
-            id,
-            scale,
-            contents_only,
-            reply,
-        })
-    }
-
-    pub fn cancellation_handle(&self) -> RenderHostCancellation {
-        RenderHostCancellation {
-            control: Arc::clone(&self.control),
-        }
-    }
-
-    pub fn wait_until_full(
-        &self,
-        max_frames: u32,
-        max_wall_time_ms: f64,
-    ) -> Result<RenderSettleEvidence, RenderSettleError> {
-        if max_frames == 0
-            || max_frames > 240
-            || !max_wall_time_ms.is_finite()
-            || max_wall_time_ms <= 0.0
-            || max_wall_time_ms > 30_000.0
-        {
-            return Err(RenderSettleError::InvalidBudget);
-        }
-        if self.render_drive != RenderDrivePolicy::Explicit {
-            return Err(RenderSettleError::WrongDrivePolicy);
-        }
-        if self.dead.get() {
-            return Err(RenderSettleError::HostDead);
-        }
-        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        let control = control_state(&self.control);
-        if control.cancel_requested {
-            return Err(RenderSettleError::Cancelled);
-        }
-        if !control.thread_alive {
-            return Err(RenderSettleError::HostDead);
-        }
-        let sent = self.tx.send(Msg::WaitUntilFull {
-            max_frames,
-            max_wall_time_ms,
-            reply: reply_tx,
-        });
-        drop(control);
-        if sent.is_err() {
-            self.dead.set(true);
-            return Err(RenderSettleError::HostDead);
-        }
-        match reply_rx.recv() {
-            Ok(result) => result,
-            Err(_) if self.cancellation_handle().is_cancelled() => {
-                Err(RenderSettleError::Cancelled)
-            }
-            Err(_) => {
-                self.dead.set(true);
-                Err(RenderSettleError::HostDead)
-            }
-        }
-    }
-
-    pub fn measure_label(&self, text: &str, font_size: f32) -> Result<f32, HostDead> {
-        let text = text.to_string();
-        self.request(|reply| Msg::MeasureLabel {
-            text,
-            font_size,
-            reply,
-        })
-    }
-
-    /// Whether the render thread is still running (not shut down / not panicked).
-    pub fn is_alive(&self) -> bool {
-        !self.dead.get() && self.join.as_ref().is_some_and(|h| !h.is_finished())
-    }
-
-    /// Signal the thread to stop and join it. Idempotent: a second call is a
-    /// no-op, and every subsequent export twin returns `HostDead`. Takes
-    /// `&mut self` (rather than consuming) so post-shutdown liveness can be
-    /// asserted on the same handle.
-    pub fn shutdown(&mut self) {
-        if let Some(join) = self.join.take() {
-            self.cancellation_handle().cancel_and_wait();
-            // Private unconditional wake/termination send; ordinary send is
-            // deliberately closed by the cancellation gate.
-            let _ = self.tx.send(Msg::Shutdown);
-            let _ = join.join();
-        }
-        self.dead.set(true);
-    }
-}
-
-impl Drop for RenderHost {
-    fn drop(&mut self) {
-        // Never leak the render thread: a dropped host stops + joins it.
-        self.shutdown();
-    }
-}
-
-/// The render thread body. Owns `state` / `ctx` / `target` (all thread-affine)
-/// for its whole life; drops them here on `Shutdown` (never crosses a boundary).
-fn run_thread(
-    mut state: RenderState,
-    mut ctx: DirectContext,
-    mut target: Box<dyn FrameTarget>,
-    mut resize: ResizeFn,
-    policy: RenderLoopPolicy,
-    rx: Receiver<Msg>,
-    control: Arc<RenderHostControl>,
-) {
-    // ONE clock for the thread's whole life — monotonic across frames (the
-    // timeslice budget diffs `now_ms()` within a single `render` call).
-    let clock = InstantClock::new();
-    let mut dirty = false;
-    let mut retry_after_missing_drawable = false;
-
-    loop {
-        // Render-on-demand: when clean, PARK on `recv` (zero idle frames); when
-        // dirty, poll so we can render one frame per loop turn while still staying
-        // responsive to newly-arrived messages (the "Partial → drain again" rule).
-        let next = match receive_strategy(
-            dirty && policy.render_drive == RenderDrivePolicy::Autonomous,
-            state.has_background(),
-            retry_after_missing_drawable,
-        ) {
-            ReceiveStrategy::Poll => match rx.try_recv() {
-                Ok(m) => Some(m),
-                Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => break,
-            },
-            ReceiveStrategy::Retry => match rx.recv_timeout(DRAWABLE_RETRY_INTERVAL) {
-                Ok(m) => Some(m),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => break,
-            },
-            ReceiveStrategy::Block => match rx.recv() {
-                Ok(m) => Some(m),
-                Err(_) => break, // all senders dropped
-            },
-        };
-
-        match next {
-            Some(Msg::Shutdown) => break,
-            Some(Msg::WaitUntilFull {
-                max_frames,
-                max_wall_time_ms,
-                reply,
-            }) => {
-                let Some(_work) = RenderWorkGuard::try_start(&control) else {
-                    drop(reply);
-                    continue;
-                };
-                let result = wait_explicit_until_full(
-                    &mut *target,
-                    &mut ctx,
-                    &mut state,
-                    &mut dirty,
-                    policy.frame_budget_ms,
-                    max_frames,
-                    max_wall_time_ms,
-                    &clock,
-                    &control,
-                    policy.render_drive,
-                );
-                let _ = reply.send(result);
-            }
-            Some(msg) => {
-                // Autonomous readback draining is a separately guarded work unit.
-                // If cancellation wins, dropping `msg` drops any reply sender so
-                // the waiting caller observes cancellation/host death promptly.
-                if policy.render_drive == RenderDrivePolicy::Autonomous
-                    && msg.is_readback()
-                    && dirty
-                    && state.has_background()
-                {
-                    let Some(_work) = RenderWorkGuard::try_start(&control) else {
-                        drop(msg);
-                        continue;
-                    };
-                    match render_until_full(
-                        &mut *target,
-                        &mut ctx,
-                        &mut state,
-                        policy.frame_budget_ms,
-                        &clock,
-                        &control,
-                    ) {
-                        Some(true) => dirty = false,
-                        Some(false) => {}
-                        None => {
-                            drop(msg);
-                            continue;
-                        }
-                    }
-                }
-                let Some(_work) = RenderWorkGuard::try_start(&control) else {
-                    drop(msg);
-                    continue;
-                };
-                let msg = if state.has_background() {
-                    msg
-                } else {
-                    let Some(msg) = reply_empty_to_unready_readback(msg) else {
-                        continue;
-                    };
-                    msg
-                };
-                if handle(
-                    msg,
-                    &mut state,
-                    &mut resize,
-                    policy.registration_ack.as_deref(),
-                ) {
-                    dirty = true;
-                }
-            }
-            // Dirty with no pending message → paint exactly ONE frame. A `Partial`
-            // leaves `dirty` set so the next turn (after a try_recv drain) resumes.
-            None => {
-                debug_assert!(state.has_background());
-                debug_assert_eq!(policy.render_drive, RenderDrivePolicy::Autonomous);
-                let Some(_work) = RenderWorkGuard::try_start(&control) else {
-                    continue;
-                };
-                if target.begin_frame(&mut ctx, &mut state) {
-                    retry_after_missing_drawable = false;
-                    let ft = state.render(policy.frame_budget_ms, &clock);
-                    target.end_frame(&mut ctx);
-                    if ft == crate::render::FrameType::Full {
-                        dirty = false;
-                    }
-                } else {
-                    // Keep the work armed, but wait before the next attempt so a
-                    // temporarily missing drawable neither loses the first frame
-                    // nor hot-spins. Incoming messages wake the wait immediately.
-                    retry_after_missing_drawable = true;
-                }
-            }
-        }
-    }
-
-    // Shutdown: drop the thread-affine GPU resources here, on their own thread.
-    drop(state);
-    drop(target);
-    drop(ctx);
-}
-
-/// Before the product-owned background arrives, surface-derived read-backs are
-/// explicitly unavailable. Reply with each API's empty value instead of exposing
-/// bytes from a GPU surface that has never been painted.
-fn reply_empty_to_unready_readback(msg: Msg) -> Option<Msg> {
-    match msg {
-        Msg::SavedLayerCount { reply } => {
-            let _ = reply.send(0);
-        }
-        Msg::ReadFrameMetrics { reply } => {
-            let _ = reply.send(Vec::new());
-        }
-        Msg::CaretRectFor { reply, .. } => {
-            let _ = reply.send([0.0; 3]);
-        }
-        Msg::SelectionRectsFor { reply, .. }
-        | Msg::TextLayoutSnapshot { reply, .. }
-        | Msg::SamplePixels { reply, .. }
-        | Msg::ExportNode { reply, .. }
-        | Msg::ExportNodePdf { reply, .. } => {
-            let _ = reply.send(Vec::new());
-        }
-        Msg::PmPosAtPoint { reply, .. } => {
-            let _ = reply.send(0);
-        }
-        Msg::TextExtents { reply, .. } => {
-            let _ = reply.send([0.0; 2]);
-        }
-        Msg::MeasureLabel { reply, .. } => {
-            let _ = reply.send(0.0);
-        }
-        other => return Some(other),
-    }
-    None
-}
-
-/// Drain the timesliced schedule to a `Full` frame (used before answering a
-/// read-back). Bounded by the target's ability to present — a skipped frame
-/// (no drawable) stops the loop so the read-back answers off current content.
-///
-/// Returns `true` iff a `Full` frame was actually reached. A `false` return
-/// means `begin_frame` bailed (no drawable) before any `Full` frame, so the
-/// caller must KEEP the scene marked dirty — clearing it would strand the
-/// pending scene change until the next unrelated message.
-fn render_until_full(
-    target: &mut dyn FrameTarget,
-    ctx: &mut DirectContext,
-    state: &mut RenderState,
-    budget_ms: f64,
-    clock: &InstantClock,
-    control: &RenderHostControl,
-) -> Option<bool> {
-    loop {
-        if control_state(control).cancel_requested {
-            return None;
-        }
-        if !target.begin_frame(ctx, state) {
-            return Some(false);
-        }
-        let ft = state.render(budget_ms, clock);
-        target.end_frame(ctx);
-        if ft == crate::render::FrameType::Full {
-            return Some(true);
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn wait_explicit_until_full(
-    target: &mut dyn FrameTarget,
-    ctx: &mut DirectContext,
-    state: &mut RenderState,
-    dirty: &mut bool,
-    frame_budget_ms: f64,
-    max_frames: u32,
-    max_wall_time_ms: f64,
-    clock: &InstantClock,
-    control: &RenderHostControl,
-    render_drive: RenderDrivePolicy,
-) -> Result<RenderSettleEvidence, RenderSettleError> {
-    if render_drive != RenderDrivePolicy::Explicit {
-        return Err(RenderSettleError::WrongDrivePolicy);
-    }
-    if max_frames == 0
-        || max_frames > 240
-        || !max_wall_time_ms.is_finite()
-        || max_wall_time_ms <= 0.0
-        || max_wall_time_ms > 30_000.0
-    {
-        return Err(RenderSettleError::InvalidBudget);
-    }
-    if control_state(control).cancel_requested {
-        return Err(RenderSettleError::Cancelled);
-    }
-    if !state.has_background() {
-        return Err(RenderSettleError::BackgroundUnready);
-    }
-    if !*dirty {
-        return Ok(RenderSettleEvidence {
-            status: RenderSettleStatus::Full,
-            frames: 0,
-            elapsed_ms: 0.0,
-        });
-    }
-
-    let started = clock.now_ms();
-    let mut frames = 0;
-    loop {
-        if control_state(control).cancel_requested {
-            return Err(RenderSettleError::Cancelled);
-        }
-        let elapsed = (clock.now_ms() - started).max(0.0);
-        if frames >= max_frames || elapsed >= max_wall_time_ms {
-            return Ok(bounded_settle_evidence(
-                RenderSettleStatus::Exhausted,
-                frames,
-                elapsed,
-                max_wall_time_ms,
-            ));
-        }
-        let remaining = max_wall_time_ms - elapsed;
-        if !target.begin_frame(ctx, state) {
-            return Ok(bounded_settle_evidence(
-                RenderSettleStatus::Exhausted,
-                frames,
-                elapsed,
-                max_wall_time_ms,
-            ));
-        }
-        let frame_type = state.render(frame_budget_ms.min(remaining), clock);
-        target.end_frame(ctx);
-        frames += 1;
-        if control_state(control).cancel_requested {
-            return Err(RenderSettleError::Cancelled);
-        }
-        let elapsed = (clock.now_ms() - started).max(0.0);
-        if let Some(evidence) =
-            explicit_post_frame_evidence(frame_type, frames, max_frames, elapsed, max_wall_time_ms)
-        {
-            if evidence.status == RenderSettleStatus::Full {
-                *dirty = false;
-            }
-            return Ok(evidence);
-        }
-    }
-}
-
-fn bounded_settle_evidence(
-    status: RenderSettleStatus,
-    frames: u32,
-    elapsed_ms: f64,
-    max_wall_time_ms: f64,
-) -> RenderSettleEvidence {
-    RenderSettleEvidence {
-        status,
-        frames,
-        elapsed_ms: elapsed_ms.min(max_wall_time_ms),
-    }
-}
-
-fn explicit_post_frame_evidence(
-    frame_type: crate::render::FrameType,
-    frames: u32,
-    max_frames: u32,
-    elapsed_ms: f64,
-    max_wall_time_ms: f64,
-) -> Option<RenderSettleEvidence> {
-    let status = if elapsed_ms >= max_wall_time_ms {
-        RenderSettleStatus::Exhausted
-    } else if frame_type == crate::render::FrameType::Full {
-        RenderSettleStatus::Full
-    } else if frames >= max_frames {
-        RenderSettleStatus::Exhausted
-    } else {
-        return None;
-    };
-    Some(bounded_settle_evidence(
-        status,
-        frames,
-        elapsed_ms,
-        max_wall_time_ms,
-    ))
-}
-
-/// Apply one message to `state`, sending any reply. Returns `true` if the message
-/// may have changed visible content (so the loop should render). Read-backs and
-/// pure queries return `false`.
-///
-/// `Shutdown` is handled by the loop, never here.
-fn handle(
-    msg: Msg,
-    state: &mut RenderState,
-    resize: &mut ResizeFn,
-    registration_ack: Option<&(dyn Fn() + Send + Sync)>,
-) -> bool {
-    match msg {
-        Msg::ApplyDeltas { buf, reply } => {
-            // Mirror the wasm boundary: a null/empty buffer is a benign no-op (0),
-            // never reaching the delta parser (so it can't produce a `DeltaError`).
-            if buf.is_empty() {
-                let _ = reply.send(0);
-                return false;
-            }
-            let code = state.apply_deltas(&buf);
-            let _ = reply.send(code);
-            true
-        }
-        Msg::RegisterAsset { id, bytes, reply } => {
-            // Wasm skips an empty range (`len == 0` → early return). No-op here too.
-            if bytes.is_empty() {
-                let _ = reply.send(());
-                return false;
-            }
-            state.register_asset(id, bytes);
-            if let Some(ack) = registration_ack {
-                ack();
-            }
-            let _ = reply.send(());
-            true
-        }
-        Msg::RegisterAssetRgba {
-            id,
-            rgba,
-            width,
-            height,
-            reply,
-        } => {
-            if rgba.is_empty() {
-                let _ = reply.send(());
-                return false;
-            }
-            state.register_asset_rgba(id, rgba, width, height);
-            if let Some(ack) = registration_ack {
-                ack();
-            }
-            let _ = reply.send(());
-            true
-        }
-        Msg::UnregisterAsset { id } => {
-            state.unregister_asset(id);
-            true
-        }
-        Msg::RegisterFont {
-            id,
-            bytes,
-            weight,
-            style,
-            flags,
-            reply,
-        } => {
-            if bytes.is_empty() {
-                let _ = reply.send(());
-                return false;
-            }
-            state.register_font(id, &bytes, weight, style, flags);
-            if let Some(ack) = registration_ack {
-                ack();
-            }
-            let _ = reply.send(());
-            true
-        }
-        Msg::SetViewport {
-            x,
-            y,
-            scale,
-            width,
-            height,
-            dpr,
-        } => {
-            state.set_viewport(x, y, scale, width, height, dpr);
-            true
-        }
-        Msg::ResizeSurface {
-            width,
-            height,
-            reply,
-        } => {
-            // Mirror the wasm `resize_surface`: 0 ok, 3 surface-wrap failed (old
-            // surface kept). There is no `-1` uninit path — the state is always
-            // present on a live host.
-            let ok = state.resize_screen(width as f32, height as f32, |ctx| {
-                resize(ctx, width, height)
-            });
-            let _ = reply.send(if ok { 0 } else { 3 });
-            true
-        }
-        Msg::SetFastMode { on } => {
-            state.set_fast_mode(on);
-            true
-        }
-        Msg::ClearFastMode => {
-            state.clear_fast_mode();
-            true
-        }
-        Msg::SetDebugTiles { on } => {
-            state.set_debug_tiles(on);
-            true
-        }
-        Msg::SetPhantomCheck { on } => {
-            state.set_phantom_check(on);
-            true
-        }
-        Msg::SetBackground {
-            bg_color,
-            dot_color,
-            pattern,
-        } => {
-            state.set_background(bg_color, dot_color, pattern as u8);
-            true
-        }
-        Msg::SetChrome { buf } => {
-            state.set_chrome(&buf);
-            true
-        }
-        Msg::SetModifier { id, tx, ty } => {
-            state.set_modifier(id, tx, ty);
-            true
-        }
-        Msg::SetModifierBox {
-            id,
-            x,
-            y,
-            w,
-            h,
-            rotation,
-        } => {
-            state.set_modifier_box(id, x, y, w, h, rotation);
-            true
-        }
-        Msg::SetModifierCorner { id, radii } => {
-            state.set_modifier_corner(id, radii);
-            true
-        }
-        Msg::CleanModifiers => {
-            state.clean_modifiers();
-            true
-        }
-        Msg::NodeExportGeometry {
-            id,
-            scale,
-            contents_only,
-            reply,
-        } => {
-            let _ = reply.send(
-                state
-                    .node_export_geometry(id, scale, contents_only)
-                    .map(|(left, top, width, height)| [left, top, width, height]),
-            );
-            false
-        }
-        Msg::SavedLayerCount { reply } => {
-            let _ = reply.send(crate::render::paint::save_layer_count());
-            false
-        }
-        Msg::ReadFrameMetrics { reply } => {
-            let m = crate::metrics::frame_metrics();
-            let v = state.vram_report();
-            let mut buf = [0u8; crate::render::engine::FRAME_METRICS_BYTES];
-            crate::render::engine::pack_frame_metrics(&m, &v, &mut buf);
-            let _ = reply.send(buf.to_vec());
-            false
-        }
-        Msg::CaretRectFor { id, pm_pos, reply } => {
-            let _ = reply.send(state.caret_rect_for(id, pm_pos));
-            false
-        }
-        Msg::SelectionRectsFor {
-            id,
-            from,
-            to,
-            reply,
-        } => {
-            let _ = reply.send(state.selection_rects_for(id, from, to));
-            false
-        }
-        Msg::PmPosAtPoint { id, x, y, reply } => {
-            let _ = reply.send(state.pm_pos_at_point(id, x, y));
-            false
-        }
-        Msg::TextLayoutSnapshot { id, reply } => {
-            let _ = reply.send(state.text_layout_snapshot(id));
-            false
-        }
-        Msg::TextExtents { id, reply } => {
-            let _ = reply.send(state.text_extents(id));
-            false
-        }
-        Msg::SamplePixels { x, y, w, h, reply } => {
-            let _ = reply.send(state.sample_pixels(x, y, w, h));
-            false
-        }
-        Msg::MeasureLabel {
-            text,
-            font_size,
-            reply,
-        } => {
-            let _ = reply.send(state.measure_label(&text, font_size));
-            false
-        }
-        Msg::ExportNode {
-            id,
-            scale,
-            format,
-            quality,
-            contents_only,
-            reply,
-        } => {
-            let _ = reply.send(state.export_node(id, scale, format, quality, contents_only));
-            false
-        }
-        Msg::ExportNodePdf {
-            id,
-            contents_only,
-            reply,
-        } => {
-            // Mirror the wasm FFI: a hard `PdfExportError` collapses to an EMPTY
-            // buffer (the report is dropped — bytes-or-empty, like the raster path).
-            let bytes = state
-                .export_node_pdf(id, contents_only)
-                .map(|(bytes, _report)| bytes)
-                .unwrap_or_default();
-            let _ = reply.send(bytes);
-            false
-        }
-        // The loop intercepts control messages; they never reach the handler.
-        Msg::WaitUntilFull { .. } | Msg::Shutdown => false,
-    }
-}
+#[cfg(test)]
+use std::time::Duration;
 
 #[cfg(test)]
 mod protocol_tests {
     use super::*;
     use std::sync::mpsc;
-    use std::thread;
-    use std::time::Duration;
-
-    fn test_control(thread_alive: bool) -> Arc<RenderHostControl> {
-        Arc::new(RenderHostControl {
-            state: Mutex::new(RenderHostControlState {
-                cancel_requested: false,
-                work_active: false,
-                thread_alive,
-            }),
-            work_finished: Condvar::new(),
-        })
-    }
-
-    fn test_live_control() -> Arc<RenderHostControl> {
-        test_control(true)
-    }
-
-    fn test_stopped_control() -> Arc<RenderHostControl> {
-        test_control(false)
-    }
 
     #[test]
-    fn post_frame_full_returns_complete_evidence_on_the_last_permitted_frame() {
-        assert_eq!(
-            explicit_post_frame_evidence(
-                crate::render::FrameType::Full,
-                3,
-                3,
-                9.0,
-                10.0,
-            ),
-            Some(RenderSettleEvidence {
-                status: RenderSettleStatus::Full,
-                frames: 3,
-                elapsed_ms: 9.0,
-            }),
-        );
-    }
-
-    #[test]
-    fn post_frame_wall_boundary_and_overshoot_return_clamped_complete_evidence() {
-        assert_eq!(
-            explicit_post_frame_evidence(
-                crate::render::FrameType::Full,
-                1,
-                3,
-                10.0,
-                10.0,
-            ),
-            Some(RenderSettleEvidence {
-                status: RenderSettleStatus::Exhausted,
-                frames: 1,
-                elapsed_ms: 10.0,
-            }),
-        );
-        assert_eq!(
-            explicit_post_frame_evidence(
-                crate::render::FrameType::Full,
-                1,
-                3,
-                10.5,
-                10.0,
-            ),
-            Some(RenderSettleEvidence {
-                status: RenderSettleStatus::Exhausted,
-                frames: 1,
-                elapsed_ms: 10.0,
-            }),
-        );
-    }
-
-    #[test]
-    fn post_frame_frame_exhaustion_returns_actual_bounded_elapsed_and_frame_count() {
-        assert_eq!(
-            explicit_post_frame_evidence(
-                crate::render::FrameType::Partial,
-                3,
-                3,
-                9.0,
-                10.0,
-            ),
-            Some(RenderSettleEvidence {
-                status: RenderSettleStatus::Exhausted,
-                frames: 3,
-                elapsed_ms: 9.0,
-            }),
-        );
-    }
-
-    #[test]
-    fn cancellation_barrier_waits_for_generic_guarded_work() {
-        let control = test_live_control();
-        let cancellation = RenderHostCancellation {
-            control: Arc::clone(&control),
-        };
-        let (entered_tx, entered_rx) = mpsc::sync_channel(0);
-        let (release_tx, release_rx) = mpsc::sync_channel(0);
-        let worker_control = Arc::clone(&control);
-        let worker = thread::spawn(move || {
-            let _work = RenderWorkGuard::try_start(&worker_control).expect("live work guard");
-            entered_tx.send(()).unwrap();
-            release_rx.recv().unwrap();
-        });
-        entered_rx.recv().unwrap();
-        cancellation.request_cancel();
-
-        let (done_tx, done_rx) = mpsc::sync_channel(0);
-        let waiter = thread::spawn(move || {
-            cancellation.wait_until_quiescent();
-            done_tx.send(()).unwrap();
-        });
-        assert!(
-            done_rx.recv_timeout(Duration::from_millis(20)).is_err(),
-            "barrier returned while generic guarded work was active",
-        );
-        release_tx.send(()).unwrap();
-        done_rx
-            .recv_timeout(Duration::from_secs(2))
-            .expect("barrier completes after guarded work drops");
-        worker.join().unwrap();
-        waiter.join().unwrap();
-        assert!(RenderWorkGuard::try_start(&control).is_none());
-    }
-
-    #[test]
-    fn panic_and_thread_exit_drop_raii_guards_without_stranding_the_barrier() {
-        let control = test_stopped_control();
-        let cancellation = RenderHostCancellation {
-            control: Arc::clone(&control),
-        };
-        let worker_control = Arc::clone(&control);
-        let worker = thread::spawn(move || {
-            let _lifetime = RenderThreadLifetimeGuard::start(Arc::clone(&worker_control));
-            let _work = RenderWorkGuard::try_start(&worker_control).expect("live work guard");
-            panic!("injected guarded-work panic");
-        });
-        assert!(worker.join().is_err());
-        cancellation.wait_until_quiescent();
-        let state = control_state(&control);
-        assert!(!state.work_active);
-        assert!(!state.thread_alive);
-        drop(state);
-        assert!(RenderWorkGuard::try_start(&control).is_none());
+    fn render_host_is_shareable_across_native_command_workers() {
+        fn assert_sync<T: Sync>() {}
+        assert_sync::<RenderHost>();
     }
 
     #[test]
     fn missing_drawable_keeps_dirty_work_on_a_bounded_retry() {
         assert_eq!(
-            receive_strategy(false, false, false),
+            receive_strategy(false, false, false, false),
             ReceiveStrategy::Block
         );
-        assert_eq!(receive_strategy(true, false, false), ReceiveStrategy::Block);
-        assert_eq!(receive_strategy(true, true, false), ReceiveStrategy::Poll);
-        assert_eq!(receive_strategy(true, true, true), ReceiveStrategy::Retry);
+        assert_eq!(
+            receive_strategy(true, false, false, false),
+            ReceiveStrategy::Block
+        );
+        assert_eq!(
+            receive_strategy(true, false, true, false),
+            ReceiveStrategy::Poll
+        );
+        assert_eq!(
+            receive_strategy(true, false, true, true),
+            ReceiveStrategy::Retry
+        );
+    }
+
+    /// A caller parked on an export's reply is work the loop owes, exactly like a
+    /// dirty scene: it must not block on `recv`, or the job never advances and the
+    /// reply never lands.
+    #[test]
+    fn an_export_in_flight_keeps_the_loop_turning() {
+        // Clean canvas, job in flight → poll anyway.
+        assert_eq!(
+            receive_strategy(false, true, true, false),
+            ReceiveStrategy::Poll
+        );
+        // ...and STILL polls with no background, which is the case that used to
+        // park. Nothing in the loop makes an offscreen export wait for a canvas
+        // background; the only thing that kept this safe was the export messages
+        // being on the unready-readback reply list, which is a coupling this
+        // condition no longer depends on.
+        assert_eq!(
+            receive_strategy(false, true, false, false),
+            ReceiveStrategy::Poll
+        );
+        assert_eq!(
+            receive_strategy(true, true, false, false),
+            ReceiveStrategy::Poll
+        );
+        // ...and it does not wait out the frame's no-drawable back-off, which an
+        // offscreen, never-presented export has no reason to serve.
+        assert_eq!(
+            receive_strategy(false, true, true, true),
+            ReceiveStrategy::Poll
+        );
+        assert_eq!(
+            receive_strategy(true, true, true, true),
+            ReceiveStrategy::Poll
+        );
     }
 
     #[test]
@@ -1562,6 +130,43 @@ mod protocol_tests {
             Some(Msg::SetViewport { .. })
         ));
     }
+
+    /// A message that can DELIVER the background must never be answered off the
+    /// "no background yet" list — intercepting one withholds the very thing the
+    /// list is waiting for, and the loop then parks forever on a blank canvas
+    /// (see `reply_empty_to_unready_readback`).
+    ///
+    /// Two messages carry a background: `SetBackground`, and `FrameCommit` via a
+    /// `TAG_SET_BACKGROUND` record — which is the only one the native TS host
+    /// actually sends. This is the DEVICE-FREE half of the guard; its metal twin
+    /// `a_frame_commit_delivers_the_background_that_unblocks_the_loop` proves the
+    /// same thing through a live loop but skips where there is no GPU.
+    #[test]
+    fn every_background_carrying_message_falls_through() {
+        let (reply, _keep_alive) = mpsc::sync_channel(1);
+        assert!(
+            matches!(
+                reply_empty_to_unready_readback(Msg::FrameCommit {
+                    buf: Vec::new(),
+                    reply,
+                }),
+                Some(Msg::FrameCommit { .. })
+            ),
+            "a frame commit carries the background; intercepting it strands the loop",
+        );
+
+        assert!(
+            matches!(
+                reply_empty_to_unready_readback(Msg::SetBackground {
+                    bg_color: 0x00FA_FAFA,
+                    dot_color: 0x00E0_E0E0,
+                    pattern: 1,
+                }),
+                Some(Msg::SetBackground { .. })
+            ),
+            "the direct background push must reach the handler too",
+        );
+    }
 }
 
 #[cfg(all(test, feature = "metal"))]
@@ -1571,115 +176,8 @@ mod metal_tests {
     use crate::render::{RenderState, Viewport};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
-
-    #[derive(Default)]
-    struct BranchGate {
-        entered: AtomicUsize,
-        open: Mutex<bool>,
-        wake: Condvar,
-    }
-
-    impl BranchGate {
-        fn wait(&self) {
-            self.entered.fetch_add(1, Ordering::SeqCst);
-            let mut open = self
-                .open
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            while !*open {
-                open = self
-                    .wake
-                    .wait(open)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-            }
-        }
-
-        fn await_entered(&self) {
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
-            while self.entered.load(Ordering::SeqCst) == 0 {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "actual run_thread branch did not enter its blocking seam"
-                );
-                std::thread::yield_now();
-            }
-        }
-
-        fn release(&self) {
-            *self
-                .open
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
-            self.wake.notify_all();
-        }
-    }
-
-    struct BlockingTarget {
-        begin_gate: Arc<BranchGate>,
-    }
-
-    impl FrameTarget for BlockingTarget {
-        fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
-            self.begin_gate.wait();
-            true
-        }
-
-        fn end_frame(&mut self, ctx: &mut DirectContext) {
-            ctx.flush_and_submit();
-        }
-    }
-
-    fn spawn_branch_host(
-        begin_gate: Arc<BranchGate>,
-        resize_gate: Arc<BranchGate>,
-    ) -> Option<RenderHost> {
-        metal::offscreen_pair(1, 1)?;
-        RenderHost::spawn(
-            move || {
-                let (ctx, screen) = metal::offscreen_pair(64, 64)?;
-                Some(BuiltTarget {
-                    ctx,
-                    screen,
-                    target: Box::new(BlockingTarget { begin_gate }),
-                    resize: Box::new(move |ctx, width, height| {
-                        resize_gate.wait();
-                        metal::offscreen_surface(ctx, width, height)
-                    }),
-                })
-            },
-            HostConfig {
-                viewport: viewport(64.0, 64.0),
-                budget: None,
-                frame_budget_ms: 16.0,
-                render_drive: RenderDrivePolicy::Autonomous,
-            },
-        )
-        .ok()
-    }
-
-    fn assert_cancel_barrier_waits_for_actual_branch(
-        cancellation: RenderHostCancellation,
-        release: &BranchGate,
-    ) {
-        cancellation.request_cancel();
-        let (done_tx, done_rx) = mpsc::sync_channel(0);
-        let waiter = std::thread::spawn(move || {
-            cancellation.wait_until_quiescent();
-            done_tx.send(()).unwrap();
-        });
-        let returned_early = done_rx.recv_timeout(Duration::from_millis(20)).is_ok();
-        release.release();
-        if !returned_early {
-            done_rx
-                .recv_timeout(Duration::from_secs(2))
-                .expect("branch guard drop releases cancellation barrier");
-        }
-        waiter.join().unwrap();
-        assert!(
-            !returned_early,
-            "cancellation barrier returned while the actual run_thread branch was blocked",
-        );
-    }
+    use std::sync::Arc;
+    use std::time::Instant;
 
     /// A `FrameTarget` whose `begin_frame` fails `fail` times (mimicking an
     /// on-screen target with no drawable this instant) then presents normally.
@@ -1711,93 +209,6 @@ mod metal_tests {
         }
     }
 
-    #[test]
-    fn actual_run_thread_handler_branch_holds_cancellation_barrier() {
-        let begin_gate = Arc::new(BranchGate::default());
-        begin_gate.release();
-        let resize_gate = Arc::new(BranchGate::default());
-        let Some(mut host) = spawn_branch_host(begin_gate, Arc::clone(&resize_gate)) else {
-            eprintln!("actual handler branch proof: no Metal device; skipping");
-            return;
-        };
-        let (reply, _response) = mpsc::sync_channel(1);
-        host.tx
-            .send(Msg::ResizeSurface {
-                width: 64,
-                height: 64,
-                reply,
-            })
-            .unwrap();
-        resize_gate.await_entered();
-        assert_cancel_barrier_waits_for_actual_branch(host.cancellation_handle(), &resize_gate);
-        host.shutdown();
-    }
-
-    #[test]
-    fn actual_run_thread_autonomous_dirty_frame_holds_cancellation_barrier() {
-        let begin_gate = Arc::new(BranchGate::default());
-        let resize_gate = Arc::new(BranchGate::default());
-        resize_gate.release();
-        let Some(mut host) = spawn_branch_host(Arc::clone(&begin_gate), resize_gate) else {
-            eprintln!("actual autonomous frame branch proof: no Metal device; skipping");
-            return;
-        };
-        host.set_background(0, 0, 1).unwrap();
-        begin_gate.await_entered();
-        assert_cancel_barrier_waits_for_actual_branch(host.cancellation_handle(), &begin_gate);
-        host.shutdown();
-    }
-
-    #[test]
-    fn actual_run_thread_autonomous_readback_drain_holds_cancellation_barrier() {
-        let begin_gate = Arc::new(BranchGate::default());
-        let resize_gate = Arc::new(BranchGate::default());
-        let Some(mut host) = spawn_branch_host(Arc::clone(&begin_gate), Arc::clone(&resize_gate))
-        else {
-            eprintln!("actual autonomous readback branch proof: no Metal device; skipping");
-            return;
-        };
-
-        let (resize_reply, _resize_response) = mpsc::sync_channel(1);
-        host.tx
-            .send(Msg::ResizeSurface {
-                width: 64,
-                height: 64,
-                reply: resize_reply,
-            })
-            .unwrap();
-        resize_gate.await_entered();
-        host.tx
-            .send(Msg::SetBackground {
-                bg_color: 0,
-                dot_color: 0,
-                pattern: 1,
-            })
-            .unwrap();
-        let (apply_reply, _apply_response) = mpsc::sync_channel(1);
-        host.tx
-            .send(Msg::ApplyDeltas {
-                buf: crate::testing::tiny_scene_delta_v2().0,
-                reply: apply_reply,
-            })
-            .unwrap();
-        let (readback_reply, _readback_response) = mpsc::sync_channel(1);
-        host.tx
-            .send(Msg::SamplePixels {
-                x: 0,
-                y: 0,
-                w: 1,
-                h: 1,
-                reply: readback_reply,
-            })
-            .unwrap();
-        resize_gate.release();
-
-        begin_gate.await_entered();
-        assert_cancel_barrier_waits_for_actual_branch(host.cancellation_handle(), &begin_gate);
-        host.shutdown();
-    }
-
     /// RC-I2: `render_until_full` must report whether a `Full` frame was actually
     /// reached, so the read-back loop only clears `dirty` when the scene truly
     /// rendered. A `begin_frame` bail (no drawable) returns `false` → `dirty`
@@ -1817,36 +228,544 @@ mod metal_tests {
         // A real scene so a Full frame is meaningful (not a trivially-empty pass).
         assert!(state.apply_deltas(&crate::testing::tiny_scene_delta_v2().0) >= 0);
         let clock = InstantClock::new();
-        let control = Arc::new(RenderHostControl {
-            state: Mutex::new(RenderHostControlState {
-                cancel_requested: false,
-                work_active: false,
-                thread_alive: true,
-            }),
-            work_finished: Condvar::new(),
-        });
 
         // begin_frame bails on the first call → no Full frame reached → false,
         // and the scene is still unrendered (must stay dirty).
         let mut bailing = FlakyTarget { fail: 1 };
         assert!(
-            render_until_full(&mut bailing, &mut ctx, &mut state, 16.0, &clock, &control)
-                == Some(false),
+            !render_until_full(&mut bailing, &mut ctx, &mut state, 16.0, &clock),
             "a no-drawable bail must report Full NOT reached",
         );
 
         // A presenting target drains the schedule to Full → true.
         let mut presenting = FlakyTarget { fail: 0 };
         assert!(
-            render_until_full(
-                &mut presenting,
-                &mut ctx,
-                &mut state,
-                16.0,
-                &clock,
-                &control,
-            ) == Some(true),
+            render_until_full(&mut presenting, &mut ctx, &mut state, 16.0, &clock),
             "a presenting target drains to Full",
         );
+    }
+
+    const HOST_SIZE: i32 = 256;
+
+    /// Frames that actually reached the surface.
+    struct CountingTarget {
+        frames: Arc<AtomicUsize>,
+    }
+
+    struct BlockingFirstFrameTarget {
+        started: mpsc::Sender<()>,
+        release: Option<mpsc::Receiver<()>>,
+    }
+
+    impl FrameTarget for BlockingFirstFrameTarget {
+        fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
+            if let Some(release) = self.release.take() {
+                self.started.send(()).expect("test observes the first frame");
+                release.recv().expect("test releases the first frame");
+            }
+            true
+        }
+
+        fn end_frame(&mut self, ctx: &mut DirectContext) {
+            ctx.flush_and_submit();
+        }
+    }
+
+    impl FrameTarget for CountingTarget {
+        fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
+            true
+        }
+
+        fn end_frame(&mut self, ctx: &mut DirectContext) {
+            ctx.flush_and_submit();
+            self.frames.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// The bytes `tauriRenderCoreHost.ts` produces for a frame whose only push was
+    /// `setBackground`: one `TAG_SET_BACKGROUND` record inside a frame envelope.
+    /// Written out here rather than borrowed from the decoder's own test helper so
+    /// the guard below exercises the wire, not the decoder's idea of it.
+    fn background_frame(bg_color: u32, dot_color: u32, pattern: u32) -> Vec<u8> {
+        let body: Vec<u8> = [bg_color, dot_color, pattern]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let mut out = Vec::new();
+        out.extend_from_slice(&frame_commit::FRAME_MAGIC.to_le_bytes());
+        out.extend_from_slice(&frame_commit::FRAME_VERSION.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // one record
+        out.extend_from_slice(&0u32.to_le_bytes()); // reserved header pad
+        out.push(frame_commit::TAG_SET_BACKGROUND);
+        out.extend_from_slice(&[0, 0, 0]); // record pad
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    }
+
+    /// THE BACKGROUND ARRIVES INSIDE A FRAME COMMIT, and everything the loop is
+    /// allowed to do is gated on having one. `setBackground` on the native TS host
+    /// buffers a record into the frame instead of sending `Msg::SetBackground`, so
+    /// a frame commit is the only production channel that can lift that gate.
+    ///
+    /// This walks the whole chain from outside the thread: before the frame the
+    /// loop refuses surface-derived read-backs AND paints nothing; the frame alone
+    /// flips both. Intercepting `FrameCommit` in `reply_empty_to_unready_readback`
+    /// leaves both halves stuck where they started — which is a blank window, with
+    /// no error and no metric to find it by.
+    ///
+    /// The counts are direction-only (`is_empty` / non-zero), never a frame budget:
+    /// how MANY frames a drain takes is the scheduler's business.
+    #[test]
+    fn a_frame_commit_delivers_the_background_that_unblocks_the_loop() {
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some(host) = spawn_counting_host(Arc::clone(&frames)) else {
+            eprintln!(
+                "a_frame_commit_delivers_the_background_that_unblocks_the_loop: \
+                 no Metal device; skipping"
+            );
+            return;
+        };
+
+        assert!(
+            host.sample_pixels(0, 0, 1, 1).unwrap().is_empty(),
+            "with no background the surface has never been painted, so a read-back \
+             answers empty",
+        );
+        assert_eq!(
+            frames.load(Ordering::SeqCst),
+            0,
+            "and the loop must not paint before the product owns the background",
+        );
+
+        assert_eq!(
+            host.frame_commit(background_frame(0x00FA_FAFA, 0x00E0_E0E0, 1))
+                .unwrap(),
+            0,
+            "the frame applies cleanly",
+        );
+
+        assert_eq!(
+            host.sample_pixels(0, 0, 1, 1).unwrap().len(),
+            4,
+            "the background rode in on the frame commit, so read-backs are live",
+        );
+        assert!(
+            frames.load(Ordering::SeqCst) > 0,
+            "...and the loop is painting",
+        );
+    }
+
+    // ─────────────── an export runs ON the loop, not instead of it ───────────
+    //
+    // Raster exports use the public begin/wait protocol. The render host remains
+    // available to frame traffic while the ticket is owned by another waiter.
+
+    /// A modest camera over the scene; the export's cost is dominated by laying
+    /// out the document's text, not by this region's pixels.
+    const EXPORT_REQUEST: RegionExportRequest = RegionExportRequest {
+        viewport_x: 480.0,
+        viewport_y: 300.0,
+        scale: 0.25,
+        width: 960.0,
+        height: 600.0,
+        dpr: 1.0,
+        background_rgb: 0x00FA_FAFA,
+    };
+
+    /// The text-heavy bench fixture (5000 text nodes). Its export is dominated by
+    /// text layout — the one large DIVISIBLE cost — so a stepped export spans
+    /// dozens of turns and what the loop does between them is observable. The
+    /// scene fixtures are generated rather than committed, so a tree without them
+    /// SKIPS, exactly like the sibling `export_resumable_metal` test.
+    fn text_heavy_scene() -> Option<Vec<u8>> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/scenes/text-5k.delta.bin");
+        std::fs::read(path).ok()
+    }
+
+    /// A live host over an offscreen Metal surface whose frames are counted.
+    fn spawn_counting_host(frames: Arc<AtomicUsize>) -> Option<RenderHost> {
+        // Availability probe: without a device the builder would fail thread-side.
+        metal::offscreen_pair(64, 64)?;
+        RenderHost::spawn(
+            move || {
+                let (ctx, screen) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE)?;
+                Some(BuiltTarget {
+                    ctx,
+                    screen,
+                    target: Box::new(CountingTarget { frames }),
+                    resize: Box::new(metal::offscreen_surface),
+                })
+            },
+            HostConfig {
+                viewport: viewport(HOST_SIZE as f32, HOST_SIZE as f32),
+                budget: None,
+                frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Autonomous,
+            },
+        )
+        .ok()
+    }
+
+    #[test]
+    fn raster_acceptance_precedes_the_dirty_frame_and_keeps_its_scene_revision() {
+        if metal::offscreen_pair(64, 64).is_none() {
+            eprintln!("raster acceptance test: no Metal device; skipping");
+            return;
+        }
+        let (frame_started_tx, frame_started_rx) = mpsc::channel();
+        let (release_frame_tx, release_frame_rx) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
+        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+        let (start_tx, start_rx) = mpsc::sync_channel(1);
+        let render_thread = std::thread::spawn(move || {
+            let Some((ctx, screen)) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE) else {
+                let _ = ready_tx.send(false);
+                return;
+            };
+            let state = RenderState::new(
+                ctx.clone(),
+                screen,
+                viewport(HOST_SIZE as f32, HOST_SIZE as f32),
+            );
+            let control = Arc::new(host::RenderHostControl {
+                state: std::sync::Mutex::new(host::RenderHostControlState {
+                    cancel_requested: false,
+                    active_work: 0,
+                    thread_alive: true,
+                }),
+                work_finished: std::sync::Condvar::new(),
+            });
+            ready_tx.send(true).expect("test observes render state");
+            start_rx.recv().expect("test starts the loop");
+            run_thread(
+                state,
+                ctx,
+                Box::new(BlockingFirstFrameTarget {
+                    started: frame_started_tx,
+                    release: Some(release_frame_rx),
+                }),
+                Box::new(metal::offscreen_surface),
+                0.1,
+                RenderDrivePolicy::Autonomous,
+                None,
+                rx,
+                control,
+            );
+        });
+        if ready_rx.recv() != Ok(true) {
+            eprintln!("raster acceptance test: render state unavailable; skipping");
+            let _ = start_tx.send(());
+            let _ = render_thread.join();
+            return;
+        }
+
+        let (initial_reply, initial_result) = mpsc::sync_channel(1);
+        tx.send(Msg::ApplyDeltas {
+            buf: crate::testing::tiny_scene_delta_v2().0,
+            reply: initial_reply,
+        })
+        .expect("queue accepted scene");
+        tx
+            .send(Msg::SetBackground {
+                bg_color: 0x00FA_FAFA,
+                dot_color: 0x00E0_E0E0,
+                pattern: 1,
+            })
+            .expect("queue background");
+        let (accepted_tx, accepted_rx) = mpsc::sync_channel(1);
+        let (outcome_tx, outcome_rx) = mpsc::sync_channel(1);
+        tx
+            .send(Msg::ExportNode {
+                request: NodeExportRequest {
+                    node_id: 1,
+                    scale: 1.0,
+                    format: 0,
+                    quality: 100,
+                    contents_only: true,
+                },
+                accepted: accepted_tx,
+                outcome: outcome_tx,
+            })
+            .expect("queue raster begin");
+        start_tx.send(()).expect("start the preloaded loop");
+
+        frame_started_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the dirty frame starts");
+        let accepted_before_frame = accepted_rx.try_recv().ok();
+
+        let mut empty_scene = crate::testing::tiny_scene_delta_v2().0;
+        empty_scene.truncate(12);
+        empty_scene[6..10].copy_from_slice(&0u32.to_le_bytes());
+        let (mutation_reply, mutation_result) = mpsc::sync_channel(1);
+        tx
+            .send(Msg::ApplyDeltas {
+                buf: empty_scene,
+                reply: mutation_reply,
+            })
+            .expect("queue the later scene revision");
+        release_frame_tx.send(()).expect("release the dirty frame");
+
+        let _id = accepted_before_frame.unwrap_or_else(|| {
+            accepted_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("raster eventually accepted")
+        });
+        assert_eq!(initial_result.recv_timeout(Duration::from_secs(2)), Ok(0));
+        assert_eq!(
+            mutation_result.recv_timeout(Duration::from_secs(2)),
+            Ok(0),
+            "the later empty scene applies"
+        );
+        let outcome = outcome_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the accepted raster completes");
+        assert!(
+            matches!(outcome, ExportOutcome::Completed(ref bytes) if !bytes.is_empty()),
+            "the export uses the accepted scene even after that node is removed",
+        );
+        tx.send(Msg::Shutdown).expect("stop the loop");
+        render_thread.join().expect("render thread exits");
+
+        assert!(
+            accepted_before_frame.is_some(),
+            "raster acceptance must not wait for the dirty on-screen frame",
+        );
+    }
+
+    /// A counting host carrying the text-heavy scene and PARKED: background set
+    /// and a read-back already drained the schedule to `Full`, so the loop is
+    /// asleep with nothing owed. Every frame counted afterwards is therefore one
+    /// the export did not stop.
+    fn parked_host_on_text_scene(frames: Arc<AtomicUsize>) -> Option<(RenderHost, Vec<u8>)> {
+        let scene = text_heavy_scene()?;
+        let host = spawn_counting_host(frames)?;
+        assert_eq!(
+            host.apply_deltas(scene.clone()).unwrap(),
+            0,
+            "fixture applies"
+        );
+        host.set_background(0x00FA_FAFA, 0x00E0_E0E0, 1).unwrap();
+        assert_eq!(host.sample_pixels(0, 0, 1, 1).unwrap().len(), 4, "drained");
+        Some((host, scene))
+    }
+
+    /// Generous: a debug build lays out 5000 text nodes one budgeted slice at a
+    /// time. It bounds a hang, it does not pace the test.
+    const EXPORT_DEADLINE: Duration = Duration::from_secs(300);
+
+    /// One frame already falsifies "the thread stopped"; a handful proves the loop
+    /// kept SERVICING the canvas rather than landing a single frame by accident.
+    const MIN_FRAMES_WHILE_EXPORTING: usize = 4;
+
+    /// THE POINT OF THE DEFERRED REPLY: the render thread keeps painting while an
+    /// export is in flight.
+    ///
+    /// An export is a budgeted job the LOOP owns — it starts the job, holds the
+    /// caller's reply, and steps the job between frames. Draining it inside
+    /// `handle` instead parks the thread for the export's whole duration: no
+    /// frame lands, and a canvas being panned freezes.
+    ///
+    /// The pan is what makes that visible. Each `set_viewport` marks the scene
+    /// dirty, so a live loop owes the canvas a frame; a blocked one cannot even
+    /// read the message. Frames are sampled BEFORE the reply is observed, so a
+    /// non-zero count can only have been produced while the export was still in
+    /// flight.
+    #[test]
+    fn an_export_does_not_stop_the_render_thread() {
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some((host, _scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
+            eprintln!(
+                "an_export_does_not_stop_the_render_thread: no Metal device or no \
+                 text-5k fixture; skipping"
+            );
+            return;
+        };
+
+        let baseline = frames.load(Ordering::SeqCst);
+        let ticket = host
+            .begin_region_export(EXPORT_REQUEST)
+            .expect("live host accepts the export");
+        let waiter = std::thread::spawn(move || ticket.wait());
+
+        let give_up_at = Instant::now() + EXPORT_DEADLINE;
+        let mut pan_x = 0.0f32;
+        let mut frames_while_exporting = 0usize;
+        let bytes = loop {
+            if waiter.is_finished() {
+                break waiter
+                    .join()
+                    .expect("ticket waiter did not panic")
+                    .expect("live host completes the export");
+            }
+            assert!(Instant::now() < give_up_at, "the export never replied");
+            frames_while_exporting = frames.load(Ordering::SeqCst) - baseline;
+            pan_x += 4.0;
+            host.set_viewport(pan_x, 0.0, 1.0, HOST_SIZE as f32, HOST_SIZE as f32, 1.0)
+                .expect("live host");
+            std::thread::sleep(Duration::from_millis(2));
+        };
+
+        assert!(
+            matches!(bytes, ExportOutcome::Completed(ref bytes) if !bytes.is_empty()),
+            "the export still produced its bytes",
+        );
+        assert!(
+            frames_while_exporting >= MIN_FRAMES_WHILE_EXPORTING,
+            "the canvas must keep painting while an export is in flight; \
+             got {frames_while_exporting} frames before the reply",
+        );
+        host.shutdown();
+    }
+
+    /// A delta may land while an export is active; the accepted ticket still
+    /// receives bytes from the acceptance-time scene revision.
+    #[test]
+    fn a_delta_does_not_change_or_cancel_an_accepted_export() {
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some((host, scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
+            eprintln!(
+                "a_delta_does_not_change_or_cancel_an_accepted_export: no Metal device or no \
+                 text-5k fixture; skipping"
+            );
+            return;
+        };
+
+        let ticket = host
+            .begin_region_export(EXPORT_REQUEST)
+            .expect("live host accepts the export");
+        // Re-apply while the accepted revision remains pinned by the request.
+        assert_eq!(host.apply_deltas(scene).unwrap(), 0);
+
+        let outcome = ticket
+            .wait()
+            .expect("the accepted export still answers its caller");
+        assert!(
+            matches!(outcome, ExportOutcome::Completed(ref bytes) if !bytes.is_empty()),
+            "the accepted export keeps its pinned scene",
+        );
+        host.shutdown();
+    }
+
+    #[test]
+    fn active_and_queued_exports_are_cancellable_by_id() {
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some((host, _scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
+            eprintln!(
+                "active_and_queued_exports_are_cancellable_by_id: no Metal device or no \
+                 text-5k fixture; skipping"
+            );
+            return;
+        };
+
+        let active = host
+            .begin_region_export(EXPORT_REQUEST)
+            .expect("first request accepted");
+        let queued = host
+            .begin_region_export(EXPORT_REQUEST)
+            .expect("second request accepted");
+
+        assert!(
+            host.cancel_export(queued.id)
+                .expect("queued cancel reaches host"),
+            "queued request is still addressable",
+        );
+        assert!(
+            host.cancel_export(active.id)
+                .expect("active cancel reaches host"),
+            "begin returned before the active request completed",
+        );
+        assert_eq!(queued.wait(), Ok(ExportOutcome::Cancelled));
+        assert_eq!(active.wait(), Ok(ExportOutcome::Cancelled));
+        host.shutdown();
+    }
+
+    /// TWO EXPORTS, TWO ANSWERS, EACH ITS OWN.
+    ///
+    /// render-core queues the requests while the host registry keeps each reply
+    /// addressed by id. That pairing is the host's own half of the contract — the
+    /// one part of "a second export waits its turn" that is not shared code — so
+    /// it gets its own test: a mismatched id hands a caller somebody else's image,
+    /// and nothing about the bytes would look wrong to them.
+    ///
+    /// The oracle is the DECODED HEIGHT, which is the one thing each request
+    /// decides and the other cannot: a swapped pair fails it, and no assumption
+    /// about encoder determinism is needed to say so.
+    #[test]
+    fn two_exports_are_answered_in_the_order_they_were_asked_for() {
+        const SHORT: RegionExportRequest = RegionExportRequest {
+            height: 120.0,
+            ..EXPORT_REQUEST
+        };
+        const TALL: RegionExportRequest = RegionExportRequest {
+            height: 400.0,
+            ..EXPORT_REQUEST
+        };
+
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some(host) = spawn_counting_host(Arc::clone(&frames)) else {
+            eprintln!(
+                "two_exports_are_answered_in_the_order_they_were_asked_for: no Metal \
+                 device; skipping"
+            );
+            return;
+        };
+        assert!(
+            host.apply_deltas(crate::testing::tiny_scene_delta_v2().0)
+                .unwrap()
+                >= 0
+        );
+        host.set_background(0x00FA_FAFA, 0x00E0_E0E0, 1).unwrap();
+
+        // Asked for back to back, so the second is enqueued while the first is
+        // still running — the window where reply identity matters.
+        let short = host.begin_region_export(SHORT).expect("first accepted");
+        let tall = host.begin_region_export(TALL).expect("second accepted");
+
+        let decoded_height = |outcome: ExportOutcome| -> i32 {
+            let ExportOutcome::Completed(bytes) = outcome else {
+                panic!("an export did not complete: {outcome:?}");
+            };
+            skia_safe::Image::from_encoded(skia_safe::Data::new_copy(&bytes))
+                .expect("decode the exported image")
+                .height()
+        };
+        assert_eq!(
+            decoded_height(short.wait().expect("the first export answers")),
+            SHORT.height as i32,
+            "the first caller was handed the other export's image",
+        );
+        assert_eq!(
+            decoded_height(tall.wait().expect("the second export answers")),
+            TALL.height as i32,
+            "the second caller was handed the other export's image",
+        );
+        host.shutdown();
+    }
+
+    /// Shutdown with an export in flight must not strand its caller. The loop
+    /// exits still holding the reply; DROPPING it is what turns the caller's
+    /// parked `recv` into the `HostDead` every export twin reports once the
+    /// thread is gone. Answering with empty bytes would instead claim the export
+    /// ran and produced nothing.
+    #[test]
+    fn shutdown_with_an_export_in_flight_releases_its_caller() {
+        let frames = Arc::new(AtomicUsize::new(0));
+        let Some((host, _scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
+            eprintln!(
+                "shutdown_with_an_export_in_flight_releases_its_caller: no Metal \
+                 device or no text-5k fixture; skipping"
+            );
+            return;
+        };
+
+        let ticket = host
+            .begin_region_export(EXPORT_REQUEST)
+            .expect("live host accepts the export");
+        host.shutdown();
+
+        assert_eq!(ticket.wait(), Err(HostDead));
     }
 }

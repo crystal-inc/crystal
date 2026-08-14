@@ -35,6 +35,38 @@ describe('applyMarkToYFragment', () => {
     expect(runs[0].marks?.find((m: { type: string }) => m.type === 'fontSize')?.attrs?.value).toBe(24);
   });
 
+  it('clamps fontSize to the canonical range', () => {
+    const { fragment } = seedFragmentWithText('Hello world');
+
+    applyMarkToYFragment(fragment, 'fontSize', 200_000, {});
+
+    const json = yXmlFragmentToProsemirrorJSON(fragment);
+    const fontSize = json.content[0].content?.[0].marks?.find(
+      (mark: { type: string }) => mark.type === 'fontSize',
+    );
+    expect(fontSize?.attrs?.value).toBe(100_000);
+  });
+
+  it('preserves the existing fontSize when a mutation receives an invalid value', () => {
+    const { fragment } = seedFragmentWithText('Hello world');
+    applyMarkToYFragment(fragment, 'fontSize', 24, {
+      variableRef: 'var.body.size',
+    });
+
+    applyMarkToYFragment(fragment, 'fontSize', Number.NaN, {
+      variableRef: 'var.invalid',
+    });
+
+    const json = yXmlFragmentToProsemirrorJSON(fragment);
+    const fontSize = json.content[0].content?.[0].marks?.find(
+      (mark: { type: string }) => mark.type === 'fontSize',
+    );
+    expect(fontSize?.attrs).toMatchObject({
+      value: 24,
+      variableRef: 'var.body.size',
+    });
+  });
+
   it('stamps variableRef on the mark when provided', () => {
     const { fragment } = seedFragmentWithText('abc');
     applyMarkToYFragment(fragment, 'color', '#ff0000', { variableRef: 'var.brand.red' });

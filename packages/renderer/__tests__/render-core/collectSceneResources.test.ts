@@ -70,8 +70,8 @@ function selectedRootFixture() {
   graph.addNode(
     node('frame', 'instance-a', {
       instance: {
-        mainComponentId: 'component-a',
-        activeVariantId: 'component-a',
+        componentSetId: 'component-a',
+        variantId: 'component-a-variant',
       },
     }),
     'root-a',
@@ -81,17 +81,39 @@ function selectedRootFixture() {
   graph.addNode(
     node('frame', 'instance-b', {
       instance: {
-        mainComponentId: 'component-b',
-        activeVariantId: 'component-b',
+        componentSetId: 'component-b',
+        variantId: 'component-b-variant',
       },
     }),
     'root-b',
   );
   graph.addNode(
-    node('frame', 'component-a', { component: { isComponent: true } }),
+    node('frame', 'component-a', {
+      componentSet: {
+        defaultVariantId: 'component-a-variant',
+        variantAxes: [],
+      },
+    }),
   );
   graph.addNode(
-    node('frame', 'component-b', { component: { isComponent: true } }),
+    node('frame', 'component-a-variant', {
+      componentVariant: { coordinates: {} },
+    }),
+    'component-a',
+  );
+  graph.addNode(
+    node('frame', 'component-b', {
+      componentSet: {
+        defaultVariantId: 'component-b-variant',
+        variantAxes: [],
+      },
+    }),
+  );
+  graph.addNode(
+    node('frame', 'component-b-variant', {
+      componentVariant: { coordinates: {} },
+    }),
+    'component-b',
   );
   return encodeNativeSceneSnapshot(graph, ['root-a', 'root-b']);
 }
@@ -350,8 +372,8 @@ function componentClosureFixture() {
   graph.addNode(
     node('frame', 'screen-instance', {
       instance: {
-        mainComponentId: 'button-set',
-        activeVariantId: 'button-active',
+        componentSetId: 'button-set',
+        variantId: 'button-active',
       },
       componentProperties: {
         values: {
@@ -364,8 +386,7 @@ function componentClosureFixture() {
   );
   graph.addNode(
     node('frame', 'button-set', {
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: 'button-default' },
+      componentSet: { defaultVariantId: 'button-default', variantAxes: [] },
       componentPropertyDefs: {
         definitions: [
           {
@@ -386,18 +407,22 @@ function componentClosureFixture() {
     }),
   );
   graph.addNode(
-    node('frame', 'button-default', { component: { isComponent: true } }),
+    node('frame', 'button-default', {
+      componentVariant: { coordinates: {} },
+    }),
     'button-set',
   );
   graph.addNode(
-    node('frame', 'button-active', { component: { isComponent: true } }),
+    node('frame', 'button-active', {
+      componentVariant: { coordinates: {} },
+    }),
     'button-set',
   );
   graph.addNode(
     node('frame', 'nested-instance', {
       instance: {
-        mainComponentId: 'default-icon-set',
-        activeVariantId: 'default-icon',
+        componentSetId: 'default-icon-set',
+        variantId: 'default-icon',
       },
       componentPropertyRefs: { mainComponent: 'icon-swap' },
     }),
@@ -411,21 +436,17 @@ function componentClosureFixture() {
   ] as const) {
     graph.addNode(
       node('frame', setId, {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: variantId },
+        componentSet: { defaultVariantId: variantId, variantAxes: [] },
       }),
     );
     graph.addNode(
-      node('frame', variantId, { component: { isComponent: true } }),
+      node('frame', variantId, { componentVariant: { coordinates: {} } }),
       setId,
     );
   }
 
   graph.addNode(node('frame', 'disconnected-root'));
-  graph.addNode(
-    node('frame', 'ignored-component', { component: { isComponent: true } }),
-    'disconnected-root',
-  );
+  graph.addNode(node('frame', 'ignored-component'), 'disconnected-root');
   return encodeNativeSceneSnapshot(graph, ['screen', 'disconnected-root']);
 }
 
@@ -1075,6 +1096,7 @@ describe('collectSceneResources', () => {
     expect(onlyA.nodeIds).toEqual([
       'child-a',
       'component-a',
+      'component-a-variant',
       'instance-a',
       'root-a',
     ]);
@@ -1093,7 +1115,9 @@ describe('collectSceneResources', () => {
       'child-a',
       'child-b',
       'component-a',
+      'component-a-variant',
       'component-b',
+      'component-b-variant',
       'instance-a',
       'instance-b',
       'root-a',
@@ -1450,9 +1474,11 @@ describe('collectSceneResources', () => {
       image: 'image',
       path: 'none',
       exportSettings: 'none',
-      component: 'none',
       componentSet: 'component-reference',
+      componentVariant: 'component-reference',
+      componentLayer: 'component-reference',
       instance: 'component-reference',
+      instanceOverrides: 'component-reference',
       componentPropertyDefs: 'component-reference',
       componentPropertyRefs: 'component-reference',
       componentProperties: 'component-reference',

@@ -36,9 +36,12 @@ import {
   publishCurrentCanvasEngine,
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
-import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
+import { publishEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { wireCanvasActive } from '@/features/editor/core/engine/hosts/wireCanvasActive';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
+import {
+  loadRenderCore,
+  type LoadedRenderCore,
+} from '@/features/editor/core/render-core/loadRenderCore';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
@@ -53,6 +56,7 @@ import {
   registerPhantomCheckHandler,
 } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
 /**
  * The minimal engine surface the ancillary wiring (font re-render listeners +
@@ -61,6 +65,7 @@ import { getClientHost, type NativeRenderCoreHost } from '@/platform';
 interface LiveEngine {
   markDirty(): void;
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
+  getExportChannel(): ReturnType<RenderCoreCanvasEngine['getExportChannel']>;
   beginReset(): Promise<void>;
   endReset(): void;
   settleToFullApplied(): Promise<boolean>;
@@ -69,7 +74,9 @@ interface LiveEngine {
 
 let nextCanvasEngineId = 1;
 
-export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>): void {
+export function useCanvasEngine(
+  containerRef: RefObject<HTMLDivElement | null>,
+): void {
   useMountEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -84,9 +91,14 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     /** Surface a VISIBLE typed fatal state — there is no fallback backend. */
     function fatal(reason: string, err?: unknown): void {
       if (cancelled) return;
-      console.error(`[useCanvasEngine] render-core unavailable: ${reason}`, err);
+      console.error(
+        `[useCanvasEngine] render-core unavailable: ${reason}`,
+        err,
+      );
       teardownCurrentEngine();
-      useRendererStatusStore.getState().setRendererStatus({ kind: 'fatal', reason });
+      useRendererStatusStore
+        .getState()
+        .setRendererStatus({ kind: 'fatal', reason });
     }
 
     // Production state/presence — the SAME instances the backend receives, so
@@ -98,7 +110,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     const detachAccessibility = attachCanvasAccessibility(container, provider);
 
     // Track CSS size of the canvas mount for viewport-focus math.
-    useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);
+    useCanvasViewportSizeStore
+      .getState()
+      .setSize(container.clientWidth, container.clientHeight);
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry) return;
       const { width, height } = entry.contentRect;
@@ -109,6 +123,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     // The mounted engine + its post-init ancillary teardown.
     let engine: LiveEngine | null = null;
     let resetPort: CanvasEngineResetPort | null = null;
+    let exportCapabilityRelease: (() => void) | null = null;
     let ancillaryTeardown: (() => void) | null = null;
     // Render-core's loaded handle (GL context + WASM) — torn down on unmount /
     // fatal. Null on the native path.
@@ -123,6 +138,15 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     // native path uses it only for input sizing / geometry — no GL). Removed on
     // unmount / fatal.
     let glCanvas: HTMLCanvasElement | null = null;
+
+    function publishExportChannel(live: LiveEngine): void {
+      exportCapabilityRelease?.();
+      exportCapabilityRelease = null;
+      const exportChannel = live.getExportChannel();
+      if (exportChannel) {
+        exportCapabilityRelease = publishEditorExportChannel(exportChannel);
+      }
+    }
 
     /**
      * Wire the post-init ancillary: font-ready re-renders + the preview consumer
@@ -151,7 +175,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         // graph swaps. Without this guard we'd tear down + reinstall the consumer
         // on every unrelated store update.
         const sceneGraph = useSceneStore.getState().graph;
-        if (sceneGraph === installedGraph && previewCtrl && sceneGraph !== null) return;
+        if (sceneGraph === installedGraph && previewCtrl && sceneGraph !== null)
+          return;
         previewCtrl?.abort();
         previewCtrl = null;
         installedGraph = null;
@@ -159,6 +184,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
         const localScene = live.getLocalScene();
         if (!localScene) return;
+        const doc = getCurrentDoc();
+        if (!doc) return;
 
         previewCtrl = new AbortController();
         installedGraph = sceneGraph;
@@ -166,6 +193,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           presence: presenceProvider,
           sceneGraph,
           localScene,
+          pageId: provider.getActivePageId(),
+          components: doc.componentRegistry,
           signal: previewCtrl.signal,
           // Bridge-specific key pattern lives in the caller, not the generic
           // consumer. Currently the only producer is @repo/ai/bridge, which
@@ -179,7 +208,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
         // LocalScene mutations are visible to the renderer only via dirty pull.
         const offLocalScene = localScene.subscribe(() => live.markDirty());
-        previewCtrl.signal.addEventListener('abort', offLocalScene, { once: true });
+        previewCtrl.signal.addEventListener('abort', offLocalScene, {
+          once: true,
+        });
       }
 
       reconcile();
@@ -218,9 +249,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       }
       ancillaryTeardown?.();
       ancillaryTeardown = null;
-      // Clear the raster-export channel so PNG/JPG export reports never-silent
-      // ("unavailable") instead of calling a torn-down engine.
-      setActiveExportChannel(null);
+      exportCapabilityRelease?.();
+      exportCapabilityRelease = null;
       if (import.meta.env.DEV) setDevSamplePixel(null);
       engine?.destroy();
       engine = null;
@@ -274,63 +304,70 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           if (cancelled) return;
           if (reinitOk) {
             // Legitimate render-core self-recovery — reapply the scene onto the
-            // re-acquired context. This is resilience, not a fallback.
-            (engine as RenderCoreCanvasEngine | null)?.reapplyAfterRestore?.();
+            // re-acquired context, then publish the new export-host generation.
+            // This is resilience, not a fallback.
+            const restoredEngine = engine as RenderCoreCanvasEngine | null;
+            restoredEngine?.reapplyAfterRestore?.();
+            if (restoredEngine) publishExportChannel(restoredEngine);
           } else {
             // The re-acquired context couldn't be wrapped — render-core can't
             // paint and there is no fallback backend.
             fatal('WebGL context restore failed');
           }
         },
-      }).then((loaded) => {
-        if (cancelled) {
-          loaded.teardown();
-          canvas.remove();
-          if (glCanvas === canvas) glCanvas = null;
-          return;
-        }
-        renderCore = loaded;
-        try {
-          const renderEngine = createRenderCoreEngine(loaded, canvas);
-          engine = renderEngine;
-          // Initialization is synchronous; it pushes fonts/background/text-layout
-          // source internally (see RenderCoreCanvasEngine.init).
-          renderEngine.init(container!, provider, presenceProvider);
-          ancillaryTeardown = wireAncillary(renderEngine);
-          publishResetPort(renderEngine);
-          // Register the render-core raster-export channel into the product export
-          // seam so runExport's PNG/JPG path reaches a real channel. `null` when
-          // the wasm build lacks the export exports → runExport stays never-silent
-          // ("raster export unavailable").
-          setActiveExportChannel(renderEngine.getExportChannel());
-          if (import.meta.env.DEV) {
-            // Dev-only: expose the render-core device-pixel sampler + a settle
-            // drive so the e2e image-paint gate can force a fresh frame then
-            // assert a node painted a real bitmap.
-            setDevSamplePixel(
-              (x, y) => loaded.samplePixel(x, y),
-              () => renderEngine.settleToFull(),
-            );
-            setProfilerBackend('render-core');
-            renderEngine.setFrameMetricsSink((sample) =>
-              publishFrameMetrics({
-                snapshot: sample.snapshot,
-                timestampMs: sample.timestampMs,
-                deltaMs: sample.deltaMs,
-                tsEngine: sample.tsEngine,
-              }),
-            );
-            registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
-            registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));
+      })
+        .then((loaded) => {
+          if (cancelled) {
+            loaded.teardown();
+            canvas.remove();
+            if (glCanvas === canvas) glCanvas = null;
+            return;
           }
-          markReady();
-        } catch (err) {
-          fatal('render-core engine init threw', err);
-        }
-      }).catch((err) => {
-        // loadRenderCore rejected (WASM fetch, GL acquire, or init_gl non-zero).
-        fatal('render-core failed to load', err);
-      });
+          renderCore = loaded;
+          try {
+            const renderEngine = createRenderCoreEngine(loaded, canvas);
+            engine = renderEngine;
+            // Initialization is synchronous; it pushes fonts/background/text-layout
+            // source internally (see RenderCoreCanvasEngine.init).
+            renderEngine.init(container!, provider, presenceProvider);
+            ancillaryTeardown = wireAncillary(renderEngine);
+            publishResetPort(renderEngine);
+            // Register the render-core raster-export channel into the product export
+            // seam so runExport's PNG/JPG path reaches a real channel. `null` when
+            // the wasm build lacks the export exports → runExport stays never-silent
+            // ("raster export unavailable").
+            publishExportChannel(renderEngine);
+            if (import.meta.env.DEV) {
+              // Dev-only: expose the render-core device-pixel sampler + a settle
+              // drive so the e2e image-paint gate can force a fresh frame then
+              // assert a node painted a real bitmap.
+              setDevSamplePixel(
+                (x, y) => loaded.samplePixel(x, y),
+                () => renderEngine.settleToFull(),
+              );
+              setProfilerBackend('render-core');
+              renderEngine.setFrameMetricsSink((sample) =>
+                publishFrameMetrics({
+                  snapshot: sample.snapshot,
+                  timestampMs: sample.timestampMs,
+                  deltaMs: sample.deltaMs,
+                  tsEngine: sample.tsEngine,
+                }),
+              );
+              registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
+              registerPhantomCheckHandler((on) =>
+                renderEngine.setPhantomCheck(on),
+              );
+            }
+            markReady();
+          } catch (err) {
+            fatal('render-core engine init threw', err);
+          }
+        })
+        .catch((err) => {
+          // loadRenderCore rejected (WASM fetch, GL acquire, or init_gl non-zero).
+          fatal('render-core failed to load', err);
+        });
     }
 
     /**
@@ -376,10 +413,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         renderEngine.init(container!, provider, presenceProvider);
         ancillaryTeardown = wireAncillary(renderEngine);
         publishResetPort(renderEngine);
-        // The native engine's getExportChannel() returns an
-        // async ExportChannel over the Tauri `export_node` IPC, so PNG/JPG export
-        // works on native too.
-        setActiveExportChannel(renderEngine.getExportChannel());
+        // Native supplies the same addressed, cancellable export channel as web.
+        publishExportChannel(renderEngine);
         // The native Metal layer spans the window and the OS keeps it sized, so
         // the product reports no geometry — only that a canvas is mounted.
         nativeCanvasActiveDispose = wireCanvasActive(host);

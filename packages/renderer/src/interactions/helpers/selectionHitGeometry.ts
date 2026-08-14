@@ -1,39 +1,45 @@
-import {
-  cornersToTuple,
-  expandCornerValue,
-  uniformValue,
-} from '@repo/shared';
 /**
  * Build the screen-space `SelectionHitGeometry` (8 resize handles + 4 rotate
- * corners) for the current selection — render-AGNOSTICALLY. This is the geometry
- * `hitTestHandles` (in `chromeHitTest.ts`) consumes to pick a resize/rotate
- * gesture, and it is computed from the SAME inputs the chrome pass draws from:
- * the effective (presence-aware) world transforms + the shared `handleMaskForNode`
- * / `shouldHideSelectionHandles` gates.
+ * corners PER SCOPE BOX) for the current selection — render-AGNOSTICALLY. This
+ * is the geometry `hitTestHandles` (in `chromeHitTest.ts`) consumes to pick a
+ * resize/rotate gesture.
  *
- * Geometry is built independently from drawing so `TransformInteraction` can
- * hit-test handles without reading renderer-owned state. Both the chrome producer
- * and gesture path use the same pure inputs, preventing geometry drift.
+ * It is not merely computed from the same inputs as the drawn chrome: it rides
+ * the SAME derivation. `selectionScopeBoxes` measures the boxes once, and both
+ * `collectSelectionChrome` and this module read its output, so what the user can
+ * grab and what the user can see are one answer rather than two that agree.
+ *
+ * Geometry stays separate from DRAWING so `TransformInteraction` can hit-test
+ * handles without reading renderer-owned state.
  */
 import {
-  computeCombinedBounds,
-  visualToStoredCorner,
+  affineBoxCenter,
   type HandlePosition,
   type Point,
 } from '@repo/engine/geometry';
-import { hasComponent, shouldHideSelectionHandles } from '@repo/engine/nodes';
+import {
+  getSelectionCapabilityVisibility,
+  type EditTargetContext,
+} from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { PresenceProvider } from '../../core/PresenceProvider';
-import { CORNER_RADIUS_MIN_SIZE } from '../../config';
-import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
 import {
   HANDLE_BIT,
-  handleMaskForNode,
   handlePointsFromCorners,
   rotatedScreenCorners,
   screenBoxFromWorld,
 } from '../../rendering/helpers/selectionGeometry';
+import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
+import {
+  resolveNodeSelectionAffordances,
+  selectionVisibilityFromCapabilities,
+} from '../../selection/selectionAffordances';
+import {
+  effectiveNodeCornerGeometry,
+  resolvedTargetCornerGeometry,
+} from '../../selection/cornerGeometry';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import {
   cornerHandleScreenPositions,
   type CornerHandleScreenInfo,
@@ -48,14 +54,18 @@ export interface BuildSelectionHitGeometryInputs {
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
   viewport: { x: number; y: number; scale: number };
-  /** The node id being text-edited, if any (gates `shouldHideSelectionHandles`). */
+  /** The node id being text-edited, if any (feeds capability visibility). */
   editingNodeId: string | null;
-  /** The currently hovered node id, if any (gates `shouldHideSelectionHandles`). */
+  /** The currently hovered node id, if any (feeds capability visibility). */
   hoveredId: string | null;
+  /** Complete semantic selection; hit zones use its capability intersection. */
+  targetContexts?: readonly EditTargetContext[];
+  /** Canonical effective geometry for selected concrete instance roots. */
+  resolvedNodeTargets?: ReadonlyMap<string, ResolvedSceneTarget>;
 }
 
 /** Empty geometry (no selection, or a degenerate / zero-size single selection). */
-const EMPTY: SelectionHitGeometry = { handles: [], corners: [] };
+const EMPTY: SelectionHitGeometry = { handles: [], corners: [], scopes: [] };
 
 /** All eight named handle positions, in the renderer's draw order. */
 const ALL_HANDLE_POSITIONS: readonly HandlePosition[] = [
@@ -74,149 +84,101 @@ function cornersFrom(
   corners: readonly [Point, Point, Point, Point],
   cx: number,
   cy: number,
+  scopeIndex: number,
 ): CornerHitInfo[] {
   return corners.map((c) => {
     const dx = c.x - cx;
     const dy = c.y - cy;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
-    return { pos: c, outX: dx / len, outY: dy / len };
+    return { pos: c, outX: dx / len, outY: dy / len, scopeIndex };
   });
 }
 
 /**
- * Compute the selection's screen-space handle + rotate-corner geometry:
+ * Compute the selection's screen-space handle + rotate-corner geometry — ONE set
+ * per SCOPE, on the very boxes `collectSelectionChrome` draws
+ * (`selectionScopeBoxes` is the single derivation both call).
  *
- * - single selection: per-node handle mask + zero-size skip + `shouldHideSelectionHandles`
- *   gate (resize handles only — rotate corners are ALWAYS computed, matching the
- *   renderer's "hide handles ≠ freeze rotation" rule),
- * - multi selection: the combined bbox (presence-aware AABB during a gesture, else
- *   `computeCombinedBounds`) with all eight handles + four rotate corners.
+ * A selection that reaches into two frames therefore advertises two grabbable
+ * boxes, and each handle and rotate corner reports which one it belongs to, so
+ * the gesture can turn the scope whose control was grabbed about ITS centre.
+ *
+ * The single-selection gates are the node's, and stay: a zero-dimension node
+ * advertises nothing, the node visibility profile can suppress a specific
+ * capability without changing the others, and `handleMaskForNode` restricts
+ * which edges a text node may be dragged by.
+ * From two elements upward the box belongs to no single node, so it shows all
+ * eight.
  */
 export function buildSelectionHitGeometry(
   inputs: BuildSelectionHitGeometryInputs,
 ): SelectionHitGeometry {
-  const { selectedIds, graph, presence, worldTransformCache, viewport, editingNodeId, hoveredId } =
-    inputs;
+  const {
+    selectedIds,
+    graph,
+    presence,
+    worldTransformCache,
+    viewport,
+    editingNodeId,
+    hoveredId,
+    targetContexts,
+    resolvedNodeTargets,
+  } = inputs;
 
-  if (selectedIds.size === 1) {
-    const id = selectedIds.values().next().value!;
-    const node = graph.getNode(id);
-    if (!node) return EMPTY;
+  const scopes = selectionScopeBoxes({
+    selectedIds,
+    graph,
+    presence,
+    worldTransformCache,
+    resolvedNodeTargets,
+  });
+  if (scopes.length === 0) return EMPTY;
 
-    const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
-    const { width, height } = size;
-    // Zero-dimension nodes advertise no draggable surface (mirrors the renderer).
-    if (width === 0 || height === 0) return EMPTY;
+  const single = selectedIds.size === 1;
+  const handles: HandleHitInfo[] = [];
+  const corners: CornerHitInfo[] = [];
 
-    const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
-    const screenBox = screenBoxFromWorld(
-      { x: world.x, y: world.y, width, height, rotation: world.rotation },
-      viewport,
+  for (const [scopeIndex, { scope, box }] of scopes.entries()) {
+    if (single && (box.width === 0 || box.height === 0)) continue;
+
+    const screenBox = screenBoxFromWorld(box, viewport);
+    const worldCentre = affineBoxCenter(box);
+    const cx = worldCentre.x * viewport.scale + viewport.x;
+    const cy = worldCentre.y * viewport.scale + viewport.y;
+    const boxCorners = rotatedScreenCorners(screenBox);
+    const soleNode = single ? graph.getNode(scope.members[0]!.id) : null;
+    const visibility = soleNode
+      ? selectionVisibilityFromCapabilities(
+          getSelectionCapabilityVisibility({
+            node: soleNode,
+            isSelected: true,
+            isHovered: hoveredId === soleNode.id,
+            isEditing: editingNodeId === soleNode.id,
+          }),
+        )
+      : undefined;
+    const affordances = resolveNodeSelectionAffordances(
+      graph,
+      scope.members.map(({ id }) => id),
+      visibility,
+      targetContexts,
     );
-    const cx = screenBox.x + screenBox.w / 2;
-    const cy = screenBox.y + screenBox.h / 2;
-    const corners = rotatedScreenCorners(screenBox);
-    const pts = handlePointsFromCorners(corners);
 
-    // Rotate corners are ALWAYS available (rotation isn't frozen by hide-handles).
-    const cornerInfos = cornersFrom(corners, cx, cy);
+    if (affordances.rotation.visible) {
+      corners.push(...cornersFrom(boxCorners, cx, cy, scopeIndex));
+    }
+    if (!affordances.resize.visible) continue;
 
-    const skipHandles = shouldHideSelectionHandles({
-      node,
-      isSelected: true,
-      isHovered: hoveredId === node.id,
-      isEditing: editingNodeId === node.id,
-    });
-    if (skipHandles) return { handles: [], corners: cornerInfos };
-
-    const mask = handleMaskForNode(node);
-    const handles: HandleHitInfo[] = [];
+    const mask = affordances.resize.handleMask;
+    const pts = handlePointsFromCorners(boxCorners);
     for (const position of ALL_HANDLE_POSITIONS) {
       if ((mask & HANDLE_BIT[position]) === 0) continue;
       const p = pts[position];
-      handles.push({ position, screenX: p.x, screenY: p.y });
+      handles.push({ position, screenX: p.x, screenY: p.y, scopeIndex });
     }
-    return { handles, corners: cornerInfos };
   }
 
-  if (selectedIds.size > 1) {
-    // The combined bbox: presence-aware world AABB during a live edit, else the
-    // engine's committed `computeCombinedBounds` (the same source the renderer uses).
-    const presenceActive = presence.getLocalPresence() !== null;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-
-    if (presenceActive) {
-      for (const id of selectedIds) {
-        const node = graph.getNode(id);
-        if (!node) continue;
-        const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
-        const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
-        const rad = (world.rotation * Math.PI) / 180;
-        const cosA = Math.cos(rad);
-        const sinA = Math.sin(rad);
-        const hw = size.width / 2;
-        const hh = size.height / 2;
-        const wcx = world.x + size.width / 2;
-        const wcy = world.y + size.height / 2;
-        const worldCorners: Point[] = [
-          { x: wcx + -hw * cosA - -hh * sinA, y: wcy + -hw * sinA + -hh * cosA },
-          { x: wcx + hw * cosA - -hh * sinA, y: wcy + hw * sinA + -hh * cosA },
-          { x: wcx + hw * cosA - hh * sinA, y: wcy + hw * sinA + hh * cosA },
-          { x: wcx + -hw * cosA - hh * sinA, y: wcy + -hw * sinA + hh * cosA },
-        ];
-        for (const c of worldCorners) {
-          if (c.x < minX) minX = c.x;
-          if (c.y < minY) minY = c.y;
-          if (c.x > maxX) maxX = c.x;
-          if (c.y > maxY) maxY = c.y;
-        }
-      }
-    }
-
-    const bounds = presenceActive
-      ? { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
-      : computeCombinedBounds(graph, selectedIds);
-
-    if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) return EMPTY;
-
-    const sx = bounds.x * viewport.scale + viewport.x;
-    const sy = bounds.y * viewport.scale + viewport.y;
-    const sw = bounds.width * viewport.scale;
-    const sh = bounds.height * viewport.scale;
-
-    const corners: [Point, Point, Point, Point] = [
-      { x: sx, y: sy },
-      { x: sx + sw, y: sy },
-      { x: sx + sw, y: sy + sh },
-      { x: sx, y: sy + sh },
-    ];
-    const midpoints: [Point, Point, Point, Point] = [
-      { x: sx + sw / 2, y: sy },
-      { x: sx + sw, y: sy + sh / 2 },
-      { x: sx + sw / 2, y: sy + sh },
-      { x: sx, y: sy + sh / 2 },
-    ];
-
-    const handles: HandleHitInfo[] = [
-      { position: 'nw', screenX: corners[0].x, screenY: corners[0].y },
-      { position: 'n', screenX: midpoints[0].x, screenY: midpoints[0].y },
-      { position: 'ne', screenX: corners[1].x, screenY: corners[1].y },
-      { position: 'e', screenX: midpoints[1].x, screenY: midpoints[1].y },
-      { position: 'se', screenX: corners[2].x, screenY: corners[2].y },
-      { position: 's', screenX: midpoints[2].x, screenY: midpoints[2].y },
-      { position: 'sw', screenX: corners[3].x, screenY: corners[3].y },
-      { position: 'w', screenX: midpoints[3].x, screenY: midpoints[3].y },
-    ];
-
-    const centerX = sx + sw / 2;
-    const centerY = sy + sh / 2;
-    return { handles, corners: cornersFrom(corners, centerX, centerY) };
-  }
-
-  return EMPTY;
+  return { handles, corners, scopes };
 }
 
 export interface BuildCornerRadiusHitHandlesInputs {
@@ -241,60 +203,39 @@ export interface BuildCornerRadiusHitHandlesInputs {
 export function buildCornerRadiusHitHandles(
   inputs: BuildCornerRadiusHitHandlesInputs,
 ): CornerHandleScreenInfo[] {
-  const { selectedIds, graph, presence, worldTransformCache, viewport } = inputs;
+  const { selectedIds, graph, presence, worldTransformCache, viewport } =
+    inputs;
   if (selectedIds.size !== 1) return [];
 
   const id = selectedIds.values().next().value!;
-  const node = graph.getNode(id);
-  if (!node || !hasComponent(node, 'cornerRadius')) return [];
-
-  const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
-  const { width, height } = size;
-  const screenW = width * viewport.scale;
-  const screenH = height * viewport.scale;
-  if (screenW < CORNER_RADIUS_MIN_SIZE || screenH < CORNER_RADIUS_MIN_SIZE) return [];
-
-  const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
-
-  // Prefer the live presence radii (mid-gesture preview) over the committed value,
-  // matching the renderer so the handle inset tracks the live rounding.
-  const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
-  const cr = presenceOverride?.cornerRadius?.cornerRadius
-    ?? node.components.cornerRadius?.cornerRadius
-    ?? uniformValue(0);
-  const stored = cornersToTuple(expandCornerValue(cr));
-
-  // `cornerHandleScreenPositions` places handle i at box-corner i (frac order).
-  // For a flipped node the radius painted at box-corner i is the STORED radius at
-  // `visualToStoredCorner(i)`, so the handle inset uses the radius actually drawn
-  // there — keeping the handle hugging its rounded corner.
-  const flipHorizontal = node.components.transform.flipHorizontal ?? false;
-  const radii = toVisualCornerOrder(stored, flipHorizontal);
+  const geometry = effectiveNodeCornerGeometry({
+    graph,
+    presence,
+    worldTransformCache,
+    nodeId: id,
+    scale: viewport.scale,
+  });
+  if (geometry === null) return [];
+  const { box, radii } = geometry;
 
   return cornerHandleScreenPositions({
-    x: world.x,
-    y: world.y,
-    width,
-    height,
-    rotation: world.rotation,
+    x: box.x,
+    y: box.y,
+    width: box.width,
+    height: box.height,
+    rotation: box.rotation,
+    skew: box.skew,
     radii,
     viewport,
   });
 }
 
-/**
- * Re-order STORED corner radii ([TL, TR, BR, BL]) into VISUAL box-corner order
- * for a (possibly flipped) node — `visual[i] = stored[visualToStoredCorner(i)]`.
- * Identity when not flipped.
- */
-export function toVisualCornerOrder(
-  stored: readonly [number, number, number, number],
-  flipHorizontal: boolean,
-): [number, number, number, number] {
-  return [
-    stored[visualToStoredCorner(0, flipHorizontal)],
-    stored[visualToStoredCorner(1, flipHorizontal)],
-    stored[visualToStoredCorner(2, flipHorizontal)],
-    stored[visualToStoredCorner(3, flipHorizontal)],
-  ];
+export function buildResolvedCornerRadiusHitHandles(
+  target: ResolvedSceneTarget,
+  viewport: { x: number; y: number; scale: number },
+): CornerHandleScreenInfo[] {
+  const geometry = resolvedTargetCornerGeometry(target, viewport.scale);
+  if (geometry === null) return [];
+  const { box, radii } = geometry;
+  return cornerHandleScreenPositions({ ...box, radii, viewport });
 }

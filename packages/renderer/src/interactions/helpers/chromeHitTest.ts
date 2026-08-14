@@ -8,38 +8,62 @@
  * handed in — this module is pure, no engine/renderer state.
  */
 import type { Point, HandlePosition, ViewportState } from '@repo/engine/geometry';
-import { screenDistanceToWorld } from '@repo/engine/geometry';
+import { mapAffinePoint, screenDistanceToWorld, transformAffine } from '@repo/engine/geometry';
 import { GRAB_HIT_PADDING, CORNER_RADIUS_HANDLE_HIT, SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE } from '../../config';
+import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 
-export interface HandleHit {
+/**
+ * Which SCOPE's box a hit belongs to — an index into the geometry's `scopes`.
+ *
+ * A selection draws one box per scope, so "which handle" is only half the
+ * question: a rotation turns each scope about ITS OWN centre, and the drag angle
+ * has to be measured about the box whose control the user actually grabbed.
+ */
+export interface ScopeIndexed {
+  scopeIndex: number;
+}
+
+export interface HandleHit extends ScopeIndexed {
   type: 'handle';
   position: HandlePosition;
 }
 
-export interface RotateHit {
+export interface RotateHit extends ScopeIndexed {
   type: 'rotate';
 }
 
 export type SelectionHit = HandleHit | RotateHit | null;
 
-/** A handle's screen position + which resize handle it is. */
-export interface HandleHitInfo {
+/** A handle's screen position + which resize handle it is, on which box. */
+export interface HandleHitInfo extends ScopeIndexed {
   position: HandlePosition;
   screenX: number;
   screenY: number;
 }
 
 /** A corner's screen position + its outward unit vector (away from box center). */
-export interface CornerHitInfo {
+export interface OutwardCorner {
   pos: Point;
   outX: number;
   outY: number;
 }
 
-/** The screen geometry needed to hit-test the chrome of one selection. */
+/** An {@link OutwardCorner} on a known scope's box. */
+export interface CornerHitInfo extends OutwardCorner, ScopeIndexed {}
+
+/**
+ * The screen geometry needed to hit-test one selection's chrome, plus the
+ * scopes it was measured from.
+ *
+ * The scopes ride along because the gesture needs the very ones the geometry
+ * was built from: re-resolving them would be a second read of the graph at a
+ * different instant, and `scopeIndex` would then point into an array that is
+ * only probably the same one.
+ */
 export interface SelectionHitGeometry {
   handles: HandleHitInfo[];
   corners: CornerHitInfo[];
+  scopes: readonly SelectionScopeBox[];
 }
 
 function resizeHitRadius(handleSize: number): number {
@@ -51,7 +75,7 @@ function rotateHitRadius(handleSize: number): number {
 }
 
 /** A guaranteed physical target at the radial midpoint of a corner's rotate band. */
-export function rotationControlScreenPoint(corner: CornerHitInfo, handleSize: number = SELECTION_HANDLE_SIZE): Point {
+export function rotationControlScreenPoint(corner: OutwardCorner, handleSize: number = SELECTION_HANDLE_SIZE): Point {
   const radius = (resizeHitRadius(handleSize) + rotateHitRadius(handleSize)) / 2;
   return {
     x: corner.pos.x + corner.outX * radius,
@@ -72,7 +96,7 @@ export function hitTestHandles(screenX: number, screenY: number, geometry: Selec
     const dx = screenX - handle.screenX;
     const dy = screenY - handle.screenY;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
-      return { type: 'handle', position: handle.position };
+      return { type: 'handle', position: handle.position, scopeIndex: handle.scopeIndex };
     }
   }
 
@@ -85,7 +109,7 @@ export function hitTestHandles(screenX: number, screenY: number, geometry: Selec
       const len = Math.sqrt(dist);
       const dotProduct = (dx / len) * corner.outX + (dy / len) * corner.outY;
       if (dotProduct > 0.3) {
-        return { type: 'rotate' };
+        return { type: 'rotate', scopeIndex: corner.scopeIndex };
       }
     }
   }
@@ -116,7 +140,12 @@ export interface CornerHandleScreenInfo {
   screenY: number;
 }
 
-/** The world box + effective radii needed to place the four corner handles. */
+/**
+ * The world box + effective radii needed to place the four corner handles.
+ *
+ * The box carries the complete rotation + shear projection transported by
+ * `FlatCornerHandles`, so the hit target lands on the circle Rust draws.
+ */
 export interface CornerHandleGeometryInput {
   /** World top-left + size. */
   x: number;
@@ -125,6 +154,8 @@ export interface CornerHandleGeometryInput {
   height: number;
   /** World rotation in DEGREES (the engine's transform unit). */
   rotation: number;
+  /** World skew in DEGREES (the engine's transform unit). */
+  skew?: number;
   /**
    * Effective corner radii in VISUAL-corner order (TL/TR/BR/BL of the box on
    * screen). Callers that read straight from a node's stored `cornerRadius` must
@@ -159,17 +190,20 @@ const MIN_HANDLE_OFFSET = 16;
 /**
  * Compute the four corner-radius handles' SCREEN positions. The per-corner inset
  * is `offset = max(min(radius_i, min(w,h)/2), 16px-in-world)`; the inset point is
- * rotated about the box center in world space, then projected to screen. This is
- * the single owner of the offset formula — the renderer's draw + the hit-test
- * below both call it, so they can never drift.
+ * placed in the box's LOCAL space, carried into world by the canonical transform
+ * matrix, then projected to screen. This is the single owner of the offset
+ * formula — the renderer's draw + the hit-test below both call it, so they can
+ * never drift.
+ *
+ * The box-to-world step is `transformAffine`, not a rotation written out here. A
+ * hand-rolled `{cos, sin, -sin, cos}` agrees with the canonical converter on
+ * every unsheared box and would silently disagree the day this input gains a
+ * shear — the divergence nobody sees until a sheared node's handles are already
+ * in the wrong place. There is one converter, so there is nothing to diverge.
  */
 export function cornerHandleScreenPositions(input: CornerHandleGeometryInput): CornerHandleScreenInfo[] {
-  const { x, y, width, height, rotation, radii, viewport } = input;
-  const cx = (x + width / 2) * viewport.scale + viewport.x;
-  const cy = (y + height / 2) * viewport.scale + viewport.y;
-  const rad = (rotation * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
+  const { x, y, width, height, rotation, skew, radii, viewport } = input;
+  const boxToWorld = transformAffine({ x, y, width, height, rotation, skew });
   const maxRadius = Math.min(width, height) / 2;
   const worldFloor = screenDistanceToWorld(MIN_HANDLE_OFFSET, viewport);
 
@@ -179,11 +213,15 @@ export function cornerHandleScreenPositions(input: CornerHandleGeometryInput): C
     const offset = Math.max(r, worldFloor);
     const cornerFrac = CORNER_FRACS[i]!;
     const inwardDir = INWARD_DIRS[i]!;
-    const localX = (cornerFrac.x - 0.5) * width + inwardDir.x * offset;
-    const localY = (cornerFrac.y - 0.5) * height + inwardDir.y * offset;
-    const screenX = cx + (localX * cos - localY * sin) * viewport.scale;
-    const screenY = cy + (localX * sin + localY * cos) * viewport.scale;
-    handles.push({ cornerIndex: i as CornerIndex, screenX, screenY });
+    const world = mapAffinePoint(boxToWorld, {
+      x: cornerFrac.x * width + inwardDir.x * offset,
+      y: cornerFrac.y * height + inwardDir.y * offset,
+    });
+    handles.push({
+      cornerIndex: i as CornerIndex,
+      screenX: world.x * viewport.scale + viewport.x,
+      screenY: world.y * viewport.scale + viewport.y,
+    });
   }
   return handles;
 }

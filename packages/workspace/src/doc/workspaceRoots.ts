@@ -11,9 +11,11 @@
 
 import * as Y from 'yjs';
 import { WorkspaceSchemaVersionError } from './workspaceSchema';
+import type { WorkspaceFontResource } from './WorkspaceDoc';
 
 export const META = 'meta';
 export const PAGES = 'pages';
+export const PAGE_GROUPS = 'pageGroups';
 export const SETS = 'sets';
 export const MODES = 'modes';
 export const COLLECTIONS = 'collections';
@@ -36,6 +38,7 @@ export const META_BASE_FONT_SIZE = 'baseFontSize';
 export const KNOWN_ROOTS = new Set([
   META,
   PAGES,
+  PAGE_GROUPS,
   SETS,
   MODES,
   COLLECTIONS,
@@ -51,6 +54,7 @@ export const KNOWN_ROOTS = new Set([
 export interface WorkspaceRoots {
   readonly meta: Y.Map<unknown>;
   readonly pages: Y.Map<Y.Map<unknown>>;
+  readonly pageGroups: Y.Map<Y.Map<unknown>>;
   readonly sets: Y.Map<Y.Map<unknown>>;
   readonly modes: Y.Map<Y.Map<unknown>>;
   readonly collections: Y.Map<Y.Map<unknown>>;
@@ -58,7 +62,7 @@ export interface WorkspaceRoots {
   readonly setStatuses: Y.Map<string>;
   readonly editingSessions: Y.Map<string | null>;
   readonly images: Y.Map<Uint8Array>;
-  readonly fonts: Y.Map<Uint8Array>;
+  readonly fonts: Y.Map<WorkspaceFontResource>;
   readonly pluginData: Y.Map<unknown>;
   readonly candidateCommits: Y.Map<unknown>;
 }
@@ -89,6 +93,7 @@ export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
   return {
     meta: bindRootMap<unknown>(doc, META),
     pages: bindRootMap<Y.Map<unknown>>(doc, PAGES),
+    pageGroups: bindRootMap<Y.Map<unknown>>(doc, PAGE_GROUPS),
     sets: bindRootMap<Y.Map<unknown>>(doc, SETS),
     modes: bindRootMap<Y.Map<unknown>>(doc, MODES),
     collections: bindRootMap<Y.Map<unknown>>(doc, COLLECTIONS),
@@ -96,7 +101,7 @@ export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
     setStatuses: bindRootMap<string>(doc, SET_STATUSES),
     editingSessions: bindRootMap<string | null>(doc, EDITING_SESSIONS),
     images: bindRootMap<Uint8Array>(doc, IMAGES),
-    fonts: bindRootMap<Uint8Array>(doc, FONTS),
+    fonts: bindRootMap<WorkspaceFontResource>(doc, FONTS),
     pluginData: bindRootMap<unknown>(doc, PLUGIN_DATA),
     candidateCommits: bindRootMap<unknown>(doc, CANDIDATE_COMMITS),
   };

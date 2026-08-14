@@ -1,6 +1,11 @@
 import { rgbaToHex } from '@repo/paint';
 import type { WebImportLayerNode } from '@repo/api-contracts';
-import { buildTextDocFragment, type TextComponent } from '@repo/engine/nodes';
+import {
+  buildTextDocFragment,
+  canonicalizeTextFontSize,
+  DEFAULT_TEXT_FONT_SIZE,
+  type TextComponent,
+} from '@repo/engine/nodes';
 import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 
 type WebTextNode = Extract<WebImportLayerNode, { kind: 'text' }>;
@@ -44,8 +49,11 @@ function effectiveLineHeightPx(fontSize: number, lineHeight: WebTextNode['text']
  * feature → its own branch; then size imported text to the captured rect + that
  * mode.
  */
-function resolveAutoResize(node: WebTextNode): TextComponent['autoResize'] {
-  const { fontSize, lineHeight, textAlign } = node.text;
+function resolveAutoResize(
+  node: WebTextNode,
+  fontSize: number,
+): TextComponent['autoResize'] {
+  const { lineHeight, textAlign } = node.text;
   const lineHeightPx = effectiveLineHeightPx(fontSize, lineHeight);
   // `< 1.6 ×` line box ⇒ effectively a single line (slack covers tight padding).
   const singleLine = lineHeightPx > 0 && node.rect.height < lineHeightPx * 1.6;
@@ -68,8 +76,10 @@ function resolveAutoResize(node: WebTextNode): TextComponent['autoResize'] {
  * Inter, silently (see `resolveAvailableFontFamily`).
  */
 export function convertText(node: WebTextNode): TextComponent {
-  const { characters, fontSize, fontFamily, color, fontWeight, fontStyle, lineHeight, letterSpacing, textAlign, textCase, textDecoration } =
+  const { characters, fontFamily, color, fontWeight, fontStyle, lineHeight, letterSpacing, textAlign, textCase, textDecoration } =
     node.text;
+  const fontSize =
+    canonicalizeTextFontSize(node.text.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
   const colorHex = rgbaToHex({ r: color.r, g: color.g, b: color.b, a: color.a });
 
   const marks: { type: string; attrs: { value: unknown; variableRef: null } }[] = [
@@ -100,7 +110,7 @@ export function convertText(node: WebTextNode): TextComponent {
   ]);
 
   return {
-    autoResize: resolveAutoResize(node),
+    autoResize: resolveAutoResize(node, fontSize),
     verticalAlign: 'top',
     textTruncation: 'none',
     maxLines: null,

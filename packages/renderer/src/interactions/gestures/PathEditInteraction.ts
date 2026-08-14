@@ -1,8 +1,9 @@
 import { screenDistanceToWorld, type Point } from '@repo/engine/geometry';
-import type { PathComponent, PathVertex, SubPath } from '@repo/engine/nodes';
+import { createSetStructureIntent } from '@repo/engine/operations';
+import type { PathVertex, SubPath } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
-import { NodeLiveEditSession } from '../NodeLiveEditSession';
+import { SceneLiveEditSession } from '../SceneLiveEditSession';
 import { isKey } from '../../shortcuts/matching';
 
 const HIT_RADIUS_PX = 8;
@@ -33,31 +34,18 @@ export class PathEditInteraction implements CanvasInteraction {
    * The live-edit session for the current vertex/handle drag: previews the
    * moved subPaths through the interaction's owner-bound projection every frame (committed graph
    * untouched) and lands ONE atomic `commit` on release — so a >500ms pause
-   * mid-drag can no longer split the edit into two undo entries, and Escape /
-   * pointercancel revert cleanly. `null` between drags. Discrete edits (delete /
-   * toggle-vertex-type) don't go through here — they stay one-shot writes.
+   * mid-drag can no longer split the edit into two undo entries. Escape finishes
+   * the visible preview through that release path; pointercancel reverts it.
+   * `null` between drags. Discrete edits (delete / toggle-vertex-type) don't go
+   * through here — they stay one-shot writes.
    */
-  private gesture: NodeLiveEditSession | null = null;
-  /** Committed subPaths (JSON) at drag start — the no-op guard: a release that
-   *  didn't actually move the path must not create an undo entry. */
-  private dragStartSubPathsJson: string | null = null;
-  /** subPaths previewed on the last pointermove — compared against the start
-   *  snapshot on release to decide whether to commit. */
-  private lastPreviewedSubPaths: SubPath[] | null = null;
+  private gesture: SceneLiveEditSession | null = null;
 
   private unsubKeyboard?: () => void;
 
   constructor(context: SharedEngineContext) {
     this.context = context;
     this.unsubKeyboard = context.keyboard.onKeydown((e: KeyboardEvent) => {
-      // Escape aborts an in-flight drag (revert to the committed path). Checked
-      // before the vertex-selection guard because a handle drag carries no
-      // `selectedVertices` entry.
-      if (this.gesture && isKey(e, ['escape'])) {
-        e.preventDefault();
-        this.cancelDrag();
-        return;
-      }
       if (this.selectedVertices.size === 0) return;
       if (isKey(e, ['delete', 'backspace'])) {
         e.preventDefault();
@@ -73,15 +61,15 @@ export class PathEditInteraction implements CanvasInteraction {
   /** Arm a fresh live-edit session for a vertex/handle drag. The default overlay
    *  (no `overlay` option) auto-routes the `path` patch to the owned projection
    *  — the generic component-override overlay both renderers merge natively. */
-  private beginDrag(pathComp: PathComponent): void {
-    this.gesture = new NodeLiveEditSession({
-      presence: this.context.presence,
+  private beginDrag(): void {
+    this.gesture = new SceneLiveEditSession({
       state: this.context.state,
-      localScene: this.context.localScene.forOwner(Symbol('path-edit')),
+      preview: {
+        kind: 'local-scene',
+        scene: this.context.localScene.forOwner(Symbol('path-edit')),
+      },
     });
     this.gesture.begin();
-    this.dragStartSubPathsJson = JSON.stringify(pathComp.subPaths);
-    this.lastPreviewedSubPaths = null;
   }
 
   /** Clear per-drag state (NOT the persistent vertex selection). */
@@ -91,8 +79,6 @@ export class PathEditInteraction implements CanvasInteraction {
     this.originalVertex = null;
     this.originalVertices.clear();
     this.gesture = null;
-    this.dragStartSubPathsJson = null;
-    this.lastPreviewedSubPaths = null;
   }
 
   /** Abandon the in-flight drag: release the overlay preview, never commit. */
@@ -101,8 +87,26 @@ export class PathEditInteraction implements CanvasInteraction {
     this.resetDrag();
   }
 
+  private commitSubPaths(pathId: string, subPaths: SubPath[]): void {
+    const task = this.context.state.commitEditIntents('Edit path', [
+      createSetStructureIntent(
+        { kind: 'node', nodeId: pathId },
+        {
+          kind: 'component-field',
+          component: 'path',
+          path: ['subPaths'],
+        },
+        subPaths,
+      ),
+    ]);
+    void this.context.interactionTasks.track(task).catch((error: unknown) => {
+      console.error('[PathEditInteraction] path edit failed', error);
+    });
+  }
+
   private deleteSelectedVertices(): void {
     if (this.selectedVertices.size === 0) return;
+    if (!this.context.interactionTasks.canStart()) return;
 
     const pathId = this.context.state.getEditingPathId();
     if (!pathId) return;
@@ -145,12 +149,13 @@ export class PathEditInteraction implements CanvasInteraction {
       return;
     }
 
-    this.context.state.updateComponent(pathId, 'path', { subPaths: filtered });
+    this.commitSubPaths(pathId, filtered);
     this.selectedVertices.clear();
     this.selected = null;
   }
 
   private toggleVertexType(si: number, vi: number): void {
+    if (!this.context.interactionTasks.canStart()) return;
     const pathId = this.context.state.getEditingPathId();
     if (!pathId) return;
 
@@ -178,10 +183,14 @@ export class PathEditInteraction implements CanvasInteraction {
       v.handleOut = null;
     }
 
-    this.context.state.updateComponent(pathId, 'path', { subPaths });
+    this.commitSubPaths(pathId, subPaths);
   }
 
-  onPointerDown(event: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): boolean {
+  onPointerDown(
+    event: PointerEvent,
+    worldPoint: Point,
+    _canvasRect: DOMRect,
+  ): boolean {
     const pathId = this.context.state.getEditingPathId();
     if (!pathId) return false;
 
@@ -212,7 +221,7 @@ export class PathEditInteraction implements CanvasInteraction {
             };
             this.dragStart = worldPoint;
             this.originalVertex = cloneVertex(v);
-            this.beginDrag(pathComp);
+            this.beginDrag();
             return true;
           }
         }
@@ -229,7 +238,7 @@ export class PathEditInteraction implements CanvasInteraction {
             };
             this.dragStart = worldPoint;
             this.originalVertex = cloneVertex(v);
-            this.beginDrag(pathComp);
+            this.beginDrag();
             return true;
           }
         }
@@ -240,7 +249,10 @@ export class PathEditInteraction implements CanvasInteraction {
           const now = Date.now();
 
           // Double-click detection
-          if (this.lastClickVertexKey === key && now - this.lastClickTime < DOUBLE_CLICK_THRESHOLD) {
+          if (
+            this.lastClickVertexKey === key &&
+            now - this.lastClickTime < DOUBLE_CLICK_THRESHOLD
+          ) {
             this.toggleVertexType(si, vi);
             this.lastClickTime = 0;
             this.lastClickVertexKey = null;
@@ -280,7 +292,7 @@ export class PathEditInteraction implements CanvasInteraction {
             }
           }
 
-          this.beginDrag(pathComp);
+          this.beginDrag();
           return true;
         }
       }
@@ -291,7 +303,11 @@ export class PathEditInteraction implements CanvasInteraction {
     return false;
   }
 
-  onPointerMove(_event: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): void {
+  onPointerMove(
+    _event: PointerEvent,
+    worldPoint: Point,
+    _canvasRect: DOMRect,
+  ): void {
     if (!this.selected || !this.dragStart || !this.originalVertex) return;
 
     const pathId = this.context.state.getEditingPathId();
@@ -322,7 +338,10 @@ export class PathEditInteraction implements CanvasInteraction {
         }
       }
     } else {
-      const v = subPaths[this.selected.subPathIndex]!.vertices[this.selected.vertexIndex]!;
+      const v =
+        subPaths[this.selected.subPathIndex]!.vertices[
+          this.selected.vertexIndex
+        ]!;
 
       if (this.selected.type === 'handleOut') {
         const newHandleOut = {
@@ -367,12 +386,17 @@ export class PathEditInteraction implements CanvasInteraction {
     // NEVER written mid-drag. `{ ...pathComp, subPaths }` is the FULL path
     // component (new subPaths, committed fillRule); the gesture auto-routes it
     // to the owned projection, which both renderers merge live.
-    this.lastPreviewedSubPaths = subPaths;
-    this.gesture?.preview({
-      kind: 'node',
-      id: pathId,
-      patch: { path: { ...pathComp, subPaths } },
-    });
+    this.gesture?.preview([
+      createSetStructureIntent(
+        { kind: 'node', nodeId: pathId },
+        {
+          kind: 'component-field',
+          component: 'path',
+          path: ['subPaths'],
+        },
+        subPaths,
+      ),
+    ]);
   }
 
   async onPointerUp(event: PointerEvent): Promise<void> {
@@ -388,20 +412,11 @@ export class PathEditInteraction implements CanvasInteraction {
       return;
     }
 
-    // Only commit when the path actually moved: a bare click (no pointermove) or
-    // a drag that returned to its start produces no undo entry.
-    const changed =
-      this.lastPreviewedSubPaths !== null && JSON.stringify(this.lastPreviewedSubPaths) !== this.dragStartSubPathsJson;
-
     // try/finally: a thrown AtomicError must not leave a stuck overlay preview or
     // a handler that still thinks the gesture is live. cancel() in the finally
     // clears the overlay whether commit landed, threw, or was skipped.
     try {
-      if (changed) {
-        await gesture.commit('Edit path');
-      } else {
-        gesture.cancel();
-      }
+      await gesture.commit('Edit path');
     } finally {
       this.resetDrag();
     }

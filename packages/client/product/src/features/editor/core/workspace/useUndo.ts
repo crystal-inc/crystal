@@ -52,7 +52,7 @@ interface UndoSnapshot {
 
 /**
  * Restore canvas selection state from a snapshot. Three slots:
- *   - `useSelectionStore` (selectedIds, hovered, editingPathId).
+ *   - `useSelectionStore` (scene targets, hover target, editingPathId).
  *
  * Intentionally NOT restored here:
  *   - `editing.nodeId` — lives in `yEditingSessions` and rides yjs undo
@@ -62,8 +62,11 @@ interface UndoSnapshot {
  *     a separate stack-item meta key for accurate restore.
  */
 function restoreSelection(snapshot: SelectionSnapshot): void {
-  useSelectionStore.getState().setSelection(snapshot.selectedIds);
-  useSelectionStore.getState().setHovered(snapshot.hoveredId);
+  // History restores UI context for a reverted workspace state. It is not a
+  // new user choice of a text-property source, so sampling here would rewind
+  // the sticky snapshot that was deliberately captured before leaving edit.
+  useSelectionStore.getState().restoreSelection(snapshot);
+  useSelectionStore.getState().setHovered(snapshot.hoveredTarget);
   useSelectionStore.getState().setEditingPathId(snapshot.editingPathId);
 }
 

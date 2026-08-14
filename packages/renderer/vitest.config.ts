@@ -10,15 +10,16 @@ export default defineConfig({
   test: {
     root: '.',
     include: ['__tests__/**/*.test.ts'],
-    exclude: [
-      '**/node_modules/**',
-      '**/dist/**',
-      '__tests__/**/*.types.test.ts',
-    ],
+    // *.types.test.ts files are typecheck-only (no runtime test blocks).
+    // See .oneagent/rules/testing-conventions.md for the file-name convention.
+    exclude: ['**/node_modules/**', '**/dist/**', '__tests__/**/*.types.test.ts'],
+    environment: 'jsdom',
+    // Match engine / workspace / product: a green `test` run also means the
+    // package typechecks. Without this a test file can assert against a type it
+    // does not actually satisfy and still pass.
     typecheck: {
       enabled: true,
       include: ['__tests__/**/*.types.test.ts'],
     },
-    environment: 'jsdom',
   },
 });

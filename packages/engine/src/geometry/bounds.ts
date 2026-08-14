@@ -2,7 +2,8 @@ import type { Bounds } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import type { SideValues } from '@repo/shared';
 import { getWorldTransform } from './worldTransform';
-import { getRotatedCornersWorld, boundsFromPoints } from './transform';
+import { boundsFromPoints } from './transform';
+import { getNodeWorldCorners } from './worldCorners';
 import { strokeOutwardExtents } from './borderGeometry';
 import { hasComponent, type BaseNode } from '../nodes';
 
@@ -150,26 +151,10 @@ export function getEffectPadding(node: BaseNode): number {
 /**
  * Rotation-aware world-space AABB for a node, expanded by stroke outset and
  * effect padding. Unlike `getNodeVisualBounds` (which returns the unrotated
- * box), this rotates the node's own corners around its own center by the world
- * rotation before taking the axis-aligned min/max — so a rotated node reports
- * the box that actually encloses its painted extent.
- *
- * NOTE: world rotation here follows the existing `getWorldTransform` model,
- * which sums ancestor rotations additively and does NOT rotate child positions
- * by ancestor rotation (scaleX/scaleY are fixed at 1). A node under a rotated
- * parent therefore has an AABB that diverges from true screen geometry — a
- * pre-existing engine limitation. Matching it keeps this index in step with
- * hit-testing and selection bounds.
- *
- * TODO(composed-affine-bounds): a correct, render-core-matching composed affine
- * already exists (`nodeWorldAffine` in `affine.ts`). Moving
- * this onto it is deferred because it must migrate the WHOLE set at once —
- * `getNodeVisualBounds` + `getNodeWorldBounds` (the hit-test path), the renderer's
- * selection chrome, and the Rust `render/effects/reach.rs` twin — behind the SSIM
- * parity gate. Migrating this function ALONE desyncs the spatial index from the
- * additive hit-test path (a nested-rotated node becomes unclickable); that exact
- * regression was introduced and reverted once already. Keep every consumer on ONE
- * model until the whole set moves together.
+ * box), this maps the node's local corners through the complete ancestor affine
+ * before taking the axis-aligned min/max. Mapping directly matters under nested
+ * skews: decomposing that affine and rebuilding it without the reported axis
+ * scales produces a different box.
  */
 export function getNodeRotatedVisualBounds(
   graph: SceneGraphLike,
@@ -177,10 +162,9 @@ export function getNodeRotatedVisualBounds(
 ): Bounds {
   const node = graph.getNode(id);
   if (!node) return { x: 0, y: 0, width: 0, height: 0 };
-  const t = node.components.transform;
-  const { x, y, rotation } = getWorldTransform(graph, id);
-
-  const aabb = boundsFromPoints(getRotatedCornersWorld(x, y, t.width, t.height, rotation));
+  const corners = getNodeWorldCorners(graph, id);
+  if (!corners) return { x: 0, y: 0, width: 0, height: 0 };
+  const aabb = boundsFromPoints(corners);
 
   const pad = getNodeStrokeOutset(node) + getEffectPadding(node);
   return {
@@ -192,20 +176,18 @@ export function getNodeRotatedVisualBounds(
 }
 
 /**
- * World-space bounding box that encloses every node in `ids`. Missing nodes
- * and 0×0 entries are skipped (a zero-area node has no position contribution);
- * zero-width or zero-height entries (lines, single-axis paths) are kept so
- * their endpoints participate in the union. Returns `null` when no id
- * contributes any bounds.
+ * Bounding box enclosing every box in `boxes`. Fully degenerate 0×0 entries are
+ * skipped (a zero-area box has no position to contribute); entries degenerate on
+ * ONE axis (lines, single-axis paths) are kept so their endpoints participate.
+ * Returns `null` when nothing contributed.
+ *
+ * The per-box geometry is the caller's choice — world bounds, visual bounds
+ * including stroke and effect reach, … — so every union in the engine shares one
+ * accumulator instead of restating the degenerate-entry rule.
  */
-export function getUnionWorldBounds(
-  graph: SceneGraphLike,
-  ids: readonly string[],
-): Bounds | null {
-  if (ids.length === 0) return null;
+export function unionBounds(boxes: Iterable<Bounds>): Bounds | null {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const id of ids) {
-    const b = getNodeWorldBounds(graph, id);
+  for (const b of boxes) {
     if (b.width === 0 && b.height === 0) continue;
     minX = Math.min(minX, b.x);
     minY = Math.min(minY, b.y);
@@ -214,4 +196,20 @@ export function getUnionWorldBounds(
   }
   if (minX === Infinity) return null;
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/**
+ * World-space bounding box that encloses every node in `ids`. Missing nodes
+ * resolve to 0×0 and are skipped; see {@link unionBounds} for the degenerate
+ * rules. Returns `null` when no id contributes any bounds.
+ */
+export function getUnionWorldBounds(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+): Bounds | null {
+  return unionBounds(
+    (function* () {
+      for (const id of ids) yield getNodeWorldBounds(graph, id);
+    })(),
+  );
 }

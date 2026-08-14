@@ -7,8 +7,9 @@ import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_COLOR_LIGHT,
-  CONTAINER_LABEL_COMPONENT_COLOR,
   CONTAINER_LABEL_HOVER_ALPHA,
+  COMPONENT_LABEL_COLOR,
+  COMPONENT_SELECTION_COLOR,
 } from '../../../src/config';
 
 function frame(
@@ -24,7 +25,12 @@ function frame(
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0, ...over },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       children: { clipContent: true },
       ...components,
     },
@@ -54,9 +60,14 @@ const noPresence: PresenceProvider = {
 } as unknown as PresenceProvider;
 
 // Deterministic measurer: 8px per char wide, height = fontSize. No DOM canvas.
-const measure = (text: string, fontSize: number) => ({ width: text.length * 8, height: fontSize });
+const measure = (text: string, fontSize: number) => ({
+  width: text.length * 8,
+  height: fontSize,
+});
 
-function inputs(over: Partial<Parameters<typeof collectContainerLabelsChrome>[0]> = {}) {
+function inputs(
+  over: Partial<Parameters<typeof collectContainerLabelsChrome>[0]> = {},
+) {
   return {
     graph: makeGraph({}),
     presence: noPresence,
@@ -77,16 +88,27 @@ describe('collectContainerLabelsChrome', () => {
   it('emits nothing when LOD hides container labels', () => {
     const graph = makeGraph({ a: frame('a', 'Frame A') });
     const labels = collectContainerLabelsChrome(
-      inputs({ graph, lodFlags: { ...FULL_DETAIL, showContainerLabels: false } }),
+      inputs({
+        graph,
+        lodFlags: { ...FULL_DETAIL, showContainerLabels: false },
+      }),
     );
     expect(labels).toEqual([]);
   });
 
   it('emits one label per eligible frame carrying its world box', () => {
-    const graph = makeGraph({ a: frame('a', 'Frame A', { x: 10, y: 20, width: 200, height: 80 }) });
+    const graph = makeGraph({
+      a: frame('a', 'Frame A', { x: 10, y: 20, width: 200, height: 80 }),
+    });
     const labels = collectContainerLabelsChrome(inputs({ graph }));
     expect(labels).toHaveLength(1);
-    expect(labels[0]).toMatchObject({ x: 10, y: 20, w: 200, h: 80, text: 'Frame A' });
+    expect(labels[0]).toMatchObject({
+      x: 10,
+      y: 20,
+      w: 200,
+      h: 80,
+      text: 'Frame A',
+    });
   });
 
   it('skips primitives (not eligible)', () => {
@@ -97,10 +119,17 @@ describe('collectContainerLabelsChrome', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
       },
     } as unknown as BaseNode;
-    const labels = collectContainerLabelsChrome(inputs({ graph: makeGraph({ r: rect }) }));
+    const labels = collectContainerLabelsChrome(
+      inputs({ graph: makeGraph({ r: rect }) }),
+    );
     expect(labels).toEqual([]);
   });
 
@@ -114,30 +143,83 @@ describe('collectContainerLabelsChrome', () => {
     const graph = makeGraph({ a: frame('a', 'F') });
     const labels = collectContainerLabelsChrome(inputs({ graph }));
     // Wire color is 0xRRGGBBAA straight; the 24-bit default fill widened to opaque.
-    expect(labels[0]!.color).toBe(((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0);
+    expect(labels[0]!.color).toBe(
+      ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
+    );
   });
 
   it('colors a selected label with the selection accent', () => {
     const graph = makeGraph({ a: frame('a', 'F') });
     const labels = collectContainerLabelsChrome(
-      inputs({ graph, selectedIds: new Set(['a']), selectionColor: 0x0d99ffff }),
+      inputs({
+        graph,
+        selectedIds: new Set(['a']),
+        selectionColor: 0x0d99ffff,
+      }),
     );
     expect(labels[0]!.color).toBe(((0x0d99ff << 8) | 0xff) >>> 0);
     expect(labels[0]!.selected).toBe(true);
   });
 
-  it('colors a component / component-set label purple (overrides selection)', () => {
-    const set = makeGraph({
-      s: frame('s', 'Set', {}, { component: { isComponent: true } as never }),
+  it('uses the component label accent for an instance instead of the ordinary frame color', () => {
+    const graph = makeGraph({
+      c: frame(
+        'c',
+        'Component',
+        {},
+        { componentVariant: { coordinates: {} } as never },
+      ),
+      i: frame(
+        'i',
+        'Instance',
+        { x: 250 },
+        { instance: { componentSetId: 'componentVariant' } as never },
+      ),
+      f: frame('f', 'Frame', { x: 500 }),
     });
-    const labels = collectContainerLabelsChrome(inputs({ graph: set, selectedIds: new Set(['s']) }));
-    // Component purple wins even when selected.
-    expect(labels[0]!.color).toBe(((CONTAINER_LABEL_COMPONENT_COLOR << 8) | 0xff) >>> 0);
+    const labels = collectContainerLabelsChrome(inputs({ graph }));
+    const colors = Object.fromEntries(
+      labels.map((label) => [label.text, label.color]),
+    );
+    expect(colors.Component).toBe(COMPONENT_LABEL_COLOR);
+    expect(colors.Instance).toBe(COMPONENT_LABEL_COLOR);
+    expect(colors.Frame).toBe(
+      ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
+    );
   });
+
+  it.each([
+    ['componentVariant', { componentVariant: { coordinates: {} } }],
+    ['instance', { instance: { componentSetId: 'componentVariant' } }],
+  ] as const)(
+    'darkens a %s name on hover and selection',
+    (_family, components) => {
+      const node = frame('a', 'Component family', {}, components as never);
+      const graph = makeGraph({ a: node });
+
+      const idle = collectContainerLabelsChrome(inputs({ graph }));
+      const hovered = collectContainerLabelsChrome(
+        inputs({ graph, hoveredId: 'a' }),
+      );
+      const selected = collectContainerLabelsChrome(
+        inputs({ graph, selectedIds: new Set(['a']) }),
+      );
+
+      expect(idle[0]!.color).toBe(COMPONENT_LABEL_COLOR);
+      expect(hovered[0]!.color).toBe(
+        ((COMPONENT_SELECTION_COLOR & 0xffffff00) |
+          Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255)) >>>
+          0,
+      );
+      expect(selected[0]!.color).toBe(COMPONENT_SELECTION_COLOR);
+    },
+  );
 
   it('dims a hovered-but-unselected label to the hover alpha', () => {
     const graph = makeGraph({ a: frame('a', 'F') });
-    const labels = collectContainerLabelsChrome(inputs({ graph, hoveredId: 'a' }));
+    const labels = collectContainerLabelsChrome(
+      inputs({ graph, hoveredId: 'a' }),
+    );
     expect(labels[0]!.hovered).toBe(true);
     expect(labels[0]!.selected).toBe(false);
     // Color's alpha byte is dimmed to round(CONTAINER_LABEL_HOVER_ALPHA * 255).
@@ -165,7 +247,9 @@ describe('collectContainerLabelsChrome', () => {
 
   it('truncates the text to the box width with an ellipsis', () => {
     // Box width 40 world px → maxWidth 40 (scale 1). 8px/char → 5 chars fit.
-    const graph = makeGraph({ a: frame('a', 'Very long frame name', { width: 40, height: 30 }) });
+    const graph = makeGraph({
+      a: frame('a', 'Very long frame name', { width: 40, height: 30 }),
+    });
     const labels = collectContainerLabelsChrome(inputs({ graph }));
     expect(labels[0]!.text.endsWith('…')).toBe(true);
     expect(labels[0]!.text.length).toBeLessThan('Very long frame name'.length);

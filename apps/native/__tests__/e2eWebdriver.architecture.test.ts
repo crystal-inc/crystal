@@ -1,0 +1,155 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const nativeRoot = resolve(import.meta.dirname, '..');
+const tauriRoot = resolve(nativeRoot, 'src-tauri');
+
+describe('test-only embedded WebDriver', () => {
+  it('keeps the complete E2E plugin stack optional, feature-gated, and absent by default', () => {
+    const cargo = readFileSync(resolve(tauriRoot, 'Cargo.toml'), 'utf8');
+    const lib = readFileSync(resolve(tauriRoot, 'src/lib.rs'), 'utf8');
+    const main = readFileSync(resolve(nativeRoot, 'src/main.tsx'), 'utf8');
+    const packageJson: unknown = JSON.parse(
+      readFileSync(resolve(nativeRoot, 'package.json'), 'utf8'),
+    );
+    const defaultConfig = readFileSync(
+      resolve(tauriRoot, 'tauri.conf.json'),
+      'utf8',
+    );
+    const defaultCapability = readFileSync(
+      resolve(tauriRoot, 'capabilities/default.json'),
+      'utf8',
+    );
+    const e2eConfig: unknown = JSON.parse(
+      readFileSync(resolve(tauriRoot, 'tauri.e2e.conf.json'), 'utf8'),
+    );
+
+    expect(cargo).toMatch(
+      /e2e-webdriver\s*=\s*\[\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",?\s*\]/,
+    );
+    expect(cargo).toMatch(
+      /tauri-plugin-wdio\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
+    );
+    expect(cargo).toMatch(
+      /e2e-runtime\s*=\s*\[\s*"e2e-webdriver",\s*"dep:tauri-plugin-glaze-e2e-runtime",?\s*\]/,
+    );
+    expect(cargo).toMatch(
+      /tauri-plugin-wdio-webdriver\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
+    );
+    expect(cargo).toMatch(
+      /tauri-plugin-glaze-e2e-runtime\s*=\s*\{[^}]*path\s*=\s*"plugins\/tauri-plugin-glaze-e2e-runtime"[^}]*optional\s*=\s*true[^}]*\}/,
+    );
+    expect(cargo).toContain(
+      'tauri = { version = "~2.11.5", features = ["macos-private-api"] }',
+    );
+    expect(cargo).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-webdriver"/);
+    expect(cargo).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-runtime"/);
+    expect(lib).toMatch(
+      /#\[cfg\(feature = "e2e-webdriver"\)\][\s\S]*\.plugin\(tauri_plugin_wdio::init\(\)\)/,
+    );
+    expect(lib).toMatch(
+      /#\[cfg\(feature = "e2e-webdriver"\)\][\s\S]*\.plugin\(tauri_plugin_wdio_webdriver::init\(\)\)/,
+    );
+    expect(lib).toMatch(
+      /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*\.plugin\(tauri_plugin_glaze_e2e_runtime::init\(\)\)/,
+    );
+    for (const content of [defaultConfig, defaultCapability]) {
+      expect(content).not.toContain('"wdio:');
+      expect(content).not.toContain('wdio-webdriver');
+      expect(content).not.toContain('glaze-e2e-runtime');
+    }
+    expect(packageJson).toMatchObject({
+      devDependencies: {
+        '@wdio/tauri-plugin': '1.2.0',
+      },
+    });
+    expect(main).toMatch(
+      /import\.meta\.env\.MODE\s*===\s*['"]e2e['"][\s\S]*import\(['"]@wdio\/tauri-plugin['"]\)/,
+    );
+    expect(main).not.toMatch(/^import\s+['"]@wdio\/tauri-plugin['"]/m);
+    expect(lib).toMatch(
+      /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*config_mut\(\)[\s\S]*\.incognito\s*=\s*true/,
+    );
+    expect(e2eConfig).not.toHaveProperty('app.windows');
+    expect(e2eConfig).toEqual({
+      app: {
+        withGlobalTauri: true,
+        security: {
+          capabilities: [
+            {
+              identifier: 'e2e-main',
+              description: 'enables the E2E-only embedded WebDriver',
+              windows: ['main'],
+              permissions: [
+                'core:default',
+                'dialog:default',
+                'fs:allow-write-file',
+                'wdio:default',
+                'wdio-webdriver:default',
+                'glaze-e2e-runtime:allow-runtime-identity',
+                'glaze-e2e-runtime:allow-capabilities',
+                'glaze-e2e-runtime:allow-perform',
+                'glaze-e2e-runtime:allow-release-all',
+              ],
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it('keeps the native E2E runtime local to Rust and registers exact commands', () => {
+    const pluginRoot = resolve(
+      tauriRoot,
+      'plugins/tauri-plugin-glaze-e2e-runtime',
+    );
+    const cargo = readFileSync(resolve(tauriRoot, 'Cargo.toml'), 'utf8');
+    const pluginCargo = readFileSync(resolve(pluginRoot, 'Cargo.toml'), 'utf8');
+    const build = readFileSync(resolve(pluginRoot, 'build.rs'), 'utf8');
+    const lib = readFileSync(resolve(pluginRoot, 'src/lib.rs'), 'utf8');
+
+    expect(cargo).toMatch(
+      /\[workspace\][\s\S]*members\s*=\s*\[\s*"plugins\/tauri-plugin-glaze-e2e-runtime",?\s*\]/,
+    );
+    expect(pluginCargo).toContain(
+      'name = "tauri-plugin-glaze-e2e-runtime"',
+    );
+    expect(pluginCargo).toContain(
+      'links = "tauri-plugin-glaze-e2e-runtime"',
+    );
+    expect(build).toMatch(
+      /const COMMANDS:\s*&\[&str\]\s*=\s*&\[[\s\S]*"runtime_identity",[\s\S]*"capabilities",[\s\S]*"perform",[\s\S]*"release_all",?[\s\S]*\]/,
+    );
+    expect(lib).toContain('Builder::new("glaze-e2e-runtime")');
+    expect(lib).toMatch(
+      /tauri::generate_handler!\[[\s\S]*runtime::runtime_identity[\s\S]*capabilities[\s\S]*perform[\s\S]*release_all[\s\S]*\]/,
+    );
+    expect(lib).toMatch(
+      /fn capabilities[\s\S]*Webview<R>[\s\S]*fn perform[\s\S]*Webview<R>[\s\S]*fn release_all[\s\S]*Webview<R>/,
+    );
+    expect(existsSync(resolve(pluginRoot, 'package.json'))).toBe(false);
+  });
+
+  it('contains no removed native-input plugin identity', () => {
+    const cargo = readFileSync(resolve(tauriRoot, 'Cargo.toml'), 'utf8');
+    const lib = readFileSync(resolve(tauriRoot, 'src/lib.rs'), 'utf8');
+    const e2eConfig = readFileSync(
+      resolve(tauriRoot, 'tauri.e2e.conf.json'),
+      'utf8',
+    );
+
+    const removedIdentities = [
+      'e2e-native-' + 'input',
+      'glaze-e2e-' + 'input',
+      'e2e-native-' + 'pointer',
+      'glaze-e2e-native-' + 'pointer',
+      'tauri-plugin-glaze-e2e-native-' + 'pointer',
+    ];
+    for (const content of [cargo, lib, e2eConfig]) {
+      for (const identity of removedIdentities) {
+        expect(content).not.toContain(identity);
+      }
+    }
+  });
+});

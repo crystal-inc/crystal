@@ -51,6 +51,7 @@
     "@types/react": "catalog:react-19",
     "@types/react-dom": "catalog:react-19",
     "@vitejs/plugin-react": "catalog:vite-8",
+    "@wdio/tauri-plugin": "1.2.0",
     "babel-plugin-react-compiler": "catalog:react-19",
     "eslint": "catalog:eslint-9",
     "fast-check": "catalog:testing",

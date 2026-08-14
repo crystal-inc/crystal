@@ -1,29 +1,52 @@
-import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
+import type { OperationResult } from '@repo/workspace/operations';
 import { hasComponent } from '@repo/engine/nodes';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { createSwitchVariantIntent } from '@repo/engine/operations';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /**
  * Switch an instance's active variant — the manual variant picker in the
- * component section. Writes `instance.activeVariantId` so the renderer swaps the
+ * component section. Writes `instance.variantId` so the renderer swaps the
  * snapshot. A labeled surface op (mirrors `renameComponentNode` /
  * `setInstanceProperty`) so the switch is ONE undo step rather than an unlabeled
  * raw `updateComponent`.
+ *
+ * Engine's semantic switch planner adopts an incoming natural size only when
+ * the instance does not already own its box, and filters descendant overrides
+ * by stable logical path in the same transaction.
  */
-async function _switchInstanceVariant(
-  input: { instanceId: NodeId; variantId: string },
-): Promise<OperationResult> {
+export async function switchInstanceVariant(input: {
+  instanceId: NodeId;
+  variantId: string;
+}): Promise<OperationResult> {
+  if (!getCurrentDoc()) {
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
+  }
   try {
-    const scene = useSceneStore.getState();
     const graph = requireGraph();
     const instance = graph.getNode(input.instanceId);
     if (!instance || !hasComponent(instance, 'instance')) {
-      return { ok: false, error: { code: 'not-instance', message: 'node is not an instance' } };
+      return {
+        ok: false,
+        error: { code: 'not-instance', message: 'node is not an instance' },
+      };
     }
 
-    scene.updateComponent(input.instanceId, 'instance', { activeVariantId: input.variantId });
+    await commitEditIntents(
+      'Switch variant',
+      [
+        createSwitchVariantIntent(
+          { kind: 'node', nodeId: input.instanceId },
+          input.variantId,
+        ),
+      ],
+      graph,
+    );
     return { ok: true };
   } catch (e) {
     return {
@@ -34,14 +57,4 @@ async function _switchInstanceVariant(
       },
     };
   }
-}
-
-export async function switchInstanceVariant(
-  input: { instanceId: NodeId; variantId: string },
-): Promise<OperationResult> {
-  const doc = getCurrentDoc();
-  if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  }
-  return runWorkspaceAction(doc, 'Switch variant', () => _switchInstanceVariant(input));
 }

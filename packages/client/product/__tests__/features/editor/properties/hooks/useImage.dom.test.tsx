@@ -1,3 +1,4 @@
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
@@ -11,13 +12,15 @@ import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocal
 import { useImage } from '@/features/editor/ui/properties/hooks/useImage';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `t-${crypto.randomUUID()}`,
+  });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   setCurrentDoc(doc);
@@ -38,9 +41,15 @@ describe('useImage', () => {
   it('returns single image src for 1-id selection', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('image', { image: { src: 'data:a' } }), id: 'a' });
+    page.sceneGraph.addNode({
+      ...createTestNode('image', { image: { src: 'data:a', fit: 'fill' } }),
+      id: 'a',
+    });
 
-    const { result } = renderHook(() => useImage(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useImage(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
     expect(result.current.exists).toBe(true);
     expect(result.current.src).toBe('data:a');
   });
@@ -48,32 +57,54 @@ describe('useImage', () => {
   it('returns MIXED when srcs differ', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('image', { image: { src: 'data:a' } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('image', { image: { src: 'data:b' } }), id: 'b' });
+    page.sceneGraph.addNode({
+      ...createTestNode('image', { image: { src: 'data:a', fit: 'fill' } }),
+      id: 'a',
+    });
+    page.sceneGraph.addNode({
+      ...createTestNode('image', { image: { src: 'data:b', fit: 'fill' } }),
+      id: 'b',
+    });
 
-    const { result } = renderHook(() => useImage(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useImage(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     expect(result.current.src).toBe(MIXED);
   });
 
   it('multi-id setter fans out to all ids in one undo entry', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('image', { image: { src: 'data:a' } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('image', { image: { src: 'data:b' } }), id: 'b' });
+    page.sceneGraph.addNode({
+      ...createTestNode('image', { image: { src: 'data:a', fit: 'fill' } }),
+      id: 'a',
+    });
+    page.sceneGraph.addNode({
+      ...createTestNode('image', { image: { src: 'data:b', fit: 'fill' } }),
+      id: 'b',
+    });
 
     // Fresh discrete action after the seed (the >500ms gap a real user leaves);
     // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useImage(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useImage(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     await act(async () => {
       result.current.setImage('data:NEW');
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    expect(page.sceneGraph.getNode('a')?.components.image?.src).toBe('data:NEW');
-    expect(page.sceneGraph.getNode('b')?.components.image?.src).toBe('data:NEW');
+    expect(page.sceneGraph.getNode('a')?.components.image?.src).toBe(
+      'data:NEW',
+    );
+    expect(page.sceneGraph.getNode('b')?.components.image?.src).toBe(
+      'data:NEW',
+    );
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
     await act(async () => {
@@ -86,10 +117,16 @@ describe('useImage', () => {
   it('exists is false when any node is not an image', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('image', { image: { src: 'x' } }), id: 'a' });
-    page.sceneGraph.addNode({ ...createNode('rect'), id: 'b' });
+    page.sceneGraph.addNode({
+      ...createTestNode('image', { image: { src: 'x', fit: 'fill' } }),
+      id: 'a',
+    });
+    page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'b' });
 
-    const { result } = renderHook(() => useImage(['a', 'b']), { wrapper });
+    const { result } = renderHook(
+      () => useImage(useResolvedNodeTargets(['a', 'b'])),
+      { wrapper },
+    );
     expect(result.current.exists).toBe(false);
   });
 
@@ -97,7 +134,9 @@ describe('useImage', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('image', { image: { src: 'data:a', tileScale: 1 } }),
+      ...createTestNode('image', {
+        image: { src: 'data:a', fit: 'fill', tileScale: 1 },
+      }),
       id: 'a',
     });
     const localScene = new LocalScene(page.sceneGraph);
@@ -105,7 +144,10 @@ describe('useImage', () => {
     setCurrentLocalScene(localScene);
 
     const { result } = renderHook(
-      () => ({ img: useImage(['a']), gesture: useLiveEditSession() }),
+      () => ({
+        img: useImage(useResolvedNodeTargets(['a'])),
+        gesture: useLiveEditSession(),
+      }),
       { wrapper },
     );
 
@@ -146,13 +188,16 @@ describe('useImage', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('image', { image: { src: 'data:a', fit: 'fill' } }),
+      ...createTestNode('image', { image: { src: 'data:a', fit: 'fill' } }),
       id: 'a',
     });
 
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useImage(['a']), { wrapper });
+    const { result } = renderHook(
+      () => useImage(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
 
     // A select (no gesture) → one discrete atomic.
     await act(async () => {
@@ -168,5 +213,33 @@ describe('useImage', () => {
       doc.undo.undo();
     });
     expect(page.sceneGraph.getNode('a')?.components.image?.fit).toBe('fill');
+  });
+
+  it('merges each adjustment with the latest image state', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({
+      ...createTestNode('image', { image: { src: 'data:a', fit: 'fill' } }),
+      id: 'a',
+    });
+
+    const { result } = renderHook(
+      () => useImage(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
+
+    await act(async () => {
+      result.current.setAdjustment('exposure', 0.25);
+    });
+    await act(async () => {
+      result.current.setAdjustment('contrast', 0.5);
+    });
+
+    expect(
+      page.sceneGraph.getNode('a')?.components.image?.adjustments,
+    ).toMatchObject({
+      exposure: 0.25,
+      contrast: 0.5,
+    });
   });
 });

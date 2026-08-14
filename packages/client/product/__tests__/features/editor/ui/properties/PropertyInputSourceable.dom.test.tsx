@@ -15,13 +15,14 @@
  * it like a user, assert against the node in `page.sceneGraph`.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
+import { LocalScene } from '@repo/engine/scene';
 import { parseVariableId } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { attachSceneGraph, useSceneNode } from '@/features/editor/core/stores/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { PropertyInput } from '@/features/editor/ui/properties/inputs';
@@ -34,8 +35,9 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
+  setCurrentLocalScene(new LocalScene(page.sceneGraph));
   const rect = createNode('rect', {
-    transform: { x: 0, y: 0, width, height: 70 },
+    transform: { x: 0, y: 0, width, height: 70 , rotation: 0 },
   });
   page.sceneGraph.addNode(rect);
   return { page, rect };
@@ -64,7 +66,7 @@ function WidthField({ nodeId, onChange }: { nodeId: string; onChange: (n: number
 function Harness({
   doc,
   nodeId,
-  onChange = () => {},
+  onChange,
 }: {
   doc: WorkspaceDoc;
   nodeId: string;
@@ -72,7 +74,16 @@ function Harness({
 }) {
   return (
     <WorkspaceDocProvider value={doc}>
-      <WidthField nodeId={nodeId} onChange={onChange} />
+      <WidthField
+        nodeId={nodeId}
+        onChange={
+          onChange ??
+          ((width) =>
+            doc
+              .getPages()[0]!
+              .sceneGraph.updateComponent(nodeId, 'transform', { width }))
+        }
+      />
     </WorkspaceDocProvider>
   );
 }
@@ -297,5 +308,38 @@ describe('PropertyInput — sourceable delegation', () => {
       HTMLElement.prototype.requestPointerLock = requestPointerLock;
       document.exitPointerLock = exitPointerLock;
     }
+  });
+
+  it('delegates a direct numeric keyboard commit to a sourceable edit binding', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const { rect } = seedRect(doc, 100);
+    cleanup();
+    const begin = vi.fn();
+    const write = vi.fn();
+    const end = vi.fn();
+    const cancel = vi.fn();
+    render(
+      <WorkspaceDocProvider value={doc}>
+        <PropertyInput
+          nodeId={rect.id}
+          target={WIDTH_TARGET}
+          label="W"
+          value={100}
+          onChange={() => {}}
+          editBinding={{ begin, write, end, cancel }}
+        />
+      </WorkspaceDocProvider>,
+    );
+
+    const input = screen.getByRole('textbox', { name: 'W' });
+    const user = userEvent.setup();
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '30{Enter}');
+
+    expect(begin).toHaveBeenCalledOnce();
+    expect(write).toHaveBeenCalledWith(30);
+    expect(end).toHaveBeenCalledOnce();
+    expect(cancel).not.toHaveBeenCalled();
   });
 });

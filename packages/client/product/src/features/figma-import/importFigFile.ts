@@ -1,14 +1,16 @@
 /**
  * Parse a `.fig` archive into a brand-new workspace and return its `workspaceId`.
  *
- * The forest is persisted before this resolves; the caller just navigates to the
- * editor URL for that id (the editor opens the workspace from persistence — the
- * import's own doc handle is released by `createImportedWorkspace`). Import is
- * wrapped in a single labeled transaction so undo reverts the whole operation as
- * one step — though in practice undo is rarely used on a freshly-imported workspace.
+ * The forest is persisted before this resolves. The result owns a warm handoff:
+ * navigation transfers it to the editor, while abandoning the import must call
+ * `dispose`. Import is wrapped in a single labeled transaction so undo reverts
+ * the whole operation as one step — though in practice undo is rarely used on a
+ * freshly-imported workspace.
  */
 
-import { createImportedWorkspace, finalizeSourceImport } from '@repo/workspace/operations';
+import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
+import { finalizeSourceImport } from '@repo/workspace/operations';
+import { registerImportedWorkspace } from '@/features/workspace-catalog';
 import { parseFigFile } from './parseFigFile';
 import { buildTree } from './buildTree';
 import { buildComponentLibrary } from './convertNode';
@@ -23,17 +25,30 @@ import type { ImportWarning } from './importWarnings';
 // workspace open.
 
 export interface FigmaImportResult {
-  /** The new workspace to navigate to. The editor opens it from persistence —
-   *  the import's own doc handle is already released (see `createImportedWorkspace`). */
+  /** The new workspace to navigate to. */
   workspaceId: string;
   /** Client-side fidelity losses recorded during conversion (unsupported layer
    *  types, blend modes, effects, emoji paints, substituted fonts, …). Empty when
-   *  the import was clean. The workspace picker surfaces these in an amber summary
-   *  and gates navigation behind an explicit "Open workspace" click. */
+   *  the import was clean. Collection import controls surface these in an amber
+   *  summary and gate navigation behind an explicit "Open workspace" click. */
   warnings: ImportWarning[];
+  /** Release the warm import handoff when the caller abandons this workspace.
+   *  Navigation transfers ownership to the editor, so callers must not dispose
+   *  before the editor has a chance to claim it. */
+  dispose: () => void;
 }
 
-export async function importFigFile(file: File): Promise<FigmaImportResult> {
+export interface ImportFigFileOptions {
+  catalog: WorkspaceCatalog;
+  location?: WorkspaceLocation;
+  generateId?: () => string;
+  now?: () => number;
+}
+
+export async function importFigFile(
+  file: File,
+  options: ImportFigFileOptions,
+): Promise<FigmaImportResult> {
   const { nodeChanges, blobs, zipImages } = await parseFigFile(file);
   const tree = buildTree(nodeChanges);
 
@@ -51,20 +66,29 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   // Lower the parsed canvases into the shared source-IR: one page per canvas,
   // content-addressed image assets (deduped by hash), parents-first node graphs,
   // and the unified warnings — the same normalization web import produces.
-  const ir = convertFigmaTreeToSourceIR(canvasNodes, blobs, zipImages, componentLibrary);
+  const ir = convertFigmaTreeToSourceIR(
+    canvasNodes,
+    blobs,
+    zipImages,
+    componentLibrary,
+  );
 
   const workspaceName = file.name.replace(/\.fig$/i, '');
 
-  // Open a fresh workspace and let the shared helper own its lifecycle (id +
-  // pooled open + handle release). `finalizeSourceImport` validates the IR
+  // Open a fresh workspace and let the shared helper create its warm handoff.
+  // `finalizeSourceImport` validates the IR
   // off-document, stages every asset once, and inserts all pages as ONE atomic
   // (it maps IR pages to doc pages positionally, allocating surplus outside the
   // atomic so the page-registry observer can see them before the insert).
-  const { workspaceId } = await createImportedWorkspace({ workspaceName }, async (doc) => {
-    await finalizeSourceImport(doc, ir, { label: 'Import Figma file' });
+  const { workspaceId, dispose } = await registerImportedWorkspace({
+    ...options,
+    workspaceName,
+    populate: async (doc) => {
+      await finalizeSourceImport(doc, ir, { label: 'Import Figma file' });
+    },
   });
 
   // The `.fig` importer's `ImportWarning` is already the unified IR shape; copy
   // into a mutable array to match the (mutable) public result type.
-  return { workspaceId, warnings: [...ir.warnings] };
+  return { workspaceId, warnings: [...ir.warnings], dispose };
 }

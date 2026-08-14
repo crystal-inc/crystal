@@ -1,13 +1,14 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
-import { createNode } from '@repo/engine/nodes';
 import type { LayoutConfig } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+
+import { createTestNode } from '@repo/engine/testing';
 
 function makeLayout(mode: 'horizontal' | 'vertical'): LayoutConfig {
   return {
@@ -26,17 +27,22 @@ function makeLayout(mode: 'horizontal' | 'vertical'): LayoutConfig {
 }
 
 async function renderDetails(mode: 'horizontal' | 'vertical') {
-  const utils = await renderWithDoc(<AutoLayoutDetails ids={['a']} />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0];
-      attachSceneGraph(page.sceneGraph);
-      setCurrentLocalScene(new LocalScene(page.sceneGraph));
-      page.sceneGraph.addNode({
-        ...createNode('frame', { children: { clipContent: true, layout: makeLayout(mode) } }),
-        id: 'a',
-      });
+  const utils = await renderWithDoc(
+    <PropertyPanelSelectionHarness ids={['a']} component={AutoLayoutDetails} />,
+    {
+      setup: (doc) => {
+        const page = doc.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        setCurrentLocalScene(new LocalScene(page.sceneGraph));
+        page.sceneGraph.addNode({
+          ...createTestNode('frame', {
+            children: { clipContent: true, layout: makeLayout(mode) },
+          }),
+          id: 'a',
+        });
+      },
     },
-  });
+  );
   const page = utils.doc.getPages()[0];
   const readCross = () =>
     page.sceneGraph.getNode('a')?.components.children?.layout?.crossAxisAlign;

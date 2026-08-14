@@ -1,31 +1,39 @@
 import { describe, it, expect } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
-import { computeInitialCollapsedIds } from '@/features/editor/ui/layers/hooks/useLayerCollapse';
+import {
+  createTestNode,
+  createStandaloneSceneGraph,
+} from '@repo/engine/testing';
+import { nodeSceneTarget, sceneTargetKey } from '@repo/engine/scene';
+import { computeInitialCollapsedKeys } from '@/features/editor/ui/layers/hooks/useLayerCollapse';
 
-describe('computeInitialCollapsedIds', () => {
+describe('computeInitialCollapsedKeys', () => {
   it('collapses every node that has children, leaving roots and leaves out', () => {
     const g = createStandaloneSceneGraph();
-    const root = createNode('frame');
+    const root = createTestNode('frame');
     g.addNode(root, null);
-    const childFrame = createNode('frame');
+    const childFrame = createTestNode('frame');
     g.addNode(childFrame, root.id);
-    const leaf = createNode('rect');
+    const leaf = createTestNode('rect');
     g.addNode(leaf, childFrame.id);
 
-    const collapsed = computeInitialCollapsedIds(g.getAllNodes());
+    const collapsed = computeInitialCollapsedKeys(g.getAllNodes());
 
     // root and childFrame are parents → collapsed; leaf has no children → not.
-    expect(collapsed).toEqual(new Set([root.id, childFrame.id]));
+    expect(collapsed).toEqual(
+      new Set([
+        sceneTargetKey(nodeSceneTarget(root.id)),
+        sceneTargetKey(nodeSceneTarget(childFrame.id)),
+      ]),
+    );
   });
 
   it('returns an empty set for a flat scene', () => {
     const g = createStandaloneSceneGraph();
-    const a = createNode('rect');
-    const b = createNode('rect');
+    const a = createTestNode('rect');
+    const b = createTestNode('rect');
     g.addNode(a, null);
     g.addNode(b, null);
 
-    expect(computeInitialCollapsedIds(g.getAllNodes())).toEqual(new Set());
+    expect(computeInitialCollapsedKeys(g.getAllNodes())).toEqual(new Set());
   });
 });

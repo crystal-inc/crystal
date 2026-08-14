@@ -25,7 +25,7 @@ const SET_ID = 'draft-set';
 
 async function setup(seed?: (doc: WorkspaceDoc) => void): Promise<{
   doc: WorkspaceDoc;
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   setCurrentDoc(doc);
@@ -38,7 +38,7 @@ async function setup(seed?: (doc: WorkspaceDoc) => void): Promise<{
 }
 
 function renderDraft(
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element,
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element,
   init: { editVariableId: VariableId | null; editPath: string | null; defaultType: VariableType | null },
 ) {
   return renderHook(() => useVariableDraft(SET_ID, {

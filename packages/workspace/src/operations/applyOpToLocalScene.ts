@@ -4,30 +4,45 @@ import {
   applyMarkToYFragment,
   applyParagraphAttrToYFragment,
   cloneNode,
+  createInstanceNode,
   createNode,
   getAutoLayoutConfig,
   hasComponent,
+  parseFinitePoint,
+  parseNodeTransformGeometry,
   setPlainTextOnYFragment,
   type BaseNode,
   type NodeType,
-  type NodeComponents,
 } from '@repo/engine/nodes';
 import {
   deepCloneSubtree,
-  deriveVariantAxes,
-  getVariantsOf,
   indexBetween,
   indicesBetween,
+  isValidInstanceParent,
   resolveDropPoint,
-  resolveVariantId,
   type LocalSceneComponentPatch,
   type OwnedLocalScene,
   type SceneGraphLike,
 } from '@repo/engine/scene';
-import { alignNodes, distributeNodes } from '@repo/engine/operations';
-import { DEFAULT_LAYOUT_CONFIG, hasAutoLayout, type LayoutConfig } from '@repo/engine/layout';
+import {
+  alignNodes,
+  distributeNodes,
+  planEditIntent,
+} from '@repo/engine/operations';
+import {
+  DEFAULT_LAYOUT_CONFIG,
+  hasAutoLayout,
+  type LayoutConfig,
+} from '@repo/engine/layout';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { Operation } from './types';
+import type { ComponentRegistry } from '../indexes/ComponentRegistry';
+import { resolveSetInstancePropertyIntent } from './resolveSetInstancePropertyIntent';
+
+export interface LocalSceneOperationContext {
+  readonly pageId: string;
+  readonly components: ComponentRegistry;
+}
 
 /**
  * Effective node lookup — checks ghosts first, then the real scene. Lets
@@ -35,7 +50,11 @@ import type { Operation } from './types';
  * ghost componentSet from an earlier batch) resolve correctly. Falls back
  * to mainScene for committed nodes.
  */
-function getEffectiveNode(localScene: OwnedLocalScene, mainScene: SceneGraphLike, id: string): BaseNode | undefined {
+function getEffectiveNode(
+  localScene: OwnedLocalScene,
+  mainScene: SceneGraphLike,
+  id: string,
+): BaseNode | undefined {
   return localScene.getEffectiveNode(id) ?? mainScene.getNode(id);
 }
 
@@ -83,20 +102,24 @@ function patchOpacity(node: BaseNode, alpha: number): BaseNode {
  * check. The only `console.warn`s left are genuine error cases inside an
  * implemented op (missing componentSet, empty createComponent selection).
  */
-export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, mainScene: SceneGraphLike): void {
+export function applyOpToLocalScene(
+  op: Operation,
+  localScene: OwnedLocalScene,
+  mainScene: SceneGraphLike,
+  context?: LocalSceneOperationContext,
+): void {
   switch (op.kind) {
     // ── Group A: new ghost node insertions ─────────────────────────────────
 
     case 'insertNode': {
-      const raw = op.input.node as {
-        id?: string;
-        type: NodeType;
-        name?: string;
-        components?: Partial<NodeComponents>;
-      };
-      const init = (raw.components ?? {}) as Parameters<typeof createNode>[1];
+      const geometry = parseNodeTransformGeometry(op.input, 'complete');
+      if (!geometry.ok) return;
+      const { node: raw, componentOverrides, transform } = geometry.value;
       const parentId = op.input.parentId ?? null;
-      const created = createNode(raw.type, init);
+      const created = createNode(raw.type, {
+        ...componentOverrides,
+        transform,
+      });
       const base: BaseNode = {
         ...created,
         id: raw.id ?? created.id,
@@ -123,7 +146,7 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
       if (!set?.components.componentSet) return;
       const defaultId = set.components.componentSet.defaultVariantId;
       if (!getEffectiveNode(localScene, mainScene, defaultId)) return;
-      const clones = deepCloneSubtree(mainScene, defaultId);
+      const clones = deepCloneSubtree(mainScene, defaultId, 'variant');
       const root = clones[0];
       if (!root) return;
       // Reparent root clone into the component set
@@ -136,18 +159,34 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
     }
 
     case 'createInstance': {
-      // Resolve activeVariantId the same way real createInstance does —
+      // Resolve variantId the same way real createInstance does —
       // fall back to the set's defaultVariantId when the caller omits one.
       // Using the set id (a non-variant node) would break instance rendering
       // and child resolution downstream. Effective lookup so a ghost
       // componentSet staged earlier resolves too.
-      const setNode = getEffectiveNode(localScene, mainScene, op.input.componentSetId);
+      const setNode = getEffectiveNode(
+        localScene,
+        mainScene,
+        op.input.componentSetId,
+      );
       const setComponent = setNode?.components.componentSet;
       if (!setComponent) {
-        console.warn('[applyOpToLocalScene] createInstance: componentSet not found', op.input.componentSetId);
+        console.warn(
+          '[applyOpToLocalScene] createInstance: componentSet not found',
+          op.input.componentSetId,
+        );
         return;
       }
-      const activeVariantId = op.input.variantId ?? setComponent.defaultVariantId;
+      const variantId = op.input.variantId ?? setComponent.defaultVariantId;
+      const activeVariant = getEffectiveNode(localScene, mainScene, variantId);
+      if (!activeVariant) {
+        console.warn(
+          '[applyOpToLocalScene] createInstance: variant not found',
+          variantId,
+        );
+        return;
+      }
+      const { width, height } = activeVariant.components.transform;
       // Real createInstance treats `position` as a WORLD point: it routes
       // through insertAtWorldPoint, which finds the frame at the world point,
       // skips component-system parents, and subtracts the parent's world
@@ -158,14 +197,23 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
         mainScene,
         op.input.position.x,
         op.input.position.y,
-        (parent) => !hasComponent(parent, 'componentSet') && !hasComponent(parent, 'component'),
+        (parent) =>
+          isValidInstanceParent(
+            parent,
+            (id) => getEffectiveNode(localScene, mainScene, id),
+            (id) => localScene.getEffectiveParent(id),
+          ),
       );
-      const base = createNode('frame', {
-        transform: { x: localX, y: localY },
-        instance: {
-          mainComponentId: op.input.componentSetId,
-          activeVariantId,
+      const base = createInstanceNode({
+        transform: {
+          x: localX,
+          y: localY,
+          width,
+          height,
+          rotation: 0,
         },
+        componentSetId: op.input.componentSetId,
+        variantId,
       });
       const ghost = patchOpacity(base, 0.5);
       localScene.addGhost(ghost, parentId);
@@ -182,13 +230,15 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
         console.warn('[applyOpToLocalScene] createComponent: empty nodeIds');
         return;
       }
-      const setBase = createNode('frame', {});
+      const setBase = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      });
       const setNode: BaseNode = {
         ...setBase,
         name: 'Component',
         components: {
           ...setBase.components,
-          componentSet: { defaultVariantId },
+          componentSet: { defaultVariantId, variantAxes: [] },
         },
       };
       const ghostSet = patchOpacity(setNode, 0.5);
@@ -227,7 +277,11 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
       // node, or the document root (null). `reparent` records a claim in the
       // overlay; the real SceneGraph is never mutated. A numeric `index` is
       // resolved to a fractional key against the destination's real children.
-      const fracIndex = resolveInsertIndex(mainScene, op.input.newParentId, op.input.index);
+      const fracIndex = resolveInsertIndex(
+        mainScene,
+        op.input.newParentId,
+        op.input.index,
+      );
       localScene.reparent(op.input.nodeId, op.input.newParentId, fracIndex);
       return;
     }
@@ -254,9 +308,12 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
 
     case 'replaceCollectionItems': {
       const { nodeId, collection, items } = op.input;
-      if (collection === 'fills') localScene.overrideNode(nodeId, { fills: { fills: [...items] } });
-      else if (collection === 'strokes') localScene.overrideNode(nodeId, { strokes: { strokes: [...items] } });
-      else localScene.overrideNode(nodeId, { effects: { effects: [...items] } });
+      if (collection === 'fills')
+        localScene.overrideNode(nodeId, { fills: { fills: [...items] } });
+      else if (collection === 'strokes')
+        localScene.overrideNode(nodeId, { strokes: { strokes: [...items] } });
+      else
+        localScene.overrideNode(nodeId, { effects: { effects: [...items] } });
       return;
     }
 
@@ -274,8 +331,13 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
       // The component is `{ <collection>: Item[] }` for each of fills/strokes/
       // effects — read the same-named array slot via a record view so the
       // union key doesn't trip TS's index narrowing.
-      const component = node.components[collection] as Record<string, unknown> | undefined;
-      const current = (component?.[collection] ?? []) as Record<string, unknown>[];
+      const component = node.components[collection] as
+        | Record<string, unknown>
+        | undefined;
+      const current = (component?.[collection] ?? []) as Record<
+        string,
+        unknown
+      >[];
       const next = [...current];
       if (op.kind === 'insertCollectionItem') {
         const at = op.input.index ?? next.length;
@@ -397,20 +459,26 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
     // ── New ghost-node insertions resolved at a world point ───────────────
 
     case 'insertNodeAtPoint': {
-      const raw = op.input.node as {
-        type: NodeType;
-        name?: string;
-        components?: Partial<NodeComponents>;
-      };
+      const point = parseFinitePoint(op.input, {
+        x: 'worldX',
+        y: 'worldY',
+      });
+      if (!point.ok) return;
+      const geometry = parseNodeTransformGeometry(op.input, 'insert-at-point');
+      if (!geometry.ok) return;
+      const { node: raw, componentOverrides, transform } = geometry.value;
       // Same world-point → (parent, localXY) resolution the real
       // insertNodeAtPoint uses, so the ghost lands where the committed op
       // would. No componentSet/component skipping — bare insert finds the
       // deepest containing frame.
-      const { parentId, localX, localY } = resolveDropPoint(mainScene, op.input.worldX, op.input.worldY);
-      const init = (raw.components ?? {}) as Parameters<typeof createNode>[1];
+      const { parentId, localX, localY } = resolveDropPoint(
+        mainScene,
+        point.value.x,
+        point.value.y,
+      );
       const created = createNode(raw.type, {
-        ...init,
-        transform: { ...(init?.transform ?? {}), x: localX, y: localY },
+        ...componentOverrides,
+        transform: { x: localX, y: localY, ...transform },
       });
       const base: BaseNode = {
         ...created,
@@ -425,13 +493,16 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
       // Mirror the real createPresetFrame: a root-level frame with the preset
       // dimensions at the requested position, named `<preset.name> <N>` where
       // N counts existing frames + 1.
-      const existingFrames = [...mainScene.getAllNodes().values()].filter((n) => n.type === 'frame').length;
+      const existingFrames = [...mainScene.getAllNodes().values()].filter(
+        (n) => n.type === 'frame',
+      ).length;
       const base = createNode('frame', {
         transform: {
           x: op.input.position.x,
           y: op.input.position.y,
           width: op.input.preset.width,
           height: op.input.preset.height,
+          rotation: 0,
         },
       });
       const named: BaseNode = {
@@ -449,7 +520,7 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
       // preview shows a plain deep clone, which renders identically).
       for (const id of op.input.nodeIds) {
         if (!mainScene.getNode(id)) continue;
-        const clones = deepCloneSubtree(mainScene, id);
+        const clones = deepCloneSubtree(mainScene, id, 'independent');
         const root = clones[0];
         if (!root) continue;
         // deepCloneSubtree nulls the root's parentId — re-point it at the
@@ -463,7 +534,11 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
     }
 
     case 'wrapVariantInComponentSet': {
-      const variant = getEffectiveNode(localScene, mainScene, op.input.variantId);
+      const variant = getEffectiveNode(
+        localScene,
+        mainScene,
+        op.input.variantId,
+      );
       if (!variant) return;
       // A ghost componentSet sized to the variant, with the variant virtually
       // reparented inside it. Mirrors the createComponent ghost shape.
@@ -476,7 +551,10 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
         components: {
           ...setBase.components,
           children: { clipContent: false },
-          componentSet: { defaultVariantId: op.input.variantId },
+          componentSet: {
+            defaultVariantId: op.input.variantId,
+            variantAxes: [],
+          },
         },
       };
       const ghostSet = patchOpacity(setNode, 0.5);
@@ -499,7 +577,12 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
     }
 
     case 'alignSelection': {
-      const deltas = alignNodes(mainScene, op.input.nodeIds, op.input.axis, op.input.anchor);
+      const deltas = alignNodes(
+        mainScene,
+        op.input.nodeIds,
+        op.input.axis,
+        op.input.anchor,
+      );
       for (const [id, delta] of deltas) {
         localScene.overrideNode(id, { transform: delta });
       }
@@ -507,7 +590,11 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
     }
 
     case 'distributeSelection': {
-      const deltas = distributeNodes(mainScene, op.input.nodeIds, op.input.axis);
+      const deltas = distributeNodes(
+        mainScene,
+        op.input.nodeIds,
+        op.input.axis,
+      );
       for (const [id, delta] of deltas) {
         localScene.overrideNode(id, { transform: delta });
       }
@@ -526,7 +613,7 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
       for (const id of op.input.nodeIds) {
         const node = mainScene.getNode(id);
         if (!node?.components.text) continue;
-        const clone = cloneNode(node);
+        const clone = cloneNode(node, 'variant');
         const fragment = clone.components.text!.doc;
         if (op.kind === 'applyTextMark') {
           applyMarkToYFragment(fragment, op.input.markName, op.input.value, {
@@ -534,9 +621,14 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
             range: op.input.range,
           });
         } else if (op.kind === 'applyParagraphAttr') {
-          applyParagraphAttrToYFragment(fragment, op.input.attrName, op.input.value, {
-            range: op.input.range,
-          });
+          applyParagraphAttrToYFragment(
+            fragment,
+            op.input.attrName,
+            op.input.value,
+            {
+              range: op.input.range,
+            },
+          );
         } else {
           applyListKindToYFragment(fragment, op.input.kind, {
             range: op.input.range,
@@ -557,43 +649,55 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
 
     // ── setInstanceProperty — override the instance's resolved values ─────
     case 'setInstanceProperty': {
-      const { instanceId, defId, value } = op.input;
-      const instance = mainScene.getNode(instanceId);
-      if (!instance || !hasComponent(instance, 'instance')) return;
-      const currentValues = hasComponent(instance, 'componentProperties')
-        ? instance.components.componentProperties.values
-        : {};
-      const nextValues = { ...currentValues, [defId]: value };
-      const patch: LocalSceneComponentPatch = {
-        componentProperties: { values: nextValues },
-      };
-
-      // A variant-axis change also swaps the rendered variant snapshot — resolve
-      // the combo → variant id and override `activeVariantId` so the preview
-      // reflects the switch (BOOLEAN/TEXT/INSTANCE_SWAP take effect only after
-      // the renderer rework, so they just store the value here).
-      const setId = instance.components.instance.mainComponentId;
-      const setNode = mainScene.getNode(setId);
-      if (setNode && hasComponent(setNode, 'componentSet') && hasComponent(setNode, 'children')) {
-        const defaultVariantId = setNode.components.componentSet.defaultVariantId;
-        const getChildren = (parentId: string): BaseNode[] =>
-          mainScene
-            .getChildIds(parentId)
-            .map((id) => mainScene.getNode(id))
-            .filter((n): n is BaseNode => !!n);
-        const variantAxes = deriveVariantAxes(setId, getChildren, defaultVariantId);
-        if (variantAxes.some((d) => d.id === defId)) {
-          const variants = getVariantsOf(setId, getChildren);
-          const resolved = resolveVariantId(
-            variantAxes,
-            nextValues,
-            variants,
-            defaultVariantId || instance.components.instance.activeVariantId,
-          );
-          patch.instance = { activeVariantId: resolved };
-        }
+      if (context === undefined) {
+        throw new Error(
+          'setInstanceProperty preview requires a page-qualified component registry',
+        );
       }
-      localScene.overrideNode(instanceId, patch);
+      const intent = resolveSetInstancePropertyIntent(
+        mainScene,
+        context.components,
+        context.pageId,
+        op.input,
+      );
+      const result = planEditIntent(
+        {
+          pageId: context.pageId,
+          graph: mainScene,
+          components: context.components,
+        },
+        intent,
+      );
+      if (!result.ok || result.plan === null) return;
+      const write = result.plan.write;
+      if (write.kind === 'instance-source-switch') {
+        const root = mainScene.getNode(write.rootInstanceId);
+        if (!root || !hasComponent(root, 'instance')) return;
+        localScene.overrideNode(write.rootInstanceId, {
+          ...(write.rootComponentSetId === undefined &&
+          write.rootVariantId === undefined
+            ? {}
+            : {
+                instance: {
+                  ...root.components.instance,
+                  componentSetId:
+                    write.rootComponentSetId ??
+                    root.components.instance.componentSetId,
+                  variantId:
+                    write.rootVariantId ?? root.components.instance.variantId,
+                },
+                transform: {
+                  ...root.components.transform,
+                  ...(write.rootSize ?? {}),
+                },
+              }),
+          instanceOverrides: { properties: write.overrides },
+        });
+      } else if (write.kind === 'instance-property-override') {
+        localScene.overrideNode(write.instanceId, {
+          instanceOverrides: { properties: write.properties },
+        });
+      }
       return;
     }
 
@@ -678,7 +782,8 @@ function resolveInsertIndex(
   if (entries.length === 0) return indexBetween(null, null);
   const clamped = Math.max(0, Math.min(numericIndex, entries.length));
   const prev = clamped > 0 ? (entries[clamped - 1]?.index ?? null) : null;
-  const next = clamped < entries.length ? (entries[clamped]?.index ?? null) : null;
+  const next =
+    clamped < entries.length ? (entries[clamped]?.index ?? null) : null;
   return indexBetween(prev, next);
 }
 
@@ -688,12 +793,18 @@ function resolveInsertIndex(
  * preserves the existing `clipContent` flag (override is a shallow per-slot
  * merge), so only the layout sub-field changes.
  */
-function overrideLayout(localScene: OwnedLocalScene, nodeId: string, layout: LayoutConfig | null): void {
+function overrideLayout(
+  localScene: OwnedLocalScene,
+  nodeId: string,
+  layout: LayoutConfig | null,
+): void {
   localScene.overrideNode(nodeId, { children: { layout } });
 }
 
-function bboxOf(nodes: readonly BaseNode[]): Partial<TransformComponent> {
-  if (nodes.length === 0) return { x: 0, y: 0, width: 100, height: 100 };
+function bboxOf(nodes: readonly BaseNode[]): TransformComponent {
+  if (nodes.length === 0) {
+    return { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
+  }
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
@@ -705,5 +816,11 @@ function bboxOf(nodes: readonly BaseNode[]): Partial<TransformComponent> {
     if (t.x + t.width > maxX) maxX = t.x + t.width;
     if (t.y + t.height > maxY) maxY = t.y + t.height;
   }
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  return {
+    x: minX,
+    y: minY,
+    width: maxX - minX,
+    height: maxY - minY,
+    rotation: 0,
+  };
 }

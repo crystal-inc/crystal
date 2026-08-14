@@ -1,0 +1,209 @@
+use std::collections::{HashMap, VecDeque};
+
+use super::request::{AcceptedExport, ExportRequestId};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ExportOutcome {
+    Completed(Vec<u8>),
+    Rejected,
+    Cancelled,
+    Failed,
+    ResourceLimit,
+    ResourceBytes,
+    SceneCycle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportStatus {
+    Unknown,
+    Queued,
+    Active,
+    Completed,
+    Rejected,
+    Cancelled,
+    Failed,
+    ResourceLimit,
+    ResourceBytes,
+    SceneCycle,
+}
+
+/// Stable raster-export status vocabulary shared by native and WASM hosts.
+///
+/// The numeric values are part of the WASM wire protocol. Keep the exhaustive
+/// TypeScript twin pinned by `raster_export_status_consistency`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum RasterExportStatus {
+    Unknown = 0,
+    Queued = 1,
+    Active = 2,
+    Completed = 3,
+    Rejected = 4,
+    Cancelled = 5,
+    Failed = 6,
+    SceneLimit = 7,
+    SceneCycle = 8,
+    ByteLimit = 9,
+}
+
+impl RasterExportStatus {
+    pub const fn code(self) -> i32 {
+        self as i32
+    }
+
+    pub const fn for_outcome(outcome: &ExportOutcome) -> Self {
+        match outcome {
+            ExportOutcome::Completed(_) => Self::Completed,
+            ExportOutcome::Rejected => Self::Rejected,
+            ExportOutcome::Cancelled => Self::Cancelled,
+            ExportOutcome::Failed => Self::Failed,
+            ExportOutcome::ResourceLimit => Self::SceneLimit,
+            ExportOutcome::ResourceBytes => Self::ByteLimit,
+            ExportOutcome::SceneCycle => Self::SceneCycle,
+        }
+    }
+}
+
+impl From<ExportStatus> for RasterExportStatus {
+    fn from(status: ExportStatus) -> Self {
+        match status {
+            ExportStatus::Unknown => Self::Unknown,
+            ExportStatus::Queued => Self::Queued,
+            ExportStatus::Active => Self::Active,
+            ExportStatus::Completed => Self::Completed,
+            ExportStatus::Rejected => Self::Rejected,
+            ExportStatus::Cancelled => Self::Cancelled,
+            ExportStatus::Failed => Self::Failed,
+            ExportStatus::ResourceLimit => Self::SceneLimit,
+            ExportStatus::ResourceBytes => Self::ByteLimit,
+            ExportStatus::SceneCycle => Self::SceneCycle,
+        }
+    }
+}
+
+struct ActiveExport<A> {
+    id: ExportRequestId,
+    payload: A,
+}
+
+pub(crate) struct ExportQueue<A> {
+    next_id: ExportRequestId,
+    queued: VecDeque<AcceptedExport>,
+    active: Option<ActiveExport<A>>,
+    outcomes: HashMap<ExportRequestId, ExportOutcome>,
+}
+
+impl<A> ExportQueue<A> {
+    pub(crate) fn new() -> Self {
+        Self {
+            next_id: 0,
+            queued: VecDeque::new(),
+            active: None,
+            outcomes: HashMap::new(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_next_id_for_test(next_id: ExportRequestId) -> Self {
+        Self {
+            next_id,
+            ..Self::new()
+        }
+    }
+
+    pub(super) fn accept(&mut self, mut accepted: AcceptedExport) -> ExportRequestId {
+        let id = self.allocate_id();
+        accepted.id = id;
+        self.queued.push_back(accepted);
+        id
+    }
+
+    fn allocate_id(&mut self) -> ExportRequestId {
+        let start = self.next_id;
+        loop {
+            let candidate = self.next_id;
+            self.next_id = self.next_id.wrapping_add(1);
+            if self.status(candidate) == ExportStatus::Unknown {
+                return candidate;
+            }
+            assert!(self.next_id != start, "export request id space exhausted");
+        }
+    }
+
+    pub(super) fn pop_queued(&mut self) -> Option<AcceptedExport> {
+        self.queued.pop_front()
+    }
+
+    pub(super) fn activate(&mut self, id: ExportRequestId, payload: A) {
+        debug_assert!(self.active.is_none());
+        self.active = Some(ActiveExport { id, payload });
+    }
+
+    pub(super) fn active(&self) -> Option<(ExportRequestId, &A)> {
+        self.active
+            .as_ref()
+            .map(|active| (active.id, &active.payload))
+    }
+
+    #[cfg(all(test, feature = "metal"))]
+    pub(super) fn active_mut(&mut self) -> Option<(ExportRequestId, &mut A)> {
+        self.active
+            .as_mut()
+            .map(|active| (active.id, &mut active.payload))
+    }
+
+    pub(super) fn take_active(&mut self) -> Option<(ExportRequestId, A)> {
+        self.active.take().map(|active| (active.id, active.payload))
+    }
+
+    pub(super) fn restore_active(&mut self, id: ExportRequestId, payload: A) {
+        self.activate(id, payload);
+    }
+
+    pub(super) fn terminalize_active(&mut self, outcome: ExportOutcome) {
+        let active = self.active.take().expect("terminalizing an active export");
+        self.outcomes.insert(active.id, outcome);
+    }
+
+    pub(super) fn terminalize(&mut self, id: ExportRequestId, outcome: ExportOutcome) {
+        debug_assert_eq!(self.status(id), ExportStatus::Unknown);
+        self.outcomes.insert(id, outcome);
+    }
+
+    pub(super) fn status(&self, id: ExportRequestId) -> ExportStatus {
+        if self.active.as_ref().is_some_and(|active| active.id == id) {
+            ExportStatus::Active
+        } else if self.queued.iter().any(|queued| queued.id == id) {
+            ExportStatus::Queued
+        } else {
+            match self.outcomes.get(&id) {
+                Some(ExportOutcome::Completed(_)) => ExportStatus::Completed,
+                Some(ExportOutcome::Rejected) => ExportStatus::Rejected,
+                Some(ExportOutcome::Cancelled) => ExportStatus::Cancelled,
+                Some(ExportOutcome::Failed) => ExportStatus::Failed,
+                Some(ExportOutcome::ResourceLimit) => ExportStatus::ResourceLimit,
+                Some(ExportOutcome::ResourceBytes) => ExportStatus::ResourceBytes,
+                Some(ExportOutcome::SceneCycle) => ExportStatus::SceneCycle,
+                None => ExportStatus::Unknown,
+            }
+        }
+    }
+
+    pub(super) fn take_outcome(&mut self, id: ExportRequestId) -> Option<ExportOutcome> {
+        self.outcomes.remove(&id)
+    }
+
+    pub(super) fn cancel(&mut self, id: ExportRequestId) -> bool {
+        if self.active.as_ref().is_some_and(|active| active.id == id) {
+            let active = self.active.take().expect("checked active export");
+            self.outcomes.insert(active.id, ExportOutcome::Cancelled);
+            return true;
+        }
+        let Some(index) = self.queued.iter().position(|queued| queued.id == id) else {
+            return false;
+        };
+        let queued = self.queued.remove(index).expect("located queued export");
+        self.outcomes.insert(queued.id, ExportOutcome::Cancelled);
+        true
+    }
+}

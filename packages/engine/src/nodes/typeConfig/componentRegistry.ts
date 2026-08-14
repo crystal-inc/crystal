@@ -1,7 +1,7 @@
 import { hasComponent } from '../guards';
 import type { NodeComponents, NodeType } from '../types';
-import { DEFAULT_COMPONENT_CONFIG } from './defaults';
-import type { ComponentConfig } from './types';
+import { DEFAULT_COMPONENT_CONFIG } from './baseDefinition';
+import type { ComponentConfig, ComponentConfigMap } from './types';
 
 const DEFAULT = DEFAULT_COMPONENT_CONFIG;
 
@@ -9,20 +9,43 @@ const DEFAULT = DEFAULT_COMPONENT_CONFIG;
  *  `slice`, which is a root-only export marker with no paint, no flow
  *  participation and no children. */
 const LAID_OUT_TYPES: NodeType[] = [
-  'frame', 'group', 'rect', 'ellipse', 'polygon', 'star',
-  'text', 'line', 'arrow', 'image', 'path', 'section',
+  'frame',
+  'group',
+  'rect',
+  'ellipse',
+  'polygon',
+  'star',
+  'text',
+  'line',
+  'arrow',
+  'image',
+  'path',
+  'section',
 ];
 
 /** Types that own a paintable box (see `ParentingConfig.boxless`). */
 const BOX_PAINT_TYPES: NodeType[] = [
-  'frame', 'rect', 'ellipse', 'polygon', 'star', 'text', 'image', 'path', 'section',
+  'frame',
+  'rect',
+  'ellipse',
+  'polygon',
+  'star',
+  'text',
+  'image',
+  'path',
+  'section',
 ];
 
 /** Types whose box has authorable corners. */
-const ROUNDED_BOX_TYPES: NodeType[] = ['frame', 'rect', 'polygon', 'star', 'image'];
+const ROUNDED_BOX_TYPES: NodeType[] = [
+  'frame',
+  'rect',
+  'polygon',
+  'star',
+  'image',
+];
 
-/** Frame is the only type the component system materializes onto — a variant,
- *  a set and an instance are all frame-typed nodes carrying a marker. */
+/** Frame is the only type the component system materializes onto. */
 const COMPONENT_HOST_TYPES: NodeType[] = ['frame'];
 
 /** Declarative per-component node-type support. Only components whose meaning
@@ -45,50 +68,59 @@ const ALLOWED_NODE_TYPES: Partial<Record<keyof NodeComponents, NodeType[]>> = {
   image: ['image'],
   path: ['path'],
   radialShape: ['polygon', 'star'],
-  component: COMPONENT_HOST_TYPES,
   componentSet: COMPONENT_HOST_TYPES,
+  componentVariant: COMPONENT_HOST_TYPES,
+  componentLayer: LAID_OUT_TYPES,
   instance: COMPONENT_HOST_TYPES,
+  instanceOverrides: COMPONENT_HOST_TYPES,
   componentPropertyDefs: COMPONENT_HOST_TYPES,
   componentProperties: COMPONENT_HOST_TYPES,
 };
 
 /** Data carrier whose only non-default field is its node-type support. */
-function carrier(key: keyof NodeComponents): ComponentConfig {
+function carrier<Key extends keyof NodeComponents>(
+  key: Key,
+): ComponentConfig<Key> {
   return { ...DEFAULT, allowedNodeTypes: ALLOWED_NODE_TYPES[key] ?? null };
 }
 
-export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
+export const COMPONENT_CONFIG: ComponentConfigMap = {
   // ── Data carriers (no behavior beyond node-type support) ──
-  transform: DEFAULT, appearance: DEFAULT,
-  fills: carrier('fills'), strokes: carrier('strokes'),
-  effects: carrier('effects'), cornerRadius: carrier('cornerRadius'),
+  transform: DEFAULT,
+  appearance: DEFAULT,
+  fills: carrier('fills'),
+  strokes: carrier('strokes'),
+  effects: carrier('effects'),
+  cornerRadius: carrier('cornerRadius'),
   cornerSmoothing: carrier('cornerSmoothing'),
-  children: carrier('children'), text: carrier('text'), image: carrier('image'),
-  points: carrier('points'), arrowheads: carrier('arrowheads'),
-  path: carrier('path'), radialShape: carrier('radialShape'),
-  exportSettings: DEFAULT, layoutChild: carrier('layoutChild'),
-  constraints: carrier('constraints'), layoutGrids: carrier('layoutGrids'),
+  children: carrier('children'),
+  text: carrier('text'),
+  image: carrier('image'),
+  points: carrier('points'),
+  arrowheads: carrier('arrowheads'),
+  path: carrier('path'),
+  radialShape: carrier('radialShape'),
+  exportSettings: DEFAULT,
+  layoutChild: carrier('layoutChild'),
+  constraints: carrier('constraints'),
+  layoutGrids: carrier('layoutGrids'),
   componentPropertyDefs: carrier('componentPropertyDefs'),
   componentPropertyRefs: DEFAULT,
   componentProperties: carrier('componentProperties'),
-  valueSources: DEFAULT, variableModeOverrides: DEFAULT,
+  componentLayer: carrier('componentLayer'),
+  instanceOverrides: carrier('instanceOverrides'),
+  valueSources: DEFAULT,
+  variableModeOverrides: DEFAULT,
 
-  // ── Behavioral markers ──
-  // Variant marker: must live inside a componentSet, UNLESS this node IS a
-  // componentSet (which carries both markers — `component` + `componentSet`).
-  // Variants are hover-selected as a whole regardless of children, so we
-  // force `'body'` here; the componentSet-root case is carved out by
-  // `componentSet.suppressesHoverOverride` so the root falls back to frame's
-  // own `'body-when-empty'`.
-  component: {
+  // ── Component roles ──
+  // A variant is an explicit role and must be a direct ComponentSet child.
+  componentVariant: {
     ...DEFAULT,
     allowedNodeTypes: COMPONENT_HOST_TYPES,
     hoverBehaviorOverride: 'body',
     validate: ({ parent, child }) => {
-      if (!hasComponent(child, 'component')) return false;       // gate: only variants are constrained
-      if (hasComponent(child, 'componentSet')) return false;     // self is a componentSet → OK
-      if (!hasComponent(parent, 'componentSet')) return true;    // parent lacks componentSet → block
-      return false;
+      if (!hasComponent(child, 'componentVariant')) return false;
+      return !hasComponent(parent, 'componentSet');
     },
   },
   // Accepts only nodes that are ALREADY its variants (parentId === own id).
@@ -105,14 +137,13 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
     // type; `isAutoFittingContainer(node)` unifies both surfaces.
     autoFitsToChildren: true,
     // Inset (world-units) the set leaves around its variants' union when it
-    // auto-fits — replaces the renderer's former
-    // `hasComponent(node,'componentSet') ? COMPONENT_SET_PADDING : 0` hardcode.
-    // Mirrors the renderer's `COMPONENT_SET_PADDING` (also used by the dashed
-    // border trait); the two must stay in sync across the engine/renderer split.
+    // auto-fits. This component config is the single source of truth consumed
+    // through `getAutoFitPadding`.
     autoFitPadding: 20,
     suppressesHoverOverride: true,
     validate: ({ parent, child }) => {
-      if (hasComponent(parent, 'componentSet') && child.parentId !== parent.id) return true;
+      if (hasComponent(parent, 'componentSet') && child.parentId !== parent.id)
+        return true;
       return false;
     },
   },
@@ -128,12 +159,12 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
     validate: ({ parent, child, getAncestors, getDescendants }) => {
       const referencedSetIds = new Set<string>();
       if (hasComponent(child, 'instance')) {
-        referencedSetIds.add(child.components.instance.mainComponentId);
+        referencedSetIds.add(child.components.instance.componentSetId);
       }
       if (getDescendants) {
         for (const desc of getDescendants(child.id)) {
           if (hasComponent(desc, 'instance')) {
-            referencedSetIds.add(desc.components.instance.mainComponentId);
+            referencedSetIds.add(desc.components.instance.componentSetId);
           }
         }
       }
@@ -163,8 +194,9 @@ export const AUTO_FITTING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
   ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].autoFitsToChildren);
 
 /** Components whose presence on the parent fully blocks any children (read-only). */
-export const PARENT_RESTRICTING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
-  ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].acceptsChildren === 'none');
+export const PARENT_RESTRICTING_COMPONENTS: ReadonlyArray<
+  keyof NodeComponents
+> = ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].acceptsChildren === 'none');
 
 /** Keys whose config carries a custom validator (relational/bilateral checks
  *  that the declarative fields can't express). Iterated by canAcceptChild. */
@@ -174,12 +206,16 @@ export const COMPONENTS_WITH_VALIDATORS: ReadonlyArray<keyof NodeComponents> =
 /** Keys whose presence forces the node's effective hoverBehavior to a fixed
  *  value (e.g. `instance` → `'body'`). Consulted by `getHoverBehavior` after
  *  the suppress-check. */
-export const COMPONENTS_WITH_HOVER_OVERRIDE: ReadonlyArray<keyof NodeComponents> =
-  ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].hoverBehaviorOverride !== null);
+export const COMPONENTS_WITH_HOVER_OVERRIDE: ReadonlyArray<
+  keyof NodeComponents
+> = ALL_KEYS.filter(
+  (key) => COMPONENT_CONFIG[key].hoverBehaviorOverride !== null,
+);
 
 /** Keys whose presence suppresses any sibling component's
  *  `hoverBehaviorOverride` on the same node — the node-type config wins
  *  instead. Used so a componentSet root (which has `component` + `componentSet`
  *  flags) doesn't inherit the variant force-body override. */
-export const COMPONENTS_SUPPRESSING_HOVER_OVERRIDE: ReadonlyArray<keyof NodeComponents> =
-  ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].suppressesHoverOverride);
+export const COMPONENTS_SUPPRESSING_HOVER_OVERRIDE: ReadonlyArray<
+  keyof NodeComponents
+> = ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].suppressesHoverOverride);

@@ -20,6 +20,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
 import { isTypingInInput } from '@/shared/utils/keyboard';
+import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 export function useRenameShortcut(
   setRenamingNodeId: (id: string | null) => void,
@@ -32,8 +33,10 @@ export function useRenameShortcut(
         if (isTypingInInput()) return;
         if (hasMod(e) || e.altKey || e.shiftKey) return;
 
-        const { selectedIds } = useSelectionStore.getState();
-        if (selectedIds.size === 0) return;
+        const selectedIds = eligibleSceneSelectionNodeIds(
+          useSelectionStore.getState().selection,
+        );
+        if (!selectedIds || selectedIds.size === 0) return;
 
         const graph = useSceneStore.getState().graph;
         if (!graph) return;

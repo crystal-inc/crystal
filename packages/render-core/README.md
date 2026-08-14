@@ -92,7 +92,7 @@ Each frame runs under a shared deadline:
 2. Update dirty-space indexes and tile priorities.
 3. Layout budgeted text and prepare assets/instance snapshots.
 4. Paint dirty tiles with required bleed for effects.
-5. Compose retained tiles, background/backdrop passes, and screen-space chrome.
+5. Compose retained tiles, the canvas background, and screen-space chrome.
 6. Present the surface and publish frame metrics.
 
 The tile index is stable across ordinary zoom movement. A settled zoom changes the bake scale and refreshes texture content without rebuilding scene ownership for every tile.
@@ -120,7 +120,9 @@ The exported API initializes the surface, applies deltas, updates viewport/backg
 
 With the `metal` feature, `native_api::RenderHost` owns `RenderState` on a dedicated thread. Callers pass a build closure so non-`Send` Skia/Metal objects are created and retained on that thread.
 
-State-only messages are fire-and-forget. Calls that return values use request/reply channels. If a readback arrives while content is dirty, the host drains rendering to `Full` before reading the surface. An idle host blocks on its message channel and issues no frames.
+The per-frame channel is a single message. Scene deltas, viewport, chrome, background, and gesture modifiers are buffered by the caller and shipped as one request/reply `frame_commit`, applied indivisibly so the loop can never paint a half-applied frame. The browser host needs no equivalent because its calls already land inside one synchronous tick. Out-of-band state pushes — surface resize, resource registration, debug toggles — stay fire-and-forget.
+
+Calls that return values use request/reply channels. If a readback arrives while content is dirty, the host drains rendering to `Full` before reading the surface. An export is the one request/reply whose reply is deferred: the loop holds it, steps the job between frames, and answers when the job completes, so a long export does not stop the canvas. An idle host blocks on its message channel and issues no frames.
 
 `FrameTarget` is the per-frame surface seam:
 
@@ -153,13 +155,14 @@ Metal tests cover native-host parity, surface resizing, effects, text budgets, i
 
 ## Known limitations
 
-- Nested component instances are not recursively expanded inside an instance snapshot.
+- A component instance nested inside a baked snapshot paints inline within that bake rather than getting a cached snapshot of its own, so the content is correct but the amortization is one level deep.
 - Encoded-image registration may decode on the render thread; the web host normally avoids this by registering decoded RGBA bytes.
-- Background blur is a separate screen-space pass and does not yet inherit clipping from an ancestor container.
+- A background blur samples only the tile plus its bleed margin, so a radius wide enough to reach beyond that margin blurs against the clamped edge rather than the true neighbouring content — the same bound the layer-blur path accepts.
 - The wire representation does not currently distinguish a normal-blend container that explicitly requests isolation from pass-through behavior.
 
 ## Development rules
 
+- Never branch on `EffectKind` in a caller. Per-effect behaviour is stated once in `render/effects/registry`; add a field there and read it through an accessor. The registry is exhaustive, so a new kind cannot compile until every question — paint scope, painted reach, tile bleed, level-of-detail, blur fusion, text glyphs, PDF emission — has an answer.
 - Keep platform conditionals inside platform/context/host boundaries.
 - Keep render-core read-only over the document model.
 - Keep protocol inputs validated before changing mirror state.

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { canNodeTypeCarryComponent, NODE_TYPES } from '../../../src/nodes/typeConfig';
-import { getNodeDefaults } from '../../../src/nodes/defaults';
+import { createTestNode } from '../../../src/testing';
 
 describe('canNodeTypeCarryComponent', () => {
   it('allows every component the type factory attaches by default', () => {
     for (const type of NODE_TYPES) {
-      for (const key of Object.keys(getNodeDefaults(type))) {
+      for (const key of Object.keys(createTestNode(type).components)) {
         expect(
           canNodeTypeCarryComponent(type, key as never),
           `${type} should support its own default component "${key}"`,
@@ -34,7 +34,11 @@ describe('canNodeTypeCarryComponent', () => {
   });
 
   it('limits the component-system markers to frame-typed hosts', () => {
-    for (const key of ['component', 'componentSet', 'instance'] as const) {
+    for (const key of [
+      'componentVariant',
+      'componentSet',
+      'instance',
+    ] as const) {
       expect(canNodeTypeCarryComponent('frame', key)).toBe(true);
       expect(canNodeTypeCarryComponent('rect', key)).toBe(false);
       expect(canNodeTypeCarryComponent('section', key)).toBe(false);

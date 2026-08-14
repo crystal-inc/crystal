@@ -11,6 +11,11 @@ import { alignSelection } from '@/features/editor/core/operations/alignSelection
 import { distributeSelection } from '@/features/editor/core/operations/distributeSelection';
 import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes';
 import { unwrapContainer } from '@/features/editor/core/operations/unwrapContainer';
+import { updateComponent } from '@/features/editor/core/operations/updateComponent';
+import { updateNode } from '@/features/editor/core/operations/updateNode';
+
+import { createTestNode } from '@repo/engine/testing';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
  * First-principles integration tests for the product surface operations
@@ -44,10 +49,54 @@ async function setup(): Promise<{ doc: WorkspaceDoc; graph: SceneGraph }> {
 
 function rectAt(id: string, x: number, y: number, w = 10, h = 10): BaseNode {
   return {
-    ...createNode('rect', { transform: { x, y, width: w, height: h } }),
+    ...createNode('rect', { transform: { x, y, width: w, height: h , rotation: 0 } }),
     id,
   };
 }
+
+describe('updateComponent (plugin surface)', () => {
+  it('cannot bypass the canonical locked-node editing policy', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode({
+        ...createTestNode('rect', { appearance: { locked: true } }),
+        id: 'locked',
+      });
+    });
+    const baseline = doc.undo.undoStackLength;
+
+    const result = await updateComponent({
+      nodeId: 'locked',
+      key: 'transform',
+      patch: { x: 40 },
+    });
+
+    expect(result.ok).toBe(false);
+    expect(graph.getNode('locked')!.components.transform.x).toBe(0);
+    expect(doc.undo.undoStackLength).toBe(baseline);
+  });
+
+  it('cannot rename through the old node patch path when the node is locked', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode({
+        ...createTestNode('rect', { appearance: { locked: true } }),
+        id: 'locked',
+        name: 'Original',
+      });
+    });
+    const baseline = doc.undo.undoStackLength;
+
+    const result = await updateNode({
+      nodeId: 'locked',
+      patch: { name: 'Bypassed' },
+    });
+
+    expect(result.ok).toBe(false);
+    expect(graph.getNode('locked')!.name).toBe('Original');
+    expect(doc.undo.undoStackLength).toBe(baseline);
+  });
+});
 
 // ─── convertNodeType — multi-node all-or-nothing atomicity ───────────────────
 
@@ -55,8 +104,8 @@ describe('convertNodeType (surface) — atomicity', () => {
   it('converts every eligible frame in ONE undo entry', async () => {
     const { doc, graph } = await setup();
     await doc.atomic('seed', () => {
-      graph.addNode({ ...createNode('frame'), id: 'f1' });
-      graph.addNode({ ...createNode('frame'), id: 'f2' });
+      graph.addNode({ ...createTestNode('frame'), id: 'f1' });
+      graph.addNode({ ...createTestNode('frame'), id: 'f2' });
     });
     const baseline = doc.undo.undoStackLength;
 
@@ -77,9 +126,9 @@ describe('convertNodeType (surface) — atomicity', () => {
     // NOT roll back the atomic), so f1 must ALSO stay a frame.
     const { doc, graph } = await setup();
     await doc.atomic('seed', () => {
-      graph.addNode({ ...createNode('frame'), id: 'f1' });
-      graph.addNode({ ...createNode('frame'), id: 'outer' });
-      graph.addNode({ ...createNode('frame'), id: 'f2' }, 'outer');
+      graph.addNode({ ...createTestNode('frame'), id: 'f1' });
+      graph.addNode({ ...createTestNode('frame'), id: 'outer' });
+      graph.addNode({ ...createTestNode('frame'), id: 'f2' }, 'outer');
     });
     const baseline = doc.undo.undoStackLength;
 
@@ -179,21 +228,23 @@ describe('distributeSelection (surface)', () => {
 describe('duplicateNodes (surface)', () => {
   it('creates a clone, selects it, and produces ONE undo entry', async () => {
     const { doc, graph } = await setup();
-    await doc.atomic('seed', () => graph.addNode({ ...createNode('rect'), id: 'orig' }));
+    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'orig' }));
     const baseline = doc.undo.undoStackLength;
 
     const res = await duplicateNodes({ nodeIds: ['orig'] });
 
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.data.rootIds).toHaveLength(1);
-    const cloneId = res.data.rootIds[0]!;
+    expect(res.data!.rootIds).toHaveLength(1);
+    const cloneId = res.data!.rootIds[0]!;
     expect(cloneId).not.toBe('orig');
     // Both the original and the clone exist.
     expect(graph.getNode('orig')).toBeDefined();
     expect(graph.getNode(cloneId)).toBeDefined();
     // Selection follows the clone (canonical duplicate UX).
-    expect([...useSelectionStore.getState().selectedIds]).toEqual([cloneId]);
+    expect([
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ]).toEqual([cloneId]);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
   });
 });
@@ -204,7 +255,7 @@ describe('unwrapContainer (surface)', () => {
   it('promotes children to the parent and removes the container in ONE undo entry', async () => {
     const { doc, graph } = await setup();
     await doc.atomic('seed', () => {
-      graph.addNode({ ...createNode('frame'), id: 'F' });
+      graph.addNode({ ...createTestNode('frame'), id: 'F' });
       graph.addNode(rectAt('c1', 10, 10), 'F');
       graph.addNode(rectAt('c2', 20, 20), 'F');
     });
@@ -218,19 +269,19 @@ describe('unwrapContainer (surface)', () => {
     expect(graph.getNode('F')).toBeUndefined();
     expect(graph.getNode('c1')!.parentId).toBeNull();
     expect(graph.getNode('c2')!.parentId).toBeNull();
-    expect(res.data.childIds.sort()).toEqual(['c1', 'c2']);
+    expect(res.data!.childIds.sort()).toEqual(['c1', 'c2']);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
   });
 
   it('skips a non-unwrappable node silently (ok:true, node untouched)', async () => {
     const { doc, graph } = await setup();
-    await doc.atomic('seed', () => graph.addNode({ ...createNode('rect'), id: 'r' }));
+    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'r' }));
 
     const res = await unwrapContainer({ nodeIds: ['r'] });
 
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.data.childIds).toEqual([]);
+    expect(res.data!.childIds).toEqual([]);
     expect(graph.getNode('r')).toBeDefined(); // a rect is not unwrappable
   });
 });

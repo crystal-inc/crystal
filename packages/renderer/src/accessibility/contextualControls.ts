@@ -1,32 +1,68 @@
 import {
-  computeCombinedBounds,
   getRotatedCornersWorld,
   getWorldTransform,
   mapAffinePoint,
   nodeWorldAffine,
   pathEditVerticesWorld,
   worldToScreen,
+  WorldTransformCache,
   type Point,
   type ViewportState,
 } from '@repo/engine/geometry';
-import { cornersToTuple, expandCornerValue } from '@repo/shared';
-import { hasComponent } from '@repo/engine/nodes';
-import type { SceneGraphLike } from '@repo/engine/scene';
-import { CORNER_RADIUS_MIN_SIZE } from '../config';
-import { cornerHandleScreenPositions, rotationControlScreenPoint } from '../interactions/helpers/chromeHitTest';
-import { toVisualCornerOrder } from '../interactions/helpers/selectionHitGeometry';
-import { ALL_HANDLES_MASK, HANDLE_BIT, handleMaskForNode } from '../rendering/helpers/selectionGeometry';
-import type { AccessibleContextualControl, ContextualControlKind } from './types';
+import {
+  getSelectionCapabilityVisibility,
+  hasComponent,
+  type EditTargetContext,
+  type SelectionVisualState,
+} from '@repo/engine/nodes';
+import {
+  sceneTargetKey,
+  type ResolvedSceneTarget,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
+import {
+  cornerHandleScreenPositions,
+  rotationControlScreenPoint,
+} from '../interactions/helpers/chromeHitTest';
+import { HANDLE_BIT } from '../rendering/helpers/selectionGeometry';
+import { selectionScopeBoxes } from '../rendering/helpers/selectionScopeBoxes';
+import {
+  resolveNodeSelectionAffordances,
+  selectionVisibilityFromCapabilities,
+} from '../selection/selectionAffordances';
+import {
+  effectiveNodeCornerGeometry,
+  resolvedTargetCornerGeometry,
+  type SelectionCornerGeometry,
+} from '../selection/cornerGeometry';
+import type { PresenceProvider } from '../core/PresenceProvider';
+import type {
+  AccessibleContextualControl,
+  ContextualControlKind,
+} from './types';
 
 /**
- * Synthetic owner id for the combined-bounds handles of a MULTI-node selection.
- * A multi-selection has no single scene node to own the resize/rotation box, so
- * its handles are attributed to this stable, reserved id (keys become
- * `selection:resize:…`, names `Selection — …`). Distinct from any node id.
+ * Synthetic owner-id PREFIX for the per-scope handle boxes of a MULTI-node
+ * selection. A box drawn over several nodes has no single scene node to own it,
+ * so its handles are attributed to this stable, reserved id plus the box's index
+ * (keys become `selection:0:resize:…`, names `Selection — …`). Distinct from any
+ * node id.
  */
 export const COMBINED_SELECTION_OWNER_ID = 'selection';
 /** Human-facing owner label paired with {@link COMBINED_SELECTION_OWNER_ID}. */
 const COMBINED_SELECTION_OWNER_NAME = 'Selection';
+
+/**
+ * An inert presence: no gesture in flight. The accessibility mirror describes
+ * the selection AT REST — a drag is driven by the pointer, and naming a handle
+ * mid-drag would report a box the user is already moving.
+ */
+const NO_GESTURE: PresenceProvider = {
+  getLocalPresence: () => null,
+  getRemotePresences: () => new Map(),
+  setLocalPresence: () => {},
+  subscribe: () => () => {},
+} as unknown as PresenceProvider;
 
 interface CornerSpec {
   readonly slug: string;
@@ -113,7 +149,14 @@ function centeredControl(
   viewport: ViewportState,
   size: number,
 ): AccessibleContextualControl {
-  return centeredControlScreen(ownerId, key, kind, name, worldToScreen(worldPoint, viewport), size);
+  return centeredControlScreen(
+    ownerId,
+    key,
+    kind,
+    name,
+    worldToScreen(worldPoint, viewport),
+    size,
+  );
 }
 
 /**
@@ -138,11 +181,13 @@ function emitBoxHandleControls(
   viewport: ViewportState,
   handleSize: number,
   handleMask: number,
+  visibility: { readonly resize: boolean; readonly rotation: boolean },
 ): AccessibleContextualControl[] {
   const controls: AccessibleContextualControl[] = [];
 
   // Resize — 4 corners, each emitted only when its handle-mask bit is set.
   for (let i = 0; i < CORNERS.length; i++) {
+    if (!visibility.resize) break;
     const spec = CORNERS[i]!;
     if ((handleMask & spec.bit) === 0) continue;
     controls.push(
@@ -160,6 +205,7 @@ function emitBoxHandleControls(
 
   // Resize — 4 edge midpoints, same per-bit gating.
   for (const edge of EDGES) {
+    if (!visibility.resize) break;
     if ((handleMask & edge.bit) === 0) continue;
     controls.push(
       centeredControl(
@@ -180,9 +226,12 @@ function emitBoxHandleControls(
   // Do NOT gate them — masking would hide a reachable rotation affordance that the
   // canvas still accepts. Their AX centers sit at the radial midpoint of the real
   // off-corner rotate band, distinct from the resize handles at the corners.
-  const screenCorners = corners.map((corner) => worldToScreen(corner, viewport));
+  const screenCorners = corners.map((corner) =>
+    worldToScreen(corner, viewport),
+  );
   const center = midpoint(screenCorners[0]!, screenCorners[2]!);
   for (let i = 0; i < CORNERS.length; i++) {
+    if (!visibility.rotation) break;
     const spec = CORNERS[i]!;
     const corner = screenCorners[i]!;
     const dx = corner.x - center.x;
@@ -194,7 +243,10 @@ function emitBoxHandleControls(
         `${ownerId}:rotation:${spec.slug}`,
         'rotation-handle',
         `${ownerName} — ${spec.label} rotation`,
-        rotationControlScreenPoint({ pos: corner, outX: dx / length, outY: dy / length }, handleSize),
+        rotationControlScreenPoint(
+          { pos: corner, outX: dx / length, outY: dy / length },
+          handleSize,
+        ),
         handleSize,
       ),
     );
@@ -217,6 +269,12 @@ export function projectSelectionHandleControls(
   nodeId: string,
   viewport: ViewportState,
   handleSize: number,
+  visualState: Omit<SelectionVisualState, 'node'> = {
+    isSelected: true,
+    isHovered: false,
+    isEditing: false,
+  },
+  targetContexts?: readonly EditTargetContext[],
 ): AccessibleContextualControl[] {
   const node = graph.getNode(nodeId);
   if (!node) return [];
@@ -224,54 +282,107 @@ export function projectSelectionHandleControls(
   if (width === 0 || height === 0) return [];
 
   const world = getWorldTransform(graph, nodeId);
-  const corners = getRotatedCornersWorld(world.x, world.y, width, height, world.rotation);
-  // Faithful to render-core: emit only the resize handles this node's type shows.
-  return emitBoxHandleControls(nodeId, node.name, corners, viewport, handleSize, handleMaskForNode(node));
+  const corners = getRotatedCornersWorld(
+    world.x,
+    world.y,
+    width,
+    height,
+    world.rotation,
+    world.skew,
+  );
+  const affordances = resolveNodeSelectionAffordances(
+    graph,
+    [nodeId],
+    selectionVisibilityFromCapabilities(
+      getSelectionCapabilityVisibility({ node, ...visualState }),
+    ),
+    targetContexts,
+  );
+  // Faithful to render-core in BOTH the handle set and the handle positions.
+  // `handleMaskForNode` is the same helper the chrome path calls, and the
+  // corners above are projected through `world.skew` — which the chrome wire now
+  // carries too (`FlatChromeBox.skew` → `ChromeBox::skew` → `device_corners`),
+  // so a sheared node's outline and handles ride its parallelogram on the canvas
+  // as well as in this mirror. That agreement is what makes the mirror usable as
+  // the E2E oracle: while the wire could not express a shear, an E2E could
+  // certify handle positions the canvas never drew.
+  return emitBoxHandleControls(
+    nodeId,
+    node.name,
+    corners,
+    viewport,
+    handleSize,
+    affordances.resize.handleMask,
+    {
+      resize: affordances.resize.visible,
+      rotation: affordances.rotation.visible,
+    },
+  );
 }
 
 /**
- * The 8 resize + 4 rotation handles of a MULTI-node selection's combined
- * bounding box. The renderer draws handles on the union AABB (not per-node) once
- * more than one node is selected; this mirrors that with a single handle set
- * owned by the synthetic {@link COMBINED_SELECTION_OWNER_ID}.
+ * The 8 resize + 4 rotation handles of a MULTI-node selection — ONE SET PER
+ * TRANSFORM SCOPE, on the very boxes the canvas draws.
  *
- * `computeCombinedBounds` returns an AXIS-ALIGNED world box, so its corners are
- * the four box corners (no rotation) — the same union the renderer's
- * `buildSelectionHitGeometry` multi-selection branch uses. Only an empty /
- * non-finite union (no finite origin) yields no controls; a FINITE zero-area
- * union (e.g. two vertical lines at the same x → `{x, y, 0, h}`) still emits the
- * full handle set, matching `collectSelectionChrome`, which guards finite-origin
- * ONLY (`Number.isFinite(bounds.x) && Number.isFinite(bounds.y)`).
+ * A selection splits into scopes (groups of selected nodes sharing a parent) and
+ * each transforms as its own rigid body, so each is drawn its own box with its
+ * own handles (MEASURED, probe R5). `selectionScopeBoxes` is the derivation the
+ * chrome producer and the interaction's hit test both use, and this mirror rides
+ * it too — which is what lets the E2E suite read this tree as an oracle for what
+ * the canvas painted. Each box owns its handles under an indexed synthetic
+ * owner, so a test can name the box it means.
+ *
+ * It reads the COMMITTED transforms: the mirror describes the selection at rest,
+ * as it always has — a gesture in flight is driven by the pointer, not by naming
+ * an affordance. That is what the inert presence below expresses.
+ *
+ * Every box shows all 8 handles, matching `collectSelectionChrome`, which
+ * restricts the handle set only when the selection IS a single node.
  */
-export function projectCombinedSelectionHandleControls(
+export function projectScopeSelectionHandleControls(
   graph: SceneGraphLike,
   selectedIds: Set<string>,
   viewport: ViewportState,
   handleSize: number,
+  targetContexts?: readonly EditTargetContext[],
 ): AccessibleContextualControl[] {
-  const bounds = computeCombinedBounds(graph, selectedIds);
-  if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) {
-    return [];
-  }
+  const scopeBoxes = selectionScopeBoxes({
+    selectedIds,
+    graph,
+    presence: NO_GESTURE,
+    worldTransformCache: new WorldTransformCache(),
+  });
 
-  // Axis-aligned box corners in [top-left, top-right, bottom-right, bottom-left]
-  // order, matching `getRotatedCornersWorld` with rotation 0.
-  const corners: Point[] = [
-    { x: bounds.x, y: bounds.y },
-    { x: bounds.x + bounds.width, y: bounds.y },
-    { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
-    { x: bounds.x, y: bounds.y + bounds.height },
-  ];
-  // The combined multi-selection box shows all 8 handles (matches
-  // `collectSelectionChrome`'s `ALL_HANDLES_MASK`).
-  return emitBoxHandleControls(
-    COMBINED_SELECTION_OWNER_ID,
-    COMBINED_SELECTION_OWNER_NAME,
-    corners,
-    viewport,
-    handleSize,
-    ALL_HANDLES_MASK,
-  );
+  return scopeBoxes.flatMap(({ scope, box }, index) => {
+    const corners = getRotatedCornersWorld(
+      box.x,
+      box.y,
+      box.width,
+      box.height,
+      box.rotation,
+      box.skew,
+    );
+    const affordances = resolveNodeSelectionAffordances(
+      graph,
+      scope.members.map(({ id }) => id),
+      undefined,
+      targetContexts,
+    );
+    return emitBoxHandleControls(
+      `${COMBINED_SELECTION_OWNER_ID}:${index}`,
+      scopeBoxes.length === 1
+        ? COMBINED_SELECTION_OWNER_NAME
+        : `${COMBINED_SELECTION_OWNER_NAME} ${index + 1}`,
+      corners,
+      viewport,
+      handleSize,
+      affordances.resize.handleMask,
+      {
+        resize: affordances.resize.visible,
+        rotation: affordances.rotation.visible,
+      },
+    );
+  });
 }
 
 /**
@@ -307,47 +418,62 @@ export function projectCornerRadiusControls(
   viewport: ViewportState,
   handleSize: number,
 ): AccessibleContextualControl[] {
+  const geometry = effectiveNodeCornerGeometry({
+    graph,
+    presence: NO_GESTURE,
+    worldTransformCache: new WorldTransformCache(),
+    nodeId,
+    scale: viewport.scale,
+  });
   const node = graph.getNode(nodeId);
-  if (!node || !hasComponent(node, 'cornerRadius')) return [];
-  const { width, height } = node.components.transform;
-  if (width === 0 || height === 0) return [];
+  return geometry === null || node === undefined
+    ? []
+    : projectCornerGeometryControls(
+        nodeId,
+        node.name,
+        geometry,
+        viewport,
+        handleSize,
+      );
+}
 
-  // On-screen size gate — mirrors `collectCornerHandlesChrome` exactly.
-  const scale = viewport.scale;
-  if (width * scale < CORNER_RADIUS_MIN_SIZE || height * scale < CORNER_RADIUS_MIN_SIZE) {
-    return [];
-  }
-
-  const stored = cornersToTuple(
-    expandCornerValue(node.components.cornerRadius.cornerRadius),
+export function projectResolvedCornerRadiusControls(
+  target: ResolvedSceneTarget,
+  viewport: ViewportState,
+  handleSize: number,
+): AccessibleContextualControl[] {
+  const geometry = resolvedTargetCornerGeometry(target, viewport.scale);
+  if (geometry === null) return [];
+  const ownerId = sceneTargetKey(target.target);
+  return projectCornerGeometryControls(
+    ownerId,
+    target.node.name,
+    geometry,
+    viewport,
+    handleSize,
   );
-  // Visual-corner order: a flipped node reads the radius painted at each box corner.
-  const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
+}
 
-  const world = getWorldTransform(graph, nodeId);
-  // All four handles' screen positions in visual-corner order (TL, TR, BR, BL) —
-  // the same order `CORNERS` enumerates. Reusing the shared formula keeps every
-  // accessible box locked onto its drawn handle.
+function projectCornerGeometryControls(
+  ownerId: string,
+  ownerName: string,
+  geometry: SelectionCornerGeometry,
+  viewport: ViewportState,
+  handleSize: number,
+): AccessibleContextualControl[] {
   const positions = cornerHandleScreenPositions({
-    x: world.x,
-    y: world.y,
-    width,
-    height,
-    rotation: world.rotation,
-    radii,
+    ...geometry.box,
+    radii: geometry.radii,
     viewport,
   });
-
-  // One control per visual corner — same slug/label vocabulary as the resize
-  // corners (`CORNERS`), so the accessible names read consistently.
-  return CORNERS.map((spec, i) => {
-    const pos = positions[i]!;
+  return CORNERS.map((spec, index) => {
+    const position = positions[index]!;
     return centeredControlScreen(
-      nodeId,
-      `${nodeId}:corner-radius:${spec.slug}`,
+      ownerId,
+      `${ownerId}:corner-radius:${spec.slug}`,
       'corner-radius-handle',
-      `${node.name} — ${spec.label} corner radius handle`,
-      { x: pos.screenX, y: pos.screenY },
+      `${ownerName} — ${spec.label} corner radius handle`,
+      { x: position.screenX, y: position.screenY },
       handleSize,
     );
   });
@@ -365,11 +491,13 @@ function endpointName(ownerName: string, index: number, count: number): string {
  * or arrow, i.e. any node carrying a `points` component — as screen-space
  * controls. Points are node-local, so they map to world space through the node's
  * full COMPOSED world affine (`nodeWorldAffine`) — the same composed transform
- * render-core draws the line / arrow BODY geometry with (exactly as it draws the
- * node box), NOT the additive `getWorldTransform` that positions the editor
- * CHROME (selection / corner handles). There is no dedicated endpoint-drag
- * gesture yet, so these controls are LOCATORS for the drawn endpoints. A node
- * without a `points` component, or an absent node, yields no controls.
+ * render-core draws the line / arrow BODY geometry with, exactly as it draws the
+ * node box. `getWorldTransform` composes that same chain, so the chrome this
+ * positions and the body render-core paints now agree under a rotated ancestor;
+ * the affine is used directly here only because a point set has no box to
+ * decompose onto. There is no dedicated endpoint-drag gesture yet, so these
+ * controls are LOCATORS for the drawn endpoints. A node without a `points`
+ * component, or an absent node, yields no controls.
  */
 export function projectConnectorEndpointControls(
   graph: SceneGraphLike,

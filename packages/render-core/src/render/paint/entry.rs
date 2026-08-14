@@ -12,12 +12,12 @@ use crate::render::lod::{path_simplify_threshold, LodFlags};
 use crate::render::text::TextLayoutProvider;
 use crate::render::viewport::Viewport;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 use crate::text::fonts::FontStore;
 use crate::tiles::grid::{Tile, TILE_SIZE};
 
 use super::cull::{is_subpixel_leaf, tile_world_rect};
-use super::walk::paint_subtree;
+use super::walk::{paint_subtree, PaintWalkError};
 use super::PaintPass;
 
 /// Paint one tile of the scene into `canvas`.
@@ -72,10 +72,8 @@ pub fn paint_tile(
         // ADAPTIVE BLEED (P1): the cull rect covers the tile PLUS the bleed
         // margin — content in the margin band must paint into the scratch so
         // an edge-crossing layer blur samples it (margin 0 = the exact tile).
-        tile_world: tile_world_rect(tile, factor).with_outset((
-            margin_px as f32 / factor,
-            margin_px as f32 / factor,
-        )),
+        tile_world: tile_world_rect(tile, factor)
+            .with_outset((margin_px as f32 / factor, margin_px as f32 / factor)),
         factor,
         // HELD LOD flags (computed once per frame in `render()` WITH hysteresis,
         // see render/lod.rs). The held flags replace the old raw per-tile
@@ -96,6 +94,7 @@ pub fn paint_tile(
         },
         show_shadows: lod.show_shadows,
         screen_scale: viewport.scale,
+        paint_slice_guides: true,
         images,
         instances,
         relevant,
@@ -134,7 +133,8 @@ pub fn paint_tile(
                 continue;
             }
         }
-        paint_subtree(canvas, &pass, root, &identity, 1.0, 0);
+        let mut active = HashSet::new();
+        let _ = paint_subtree(canvas, &pass, root, &identity, 1.0, 0, &mut active);
     }
 
     canvas.restore();
@@ -151,10 +151,11 @@ pub fn paint_tile(
 /// descendants ride along. The walk reuses the SAME `paint_subtree` as a tile
 /// paint, so nested fills/strokes/effects/clips/images all render correctly.
 ///
-/// NESTED INSTANCES (v1 limitation): an instance INSIDE the variant subtree
-/// gets an `EmptyInstanceProvider` here, so it snapshots nothing — instance-of-
-/// instance nesting isn't supported in v1 (it would need a recursive snapshot
-/// pre-pass; deferred). Nested IMAGES render normally via the passed `images`.
+/// NESTED INSTANCES: an instance INSIDE the variant subtree gets an
+/// `EmptyInstanceProvider` here, so it has no snapshot of its own to blit and
+/// the walk paints its variant subtree inline instead — correct content, one
+/// bake deep rather than a cache per level. Nested IMAGES render normally via
+/// the passed `images`.
 /// NO LOD / pan: a snapshot is the variant's full content at bake scale.
 #[allow(clippy::too_many_arguments)]
 pub fn snapshot_variant(
@@ -172,6 +173,7 @@ pub fn snapshot_variant(
     // hidden child is skipped in the snapshot); `None` bakes the variant as-is
     // (the zero-override / shared-per-variant snapshot, today's behavior).
     overrides: Option<&super::OverrideContext>,
+    text_layout: &dyn crate::render::text::TextLayoutProvider,
 ) {
     canvas.clear(Color::TRANSPARENT);
     let pass = PaintPass {
@@ -193,15 +195,17 @@ pub fn snapshot_variant(
         // every variant element well above the near-dot threshold.
         show_shadows: true,
         screen_scale: 1.0,
+        paint_slice_guides: true,
         images,
         instances: &crate::render::instances::EmptyInstanceProvider,
         // A snapshot wants the WHOLE variant subtree (no tile prune).
         relevant: None,
         fonts,
-        // Text inside an instance snapshot is deferred (v1 limitation, mirrors
-        // nested instances) — an empty provider so any variant text paints
-        // nothing rather than reaching into the live node's layout cache.
-        text_layout: &crate::render::text::EmptyTextLayoutProvider,
+        // The SAME layouts a tile paint uses. A bake that cannot see them draws a
+        // component's card without its caption, and the promotion threshold then
+        // decides whether a label exists — which is not a decision a cache is
+        // allowed to make. The caller lays text out first and passes it here.
+        text_layout,
         // A snapshot bakes the variant's full path detail (no geometry LOD) —
         // 0.0 is the identity threshold (8c.3).
         path_simplify_area: 0.0,
@@ -213,7 +217,11 @@ pub fn snapshot_variant(
         overrides,
     };
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
-    paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0);
+    canvas.save();
+    canvas.concat(&base);
+    let mut active = HashSet::new();
+    let _ = paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0, &mut active);
+    canvas.restore();
 }
 
 /// Render node `id`'s subtree into `canvas` for an OFFSCREEN EXPORT (X2 — PNG/JPG
@@ -241,7 +249,7 @@ pub fn snapshot_variant(
 #[allow(clippy::too_many_arguments)]
 pub fn paint_export_subtree(
     canvas: &Canvas,
-    pool: &ShapesPool,
+    pool: &dyn ShapeSource,
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
@@ -252,7 +260,162 @@ pub fn paint_export_subtree(
     factor: f32,
     clear: Color,
 ) {
+    let _ = try_paint_export_subtree(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        id,
+        base,
+        factor,
+        clear,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn try_paint_export_subtree(
+    canvas: &Canvas,
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    id: u32,
+    base: &Matrix,
+    factor: f32,
+    clear: Color,
+) -> Result<(), PaintWalkError> {
+    try_paint_export_roots(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        &[id],
+        base,
+        factor,
+        clear,
+    )
+}
+
+/// Paint ordered export roots with one clear and one shared full-fidelity pass.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_export_roots(
+    canvas: &Canvas,
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    roots: &[u32],
+    base: &Matrix,
+    factor: f32,
+    clear: Color,
+) {
+    let _ = try_paint_export_roots(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        roots,
+        base,
+        factor,
+        clear,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn try_paint_export_roots(
+    canvas: &Canvas,
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    roots: &[u32],
+    base: &Matrix,
+    factor: f32,
+    clear: Color,
+) -> Result<(), PaintWalkError> {
     canvas.clear(clear);
+    try_paint_export_root_slice(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        roots,
+        base,
+        factor,
+    )
+}
+
+/// Paint a SLICE of export roots onto an ALREADY-CLEARED canvas. Split out of
+/// `paint_export_roots` so a resumable export can paint a few roots per frame
+/// without re-clearing what it already painted; the caller owns the one clear.
+///
+/// `save`/`concat`/`restore` bracket each slice, which is EXACTLY equivalent to
+/// one bracket around the whole list: `restore` returns the canvas to the state
+/// `save` captured, so slice N+1 starts from the same CTM slice N did. That
+/// equivalence is what lets the export split the walk and still be byte-identical
+/// to a single-pass bake.
+///
+/// Inherits `paint_export_roots`'s `too_many_arguments` allow rather than growing
+/// a params struct: this is one half of a split pair, and giving one half a struct
+/// would make the two read as different kinds of function for no gain.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_export_root_slice(
+    canvas: &Canvas,
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    roots: &[u32],
+    base: &Matrix,
+    factor: f32,
+) {
+    let _ = try_paint_export_root_slice(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        fonts,
+        text_layout,
+        roots,
+        base,
+        factor,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn try_paint_export_root_slice(
+    canvas: &Canvas,
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    roots: &[u32],
+    base: &Matrix,
+    factor: f32,
+) -> Result<(), PaintWalkError> {
     let pass = PaintPass {
         pool,
         modifiers,
@@ -264,9 +427,14 @@ pub fn paint_export_subtree(
         // An export is a crisp, full-fidelity result: shadows on, no LOD skips.
         show_shadows: true,
         screen_scale: factor,
+        paint_slice_guides: false,
         images,
-        // LIVE instance snapshots (unlike a variant snapshot, which defers nested
-        // instances) — an exported subtree's component instances paint.
+        // Whatever the caller supplies. Both export callers pass an EMPTY map,
+        // so every instance takes the walk's inline fallback and paints its
+        // variant subtree live, through its own override lens — correct, and the
+        // only route that works for a variant reading the backdrop, which is
+        // never snapshot-baked. Threading a real map through here would need the
+        // same fidelity gate the tile pre-pass applies.
         instances,
         // Whole subtree — no tile prune.
         relevant: None,
@@ -298,6 +466,14 @@ pub fn paint_export_subtree(
     // parent_matrix, threaded self-consistently with the canvas (never to place a
     // draw). Its absolute value is therefore inert for an export; only the canvas
     // CTM positions the paint.
-    paint_subtree(canvas, &pass, id, base, 1.0, 0);
+    let mut active = HashSet::new();
+    let mut result = Ok(());
+    for &id in roots {
+        if let Err(error) = paint_subtree(canvas, &pass, id, base, 1.0, 0, &mut active) {
+            result = Err(error);
+            break;
+        }
+    }
     canvas.restore();
+    result
 }

@@ -38,11 +38,12 @@ import {
   type PresenceModifierBridge,
 } from '@repo/renderer/render-core/preview/PresenceModifierBridge';
 import { buildChromeState } from '@repo/renderer/render-core/chrome/ChromeStateBuilder';
+import { COMPONENT_SELECTION_COLOR } from '@repo/renderer/config';
 import { serializeChrome } from '@repo/renderer/render-core/chrome/encodeChrome';
 import { buildBenchScene } from '../bench/buildBenchScene';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
 import { installRenderCoreFontPush } from './installRenderCoreFontPush';
-import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
+import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
 
 const CANVAS_W = 1200;
 const CANVAS_H = 800;
@@ -196,7 +197,7 @@ export function IntegrationSpikeScreen() {
             snapLines: [{ axis: 'x', value: 0, sourceId: 'left' }],
             theme: 'dark',
             selectionColor: 0x0d99ffff,
-            primaryColor: 0x7b61ffff,
+            componentSelectionColor: COMPONENT_SELECTION_COLOR,
           }),
         ),
       );
@@ -248,6 +249,8 @@ export function IntegrationSpikeScreen() {
           width: t.width,
           height: t.height,
           rotation: t.rotation,
+          skew: t.skew ?? 0,
+          flipHorizontal: t.flipHorizontal ?? false,
         };
       };
     };
@@ -275,7 +278,7 @@ export function IntegrationSpikeScreen() {
       // Inject a drag-preview ghost so the overlay is non-empty →
       // serializeIncremental returns a full re-bulk every frame.
       const ghost = createNode('rect', {
-        transform: { x: 0, y: 0, width: 80, height: 80 },
+        transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
         fills: { fills: [solidFill({ r: 0.1, g: 0.8, b: 0.4, a: 1 })] },
       });
       const overlay = ls.forOwner(Symbol('integration-spike-c1'));

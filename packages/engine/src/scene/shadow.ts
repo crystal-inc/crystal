@@ -47,7 +47,7 @@ import {
   CONSTRAINTS_HORIZONTAL,
   CONSTRAINTS_VERTICAL,
   LAYOUT_CHILD,
-  COMPONENT_IS_COMPONENT,
+  COMPONENT_LAYER_ID,
   COMPONENT_PREFIXES,
   COMPONENT_PROPERTIES,
   COMPONENT_PROPERTY_DEFS_PRESENT,
@@ -57,6 +57,8 @@ import {
   COMPONENT_PROPERTY_REF_MAIN_COMPONENT,
   COMPONENT_PROPERTY_REF_VISIBLE,
   COMPONENT_SET_DEFAULT_VARIANT_ID,
+  COMPONENT_SET_VARIANT_AXES,
+  COMPONENT_VARIANT_COORDINATES,
   CORNER_RADIUS,
   CORNER_SMOOTHING,
   EFFECTS,
@@ -72,8 +74,9 @@ import {
   LAYOUT_GRIDS_PRESENT,
   LAYOUT_GRID_ROW_PREFIX,
   LAYOUT_GRID_ORDER_PREFIX,
-  INSTANCE_ACTIVE_VARIANT_ID,
-  INSTANCE_MAIN_COMPONENT_ID,
+  INSTANCE_VARIANT_ID,
+  INSTANCE_COMPONENT_SET_ID,
+  INSTANCE_OVERRIDES_PROPERTIES,
   MODE_OVERRIDES,
   PATH,
   POINTS,
@@ -85,9 +88,9 @@ import {
   SYS_NAME,
   SYS_PARENT_ID,
   SYS_TYPE,
+  TRANSFORM_BASIS,
   TRANSFORM_FLIP_HORIZONTAL,
   TRANSFORM_HEIGHT,
-  TRANSFORM_ROTATION,
   TRANSFORM_WIDTH,
   TRANSFORM_X,
   TRANSFORM_Y,
@@ -103,6 +106,7 @@ import {
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
+import { decodeCanonicalTransformBasis } from './transformBasisSchema';
 import { decodeStrokeWeight } from './strokeWeightSchema';
 import { SceneSchemaError } from './errors';
 import { decodeCornerRadius } from './cornerRadiusSchema';
@@ -123,7 +127,10 @@ export function rebuildShadow(
   const type = yNode.get(SYS_TYPE);
   if (typeof id !== 'string' || typeof type !== 'string') {
     if (IS_DEV) {
-      console.error('[sceneShadow] Skipping malformed node (missing sys:id or sys:type)', { id, type });
+      console.error(
+        '[sceneShadow] Skipping malformed node (missing sys:id or sys:type)',
+        { id, type },
+      );
     }
     return null;
   }
@@ -162,13 +169,22 @@ function assignComponent(
 ): void {
   switch (prefix) {
     case 'transform': {
-      const flipH = !!(yNode.get(TRANSFORM_FLIP_HORIZONTAL) as boolean | undefined);
+      const flipH = !!(yNode.get(TRANSFORM_FLIP_HORIZONTAL) as
+        | boolean
+        | undefined);
+      // Like `flipHorizontal`, the default is omitted from the POJO so an
+      // unsheared node reads back exactly as it was authored. Decoded rather
+      // than cast: this is where bytes written by a REMOTE peer or by an
+      // earlier session first become a TransformComponent the geometry layer
+      // will trust, and the local write guard cannot speak for those.
+      const basis = decodeCanonicalTransformBasis(yNode.get(TRANSFORM_BASIS));
       components.transform = {
         x: yNode.get(TRANSFORM_X) as number,
         y: yNode.get(TRANSFORM_Y) as number,
         width: yNode.get(TRANSFORM_WIDTH) as number,
         height: yNode.get(TRANSFORM_HEIGHT) as number,
-        rotation: yNode.get(TRANSFORM_ROTATION) as number,
+        rotation: basis.rotation,
+        ...(basis.skew === 0 ? {} : { skew: basis.skew }),
         ...(flipH ? { flipHorizontal: true } : {}),
       };
       return;
@@ -178,7 +194,9 @@ function assignComponent(
         opacity: yNode.get(APPEARANCE_OPACITY) as number,
         visible: yNode.get(APPEARANCE_VISIBLE) as boolean,
         locked: yNode.get(APPEARANCE_LOCKED) as boolean,
-        blendMode: yNode.get(APPEARANCE_BLEND_MODE) as AppearanceComponent['blendMode'],
+        blendMode: yNode.get(
+          APPEARANCE_BLEND_MODE,
+        ) as AppearanceComponent['blendMode'],
       };
       return;
     case 'cornerRadius':
@@ -192,7 +210,9 @@ function assignComponent(
       return;
     case 'cornerSmoothing':
       if (yNode.has(CORNER_SMOOTHING)) {
-        components.cornerSmoothing = { cornerSmoothing: yNode.get(CORNER_SMOOTHING) as number };
+        components.cornerSmoothing = {
+          cornerSmoothing: yNode.get(CORNER_SMOOTHING) as number,
+        };
       } else {
         delete components.cornerSmoothing;
       }
@@ -200,7 +220,8 @@ function assignComponent(
     case 'children':
       if (yNode.has(CHILDREN_CLIP)) {
         const clipContent = yNode.get(CHILDREN_CLIP) as boolean;
-        const layout = (yNode.get(CHILDREN_LAYOUT) as LayoutConfig | undefined) ?? null;
+        const layout =
+          (yNode.get(CHILDREN_LAYOUT) as LayoutConfig | undefined) ?? null;
         components.children = { clipContent, layout };
       } else {
         delete components.children;
@@ -268,8 +289,13 @@ function assignComponent(
     case 'arrowheads':
       if (yNode.has(ARROWHEADS_START) || yNode.has(ARROWHEADS_END)) {
         components.arrowheads = {
-          startArrowhead: (yNode.get(ARROWHEADS_START) as ArrowheadComponent['startArrowhead']) ?? 'none',
-          endArrowhead: (yNode.get(ARROWHEADS_END) as ArrowheadComponent['endArrowhead']) ?? 'none',
+          startArrowhead:
+            (yNode.get(
+              ARROWHEADS_START,
+            ) as ArrowheadComponent['startArrowhead']) ?? 'none',
+          endArrowhead:
+            (yNode.get(ARROWHEADS_END) as ArrowheadComponent['endArrowhead']) ??
+            'none',
         };
       } else {
         delete components.arrowheads;
@@ -282,10 +308,14 @@ function assignComponent(
           fit: yNode.get(IMAGE_FIT) as ImageComponent['fit'],
         };
         if (yNode.has(IMAGE_ADJUSTMENTS)) {
-          image.adjustments = yNode.get(IMAGE_ADJUSTMENTS) as ImageComponent['adjustments'];
+          image.adjustments = yNode.get(
+            IMAGE_ADJUSTMENTS,
+          ) as ImageComponent['adjustments'];
         }
         if (yNode.has(IMAGE_CROP)) {
-          image.cropTransform = yNode.get(IMAGE_CROP) as ImageComponent['cropTransform'];
+          image.cropTransform = yNode.get(
+            IMAGE_CROP,
+          ) as ImageComponent['cropTransform'];
         }
         if (yNode.has(IMAGE_TILE_SCALE)) {
           image.tileScale = yNode.get(IMAGE_TILE_SCALE) as number;
@@ -305,7 +335,9 @@ function assignComponent(
         // typed SceneSchemaError rather than being silently clamped.
         components.radialShape = decodeCanonicalRadialShape(
           yNode.get(RADIAL_SHAPE_POINT_COUNT),
-          yNode.has(RADIAL_SHAPE_INNER_RATIO) ? yNode.get(RADIAL_SHAPE_INNER_RATIO) : undefined,
+          yNode.has(RADIAL_SHAPE_INNER_RATIO)
+            ? yNode.get(RADIAL_SHAPE_INNER_RATIO)
+            : undefined,
         );
       } else {
         delete components.radialShape;
@@ -324,28 +356,56 @@ function assignComponent(
         delete components.exportSettings;
       }
       return;
-    case 'component':
-      if (yNode.get(COMPONENT_IS_COMPONENT)) components.component = { isComponent: true };
-      else delete components.component;
-      return;
     case 'componentSet':
       if (yNode.has(COMPONENT_SET_DEFAULT_VARIANT_ID)) {
         components.componentSet = {
-          defaultVariantId: yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as string,
+          defaultVariantId: yNode.get(
+            COMPONENT_SET_DEFAULT_VARIANT_ID,
+          ) as string,
+          variantAxes: yNode.get(COMPONENT_SET_VARIANT_AXES) as NonNullable<
+            NodeComponents['componentSet']
+          >['variantAxes'],
         };
       } else {
         delete components.componentSet;
       }
       return;
+    case 'componentVariant':
+      if (yNode.has(COMPONENT_VARIANT_COORDINATES)) {
+        components.componentVariant = {
+          coordinates: yNode.get(COMPONENT_VARIANT_COORDINATES) as NonNullable<
+            NodeComponents['componentVariant']
+          >['coordinates'],
+        };
+      } else delete components.componentVariant;
+      return;
+    case 'componentLayer':
+      if (yNode.has(COMPONENT_LAYER_ID)) {
+        components.componentLayer = {
+          id: yNode.get(COMPONENT_LAYER_ID) as NonNullable<
+            NodeComponents['componentLayer']
+          >['id'],
+        };
+      } else delete components.componentLayer;
+      return;
     case 'instance':
-      if (yNode.has(INSTANCE_MAIN_COMPONENT_ID)) {
+      if (yNode.has(INSTANCE_COMPONENT_SET_ID)) {
         components.instance = {
-          mainComponentId: yNode.get(INSTANCE_MAIN_COMPONENT_ID) as string,
-          activeVariantId: yNode.get(INSTANCE_ACTIVE_VARIANT_ID) as string,
+          componentSetId: yNode.get(INSTANCE_COMPONENT_SET_ID) as string,
+          variantId: yNode.get(INSTANCE_VARIANT_ID) as string,
         };
       } else {
         delete components.instance;
       }
+      return;
+    case 'instanceOverrides':
+      if (yNode.has(INSTANCE_OVERRIDES_PROPERTIES)) {
+        components.instanceOverrides = {
+          properties: yNode.get(INSTANCE_OVERRIDES_PROPERTIES) as NonNullable<
+            NodeComponents['instanceOverrides']
+          >['properties'],
+        };
+      } else delete components.instanceOverrides;
       return;
     case 'componentPropertyDefs':
       if (hasComponentPropertyDefs(yNode)) {
@@ -382,14 +442,20 @@ function assignComponent(
 }
 
 function readKeyedRows(
-  yNode: Y.Map<unknown>, prefix: string, orderPrefix: string,
+  yNode: Y.Map<unknown>,
+  prefix: string,
+  orderPrefix: string,
 ): unknown[] {
   const byId = new Map<string, { item: unknown; order: number }>();
   for (const [field, value] of yNode) {
     if (!field.startsWith(prefix)) continue;
     const id = decodeURIComponent(field.slice(prefix.length));
     const rec = value as { item?: unknown; order?: number } | undefined;
-    if (rec && 'item' in rec) byId.set(id, { item: rec.item, order: rec.order ?? Number.MAX_SAFE_INTEGER });
+    if (rec && 'item' in rec)
+      byId.set(id, {
+        item: rec.item,
+        order: rec.order ?? Number.MAX_SAFE_INTEGER,
+      });
   }
   for (const [field, value] of yNode) {
     if (!field.startsWith(orderPrefix) || typeof value !== 'number') continue;
@@ -403,25 +469,44 @@ function readKeyedRows(
 }
 
 /** Read the keyed definition map. Concurrent order ties use the stable def id. */
-function readComponentPropertyDefs(yNode: Y.Map<unknown>): ComponentPropertyDefsComponent {
-  const byId = new Map<string, { definition: ComponentPropertyDef; order: number }>();
+function readComponentPropertyDefs(
+  yNode: Y.Map<unknown>,
+): ComponentPropertyDefsComponent {
+  const byId = new Map<
+    string,
+    { definition: ComponentPropertyDef; order: number }
+  >();
   for (const [field, value] of yNode) {
     if (!field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) continue;
-    const id = decodeURIComponent(field.slice(COMPONENT_PROPERTY_DEF_PREFIX.length));
-    const rec = value as { definition?: ComponentPropertyDef; order?: number } | undefined;
-    if (rec?.definition) byId.set(id, {
-      definition: rec.definition,
-      order: rec.order ?? Number.MAX_SAFE_INTEGER,
-    });
+    const id = decodeURIComponent(
+      field.slice(COMPONENT_PROPERTY_DEF_PREFIX.length),
+    );
+    const rec = value as
+      | { definition?: ComponentPropertyDef; order?: number }
+      | undefined;
+    if (rec?.definition)
+      byId.set(id, {
+        definition: rec.definition,
+        order: rec.order ?? Number.MAX_SAFE_INTEGER,
+      });
   }
   for (const [field, value] of yNode) {
-    if (!field.startsWith(COMPONENT_PROPERTY_DEF_ORDER_PREFIX) || typeof value !== 'number') continue;
-    const id = decodeURIComponent(field.slice(COMPONENT_PROPERTY_DEF_ORDER_PREFIX.length));
+    if (
+      !field.startsWith(COMPONENT_PROPERTY_DEF_ORDER_PREFIX) ||
+      typeof value !== 'number'
+    )
+      continue;
+    const id = decodeURIComponent(
+      field.slice(COMPONENT_PROPERTY_DEF_ORDER_PREFIX.length),
+    );
     const entry = byId.get(id);
     if (entry) entry.order = value;
   }
   const merged = [...byId.values()];
-  merged.sort((a, b) => a.order - b.order || a.definition.id.localeCompare(b.definition.id));
+  merged.sort(
+    (a, b) =>
+      a.order - b.order || a.definition.id.localeCompare(b.definition.id),
+  );
   return { definitions: merged.map((entry) => entry.definition) };
 }
 
@@ -442,7 +527,11 @@ function readStrokes(yNode: Y.Map<unknown>): StrokeComponent | undefined {
   // NaN / malformed weight downstream.
   const raw = readSortedByIndex(arr) as Array<Record<string, unknown>>;
   const strokes = raw.map(
-    (item) => ({ ...item, weight: decodeStrokeWeight(item.weight) }) as unknown as Stroke,
+    (item) =>
+      ({
+        ...item,
+        weight: decodeStrokeWeight(item.weight),
+      }) as unknown as Stroke,
   );
   return { strokes };
 }
@@ -455,7 +544,9 @@ function readEffects(yNode: Y.Map<unknown>): EffectsComponent | undefined {
 function readSortedByIndex(arr: Y.Array<Y.Map<unknown>>): unknown[] {
   // Single pass: map→sort→strip in place, avoiding two intermediate array
   // allocations on every fills/strokes/effects rebuild.
-  const out: Array<Record<string, unknown>> = arr.map((yMap) => yMap.toJSON() as Record<string, unknown>);
+  const out: Array<Record<string, unknown>> = arr.map(
+    (yMap) => yMap.toJSON() as Record<string, unknown>,
+  );
   out.sort((a, b) => {
     const ai = (a[SYS_INDEX] as string | undefined) ?? '';
     const bi = (b[SYS_INDEX] as string | undefined) ?? '';
@@ -469,17 +560,26 @@ function readSortedByIndex(arr: Y.Array<Y.Map<unknown>>): unknown[] {
 
 function readText(yNode: Y.Map<unknown>): TextComponent {
   const autoResize =
-    (yNode.get(TEXT_AUTO_RESIZE) as TextComponent['autoResize'] | undefined) ?? 'auto-both';
+    (yNode.get(TEXT_AUTO_RESIZE) as TextComponent['autoResize'] | undefined) ??
+    'auto-both';
   const verticalAlign =
-    (yNode.get(TEXT_VERTICAL_ALIGN) as TextComponent['verticalAlign'] | undefined) ?? 'top';
+    (yNode.get(TEXT_VERTICAL_ALIGN) as
+      | TextComponent['verticalAlign']
+      | undefined) ?? 'top';
   const textTruncation =
-    (yNode.get(TEXT_TRUNCATION) as TextComponent['textTruncation'] | undefined) ?? 'none';
-  const maxLines = (yNode.get(TEXT_MAX_LINES) as number | null | undefined) ?? null;
+    (yNode.get(TEXT_TRUNCATION) as
+      | TextComponent['textTruncation']
+      | undefined) ?? 'none';
+  const maxLines =
+    (yNode.get(TEXT_MAX_LINES) as number | null | undefined) ?? null;
   const leadingTrim =
-    (yNode.get(TEXT_LEADING_TRIM) as TextComponent['leadingTrim'] | undefined) ?? 'none';
+    (yNode.get(TEXT_LEADING_TRIM) as
+      | TextComponent['leadingTrim']
+      | undefined) ?? 'none';
   const hangingPunctuation =
     (yNode.get(TEXT_HANGING_PUNCTUATION) as boolean | undefined) ?? false;
-  const hangingList = (yNode.get(TEXT_HANGING_LIST) as boolean | undefined) ?? false;
+  const hangingList =
+    (yNode.get(TEXT_HANGING_LIST) as boolean | undefined) ?? false;
   const doc = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
   if (!doc) {
     // Defensive — should never happen if writeText ran. If a stale node lacks
@@ -508,7 +608,9 @@ function readText(yNode: Y.Map<unknown>): TextComponent {
   };
 }
 
-function readValueSources(yNode: Y.Map<unknown>): ValueSourcesComponent | undefined {
+function readValueSources(
+  yNode: Y.Map<unknown>,
+): ValueSourcesComponent | undefined {
   const yMap = yNode.get(VALUE_SOURCES) as Y.Map<ValueSource> | undefined;
   if (!yMap || yMap.size === 0) return undefined;
   const sources: Record<string, ValueSource> = {};
@@ -518,7 +620,9 @@ function readValueSources(yNode: Y.Map<unknown>): ValueSourcesComponent | undefi
   return { sources };
 }
 
-function readModeOverrides(yNode: Y.Map<unknown>): VariableModeOverridesComponent | undefined {
+function readModeOverrides(
+  yNode: Y.Map<unknown>,
+): VariableModeOverridesComponent | undefined {
   const yMap = yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined;
   if (!yMap || yMap.size === 0) return undefined;
   const overrides: Record<string, string> = {};
@@ -529,21 +633,32 @@ function readModeOverrides(yNode: Y.Map<unknown>): VariableModeOverridesComponen
 }
 
 /** 3 prefixed scalars (like `arrowheads:*`) — the component is present iff any is set. */
-function readComponentPropertyRefs(yNode: Y.Map<unknown>): ComponentPropertyRefsComponent | undefined {
+function readComponentPropertyRefs(
+  yNode: Y.Map<unknown>,
+): ComponentPropertyRefsComponent | undefined {
   const hasVisible = yNode.has(COMPONENT_PROPERTY_REF_VISIBLE);
   const hasCharacters = yNode.has(COMPONENT_PROPERTY_REF_CHARACTERS);
   const hasMain = yNode.has(COMPONENT_PROPERTY_REF_MAIN_COMPONENT);
   if (!hasVisible && !hasCharacters && !hasMain) return undefined;
   const refs: ComponentPropertyRefsComponent = {};
-  if (hasVisible) refs.visible = yNode.get(COMPONENT_PROPERTY_REF_VISIBLE) as string;
-  if (hasCharacters) refs.characters = yNode.get(COMPONENT_PROPERTY_REF_CHARACTERS) as string;
-  if (hasMain) refs.mainComponent = yNode.get(COMPONENT_PROPERTY_REF_MAIN_COMPONENT) as string;
+  if (hasVisible)
+    refs.visible = yNode.get(COMPONENT_PROPERTY_REF_VISIBLE) as string;
+  if (hasCharacters)
+    refs.characters = yNode.get(COMPONENT_PROPERTY_REF_CHARACTERS) as string;
+  if (hasMain)
+    refs.mainComponent = yNode.get(
+      COMPONENT_PROPERTY_REF_MAIN_COMPONENT,
+    ) as string;
   return refs;
 }
 
 /** Nested `Y.Map<defId, value>` (mirrors `readModeOverrides`). */
-function readComponentProperties(yNode: Y.Map<unknown>): ComponentPropertiesComponent | undefined {
-  const yMap = yNode.get(COMPONENT_PROPERTIES) as Y.Map<string | boolean> | undefined;
+function readComponentProperties(
+  yNode: Y.Map<unknown>,
+): ComponentPropertiesComponent | undefined {
+  const yMap = yNode.get(COMPONENT_PROPERTIES) as
+    | Y.Map<string | boolean>
+    | undefined;
   if (!yMap || yMap.size === 0) return undefined;
   const values: Record<string, string | boolean> = {};
   yMap.forEach((value, key) => {

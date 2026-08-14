@@ -6,7 +6,14 @@ export type {
   InteractionMode,
   EditingState,
   CanvasBackgroundState,
+  TextEditingEntrySelection,
 } from './types';
+export { createCreationPropertiesResolver } from './types';
+export {
+  hoveredNodeId,
+  selectedNodeIds,
+  type RendererSceneSelection,
+} from './selection/projectSceneSelection';
 export type {
   Disposable,
   EnginePlugin,
@@ -21,6 +28,7 @@ export type {
 } from './core/PresenceProvider';
 // Local canvas-preference preview slot.
 export { CANVAS_BACKGROUND_GESTURE_SLOT } from './core/PresenceProvider';
+export { getEffectiveWorldCorners } from './core/effectiveTransform';
 export type {
   InputHandler,
   InteractionCancelReason,
@@ -121,17 +129,26 @@ export {
 // via `RenderCoreHandle.rasterExport`.
 export {
   createRenderCoreExportChannel,
-  createAsyncRenderCoreExportChannel,
   createStubExportChannel,
+  NativeExportTransport,
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
   type ExportChannel,
-  type SyncExportChannel,
+  ExportStepScheduler,
   type ExportFormat,
   type ExportNodeOptions,
+  type PdfExportNodeOptions,
+  type PdfExportResourceLimits,
+  type RasterExportNodeOptions,
+  type ExportRegionOptions,
   type ExportNodeIdResolver,
+  type ResolvedExportNode,
+  type ExportTransport,
+  type ExportTicket,
+  type ExportRequest,
   type RenderCoreExportExports,
-  type RenderCoreAsyncExport,
+  type NativeExportInvoke,
+  type NativeExportTransportOptions,
 } from './render-core/readback/ExportChannel';
 export {
   parseFrameMetrics,
@@ -141,6 +158,7 @@ export {
   type PaintBreakdown,
 } from './render-core/readback/FrameMetricsSnapshot';
 export { ChromeProducer } from './render-core/chrome/ChromeProducer';
+export { setAssetByteResolver } from './render-core/channels/assetRegistry';
 export { SnapGuideStore } from './render-core/chrome/SnapGuideStore';
 export type { ViewportSink } from './systems/ViewportManager';
 
@@ -165,7 +183,6 @@ export {
   type GeometrySize,
   type GeometryStage,
   type GeometryStageContext,
-  type LayoutLiveEditUpdate,
   type SceneGeometryPlan,
 } from './systems/SceneGeometryProjection';
 export {
@@ -192,26 +209,22 @@ export {
   type LiveEditProjection,
   type LiveEditSessionOptions,
 } from './interactions/LiveEditSession';
-export { NodeLiveEditSession } from './interactions/NodeLiveEditSession';
+export { SceneLiveEditSession } from './interactions/SceneLiveEditSession';
 export {
   StagedPathCreation,
   type StagedPathCreationOptions,
 } from './interactions/StagedPathCreation';
-export type {
-  NodeLiveEditFinalize,
-  NodeLiveEditIntent,
-  OverlayBackend,
-} from './interactions/NodeLiveEditSession';
-// The gesture's commit write path — a WORLD-space override map → committed graph
-// (transform x/y world→local, collections item-wise). Reused by the product's
-// `useLiveEditSession` for the discrete typed-edit path so preview and typed edits
-// share ONE write model.
-export { writeOverridesToGraph } from './interactions/writeOverrides';
+export {
+  publishedSelectionFlipPatches,
+  type PublishedSelectionFlipInput,
+} from './interactions/gestures/publishedSelectionFlipPatches';
 
 export { calculateActiveFontCap } from './shapes/text/harfbuzzjs/calculateActiveFontCap';
 export {
   onFontRegistered,
   getAllRegistered,
+  isBundledFont,
+  isCodepointCovered,
 } from './shapes/text/harfbuzzjs/fontRegistry';
 export type { RegisteredFont } from './shapes/text/harfbuzzjs/fontRegistry';
 // CSS font-family string helper — quotes the family + appends the same

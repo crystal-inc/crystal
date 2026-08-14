@@ -2,18 +2,13 @@ import type {
   NativeSceneNodeSnapshot,
   NativeSceneReadonly,
 } from './nativeSceneSnapshotTypes';
-import type { BaseNode, ComponentPropertyDef } from '../nodes/types';
-import { deriveVariantAxes } from '../scene/componentProperties';
+import type { ComponentPropertyDef } from '../nodes/types';
 
 type PropertyDefinition = NativeSceneReadonly<ComponentPropertyDef>;
 export type ComponentPropertyDefinitionOwners = ReadonlyMap<
   string,
   readonly NativeSceneNodeSnapshot[]
 >;
-
-function isComponent(node: NativeSceneNodeSnapshot): boolean {
-  return node.components.component?.isComponent === true;
-}
 
 function definitionsOf(
   node: NativeSceneNodeSnapshot | undefined,
@@ -23,26 +18,10 @@ function definitionsOf(
 
 function instanceDefinitions(
   main: NativeSceneNodeSnapshot,
-  byId: ReadonlyMap<string, NativeSceneNodeSnapshot>,
-  children: ReadonlyMap<string, readonly string[]>,
+  _byId: ReadonlyMap<string, NativeSceneNodeSnapshot>,
+  _children: ReadonlyMap<string, readonly string[]>,
 ): readonly PropertyDefinition[] {
-  const definitions = new Map(
-    definitionsOf(main).map((definition) => [definition.id, definition]),
-  );
-  if (main.components.componentSet) {
-    const derived = deriveVariantAxes(
-      main.id,
-      (parentId) =>
-        (children.get(parentId) ?? []).map(
-          (id) => byId.get(id)!,
-        ) as unknown as BaseNode[],
-      main.components.componentSet.defaultVariantId,
-    );
-    for (const definition of derived)
-      if (!definitions.has(definition.id))
-        definitions.set(definition.id, definition);
-  }
-  return [...definitions.values()];
+  return definitionsOf(main);
 }
 
 export function componentPropertyDefinitionOwnerOf(
@@ -55,7 +34,7 @@ export function componentPropertyDefinitionOwnerOf(
   while (current) {
     if (
       definitionsOf(current).some(({ id }) => id === definitionId) &&
-      (isComponent(current) || current.components.componentSet)
+      current.components.componentSet
     )
       return current;
     current = current.parentId ? byId.get(current.parentId) : undefined;
@@ -64,7 +43,7 @@ export function componentPropertyDefinitionOwnerOf(
     ownersByDefinitionId?.get(definitionId) ??
     [...byId.values()].filter(
       (candidate) =>
-        (isComponent(candidate) || candidate.components.componentSet) &&
+        candidate.components.componentSet &&
         definitionsOf(candidate).some(({ id }) => id === definitionId),
     );
   return detachedOwners.length === 1 ? detachedOwners[0] : undefined;
@@ -75,7 +54,7 @@ export function indexComponentPropertyDefinitionOwners(
 ): ComponentPropertyDefinitionOwners {
   const owners = new Map<string, NativeSceneNodeSnapshot[]>();
   for (const node of nodes) {
-    if (!isComponent(node) && !node.components.componentSet) continue;
+    if (!node.components.componentSet) continue;
     for (const definition of definitionsOf(node)) {
       const candidates = owners.get(definition.id) ?? [];
       candidates.push(node);
@@ -115,44 +94,76 @@ export function validateNativeSceneReferenceSemantics(
   ownersByDefinitionId: ComponentPropertyDefinitionOwners,
 ): void {
   for (const node of byId.values()) {
-    const { componentSet, instance, componentPropertyDefs } = node.components;
+    const {
+      componentSet,
+      componentVariant,
+      instance,
+      componentPropertyDefs,
+      instanceOverrides,
+    } = node.components;
     if (componentSet) {
-      if (!isComponent(node))
-        throw new Error(`Component set "${node.id}" must be a component`);
       const defaultVariant = byId.get(componentSet.defaultVariantId)!;
-      if (defaultVariant.parentId !== node.id || !isComponent(defaultVariant))
+      if (
+        defaultVariant.parentId !== node.id ||
+        !defaultVariant.components.componentVariant
+      )
         throw new Error(
-          `Component set "${node.id}" default variant must be a direct component child`,
+          `Component set "${node.id}" default variant must be a direct variant child`,
+        );
+      const axes = new Map<string, (typeof componentSet.variantAxes)[number]>(
+        componentSet.variantAxes.map((axis) => [axis.id, axis]),
+      );
+      for (const childId of children.get(node.id) ?? []) {
+        const child = byId.get(childId)!;
+        const variant = child.components.componentVariant;
+        if (!variant) continue;
+        const coordinateIds = Object.keys(variant.coordinates);
+        if (
+          coordinateIds.length !== axes.size ||
+          coordinateIds.some((axisId) => !axes.has(axisId))
+        ) {
+          throw new Error(
+            `Variant "${child.id}" coordinates must match its component set axes`,
+          );
+        }
+        for (const [axisId, value] of Object.entries(variant.coordinates)) {
+          if (!axes.get(axisId)!.values.includes(value))
+            throw new Error(
+              `Variant "${child.id}" has an unknown coordinate value`,
+            );
+        }
+      }
+    }
+
+    if (componentVariant) {
+      const parent = node.parentId ? byId.get(node.parentId) : undefined;
+      if (!parent?.components.componentSet)
+        throw new Error(
+          `Variant "${node.id}" must be a direct child of a component set`,
         );
     }
 
     if (instance) {
-      const main = byId.get(instance.mainComponentId)!;
-      const active = byId.get(instance.activeVariantId)!;
-      if (main.components.componentSet) {
-        if (active.parentId !== main.id || !isComponent(active))
-          throw new Error(
-            `Instance "${node.id}" active variant is not a member of component set "${main.id}"`,
-          );
-      } else {
-        const parent = main.parentId ? byId.get(main.parentId) : undefined;
-        if (
-          !isComponent(main) ||
-          parent?.components.componentSet ||
-          active.id !== main.id
-        )
-          throw new Error(
-            `Instance "${node.id}" main component has an invalid role`,
-          );
-      }
+      const main = byId.get(instance.componentSetId)!;
+      const active = byId.get(instance.variantId)!;
+      if (!main.components.componentSet)
+        throw new Error(
+          `Instance "${node.id}" component set has an invalid role`,
+        );
+      if (active.parentId !== main.id || !active.components.componentVariant)
+        throw new Error(
+          `Instance "${node.id}" variant is not a member of component set "${main.id}"`,
+        );
     } else if (node.components.componentProperties) {
       throw new Error(
         `Node "${node.id}" has component property values without an instance`,
       );
     }
+    if (instanceOverrides && !instance)
+      throw new Error(`Node "${node.id}" has overrides without an instance`);
 
     if (componentPropertyDefs) {
-      if (!isComponent(node) && !componentSet)
+      if (!componentSet)
         throw new Error(
           `Node "${node.id}" has component property definitions without a component role`,
         );
@@ -215,7 +226,7 @@ export function validateNativeSceneReferenceSemantics(
     }
 
     if (instance && node.components.componentProperties) {
-      const main = byId.get(instance.mainComponentId)!;
+      const main = byId.get(instance.componentSetId)!;
       const definitions = instanceDefinitions(main, byId, children);
       for (const [definitionId, value] of Object.entries(
         node.components.componentProperties.values,

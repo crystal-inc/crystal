@@ -4,18 +4,10 @@ import type {
   RemoveCollectionItemInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import type { Fill, Stroke, Effect } from '@repo/paint';
+import type { CollectionItem } from '@repo/engine/scene';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
-
-/**
- * The op's `item` is an untyped record (plugin / LLM-supplied paint object).
- * Engine's `insertCollectionItem` wants a concrete `Fill | Stroke | Effect`;
- * the collection kind picks which. This is the typed-domain boundary — the
- * caller is responsible for the item being shaped correctly for the slot.
- */
-type CollectionItemFor = { fills: Fill; strokes: Stroke; effects: Effect };
 
 /**
  * Internal logic for insertCollectionItem — pure work, no atomic boundary.
@@ -29,7 +21,9 @@ async function _insertCollectionItem(input: InsertCollectionItemInput): Promise<
     if (!graph.getNode(input.nodeId)) {
       return { ok: false, error: { code: 'insert-collection-item-failed', message: `Node ${input.nodeId} not found` } };
     }
-    const item = input.item as unknown as CollectionItemFor[typeof input.collection];
+    // The surface payload is intentionally untyped. The collection key selects
+    // the concrete Engine item type at this validated domain boundary.
+    const item = input.item as unknown as CollectionItem<typeof input.collection>;
     graph.insertCollectionItem(input.nodeId, input.collection, item, input.index);
     return { ok: true };
   } catch (e) {

@@ -172,7 +172,7 @@ export class AtomicContext {
     }));
   }
 
-  rollback(): void {
+  rollback(reconcileUntrackedMetadata?: () => void): void {
     devTrace('atomic-context.rollback.begin', () => ({
       contextId: this.debugId,
       label: this.label,
@@ -197,6 +197,11 @@ export class AtomicContext {
         this.doc.undo.undoImmediately();
       }
     });
+    // Reconcile metadata that deliberately lives outside the UndoManager only
+    // after tracked writes are back at the baseline, but before their buffered
+    // network updates are discarded. `step` guarantees cleanup continues if a
+    // reconciler fails.
+    if (reconcileUntrackedMetadata) step(reconcileUntrackedMetadata);
     step(() => {
       if (!this.redoScope) return;
       this.doc.undo.rollbackAtomicRedoScope(this.redoScope);

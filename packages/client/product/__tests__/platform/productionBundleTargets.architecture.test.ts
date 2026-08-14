@@ -33,6 +33,9 @@ const expectedForbiddenMarkers = [
   '/dev/frontier-evaluator',
   'Frontier blinded evaluator',
   '__ASSISTED_DRAFT_ATTENDED_SURFACE_DEV_V1__',
+  'Refresh E2E editor probe',
+  'Apply E2E viewport',
+  'E2E pending clipboard precondition',
 ] as const;
 const hasMainGuard = source.includes('if (isMainModule(import.meta.url))');
 

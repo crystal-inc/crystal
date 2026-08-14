@@ -10,10 +10,11 @@ import {
 import { expandShorthandToCorners } from '@repo/ui-kit/inputs/parseCssShorthand';
 import { getGeometryConfig, type CornerRadius } from '@repo/engine/nodes';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
-import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 /**
  * Reactive corner-radius bindings for a selection.
@@ -22,36 +23,24 @@ import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeRead
  * the same shape (uniform vs per-corner). When shapes differ, callers treat the
  * read as MIXED.
  *
- * Two write paths, split by whether the edit is DRAGGED:
- * - **SCRUB / drag** (`setUniform`, `setCorner`, `setShorthand`, `setSmoothing`
- *   — the radius and smoothing numeric fields are draggable) → `useEditSelection`,
- *   which emits a FULL `cornerRadius` / `cornerSmoothing` component patch per node
- *   through the live-edit session. During an interaction the patch PREVIEWS on the
- *   `LocalScene` overlay (committed graph pristine, no version bump) and the whole
- *   drag lands as ONE undo entry on release; a typed one-shot with no active
- *   gesture is a single discrete atomic. (`cornerRadius` auto-routes to LocalScene
- *   — it carries no world coordinate — see `NodeLiveEditSession` routing.)
- * - **DISCRETE** (`toggleMode` — the uniform↔per-corner toggle button) →
- *   `useImperativeEdit`, the discrete fan-out.
+ * Every write uses the same exact semantic property intent. Scrubs preview on
+ * LocalScene and commit once on release; the mode toggle is one discrete batch.
  */
-export function useCornerRadius(ids: readonly string[]) {
-  const updateComponent = useSceneStore((s) => s.updateComponent);
-  const editImperative = useImperativeEdit(ids);
-  const editPatch = useEditSelection(ids);
-  const nodes = useSceneNodes(ids);
-  const read = useNodeReader(ids, nodes);
+export function useCornerRadius(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const nodes = targets.map(({ node }) => node);
+  const read = useNodeReader(nodes);
 
-  // Scrub write: a FULL `cornerRadius` component patch per node. The component
-  // is a single field, so the value IS the whole component — no committed read
-  // needed. Previews on LocalScene during a gesture, one atomic on release.
   const writeRadius = (label: string, value: CornerRadius) => {
-    editPatch(label, () => ({
-      cornerRadius: { cornerRadius: value },
-    }));
+    edit(label, ({ target }) =>
+      createSetPropertyIntent(target, PROPERTY_TARGET.cornerRadius, value),
+    );
   };
 
   const writeSmoothing = (label: string, value: number) => {
-    editPatch(label, () => ({ cornerSmoothing: { cornerSmoothing: value } }));
+    edit(label, ({ target }) =>
+      createSetPropertyIntent(target, PROPERTY_TARGET.cornerSmoothing, value),
+    );
   };
 
   const cr = read<CornerRadius | undefined>(
@@ -73,7 +62,8 @@ export function useCornerRadius(ids: readonly string[]) {
   // for them (per-corner values would silently drop all rounding). Gate on the geometry
   // primitive, never on `node.type`.
   const supportsPerCorner =
-    nodes.length > 0 && nodes.every((n) => getGeometryConfig(n).primitive !== 'radial');
+    nodes.length > 0 &&
+    nodes.every((n) => getGeometryConfig(n).primitive !== 'radial');
 
   const perCorner = concreteCr.kind === 'per-corner';
   const values = expandCornerValue(concreteCr);
@@ -92,15 +82,12 @@ export function useCornerRadius(ids: readonly string[]) {
     uniformValue: uniformValueOrNull(concreteCr) ?? values.topLeft,
     hasRadius,
     smoothing: typeof cs === 'number' ? cs : 0,
-    /** Toggle uniform ↔ per-corner. A one-click button (never dragged), so it
-     *  stays on the discrete `useImperativeEdit` fan-out — one atomic per click. */
+    /** Toggle uniform ↔ per-corner as one discrete semantic edit batch. */
     toggleMode: () => {
       const next: CornerRadius = perCorner
         ? uniformValue(values.topLeft)
         : perCornerValue(values);
-      editImperative(EDIT_LABEL.cornerRadiusMode, (id) =>
-        updateComponent(id, 'cornerRadius', { cornerRadius: next }),
-      );
+      writeRadius(EDIT_LABEL.cornerRadiusMode, next);
     },
     setUniform: (v: number) => {
       writeRadius(EDIT_LABEL.cornerRadius, uniformValue(v));
@@ -122,7 +109,10 @@ export function useCornerRadius(ids: readonly string[]) {
       );
     },
     setSmoothing: (v: number) => {
-      writeSmoothing(EDIT_LABEL.cornerSmoothing, Math.max(0, Math.min(1, v / 100)));
+      writeSmoothing(
+        EDIT_LABEL.cornerSmoothing,
+        Math.max(0, Math.min(1, v / 100)),
+      );
     },
   };
 }

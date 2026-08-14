@@ -1,20 +1,21 @@
 import {
-  compileInputSequence,
+  createHeldInputProgramPrefix,
+  createInputProgram,
+  inputTick,
   keyDown,
   keyUp,
-  pause,
   pointerDown,
   pointerMove,
   pointerUp,
-  tick,
   viewportPoint,
+  waitTick,
   wheelScroll,
   type HeldKey,
-  type InputSequence,
+  type InputProgram,
   type InputTick,
   type PointerButton,
   type ViewportPoint,
-} from "./sequence.ts";
+} from "./program.ts";
 import {
   APPROACH_DURATION_MS,
   DOUBLE_CLICK_PAUSE_MS,
@@ -83,38 +84,59 @@ function compileGesture(
   id: string,
   body: readonly InputTick[],
   options: ModifierOptions,
-): InputSequence {
+): InputProgram {
   const modifiers = normalizeHeldKeys(options);
-  if (modifiers.length === 0) return compileInputSequence(id, body);
-
   if (body.length === 0) throw new Error("Gesture requires an input action");
   const ticks: InputTick[] = modifiers.map((modifier) =>
-    tick(keyDown(modifier)),
+    inputTick([keyDown(modifier)]),
   );
   ticks.push(...body);
   for (const modifier of modifiers.toReversed())
-    ticks.push(tick(keyUp(modifier)));
-  return compileInputSequence(id, ticks);
+    ticks.push(inputTick([keyUp(modifier)]));
+  return createInputProgram(id, ticks);
+}
+
+function compileHeldGesture(
+  id: string,
+  body: readonly InputTick[],
+  release: readonly InputTick[],
+  options: ModifierOptions,
+): InputProgram {
+  const modifiers = normalizeHeldKeys(options);
+  if (body.length === 0) throw new Error("Gesture requires an input action");
+  const complete = compileGesture(id, [...body, ...release], options);
+
+  // Validate the held prefix as part of a complete canonical gesture, then
+  // deliberately retain its depressed pointer/key state for the transport-
+  // owned release. Ordinary input programs remain complete-by-contract.
+  return createHeldInputProgramPrefix(
+    id,
+    complete.ticks.slice(0, modifiers.length + body.length),
+  );
 }
 
 function approach(point: ViewportPoint): InputTick {
-  return tick(pointerMove(point, APPROACH_DURATION_MS));
+  return inputTick([pointerMove(point)], APPROACH_DURATION_MS);
 }
 
 export function movePointerGesture(
   point: ViewportPoint,
   options: ModifierOptions = {},
-): InputSequence {
+): InputProgram {
   return compileGesture("move-pointer", [approach(point)], options);
 }
 
 export function clickGesture(
   point: ViewportPoint,
   options: ClickOptions = {},
-): InputSequence {
+): InputProgram {
   return compileGesture(
     "click",
-    [approach(point), tick(pointerDown("left")), tick(pointerUp("left"))],
+    [
+      approach(point),
+      inputTick([pointerDown("left")]),
+      inputTick([pointerUp("left")]),
+    ],
     options,
   );
 }
@@ -122,16 +144,16 @@ export function clickGesture(
 export function doubleClickGesture(
   point: ViewportPoint,
   options: ClickOptions = {},
-): InputSequence {
+): InputProgram {
   return compileGesture(
     "double-click",
     [
       approach(point),
-      tick(pointerDown("left")),
-      tick(pointerUp("left")),
-      tick(pause(DOUBLE_CLICK_PAUSE_MS)),
-      tick(pointerDown("left")),
-      tick(pointerUp("left")),
+      inputTick([pointerDown("left")]),
+      inputTick([pointerUp("left")]),
+      waitTick(DOUBLE_CLICK_PAUSE_MS),
+      inputTick([pointerDown("left")]),
+      inputTick([pointerUp("left")]),
     ],
     options,
   );
@@ -140,10 +162,14 @@ export function doubleClickGesture(
 export function rightClickGesture(
   point: ViewportPoint,
   options: ClickOptions = {},
-): InputSequence {
+): InputProgram {
   return compileGesture(
     "right-click",
-    [approach(point), tick(pointerDown("right")), tick(pointerUp("right"))],
+    [
+      approach(point),
+      inputTick([pointerDown("right")]),
+      inputTick([pointerUp("right")]),
+    ],
     options,
   );
 }
@@ -151,14 +177,14 @@ export function rightClickGesture(
 export function longPressGesture(
   point: ViewportPoint,
   options: ClickOptions = {},
-): InputSequence {
+): InputProgram {
   return compileGesture(
     "long-press",
     [
       approach(point),
-      tick(pointerDown("left")),
-      tick(pause(LONG_PRESS_HOLD_MS)),
-      tick(pointerUp("left")),
+      inputTick([pointerDown("left")]),
+      waitTick(LONG_PRESS_HOLD_MS),
+      inputTick([pointerUp("left")]),
     ],
     options,
   );
@@ -168,25 +194,63 @@ export function dragGesture(
   start: ViewportPoint,
   end: ViewportPoint,
   options: GestureOptions = {},
-): InputSequence {
+): InputProgram {
   const button = options.button ?? "left";
   return compileGesture(
     "drag",
     [
       approach(start),
-      tick(pointerDown(button)),
-      tick(pointerMove(end, dragDuration(start, end))),
-      tick(pointerUp(button)),
+      inputTick([pointerDown(button)]),
+      inputTick([pointerMove(end)], dragDuration(start, end)),
+      inputTick([pointerUp(button)]),
     ],
     options,
   );
+}
+
+/**
+ * Approach, press, and move without releasing the pointer or held modifiers.
+ * The web BiDi transport owns the eventual all-sources release.
+ */
+export function beginDragGesture(
+  start: ViewportPoint,
+  end: ViewportPoint,
+  options: GestureOptions = {},
+): InputProgram {
+  const button = options.button ?? "left";
+  return compileHeldGesture(
+    "held-drag",
+    [
+      approach(start),
+      inputTick([pointerDown(button)]),
+      inputTick([pointerMove(end)], dragDuration(start, end)),
+    ],
+    [inputTick([pointerUp(button)])],
+    options,
+  );
+}
+
+export function beginDragByGesture(
+  start: ViewportPoint,
+  delta: Point,
+  options: GestureOptions = {},
+): InputProgram {
+  if (!Number.isFinite(delta.x) || !Number.isFinite(delta.y)) {
+    throw new Error("Pointer drag requires a finite delta");
+  }
+  const end = viewportPoint(
+    Math.round(start.x + delta.x),
+    Math.round(start.y + delta.y),
+  );
+  assertViewportPoint(end);
+  return beginDragGesture(start, end, options);
 }
 
 export function dragByGesture(
   start: ViewportPoint,
   delta: Point,
   options: GestureOptions = {},
-): InputSequence {
+): InputProgram {
   if (!Number.isFinite(delta.x) || !Number.isFinite(delta.y)) {
     throw new Error("Pointer drag requires a finite delta");
   }
@@ -201,7 +265,7 @@ export function dragByGesture(
 export function dragThroughGesture(
   points: readonly ViewportPoint[],
   options: GestureOptions = {},
-): InputSequence {
+): InputProgram {
   if (points.length < 2) {
     throw new Error("Drag through requires at least two points");
   }
@@ -209,15 +273,15 @@ export function dragThroughGesture(
   const durations = dragThroughDurations(points);
   const button = options.button ?? "left";
   const moves = destinations.map((point, index) =>
-    tick(pointerMove(point, durations[index] as number)),
+    inputTick([pointerMove(point)], durations[index] as number),
   );
   return compileGesture(
     "drag-through",
     [
       approach(start as ViewportPoint),
-      tick(pointerDown(button)),
+      inputTick([pointerDown(button)]),
       ...moves,
-      tick(pointerUp(button)),
+      inputTick([pointerUp(button)]),
     ],
     options,
   );
@@ -227,17 +291,17 @@ export function dragAndCancelGesture(
   start: ViewportPoint,
   end: ViewportPoint,
   options: GestureOptions = {},
-): InputSequence {
+): InputProgram {
   const button = options.button ?? "left";
   return compileGesture(
     "drag-and-cancel",
     [
       approach(start),
-      tick(pointerDown(button)),
-      tick(pointerMove(end, dragDuration(start, end))),
-      tick(keyDown("Escape")),
-      tick(keyUp("Escape")),
-      tick(pointerUp(button)),
+      inputTick([pointerDown(button)]),
+      inputTick([pointerMove(end)], dragDuration(start, end)),
+      inputTick([keyDown("Escape")]),
+      inputTick([keyUp("Escape")]),
+      inputTick([pointerUp(button)]),
     ],
     options,
   );
@@ -246,17 +310,13 @@ export function dragAndCancelGesture(
 export function wheelGesture(
   point: ViewportPoint,
   options: WheelOptions,
-): InputSequence {
+): InputProgram {
   return compileGesture(
     "wheel",
     [
-      tick(
-        wheelScroll(
-          point,
-          options.deltaX ?? 0,
-          options.deltaY ?? 0,
-          WHEEL_SCROLL_DURATION_MS,
-        ),
+      inputTick(
+        [wheelScroll(point, options.deltaX ?? 0, options.deltaY ?? 0)],
+        WHEEL_SCROLL_DURATION_MS,
       ),
     ],
     options,

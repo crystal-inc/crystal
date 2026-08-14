@@ -1,12 +1,19 @@
 import {
+  createHeldInputReleaseHandle,
   performAndReleaseInputActions,
   type InputReleaseFailureAttempt,
-  type InputSequenceTransport,
+  type InputProgramTransport,
 } from "./lifecycle.ts";
-import type { InputSequence } from "../sequence.ts";
+import {
+  encodeW3cHeldInputProgram,
+  encodeW3cInputProgram,
+  type W3cInputSource,
+} from "../encoding/w3c.ts";
+import type { InputProgram } from "../program.ts";
+import { currentWebTopLevelContext } from "./webContext.ts";
 
-function bidiActionsPayload(sequence: InputSequence) {
-  return sequence.sources.map((source) => {
+function bidiActionsPayload(sources: readonly W3cInputSource[]) {
+  return sources.map((source) => {
     switch (source.type) {
       case "pointer":
         return {
@@ -50,34 +57,41 @@ async function topLevelContext(driver: WebdriverIO.Browser): Promise<string> {
       "Web input requires a WebDriver BiDi session; browser.isBidi is not true",
     );
   }
-
-  const { contexts } = await driver.browsingContextGetTree({ maxDepth: 0 });
-  if (contexts.length !== 1) {
-    throw new Error(
-      `Web input requires exactly one top-level browsing context; found ${contexts.length}`,
-    );
-  }
-
-  const context = contexts[0];
-  if (
-    context === undefined ||
-    typeof context.context !== "string" ||
-    context.context.length === 0
-  ) {
-    throw new Error(
-      "Web input requires exactly one top-level browsing context with a valid context id",
-    );
-  }
-  return context.context;
+  return currentWebTopLevelContext(driver);
 }
 
 export function createWebInputTransport(
   driver: WebdriverIO.Browser,
-): InputSequenceTransport {
+): InputProgramTransport {
   return Object.freeze({
     key: "web-bidi" as const,
+    async beginHeld(
+      program: InputProgram,
+      attempt?: InputReleaseFailureAttempt,
+    ) {
+      const context = await topLevelContext(driver);
+      try {
+        await driver.inputPerformActions({
+          context,
+          actions: bidiActionsPayload(encodeW3cHeldInputProgram(program)),
+        });
+      } catch (performFailure: unknown) {
+        await performAndReleaseInputActions(
+          async () => {
+            throw performFailure;
+          },
+          async () => {
+            await driver.inputReleaseActions({ context });
+          },
+          attempt,
+        );
+      }
+      return createHeldInputReleaseHandle(async () => {
+        await driver.inputReleaseActions({ context });
+      });
+    },
     async perform(
-      sequence: InputSequence,
+      program: InputProgram,
       attempt?: InputReleaseFailureAttempt,
     ): Promise<void> {
       const context = await topLevelContext(driver);
@@ -85,7 +99,7 @@ export function createWebInputTransport(
         async () => {
           await driver.inputPerformActions({
             context,
-            actions: bidiActionsPayload(sequence),
+            actions: bidiActionsPayload(encodeW3cInputProgram(program)),
           });
         },
         async () => {

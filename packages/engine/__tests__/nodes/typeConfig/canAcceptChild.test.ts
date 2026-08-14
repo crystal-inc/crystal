@@ -4,6 +4,7 @@ import {
   canParentAcceptAnyChild,
 } from '../../../src/nodes/typeConfig/accessors';
 import { createNode } from '../../../src/nodes/factory';
+import { createTestNode } from '../../../src/testing';
 
 describe('canParentAcceptAnyChild', () => {
   it('classifies ordinary containers and leaf parents without inspecting a child kind', () => {
@@ -16,8 +17,8 @@ describe('canParentAcceptAnyChild', () => {
     expect(canParentAcceptAnyChild(parent)).toBe(true);
 
     parent.components.instance = {
-      mainComponentId: 'set-1',
-      activeVariantId: 'variant-1',
+      componentSetId: 'set-1',
+      variantId: 'variant-1',
     };
 
     expect(canParentAcceptAnyChild(parent)).toBe(false);
@@ -26,8 +27,8 @@ describe('canParentAcceptAnyChild', () => {
 
 describe('canAcceptChild — allowedParentTypes', () => {
   it('accepts when allowedParentTypes is null (default)', () => {
-    const frame = createNode('frame');
-    const rect = createNode('rect');
+    const frame = createTestNode('frame');
+    const rect = createTestNode('rect');
     expect(canAcceptChild(frame, rect)).toBe(true);
   });
 });
@@ -41,27 +42,27 @@ describe('canAcceptChild — allowedParentTypes', () => {
 //   3. child.allowedParentTypes non-null & parent.type ∉ list → block
 describe('canAcceptChild — type-static rejection matrix', () => {
   it('rule 1: a leaf type (rect) never accepts children', () => {
-    expect(canAcceptChild(createNode('rect'), createNode('rect'))).toBe(false);
-    expect(canAcceptChild(createNode('rect'), createNode('text'))).toBe(false);
-    expect(canAcceptChild(createNode('ellipse'), createNode('rect'))).toBe(false);
-    expect(canAcceptChild(createNode('text'), createNode('rect'))).toBe(false);
+    expect(canAcceptChild(createTestNode('rect'), createTestNode('rect'))).toBe(false);
+    expect(canAcceptChild(createTestNode('rect'), createTestNode('text'))).toBe(false);
+    expect(canAcceptChild(createTestNode('ellipse'), createTestNode('rect'))).toBe(false);
+    expect(canAcceptChild(createTestNode('text'), createTestNode('rect'))).toBe(false);
   });
 
   it('rule 2: a rootOnly child (slice) is rejected by every container', () => {
-    expect(canAcceptChild(createNode('frame'), createNode('slice'))).toBe(false);
-    expect(canAcceptChild(createNode('section'), createNode('slice'))).toBe(false);
+    expect(canAcceptChild(createTestNode('frame'), createTestNode('slice'))).toBe(false);
+    expect(canAcceptChild(createTestNode('section'), createTestNode('slice'))).toBe(false);
   });
 
   it('rule 3: a section is rejected by a frame parent (allowedParentTypes = [section])', () => {
-    expect(canAcceptChild(createNode('frame'), createNode('section'))).toBe(false);
+    expect(canAcceptChild(createTestNode('frame'), createTestNode('section'))).toBe(false);
   });
 
   it('frame (a container with no restrictions) accepts every non-rootOnly leaf type', () => {
-    const frame = createNode('frame');
-    expect(canAcceptChild(frame, createNode('rect'))).toBe(true);
-    expect(canAcceptChild(frame, createNode('ellipse'))).toBe(true);
-    expect(canAcceptChild(frame, createNode('text'))).toBe(true);
-    expect(canAcceptChild(frame, createNode('image'))).toBe(true);
-    expect(canAcceptChild(frame, createNode('frame'))).toBe(true);
+    const frame = createTestNode('frame');
+    expect(canAcceptChild(frame, createTestNode('rect'))).toBe(true);
+    expect(canAcceptChild(frame, createTestNode('ellipse'))).toBe(true);
+    expect(canAcceptChild(frame, createTestNode('text'))).toBe(true);
+    expect(canAcceptChild(frame, createTestNode('image'))).toBe(true);
+    expect(canAcceptChild(frame, createTestNode('frame'))).toBe(true);
   });
 });

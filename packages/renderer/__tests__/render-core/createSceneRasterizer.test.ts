@@ -9,7 +9,6 @@ import {
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { ExportChannel } from '../../src/render-core/readback/ExportChannel';
 import { CANDIDATE_RENDER_LIMITS } from '../../src/render-core/candidateRenderLimits';
 import {
   createSceneRasterizer as createProductionSceneRasterizer,
@@ -19,6 +18,7 @@ import {
 import type {
   SceneRasterizerApplySnapshotInputV1,
   SceneRasterizerComposeResultV1,
+  SceneRasterizerExportChannelV1,
   SceneRasterizerHostFactoryV1,
   SceneRasterizerHostReadinessV1,
   SceneRasterizerHostSessionV1,
@@ -253,7 +253,7 @@ function requestWithMixedResources(
 function concreteSession(
   overrides: Partial<SceneRasterizerHostReadinessV1> = {},
   capture: {
-    readonly exportNode?: ExportChannel['exportNode'];
+    readonly exportNode?: SceneRasterizerExportChannelV1['exportNode'];
     readonly composePng?: SceneRasterizerHostSessionV1['capture']['composePng'];
     readonly dispose?: SceneRasterizerHostSessionV1['dispose'];
   } = {},
@@ -373,7 +373,7 @@ function stagedSession(
 
 function successDependencies() {
   const calls: string[] = [];
-  const exportNode = vi.fn<ExportChannel['exportNode']>(() => ({
+  const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => ({
     ok: true,
     bytes: new Uint8Array([1, 2, 3]),
     report: { outcomes: [] },
@@ -414,7 +414,7 @@ describe('createSceneRasterizer', () => {
   it('uses a graph-free factory and the same session for register -> apply -> Full -> capture', async () => {
     const events: string[] = [];
     const createArguments: unknown[][] = [];
-    const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
       events.push('export');
       return {
         ok: true,
@@ -566,7 +566,7 @@ describe('createSceneRasterizer', () => {
         return { status: 'full', frames: 2, elapsedMs: 1 };
       },
     );
-    const exportNode = vi.fn<ExportChannel['exportNode']>(
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
       (_rootId, options) => {
         events.push('export');
         expect(options.signal).toBe(lifecycleSignal);
@@ -713,7 +713,7 @@ describe('createSceneRasterizer', () => {
       const mode = 'mode' in testCase ? testCase.mode : testCase.stage;
       const { operation, rootId } = testCase;
       let retainedGraph: SceneGraph | undefined;
-      const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
         if (mode === 'export-root') {
           retainedGraph!.updateComponent('root', 'transform', { x: 3 });
         }
@@ -822,7 +822,7 @@ describe('createSceneRasterizer', () => {
             return Reflect.getOwnPropertyDescriptor(target, property);
           },
         });
-      const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
         const fact = {
           ok: true as const,
           bytes: new Uint8Array([1]),
@@ -900,7 +900,7 @@ describe('createSceneRasterizer', () => {
     for (const stage of READINESS_STAGES) {
       for (const mode of ['throw', 'reject'] as const) {
         const events: string[] = [];
-        const exportNode = vi.fn<ExportChannel['exportNode']>();
+        const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
         const composePng =
           vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>();
         const dispose = vi.fn();
@@ -965,7 +965,7 @@ describe('createSceneRasterizer', () => {
               : {}),
           },
         );
-        const exportNode = vi.fn<ExportChannel['exportNode']>();
+        const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
         const composePng = vi.fn();
         const dispose = vi.fn();
         const rasterizer = createProductionSceneRasterizer({
@@ -1013,7 +1013,7 @@ describe('createSceneRasterizer', () => {
       const prototypeTrap = vi.fn(() => {
         throw new Error('promise classification prototype trap');
       });
-      const exportNode = vi.fn<ExportChannel['exportNode']>();
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
       const composePng = vi.fn();
       const dispose = vi.fn();
       const rasterizer = createProductionSceneRasterizer({
@@ -1051,7 +1051,7 @@ describe('createSceneRasterizer', () => {
   it('stops after a fatal registration acknowledgement and never applies or captures', async () => {
     const applySnapshot = vi.fn();
     const settleRender = vi.fn();
-    const exportNode = vi.fn<ExportChannel['exportNode']>();
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
     const composePng =
       vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>();
     const dispose = vi.fn();
@@ -1118,7 +1118,7 @@ describe('createSceneRasterizer', () => {
     };
     for (const stage of READINESS_STAGES) {
       const events: string[] = [];
-      const exportNode = vi.fn<ExportChannel['exportNode']>();
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
       const composePng =
         vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>();
       const dispose = vi.fn();
@@ -1227,7 +1227,7 @@ describe('createSceneRasterizer', () => {
           ownKeys: (target) => [...Reflect.ownKeys(target), 'extra'],
           getOwnPropertyDescriptor: descriptorTrap,
         });
-      const exportNode = vi.fn<ExportChannel['exportNode']>();
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
       const composePng = vi.fn();
       const dispose = vi.fn();
       const rasterizer = createProductionSceneRasterizer({
@@ -1264,7 +1264,7 @@ describe('createSceneRasterizer', () => {
         const controller = new AbortController();
         const pending = deferred<unknown>();
         const events: string[] = [];
-        const exportNode = vi.fn<ExportChannel['exportNode']>();
+        const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
         const composePng =
           vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>();
         const dispose = vi.fn();
@@ -1311,7 +1311,7 @@ describe('createSceneRasterizer', () => {
       vi.setSystemTime(0);
       const hanging = new Promise<never>(() => undefined);
       const events: string[] = [];
-      const exportNode = vi.fn<ExportChannel['exportNode']>();
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
       const composePng =
         vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>();
       const dispose = vi.fn();
@@ -1356,7 +1356,7 @@ describe('createSceneRasterizer', () => {
     for (const stage of READINESS_STAGES) {
       let clock = 0;
       const events: string[] = [];
-      const exportNode = vi.fn<ExportChannel['exportNode']>();
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
       const composePng =
         vi.fn<SceneRasterizerHostSessionV1['capture']['composePng']>();
       const dispose = vi.fn();
@@ -1504,7 +1504,7 @@ describe('createSceneRasterizer', () => {
   it('exports exact selected-root order with readiness bounds and one decreasing global deadline budget', async () => {
     const rootIds = ['root-a', 'root-b'];
     const input = requestForRoots(rootIds);
-    const exportNode = vi.fn<ExportChannel['exportNode']>((rootId) => ({
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>((rootId) => ({
       ok: true,
       bytes: new Uint8Array(rootId === 'root-b' ? [2] : [1]),
       report: { outcomes: [] },
@@ -1613,7 +1613,7 @@ describe('createSceneRasterizer', () => {
 
   it('enforces one cumulative root-byte budget before composition while retaining exact per-root limits', async () => {
     const input = requestForRoots(['root-a', 'root-b'], 5);
-    const exportNode = vi.fn<ExportChannel['exportNode']>(() => ({
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => ({
       ok: true,
       bytes: new Uint8Array([1, 2, 3]),
       report: { outcomes: [] },
@@ -1674,7 +1674,7 @@ describe('createSceneRasterizer', () => {
       enumerable: true,
       get: readinessGetter,
     });
-    const exportNode = vi.fn<ExportChannel['exportNode']>();
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
     const first = createSceneRasterizer({
       createSession: () => ({
         renderer: {
@@ -1746,7 +1746,7 @@ describe('createSceneRasterizer', () => {
 
   it('bounds export-report outcomes cumulatively across selected roots', async () => {
     let exportCount = 0;
-    const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
       exportCount += 1;
       return {
         ok: true,
@@ -1808,7 +1808,7 @@ describe('createSceneRasterizer', () => {
   });
 
   it('returns exhausted settle evidence as render-incomplete and invokes no capture capability', async () => {
-    const exportNode = vi.fn<ExportChannel['exportNode']>();
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
     const composePng = vi.fn();
     const dispose = vi.fn(() => undefined);
     const settleRender = vi.fn(() => ({
@@ -1866,7 +1866,7 @@ describe('createSceneRasterizer', () => {
       [valid('b', CANDIDATE_RENDER_LIMITS.maxDimension + 1), valid('a')],
     ];
     for (const rootBounds of cases) {
-      const exportNode = vi.fn<ExportChannel['exportNode']>();
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
       const composePng = vi.fn();
       const applySnapshot = vi.fn(() => ({
         rootBounds,
@@ -2294,7 +2294,7 @@ describe('createSceneRasterizer', () => {
     for (const lateSettlement of ['resolve', 'reject'] as const) {
       const controller = new AbortController();
       const pendingReadiness = deferred<TestApplyFacts>();
-      const exportNode = vi.fn<ExportChannel['exportNode']>();
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
       const composePng = vi.fn();
       const dispose = vi.fn(() => undefined);
       const prepare = vi.fn(() => pendingReadiness.promise);
@@ -2342,7 +2342,7 @@ describe('createSceneRasterizer', () => {
   it('cancels a hanging async export and ignores its late result without composition', async () => {
     const controller = new AbortController();
     const pendingExport = deferred<ExportResult>();
-    const exportNode = vi.fn<ExportChannel['exportNode']>(
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
       () => pendingExport.promise,
     );
     const composePng = vi.fn();
@@ -2440,7 +2440,7 @@ describe('createSceneRasterizer', () => {
       const overrun = (stage: typeof overrunStage) => {
         if (overrunStage === stage) clock = 11;
       };
-      const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
         overrun('export');
         return {
           ok: true,
@@ -2519,7 +2519,7 @@ describe('createSceneRasterizer', () => {
     vi.setSystemTime(0);
     const pendingReadiness = deferred<TestApplyFacts>();
     const pendingExport = deferred<ExportResult>();
-    const exportNode = vi.fn<ExportChannel['exportNode']>(
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
       () => pendingExport.promise,
     );
     const dispose = vi.fn(() => undefined);
@@ -2679,7 +2679,7 @@ describe('createSceneRasterizer', () => {
     const controller = new AbortController();
     const pendingExport = deferred<ExportResult>();
     const pendingCleanup = deferred<void>();
-    const exportNode = vi.fn<ExportChannel['exportNode']>(
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
       () => pendingExport.promise,
     );
     const dispose = vi.fn(() => pendingCleanup.promise);
@@ -2729,7 +2729,7 @@ describe('createSceneRasterizer', () => {
       vi.setSystemTime(0);
       const controller = new AbortController();
       const hanging = new Promise<never>(() => undefined);
-      const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
         if (stage === 'export') {
           controller.abort();
           return hanging;
@@ -2870,7 +2870,7 @@ describe('createSceneRasterizer', () => {
         if (stage === candidate) clock = 6;
         throw new Error(`${candidate} threw`);
       };
-      const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+      const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
         if (stage === 'export') return overrunThrow('export');
         return {
           ok: true,

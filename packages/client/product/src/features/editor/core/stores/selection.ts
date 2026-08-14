@@ -1,63 +1,98 @@
 import { create } from 'zustand';
+import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
+import { captureCurrentCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
+import {
+  createSceneSelection,
+  removeSceneSelectionTarget,
+  restoreSceneSelection,
+  sceneSelectionTargets,
+  toggleSceneSelectionTarget,
+  type SceneSelection,
+  type SceneSelectionSnapshot,
+} from '@/features/editor/core/selection/sceneSelection';
 
 interface SelectionState {
-  selectedIds: Set<string>;
-  hoveredId: string | null;
+  selection: SceneSelection;
+  hoveredTarget: SceneTarget | null;
   dropTargetFrameId: string | null;
   editingPathId: string | null;
 
-  /** Replace selection with a single node (e.g. click). */
-  select: (id: string) => void;
+  /** Replace selection with a single scene target (e.g. click). */
+  select: (target: SceneTarget) => void;
   /** Replace entire selection set (e.g. marquee continuous update). */
-  setSelection: (ids: Iterable<string>) => void;
-  /** Remove one node from selection (e.g. shift-click deselect). */
-  deselect: (id: string) => void;
+  setSelection: (targets: Iterable<SceneTarget>) => void;
+  /** Restore history-owned UI context without choosing a new text source. */
+  restoreSelection: (snapshot: SceneSelectionSnapshot) => void;
+  /** Remove one target from selection (e.g. shift-click deselect). */
+  deselect: (target: SceneTarget) => void;
   /** Clear all selection. */
   clearSelection: () => void;
-  /** Toggle one node in/out of selection (e.g. shift-click). */
-  toggleSelect: (id: string) => void;
-  setHovered: (id: string | null) => void;
+  /** Toggle one target in/out of selection (e.g. shift-click). */
+  toggleSelect: (target: SceneTarget) => void;
+  setHovered: (target: SceneTarget | null) => void;
   setDropTargetFrame: (id: string | null) => void;
   setEditingPathId: (id: string | null) => void;
 }
 
-export const useSelectionStore = create<SelectionState>((set) => ({
-  selectedIds: new Set(),
-  hoveredId: null,
+export const useSelectionStore = create<SelectionState>((set, get) => ({
+  selection: createSceneSelection(),
+  hoveredTarget: null,
   dropTargetFrameId: null,
   editingPathId: null,
 
-  select: (id) =>
+  select: (target) => {
     set((state) => {
-      if (state.selectedIds.size === 1 && state.selectedIds.has(id)) return state;
-      return { selectedIds: new Set([id]) };
-    }),
-  setSelection: (ids) => set({ selectedIds: new Set(ids) }),
-
-  deselect: (id) =>
-    set((state) => {
-      const next = new Set(state.selectedIds);
-      next.delete(id);
-      return { selectedIds: next };
-    }),
-
-  clearSelection: () => set({ selectedIds: new Set() }),
-
-  toggleSelect: (id) =>
-    set((state) => {
-      const next = new Set(state.selectedIds);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
+      const key = sceneTargetKey(target);
+      if (
+        state.selection.targets.size === 1 &&
+        state.selection.primaryKey === key
+      ) {
+        return state;
       }
-      return { selectedIds: next };
-    }),
+      return { selection: createSceneSelection([target]) };
+    });
+    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
+  },
+  setSelection: (targets) => {
+    const selection = createSceneSelection(targets);
+    set({ selection });
+    captureCurrentCreationProperties(sceneSelectionTargets(selection));
+  },
+  restoreSelection: (snapshot) => {
+    set({ selection: restoreSceneSelection(snapshot) });
+  },
 
-  setHovered: (id) =>
+  deselect: (target) => {
+    set((state) => ({
+      selection: removeSceneSelectionTarget(state.selection, target),
+    }));
+    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
+  },
+
+  clearSelection: () => {
+    const selection = createSceneSelection();
+    set({ selection });
+    captureCurrentCreationProperties(sceneSelectionTargets(selection));
+  },
+
+  toggleSelect: (target) => {
+    set((state) => ({
+      selection: toggleSceneSelectionTarget(state.selection, target),
+    }));
+    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
+  },
+
+  setHovered: (target) =>
     set((state) => {
-      if (state.hoveredId === id) return state;
-      return { hoveredId: id };
+      if (
+        (state.hoveredTarget === null && target === null) ||
+        (state.hoveredTarget !== null &&
+          target !== null &&
+          sceneTargetKey(state.hoveredTarget) === sceneTargetKey(target))
+      ) {
+        return state;
+      }
+      return { hoveredTarget: target };
     }),
   setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
   setEditingPathId: (id) => set({ editingPathId: id }),

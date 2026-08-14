@@ -122,6 +122,27 @@ function rgba8(image: DecodedPng, label: string): Uint8Array {
   return rgba;
 }
 
+export interface RgbaImage {
+  readonly width: number;
+  readonly height: number;
+  /** Row-major, 4 bytes per pixel, always 8-bit RGBA. */
+  readonly data: Uint8Array;
+}
+
+/**
+ * Decode a screenshot into plain 8-bit RGBA. Shared by the baseline comparison
+ * and by per-pixel canvas reads, so both consume screenshots through the SAME
+ * validated conversion instead of each trusting the encoder's channel layout.
+ */
+export function decodeRgbaImage(png: Buffer, label: string): RgbaImage {
+  const image = decodePng(png, label);
+  return {
+    width: image.width,
+    height: image.height,
+    data: rgba8(image, label),
+  };
+}
+
 export function validateMacOsScreenshot(png: Buffer): void {
   rgba8(
     decodePng(png, 'Actual Mac2 canvas screenshot'),

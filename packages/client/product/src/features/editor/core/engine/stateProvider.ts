@@ -1,4 +1,5 @@
 import type { CanvasStateProvider } from '@repo/renderer';
+import type { ComponentIndexReader } from '@repo/engine/scene';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import {
   useSceneStore,
@@ -17,13 +18,29 @@ import { createInstanceSync } from '@/features/editor/core/operations/component-
 import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { findScenePage } from './scenePage';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
+import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
+import { createCurrentCreationPropertyCapture } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
+import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
 let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null =
   null;
+
+const getCreationProperties: CanvasStateProvider['getCreationProperties'] = (
+  type,
+) => creationPropertyMemory.get(type);
+
+const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
+  getComponentSet: () => undefined,
+  getVariant: () => undefined,
+  getVariantLayer: () => undefined,
+  getInstances: () => [],
+};
 
 /**
  * The application owns an observable workspace SceneGraph even though the
@@ -45,13 +62,16 @@ export function createStateProvider(): AppCanvasStateProvider {
       return { nodes: graph.getAllNodes(), rootIds: graph.getRootIds() };
     },
     getGraph: () => requireGraph(),
+    getComponentIndex: () =>
+      getCurrentDoc()?.componentIndex ?? EMPTY_COMPONENT_INDEX,
 
     // Selection reads
     getSelection: () => {
       const s = useSelectionStore.getState();
       return {
-        selectedIds: s.selectedIds,
-        hoveredId: s.hoveredId,
+        targets: s.selection.targets,
+        primaryKey: s.selection.primaryKey,
+        hoveredTarget: s.hoveredTarget,
         dropTargetFrameId: s.dropTargetFrameId,
       };
     },
@@ -70,6 +90,8 @@ export function createStateProvider(): AppCanvasStateProvider {
         activeSubTool,
       };
     },
+    getCreationProperties,
+    createCreationPropertyCapture: createCurrentCreationPropertyCapture,
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
@@ -82,15 +104,12 @@ export function createStateProvider(): AppCanvasStateProvider {
       const dotColorRaw =
         style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
       const dotColor = cssToRgb24(dotColorRaw);
-      const primaryRaw =
-        style.getPropertyValue('--primary').trim() || '#4f6ef7';
       const selectionRaw =
         style.getPropertyValue('--selection').trim() || '#2196F3';
       const background = cssToRgb24(canvasBg.color);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA
       // straight — so they carry alpha (a translucent `--selection` is honored);
       // `background` / `dotColor` feed the opaque background pass and stay 0xRRGGBB.
-      const primaryColor = cssToRgba32(primaryRaw);
       const selectionColor = cssToRgba32(selectionRaw);
 
       cachedTheme = cacheKey;
@@ -98,7 +117,6 @@ export function createStateProvider(): AppCanvasStateProvider {
         theme,
         dotColor,
         background,
-        primaryColor,
         selectionColor,
         backgroundPattern: canvasBg.pattern,
         canvasColor: canvasBg.color,
@@ -121,7 +139,12 @@ export function createStateProvider(): AppCanvasStateProvider {
       if (!doc) return [];
       return doc.getPages().map((p) => ({ id: p.id, name: p.name }));
     },
-    getActivePageId: () => useActivePageStore.getState().activePageId ?? '',
+    getActivePageId: () => {
+      const selected = useActivePageStore.getState().activePageId;
+      const doc = getCurrentDoc();
+      if (!doc) return selected ?? '';
+      return findScenePage(doc, requireGraph())?.id ?? selected ?? '';
+    },
 
     // Scene mutations
     addNode: (node, parentId, index) =>
@@ -162,9 +185,7 @@ export function createStateProvider(): AppCanvasStateProvider {
         }));
         throw new Error('Cannot commit without an active workspace document');
       }
-      const page = doc
-        .getPages()
-        .find((candidate) => candidate.sceneGraph === graph);
+      const page = findScenePage(doc, graph);
       if (!page) {
         devTrace('state-provider.commit.rejected-foreign-graph', () => ({
           providerId,
@@ -190,7 +211,7 @@ export function createStateProvider(): AppCanvasStateProvider {
             graph: devTraceObjectId(graph, 'graph'),
             mutationScene: devTraceObjectId(mutationScene, 'graph-capability'),
           }));
-          return fn(mutationScene);
+          return fn(mutationScene, mutation);
         });
         devTrace('state-provider.commit.resolved', () => ({
           providerId,
@@ -208,6 +229,9 @@ export function createStateProvider(): AppCanvasStateProvider {
       }
     },
 
+    commitEditIntents: (label, intents) =>
+      commitEditIntents(label, intents, requireGraph()),
+
     // Ephemeral document writes used by operations that deliberately opt into
     // the document's non-undoable live channel.
     commitEphemeral: (fn) => {
@@ -217,11 +241,11 @@ export function createStateProvider(): AppCanvasStateProvider {
     },
 
     // Selection mutations
-    select: (ids) => useSelectionStore.getState().setSelection(ids),
-    deselect: (id) => useSelectionStore.getState().deselect(id),
-    toggleSelect: (id) => useSelectionStore.getState().toggleSelect(id),
+    select: (targets) => useSelectionStore.getState().setSelection(targets),
+    deselect: (target) => useSelectionStore.getState().deselect(target),
+    toggleSelect: (target) => useSelectionStore.getState().toggleSelect(target),
     clearSelection: () => useSelectionStore.getState().clearSelection(),
-    setHovered: (id) => useSelectionStore.getState().setHovered(id),
+    setHovered: (target) => useSelectionStore.getState().setHovered(target),
     setDropTargetFrame: (id) =>
       useSelectionStore.getState().setDropTargetFrame(id),
 
@@ -253,8 +277,10 @@ export function createStateProvider(): AppCanvasStateProvider {
         selectionEnd: s.selectionEnd,
       };
     },
-    enterEditing: (nodeId: string) =>
-      useEditingStore.getState().enterEditing(nodeId),
+    enterEditing: (nodeId, initialTextCreationProperties, entrySelection) =>
+      useEditingStore
+        .getState()
+        .enterEditing(nodeId, initialTextCreationProperties, entrySelection),
     exitEditing: () => useEditingStore.getState().exitEditing(),
     updateEditingCursor: (
       pos: number,

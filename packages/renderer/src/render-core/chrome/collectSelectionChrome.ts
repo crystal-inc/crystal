@@ -1,20 +1,37 @@
 /**
  * Walk the current selection + presence overrides into the WORLD-space selection
- * chrome records (`FlatChromeSelection[]` + an optional size-badge label). It
- * reads effective (presence-aware) transforms and the shared `handleMaskForNode`.
+ * chrome records (`FlatChromeSelection[]` + one size badge per box). It reads
+ * effective (presence-aware) transforms and the shared `handleMaskForNode`.
  *
- * The wire records carry world boxes (`x,y,w,h,rotation`); render-core projects
- * them to screen at draw time with the SAME viewport the tile blit used, so the
- * chrome can't swim. Constant-px handles + fonts are applied render-side.
+ * ONE BOX PER SCOPE. A selection splits into scopes — groups of selected nodes
+ * sharing a parent — and each transforms as its own rigid body, so each gets its
+ * own box with its own handles. `selectionScopeBoxes` owns that measurement, and
+ * the interaction's hit geometry rides the same call, so the box the user sees
+ * and the box the user can grab cannot drift.
+ *
+ * The wire records carry world boxes (`x,y,w,h,rotation,skew`); render-core
+ * projects them to screen at draw time with the SAME viewport the tile blit
+ * used, so the chrome can't swim. Constant-px handles + fonts are applied
+ * render-side.
  */
-import { computeCombinedBounds, getRotatedCornersWorld } from '@repo/engine/geometry';
 import type { WorldTransformCache } from '@repo/engine/geometry';
-import { hasComponent } from '@repo/engine/nodes';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { getSelectionCapabilityVisibility } from '@repo/engine/nodes';
+import type { EditTargetContext } from '@repo/engine/nodes';
+import type { ResolvedSceneTarget, SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
-import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
-import { ALL_HANDLES_MASK, handleMaskForNode } from '../../rendering/helpers/selectionGeometry';
-import { degToRad, type FlatChromeLabel, type FlatChromeSelection } from './encodeChrome';
+import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
+import { scopeUsesComponentAccent } from '../../rendering/helpers/componentAccent';
+import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
+import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
+import {
+  resolveNodeSelectionAffordances,
+  selectionVisibilityFromCapabilities,
+} from '../../selection/selectionAffordances';
+import {
+  degToRad,
+  type FlatChromeLabel,
+  type FlatChromeSelection,
+} from './encodeChrome';
 
 /** The size-badge font size in CSS px (× dpr render-side). Matches the size label. */
 const SIZE_BADGE_FONT_PX = 11;
@@ -25,29 +42,31 @@ export interface CollectSelectionChromeInputs {
   graph: SceneGraphLike;
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
+  /** Theme selection accent in 0xRRGGBBAA straight wire format. */
+  selectionColor: number;
+  editingNodeId?: string | null;
+  hoveredId?: string | null;
+  /** Complete semantic selection; scopes use its capability intersection. */
+  targetContexts?: readonly EditTargetContext[];
+  /** Canonical effective geometry for selected concrete instance roots. */
+  resolvedNodeTargets?: ReadonlyMap<string, ResolvedSceneTarget>;
 }
 
 export interface CollectedSelectionChrome {
-  /** Per-node + combined-bbox + drop-target selection records (world boxes). */
+  /** Per-node + per-scope + drop-target selection records (world boxes). */
   selection: FlatChromeSelection[];
-  /** The "W × H" size badge below the (single or combined) selection box. */
-  sizeBadge: FlatChromeLabel | null;
+  /** One "W × H" size badge per scope box — one box, one badge. */
+  sizeBadges: FlatChromeLabel[];
 }
 
-/**
- * Format the size-badge text as rounded width × height dimensions.
- */
 function badgeText(width: number, height: number): string {
   return `${Math.round(width)} × ${Math.round(height)}`;
 }
 
-/**
- * Build a size-badge label anchored just below a world box's bottom edge. Color
- * 0 / fontSize as a marker — render-side decides the actual badge styling; the
- * label record is the transport. `selected: true` so a future render-side
- * styling switch can tell badges from container labels.
- */
-function sizeBadge(box: { x: number; y: number; width: number; height: number }): FlatChromeLabel {
+function sizeBadge(
+  box: { x: number; y: number; width: number; height: number },
+  selectionColor: number,
+): FlatChromeLabel {
   return {
     x: box.x,
     y: box.y,
@@ -55,9 +74,11 @@ function sizeBadge(box: { x: number; y: number; width: number; height: number })
     h: box.height,
     rotation: 0,
     fontSize: SIZE_BADGE_FONT_PX,
-    color: 0xffffffff,
+    // Keep the theme accent's RGB and force the badge itself fully opaque.
+    color: (((selectionColor >>> 8) << 8) | 0xff) >>> 0,
     selected: true,
     hovered: false,
+    sizeBadge: true,
     text: badgeText(box.width, box.height),
   };
 }
@@ -65,108 +86,153 @@ function sizeBadge(box: { x: number; y: number; width: number; height: number })
 export function collectSelectionChrome(
   inputs: CollectSelectionChromeInputs,
 ): CollectedSelectionChrome {
-  const { selectedIds, dropTargetFrameId, graph, presence, worldTransformCache } = inputs;
+  const {
+    selectedIds,
+    dropTargetFrameId,
+    graph,
+    presence,
+    worldTransformCache,
+    selectionColor,
+    editingNodeId = null,
+    hoveredId = null,
+    targetContexts,
+    resolvedNodeTargets,
+  } = inputs;
   const selection: FlatChromeSelection[] = [];
-  let sizeBadge_: FlatChromeLabel | null = null;
+  const sizeBadges: FlatChromeLabel[] = [];
+  const transformFrame = createEffectiveTransformFrame(
+    presence.getLocalPresence(),
+  );
+  const scopeBoxes = selectionScopeBoxes({
+    selectedIds,
+    graph,
+    presence,
+    worldTransformCache,
+    transformFrame,
+    resolvedNodeTargets,
+  });
+  const componentAccentByMember = new Map<string, boolean>();
+  for (const { scope } of scopeBoxes) {
+    const usesComponentAccent = scopeUsesComponentAccent(
+      graph,
+      scope.members.map(({ id }) => id),
+    );
+    for (const member of scope.members) {
+      componentAccentByMember.set(member.id, usesComponentAccent);
+    }
+  }
 
   // -- drop target: a handle-less highlight on the frame being dropped into --
   if (dropTargetFrameId) {
     const node = graph.getNode(dropTargetFrameId);
     if (node) {
-      const world = getEffectiveWorldTransform(
+      const box = effectiveWorldBox(
         graph,
         worldTransformCache,
         presence,
         dropTargetFrameId,
+        transformFrame,
       );
-      const size = getEffectiveLocalSize(graph, presence, dropTargetFrameId) ?? node.components.transform;
-      selection.push({
-        bbox: { x: world.x, y: world.y, w: size.width, h: size.height, rotation: degToRad(world.rotation) },
-        isComponent: false,
-        isPrimary: false,
-        showHandles: false,
-        isDropTarget: true,
-        handleMask: 0,
-      });
+      if (box) {
+        selection.push({
+          bbox: {
+            x: box.x,
+            y: box.y,
+            w: box.width,
+            h: box.height,
+            rotation: degToRad(box.rotation),
+            skew: degToRad(box.skew),
+          },
+          usesComponentAccent: false,
+          isPrimary: false,
+          showHandles: false,
+          isDropTarget: true,
+          handleMask: 0,
+        });
+      }
     }
   }
 
-  if (selectedIds.size === 1) {
-    const id = selectedIds.values().next().value!;
-    const node = graph.getNode(id);
-    if (node) {
-      const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
-      // Zero-dimension nodes have no meaningful selection outline.
-      if (size.width !== 0 && size.height !== 0) {
-        const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
-        selection.push({
-          bbox: {
-            x: world.x,
-            y: world.y,
-            w: size.width,
-            h: size.height,
-            rotation: degToRad(world.rotation),
-          },
-          isComponent: hasComponent(node, 'component'),
-          isPrimary: true,
-          showHandles: true,
-          isDropTarget: false,
-          handleMask: handleMaskForNode(node),
-        });
-        sizeBadge_ = sizeBadge({ x: world.x, y: world.y, width: size.width, height: size.height });
-      }
-    }
-  } else if (selectedIds.size > 1) {
-    // Per-node light outlines (no handles), then a combined bbox WITH handles.
-    // When a gesture is live we accumulate a world AABB from the presence-aware
-    // rotated corners; otherwise fall back to the
-    // engine's computeCombinedBounds for the committed math.
-    const presenceActive = presence.getLocalPresence() !== null;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-
+  // -- per-node light outlines (multi-selection only) ------------------------
+  // A single selected node IS its scope's box, so outlining it a second time
+  // would just double-stroke one rectangle.
+  if (selectedIds.size > 1) {
     for (const id of selectedIds) {
       const node = graph.getNode(id);
       if (!node) continue;
-      const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
-      const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
+      const box = effectiveWorldBox(
+        graph,
+        worldTransformCache,
+        presence,
+        id,
+        transformFrame,
+      );
+      if (!box) continue;
       selection.push({
-        bbox: { x: world.x, y: world.y, w: size.width, h: size.height, rotation: degToRad(world.rotation) },
-        isComponent: hasComponent(node, 'component'),
+        bbox: {
+          x: box.x,
+          y: box.y,
+          w: box.width,
+          h: box.height,
+          rotation: degToRad(box.rotation),
+          skew: degToRad(box.skew),
+        },
+        usesComponentAccent: componentAccentByMember.get(id) ?? false,
         isPrimary: false,
         showHandles: false,
         isDropTarget: false,
         handleMask: 0,
       });
-
-      if (presenceActive) {
-        for (const c of getRotatedCornersWorld(world.x, world.y, size.width, size.height, world.rotation)) {
-          if (c.x < minX) minX = c.x;
-          if (c.y < minY) minY = c.y;
-          if (c.x > maxX) maxX = c.x;
-          if (c.y > maxY) maxY = c.y;
-        }
-      }
-    }
-
-    const bounds = presenceActive
-      ? { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
-      : computeCombinedBounds(graph, selectedIds);
-
-    if (Number.isFinite(bounds.x) && Number.isFinite(bounds.y)) {
-      selection.push({
-        bbox: { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height, rotation: 0 },
-        isComponent: false,
-        isPrimary: true,
-        showHandles: true,
-        isDropTarget: false,
-        handleMask: ALL_HANDLES_MASK,
-      });
-      sizeBadge_ = sizeBadge(bounds);
     }
   }
 
-  return { selection, sizeBadge: sizeBadge_ };
+  // -- one primary box per scope, each carrying its own handles --------------
+  const single = selectedIds.size === 1;
+  for (const { scope, box } of scopeBoxes) {
+    // A zero-dimension single selection has no meaningful outline; the
+    // interaction's hit geometry drops it for the same reason.
+    if (single && (box.width === 0 || box.height === 0)) continue;
+
+    // The handle SET is a node's own only when the selection IS that node — a
+    // text node's auto-resize restricts which edges it may be dragged by, and
+    // that restriction belongs to the node, not to a box drawn over several.
+    const soleNode = single ? graph.getNode(scope.members[0]!.id) : null;
+    const visibility = soleNode
+      ? selectionVisibilityFromCapabilities(
+          getSelectionCapabilityVisibility({
+            node: soleNode,
+            isSelected: true,
+            isHovered: hoveredId === soleNode.id,
+            isEditing: editingNodeId === soleNode.id,
+          }),
+        )
+      : undefined;
+    const affordances = resolveNodeSelectionAffordances(
+      graph,
+      scope.members.map(({ id }) => id),
+      visibility,
+      targetContexts,
+    );
+    selection.push({
+      bbox: {
+        x: box.x,
+        y: box.y,
+        w: box.width,
+        h: box.height,
+        rotation: degToRad(box.rotation),
+        skew: degToRad(box.skew),
+      },
+      usesComponentAccent:
+        componentAccentByMember.get(scope.members[0]!.id) ?? false,
+      isPrimary: true,
+      showHandles: affordances.resize.visible,
+      isDropTarget: false,
+      handleMask: affordances.resize.handleMask,
+    });
+    if (affordances.sizeBadge.visible) {
+      sizeBadges.push(sizeBadge(box, selectionColor));
+    }
+  }
+
+  return { selection, sizeBadges };
 }

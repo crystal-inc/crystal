@@ -11,7 +11,7 @@ describe('buildChromeState', () => {
       snapLines: [],
       theme: 'light',
       selectionColor: 0x0d99ffff,
-      primaryColor: 0x7b61ffff,
+      componentSelectionColor: 0x7b61ffff,
     });
     expect(state.marquee).toEqual({ x: 40, y: 30, w: 60, h: 50 });
   });
@@ -27,7 +27,7 @@ describe('buildChromeState', () => {
       ],
       theme: 'dark',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.snapLines).toEqual([
       { axis: 0, value: 12.5 },
@@ -50,7 +50,7 @@ describe('buildChromeState', () => {
       ],
       theme: 'light',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.snapLines).toEqual([
       { axis: 0, value: 150 },
@@ -67,7 +67,7 @@ describe('buildChromeState', () => {
       snapLines: [],
       theme: 'light',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.selection).toEqual([]);
     expect(state.hover).toBeNull();
@@ -85,14 +85,22 @@ describe('buildChromeState', () => {
       snapLines: [],
       theme: 'light',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.cornerHandles).toEqual([]);
   });
 
   it('forwards precomputed corner-radius handles onto the state', () => {
     const cornerHandles = [
-      { x: 10, y: 20, w: 100, h: 50, rotation: 0, radii: [4, 8, 12, 16] as [number, number, number, number] },
+      {
+        x: 10,
+        y: 20,
+        w: 100,
+        h: 50,
+        rotation: 0,
+        skew: 0,
+        radii: [4, 8, 12, 16] as [number, number, number, number],
+      },
     ];
     const state = buildChromeState({
       selection: null,
@@ -102,7 +110,7 @@ describe('buildChromeState', () => {
       cornerHandles,
       theme: 'light',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.cornerHandles).toEqual(cornerHandles);
   });
@@ -115,7 +123,7 @@ describe('buildChromeState', () => {
       snapLines: [],
       theme: 'light',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.measureLines).toEqual([]);
   });
@@ -128,15 +136,31 @@ describe('buildChromeState', () => {
       snapLines: [],
       theme: 'light',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.penGuides).toEqual([]);
   });
 
   it('forwards pen-creation guides (rubber band + hint/connect) onto the wire', () => {
     const penGuides = [
-      { x1: 10, y1: 10, x2: 50, y2: 50, isRubberBand: true, isHint: false, isConnect: false },
-      { x1: 50, y1: 50, x2: 0, y2: 0, isRubberBand: false, isHint: true, isConnect: true },
+      {
+        x1: 10,
+        y1: 10,
+        x2: 50,
+        y2: 50,
+        isRubberBand: true,
+        isHint: false,
+        isConnect: false,
+      },
+      {
+        x1: 50,
+        y1: 50,
+        x2: 0,
+        y2: 0,
+        isRubberBand: false,
+        isHint: true,
+        isConnect: true,
+      },
     ];
     const state = buildChromeState({
       selection: null,
@@ -146,7 +170,7 @@ describe('buildChromeState', () => {
       penGuides,
       theme: 'light',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.penGuides).toEqual(penGuides);
   });
@@ -178,7 +202,7 @@ describe('buildChromeState', () => {
       measureLabels,
       theme: 'light',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.measureLines).toEqual(measureLines);
     // The red numbers ride the labels array (same draw path).
@@ -187,8 +211,8 @@ describe('buildChromeState', () => {
 
   it('forwards precomputed selection records and appends the size badge as a label', () => {
     const selRecord = {
-      bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0 },
-      isComponent: false,
+      bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0, skew: 0 },
+      usesComponentAccent: false,
       isPrimary: true,
       showHandles: true,
       isDropTarget: false,
@@ -207,42 +231,50 @@ describe('buildChromeState', () => {
       text: '100 × 50',
     };
     const state = buildChromeState({
-      selection: { selection: [selRecord], sizeBadge },
+      selection: { selection: [selRecord], sizeBadges: [sizeBadge] },
       hover: null,
       marquee: null,
       snapLines: [],
       theme: 'light',
       selectionColor: 0x0d99ffff,
-      primaryColor: 0x7b61ffff,
+      componentSelectionColor: 0x7b61ffff,
     });
     expect(state.selection).toEqual([selRecord]);
     expect(state.labels).toEqual([sizeBadge]);
   });
 
-  it('forwards selection records without a size badge (badge null)', () => {
+  it('forwards selection records with no size badges', () => {
     const selRecord = {
-      bbox: { x: 0, y: 0, w: 400, h: 400, rotation: 0 },
-      isComponent: false,
+      bbox: { x: 0, y: 0, w: 400, h: 400, rotation: 0, skew: 0 },
+      usesComponentAccent: false,
       isPrimary: false,
       showHandles: false,
       isDropTarget: true,
       handleMask: 0,
     };
     const state = buildChromeState({
-      selection: { selection: [selRecord], sizeBadge: null },
+      selection: { selection: [selRecord], sizeBadges: [] },
       hover: null,
       marquee: null,
       snapLines: [],
       theme: 'light',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.selection).toEqual([selRecord]);
     expect(state.labels).toEqual([]);
   });
 
   it('forwards a precomputed hover box onto the state', () => {
-    const hover = { x: 5, y: 7, w: 80, h: 40, rotation: 0 };
+    const hover = {
+      x: 5,
+      y: 7,
+      w: 80,
+      h: 40,
+      rotation: 0,
+      skew: 0,
+      usesComponentAccent: false,
+    };
     const state = buildChromeState({
       selection: null,
       hover,
@@ -250,21 +282,29 @@ describe('buildChromeState', () => {
       snapLines: [],
       theme: 'light',
       selectionColor: 0x0d99ffff,
-      primaryColor: 0x7b61ffff,
+      componentSelectionColor: 0x7b61ffff,
     });
     expect(state.hover).toEqual(hover);
   });
 
   it('forwards a rotated hover box (rotation preserved)', () => {
-    const hover = { x: 100, y: 100, w: 60, h: 30, rotation: 0.52 };
+    const hover = {
+      x: 100,
+      y: 100,
+      w: 60,
+      h: 30,
+      rotation: 0.52,
+      skew: 0,
+      usesComponentAccent: true,
+    };
     const state = buildChromeState({
-      selection: { selection: [], sizeBadge: null },
+      selection: { selection: [], sizeBadges: [] },
       hover,
       marquee: null,
       snapLines: [],
       theme: 'dark',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.hover).toEqual(hover);
   });
@@ -277,7 +317,7 @@ describe('buildChromeState', () => {
       snapLines: [],
       theme: 'light',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.cursors).toEqual([]);
     expect(state.remoteSelections).toEqual([]);
@@ -298,7 +338,7 @@ describe('buildChromeState', () => {
       remoteCursors,
       theme: 'dark',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.cursors).toEqual(remoteCursors);
   });
@@ -316,8 +356,24 @@ describe('buildChromeState', () => {
       remoteSelections,
       theme: 'dark',
       selectionColor: 0,
-      primaryColor: 0,
+      componentSelectionColor: 0,
     });
     expect(state.remoteSelections).toEqual(remoteSelections);
+  });
+
+  it('forwards persistent Component Set outlines independently of selection', () => {
+    const outlines = [{ x: 10, y: 20, w: 300, h: 180 }];
+    const state = buildChromeState({
+      selection: null,
+      hover: null,
+      componentSetOutlines: outlines,
+      marquee: null,
+      snapLines: [],
+      theme: 'light',
+      selectionColor: 0,
+      componentSelectionColor: 0,
+    });
+
+    expect(state.componentSetOutlines).toEqual(outlines);
   });
 });

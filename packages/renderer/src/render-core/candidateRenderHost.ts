@@ -1,4 +1,4 @@
-import type { ExportReport } from '@repo/engine/export';
+import type { ExportReport, ExportResult } from '@repo/engine/export';
 import type { SceneGraph } from '@repo/engine/scene';
 import type {
   CandidateRendererIdentityV1,
@@ -9,7 +9,7 @@ import type {
   CandidateRenderDiagnosticV1,
   CandidateRenderRootSelectionV1,
 } from './candidateRenderContracts';
-import type { ExportChannel } from './readback/ExportChannel';
+import type { RasterExportNodeOptions } from './readback/ExportChannel';
 import type { FrozenSceneResourceSourceV1 } from './SceneResourceSource';
 import type { SceneRasterizerViewportV1 } from './SceneRasterizer';
 
@@ -72,8 +72,15 @@ export interface SceneRasterizerComposeResultV1 {
   readonly diagnostics: readonly CandidateRenderDiagnosticV1[];
 }
 
+export interface SceneRasterizerExportChannelV1 {
+  exportNode(
+    nodeId: string,
+    options: RasterExportNodeOptions,
+  ): ExportResult | Promise<ExportResult>;
+}
+
 export interface SceneRasterizerCaptureV1 {
-  readonly exportChannel: ExportChannel;
+  readonly exportChannel: SceneRasterizerExportChannelV1;
   composePng(
     roots: readonly SceneRasterizerOrderedRootExportV1[],
     viewport: SceneRasterizerViewportV1,

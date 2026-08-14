@@ -1,57 +1,315 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import type { ExecutionContext } from "../../config/executionProfile.ts";
-import { findUniqueByAccessibleName } from "../core/accessibility/element.ts";
-import type { PointerInput } from "../core/input/input.ts";
-import type { E2ETarget } from "../core/runtime/target.ts";
+import type { ExecutionContext } from '../../config/executionProfile.ts';
+import {
+  elementBounds,
+  findAllElements,
+  findUniqueByAccessibleName,
+  readAccessibleName,
+  waitForUniqueByAccessibleName,
+} from '../core/accessibility/element.ts';
+import { readSerializedValue } from '../core/accessibility/serializedValue.ts';
+import { observedValue, waitUntilValue } from '../core/wait.ts';
+import type { Rect } from '../core/input/input.ts';
+import type { PointerInput } from '../core/input/input.ts';
+import type { E2ETarget } from '../core/runtime/target.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
+import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
 import {
   createPointerTarget,
   type PointerTargetActions,
-} from "./pointerTarget.ts";
-import { createCanvasViewport, type CanvasViewport } from "./viewport.ts";
-import { matchCanvasVisual } from "./visual/matchCanvasVisual.ts";
+} from './pointerTarget.ts';
+import { createCanvasViewport, type CanvasViewport } from './viewport.ts';
+import {
+  readCanvasPixel,
+  type CanvasPixel,
+  type CanvasSamplePoint,
+} from './visual/canvasPixels.ts';
+import { cropPngToRect } from './visual/cropPng.ts';
+import { matchCanvasVisual } from './visual/matchCanvasVisual.ts';
+import { captureCanvasEvidence } from './visual/captureCanvasEvidence.ts';
 
-const CANVAS_NAME = "Canvas";
+const CANVAS_NAME = 'Canvas';
+const CANVAS_VISIBLE_RECT_NAME = 'E2E canvas visible rect';
 
-export async function resolveCanvasRoot(
+export function parseCanvasVisibleRect(serialized: string): Rect {
+  const parsed: unknown = JSON.parse(serialized);
+  if (parsed === null || typeof parsed !== 'object') {
+    throw new Error('E2E canvas visible rect must be an object');
+  }
+  const candidate = parsed as Readonly<Record<string, unknown>>;
+  const { x, y, width, height } = candidate;
+  if (
+    typeof x !== 'number' ||
+    typeof y !== 'number' ||
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    x < 0 ||
+    y < 0 ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    throw new Error(
+      'E2E canvas visible rect must be a positive finite rectangle',
+    );
+  }
+  return Object.freeze({ x, y, width, height });
+}
+
+async function resolveCanvasVisibleBounds(
   target: Readonly<E2ETarget>,
-): Promise<WebdriverIO.Element> {
-  return findUniqueByAccessibleName(target, CANVAS_NAME, browser);
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Rect> {
+  const surface = await elementBounds(
+    await resolveCanvasRoot(target, automationProfile),
+  );
+  const reported = await readSerializedValue(
+    await waitForUniqueByAccessibleName(
+      target,
+      automationProfile,
+      CANVAS_VISIBLE_RECT_NAME,
+    ),
+    parseCanvasVisibleRect,
+  );
+  return Object.freeze({
+    x: surface.x + reported.x,
+    y: surface.y + reported.y,
+    width: reported.width,
+    height: reported.height,
+  });
 }
 
 /**
- * Resolve the single element with accessible `name` INSIDE the canvas root. The
- * one canvas-scoped lookup shared by scene nodes (`node.ts`) and on-canvas
- * contextual controls (`handles.ts`) so both use the exact same accessible-name
- * resolver, scoped identically.
+ * One immediate Canvas lookup for callers that already own an observable wait.
+ */
+export async function findCanvasRoot(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<WebdriverIO.Element> {
+  return findUniqueByAccessibleName(
+    target,
+    automationProfile,
+    CANVAS_NAME,
+    browser,
+  );
+}
+
+/**
+ * Resolve the Canvas as a stable action prerequisite, tolerating a transient
+ * empty accessibility snapshot after an editor transition.
+ */
+export async function resolveCanvasRoot(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<WebdriverIO.Element> {
+  return waitForUniqueByAccessibleName(target, automationProfile, CANVAS_NAME);
+}
+
+/**
+ * Resolve the single contextual control with accessible `name` inside the
+ * canvas root.
  */
 export async function resolveCanvasNamed(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<WebdriverIO.Element> {
-  const root = await resolveCanvasRoot(target);
-  return findUniqueByAccessibleName(target, name, root);
+  const root = await resolveCanvasRoot(target, automationProfile);
+  return findUniqueByAccessibleName(target, automationProfile, name, root);
+}
+
+/**
+ * The scene node with this accessible name, waiting for the mirror to publish it.
+ *
+ * The mirror is rebuilt from the document, so a query issued while an edit is
+ * still propagating can see the tree without the node in it. That is not the
+ * node being absent — it is the observation being early — so this waits the way
+ * every other harness observation does instead of failing on the first miss.
+ * A name that never appears still fails, with the count it kept seeing.
+ */
+export async function resolveCanvasNode(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<WebdriverIO.Element> {
+  const result = await waitUntilValue(
+    async () =>
+      observedValue(await queryCanvasNode(target, automationProfile, name)),
+    (observed) => observed.kind === 'found',
+    { description: `canvas node named ${JSON.stringify(name)}` },
+  );
+  if (result.kind !== 'found') {
+    throw new Error(`Expected one accessible name ${JSON.stringify(name)}`);
+  }
+  return result.element;
+}
+
+async function queryCanvasNode(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<
+  | { readonly kind: 'found'; readonly element: WebdriverIO.Element }
+  | { readonly kind: 'missing' }
+> {
+  const adapter = accessibilityAdapterKey(target, automationProfile);
+  if (adapter !== 'web-aria') {
+    return {
+      kind: 'found',
+      element: await findUniqueByAccessibleName(
+        target,
+        automationProfile,
+        name,
+        await resolveCanvasRoot(target, automationProfile),
+      ),
+    } as const;
+  }
+
+  // WebKit can return a fresh element reference for the same ARIA root and then
+  // inconsistently resolve its descendant query as empty. One document-scoped
+  // CSS query expresses the same Canvas → scene-tree relationship atomically.
+  const treeItems = await findAllElements<WebdriverIO.Element>(
+    browser,
+    '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+  );
+  const names = await Promise.all(
+    treeItems.map((element) =>
+      readAccessibleName(target, automationProfile, element),
+    ),
+  );
+  const matches = treeItems.filter((_, index) => names[index] === name);
+
+  // AMBIGUOUS is fatal and NOT-YET is not. Two nodes answering to one name is a
+  // scene the test cannot mean, and no amount of waiting resolves it; zero is
+  // the ordinary case of asking while the mirror is still catching up.
+  if (matches.length > 1) {
+    throw new Error(
+      `Expected one accessible name ${JSON.stringify(name)}, found ${matches.length}`,
+    );
+  }
+  const match = matches[0];
+  if (match === undefined) {
+    return { kind: 'missing' } as const;
+  }
+  return { kind: 'found', element: match } as const;
 }
 
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
   matchVisual(tag: string): Promise<void>;
+  /** Save non-baseline visual evidence under this execution's artifact root. */
+  captureEvidence(tag: string): Promise<void>;
+  capturePng(): Promise<Buffer>;
+  /** Capture one fixed screen-space rectangle across live and committed frames. */
+  captureRectPng(screenRect: Rect): Promise<Buffer>;
+  captureNodePng(name: string, padding?: number): Promise<Buffer>;
+  /**
+   * The colour the renderer actually produced inside the named canvas node —
+   * `captureNodePng` sampled at one point. Unlike every other observation the
+   * harness offers, this one fails when the model is right and the pixels are
+   * missing.
+   */
+  nodePixel(
+    name: string,
+    options?: { at?: CanvasSamplePoint; padding?: number },
+  ): Promise<CanvasPixel>;
+  /** The colour at a point of the whole canvas — used for a bare-canvas reference. */
+  canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel>;
 }
 
 export function createEditorCanvas(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: PointerInput,
   execution: ExecutionContext,
 ): CanvasHarness {
-  const viewport = createCanvasViewport(() => resolveCanvasRoot(target));
+  const viewport = createCanvasViewport(
+    () => resolveCanvasRoot(target, automationProfile),
+    () => resolveCanvasVisibleBounds(target, automationProfile),
+  );
   return Object.freeze({
     ...viewport,
     ...createPointerTarget(viewport.bounds, input),
     async matchVisual(tag: string): Promise<void> {
       await matchCanvasVisual(
         target,
+        automationProfile,
         execution,
-        await resolveCanvasRoot(target),
+        await resolveCanvasRoot(target, automationProfile),
         tag,
+      );
+    },
+    async captureEvidence(tag: string): Promise<void> {
+      await captureCanvasEvidence(
+        execution,
+        await resolveCanvasRoot(target, automationProfile),
+        tag,
+      );
+    },
+    async capturePng(): Promise<Buffer> {
+      return Buffer.from(
+        await browser.takeElementScreenshot(
+          (await resolveCanvasRoot(target, automationProfile)).elementId,
+        ),
+        'base64',
+      );
+    },
+    async captureRectPng(screenRect: Rect): Promise<Buffer> {
+      const root = await resolveCanvasRoot(target, automationProfile);
+      const [rootBounds, screenshot] = await Promise.all([
+        elementBounds(root),
+        browser.takeElementScreenshot(root.elementId),
+      ]);
+      return cropPngToRect(
+        Buffer.from(screenshot, 'base64'),
+        rootBounds,
+        screenRect,
+      );
+    },
+    async captureNodePng(name: string, padding = 0): Promise<Buffer> {
+      const [root, node] = await Promise.all([
+        resolveCanvasRoot(target, automationProfile),
+        resolveCanvasNode(target, automationProfile, name),
+      ]);
+      const [rootBounds, nodeBounds, screenshot] = await Promise.all([
+        elementBounds(root),
+        elementBounds(node),
+        browser.takeElementScreenshot(root.elementId),
+      ]);
+      return cropPngToRect(
+        Buffer.from(screenshot, 'base64'),
+        rootBounds,
+        nodeBounds,
+        padding,
+      );
+    },
+    async nodePixel(
+      name: string,
+      options: { at?: CanvasSamplePoint; padding?: number } = {},
+    ): Promise<CanvasPixel> {
+      return readCanvasPixel(
+        await this.captureNodePng(name, options.padding),
+        options.at,
+      );
+    },
+    async canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel> {
+      // Sampled inside the VISIBLE canvas rect, not the canvas element. The
+      // surface spans the whole window and the editor panels sit on top of it,
+      // so a fraction of the element lands on a panel — which reads as a
+      // plausible near-white colour and quietly turns a bare-canvas reference
+      // into a reference for the left rail.
+      const root = await resolveCanvasRoot(target, automationProfile);
+      const [rootBounds, visible, screenshot] = await Promise.all([
+        elementBounds(root),
+        viewport.bounds(),
+        browser.takeElementScreenshot(root.elementId),
+      ]);
+      return readCanvasPixel(
+        cropPngToRect(Buffer.from(screenshot, 'base64'), rootBounds, visible),
+        at,
       );
     },
   });

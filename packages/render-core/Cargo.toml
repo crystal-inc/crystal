@@ -23,6 +23,12 @@ skia-safe = { version = "0.97", features = ["gl", "textlayout"] }
 # Non-optional so `cargo check --target wasm32-unknown-emscripten` keeps krilla +
 # its whole dep tree compiling on the web target alongside the native build.
 krilla = { version = "=0.8.2", default-features = false, features = ["raster-images"] }
+# Header-only dimensions probe used to reject oversized encoded PDF assets
+# before Skia performs a full pixel decode.
+imagesize = "0.14.0"
+
+[patch.crates-io]
+krilla = { path = "vendor/krilla" }
 
 [build-dependencies]
 sha2 = "=0.10.9"

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createNode } from '../../src/nodes';
-import { createStandaloneSceneGraph } from '../../src/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode as createNode,
+} from '../../src/testing';
 import { assertNativeSceneLimit } from '../../src/serialization/nativeSceneLimitValidation';
 import {
   createNativeSceneResourceBundle,
@@ -61,7 +63,7 @@ describe('native scene locked limit boundaries', () => {
         snapshotNode(`node-${index}`, index === 0 ? null : 'node-0'),
     );
     const nodeSnapshot = {
-      schemaVersion: 1,
+      schemaVersion: 3,
       rootIds: ['node-0'],
       nodes: nodesAtLimit,
     };
@@ -80,14 +82,14 @@ describe('native scene locked limit boundaries', () => {
     const rootNodes = rootsAtLimit.map((id) => snapshotNode(id));
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 1,
+        schemaVersion: 3,
         nodes: rootNodes,
         rootIds: rootsAtLimit,
       }),
     ).not.toThrow();
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 1,
+        schemaVersion: 3,
         nodes: [...rootNodes, snapshotNode('root-over-limit')],
         rootIds: [...rootsAtLimit, 'root-over-limit'],
       }),
@@ -103,14 +105,14 @@ describe('native scene locked limit boundaries', () => {
     );
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 1,
+        schemaVersion: 3,
         nodes: depthNodes,
         rootIds: ['depth-0'],
       }),
     ).not.toThrow();
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 1,
+        schemaVersion: 3,
         nodes: [
           ...depthNodes,
           snapshotNode(
@@ -126,14 +128,14 @@ describe('native scene locked limit boundaries', () => {
     stringNode.name = 'x'.repeat(NATIVE_SCENE_SNAPSHOT_LIMITS.maxStringLength);
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 1,
+        schemaVersion: 3,
         nodes: [stringNode],
         rootIds: ['string'],
       }),
     ).not.toThrow();
     expect(() =>
       parseNativeSceneSnapshot({
-        schemaVersion: 1,
+        schemaVersion: 3,
         nodes: [
           {
             ...stringNode,

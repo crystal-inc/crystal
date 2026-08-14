@@ -9,17 +9,33 @@ use super::consts::{
     PEN_CONNECT_CROSS_HALF_PX, PEN_CONNECT_CROSS_STROKE_PX, PEN_HINT_RING_RADIUS_PX,
     PEN_HINT_RING_STROKE_PX, PEN_RUBBER_BAND_ALPHA,
 };
-use super::project::world_to_device;
+use super::project::{box_centered_to_world, world_to_device};
 use crate::render::Viewport;
 use crate::scene::chrome_state::{ChromeCornerHandles, ChromePathVertex, ChromePenGuide};
 use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
+
+pub(super) fn corner_handle_world_position(
+    ch: &ChromeCornerHandles,
+    index: usize,
+    world_floor: f32,
+) -> (f32, f32) {
+    let b = &ch.bbox;
+    let max_radius = b.w.min(b.h) * 0.5;
+    let radius = ch.radii[index].clamp(0.0, max_radius);
+    let offset = radius.max(world_floor);
+    let (frac_x, frac_y) = CORNER_FRACS[index];
+    let (dir_x, dir_y) = CORNER_INWARD_DIRS[index];
+    let local_x = (frac_x - 0.5) * b.w + dir_x * offset;
+    let local_y = (frac_y - 0.5) * b.h + dir_y * offset;
+    box_centered_to_world(b, local_x, local_y)
+}
 
 /// Draw the four corner-radius drag handles for a single rounded node. Each
 /// handle is a small white circle (selection-color hairline border) inset from
 /// its corner along the inward diagonal. The inset math is RENDER-side (the wire
 /// carries pure world geometry): `offset = max(clamp(r_i, 0, min(w,h)/2),
 /// 16px/scale)` so a near-zero-radius corner still shows a handle a constant 16
-/// SCREEN-px inside. The local handle point is rotated about the box center in
+/// SCREEN-px inside. The local handle point is sheared and rotated about the box center in
 /// WORLD space, then projected with the SAME `world_to_device` as everything
 /// else (no swim). Circle radius is constant device px (`* dpr`) and matches the
 /// TS chrome projection geometry.
@@ -30,11 +46,6 @@ pub(super) fn draw_corner_handles(
     accent: Color,
     dpr: f32,
 ) {
-    let b = &ch.bbox;
-    let cx = b.x + b.w * 0.5;
-    let cy = b.y + b.h * 0.5;
-    let (sin, cos) = b.rotation.sin_cos();
-
     // `scale` drives the world floor; guard against a non-positive scale so the
     // floor stays finite (the projection factor folds dpr in separately).
     let scale = if vp.scale.is_finite() && vp.scale > 0.0 {
@@ -43,8 +54,6 @@ pub(super) fn draw_corner_handles(
         1.0
     };
     let world_floor = CORNER_HANDLE_MIN_OFFSET_PX / scale;
-    let max_radius = b.w.min(b.h) * 0.5;
-
     let circle_r = CORNER_HANDLE_RADIUS_PX * dpr;
 
     let mut fill = Paint::default();
@@ -59,16 +68,7 @@ pub(super) fn draw_corner_handles(
     border.set_stroke_width(HAIRLINE_PX * dpr);
 
     for i in 0..4 {
-        let r = ch.radii[i].clamp(0.0, max_radius);
-        let offset = r.max(world_floor);
-        let (frac_x, frac_y) = CORNER_FRACS[i];
-        let (dir_x, dir_y) = CORNER_INWARD_DIRS[i];
-        // Corner position relative to the box center, then inset inward.
-        let local_x = (frac_x - 0.5) * b.w + dir_x * offset;
-        let local_y = (frac_y - 0.5) * b.h + dir_y * offset;
-        // Rotate about the center in world space, then project to device px.
-        let wx = cx + local_x * cos - local_y * sin;
-        let wy = cy + local_x * sin + local_y * cos;
+        let (wx, wy) = corner_handle_world_position(ch, i, world_floor);
         let (px, py) = world_to_device(wx, wy, vp);
         canvas.draw_circle((px, py), circle_r, &fill);
         canvas.draw_circle((px, py), circle_r, &border);

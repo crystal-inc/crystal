@@ -1,15 +1,35 @@
 import { describe, it, expect } from 'vitest';
-import { getCreationConfigByType, createNode } from '@repo/engine/nodes';
+import { getCreationDefinitionByType, createNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { maybeCleanupNode } from '@repo/engine/operations';
 
 describe('CreationHandler click-create config plumbing', () => {
-  it('rect clickCreateSize is 100x100 (regression guard)', () => {
-    expect(getCreationConfigByType('rect').clickCreateSize).toEqual({ width: 100, height: 100 });
+  it('rect uses viewport-box creation interaction', () => {
+    expect(getCreationDefinitionByType('rect').interaction).toEqual({
+      kind: 'viewport-box',
+      click: {
+        size: {
+          kind: 'responsive-max',
+          maxSize: { width: 100, height: 100 },
+        },
+        anchor: 'center',
+      },
+      drag: { geometry: 'bounds' },
+    });
   });
 
-  it('text clickCreateSize is 0x24 (regression guard)', () => {
-    expect(getCreationConfigByType('text').clickCreateSize).toEqual({ width: 0, height: 24 });
+  it('text uses content-driven auto-both click and fixed bounds drag interaction', () => {
+    expect(getCreationDefinitionByType('text').interaction).toEqual({
+      kind: 'text-box',
+      click: {
+        layout: 'content-driven',
+        autoResize: 'auto-both',
+      },
+      drag: {
+        geometry: 'bounds',
+        autoResize: 'fixed',
+      },
+    });
   });
 });
 
@@ -19,7 +39,9 @@ describe('CreationHandler.finalize cleanup contract', () => {
   // that somehow lands in the graph after creation is removed by the cleanup.
   it('zero-width rect is removed by maybeCleanupNode', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     graph.addNode(node);
     // Drive to zero post-add to bypass any factory-side validation.
     graph.updateComponent(node.id, 'transform', { width: 0 });
@@ -29,7 +51,9 @@ describe('CreationHandler.finalize cleanup contract', () => {
 
   it('healthy rect is kept by maybeCleanupNode', () => {
     const graph = createStandaloneSceneGraph();
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     graph.addNode(node);
     expect(maybeCleanupNode(graph, node.id)).toBe(false);
     expect(graph.getNode(node.id)).toBeDefined();

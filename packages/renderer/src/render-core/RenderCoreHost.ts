@@ -1,7 +1,7 @@
 // packages/renderer/src/render-core/RenderCoreHost.ts
 import type { RGBA } from '@repo/paint';
 import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
-import type { RenderCoreExportExports, RenderCoreAsyncExport } from './readback/ExportChannel';
+import type { ExportTransport, RenderCoreExportExports } from './readback/ExportChannel';
 
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
@@ -12,12 +12,13 @@ import type { RenderCoreExportExports, RenderCoreAsyncExport } from './readback/
  *
  * Implementations:
  *   - the WASM wrapper (web host, sync and in-process),
- *   - a future `TauriRenderCoreHost` (IPC to the native RenderHost — voids
- *     fire-and-forget, value reads answered from a background-warmed cache).
+ *   - `TauriRenderCoreHost` (IPC to the native RenderHost — per-frame pushes
+ *     buffered into one frame commit, value reads answered from a
+ *     background-warmed cache).
  *
  * Async tolerance: `applyDeltas` and `samplePixel` may return Promises on an IPC
- * host; every other method is fire-and-forget (void) or sync-or-null by
- * contract. The engine treats a Promise `applyDeltas` as optimistic success for
+ * host; every other
+ * method is fire-and-forget (void) or sync-or-null by contract. The engine treats a Promise `applyDeltas` as optimistic success for
  * the current frame and routes a LATE negative code into its recovery ladder on
  * the next frame (see `RenderCoreCanvasEngine.applyDeltaWithRecovery`).
  */
@@ -48,7 +49,19 @@ export interface RenderCoreHost {
   setDebugTiles?(on: boolean): void;
   /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe. Optional. */
   setPhantomCheck?(on: boolean): void;
-  /** Render one frame. Returns 0 = Full, 1 = Partial, -1 = uninit, -2 = background not supplied. */
+  /**
+   * End the frame. Returns 0 = Full, 1 = Partial, -1 = uninit, -2 = background
+   * not supplied.
+   *
+   * In-process, this IS the frame: the core paints within `budgetMs` and reports
+   * whether the tile schedule drained, which is what `settleToFull` drives and
+   * what re-arms a Partial. An IPC host cannot answer that question — the render
+   * thread owns its own timeslicing on the far side — so it treats this as the
+   * FRAME BOUNDARY (shipping the frame it buffered) and always reports Full.
+   * Consumers that need a drained schedule must therefore be in-process, or ask
+   * the far side for one explicitly; `settleToFull` is a no-op on an IPC host by
+   * construction, not by accident.
+   */
   render(nowMs: number, budgetMs: number): number;
   /** Push the per-frame chrome buffer (encoded by `serializeChrome`). Empty clears. */
   setChrome(bytes: Uint8Array): void;
@@ -56,7 +69,14 @@ export interface RenderCoreHost {
   setBackground(bgColor: number, dotColor: number, pattern: number): void;
   /** Set a per-node drag override (interned id, world translation). */
   setModifier(internedId: number, tx: number, ty: number): void;
-  /** Set a per-node full-box override (interned id, LOCAL box + rotation°). */
+  /**
+   * Set a per-node full-box override (interned id, LOCAL box + rotation° +
+   * shear° + mirror bit) — the resize / rotate / scale gesture in flight.
+   * REPLACES the committed local box wholesale: a multi-selection resize shears
+   * a member that sits at an angle to the selection box and mirrors it once the
+   * drag passes the anchor, so a box without those two fields would preview a
+   * rectangle for a parallelogram and no reflection at all.
+   */
   setModifierBox(
     internedId: number,
     x: number,
@@ -64,18 +84,21 @@ export interface RenderCoreHost {
     w: number,
     h: number,
     rotation: number,
+    skew: number,
+    flipHorizontal: boolean,
   ): void;
   /** Set a per-node corner-radius override (interned id, [tl, tr, br, bl]). */
   setModifierCorner(internedId: number, r0: number, r1: number, r2: number, r3: number): void;
   /** Drop all gesture overrides. */
   cleanModifiers(): void;
   /**
-   * Register a font face's TTF bytes under the serializer's `fontId` (the font
-   * channel — bytes do NOT travel in the scene delta). Keyed on
-   * `{fontId}-{weight}-{style}` so a span carrying `fontId` resolves to it.
+   * Register one physical font face under the serializer's logical `familyId`.
+   * Font bytes travel on this separate channel rather than in the scene delta;
+   * distinct `faceId`s let one logical family retain all unicode subsets.
    */
   registerFont(
-    fontId: number,
+    familyId: number,
+    faceId: number,
     bytes: Uint8Array,
     opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
   ): void;
@@ -135,18 +158,12 @@ export interface RenderCoreHost {
    */
   teardown(): void;
   /**
-   * Raster-export exports (`export_node` / `export_node_len`) the host injects so
-   * `RenderCoreCanvasEngine.getExportChannel()` can build an `ExportChannel`.
-   * Optional — a host that can't export a node subtree (e.g. an older build)
-   * omits it and `getExportChannel()` degrades to `null`.
+   * Raster-export exports (`export_node` / `export_status` / `export_take`) the
+   * host injects so `RenderCoreCanvasEngine.getExportChannel()` can build an
+   * `ExportChannel`. Optional — a host that can't export a node subtree (e.g. an
+   * older build) omits it and `getExportChannel()` degrades to `null`.
    */
   rasterExport?: RenderCoreExportExports;
-  /**
-   * Async raster export for the NATIVE (Tauri/Metal) host — the `export_node`
-   * IPC round-trip returns a `Promise<Uint8Array | null>` (no shared heap). The
-   * wasm host provides the sync `rasterExport` above instead;
-   * `RenderCoreCanvasEngine.getExportChannel()` prefers whichever this host
-   * carries and builds a sync or async `ExportChannel` accordingly.
-   */
-  asyncRasterExport?: RenderCoreAsyncExport;
+  /** Addressed export transport supplied by an IPC host. */
+  exportTransport?: ExportTransport;
 }

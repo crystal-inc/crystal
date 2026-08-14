@@ -100,6 +100,7 @@ export class LocalScene implements LocalSceneView {
     const capability: OwnedLocalScene = {
       owner,
       getEffectiveNode: (id) => this.getEffectiveNode(id),
+      getEffectiveParent: (id) => this.getEffectiveParent(id),
       isEmpty: () => {
         const state = this.owners.get(owner);
         return state === undefined || stateIsEmpty(state);
@@ -573,6 +574,10 @@ export class LocalScene implements LocalSceneView {
 
   getNode(id: NodeId): BaseNode | undefined {
     return this.effectiveGhost(id);
+  }
+
+  getNodeLive(id: NodeId): BaseNode | undefined {
+    return this.getNode(id);
   }
 
   hasGhost(id: NodeId): boolean {

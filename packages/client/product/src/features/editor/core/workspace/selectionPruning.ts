@@ -15,46 +15,89 @@
  * production does.
  */
 
+import {
+  resolveSceneTarget,
+  type ComponentIndexReader,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import type { SceneGraph } from '@repo/workspace';
 import { useSelectionStore } from '../stores/selection';
 import { useEditingStore } from '../stores/editing';
+import { sceneSelectionTargets } from '../selection/sceneSelection';
 
 /**
- * Subscribe to scene-graph structure changes and prune dangling ids out of
- * the selection + editing stores. Returns an unsubscribe function.
+ * Page-qualified inputs needed to reconcile exact instance-layer paths through
+ * the canonical Engine resolver.
  */
-export function attachSelectionPruning(sceneGraph: SceneGraph): () => void {
-  return sceneGraph.subscribeStructure(({ removed }) => {
-    if (removed.length === 0) return;
-    const removedSet = new Set(removed);
-    const selection = useSelectionStore.getState();
+export interface SelectionPruningScope {
+  readonly pageId: string;
+  readonly sceneGraph: SceneGraph;
+  readonly components: ComponentIndexReader;
+  readonly isSelectionScope?: () => boolean;
+}
 
-    // selectedIds — rebuild without removed ids if any of them were selected.
-    let hadSelection = false;
-    for (const id of selection.selectedIds) {
-      if (removedSet.has(id)) { hadSelection = true; break; }
-    }
-    if (hadSelection) {
-      const next = [...selection.selectedIds].filter((id) => !removedSet.has(id));
-      selection.setSelection(next);
-    }
+function targetResolves(
+  scope: SelectionPruningScope,
+  target: SceneTarget,
+): boolean {
+  return (
+    resolveSceneTarget({
+      pageId: scope.pageId,
+      graph: scope.sceneGraph,
+      components: scope.components,
+      target,
+    }) !== undefined
+  );
+}
 
-    // hoveredId / editingPathId — null out if their target went away.
-    if (selection.hoveredId && removedSet.has(selection.hoveredId)) {
-      selection.setHovered(null);
-    }
-    if (selection.editingPathId && removedSet.has(selection.editingPathId)) {
-      selection.setEditingPathId(null);
-    }
+function reconcileExactTargets(scope: SelectionPruningScope): void {
+  const selection = useSelectionStore.getState();
+  const targets = sceneSelectionTargets(selection.selection);
+  const nextTargets = targets.filter((target) => targetResolves(scope, target));
+  if (nextTargets.length !== targets.length) {
+    selection.setSelection(nextTargets);
+  }
+  if (
+    selection.hoveredTarget &&
+    !targetResolves(scope, selection.hoveredTarget)
+  ) {
+    selection.setHovered(null);
+  }
+}
 
-    // editing.nodeId — exit editing mode if the edited node was removed.
-    // Silent: the external action that removed the node already owns the
-    // undo entry; stacking a separate "Exit editing" entry on top would
-    // create undo noise (and on cmd+z would re-enter editing on a
-    // mid-removal node).
-    const editing = useEditingStore.getState();
-    if (editing.nodeId && removedSet.has(editing.nodeId)) {
-      editing.exitEditingSilently();
-    }
+/**
+ * Subscribe to scene changes and prune dangling exact targets plus concrete
+ * editing ids. Returns an unsubscribe function.
+ */
+export function attachSelectionPruning(
+  scope: SelectionPruningScope,
+): () => void {
+  const structureUnsubscribe = scope.sceneGraph.subscribeStructure(
+    ({ removed }) => {
+      if (removed.length === 0) return;
+      const removedSet = new Set(removed);
+      const selection = useSelectionStore.getState();
+      if (selection.editingPathId && removedSet.has(selection.editingPathId)) {
+        selection.setEditingPathId(null);
+      }
+
+      // editing.nodeId — exit editing mode if the edited node was removed.
+      // Silent: the external action that removed the node already owns the
+      // undo entry; stacking a separate "Exit editing" entry on top would
+      // create undo noise (and on cmd+z would re-enter editing on a
+      // mid-removal node).
+      const editing = useEditingStore.getState();
+      if (editing.nodeId && removedSet.has(editing.nodeId)) {
+        editing.exitEditingSilently();
+      }
+    },
+  );
+  const graphUnsubscribe = scope.sceneGraph.subscribeAll(() => {
+    if (scope.isSelectionScope?.() === false) return;
+    reconcileExactTargets(scope);
   });
+  return () => {
+    graphUnsubscribe();
+    structureUnsubscribe();
+  };
 }

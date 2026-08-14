@@ -2,6 +2,7 @@ import type { ExportSetting } from '@repo/engine/nodes';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { runExport } from '@/features/editor/core/operations/runExport';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /** Quick single-format export when a node has no configured settings — a vector
  *  SVG (the always-available format). */
@@ -15,7 +16,7 @@ const DEFAULT_QUICK_EXPORT: ExportSetting = { format: 'svg', scale: 1, suffix: '
  * reports never-silently).
  */
 export async function exportSelectionFromContext(): Promise<void> {
-  const { selectedIds } = useSelectionStore.getState();
+  const selectedIds = sceneSelectionNodeIds(useSelectionStore.getState().selection);
   if (selectedIds.size === 0) return;
 
   const graph = requireGraph();

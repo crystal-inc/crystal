@@ -1,0 +1,60 @@
+use super::state::with_state_mut;
+
+#[no_mangle]
+pub extern "C" fn register_asset(id: u32, ptr: *const u8, len: usize) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.register_asset(id, bytes);
+        }
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn register_asset_rgba(id: u32, ptr: *const u8, len: usize, w: u32, h: u32) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    let rgba = unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec();
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.register_asset_rgba(id, rgba, w, h);
+        }
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn unregister_asset(id: u32) {
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.unregister_asset(id);
+        }
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn register_font(
+    family_id: u32,
+    face_id: u32,
+    ptr: *const u8,
+    len: usize,
+    weight: u32,
+    style: u8,
+    flags: u8,
+) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.register_font(family_id, face_id, bytes, weight, style, flags);
+        }
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn unregister_font(_id: u32, _weight: u32, _style: u8) {}

@@ -1,8 +1,10 @@
 import { uniformValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createTestNode,
+  createStandaloneSceneGraph,
+} from '@repo/engine/testing';
 import type { BaseNode } from '@repo/engine/nodes';
-import { createNode } from '@repo/engine/nodes';
 import { planCompositeBindings } from '@/features/editor/core/operations/values/composite';
 
 /**
@@ -16,14 +18,17 @@ function freshGraph() {
   return createStandaloneSceneGraph();
 }
 
-function addRect(graph: ReturnType<typeof freshGraph>, overrides?: Parameters<typeof createNode>[2]): BaseNode {
-  const node = createNode('rect', overrides);
+function addRect(
+  graph: ReturnType<typeof freshGraph>,
+  overrides?: Parameters<typeof createTestNode>[1],
+): BaseNode {
+  const node = createTestNode('rect', overrides);
   graph.addNode(node);
   return graph.getNode(node.id)!;
 }
 
 function addText(graph: ReturnType<typeof freshGraph>): BaseNode {
-  const node = createNode('text');
+  const node = createTestNode('text');
   graph.addNode(node);
   return graph.getNode(node.id)!;
 }
@@ -51,7 +56,8 @@ describe('planCompositeBindings — typography', () => {
     expect(plan.every((leg) => leg.target.kind === 'text')).toBe(true);
     // subField === target.field for typography (1:1 mapping).
     for (const leg of plan) {
-      if (leg.target.kind === 'text') expect(leg.target.field).toBe(leg.subField);
+      if (leg.target.kind === 'text')
+        expect(leg.target.field).toBe(leg.subField);
     }
   });
 
@@ -114,7 +120,10 @@ describe('planCompositeBindings — border', () => {
     });
     const plan = planCompositeBindings(node, 'border');
     expect(plan).toHaveLength(2);
-    if (plan[0]?.target.kind === 'stroke' && plan[1]?.target.kind === 'stroke') {
+    if (
+      plan[0]?.target.kind === 'stroke' &&
+      plan[1]?.target.kind === 'stroke'
+    ) {
       // The same generated key is reused across both legs (it points at the
       // same stroke).
       expect(plan[0].target.strokeKey).toBe(plan[1].target.strokeKey);
@@ -130,10 +139,9 @@ describe('planCompositeBindings — boxShadow', () => {
         effects: [
           {
             referenceId: 'effect-A',
-            type: 'drop-shadow',
+            type: 'dropShadow',
             color: { r: 0, g: 0, b: 0, a: 0.25 },
             offset: { x: 0, y: 4 },
-            blur: 8,
             radius: 8,
             spread: 0,
             visible: true,
@@ -148,14 +156,18 @@ describe('planCompositeBindings — boxShadow', () => {
     const fields = plan.map((leg) => leg.subField).sort();
     expect(fields).toEqual(['blur', 'color', 'spread', 'x', 'y']);
     const keys = new Set(
-      plan.flatMap((leg) => (leg.target.kind === 'effect' ? [leg.target.effectKey] : [])),
+      plan.flatMap((leg) =>
+        leg.target.kind === 'effect' ? [leg.target.effectKey] : [],
+      ),
     );
     expect(keys.size).toBe(1);
     expect(keys.has('effect-A')).toBe(true);
   });
 
   it('returns an empty plan when the node has no effect', () => {
-    expect(planCompositeBindings(addRect(freshGraph()), 'boxShadow')).toEqual([]);
+    expect(planCompositeBindings(addRect(freshGraph()), 'boxShadow')).toEqual(
+      [],
+    );
   });
 });
 

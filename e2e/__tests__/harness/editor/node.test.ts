@@ -5,6 +5,7 @@ import { _setGlobal } from "@wdio/globals";
 
 import { createEditorNode } from "../../../harness/editor/node.ts";
 import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
+import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
 import {
   exercisePointerTarget,
   expectedPointerTargetCalls,
@@ -15,24 +16,46 @@ import {
 
 const unusedInput = noopPointerInput();
 
-test("editor node is validated once but re-queries its scoped AX element for every observation", async () => {
+test("web editor node resolves the canvas scene treeitem by its accessible name", async () => {
   let generation = 1;
   const nodeElements = {
-    1: { elementId: "node-1" },
-    2: { elementId: "node-2" },
-  } as const;
-  const canvasRoot = {
-    async $$(selector: string) {
-      assert.equal(selector, "aria/Movable rectangle");
-      return [nodeElements[generation as 1 | 2]];
+    1: {
+      elementId: "node-1",
+      async getAttribute(name: string) {
+        assert.equal(name, "aria-label");
+        return "Movable rectangle";
+      },
+      async execute() {
+        return JSON.stringify({ x: 20, y: 40, width: 60, height: 80 });
+      },
     },
-  };
+    2: {
+      elementId: "node-2",
+      async getAttribute(name: string) {
+        assert.equal(name, "aria-label");
+        return "Movable rectangle";
+      },
+      async execute() {
+        return JSON.stringify({ x: 220, y: 240, width: 60, height: 80 });
+      },
+    },
+  } as const;
   _setGlobal(
     "browser",
     {
+      async waitUntil(condition: () => Promise<boolean>) {
+        // The scene mirror is queried through an observable wait, so a stub of
+        // the canvas has to answer one: poll until the node shows up, exactly
+        // as WDIO does, and let a fatal observation break out on its own.
+        while (!(await condition())) {}
+        return true;
+      },
       async $$(selector: string) {
-        assert.equal(selector, "aria/Canvas");
-        return [canvasRoot];
+        assert.equal(
+          selector,
+          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+        );
+        return [nodeElements[generation as 1 | 2]];
       },
       async getElementRect(elementId: string) {
         return elementId === "node-1"
@@ -45,37 +68,55 @@ test("editor node is validated once but re-queries its scoped AX element for eve
 
   const node = await createEditorNode(
     WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
     unusedInput,
     "Movable rectangle",
   );
   generation = 2;
 
   assert.deepEqual(await node.bounds(), {
-    x: 110,
-    y: 120,
-    width: 30,
-    height: 40,
+    x: 220,
+    y: 240,
+    width: 60,
+    height: 80,
   });
 });
 
 test("editor node rejects an ambiguous name inside Canvas", async () => {
-  const canvasRoot = {
-    async $$() {
-      return [Symbol("first"), Symbol("second")];
+  const duplicate = {
+    async getAttribute(name: string) {
+      assert.equal(name, "aria-label");
+      return "Duplicate";
     },
   };
   _setGlobal(
     "browser",
     {
-      async $$() {
-        return [canvasRoot];
+      async waitUntil(condition: () => Promise<boolean>) {
+        // The scene mirror is queried through an observable wait, so a stub of
+        // the canvas has to answer one: poll until the node shows up, exactly
+        // as WDIO does, and let a fatal observation break out on its own.
+        while (!(await condition())) {}
+        return true;
+      },
+      async $$(selector: string) {
+        assert.equal(
+          selector,
+          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+        );
+        return [duplicate, duplicate];
       },
     },
     false,
   );
 
   await assert.rejects(
-    createEditorNode(WEB_TARGET, unusedInput, "Duplicate"),
+    createEditorNode(
+      WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
+      unusedInput,
+      "Duplicate",
+    ),
     /Expected one accessible name "Duplicate", found 2/,
   );
 });
@@ -91,30 +132,46 @@ test("an editor node re-resolves bounds once for every shared physical action", 
       height: 40,
     }),
   );
-  const canvasRoot = {
-    async $$(selector: string) {
-      assert.equal(selector, "aria/Movable rectangle");
-      const resolution = namedResolutions++;
-      return [{ elementId: `node-${resolution}` }];
-    },
-  };
   _setGlobal(
     "browser",
     {
-      async $$(selector: string) {
-        assert.equal(selector, "aria/Canvas");
-        return [canvasRoot];
+      async waitUntil(condition: () => Promise<boolean>) {
+        // The scene mirror is queried through an observable wait, so a stub of
+        // the canvas has to answer one: poll until the node shows up, exactly
+        // as WDIO does, and let a fatal observation break out on its own.
+        while (!(await condition())) {}
+        return true;
       },
-      async getElementRect(elementId: string) {
-        const index = Number(elementId.replace("node-", "")) - 1;
-        return expectedBounds[index];
+      async $$(selector: string) {
+        assert.equal(
+          selector,
+          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+        );
+        const resolution = namedResolutions++;
+        return [
+          {
+            elementId: `node-${resolution}`,
+            async getAttribute(name: string) {
+              assert.equal(name, "aria-label");
+              return "Movable rectangle";
+            },
+            async execute() {
+              return JSON.stringify(expectedBounds[resolution - 1]);
+            },
+          },
+        ];
       },
     },
     false,
   );
   const { calls, input } = recordingPointerInput();
 
-  const node = await createEditorNode(WEB_TARGET, input, "Movable rectangle");
+  const node = await createEditorNode(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+    "Movable rectangle",
+  );
   await exercisePointerTarget(node);
 
   assert.equal(namedResolutions, POINTER_TARGET_ACTION_COUNT + 1);

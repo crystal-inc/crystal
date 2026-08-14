@@ -2,6 +2,7 @@ import type {
   GenerateDevDesignRequest,
   GenerateDevDesignResult,
 } from '@repo/api-contracts'
+import { nodeSceneTargets } from '@repo/engine/scene'
 import {
   applyCandidateOperations,
   type WorkspaceDoc,
@@ -25,7 +26,8 @@ export interface GenerateAndApplyDevDesignDependencies {
 
 const DEFAULT_DEPENDENCIES: GenerateAndApplyDevDesignDependencies = {
   generate: (request) => apiClient.frontierDev.generateDesign(request),
-  select: (rootIds) => useSelectionStore.getState().setSelection(rootIds),
+  select: (rootIds) =>
+    useSelectionStore.getState().setSelection(nodeSceneTargets(rootIds)),
   focus: focusNodes,
 }
 
@@ -51,7 +53,13 @@ function installBinaryResources(
     throw new Error('The development harness does not support generated variables')
   }
   for (const font of bundle.fonts) {
-    doc.addFont(font.id, Uint8Array.from(font.bytes))
+    doc.addFont({
+      id: font.id,
+      family: font.family,
+      weight: font.weight,
+      italic: font.style === 'italic',
+      bytes: Uint8Array.from(font.bytes),
+    })
   }
   for (const image of bundle.images) {
     doc.addImage(image.id, Uint8Array.from(image.bytes))

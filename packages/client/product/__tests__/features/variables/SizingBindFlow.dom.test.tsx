@@ -6,7 +6,6 @@
  * binding entry would leave the original width in place.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { cleanup } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -36,7 +35,7 @@ describe('binding sizing variable to a node width — full flow', () => {
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
 
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 109, height: 70 } });
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 109, height: 70 , rotation: 0 } });
     page.sceneGraph.addNode(rect);
 
     await doc.atomic('Bind variable', () => {
@@ -77,7 +76,7 @@ describe('binding sizing variable to a node width — full flow', () => {
       const page = doc.getPages()[0]!;
       attachSceneGraph(page.sceneGraph);
 
-      const rect = createNode('rect', { transform: { x: 0, y: 0, width: 109, height: 70 } });
+      const rect = createNode('rect', { transform: { x: 0, y: 0, width: 109, height: 70 , rotation: 0 } });
       page.sceneGraph.addNode(rect);
 
       // Mirror useVariablePicker.bind: applyVariable inside doc.atomic.

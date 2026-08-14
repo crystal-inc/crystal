@@ -28,7 +28,7 @@ export const TRANSFORM_X = 'transform:x';
 export const TRANSFORM_Y = 'transform:y';
 export const TRANSFORM_WIDTH = 'transform:width';
 export const TRANSFORM_HEIGHT = 'transform:height';
-export const TRANSFORM_ROTATION = 'transform:rotation';
+export const TRANSFORM_BASIS = 'transform:basis';
 export const TRANSFORM_FLIP_HORIZONTAL = 'transform:flipHorizontal';
 
 // --- Appearance (required) ---
@@ -87,10 +87,13 @@ export const IMAGE_TILE_SCALE = 'image:tileScale';
 
 // --- Components / variants / instances ---
 
-export const COMPONENT_IS_COMPONENT = 'component:isComponent';
 export const COMPONENT_SET_DEFAULT_VARIANT_ID = 'componentSet:defaultVariantId';
-export const INSTANCE_MAIN_COMPONENT_ID = 'instance:mainComponentId';
-export const INSTANCE_ACTIVE_VARIANT_ID = 'instance:activeVariantId';
+export const COMPONENT_SET_VARIANT_AXES = 'componentSet:variantAxes';
+export const COMPONENT_VARIANT_COORDINATES = 'componentVariant:coordinates';
+export const COMPONENT_LAYER_ID = 'componentLayer:id';
+export const INSTANCE_COMPONENT_SET_ID = 'instance:componentSetId';
+export const INSTANCE_VARIANT_ID = 'instance:variantId';
+export const INSTANCE_OVERRIDES_PROPERTIES = 'instanceOverrides:properties';
 
 // --- Component properties ---
 
@@ -162,9 +165,11 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'path',
   'radialShape',
   'exportSettings',
-  'component',
   'componentSet',
+  'componentVariant',
+  'componentLayer',
   'instance',
+  'instanceOverrides',
   'componentPropertyDefs',
   'componentPropertyRefs',
   'componentProperties',

@@ -17,6 +17,7 @@ import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { CanvasStateProvider } from '../../src/types';
 import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
+import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 
 /** Header BULK bit (see `writeHeaderV2`): flags u16 @10, BULK = bit 0. */
 function isBulkBuffer(buf: ArrayBuffer): boolean {
@@ -92,14 +93,14 @@ function makeStateProvider(initial: SceneGraph): { provider: CanvasStateProvider
   const provider = {
     getScene: () => ({ nodes: graph.getAllNodes(), rootIds: graph.getRootIds() }),
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds: new Set<string>(), hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => nodeSelection(),
+    getComponentIndex: () => emptyComponentIndex,
     getViewport: () => viewport,
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
       theme: 'light' as const,
       dotColor: 0xcccccc,
       background: 0xf5f5f5,
-      primaryColor: 0x4f6ef7,
       selectionColor: 0x0d99ff,
       backgroundPattern: 'dots' as const,
       canvasColor: '#f5f5f5',
@@ -164,7 +165,7 @@ function makeCanvas(): HTMLCanvasElement {
 
 function seedGraph(): SceneGraph {
   const g = createStandaloneSceneGraph();
-  g.addNode(createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50 } }), null);
+  g.addNode(createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } }), null);
   return g;
 }
 

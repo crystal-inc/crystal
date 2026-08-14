@@ -1,4 +1,15 @@
-/// A rotated world-space box (x/y top-left, w/h size, rotation in radians).
+/// A world-space parallelogram: x/y top-left, w/h SIDE LENGTHS, rotation and
+/// shear in radians.
+///
+/// The shear tilts the Y axis off perpendicular exactly as `Shape::skew` does
+/// for the body, so an outline follows a sheared node instead of boxing it: a
+/// multi-selection resize turns a member sitting at an angle into a
+/// parallelogram, and a rotation-only outline would sit off its corners.
+///
+/// Only the records that outline a NODE carry a shear on the wire (selection
+/// and hover). A marquee is axis-aligned by construction and the label and
+/// remote-selection records have no `skew` field, so those default to `0.0` —
+/// the exact identity, which leaves their corners bit-for-bit what they were.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChromeBox {
     pub x: f32,
@@ -6,6 +17,7 @@ pub struct ChromeBox {
     pub w: f32,
     pub h: f32,
     pub rotation: f32,
+    pub skew: f32,
 }
 
 /// One selected node's chrome: its bounding box plus the decorations the chrome
@@ -13,7 +25,7 @@ pub struct ChromeBox {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChromeSelection {
     pub bbox: ChromeBox,
-    pub is_component: bool,
+    pub uses_component_accent: bool,
     pub is_primary: bool,
     pub show_handles: bool,
     pub is_drop_target: bool,
@@ -29,7 +41,8 @@ pub struct SnapLine {
     pub value: f32,
 }
 
-/// A container label (frame/section/component-set name) above a node's box.
+/// A text label above a node's box: a container name (frame/section/
+/// component-set), a measurement number, or the selection size badge.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChromeLabel {
     pub bbox: ChromeBox,
@@ -37,6 +50,11 @@ pub struct ChromeLabel {
     pub color: u32,
     pub selected: bool,
     pub hovered: bool,
+    /// The selection "W × H" size badge. It right-aligns to the box's top-RIGHT
+    /// corner; every other label left-aligns at the top-LEFT, so a selected
+    /// container shows its name and its size on opposite ends of the same edge
+    /// instead of painting them over each other.
+    pub size_badge: bool,
     pub text: String,
 }
 
@@ -50,7 +68,7 @@ pub struct ChromeCursor {
 }
 
 /// The corner-radius drag handles for the single eligible selected node: its
-/// world box (x/y top-left, w/h, rotation in radians) plus the four effective
+/// world box (x/y top-left, w/h, rotation/skew in radians) plus the four effective
 /// corner radii (TL/TR/BR/BL). PURE WORLD — the chrome pass applies the screen-px
 /// 16px inset floor + the 3.5px circle + the 1px stroke render-side (constant-px).
 #[derive(Clone, Debug, PartialEq)]
@@ -143,9 +161,8 @@ pub struct ChromePenGuide {
 /// `computeGridLines` bands to world by the frame's world offset (rotation NOT
 /// applied — bands are axis-aligned, the v1 limitation), so the chrome pass just
 /// fills each rect at `world_to_device` (zoom-crisp, scales with content). No
-/// blob content — the record group is APPENDED last (after pen guides), so every
-/// earlier record's byte position is unchanged. `w`/`h` are sanitized to `>= 0`
-/// at decode (the same wire-boundary guard the boxes get).
+/// blob content. `w`/`h` are sanitized to `>= 0` at decode (the same
+/// wire-boundary guard the boxes get).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChromeLayoutGrid {
     pub x: f32,
@@ -166,6 +183,8 @@ pub struct ChromeState {
     pub marquee: Option<ChromeBox>,
     /// Hover outline box. `None` = nothing hovered.
     pub hover: Option<ChromeBox>,
+    /// Whether the local hover uses the transported component-family accent.
+    pub hover_uses_component_accent: bool,
     pub labels: Vec<ChromeLabel>,
     pub cursors: Vec<ChromeCursor>,
     /// Corner-radius drag handles for the single eligible node. Empty when no
@@ -187,10 +206,12 @@ pub struct ChromeState {
     /// EVERY frame carrying a visible layout grid (not just the selection —
     /// mainstream-tool parity). Empty when no frame has a grid.
     pub layout_grids: Vec<ChromeLayoutGrid>,
+    /// Persistent dashed wrappers for Component Sets with at least two variants.
+    pub component_set_outlines: Vec<ChromeBox>,
     /// Theme selection accent color (RGBA), straight from the header.
     pub selection_color: u32,
-    /// Theme primary accent color (RGBA) — e.g. component / primary-selection tint.
-    pub primary_color: u32,
+    /// Component-family selection accent color (RGBA), straight from the header.
+    pub component_selection_color: u32,
     /// Active theme byte (`CHROME_THEME_LIGHT` / `CHROME_THEME_DARK`).
     pub theme: u8,
 }

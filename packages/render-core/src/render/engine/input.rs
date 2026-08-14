@@ -331,15 +331,28 @@ impl RenderState {
     }
 
     /// Set a full-box override on a shape (resize / rotate / scale gesture in
-    /// flight, no graph delta): replaces the committed x/y/w/h/rotation while the
-    /// gesture runs; a translation overlay still adds on top. The subtree is
-    /// re-indexed so the dirty-tile footprint follows the live box.
-    pub fn set_modifier_box(&mut self, id: u32, x: f32, y: f32, w: f32, h: f32, rotation: f32) {
+    /// flight, no graph delta): replaces the committed local box — position,
+    /// size, rotation, shear and the mirror bit — while the gesture runs; a
+    /// translation overlay still adds on top. The subtree is re-indexed so the
+    /// dirty-tile footprint follows the live box.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_modifier_box(
+        &mut self,
+        id: u32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        rotation: f32,
+        skew: f32,
+        flip_horizontal: bool,
+    ) {
         self.content_epoch = self.content_epoch.wrapping_add(1);
         // FAST-MODE (B1): a resize/rotate/scale gesture in flight — latch the
         // presence channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
-        self.modifiers.set_box(id, x, y, w, h, rotation);
+        self.modifiers
+            .set_box(id, x, y, w, h, rotation, skew, flip_horizontal);
         update_subtree_tiles(self, id);
     }
 

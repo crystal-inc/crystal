@@ -21,6 +21,7 @@
 /// | `BadReorder`            |  -6  |
 /// | `BodyLenMismatch`       |  -7  |
 /// | `ParentCycle`           |  -8  |
+/// | `InvalidGeometry`       | -10  |
 ///
 /// See `DeltaError::code()` below for the canonical (only) place this mapping is
 /// materialized in Rust, and `wasm_api::apply_deltas`'s doc comment for the wire
@@ -66,6 +67,9 @@ pub enum DeltaError {
     /// paint walk, …) keep their own hop-cap/visited-set guards as
     /// defense-in-depth, but THIS check is the primary line of defense.
     ParentCycle,
+    /// A RADIAL record or its kind/section combination was invalid. `-9` is
+    /// reserved by the wasm export, so this append-only variant uses `-10`.
+    InvalidGeometry,
 }
 
 impl DeltaError {
@@ -84,6 +88,7 @@ impl DeltaError {
             DeltaError::BadReorder => -6,
             DeltaError::BodyLenMismatch => -7,
             DeltaError::ParentCycle => -8,
+            DeltaError::InvalidGeometry => -10,
         }
     }
 
@@ -101,6 +106,7 @@ impl DeltaError {
             DeltaError::BadReorder => "BadReorder".to_string(),
             DeltaError::BodyLenMismatch => "BodyLenMismatch".to_string(),
             DeltaError::ParentCycle => "ParentCycle".to_string(),
+            DeltaError::InvalidGeometry => "InvalidGeometry".to_string(),
         }
     }
 }

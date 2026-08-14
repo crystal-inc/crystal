@@ -2,7 +2,6 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { RotateCw, FlipHorizontal2, FlipVertical2 } from '@repo/ui-kit/icons';
 import type { ContainerSizingMode } from '@repo/engine/layout';
 import { getAutoLayoutConfigByType } from '@repo/engine/nodes';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useTransform } from '../hooks/useTransform';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
@@ -15,17 +14,33 @@ import { ConstraintsSection } from './ConstraintsSection';
 import { useConstraints } from '../hooks/useConstraints';
 import type { ConstraintValue } from '@repo/engine/nodes';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
-import { useSceneNodes } from '@/features/editor/core/stores/scene';
-import { MixedValuesPopover, type MixedValueItem } from '../components/MixedValuesPopover';
+import {
+  MixedValuesPopover,
+  type MixedValueItem,
+} from '../components/MixedValuesPopover';
+import { getNodePanelPosition } from '../utils/nodePanelPosition';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import { PropertyDecisionBoundary } from '../PropertyDecisionBoundary';
+import { PROPERTY_TARGET } from '../propertyTargets';
+import { Toggle } from '@repo/ui-kit/inputs/Toggle';
+
+const PANEL_VALUE_PRECISION = 1e10;
+
+/** Stabilize affine floating-point noise before applying the panel's integer display. */
+function roundPanelValue(value: number): number {
+  const stable =
+    Math.round(value * PANEL_VALUE_PRECISION) / PANEL_VALUE_PRECISION;
+  return Math.round(stable);
+}
 
 /**
- * One-shot flip action button. Intentionally has NO active/toggled state —
- * flipH and flipV share the same canonical bit (`flipHorizontal`) plus a
- * rotation delta, so neither button can stand-alone-represent "is currently
- * flipped along this axis". Standard design-tool flip UX: clicking flips, visual
- * feedback comes from the canvas + rotation field, not from the button.
+ * One-shot transform action button. Intentionally has NO active/toggled state.
+ * For flip actions, flipH and flipV share the same canonical bit
+ * (`flipHorizontal`) plus a rotation delta, so neither button can
+ * stand-alone-represent "is currently flipped along this axis". Visual feedback
+ * comes from the canvas + rotation field, not from the button.
  */
-function FlipButton({
+function TransformActionButton({
   onClick,
   title,
   icon,
@@ -40,8 +55,8 @@ function FlipButton({
       onClick={onClick}
       onContextMenu={(e) => e.preventDefault()}
       title={title}
-      className='flex-1 flex items-center justify-center h-7 rounded-md transition-colors cursor-pointer text-foreground-muted hover:text-foreground hover:bg-surface-hover'
-      style={{ background: 'var(--panel-input-bg)' }}
+      aria-label={title}
+      className='flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center text-foreground-muted transition-colors hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]'
     >
       {icon}
     </button>
@@ -106,51 +121,93 @@ function ConstraintsToggleButton({
       aria-label='Toggle constraints'
       aria-pressed={open}
       className='flex items-center justify-center h-7 w-7 shrink-0 rounded-md transition-colors cursor-pointer hover:bg-surface-hover'
-      style={open ? { background: 'color-mix(in srgb, var(--primary) 12%, transparent)' } : undefined}
+      style={
+        open
+          ? {
+              background: 'color-mix(in srgb, var(--primary) 12%, transparent)',
+            }
+          : undefined
+      }
     >
-      <ConstraintsMiniIcon horizontal={horizontal} vertical={vertical} size={14} />
+      <ConstraintsMiniIcon
+        horizontal={horizontal}
+        vertical={vertical}
+        size={14}
+      />
     </button>
   );
 }
 
-export function TransformInputs({ ids }: { ids: readonly string[] }) {
+export function TransformInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
   const {
-    x, y, width, height, rotation, isLineOrArrow, exists,
-    setX, setY, setWidth, setHeight, setRotation, toggleFlipHorizontal, toggleFlipVertical,
-  } = useTransform(ids);
-  const { layout, setWidthSizing, setHeightSizing } = useAutoLayout(ids);
+    x,
+    y,
+    width,
+    height,
+    rotation,
+    isLineOrArrow,
+    exists,
+    setX,
+    setY,
+    setWidth,
+    setHeight,
+    setRotation,
+    rotate90,
+    toggleFlipHorizontal,
+    toggleFlipVertical,
+  } = useTransform(selection.targets);
+  const {
+    layout,
+    clipContent,
+    setClipContent,
+    setWidthSizing,
+    setHeightSizing,
+  } = useAutoLayout(selection.targets);
   // Constraints are rarely changed, so they hide behind a toggle beside X/Y.
   // `canConstrain` gates the toggle; the open-state is LOCAL because both the
   // toggle AND the revealed section live here — nothing to lift or prop-drill.
-  const { canConstrain, horizontal: hRaw, vertical: vRaw } = useConstraints(ids);
-  const constraintH = isMixed(hRaw) ? undefined : (hRaw as ConstraintValue | undefined);
-  const constraintV = isMixed(vRaw) ? undefined : (vRaw as ConstraintValue | undefined);
+  const {
+    canConstrain,
+    horizontal: hRaw,
+    vertical: vRaw,
+  } = useConstraints(selection.targets);
+  const constraintH = isMixed(hRaw)
+    ? undefined
+    : (hRaw as ConstraintValue | undefined);
+  const constraintV = isMixed(vRaw)
+    ? undefined
+    : (vRaw as ConstraintValue | undefined);
   const [constraintsOpen, setConstraintsOpen] = useState(false);
-  const firstId = ids.length === 1 ? ids[0] : undefined;
-  const nodes = useSceneNodes(ids);
+  const firstId = selection.bindingNodeId;
+  const singleSceneTarget =
+    selection.targets.length === 1 ? selection.targets[0]?.target : undefined;
+  const { nodes } = selection;
 
   // Per-node value lists for the Mixed popover. Only built when ids.length > 1
   // and the field is MIXED — empty array when not needed.
   const mixedItems = useMemo(() => {
-    if (ids.length < 2) return null;
-    const make = (display: (n: typeof nodes[number]) => ReactNode): MixedValueItem[] =>
+    if (selection.targets.length < 2) return null;
+    const make = (
+      display: (n: (typeof nodes)[number]) => ReactNode,
+    ): MixedValueItem[] =>
       nodes.map((n) => ({ id: n.id, name: n.name, display: display(n) }));
     return {
-      x: make((n) => Math.round(n.components.transform.x)),
-      y: make((n) => Math.round(n.components.transform.y)),
-      width: make((n) => Math.round(n.components.transform.width)),
-      height: make((n) => Math.round(n.components.transform.height)),
-      rotation: make((n) => `${Math.round(n.components.transform.rotation)}°`),
+      x: make((n) => roundPanelValue(getNodePanelPosition(n).x)),
+      y: make((n) => roundPanelValue(getNodePanelPosition(n).y)),
+      width: make((n) => roundPanelValue(n.components.transform.width)),
+      height: make((n) => roundPanelValue(n.components.transform.height)),
+      rotation: make(
+        (n) => `${roundPanelValue(n.components.transform.rotation)}°`,
+      ),
     };
-  }, [ids.length, nodes]);
+  }, [nodes, selection.targets.length]);
   const popover = (kind: keyof NonNullable<typeof mixedItems>) =>
     mixedItems ? <MixedValuesPopover items={mixedItems[kind]} /> : undefined;
-  const firstNodeType = useSceneStore((s) =>
-    firstId ? s.getNode(firstId)?.type : undefined,
-  );
-  // useMemo derives the stable singleton-or-empty `ids` for nested compound
-  // controls; outside scope: this is purely passthrough.
-  const layoutModeIds = useMemo<readonly string[]>(() => ids, [ids]);
+  const firstNodeType = nodes[0]?.type;
   if (!exists) return null;
 
   const supportsAutoLayout = firstNodeType
@@ -161,7 +218,9 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
     <SizingToggle
       axis='W'
       mode={layout.widthSizing}
-      onCycle={() => setWidthSizing(layout.widthSizing === 'hug' ? 'fixed' : 'hug')}
+      onCycle={() =>
+        setWidthSizing(layout.widthSizing === 'hug' ? 'fixed' : 'hug')
+      }
     />
   ) : (
     'W'
@@ -170,98 +229,104 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
     <SizingToggle
       axis='H'
       mode={layout.heightSizing}
-      onCycle={() => setHeightSizing(layout.heightSizing === 'hug' ? 'fixed' : 'hug')}
+      onCycle={() =>
+        setHeightSizing(layout.heightSizing === 'hug' ? 'fixed' : 'hug')
+      }
     />
   ) : (
     'H'
   );
 
   return (
-    <>
-      <Properties.Section label='Position'>
-        <Properties.Stack gap='1.5'>
-          {/* X / Y share a row with the constraints toggle — clicking it reveals
-              the Constraints section right below (mature-tool affordance). */}
+    <div
+      data-transform-section=''
+      className='px-3 pb-2.5 pt-2.5'
+      style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
+    >
+      <Properties.Stack gap='1.5'>
+        {supportsAutoLayout && (
+          <div className='mb-0.5'>
+            <PropertyDecisionBoundary
+              availability={selection.property(
+                PROPERTY_TARGET.children.layout.mode,
+              )}
+            >
+              <AutoLayoutModeSelector selection={selection} />
+            </PropertyDecisionBoundary>
+          </div>
+        )}
+        <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'>
+          {/* Constraints keep their existing conditional trigger beside the
+              Position controls; only the surrounding layout is compacted. */}
           <Properties.Field
+            className='min-w-0 pr-2'
             gutter={
               canConstrain ? (
-                <ConstraintsToggleButton
-                  open={constraintsOpen}
-                  onToggle={() => setConstraintsOpen((o) => !o)}
-                  horizontal={constraintH}
-                  vertical={constraintV}
-                />
+                <PropertyDecisionBoundary
+                  availability={selection.property(
+                    PROPERTY_TARGET.constraints.horizontal,
+                  )}
+                >
+                  <ConstraintsToggleButton
+                    open={constraintsOpen}
+                    onToggle={() => setConstraintsOpen((open) => !open)}
+                    horizontal={constraintH}
+                    vertical={constraintV}
+                  />
+                </PropertyDecisionBoundary>
               ) : undefined
             }
           >
-            <Properties.Grid>
-              <PropertyInput
-                nodeId={firstId}
-                target={{ kind: 'transform', field: 'x' }}
-                label='X'
-                value={valueOrFallback<number>(x, 0)}
-                onChange={setX}
-                mixed={isMixed(x)}
-                mixedDetails={popover('x')}
-              />
-              <PropertyInput
-                nodeId={firstId}
-                target={{ kind: 'transform', field: 'y' }}
-                label='Y'
-                value={valueOrFallback<number>(y, 0)}
-                onChange={setY}
-                mixed={isMixed(y)}
-                mixedDetails={popover('y')}
-              />
-            </Properties.Grid>
-          </Properties.Field>
-          {/* Revealed by the toggle beside X / Y — sits directly under them, and
-              reserves the same gutter margin as every other row (Field). */}
-          {constraintsOpen && (
-            <Properties.Field>
-              <ConstraintsSection ids={ids} />
-            </Properties.Field>
-          )}
-          <Properties.Field>
-            <Properties.Grid>
-              <PropertyInput
-                label={<RotateCw size={12} />}
-                value={valueOrFallback<number>(rotation, 0)}
-                onChange={setRotation}
-                suffix='°'
-                mixed={isMixed(rotation)}
-                mixedDetails={popover('rotation')}
-              />
-              <div className='flex items-center gap-0.5'>
-                <FlipButton
-                  onClick={toggleFlipHorizontal}
-                  title='Flip horizontal'
-                  icon={<FlipHorizontal2 size={14} />}
-                />
-                <FlipButton
-                  onClick={toggleFlipVertical}
-                  title='Flip vertical'
-                  icon={<FlipVertical2 size={14} />}
-                />
-              </div>
-            </Properties.Grid>
-          </Properties.Field>
-        </Properties.Stack>
-      </Properties.Section>
-      <Properties.Section label='Layout'>
-        <Properties.Stack>
-          {supportsAutoLayout && (
-            <div className='mb-2'>
-              <AutoLayoutModeSelector ids={layoutModeIds} />
+            <div data-transform-column='position'>
+              <Properties.Stack gap='1.5'>
+                <PropertyDecisionBoundary
+                  availability={selection.property(PROPERTY_TARGET.transform.x)}
+                >
+                  <PropertyInput
+                    nodeId={firstId}
+                    sceneTarget={singleSceneTarget}
+                    target={{ kind: 'transform', field: 'x' }}
+                    label='X'
+                    value={valueOrFallback<number>(x, 0)}
+                    onChange={setX}
+                    mixed={isMixed(x)}
+                    mixedDetails={popover('x')}
+                  />
+                </PropertyDecisionBoundary>
+                <PropertyDecisionBoundary
+                  availability={selection.property(PROPERTY_TARGET.transform.y)}
+                >
+                  <PropertyInput
+                    nodeId={firstId}
+                    sceneTarget={singleSceneTarget}
+                    target={{ kind: 'transform', field: 'y' }}
+                    label='Y'
+                    value={valueOrFallback<number>(y, 0)}
+                    onChange={setY}
+                    mixed={isMixed(y)}
+                    mixedDetails={popover('y')}
+                  />
+                </PropertyDecisionBoundary>
+              </Properties.Stack>
             </div>
-          )}
-          <div className={supportsAutoLayout ? 'mb-2' : undefined}>
-            <Properties.Field>
-              <Properties.Grid>
+          </Properties.Field>
+
+          <div
+            data-transform-column='layout'
+            className='min-w-0 border-l border-[var(--panel-separator)] pl-2'
+          >
+            <Properties.Stack gap='1.5'>
+              <PropertyDecisionBoundary
+                availability={selection.property(
+                  PROPERTY_TARGET.transform.width,
+                )}
+              >
                 <PropertyInput
                   nodeId={firstId}
+                  sceneTarget={singleSceneTarget}
                   target={{ kind: 'transform', field: 'width' }}
                   label={wLabel}
+                  ariaLabel='Width'
                   value={valueOrFallback<number>(width, 0)}
                   onChange={setWidth}
                   readOnly={isLineOrArrow}
@@ -269,10 +334,18 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                   mixed={isMixed(width)}
                   mixedDetails={popover('width')}
                 />
+              </PropertyDecisionBoundary>
+              <PropertyDecisionBoundary
+                availability={selection.property(
+                  PROPERTY_TARGET.transform.height,
+                )}
+              >
                 <PropertyInput
                   nodeId={firstId}
+                  sceneTarget={singleSceneTarget}
                   target={{ kind: 'transform', field: 'height' }}
                   label={hLabel}
+                  ariaLabel='Height'
                   value={valueOrFallback<number>(height, 0)}
                   onChange={setHeight}
                   readOnly={isLineOrArrow}
@@ -280,12 +353,105 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
                   mixed={isMixed(height)}
                   mixedDetails={popover('height')}
                 />
-              </Properties.Grid>
-            </Properties.Field>
+              </PropertyDecisionBoundary>
+            </Properties.Stack>
           </div>
-          {supportsAutoLayout && <AutoLayoutDetails ids={layoutModeIds} />}
-        </Properties.Stack>
-      </Properties.Section>
-    </>
+        </div>
+
+        <div
+          data-transform-actions
+          className='mt-0.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
+        >
+          <div className='min-w-0 pr-2'>
+            <PropertyDecisionBoundary
+              availability={selection.property(
+                PROPERTY_TARGET.transform.rotation,
+              )}
+            >
+              <PropertyInput
+                label={<RotateCw size={12} />}
+                ariaLabel='Rotation'
+                value={valueOrFallback<number>(rotation, 0)}
+                onChange={setRotation}
+                suffix='°'
+                mixed={isMixed(rotation)}
+                mixedDetails={popover('rotation')}
+              />
+            </PropertyDecisionBoundary>
+          </div>
+          <div className='min-w-0 pl-2'>
+            <div
+              data-transform-action-buttons
+              className='flex w-full overflow-hidden rounded-md [&>button+button]:border-l [&>button+button]:border-[var(--panel-separator)]'
+              style={{ background: 'var(--panel-input-bg)' }}
+            >
+              <PropertyDecisionBoundary
+                availability={selection.property(
+                  PROPERTY_TARGET.transform.rotation,
+                )}
+              >
+                <TransformActionButton
+                  onClick={rotate90}
+                  title='Rotate 90°'
+                  icon={<RotateCw size={14} />}
+                />
+              </PropertyDecisionBoundary>
+              <PropertyDecisionBoundary
+                availability={selection.property(
+                  PROPERTY_TARGET.transform.flipHorizontal,
+                )}
+              >
+                <TransformActionButton
+                  onClick={toggleFlipHorizontal}
+                  title='Flip horizontal'
+                  icon={<FlipHorizontal2 size={14} />}
+                />
+                <TransformActionButton
+                  onClick={toggleFlipVertical}
+                  title='Flip vertical'
+                  icon={<FlipVertical2 size={14} />}
+                />
+              </PropertyDecisionBoundary>
+            </div>
+          </div>
+        </div>
+
+        {constraintsOpen && (
+          <PropertyDecisionBoundary
+            availability={selection.property(
+              PROPERTY_TARGET.constraints.horizontal,
+            )}
+          >
+            <Properties.Field>
+              <ConstraintsSection selection={selection} />
+            </Properties.Field>
+          </PropertyDecisionBoundary>
+        )}
+        {supportsAutoLayout && (
+          <PropertyDecisionBoundary
+            availability={selection.property(
+              PROPERTY_TARGET.children.layout.mode,
+            )}
+          >
+            <AutoLayoutDetails selection={selection} />
+          </PropertyDecisionBoundary>
+        )}
+        <PropertyDecisionBoundary
+          availability={selection.property(
+            PROPERTY_TARGET.children.clipContent,
+          )}
+        >
+          <Properties.Field>
+            <Properties.Row label='Clip content'>
+              <Toggle
+                aria-label='Clip content'
+                checked={valueOrFallback(clipContent, false)}
+                onChange={setClipContent}
+              />
+            </Properties.Row>
+          </Properties.Field>
+        </PropertyDecisionBoundary>
+      </Properties.Stack>
+    </div>
   );
 }

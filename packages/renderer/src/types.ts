@@ -1,9 +1,53 @@
 // packages/renderer/src/types.ts
-import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
+import {
+  resolveCreationPropertiesForType,
+  type BaseNode,
+  type CreationPropertiesFor,
+  type NodeComponents,
+  type NodeType,
+  type OptionalComponentKey,
+  type TextCreationProperties,
+} from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { SceneGraphLike, CollectionKey, CollectionItem } from '@repo/engine/scene';
+import type { EditIntent } from '@repo/engine/operations';
+import type {
+  ComponentIndexReader,
+  SceneGraphLike,
+  SceneGraphsByPage,
+  CollectionKey,
+  CollectionItem,
+  SceneTarget,
+} from '@repo/engine/scene';
+import type { RendererSceneSelection } from './selection/projectSceneSelection';
 
-export type InteractionMode = 'select' | 'draw' | 'pan' | 'hand' | 'eyedropper' | 'pathEdit';
+type StickyCreationPropertySources = {
+  [Type in NodeType as CreationPropertiesFor<Type> extends null
+    ? never
+    : Type]: () => CreationPropertiesFor<Type>;
+};
+
+/**
+ * Build the generic renderer-facing creation-property lookup from optional
+ * product-owned sticky sources, falling back to engine-configured baselines.
+ */
+export function createCreationPropertiesResolver(
+  sources: Partial<StickyCreationPropertySources> = {},
+): <Type extends NodeType>(type: Type) => CreationPropertiesFor<Type> {
+  return <Type extends NodeType>(type: Type) => {
+    const source = sources[type as keyof StickyCreationPropertySources] as
+      | (() => CreationPropertiesFor<Type>)
+      | undefined;
+    return source?.() ?? resolveCreationPropertiesForType(type, undefined);
+  };
+}
+
+export type InteractionMode =
+  | 'select'
+  | 'draw'
+  | 'pan'
+  | 'hand'
+  | 'eyedropper'
+  | 'pathEdit';
 
 export interface EditingState {
   nodeId: string | null;
@@ -11,6 +55,12 @@ export interface EditingState {
   selectionStart: number | null;
   selectionEnd: number | null;
 }
+
+export type TextEditingEntrySelection = {
+  readonly kind: 'screen-point';
+  readonly x: number;
+  readonly y: number;
+};
 
 /**
  * Renderer-owned structural view of the local canvas-background preference.
@@ -24,27 +74,32 @@ export interface CanvasBackgroundState {
 
 export interface CanvasStateProvider {
   // Scene reads
-  getScene(): { nodes: ReadonlyMap<string, BaseNode>; rootIds: readonly string[] };
+  getScene(): {
+    nodes: ReadonlyMap<string, BaseNode>;
+    rootIds: readonly string[];
+  };
   getGraph(): SceneGraphLike;
 
   // Selection reads
-  getSelection(): {
-    selectedIds: Set<string>;
-    hoveredId: string | null;
-    dropTargetFrameId: string | null;
-  };
+  getSelection(): RendererSceneSelection;
+  getComponentIndex(): ComponentIndexReader;
 
   // Other reads
   getViewport(): ViewportState;
   getActiveTool(): { activeTool: string; activeSubTool: string };
+  getCreationProperties<Type extends NodeType>(
+    type: Type,
+  ): CreationPropertiesFor<Type>;
+  /** Optional host capability for persisting post-transform creation defaults. */
+  createCreationPropertyCapture?():
+    | ((targets: readonly SceneTarget[]) => void)
+    | null;
   getTheme(): {
     theme: 'light' | 'dark';
     /** Dot-grid color, 0xRRGGBB (the background pass is opaque). */
     dotColor: number;
     /** Canvas background fill, 0xRRGGBB. */
     background: number;
-    /** Primary accent, 0xRRGGBBAA straight — the chrome-wire format (carries alpha). */
-    primaryColor: number;
     /** Selection accent, 0xRRGGBBAA straight — the chrome-wire format (carries alpha). */
     selectionColor: number;
     backgroundPattern: 'dots' | 'plain';
@@ -105,7 +160,19 @@ export interface CanvasStateProvider {
    * one entry in the undo stack with the given label. Used by gestures on
    * pointerup to commit the accumulated drag/resize state atomically.
    */
-  commit(label: string, fn: (scene: SceneGraphLike) => void | Promise<void>): Promise<void>;
+  commit(
+    label: string,
+    fn: (
+      scene: SceneGraphLike,
+      scenes: SceneGraphsByPage,
+    ) => void | Promise<void>,
+  ): Promise<void>;
+
+  /** Commit exact semantic edits as one undoable workspace action. */
+  commitEditIntents(
+    label: string,
+    intents: readonly EditIntent[],
+  ): Promise<void>;
 
   /**
    * Run `fn` as an ephemeral (non-undoable) write batch. Used by gestures
@@ -117,11 +184,11 @@ export interface CanvasStateProvider {
   commitEphemeral(fn: () => void): void;
 
   // Selection mutations
-  select(ids: string[]): void;
-  deselect(id: string): void;
-  toggleSelect(id: string): void;
+  select(targets: readonly SceneTarget[]): void;
+  deselect(target: SceneTarget): void;
+  toggleSelect(target: SceneTarget): void;
   clearSelection(): void;
-  setHovered(id: string | null): void;
+  setHovered(target: SceneTarget | null): void;
   setDropTargetFrame(id: string | null): void;
 
   // Other mutations
@@ -139,7 +206,11 @@ export interface CanvasStateProvider {
 
   // Component operations
   createComponentFromSelection(): void;
-  createInstance(componentSetId: string, position: { x: number; y: number }, variantId?: string): string | null;
+  createInstance(
+    componentSetId: string,
+    position: { x: number; y: number },
+    variantId?: string,
+  ): string | null;
   removeComponent<K extends OptionalComponentKey>(nodeId: string, key: K): void;
 
   // Auto-layout
@@ -147,9 +218,17 @@ export interface CanvasStateProvider {
 
   // Editing
   getEditingState(): EditingState;
-  enterEditing(nodeId: string): void;
+  enterEditing(
+    nodeId: string,
+    initialTextCreationProperties?: TextCreationProperties,
+    entrySelection?: TextEditingEntrySelection,
+  ): void;
   exitEditing(): void;
-  updateEditingCursor(cursorPos: number, selectionStart: number | null, selectionEnd: number | null): void;
+  updateEditingCursor(
+    cursorPos: number,
+    selectionStart: number | null,
+    selectionEnd: number | null,
+  ): void;
 
   // Observation
   subscribe(listener: () => void): () => void;

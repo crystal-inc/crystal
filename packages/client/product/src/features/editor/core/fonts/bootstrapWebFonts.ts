@@ -1,5 +1,4 @@
 import {
-  loadHarfBuzz,
   createFontLoader,
   loadCachedFonts,
   touchFont,
@@ -11,99 +10,25 @@ import {
 } from '@repo/renderer';
 import { fontTupleKey, scanDocFonts, type UsedFont } from '@repo/engine/nodes';
 import type { WorkspacePage } from '@repo/workspace';
-import axios from 'axios';
-import interVariable from '@/assets/fonts/InterVariable.ttf?url';
-import interVariableItalic from '@/assets/fonts/InterVariable-Italic.ttf?url';
 import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';
 
-// Inter ships as two variable TTFs (one per slant), each covering the full
-// weight range. These four (weight, italic) slots are the bundled default the
-// canvas paints from; the rasterizer instantiates each weight via the `wght`
-// axis.
-const INTER_SLOTS: readonly { weight: number; italic: boolean }[] = [
-  { weight: 400, italic: false },
-  { weight: 700, italic: false },
-  { weight: 400, italic: true },
-  { weight: 700, italic: true },
-];
-
-let bootstrapped: Promise<void> | null = null;
-
-/**
- * Fetch + register the bundled Inter font binaries with harfbuzzjs.
- *
- * Idempotent while pending — concurrent callers share the same in-flight
- * promise so the binaries are fetched and registered exactly once per
- * attempt. On failure the memo is reset (see catch block) so a later call
- * can retry from a clean state rather than re-handing-out a permanently
- * rejected promise. Must resolve before any text node tries to paint: the
- * registration puts each (weight, italic) slot on the harfbuzz byte-bus,
- * and render-core reads those bytes (via `onFontRegistered`) to shape +
- * paint Inter natively through Skia.
- *
- * Inter ships as two variable TTFs (regular + italic); one TTF per slant
- * covers the full weight range, and the rasterizer instantiates the
- * requested weight via the `wght` axis, so 400 and 700 produce visually
- * distinct glyphs from the same source TTF. `bundled: true` marks each slot
- * as local full-coverage so a covered codepoint never triggers a remote
- * fontsource fetch. Layout (Canvas2D + harfbuzzjs shaping) and the PM
- * editor's CSS @font-face both consume the same registration.
- *
- * The first thing we do is kick off `loadHarfBuzz()` so the harfbuzzjs
- * module init runs in parallel with the font fetches. Without this kick,
- * harfbuzzjs only initialises inside the first `registerFont` (which awaits
- * `loadHarfBuzz` internally) AFTER the first font arrives — serializing
- * the two steps on workspace open.
- */
-export function bootstrapBundledFonts(): Promise<void> {
-  if (bootstrapped) return bootstrapped;
-  bootstrapped = (async () => {
-    // Kick off harfbuzzjs init in parallel with the font fetches.
-    // `loadHarfBuzz` is idempotent — the `registerFont` calls below share
-    // this same in-flight promise instead of starting a fresh init.
-    const hbPromise = loadHarfBuzz();
-    try {
-      // Fetch the two Inter variable TTFs (one per slant) and register all
-      // four (weight, italic) slots with harfbuzzjs + document.fonts. The
-      // regular TTF backs both non-italic slots, the italic TTF both italic
-      // slots — the `wght` axis distinguishes 400 from 700.
-      const [regularBuffer, italicBuffer] = await Promise.all([
-        axios
-          .get<ArrayBuffer>(interVariable, { responseType: 'arraybuffer' })
-          .then((r) => r.data),
-        axios
-          .get<ArrayBuffer>(interVariableItalic, { responseType: 'arraybuffer' })
-          .then((r) => r.data),
-      ]);
-      await Promise.all(
-        INTER_SLOTS.map((slot) =>
-          registerFont('Inter', slot.italic ? italicBuffer : regularBuffer, {
-            weight: slot.weight,
-            italic: slot.italic,
-            axes: { wght: slot.weight },
-            // Local full-coverage TTF — the font-load observer never fires a
-            // remote fontsource fetch for a covered Inter codepoint.
-            bundled: true,
-          }),
-        ),
-      );
-      // Belt-and-braces: ensure harfbuzzjs is fully ready before we resolve.
-      // `registerFont` already awaits it internally, but if a future caller
-      // observes `bootstrapped` resolution to gate HB-dependent work, this
-      // guarantees the WASM is live.
-      await hbPromise;
-    } catch (err) {
-      // Reset so a subsequent call can retry — without this, a transient
-      // network failure permanently breaks text rendering until reload.
-      // Re-throw so callers observing the promise see the failure.
-      bootstrapped = null;
-      console.error('[bootstrapBundledFonts] bundled font registration failed:', err);
-      throw err;
-    }
-  })();
-  return bootstrapped;
-}
+const E2E_FONT_MANIFEST_OVERRIDES =
+  import.meta.env.VITE_E2E === 'true'
+    ? {
+        Lobster: {
+          family: 'Lobster',
+          weights: [400],
+          hasItalic: false,
+          variable: false,
+          urlType: 'fontsource-api' as const,
+          urlTemplate: 'http://127.0.0.1:4174/v1/fonts/lobster',
+          subsetUrlTemplate:
+            'http://127.0.0.1:4174/fonts/lobster/{subset}-{weight}-{style}.ttf',
+          approxBytes: 102_952,
+        },
+      }
+    : undefined;
 
 // ---------- lazy loader singleton + document pre-scan ----------
 
@@ -112,7 +37,7 @@ let sharedLoader: FontLoader | null = null;
 /**
  * Lazily-constructed singleton font loader. Defaults to a manifest built
  * from `FONT_LIST` (the designer-visible picker catalog) routed through
- * the Google Fonts CSS2 API via `urlType: 'css-then-binary'`.
+ * the Fontsource metadata API and its per-subset binaries.
  *
  * That default is what makes FontPicker hover-preload actually work:
  * `ensureFontLoaded` is a no-op for families absent from the manifest,
@@ -123,7 +48,9 @@ let sharedLoader: FontLoader | null = null;
  */
 export function getSharedFontLoader(): FontLoader {
   if (!sharedLoader) {
-    sharedLoader = createFontLoader({ manifest: buildFontManifest(FONT_LIST) });
+    sharedLoader = createFontLoader({
+      manifest: buildFontManifest(FONT_LIST, E2E_FONT_MANIFEST_OVERRIDES),
+    });
   }
   return sharedLoader;
 }
@@ -281,6 +208,27 @@ export async function loadDocumentFonts(
     setCurrentDocFontCount(fontCount);
   }
 
+  return ensureDocumentFontsResident(page, loader, scanned);
+}
+
+/**
+ * Make every font a page references resident in the harfbuzz registry.
+ *
+ * Cache-first: a tuple already in the IndexedDB font cache is registered from
+ * those bytes, so re-opening a document with non-bundled fonts costs zero CDN
+ * fetches; only the misses go through the loader. Failures are collected, never
+ * thrown — a document with one unreachable font still renders the rest.
+ *
+ * Deliberately free of shared-module writes, so callers that are NOT the open
+ * editor document (an offscreen preview bake, for example) can make a
+ * document's fonts resident without touching the editor's registry policy.
+ * `loadDocumentFonts` is the editor's wrapper that adds that policy.
+ */
+export async function ensureDocumentFontsResident(
+  page: Pick<WorkspacePage, 'sceneGraph'>,
+  loader: FontLoader = getSharedFontLoader(),
+  scanned: readonly UsedFont[] = scanDocFonts(page.sceneGraph),
+): Promise<DocumentFontBootstrapResult> {
   if (scanned.length === 0) return { scanned, failed: [] };
 
   // Hybrid lazy load: pull every font the IndexedDB cache already has
@@ -304,7 +252,10 @@ export async function loadDocumentFonts(
   // when a covered codepoint actually appears.
   for (const entry of cached) {
     if (entry.subsetTag !== 'latin') continue;
-    cachedByTuple.set(fontTupleKey(entry.family, entry.weight, entry.italic), entry);
+    cachedByTuple.set(
+      fontTupleKey(entry.family, entry.weight, entry.italic),
+      entry,
+    );
   }
   for (const entry of cached) {
     if (entry.subsetTag !== undefined) continue;
@@ -316,7 +267,9 @@ export async function loadDocumentFonts(
   const failed: UsedFont[] = [];
   await Promise.all(
     scanned.map(async (font) => {
-      const hit = cachedByTuple.get(fontTupleKey(font.family, font.weight, font.italic));
+      const hit = cachedByTuple.get(
+        fontTupleKey(font.family, font.weight, font.italic),
+      );
       if (hit) {
         // Cache hit: register the cached TTF directly and bump LRU
         // position. Skips both the manifest CSS fetch and the binary
@@ -334,7 +287,13 @@ export async function loadDocumentFonts(
             italic: font.italic,
             axes,
           });
-          touchFont(font.family, font.weight, font.italic, hit.source, hit.subsetTag);
+          touchFont(
+            font.family,
+            font.weight,
+            font.italic,
+            hit.source,
+            hit.subsetTag,
+          );
           return;
         } catch (err) {
           console.warn(

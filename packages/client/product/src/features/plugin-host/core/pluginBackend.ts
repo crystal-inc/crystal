@@ -1,7 +1,15 @@
-import type { WorkspaceSurface, WorkspaceActions } from '@repo/workspace/surface';
+import type {
+  WorkspaceSurface,
+  WorkspaceActions,
+} from '@repo/workspace/surface';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import type { BaseNode, CornerRadius, NodeComponents } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import type {
+  BaseNode,
+  CornerRadius,
+  InvalidNodeGeometryError,
+  NodeComponents,
+} from '@repo/engine/nodes';
+import { hasComponent, parseNodeTransformGeometry } from '@repo/engine/nodes';
 import { createVariableId } from '@repo/engine/variables';
 import {
   generateId,
@@ -74,11 +82,12 @@ import { createExportPort } from './ports/exportPort';
 
 // ── BaseNode → GlazeRichNode (the R1 read direction, at the host boundary) ──
 
-type GlazeScalar = ReturnType<NonNullable<GlazeSurface['getNodeSnapshot']>> extends infer T
-  ? T extends null
-    ? never
-    : NonNullable<T>
-  : never;
+type GlazeScalar =
+  ReturnType<NonNullable<GlazeSurface['getNodeSnapshot']>> extends infer T
+    ? T extends null
+      ? never
+      : NonNullable<T>
+    : never;
 
 function baseNodeToScalar(node: BaseNode): NonNullable<GlazeScalar> {
   const t = node.components.transform;
@@ -105,49 +114,108 @@ function toGlazeCorner(node: BaseNode): GlazeCornerRadius | undefined {
 }
 
 function toGlazePaint(paint: Paint): GlazePaint {
-  if (paint.type === 'solid') return { type: 'solid', color: { ...paint.color } };
+  if (paint.type === 'solid')
+    return { type: 'solid', color: { ...paint.color } };
   if (paint.type === 'image') {
     return {
       type: 'image',
       imageHash: paint.imageHash,
       scaleMode: paint.scaleMode,
       ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
-      ...(paint.cropTransform ? { cropTransform: [...paint.cropTransform] } : {}),
+      ...(paint.cropTransform
+        ? { cropTransform: [...paint.cropTransform] }
+        : {}),
       ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
     };
   }
-  const stops = paint.stops.map(({ position, color }) => ({ position, color: { ...color } }));
-  const transform = paint.transform ? { transform: [...paint.transform] as typeof paint.transform } : {};
+  const stops = paint.stops.map(({ position, color }) => ({
+    position,
+    color: { ...color },
+  }));
+  const transform = paint.transform
+    ? { transform: [...paint.transform] as typeof paint.transform }
+    : {};
   switch (paint.type) {
-    case 'linear-gradient': return { type: paint.type, angle: paint.angle, stops, ...transform };
-    case 'radial-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
-    case 'angular-gradient': return { type: paint.type, center: { ...paint.center }, angle: paint.angle, stops, ...transform };
-    case 'diamond-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
+    case 'linear-gradient':
+      return { type: paint.type, angle: paint.angle, stops, ...transform };
+    case 'radial-gradient':
+      return {
+        type: paint.type,
+        center: { ...paint.center },
+        radius: { ...paint.radius },
+        stops,
+        ...transform,
+      };
+    case 'angular-gradient':
+      return {
+        type: paint.type,
+        center: { ...paint.center },
+        angle: paint.angle,
+        stops,
+        ...transform,
+      };
+    case 'diamond-gradient':
+      return {
+        type: paint.type,
+        center: { ...paint.center },
+        radius: { ...paint.radius },
+        stops,
+        ...transform,
+      };
   }
 }
 
 function fromGlazePaint(paint: GlazePaint): Paint {
-  if (paint.type === 'solid') return { type: 'solid', color: { ...paint.color } };
+  if (paint.type === 'solid')
+    return { type: 'solid', color: { ...paint.color } };
   if (paint.type === 'image') {
     return {
       type: 'image',
       imageHash: paint.imageHash,
       scaleMode: paint.scaleMode,
       ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
-      ...(paint.cropTransform ? { cropTransform: [...paint.cropTransform] } : {}),
+      ...(paint.cropTransform
+        ? { cropTransform: [...paint.cropTransform] }
+        : {}),
       ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
     };
   }
-  const stops = paint.stops.map((stop) => createColorStop({
-    position: stop.position,
-    color: { ...stop.color },
-  }));
-  const transform = paint.transform ? { transform: [...paint.transform] as typeof paint.transform } : {};
+  const stops = paint.stops.map((stop) =>
+    createColorStop({
+      position: stop.position,
+      color: { ...stop.color },
+    }),
+  );
+  const transform = paint.transform
+    ? { transform: [...paint.transform] as typeof paint.transform }
+    : {};
   switch (paint.type) {
-    case 'linear-gradient': return { type: paint.type, angle: paint.angle, stops, ...transform };
-    case 'radial-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
-    case 'angular-gradient': return { type: paint.type, center: { ...paint.center }, angle: paint.angle, stops, ...transform };
-    case 'diamond-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
+    case 'linear-gradient':
+      return { type: paint.type, angle: paint.angle, stops, ...transform };
+    case 'radial-gradient':
+      return {
+        type: paint.type,
+        center: { ...paint.center },
+        radius: { ...paint.radius },
+        stops,
+        ...transform,
+      };
+    case 'angular-gradient':
+      return {
+        type: paint.type,
+        center: { ...paint.center },
+        angle: paint.angle,
+        stops,
+        ...transform,
+      };
+    case 'diamond-gradient':
+      return {
+        type: paint.type,
+        center: { ...paint.center },
+        radius: { ...paint.radius },
+        stops,
+        ...transform,
+      };
   }
 }
 
@@ -159,7 +227,11 @@ function toGlazeStroke(stroke: Stroke): GlazeStroke {
   // GlazeStroke carries a scalar `width` (the plugin SDK is uniform-only); a
   // per-side weight reduces to its effective scalar (max side).
   const { weight, ...rest } = stroke;
-  return { ...rest, paint: toGlazePaint(stroke.paint), width: strokeScalarWidth(weight) };
+  return {
+    ...rest,
+    paint: toGlazePaint(stroke.paint),
+    width: strokeScalarWidth(weight),
+  };
 }
 
 function fromGlazeFill(fill: GlazeFill): Fill {
@@ -168,7 +240,11 @@ function fromGlazeFill(fill: GlazeFill): Fill {
 
 function fromGlazeStroke(stroke: GlazeStroke): Stroke {
   const { width, ...rest } = stroke;
-  return { ...rest, paint: fromGlazePaint(stroke.paint), weight: uniformValue(width) };
+  return {
+    ...rest,
+    paint: fromGlazePaint(stroke.paint),
+    weight: uniformValue(width),
+  };
 }
 
 function fromGlazeCorner(cornerRadius: GlazeCornerRadius): CornerRadius {
@@ -185,25 +261,68 @@ function fromGlazeNodeComponents(
     result.fills = { fills: (result.fills as GlazeFill[]).map(fromGlazeFill) };
   }
   if (Array.isArray(result.strokes)) {
-    result.strokes = { strokes: (result.strokes as GlazeStroke[]).map(fromGlazeStroke) };
+    result.strokes = {
+      strokes: (result.strokes as GlazeStroke[]).map(fromGlazeStroke),
+    };
   }
-  if (Array.isArray(result.effects)) result.effects = { effects: result.effects };
+  if (Array.isArray(result.effects))
+    result.effects = { effects: result.effects };
   if (result.cornerRadius) {
-    result.cornerRadius = { cornerRadius: fromGlazeCorner(result.cornerRadius as GlazeCornerRadius) };
+    result.cornerRadius = {
+      cornerRadius: fromGlazeCorner(result.cornerRadius as GlazeCornerRadius),
+    };
   }
   return result as Partial<NodeComponents>;
 }
 
-function baseNodeToGlazeRich(node: BaseNode, childrenIds: readonly string[]): GlazeRichNode {
+type NormalizeGlazeInsertNodeResult =
+  | { ok: true; value: InsertNodeInput }
+  | { ok: false; error: InvalidNodeGeometryError };
+
+export function normalizeGlazeInsertNode(
+  input: Parameters<GlazeSurface['insertNode']>[0],
+): NormalizeGlazeInsertNodeResult {
+  const geometry = parseNodeTransformGeometry(input, 'complete');
+  if (!geometry.ok) return { ok: false, error: geometry.error };
+  const node = geometry.value.node;
+  const componentOverrides =
+    fromGlazeNodeComponents(geometry.value.componentOverrides) ?? {};
+  return {
+    ok: true,
+    value: {
+      parentId: input.parentId,
+      node: {
+        type: node.type,
+        ...(node.name === undefined ? {} : { name: node.name }),
+        components: {
+          ...componentOverrides,
+          transform: geometry.value.transform,
+        },
+      },
+      ...(input.index === undefined ? {} : { index: input.index }),
+    },
+  };
+}
+
+function baseNodeToGlazeRich(
+  node: BaseNode,
+  childrenIds: readonly string[],
+): GlazeRichNode {
   const scalar = baseNodeToScalar(node);
   return {
     id: node.id,
     ...scalar,
     // Internal interaction identities never cross the plugin contract.
-    fills: hasComponent(node, 'fills') ? node.components.fills.fills.map(toGlazeFill) : [],
-    strokes: hasComponent(node, 'strokes') ? node.components.strokes.strokes.map(toGlazeStroke) : [],
+    fills: hasComponent(node, 'fills')
+      ? node.components.fills.fills.map(toGlazeFill)
+      : [],
+    strokes: hasComponent(node, 'strokes')
+      ? node.components.strokes.strokes.map(toGlazeStroke)
+      : [],
     cornerRadius: toGlazeCorner(node),
-    effects: hasComponent(node, 'effects') ? node.components.effects.effects : [],
+    effects: hasComponent(node, 'effects')
+      ? node.components.effects.effects
+      : [],
     blendMode: node.components.appearance.blendMode,
     parentId: node.parentId,
     childrenIds: [...childrenIds],
@@ -221,23 +340,32 @@ function createGlazeSurface(
   getActions: () => WorkspaceActions,
   pluginId?: string,
   doc?: WorkspaceDoc,
-): { glazeSurface: GlazeSurface; readActionSnapshot: NonNullable<SessionBackend['readActionSnapshot']> } {
+): {
+  glazeSurface: GlazeSurface;
+  readActionSnapshot: NonNullable<SessionBackend['readActionSnapshot']>;
+} {
   const snapCache = new Map<string, NonNullable<GlazeScalar>>();
   let lastSelection: string[] = [];
 
   /** Materialize one workspace snapshot and replace (not merge) the scalar cache. */
-  function treeFromSnapshot(snap: Awaited<ReturnType<typeof surface.reads.snapshot>>): Map<string, GlazeRichNode> {
+  function treeFromSnapshot(
+    snap: Awaited<ReturnType<typeof surface.reads.snapshot>>,
+  ): Map<string, GlazeRichNode> {
     snapCache.clear();
     const childrenOf = new Map<string, string[]>();
     for (const [id, node] of snap.nodes) {
-      const parent = node.parentId === null ? '__root__' : String(node.parentId);
+      const parent =
+        node.parentId === null ? '__root__' : String(node.parentId);
       let arr = childrenOf.get(parent);
       if (!arr) childrenOf.set(parent, (arr = []));
       arr.push(String(id));
     }
     const out = new Map<string, GlazeRichNode>();
     for (const [id, node] of snap.nodes) {
-      out.set(String(id), baseNodeToGlazeRich(node, childrenOf.get(String(id)) ?? []));
+      out.set(
+        String(id),
+        baseNodeToGlazeRich(node, childrenOf.get(String(id)) ?? []),
+      );
       snapCache.set(String(id), baseNodeToScalar(node));
     }
     return out;
@@ -257,7 +385,8 @@ function createGlazeSurface(
           ok: false,
           error: {
             code: 'plugin-identity-unavailable',
-            message: 'Private plugin data requires a mounted document and installed plugin identity',
+            message:
+              'Private plugin data requires a mounted document and installed plugin identity',
           },
         };
       }
@@ -304,8 +433,12 @@ function createGlazeSurface(
     },
     createVariableSet: async ({ name }) => {
       const setId = generateId();
-      const result = await getActions().createVariableSet({ set: { id: setId, name, variables: {} } });
-      return result.ok ? { ok: true, data: { setId } } : { ok: false, error: result.error };
+      const result = await getActions().createVariableSet({
+        set: { id: setId, name, variables: {} },
+      });
+      return result.ok
+        ? { ok: true, data: { setId } }
+        : { ok: false, error: result.error };
     },
     createVariable: async ({ setId, name, value }) => {
       const variableId = createVariableId();
@@ -319,32 +452,42 @@ function createGlazeSurface(
           value: { type: value.type, source: String(value.value) },
         },
       });
-      return result.ok ? { ok: true, data: { variableId: String(variableId) } } : { ok: false, error: result.error };
+      return result.ok
+        ? { ok: true, data: { variableId: String(variableId) } }
+        : { ok: false, error: result.error };
     },
     insertNode: (input) => {
-      const components = fromGlazeNodeComponents(input.node.components);
-      return getActions().insertNode({
-        parentId: input.parentId,
-        node: {
-          ...input.node,
-          ...(components ? { components } : {}),
-        } as InsertNodeInput['node'],
-        index: input.index,
-      });
+      const normalized = normalizeGlazeInsertNode(input);
+      if (!normalized.ok) return Promise.resolve(normalized);
+      return getActions().insertNode(normalized.value);
     },
-    updateComponent: (input) => getActions().updateComponent(input.key === 'cornerRadius'
-      ? {
-          ...input,
-          patch: { cornerRadius: fromGlazeCorner(input.patch as GlazeCornerRadius) },
-        } as UpdateComponentInput
-      : input as UpdateComponentInput),
+    updateComponent: (input) =>
+      getActions().updateComponent(
+        input.key === 'cornerRadius'
+          ? ({
+              ...input,
+              patch: {
+                cornerRadius: fromGlazeCorner(input.patch as GlazeCornerRadius),
+              },
+            } as UpdateComponentInput)
+          : (input as UpdateComponentInput),
+      ),
     moveNode: (input) => getActions().moveNode(input),
     updateNode: (input) => getActions().updateNode(input),
     groupNodes: async (input) => {
-      const grouped = await getActions().wrapInContainer({ nodeIds: input.nodeIds, type: 'group' });
+      const grouped = await getActions().wrapInContainer({
+        nodeIds: input.nodeIds,
+        type: 'group',
+      });
       const containerId = grouped.data?.containerId;
       if (!grouped.ok || containerId === undefined) {
-        return { ok: false, error: grouped.error ?? { code: 'group-failed', message: 'Group returned no id' } };
+        return {
+          ok: false,
+          error: grouped.error ?? {
+            code: 'group-failed',
+            message: 'Group returned no id',
+          },
+        };
       }
       const moved = await getActions().moveNode({
         nodeId: containerId,
@@ -355,9 +498,14 @@ function createGlazeSurface(
       return { ok: true, data: { nodeId: String(containerId) } };
     },
     ungroupNodes: async (input) => {
-      const result = await getActions().unwrapContainer({ nodeIds: input.nodeIds });
+      const result = await getActions().unwrapContainer({
+        nodeIds: input.nodeIds,
+      });
       return result.ok
-        ? { ok: true, data: { childIds: result.data?.childIds.map(String) ?? [] } }
+        ? {
+            ok: true,
+            data: { childIds: result.data?.childIds.map(String) ?? [] },
+          }
         : result;
     },
     replaceCollectionItems: (input) => {
@@ -398,15 +546,22 @@ function createGlazeSurface(
       const tree = await loadTree();
       const ids = await surface.reads.getSelection();
       lastSelection = ids.map(String);
-      return lastSelection.flatMap((id) => (tree.has(id) ? [tree.get(id)!] : []));
+      return lastSelection.flatMap((id) =>
+        tree.has(id) ? [tree.get(id)!] : [],
+      );
     },
     // glaze pages have MANY root nodes, not one root node — there is no single
     // page-root shape to return (figma's page isn't a scene node either).
     getPageRoot: async () => null,
   };
 
-  const readActionSnapshot: NonNullable<SessionBackend['readActionSnapshot']> = async () => {
-    const [snapshot, selected] = await Promise.all([surface.reads.snapshot(), surface.reads.getSelection()]);
+  const readActionSnapshot: NonNullable<
+    SessionBackend['readActionSnapshot']
+  > = async () => {
+    const [snapshot, selected] = await Promise.all([
+      surface.reads.snapshot(),
+      surface.reads.getSelection(),
+    ]);
     const tree = treeFromSnapshot(snapshot);
     const all = [...tree.values()].map(glazeRichNodeToNeutral);
     const byId = new Map(all.map((node) => [String(node.id), node]));
@@ -456,15 +611,27 @@ export function createPluginBackend(
 ): SessionBackend {
   let currentActions: WorkspaceActions | null = null;
   const requireActions = (): WorkspaceActions => {
-    if (!currentActions) throw new Error('pluginBackend: no active transact (a write ran outside commit)');
+    if (!currentActions)
+      throw new Error(
+        'pluginBackend: no active transact (a write ran outside commit)',
+      );
     return currentActions;
   };
 
-  const { glazeSurface, readActionSnapshot } = createGlazeSurface(surface, requireActions, pluginId, doc);
+  const { glazeSurface, readActionSnapshot } = createGlazeSurface(
+    surface,
+    requireActions,
+    pluginId,
+    doc,
+  );
   const glazeBackend = createGlazeBackend(glazeSurface);
   const stubs = unimplementedRuntimePorts('glaze');
 
-  const commit = async (label: string, ops: Operation[], actionSignal?: AbortSignal): Promise<DegradeWarning[]> => {
+  const commit = async (
+    label: string,
+    ops: Operation[],
+    actionSignal?: AbortSignal,
+  ): Promise<DegradeWarning[]> => {
     actionSignal?.throwIfAborted();
     let warnings: DegradeWarning[] = [];
     try {
@@ -489,7 +656,8 @@ export function createPluginBackend(
         error instanceof AtomicError &&
         error.rolledBack &&
         error.cause === actionSignal.reason
-      ) throw actionSignal.reason;
+      )
+        throw actionSignal.reason;
       throw error;
     }
     return warnings;
@@ -499,7 +667,8 @@ export function createPluginBackend(
     // Reads: rich reads come off the glaze backend (which reads glazeSurface →
     // surface.reads); selection + hydrate read surface.reads DIRECTLY (glaze's
     // getSelection / getNodeSnapshot are SYNC, but WorkspaceReads is async).
-    selection: async () => (await surface.reads.getSelection()).map((id) => nodeId(String(id))),
+    selection: async () =>
+      (await surface.reads.getSelection()).map((id) => nodeId(String(id))),
     hydrate: async (ids) => {
       const out = new Map<NodeId, NodeSnapshot>();
       for (const id of ids) {
@@ -509,7 +678,19 @@ export function createPluginBackend(
         if (!node) continue;
         const s = baseNodeToScalar(node);
         // The neutral NodeSnapshot uses `kind`; the glaze scalar uses `type`.
-        out.set(id, { id, kind: node.type, x: s.x, y: s.y, width: s.width, height: s.height, rotation: s.rotation, name: s.name, opacity: s.opacity, visible: s.visible, locked: s.locked });
+        out.set(id, {
+          id,
+          kind: node.type,
+          x: s.x,
+          y: s.y,
+          width: s.width,
+          height: s.height,
+          rotation: s.rotation,
+          name: s.name,
+          opacity: s.opacity,
+          visible: s.visible,
+          locked: s.locked,
+        });
       }
       return out;
     },
@@ -524,7 +705,8 @@ export function createPluginBackend(
     // Forwards the glaze commit's degrade warnings so they reach the session's
     // `onDegrade` sink (never-silent lossy-but-continue conversions).
     commit: (label, ops) => commit(label, ops),
-    commitAction: (label, ops, actionSignal) => commit(label, ops, actionSignal),
+    commitAction: (label, ops, actionSignal) =>
+      commit(label, ops, actionSignal),
 
     // Events: the workspace streams (structurally a WorkspaceEventsLike).
     events: surface.events,
@@ -546,7 +728,11 @@ export function createPluginBackend(
     viewport: createViewport(createViewportPort(surface)),
     fonts: createFonts(createFontsPort(surface)),
     image: doc ? createImage(createImagePort(doc)) : stubs.image,
-    storage: pluginId ? createClientStorage(createClientStoragePort(pluginId)) : stubs.storage,
-    export: doc ? createExport(createExportPort(doc)) : stubs.export,
+    storage: pluginId
+      ? createClientStorage(createClientStoragePort(pluginId))
+      : stubs.storage,
+    export: doc
+      ? createExport(createExportPort(doc, { signal }))
+      : stubs.export,
   };
 }

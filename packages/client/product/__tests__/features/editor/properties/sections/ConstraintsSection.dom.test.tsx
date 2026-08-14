@@ -1,5 +1,5 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -8,26 +8,44 @@ import { createNode } from '@repo/engine/nodes';
 import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
 
 /** Seed a container parent + one child; render the section for that child. */
-async function renderChildInFrame(opts: { autoLayoutParent?: boolean; parentType?: 'frame' | 'group' } = {}) {
-  const utils = await renderWithDoc(<ConstraintsSection ids={['child']} />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0];
-      attachSceneGraph(page.sceneGraph);
-      page.sceneGraph.addNode({
-        ...createNode(opts.parentType ?? 'frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }),
-        id: 'parent',
-      });
-      if (opts.autoLayoutParent) {
-        page.sceneGraph.updateComponent('parent', 'children', { layout: DEFAULT_LAYOUT_CONFIG });
-      }
-      page.sceneGraph.addNode(
-        { ...createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 } }), id: 'child' },
-        'parent',
-      );
+async function renderChildInFrame(
+  opts: { autoLayoutParent?: boolean; parentType?: 'frame' | 'group' } = {},
+) {
+  const utils = await renderWithDoc(
+    <PropertyPanelSelectionHarness
+      ids={['child']}
+      component={ConstraintsSection}
+    />,
+    {
+      setup: (doc) => {
+        const page = doc.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        page.sceneGraph.addNode({
+          ...createNode(opts.parentType ?? 'frame', {
+            transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+          }),
+          id: 'parent',
+        });
+        if (opts.autoLayoutParent) {
+          page.sceneGraph.updateComponent('parent', 'children', {
+            layout: DEFAULT_LAYOUT_CONFIG,
+          });
+        }
+        page.sceneGraph.addNode(
+          {
+            ...createNode('rect', {
+              transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
+            }),
+            id: 'child',
+          },
+          'parent',
+        );
+      },
     },
-  });
+  );
   const page = utils.doc.getPages()[0];
-  const readConstraints = () => page.sceneGraph.getNode('child')?.components.constraints;
+  const readConstraints = () =>
+    page.sceneGraph.getNode('child')?.components.constraints;
   return { ...utils, readConstraints };
 }
 
@@ -63,26 +81,50 @@ describe('ConstraintsSection', () => {
   });
 
   it('shows "Mixed" when two children carry different constraints', async () => {
-    const { user } = await renderWithDoc(<ConstraintsSection ids={['a', 'b']} />, {
-      setup: (doc) => {
-        const page = doc.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
-          ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }),
-          id: 'parent',
-        });
-        page.sceneGraph.addNode(
-          { ...createNode('rect', { transform: { x: 10, y: 10, width: 20, height: 20 } }), id: 'a' },
-          'parent',
-        );
-        page.sceneGraph.addNode(
-          { ...createNode('rect', { transform: { x: 40, y: 40, width: 20, height: 20 } }), id: 'b' },
-          'parent',
-        );
-        page.sceneGraph.updateComponent('a', 'constraints', { horizontal: 'min', vertical: 'min' });
-        page.sceneGraph.updateComponent('b', 'constraints', { horizontal: 'max', vertical: 'min' });
+    const { user } = await renderWithDoc(
+      <PropertyPanelSelectionHarness
+        ids={['a', 'b']}
+        component={ConstraintsSection}
+      />,
+      {
+        setup: (doc) => {
+          const page = doc.getPages()[0];
+          attachSceneGraph(page.sceneGraph);
+          page.sceneGraph.addNode({
+            ...createNode('frame', {
+              transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+            }),
+            id: 'parent',
+          });
+          page.sceneGraph.addNode(
+            {
+              ...createNode('rect', {
+                transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
+              }),
+              id: 'a',
+            },
+            'parent',
+          );
+          page.sceneGraph.addNode(
+            {
+              ...createNode('rect', {
+                transform: { x: 40, y: 40, width: 20, height: 20, rotation: 0 },
+              }),
+              id: 'b',
+            },
+            'parent',
+          );
+          page.sceneGraph.updateComponent('a', 'constraints', {
+            horizontal: 'min',
+            vertical: 'min',
+          });
+          page.sceneGraph.updateComponent('b', 'constraints', {
+            horizontal: 'max',
+            vertical: 'min',
+          });
+        },
       },
-    });
+    );
     void user;
     // Horizontal is mixed across a/b → the select shows the "Mixed" option label.
     expect(screen.getByText('Mixed')).toBeTruthy();

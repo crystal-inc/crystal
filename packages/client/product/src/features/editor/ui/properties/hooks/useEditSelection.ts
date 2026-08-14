@@ -1,42 +1,36 @@
 import { useCallback } from 'react';
-import type { NodeComponents } from '@repo/engine/nodes';
-import type { NodeLiveEditIntent } from '@repo/renderer';
+import type { EditIntent } from '@repo/engine/operations';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 
 /**
- * Patch-based multi-id write fan-out — the batch-on-release path.
+ * Build one atomic semantic edit batch for every selected node.
  *
- * Turns a per-id component patch into node live-edit intents and hands them to
- * `useLiveEditSession().write`. During a scrub the fan-out previews
- * every frame on the overlay and lands as a SINGLE undo entry on pointer
- * release (pause-proof — see `useLiveEditSession`); a typed field commit writes
- * one logical workspace action directly. Either way `label` names the single
- * undo entry reverting every targeted id together.
- *
- * `patchFor(id)` returns the component patch to layer over that node (a partial
- * component is fine — both the overlay merge and the commit's `updateComponent`
- * field-merge it), or `undefined` to skip the id. One id or many, the behaviour
- * is identical. Empty ids: no-op.
- *
- * Discrete collection and structural operations use {@link useImperativeEdit};
- * continuous component patches use this owner-scoped preview path.
+ * During a gesture the batch is projected through the LocalScene overlay and
+ * the final batch is committed as one undo entry on release. Outside a gesture
+ * the same intents are committed as one discrete workspace action.
  */
 export function useEditSelection(
-  ids: readonly string[],
-): (label: string, patchFor: (id: string) => Partial<NodeComponents> | undefined) => void {
+  targets: readonly ResolvedSceneTarget[],
+): (
+  label: string,
+  intentsFor: (
+    target: ResolvedSceneTarget,
+  ) => EditIntent | readonly EditIntent[] | undefined,
+) => void {
   const { write } = useLiveEditSession();
-  const key = ids.join(',');
   return useCallback(
-    (label, patchFor) => {
-      if (ids.length === 0) return;
-      const targets: NodeLiveEditIntent[] = [];
-      for (const id of ids) {
-        const patch = patchFor(id);
-        if (patch) targets.push({ kind: 'node', id, patch });
+    (label, intentsFor) => {
+      if (targets.length === 0) return;
+      const intents: EditIntent[] = [];
+      for (const target of targets) {
+        const next = intentsFor(target);
+        if (next === undefined) continue;
+        if (Array.isArray(next)) intents.push(...next);
+        else intents.push(next as EditIntent);
       }
-      write(label, targets);
+      write(label, intents);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, write],
+    [targets, write],
   );
 }

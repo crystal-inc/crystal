@@ -1,9 +1,5 @@
-import {
-  NodeLiveEditSession,
-  writeOverridesToGraph,
-  type NodeLiveEditIntent,
-} from '@repo/renderer';
-import type { NodeComponents } from '@repo/engine/nodes';
+import { SceneLiveEditSession } from '@repo/renderer';
+import type { EditIntent } from '@repo/engine/operations';
 import { useCallback, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
@@ -12,18 +8,21 @@ import {
   getCurrentLocalScene,
   subscribeCurrentLocalScene,
 } from '@/features/editor/core/engine/currentLocalScene';
-import {
-  CanvasBackgroundLiveEditSession,
-} from './projections/CanvasBackgroundLiveEditSession';
+import { CanvasBackgroundLiveEditSession } from './projections/CanvasBackgroundLiveEditSession';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import type { CanvasBackgroundState } from '@repo/renderer';
+import { commitEditIntents } from './semanticEdits';
 
 export type LiveEditOwner = symbol;
 
 export interface LiveEditSessionBinding {
   begin(): LiveEditOwner;
-  preview(intent: NodeLiveEditIntent, owner?: LiveEditOwner): void;
-  write(label: string, intents: readonly NodeLiveEditIntent[], owner?: LiveEditOwner): void;
+  preview(intents: readonly EditIntent[], owner?: LiveEditOwner): void;
+  write(
+    label: string,
+    intents: readonly EditIntent[],
+    owner?: LiveEditOwner,
+  ): void;
   commit(label?: string, owner?: LiveEditOwner): Promise<void>;
   cancel(owner?: LiveEditOwner): void;
   end(owner?: LiveEditOwner): void;
@@ -31,8 +30,8 @@ export interface LiveEditSessionBinding {
 
 export interface OwnedLiveEditSessionBinding {
   begin(): void;
-  preview(intent: NodeLiveEditIntent): void;
-  write(label: string, intents: readonly NodeLiveEditIntent[]): void;
+  preview(intents: readonly EditIntent[]): void;
+  write(label: string, intents: readonly EditIntent[]): void;
   commit(label?: string): Promise<void>;
   cancel(): void;
   end(): void;
@@ -46,7 +45,7 @@ export interface OwnedCanvasBackgroundLiveEditSessionBinding {
 }
 
 const state = createStateProvider();
-let session: NodeLiveEditSession | null = null;
+let session: SceneLiveEditSession | null = null;
 let active = false;
 let activeOwner: LiveEditOwner | null = null;
 let lastLabel = 'Edit';
@@ -60,11 +59,12 @@ function begin(): LiveEditOwner {
   activeOwner = Symbol('node-live-edit-owner');
   const localScene = getCurrentLocalScene();
   session = localScene
-    ? new NodeLiveEditSession({
-        presence: presenceProvider,
+    ? new SceneLiveEditSession({
         state,
-        localScene: localScene.forOwner(activeOwner),
-        owner: activeOwner,
+        preview: {
+          kind: 'local-scene',
+          scene: localScene.forOwner(activeOwner),
+        },
       })
     : null;
   session?.begin();
@@ -72,26 +72,24 @@ function begin(): LiveEditOwner {
   return activeOwner;
 }
 
-function preview(intent: NodeLiveEditIntent, owner?: LiveEditOwner): void {
+function preview(intents: readonly EditIntent[], owner?: LiveEditOwner): void {
   if (!active || !ownsActiveSession(owner)) return;
-  session?.preview(intent);
+  session?.preview(intents);
 }
 
-function write(label: string, intents: readonly NodeLiveEditIntent[], owner?: LiveEditOwner): void {
+function write(
+  label: string,
+  intents: readonly EditIntent[],
+  owner?: LiveEditOwner,
+): void {
   if (!ownsActiveSession(owner)) return;
   if (active) {
     lastLabel = label;
-    for (const intent of intents) session?.preview(intent);
+    session?.preview(intents);
     return;
   }
-
-  const overrides = new Map<string, Partial<NodeComponents>>();
-  for (const intent of intents) {
-    const previous = overrides.get(intent.id);
-    overrides.set(intent.id, previous ? { ...previous, ...intent.patch } : intent.patch);
-  }
-  if (overrides.size === 0) return;
-  void state.commit(label, (scene) => writeOverridesToGraph(scene, overrides));
+  if (intents.length === 0) return;
+  void commitEditIntents(label, intents);
 }
 
 async function commit(label?: string, owner?: LiveEditOwner): Promise<void> {
@@ -124,7 +122,14 @@ function end(owner?: LiveEditOwner): void {
 
 subscribeCurrentLocalScene(() => cancel());
 
-const binding: LiveEditSessionBinding = { begin, preview, write, commit, cancel, end };
+const binding: LiveEditSessionBinding = {
+  begin,
+  preview,
+  write,
+  commit,
+  cancel,
+  end,
+};
 
 export function useLiveEditSession(): LiveEditSessionBinding {
   return binding;
@@ -135,12 +140,15 @@ export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {
   const beginOwned = useCallback(() => {
     owner.current = binding.begin();
   }, []);
-  const previewOwned = useCallback((intent: NodeLiveEditIntent) => {
-    if (owner.current) binding.preview(intent, owner.current);
+  const previewOwned = useCallback((intents: readonly EditIntent[]) => {
+    if (owner.current) binding.preview(intents, owner.current);
   }, []);
-  const writeOwned = useCallback((label: string, intents: readonly NodeLiveEditIntent[]) => {
-    binding.write(label, intents, owner.current ?? undefined);
-  }, []);
+  const writeOwned = useCallback(
+    (label: string, intents: readonly EditIntent[]) => {
+      binding.write(label, intents, owner.current ?? undefined);
+    },
+    [],
+  );
   const commitOwned = useCallback(async (label?: string) => {
     const token = owner.current;
     if (!token) return;

@@ -5,11 +5,11 @@
 //! `ChromeState` (7a.2), in SCREEN space, AFTER the content tile blit
 //! (world→device projection + constant-device-px handles).
 //!
-//! THE INVARIANT (the defining property of the screen-space chrome): every stroke
-//! width, handle size, label/cursor font is `* dpr` (device px), NEVER `* scale`.
-//! The chrome stays crisp + constant-size at any zoom. World geometry projects
-//! through the SAME `Viewport` mapping `blit_visible` uses → sync-by-construction,
-//! it cannot swim relative to the painted content.
+//! THE INTERACTION-CHROME INVARIANT: every interaction stroke width, handle size,
+//! and label/cursor font is `* dpr` (device px), NEVER `* scale`, so it stays crisp
+//! and constant-size at any zoom. Persistent Component Set wrappers and layout
+//! grids intentionally scale with their world geometry. All world geometry uses
+//! the SAME `Viewport` mapping as `blit_visible` → sync-by-construction.
 //!
 //! All `ChromeState` colors are wire straight-alpha `0xRRGGBBAA`; the chrome
 //! constants here are skia ARGB (`0xAARRGGBB`). `rgba_color` bridges the former,
@@ -32,12 +32,11 @@ mod selection;
 mod tests;
 
 use consts::{
-    COMPONENT_PURPLE, DROP_TARGET_STROKE_MUL, HAIRLINE_PX, MARQUEE_FILL_ALPHA, SECONDARY_BOX_ALPHA,
-    SNAP_GUIDE_RED,
+    DROP_TARGET_STROKE_MUL, HAIRLINE_PX, MARQUEE_FILL_ALPHA, SECONDARY_BOX_ALPHA, SNAP_GUIDE_RED,
 };
 use handles::{draw_corner_handles, draw_path_edit_vertices, draw_pen_guides};
 use labels::{draw_cursors, draw_labels};
-use overlays::{draw_layout_grids, draw_measure_lines};
+use overlays::{draw_component_set_outlines, draw_layout_grids, draw_measure_lines};
 use project::{device_corners, stroke_corner_quad, world_to_device};
 use selection::{draw_handles, draw_remote_selection};
 
@@ -52,12 +51,12 @@ use crate::scene::chrome_state::ChromeState;
 use crate::text::fonts::FontStore;
 use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 
-/// Paint the full chrome over the already-composited content. Every size is in
-/// DEVICE px (`* dpr`) so the chrome is crisp + constant-size at any zoom. Draws
+/// Paint the full chrome over the already-composited content. Interaction sizes
+/// are in DEVICE px (`* dpr`) so they stay crisp and constant at any zoom. Draws
 /// in back-to-front order: layout grids → snap lines → marquee → hover → selection
-/// (+ handles) → remote selections → labels → cursors. Layout-grid bands are the
-/// ONE world-scaled element (they track the content at every zoom); everything
-/// else is constant device px. A non-finite-or-zero `dpr` is clamped
+/// (+ handles) → remote selections → labels → cursors. Layout-grid bands and
+/// persistent Component Set wrappers are world-scaled; interaction affordances
+/// are constant device px. A non-finite-or-zero `dpr` is clamped
 /// to 1. `show_labels` is the held LOD flag (8c.1): when false (far zoom-out,
 /// below `LOD_MIN_LABEL`) the container-label pass is skipped.
 pub fn paint_chrome(
@@ -74,6 +73,7 @@ pub fn paint_chrome(
     };
     let hairline = HAIRLINE_PX * dpr;
     let selection_color = rgba_color(chrome.selection_color);
+    let component_selection_color = rgba_color(chrome.component_selection_color);
 
     // ── LAYOUT-GRID OVERLAY BANDS (L2b) ─────────────────────────────────
     // Drawn FIRST — the design-aid grid sits UNDER every other chrome element
@@ -82,6 +82,17 @@ pub fn paint_chrome(
     // own low-alpha color.
     if !chrome.layout_grids.is_empty() {
         draw_layout_grids(canvas, &chrome.layout_grids, viewport);
+    }
+
+    // Persistent Component Set wrapper: above design-aid grids, below every
+    // transient interaction affordance so selection always wins visually.
+    if !chrome.component_set_outlines.is_empty() {
+        draw_component_set_outlines(
+            canvas,
+            &chrome.component_set_outlines,
+            viewport,
+            component_selection_color,
+        );
     }
 
     // ── SNAP LINES (red, span the whole screen) ─────────────────────────
@@ -131,7 +142,11 @@ pub fn paint_chrome(
         let mut stroke = Paint::default();
         stroke.set_anti_alias(true);
         stroke.set_style(PaintStyle::Stroke);
-        stroke.set_color(selection_color);
+        stroke.set_color(if chrome.hover_uses_component_accent {
+            component_selection_color
+        } else {
+            selection_color
+        });
         stroke.set_stroke_width(hairline);
         stroke_corner_quad(canvas, &corners, &stroke);
     }
@@ -144,10 +159,10 @@ pub fn paint_chrome(
     for &idx in &selection_draw_plan(&chrome.selection, viewport, MAX_SECONDARY_SELECTION_BOXES) {
         let sel = &chrome.selection[idx];
         let corners = device_corners(&sel.bbox, viewport);
-        // Component selections use the purple accent; everything else uses the
-        // theme selection color.
-        let accent = if sel.is_component {
-            Color::from(COMPONENT_PURPLE)
+        // Component-family selections use their transported accent; everything
+        // else uses the theme selection color.
+        let accent = if sel.uses_component_accent {
+            component_selection_color
         } else {
             selection_color
         };
@@ -165,8 +180,9 @@ pub fn paint_chrome(
             stroke.set_stroke_width(hairline * DROP_TARGET_STROKE_MUL);
         } else if !sel.is_primary && !sel.show_handles {
             // A non-primary, handle-less box is a per-node outline in a
-            // multi-selection — drawn lighter so the primary combined bbox reads
-            // as the main chrome. Preserves the accent RGB, drops the alpha.
+            // multi-selection — drawn lighter so the primary, handle-bearing
+            // box reads as the main chrome. Preserves the accent RGB, drops the
+            // alpha.
             stroke.set_alpha(SECONDARY_BOX_ALPHA);
         }
 

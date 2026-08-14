@@ -21,14 +21,27 @@ import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
+import { DEFAULT_TEXT_CREATION_PROPERTIES } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { CanvasStateProvider } from '@repo/renderer';
+import {
+  createCreationPropertiesResolver,
+  type CanvasStateProvider,
+  type RenderCoreCanvasEngine,
+} from '@repo/renderer';
 import { createRenderCoreEngine } from '../core/engine/setupEngine';
-import type { RenderCoreCanvasEngine } from '@repo/renderer';
 import { presenceProvider } from '../core/engine/presenceProvider';
 import { buildBenchScene } from '../bench/buildBenchScene';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
-import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
+import {
+  loadRenderCore,
+  type LoadedRenderCore,
+} from '@/features/editor/core/render-core/loadRenderCore';
+import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+
+const getDefaultCreationProperties = createCreationPropertiesResolver({
+  text: () => DEFAULT_TEXT_CREATION_PROPERTIES,
+});
 
 const CANVAS_W = 1200;
 const CANVAS_H = 800;
@@ -76,7 +89,7 @@ export function RenderCoreEngineSpikeScreen() {
     let activeGraph: SceneGraph | null = null;
     let activePageId = '';
     let viewport: ViewportState = { x: 0, y: 0, scale: 0.25 };
-    const selectedIds = new Set<string>();
+    let sceneSelection = createSceneSelection();
     const subs = new Set<() => void>();
     const fire = (): void => subs.forEach((c) => c());
 
@@ -90,22 +103,31 @@ export function RenderCoreEngineSpikeScreen() {
         rootIds: activeGraph?.getRootIds() ?? [],
       }),
       getGraph: () => activeGraph!,
-      getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+      getComponentIndex: () => doc!.componentIndex,
+      getSelection: () => ({
+        targets: sceneSelection.targets,
+        primaryKey: sceneSelection.primaryKey,
+        hoveredTarget: null,
+        dropTargetFrameId: null,
+      }),
       getViewport: () => viewport,
       getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
       getTheme: () => ({
         theme: 'dark',
         dotColor: 0x444444,
         background: 0x1e1e1e,
-        primaryColor: 0x7b61ff,
         selectionColor: 0x0d99ff,
         backgroundPattern: 'dots',
         canvasColor: '#1e1e1e',
       }),
       getEditingPathId: () => null,
-      getPages: () => doc?.getPages().map((p) => ({ id: p.id, name: p.name })) ?? [],
+      getPages: () =>
+        doc?.getPages().map((p) => ({ id: p.id, name: p.name })) ?? [],
       getActivePageId: () => activePageId,
-      getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
+      getLocks: () => ({
+        isEscapeLocked: () => false,
+        isEnterLocked: () => false,
+      }),
       addNode: () => {},
       removeNode: () => {},
       moveNode: () => {},
@@ -115,17 +137,23 @@ export function RenderCoreEngineSpikeScreen() {
       updateCollectionItem: () => {},
       insertCollectionItem: () => {},
       removeCollectionItem: () => {},
-      commit: (_label, fn) => Promise.resolve(fn(doc!.getPage(activePageId)!.sceneGraph)),
+      commit: (_label, fn) =>
+        Promise.resolve(
+          fn(doc!.getPage(activePageId)!.sceneGraph, {
+            getPageIds: () => doc!.getPages().map(({ id }) => id),
+            scene: (pageId) => doc!.getPage(pageId)!.sceneGraph,
+          }),
+        ),
+      commitEditIntents: async () => undefined,
       commitEphemeral: (fn) => fn(),
-      select: (ids) => {
-        selectedIds.clear();
-        ids.forEach((id) => selectedIds.add(id));
+      select: (targets) => {
+        sceneSelection = createSceneSelection(targets);
         fire();
       },
       deselect: () => {},
       toggleSelect: () => {},
       clearSelection: () => {
-        selectedIds.clear();
+        sceneSelection = createSceneSelection();
         fire();
       },
       setHovered: () => {},
@@ -142,7 +170,13 @@ export function RenderCoreEngineSpikeScreen() {
       clearLock: () => {},
       tryReleaseLock: () => {},
       setEditingPathId: () => {},
-      getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
+      getEditingState: () => ({
+        nodeId: null,
+        cursorPos: 0,
+        selectionStart: null,
+        selectionEnd: null,
+      }),
+      getCreationProperties: getDefaultCreationProperties,
       enterEditing: () => {},
       exitEditing: () => {},
       updateEditingCursor: () => {},
@@ -165,7 +199,10 @@ export function RenderCoreEngineSpikeScreen() {
               if (reinitOk) engine?.reapplyAfterRestore();
             },
           }),
-          WorkspaceDoc.open({ workspaceId: 'rcengine-spike', workspaceName: 'rcengine-spike' }),
+          WorkspaceDoc.open({
+            workspaceId: 'rcengine-spike',
+            workspaceName: 'rcengine-spike',
+          }),
           bootstrapBundledFonts(),
         ]);
         if (cancelled) {
@@ -179,14 +216,18 @@ export function RenderCoreEngineSpikeScreen() {
         const page1 = opened.getPages()[0];
         if (!page1) throw new Error('No first page.');
         if (page1.sceneGraph.getRootIds().length === 0) {
-          await opened.atomic('mixed-1k', () => buildBenchScene(page1.sceneGraph, 'mixed-1k'));
+          await opened.atomic('mixed-1k', () =>
+            buildBenchScene(page1.sceneGraph, 'mixed-1k'),
+          );
         }
         // A second page (with instances) for the page-switch handshake proof —
         // also exercises render-core's variant-snapshot instance path.
         const page2Id = opened.addPage('Page 2');
         const page2 = opened.getPage(page2Id);
         if (page2 && page2.sceneGraph.getRootIds().length === 0) {
-          await opened.atomic('instances-1k', () => buildBenchScene(page2.sceneGraph, 'instances-1k'));
+          await opened.atomic('instances-1k', () =>
+            buildBenchScene(page2.sceneGraph, 'instances-1k'),
+          );
         }
         if (cancelled) return;
 
@@ -203,7 +244,7 @@ export function RenderCoreEngineSpikeScreen() {
         global.panZoom = (v) => provider.setViewport(v);
         global.selectFirst = () => {
           const first = activeGraph?.getRootIds()[0];
-          if (first) provider.select([first]);
+          if (first) provider.select([nodeSceneTarget(first)]);
         };
         global.switchPage = () => {
           const next = opened.getPage(page2Id!);
@@ -215,7 +256,9 @@ export function RenderCoreEngineSpikeScreen() {
           engine?.markDirty();
         };
         global.ready = true;
-        setStatus(`ready — ${global.nodeCount} nodes (mixed-1k); page2=${page2Id} (flat-100)`);
+        setStatus(
+          `ready — ${global.nodeCount} nodes (mixed-1k); page2=${page2Id} (flat-100)`,
+        );
       } catch (err) {
         if (cancelled) return;
         const msg = err instanceof Error ? err.message : String(err);
@@ -236,25 +279,62 @@ export function RenderCoreEngineSpikeScreen() {
   });
 
   return (
-    <div style={{ padding: 16, fontFamily: 'monospace', background: '#fff', minHeight: '100vh' }}>
-      <h1 style={{ fontSize: 16 }}>RenderCoreCanvasEngine spike — engine on a real doc</h1>
+    <div
+      style={{
+        padding: 16,
+        fontFamily: 'monospace',
+        background: '#fff',
+        minHeight: '100vh',
+      }}
+    >
+      <h1 style={{ fontSize: 16 }}>
+        RenderCoreCanvasEngine spike — engine on a real doc
+      </h1>
       <p style={{ fontSize: 12, color: '#555' }}>
-        The render-core engine running the production systems and interaction handlers, driving the
-        frame loop end-to-end over a real <b>WorkspaceDoc</b>.
+        The render-core engine running the production systems and interaction
+        handlers, driving the frame loop end-to-end over a real{' '}
+        <b>WorkspaceDoc</b>.
       </p>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 8, fontSize: 12, flexWrap: 'wrap' }}>
-        <button type="button" data-run="pan" onClick={() => window.__RCENGINE__?.panZoom?.({ x: -200, y: -100, scale: 0.5 })}>
+      <div
+        style={{
+          display: 'flex',
+          gap: 8,
+          marginBottom: 8,
+          fontSize: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <button
+          type='button'
+          data-run='pan'
+          onClick={() =>
+            window.__RCENGINE__?.panZoom?.({ x: -200, y: -100, scale: 0.5 })
+          }
+        >
           pan/zoom
         </button>
-        <button type="button" data-run="select" onClick={() => window.__RCENGINE__?.selectFirst?.()}>
+        <button
+          type='button'
+          data-run='select'
+          onClick={() => window.__RCENGINE__?.selectFirst?.()}
+        >
           select first
         </button>
-        <button type="button" data-run="switch" onClick={() => window.__RCENGINE__?.switchPage?.()}>
+        <button
+          type='button'
+          data-run='switch'
+          onClick={() => window.__RCENGINE__?.switchPage?.()}
+        >
           switch page
         </button>
       </div>
-      <div ref={containerRef} style={{ width: CANVAS_W, height: CANVAS_H, border: '1px solid #ccc' }} />
-      <div style={{ marginTop: 12, fontSize: 13, color: error ? '#c00' : '#080' }}>
+      <div
+        ref={containerRef}
+        style={{ width: CANVAS_W, height: CANVAS_H, border: '1px solid #ccc' }}
+      />
+      <div
+        style={{ marginTop: 12, fontSize: 13, color: error ? '#c00' : '#080' }}
+      >
         status: {status}
         {error ? ` — ${error}` : ''}
       </div>

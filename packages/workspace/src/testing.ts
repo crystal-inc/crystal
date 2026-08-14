@@ -53,6 +53,16 @@ export const WorkspaceTesting = {
     return WorkspaceDoc.__inspectPersistentOpenFailureForTesting(opts, factory);
   },
 
+  /** Run a test-only outer Yjs transaction around workspace mutations. */
+  runYTransaction(doc: WorkspaceDoc, fn: () => void): void {
+    doc.ydoc.transact(fn);
+  },
+
+  /** Apply a remote-shaped update to an already initialized test document. */
+  applyYUpdate(doc: WorkspaceDoc, update: Uint8Array): void {
+    Y.applyUpdate(doc.ydoc, update.slice());
+  },
+
   /**
    * Build a standalone `SceneGraph` backed by a throwaway Y.Doc. Useful for
    * invariant suites that want synchronous setup without spinning up a full
