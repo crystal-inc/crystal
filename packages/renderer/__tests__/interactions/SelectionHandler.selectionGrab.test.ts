@@ -137,6 +137,7 @@ function makeProvider(
       );
       return Promise.resolve();
     },
+    commitWithHistoryReceipt: async () => ({ amend: () => {} }),
     commitEditIntents: async () => undefined,
     commitEphemeral: (fn) => fn(),
     select: vi.fn((targets) => {

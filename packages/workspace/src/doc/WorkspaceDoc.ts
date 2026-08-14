@@ -22,7 +22,10 @@ import {
   type WorkspacePersistenceFactory,
   type WorkspacePersistenceProvider,
 } from '../persistence/types';
-import { Undo } from '../undo/Undo';
+import {
+  Undo,
+  type HistoryReceipt,
+} from '../undo/Undo';
 import { VariableStore } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
 import { WorkspacePages } from './WorkspacePages';
@@ -203,6 +206,13 @@ export class WorkspaceDoc {
       'WorkspaceDoc.ephemeral invoked before attachAtomic — likely a constructor-ordering bug',
     );
   };
+
+  /** Mint an opaque receipt for the exact history item owned by `origin`. */
+  createHistoryReceipt(origin: LocalOrigin): HistoryReceipt {
+    return this.undo.createHistoryReceipt(origin, (effect) =>
+      this.ephemeralLive(effect),
+    );
+  }
 
   private _undo: Undo | null = null;
   /** Y.UndoManager wrapper. Available after the constructor returns; during

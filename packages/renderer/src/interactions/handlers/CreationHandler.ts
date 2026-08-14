@@ -21,10 +21,16 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import {
+  applyPreparedSiblingAbsorption,
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
+  prepareSiblingAbsorption,
 } from '@repo/engine/operations';
-import type { InteractionMode, TextEditingEntrySelection } from '../../types';
+import type {
+  CanvasHistoryReceipt,
+  InteractionMode,
+  TextEditingEntrySelection,
+} from '../../types';
 import {
   BaseInputHandler,
   type EscapeContext,
@@ -144,6 +150,7 @@ export class CreationHandler extends BaseInputHandler {
   /** Canonical viewport-box/text node inserted when creation becomes visible. */
   private authoredNodeId: string | null = null;
   private authoredCreationPromise: Promise<void> | null = null;
+  private authoredHistoryReceipt: CanvasHistoryReceipt | null = null;
   private authoredGestureReady = false;
   private latestAuthoredPatch: NodeComponentOverride | null = null;
   private parentFrameId: string | null = null;
@@ -511,28 +518,36 @@ export class CreationHandler extends BaseInputHandler {
     });
     this.gesture = gesture;
 
-    const task = state.commit(`Create ${config.type}`, (mutationGraph) => {
-      mutationGraph.addNode(authoredNode, parentId ?? undefined);
-      maybeAbsorbAfterPlace(mutationGraph, nodeId);
-      if (
-        interactionGeneration !== this.interactionGeneration ||
-        this.authoredNodeId !== nodeId
-      ) {
-        return;
-      }
-      gesture.begin([nodeId]);
-      this.authoredGestureReady = true;
-      state.select([nodeSceneTarget(nodeId)]);
-      const latestPatch = this.latestAuthoredPatch;
-      if (latestPatch) {
-        gesture.preview({
-          kind: 'node',
-          id: nodeId,
-          patch: latestPatch,
-          transformSpace: 'local',
-        });
-      }
-    });
+    const task = state
+      .commitWithHistoryReceipt(`Create ${config.type}`, (mutationGraph) => {
+        mutationGraph.addNode(authoredNode, parentId ?? undefined);
+        if (
+          interactionGeneration !== this.interactionGeneration ||
+          this.authoredNodeId !== nodeId
+        ) {
+          return;
+        }
+        gesture.begin([nodeId]);
+        this.authoredGestureReady = true;
+        state.select([nodeSceneTarget(nodeId)]);
+        const latestPatch = this.latestAuthoredPatch;
+        if (latestPatch) {
+          gesture.preview({
+            kind: 'node',
+            id: nodeId,
+            patch: latestPatch,
+            transformSpace: 'local',
+          });
+        }
+      })
+      .then((receipt) => {
+        if (
+          interactionGeneration === this.interactionGeneration &&
+          this.authoredNodeId === nodeId
+        ) {
+          this.authoredHistoryReceipt = receipt;
+        }
+      });
     this.authoredCreationPromise = task;
     const tracked = this.context.interactionTasks?.track?.(task) ?? task;
     void tracked.catch((error: unknown) => {
@@ -592,6 +607,38 @@ export class CreationHandler extends BaseInputHandler {
         graph.updateComponent(nodeId, 'transform', patch.transform!);
       }
     });
+    const prepared = prepareSiblingAbsorption(graph, nodeId);
+    const receipt = this.authoredHistoryReceipt;
+    if (prepared && receipt) {
+      const originals = prepared.children.flatMap(({ id }) => {
+        const child = graph.getNode(id);
+        if (!child) return [];
+        const siblings = [...graph.getChildIds(child.parentId)];
+        return [
+          {
+            id,
+            parentId: child.parentId,
+            index: siblings.indexOf(id),
+            transform: { ...child.components.transform },
+          },
+        ];
+      });
+      receipt.amend({
+        apply: () => applyPreparedSiblingAbsorption(graph, prepared),
+        revert: () => {
+          for (const original of originals) {
+            const child = graph.getNode(original.id);
+            if (!child || child.parentId !== nodeId) continue;
+            graph.moveNode(original.id, original.parentId, original.index);
+            graph.updateComponent(
+              original.id,
+              'transform',
+              original.transform,
+            );
+          }
+        },
+      });
+    }
     gesture.cancel();
     const textEditable = config.interaction.kind === 'text-box';
     this.reset();
@@ -1114,6 +1161,7 @@ export class CreationHandler extends BaseInputHandler {
     this.ghostId = null;
     this.authoredNodeId = null;
     this.authoredCreationPromise = null;
+    this.authoredHistoryReceipt = null;
     this.authoredGestureReady = false;
     this.latestAuthoredPatch = null;
     this.parentFrameId = null;

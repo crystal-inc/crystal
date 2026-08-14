@@ -93,6 +93,7 @@ function makeProvider(
       fn(graph, createTestSceneGraphsByPage(graph, 'page-1'));
       return Promise.resolve();
     },
+    commitWithHistoryReceipt: async () => ({ amend: () => {} }),
     commitEditIntents: async () => undefined,
     commitEphemeral: (fn) => {
       rec.commitEphemeralCount++;
