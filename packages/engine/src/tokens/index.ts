@@ -3,10 +3,12 @@ export {
   propertyContractForBindingTarget,
   propertyTargetForBindingTarget,
   type ExecutableTokenPropertyContract,
+  type AtomicPropertySourceDefinition,
   type NumericPropertySourceDefinition,
   type NumericPropertyUnit,
 } from './propertyContracts';
 export {
+  isPropertySourceTarget,
   isNumericPropertySourceTarget,
   preparePropertySource,
   type PreparePropertySourceInput,
@@ -16,6 +18,7 @@ export {
   type PropertySourceResult,
   type PropertySourceTokenSnapshot,
   type MaterializedNumericPropertyValue,
+  type MaterializedAtomicPropertyValue,
   type PropertySourceSceneTarget,
 } from './preparePropertySource';
 export type {

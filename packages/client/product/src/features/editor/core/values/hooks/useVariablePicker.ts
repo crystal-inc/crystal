@@ -4,9 +4,9 @@ import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import {
   applyVariable,
   clearBindingAt,
-  setNumericPropertySource,
+  setDirectPropertySource,
 } from '@/features/editor/core/operations/values';
-import { isNumericPropertySourceTarget } from '@repo/engine/tokens';
+import { isPropertySourceTarget } from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useScenePageId } from '@/features/editor/core/hooks';
@@ -54,7 +54,7 @@ export function useVariablePicker(
           },
         };
       }
-      if (isNumericPropertySourceTarget(target)) {
+      if (isPropertySourceTarget(target)) {
         if (!pageId) {
           const result = {
             ok: false as const,
@@ -66,7 +66,7 @@ export function useVariablePicker(
           notify(result.error.message, { error: true });
           return result;
         }
-        const result = await setNumericPropertySource({
+        const result = await setDirectPropertySource({
           doc,
           pageId,
           sceneTarget: { kind: 'node', nodeId },
@@ -124,9 +124,9 @@ export function useVariablePicker(
 
   const detach = useCallback(() => {
     if (nodeId && target) {
-      if (isNumericPropertySourceTarget(target)) {
+      if (isPropertySourceTarget(target)) {
         if (!pageId) return;
-        setNumericPropertySource({
+        setDirectPropertySource({
           doc,
           pageId,
           sceneTarget: { kind: 'node', nodeId },

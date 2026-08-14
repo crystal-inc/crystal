@@ -885,6 +885,53 @@ describe('resolveAndWriteSource', () => {
       expect(paint.color.b).toBeLessThan(0.502);
     });
 
+    it('preserves a referenced Color Token modifier before applying the binding modifier', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph, {
+        fills: [{ paint: { type: 'solid', color: BLACK }, opacity: 1, visible: true, referenceId: 'f1' }],
+      });
+      const context = new Map<string, Variable>([
+        [
+          'base',
+          {
+            name: 'base',
+            path: 'base',
+            type: 'color',
+            value: {
+              type: 'color',
+              source: '#ff0000ff',
+              modifier: { type: 'alpha', value: '0.4', space: 'srgb' },
+            },
+          },
+        ],
+        [
+          'alias',
+          {
+            name: 'alias',
+            path: 'alias',
+            type: 'color',
+            value: { type: 'color', source: '{base}' },
+          },
+        ],
+      ]);
+
+      const ok = resolveAndWriteSource(
+        graph,
+        id,
+        { kind: 'fill', fillKey: 'f1', field: 'paint' },
+        '{alias}',
+        context,
+        16,
+        { type: 'alpha', value: '0.7', space: 'srgb' },
+      );
+
+      expect(ok).toBe(true);
+      expect(graph.getNode(id)?.components.fills?.fills[0]?.paint).toEqual({
+        type: 'solid',
+        color: { r: 1, g: 0, b: 0, a: 0.7 },
+      });
+    });
+
     it('returns false (writes nothing) when the source cannot be resolved', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);

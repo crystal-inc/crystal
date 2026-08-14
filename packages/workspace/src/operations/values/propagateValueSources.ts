@@ -20,7 +20,7 @@
 
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
-  isNumericPropertySourceTarget,
+  isPropertySourceTarget,
   type PropertySourceResult,
 } from '@repo/engine/tokens';
 import {
@@ -204,9 +204,7 @@ function resolveAndWriteNode(
     try {
       const target = parseBindingTargetKey(key);
       if (
-        isNumericPropertySourceTarget(target) &&
-        entry.subField === undefined &&
-        entry.modifier === undefined
+        isPropertySourceTarget(target) && entry.subField === undefined
       ) {
         propertySourceResults.push(
           setPropertySource(doc, mutation, {
@@ -219,6 +217,9 @@ function resolveAndWriteNode(
                 [...context].map(([path, variable]) => [path, variable.value]),
               ),
             },
+            ...(entry.modifier === undefined
+              ? {}
+              : { modifier: entry.modifier }),
           }),
         );
         continue;

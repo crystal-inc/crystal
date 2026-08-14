@@ -147,11 +147,16 @@ export function executePlan(
       }
       case "applyVariable": {
         const prepared = plan.preparedBindings.get(operationIndex)!;
-        if (prepared.kind === "numeric-property-source") {
-          applyEditIntentsToGraph(workspace, graph, {
+        if (prepared.kind === "property-source") {
+          const applied = applyEditIntentsToGraph(workspace, graph, {
             pageId: page.id,
             intents: prepared.source.intents,
           });
+          if (applied.length === 0) {
+            throw new Error(
+              `Variable "${operation.binding.path}" produced no Property edit`,
+            );
+          }
           break;
         }
         const variable = prepared.variable;

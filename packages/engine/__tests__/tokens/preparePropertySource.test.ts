@@ -12,6 +12,8 @@ import {
   type TokenPropertyTarget,
   type TokenType,
 } from '@repo/engine/tokens';
+import { createTestNode } from '@repo/engine/testing';
+import { resolveFromContext, type ColorModifier } from '@repo/engine/variables';
 
 const WIDTH_INPUT = {
   sceneTarget: { kind: 'node', nodeId: 'card' },
@@ -127,6 +129,274 @@ describe('numeric Property source contracts', () => {
         ).toBe(advertised.includes(type));
       }
     }
+  });
+});
+
+describe('remaining atomic Property source contracts', () => {
+  const atomic = (
+    bindingTarget: BindingTarget,
+    authoredSource: string,
+    values: PreparePropertySourceInput['tokenSnapshot']['values'],
+    currentNode = createTestNode(bindingTarget.kind === 'text' ? 'text' : 'rect'),
+    modifier?: ColorModifier,
+  ) =>
+    preparePropertySource({
+      sceneTarget: { kind: 'node', nodeId: currentNode.id },
+      bindingTarget,
+      authoredSource,
+      tokenSnapshot: { values },
+      environment: { baseFontSize: 16 },
+      currentNode,
+      ...(modifier ? { modifier } : {}),
+    });
+
+  it.each([
+    [
+      'boolean',
+      { kind: 'appearance-visibility' },
+      'enabled',
+      { type: 'boolean', source: 'true' },
+      true,
+    ],
+    [
+      'string',
+      { kind: 'text', field: 'content' },
+      'copy',
+      { type: 'string', source: 'Hello tokens' },
+      'Hello tokens',
+    ],
+    [
+      'fontFamily',
+      { kind: 'text', field: 'fontFamily' },
+      'family',
+      { type: 'fontFamily', source: 'Inter' },
+      'Inter',
+    ],
+    [
+      'textCase',
+      { kind: 'text', field: 'textCase' },
+      'case',
+      { type: 'textCase', source: 'upper' },
+      'upper',
+    ],
+    [
+      'textDecoration',
+      { kind: 'text', field: 'textDecoration' },
+      'decoration',
+      { type: 'textDecoration', source: 'underline-strike' },
+      'underline-strike',
+    ],
+  ] as const)(
+    'prepares %s references through the same canonical intent plan',
+    (_type, bindingTarget, path, value, resolvedValue) => {
+      const result = atomic(
+        bindingTarget as BindingTarget,
+        `{${path}}`,
+        new Map([[path, value]]),
+      );
+
+      expect(result).toMatchObject({
+        ok: true,
+        value: {
+          resolvedValue,
+          source: { source: `{${path}}` },
+          intents: [
+            { kind: 'set-property' },
+            { kind: 'set-binding-source' },
+          ],
+        },
+      });
+    },
+  );
+
+  it('applies token-owned Color modifiers through direct and alias references exactly once', () => {
+    const values = new Map([
+      [
+        'base',
+        {
+          type: 'color' as const,
+          source: '#336699ff',
+          modifier: { type: 'lighten' as const, value: '0.1', space: 'lch' as const },
+        },
+      ],
+      ['alias', { type: 'color' as const, source: '{base}' }],
+    ]);
+    const context = new Map(
+      [...values].map(([path, value]) => [
+        path,
+        { name: path, path, type: value.type, value },
+      ]),
+    );
+    const expectedDirect = resolveFromContext('base', context);
+    const expectedAlias = resolveFromContext('alias', context);
+
+    const direct = atomic(
+      { kind: 'fill', fillKey: 'fill-1', field: 'paint', itemIndex: 0 },
+      '{base}',
+      values,
+    );
+    const alias = atomic(
+      { kind: 'fill', fillKey: 'fill-1', field: 'paint', itemIndex: 0 },
+      '{alias}',
+      values,
+    );
+
+    expect(expectedDirect).toEqual(expectedAlias);
+    expect(direct.ok && direct.value.resolvedValue).toMatchObject({
+      type: 'solid',
+      color: expectedDirect.kind === 'Resolved' ? expectedDirect.value : {},
+    });
+    expect(alias.ok && alias.value.resolvedValue).toEqual(
+      direct.ok ? direct.value.resolvedValue : null,
+    );
+  });
+
+  it('composes a binding-owned modifier after the Token-owned modifier and preserves metadata', () => {
+    const tokenModifier = {
+      type: 'alpha',
+      value: '0.4',
+      space: 'srgb',
+    } as const;
+    const bindingModifier = {
+      type: 'alpha',
+      value: '0.7',
+      space: 'srgb',
+    } as const;
+    const node = createTestNode('rect');
+    node.components.strokes = {
+      strokes: [
+        {
+          referenceId: 'stroke-1',
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+          weight: { kind: 'uniform', value: 1 },
+          opacity: 1,
+          position: 'center',
+          visible: true,
+        },
+      ],
+    };
+    const result = atomic(
+      { kind: 'stroke', strokeKey: 'stroke-1', field: 'paint', itemIndex: 0 },
+      '{brand}',
+      new Map([
+        [
+          'brand',
+          { type: 'color', source: '#ff0000ff', modifier: tokenModifier },
+        ],
+      ]),
+      node,
+      bindingModifier,
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        resolvedValue: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.7 } },
+        source: { source: '{brand}', modifier: bindingModifier },
+      },
+    });
+  });
+
+  it('resolves binding-owned modifier references without treating them as Color sources', () => {
+    const node = createTestNode('rect');
+    const modifier = {
+      type: 'alpha' as const,
+      value: '{brand.alpha}',
+      space: 'srgb' as const,
+    };
+    const result = atomic(
+      { kind: 'fill', fillKey: 'fill-1', field: 'paint', itemIndex: 0 },
+      '{brand.color}',
+      new Map([
+        ['brand.color', { type: 'color', source: '#ff0000ff' }],
+        ['brand.alpha', { type: 'opacity', source: '70%' }],
+      ]),
+      node,
+      modifier,
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        dependencies: ['brand.color', 'brand.alpha'],
+        resolvedValue: { type: 'solid', color: { a: 0.7 } },
+        source: { source: '{brand.color}', modifier },
+      },
+    });
+  });
+
+  it('preserves compatible solid paint shape and rejects gradients, images, and blur color targets', () => {
+    const solid = createTestNode('rect');
+    solid.components.fills = {
+      fills: [
+        {
+          referenceId: 'fill-1',
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+          opacity: 0.5,
+          visible: false,
+          blendMode: 'multiply',
+        },
+      ],
+    };
+    const solidResult = atomic(
+      { kind: 'fill', fillKey: 'fill-1', field: 'paint' },
+      '#ff0000ff',
+      new Map(),
+      solid,
+    );
+    expect(solidResult.ok).toBe(true);
+    if (!solidResult.ok) return;
+    expect(solidResult.value.intents[0]).toMatchObject({
+      kind: 'update-collection-item',
+      changes: {
+        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+      },
+    });
+
+    const gradient = structuredClone(solid);
+    gradient.components.fills!.fills[0]!.paint = {
+      type: 'linear-gradient',
+      stops: [],
+      angle: 0,
+    };
+    expect(
+      atomic(
+        { kind: 'fill', fillKey: 'fill-1', field: 'paint' },
+        '#ff0000ff',
+        new Map(),
+        gradient,
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'incompatible-target-shape' } });
+
+    const image = structuredClone(solid);
+    image.components.fills!.fills[0]!.paint = {
+      type: 'image',
+      imageHash: 'hash',
+      scaleMode: 'fill',
+    };
+    expect(
+      atomic(
+        { kind: 'fill', fillKey: 'fill-1', field: 'paint' },
+        '#ff0000ff',
+        new Map(),
+        image,
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'incompatible-target-shape' } });
+
+    const blur = createTestNode('rect');
+    blur.components.effects = {
+      effects: [
+        { referenceId: 'blur-1', type: 'backgroundBlur', visible: true, radius: 8 },
+      ],
+    };
+    expect(
+      atomic(
+        { kind: 'effect', effectKey: 'blur-1', field: 'color' },
+        '#ff0000ff',
+        new Map(),
+        blur,
+      ),
+    ).toMatchObject({ ok: false, error: { code: 'incompatible-target-shape' } });
   });
 });
 

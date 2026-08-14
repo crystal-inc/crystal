@@ -1,12 +1,13 @@
 import {
   canAcceptChild,
   canAcceptChildInGraph,
+  cloneNode,
   type BaseNode,
   type NodeComponents,
 } from "@repo/engine/nodes";
 import { COLLECTION_KEYS, type CollectionKey } from "@repo/engine/scene";
 import {
-  isNumericPropertySourceTarget,
+  isPropertySourceTarget,
   preparePropertySource,
 } from "@repo/engine/tokens";
 import {
@@ -396,6 +397,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   const preparedBindings = new Map<number, PreparedCandidateBinding>();
   const mutableRegion = mutableRegionOfAuthority(authority);
   const hydratedGraphTargets = new Set<string>();
+  const validationGraphTargets = new Map<string, BaseNode>();
 
   type CollectionName = "fills" | "strokes" | "effects";
   type CollectionReference = { readonly referenceId?: string };
@@ -453,7 +455,8 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     if (authority.mode !== "candidate-patch" || !mutableRegion.has(nodeId)) {
       throw undeclaredTargetError(nodeId, index, resources);
     }
-    const existing = graph.getNode(nodeId);
+    const existing =
+      validationGraphTargets.get(nodeId) ?? graph.getNode(nodeId);
     if (!existing) {
       throw new CandidateSemanticError(
         "invalid-reference",
@@ -461,8 +464,32 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         `Authorized mutable node "${nodeId}" does not exist in the target graph`,
       );
     }
-    hydrateGraphTargetState(existing, index);
-    return existing;
+    const validationNode = validationGraphTargets.has(nodeId)
+      ? existing
+      : cloneNode(existing, "variant");
+    validationGraphTargets.set(nodeId, validationNode);
+    hydrateGraphTargetState(validationNode, index);
+    return validationNode;
+  };
+
+  const validationCollectionEntries = (
+    node: BaseNode,
+    collection: CollectionName,
+  ): readonly CollectionReference[] => {
+    const component = node.components[collection] as
+      | Record<CollectionName, readonly CollectionReference[]>
+      | undefined;
+    return component?.[collection] ?? [];
+  };
+
+  const replaceValidationCollection = (
+    node: BaseNode,
+    collection: CollectionName,
+    entries: readonly CollectionReference[],
+  ): void => {
+    Object.assign(node.components, {
+      [collection]: { [collection]: entries },
+    });
   };
 
   const requireTextTarget = (nodeId: string, index: number): BaseNode => {
@@ -639,6 +666,12 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         if (operation.patch.component === "image") {
           requireAuthorizedImage(operation.patch.value.src, resources, index);
         }
+        Object.assign(target.components, {
+          [operation.patch.component]: {
+            ...target.components[operation.patch.component],
+            ...structuredClone(operation.patch.value),
+          },
+        });
         operationNativeIds.push([operation.nodeId]);
         break;
       }
@@ -665,11 +698,15 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           resources,
           index,
         );
+        replaceValidationCollection(target, operation.item.collection, [
+          ...validationCollectionEntries(target, operation.item.collection),
+          structuredClone(operation.item.value),
+        ]);
         operationNativeIds.push([operation.nodeId]);
         break;
       }
       case "updateCollectionItem": {
-        resolveTargetNode(operation.nodeId, index);
+        const target = resolveTargetNode(operation.nodeId, index);
         const byId = collectionItems.get(operation.nodeId);
         const collection = byId?.get(operation.itemId);
         if (!collection || collection !== operation.patch.collection) {
@@ -691,19 +728,37 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           resources,
           index,
         );
+        replaceValidationCollection(
+          target,
+          operation.patch.collection,
+          validationCollectionEntries(target, operation.patch.collection).map(
+            (entry) =>
+              entry.referenceId === operation.itemId
+                ? structuredClone(operation.patch.value)
+                : entry,
+          ),
+        );
         operationNativeIds.push([operation.nodeId]);
         break;
       }
       case "removeCollectionItem": {
-        resolveTargetNode(operation.nodeId, index);
+        const target = resolveTargetNode(operation.nodeId, index);
         const byId = collectionItems.get(operation.nodeId);
-        if (!byId?.delete(operation.itemId)) {
+        const collection = byId?.get(operation.itemId);
+        if (collection === undefined || !byId?.delete(operation.itemId)) {
           throw new CandidateSemanticError(
             "invalid-reference",
             index,
             `Unknown collection item "${operation.itemId}"`,
           );
         }
+        replaceValidationCollection(
+          target,
+          collection,
+          validationCollectionEntries(target, collection).filter(
+            (entry) => entry.referenceId !== operation.itemId,
+          ),
+        );
         operationNativeIds.push([operation.nodeId]);
         break;
       }
@@ -914,7 +969,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           index,
         );
         validateResolvedBindingValue(operation.binding.target, resolved, index);
-        if (isNumericPropertySourceTarget(operation.binding.target)) {
+        if (isPropertySourceTarget(operation.binding.target)) {
           const source = preparePropertySource({
             sceneTarget: { kind: "node", nodeId: operation.nodeId },
             bindingTarget: operation.binding.target,
@@ -938,7 +993,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
             );
           }
           preparedBindings.set(index, {
-            kind: "numeric-property-source",
+            kind: "property-source",
             source: source.value,
           });
           operationNativeIds.push([operation.nodeId]);

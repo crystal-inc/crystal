@@ -5,7 +5,7 @@ import {
   type BindingTarget,
   type VariableType,
 } from '@repo/engine/variables';
-import { isNumericPropertySourceTarget } from '@repo/engine/tokens';
+import { isPropertySourceTarget } from '@repo/engine/tokens';
 import { setPropertySource } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
@@ -133,26 +133,28 @@ export function useApplyVariable() {
                 : node
                   ? defaultTargetsForVariable(node, variable.type)
                   : []);
-            const numericTargets = targets.filter(
-              isNumericPropertySourceTarget,
-            );
-            if (numericTargets.length > 0) {
+            const propertyTargets = targets.filter(isPropertySourceTarget);
+            if (propertyTargets.length > 0) {
               if (!pageId) {
                 errors.push(
                   'Property source target is not in the active workspace',
                 );
                 continue;
               }
-              for (const target of numericTargets) {
+              let nodeSucceeded = true;
+              for (const target of propertyTargets) {
                 const result = setPropertySource(doc, mutation, {
                   pageId,
                   sceneTarget: { kind: 'node', nodeId },
                   bindingTarget: target,
                   authoredSource: allBound ? null : `{${variable.name}}`,
                 });
-                if (result.ok) succeeded.add(nodeId);
-                else errors.push(result.error.message);
+                if (!result.ok) {
+                  nodeSucceeded = false;
+                  errors.push(result.error.message);
+                }
               }
+              if (nodeSucceeded) succeeded.add(nodeId);
               continue;
             }
             const changed = allBound

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
 import { ValueSourceIndex } from '../src/indexes/ValueSourceIndex';
 import { SceneGraph } from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
+import type { BaseNode, ValueSource } from '@repo/engine/nodes';
 
 const ORIGIN = Symbol('test-origin');
 
@@ -19,7 +19,7 @@ function source(src: string) {
 
 function rectWithSources(
   id: string,
-  sources: Record<string, { source: string }>,
+  sources: Record<string, ValueSource>,
 ): BaseNode {
   return {
     id,
@@ -91,6 +91,31 @@ describe('ValueSourceIndex', () => {
       expect(index.getNodesForVariable('spacing.lg')).toEqual([
         { pageId: 'p1', nodeId: 'n1' },
       ]);
+    });
+
+    it('indexes Color modifier amount and mix-color references', () => {
+      const { graph } = freshGraph();
+      const index = new ValueSourceIndex();
+      graph.setHooks(index.createHooksForPage('p1', () => graph));
+      graph.addNode(
+        rectWithSources('n1', {
+          fill: {
+            source: '{brand.base}',
+            modifier: {
+              type: 'mix',
+              value: '{brand.amount}',
+              color: '{brand.overlay}',
+              space: 'srgb',
+            },
+          },
+        }),
+      );
+
+      for (const path of ['brand.base', 'brand.amount', 'brand.overlay']) {
+        expect(index.getNodesForVariable(path)).toEqual([
+          { pageId: 'p1', nodeId: 'n1' },
+        ]);
+      }
     });
 
     it('does not index reference-free sources', () => {

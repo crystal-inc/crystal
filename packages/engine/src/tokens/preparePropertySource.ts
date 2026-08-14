@@ -1,4 +1,5 @@
 import { uniformValue, withCornerValue, withSideValue } from '@repo/shared';
+import type { Paint, RGBA } from '@repo/paint';
 import type {
   ClearBindingIntent,
   EditIntent,
@@ -6,7 +7,7 @@ import type {
   SetPropertyIntent,
   UpdateCollectionItemIntent,
 } from '../operations/editIntents';
-import type { BaseNode } from '../nodes/types';
+import type { BaseNode, ValueSource } from '../nodes/types';
 import type { LineHeightValue, LetterSpacingValue } from '../nodes/text/schema';
 import type { SceneTarget } from '../scene/targets';
 import {
@@ -14,16 +15,21 @@ import {
   type BindingTarget,
 } from '../variables/binding/targets';
 import { expectedTypeForTarget } from '../variables/binding/scoping';
-import { narrowNumber } from '../variables/narrowing';
+import { narrowBoolean, narrowNumber, narrowString } from '../variables/narrowing';
 import { makeEvalContext } from '../variables/resolution/context';
-import { resolveTokenSource } from '../variables/resolution/references';
-import { findReferences } from '../variables/source/references';
+import { applyColorModifier } from '../variables/resolution/modifier';
+import {
+  resolveFromContext,
+  resolvedValueToParsedLiteral,
+  resolveTokenSource,
+} from '../variables/resolution/references';
+import { asPureReference, findReferences } from '../variables/source/references';
 import {
   parseSource,
   type ParsedSource,
 } from '../variables/source/parseSource';
 import type { ParsedLiteral } from '../variables/source/literalParsers';
-import type { Variable, VariableType } from '../variables/types';
+import type { ColorModifier, Variable, VariableType } from '../variables/types';
 import { TOKEN_DOMAIN } from './TokenDomain';
 import {
   propertyContractForBindingTarget,
@@ -52,12 +58,15 @@ export interface PreparePropertySourceInput {
   readonly environment: PropertySourceEnvironment;
   /** Read-only scene state required only for partial corner/offset/side edits. */
   readonly currentNode?: BaseNode;
+  /** Property-owned modifier applied after all Token-owned modifiers resolve. */
+  readonly modifier?: ColorModifier;
 }
 
 export type MaterializedNumericPropertyValue =
   | number
   | LineHeightValue
   | LetterSpacingValue;
+export type MaterializedAtomicPropertyValue = Paint | RGBA | boolean | string;
 type NumericLiteral =
   | Extract<ParsedLiteral, { readonly type: 'dimension' }>
   | Extract<ParsedLiteral, { readonly type: 'fontWeight' }>;
@@ -67,8 +76,11 @@ export interface PreparedPropertySource {
   readonly bindingTarget: BindingTarget;
   readonly authoredSource: string | null;
   readonly dependencies: readonly string[];
-  readonly resolvedValue: MaterializedNumericPropertyValue | null;
-  readonly source: { readonly source: string } | null;
+  readonly resolvedValue:
+    | MaterializedNumericPropertyValue
+    | MaterializedAtomicPropertyValue
+    | null;
+  readonly source: ValueSource | null;
   readonly intents: readonly EditIntent[];
 }
 
@@ -79,7 +91,10 @@ export interface PropertySourceError {
     | 'unsupported-unit'
     | 'missing-percentage-basis'
     | 'non-finite-result'
-    | 'out-of-range';
+    | 'out-of-range'
+    | 'invalid-option'
+    | 'incompatible-target-shape'
+    | 'no-op';
   readonly propertyTarget: TokenPropertyTarget;
   readonly message: string;
 }
@@ -93,8 +108,13 @@ export function isNumericPropertySourceTarget(target: BindingTarget): boolean {
   return propertyContractForBindingTarget(target).source?.kind === 'numeric';
 }
 
+/** True when a binding target is executable by the canonical Property pipeline. */
+export function isPropertySourceTarget(target: BindingTarget): boolean {
+  return propertyContractForBindingTarget(target).source !== undefined;
+}
+
 /**
- * Prepare one numeric/dimension-family source without mutating the scene.
+ * Prepare one atomic Property source without mutating the scene.
  * Picker references, typed sources, apply menus, and propagation all use this
  * exact target-aware policy and receive the same edit plan or structured error.
  */
@@ -104,11 +124,11 @@ export function preparePropertySource(
   const contract = propertyContractForBindingTarget(input.bindingTarget);
   const domainContract = TOKEN_DOMAIN.forProperty(contract.property);
   const policy = contract.source;
-  if (policy?.kind !== 'numeric' || !domainContract) {
+  if (!policy || !domainContract) {
     return failure(
       contract.property,
       'incompatible-property',
-      `Property '${contract.property}' has no numeric source contract`,
+      `Property '${contract.property}' has no executable source contract`,
     );
   }
 
@@ -128,8 +148,9 @@ export function preparePropertySource(
   }
 
   const authoredSource = input.authoredSource;
-  const dependencies = findReferences(authoredSource);
-  if (!referencesAreCompatible(input, domainContract.types, dependencies)) {
+  const sourceDependencies = findReferences(authoredSource);
+  const dependencies = modifierDependencies(authoredSource, input.modifier);
+  if (!referencesAreCompatible(input, domainContract.types, sourceDependencies)) {
     return failure(
       contract.property,
       'invalid-source',
@@ -137,7 +158,7 @@ export function preparePropertySource(
     );
   }
 
-  const resolutionType = sourceResolutionType(input, dependencies);
+  const resolutionType = sourceResolutionType(input, sourceDependencies);
   const parsed = parseSource(authoredSource, resolutionType);
   if (parsed.kind === 'invalid') {
     return failure(
@@ -148,17 +169,13 @@ export function preparePropertySource(
   }
 
   const context = variableContext(input.tokenSnapshot.values);
-  const resolved = resolveTokenSource(
+  const resolved = resolvePropertyLiteral(
     authoredSource,
     resolutionType,
-    makeEvalContext(
-      context,
-      new Set(),
-      undefined,
-      input.environment.baseFontSize,
-    ),
+    context,
+    input.environment,
   );
-  if (resolved.kind !== 'Resolved' || !isNumericLiteral(resolved.value)) {
+  if (resolved === null) {
     return failure(
       contract.property,
       'invalid-source',
@@ -166,7 +183,25 @@ export function preparePropertySource(
     );
   }
 
-  const unit = literalUnit(resolved.value);
+  if (policy.kind === 'atomic') {
+    return prepareAtomic(
+      input,
+      contract.property,
+      contract.resolvedKind,
+      policy.options,
+      dependencies,
+      resolved,
+    );
+  }
+  if (!isNumericLiteral(resolved)) {
+    return failure(
+      contract.property,
+      'invalid-source',
+      `Cannot resolve '${authoredSource}' for '${contract.property}'`,
+    );
+  }
+
+  const unit = literalUnit(resolved);
   if (!policy.units.includes(unit)) {
     return failure(
       contract.property,
@@ -182,7 +217,7 @@ export function preparePropertySource(
     );
   }
 
-  const materialized = materialize(resolved.value, policy, input.environment);
+  const materialized = materialize(resolved, policy, input.environment);
   const comparable =
     typeof materialized === 'number'
       ? materialized
@@ -207,7 +242,7 @@ export function preparePropertySource(
     );
   }
 
-  const source = isTrivialLiteral(parsed) ? null : { source: authoredSource };
+  const source = isTrivialLiteral(parsed) ? null : sourceMetadata(input);
   const bindingIntent: SetBindingSourceIntent | ClearBindingIntent = source
     ? {
         kind: 'set-binding-source',
@@ -229,6 +264,194 @@ export function preparePropertySource(
       intents: [materializedIntent(input, materialized), bindingIntent],
     },
   };
+}
+
+function prepareAtomic(
+  input: PreparePropertySourceInput,
+  propertyTarget: TokenPropertyTarget,
+  resolvedKind:
+    | 'color'
+    | 'number'
+    | 'boolean'
+    | 'string'
+    | 'typography'
+    | 'boxShadow'
+    | 'border',
+  options: readonly string[] | undefined,
+  dependencies: readonly string[],
+  initialLiteral: ParsedLiteral,
+): PropertySourceResult {
+  let literal = initialLiteral;
+  const context = variableContext(input.tokenSnapshot.values);
+  if (input.modifier !== undefined) {
+    if (resolvedKind !== 'color' || literal.type !== 'color') {
+      return failure(
+        propertyTarget,
+        'invalid-source',
+        'Only Color Properties accept modifiers',
+      );
+    }
+    const modified = applyColorModifier(
+      literal.rgba,
+      input.modifier,
+      makeEvalContext(
+        context,
+        new Set(),
+        undefined,
+        input.environment.baseFontSize,
+      ),
+    );
+    if (modified === undefined) {
+      return failure(
+        propertyTarget,
+        'invalid-source',
+        'Cannot resolve the Property Color modifier',
+      );
+    }
+    literal = { type: 'color', rgba: modified };
+  }
+
+  let materialized: MaterializedAtomicPropertyValue;
+  if (resolvedKind === 'color' && literal.type === 'color') {
+    const shapeError = validateColorTargetShape(input);
+    if (shapeError) {
+      return failure(
+        propertyTarget,
+        'incompatible-target-shape',
+        shapeError,
+      );
+    }
+    materialized =
+      input.bindingTarget.kind === 'effect'
+        ? literal.rgba
+        : { type: 'solid', color: literal.rgba };
+  } else if (resolvedKind === 'boolean' && literal.type === 'boolean') {
+    materialized = narrowBoolean(literal);
+  } else if (resolvedKind === 'string' && literal.type === 'string') {
+    materialized = narrowString(literal);
+    if (options !== undefined && !options.includes(materialized)) {
+      return failure(
+        propertyTarget,
+        'invalid-option',
+        `Value '${materialized}' is not supported for '${propertyTarget}'`,
+      );
+    }
+  } else {
+    return failure(
+      propertyTarget,
+      'invalid-source',
+      `Resolved source does not match '${propertyTarget}'`,
+    );
+  }
+
+  const source = sourceMetadata(input);
+  return {
+    ok: true,
+    value: {
+      propertyTarget,
+      bindingTarget: input.bindingTarget,
+      authoredSource: input.authoredSource,
+      dependencies,
+      resolvedValue: materialized,
+      source,
+      intents: [
+        materializedIntent(input, materialized),
+        {
+          kind: 'set-binding-source',
+          target: input.sceneTarget,
+          binding: input.bindingTarget,
+          source,
+        },
+      ],
+    },
+  };
+}
+
+function resolvePropertyLiteral(
+  source: string,
+  type: VariableType,
+  context: ReadonlyMap<string, Variable>,
+  environment: PropertySourceEnvironment,
+): ParsedLiteral | null {
+  const pureReference = asPureReference(source);
+  if (pureReference !== null && isAtomicResolutionType(type)) {
+    const resolved = resolveFromContext(pureReference, context);
+    return resolved.kind === 'Resolved'
+      ? resolvedValueToParsedLiteral(resolved.value)
+      : null;
+  }
+  const result = resolveTokenSource(
+    source,
+    type,
+    makeEvalContext(context, new Set(), undefined, environment.baseFontSize),
+  );
+  return result.kind === 'Resolved' ? result.value : null;
+}
+
+function isAtomicResolutionType(type: VariableType): boolean {
+  return (
+    type === 'color' ||
+    type === 'boolean' ||
+    type === 'string' ||
+    type === 'fontFamily' ||
+    type === 'textCase' ||
+    type === 'textDecoration'
+  );
+}
+
+function sourceMetadata(input: PreparePropertySourceInput): ValueSource {
+  return {
+    source: input.authoredSource!,
+    ...(input.modifier === undefined ? {} : { modifier: input.modifier }),
+  };
+}
+
+function modifierDependencies(
+  source: string,
+  modifier: ColorModifier | undefined,
+): readonly string[] {
+  const dependencies = new Set(findReferences(source));
+  if (modifier !== undefined) {
+    for (const path of findReferences(modifier.value)) dependencies.add(path);
+    if (modifier.type === 'mix') {
+      for (const path of findReferences(modifier.color)) dependencies.add(path);
+    }
+  }
+  return [...dependencies];
+}
+
+function validateColorTargetShape(
+  input: PreparePropertySourceInput,
+): string | null {
+  const target = input.bindingTarget;
+  if (target.kind === 'borderSide') {
+    return 'Per-side border color has no materialized target';
+  }
+  if (target.kind === 'fill' || target.kind === 'stroke') {
+    const items =
+      target.kind === 'fill'
+        ? input.currentNode?.components.fills?.fills
+        : input.currentNode?.components.strokes?.strokes;
+    const key = target.kind === 'fill' ? target.fillKey : target.strokeKey;
+    const item =
+      items?.find(({ referenceId }) => referenceId === key) ??
+      items?.[target.itemIndex ?? -1];
+    if (!item) return `Color target '${key}' does not exist`;
+    if (item.paint.type !== 'solid') {
+      return `Color cannot replace '${item.paint.type}' paint`;
+    }
+  }
+  if (target.kind === 'effect') {
+    const effects = input.currentNode?.components.effects?.effects;
+    const effect =
+      effects?.find(({ referenceId }) => referenceId === target.effectKey) ??
+      effects?.[target.itemIndex ?? -1];
+    if (!effect) return `Effect target '${target.effectKey}' does not exist`;
+    if (effect.type !== 'dropShadow' && effect.type !== 'innerShadow') {
+      return `Effect '${effect.type}' has no Color target`;
+    }
+  }
+  return null;
 }
 
 function referencesAreCompatible(
@@ -316,12 +539,12 @@ function clearBindingIntent(
 
 function materializedIntent(
   input: PreparePropertySourceInput,
-  value: MaterializedNumericPropertyValue,
+  value: MaterializedNumericPropertyValue | MaterializedAtomicPropertyValue,
 ): EditIntent {
   const target = input.bindingTarget;
   if (target.kind === 'fill') {
     return updateCollection(input, target.fillKey, target.itemIndex, 'fills', {
-      opacity: value as number,
+      [target.field]: value,
     });
   }
   if (target.kind === 'stroke') {
@@ -330,9 +553,11 @@ function materializedIntent(
       target.strokeKey,
       target.itemIndex,
       'strokes',
-      target.field === 'width'
-        ? { weight: uniformValue(value as number) }
-        : { opacity: value as number },
+      target.field === 'paint'
+        ? { paint: value as Paint }
+        : target.field === 'width'
+          ? { weight: uniformValue(value as number) }
+          : { opacity: value as number },
     );
   }
   if (target.kind === 'effect') {

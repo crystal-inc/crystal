@@ -13,10 +13,10 @@ import type {
   SetBindingSourceIntent,
 } from '@repo/engine/operations';
 import type { SceneTarget } from '@repo/engine/scene';
-import { isNumericPropertySourceTarget } from '@repo/engine/tokens';
+import { isPropertySourceTarget } from '@repo/engine/tokens';
 import {
   resolveNumericValueSource,
-  setNumericPropertySource,
+  setDirectPropertySource,
   setValueSource,
 } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
@@ -258,12 +258,12 @@ export function SourceablePropertyInput({
     const authoredSource = isBarePercent
       ? formatNumberLiteral(numericValue / 100)
       : committed;
-    if (sceneTarget?.kind === 'node' && isNumericPropertySourceTarget(target)) {
+    if (sceneTarget?.kind === 'node' && isPropertySourceTarget(target)) {
       if (!pageId) {
         setError(true);
         return;
       }
-      const result = await setNumericPropertySource({
+      const result = await setDirectPropertySource({
         doc,
         pageId,
         sceneTarget,

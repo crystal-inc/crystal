@@ -10,6 +10,7 @@ import { applyColorModifier } from './modifier';
 import { makeEvalContext } from './context';
 import { narrowDimension } from '../narrowing';
 import { asVariableResolutionContext } from './context';
+import { asPureReference } from '../source/references';
 import {
   freezeResolutionResult,
   type ResolutionResult,
@@ -190,7 +191,38 @@ function resolveVariableValueInternal(
   const primitiveToken = value as { type: VariableType; source: string; modifier?: unknown };
 
   const evalCtx = makeEvalContext(context, branch, memo);
-  const result = resolveTokenSource(primitiveToken.source, type, evalCtx);
+  // Color aliases must resolve the referenced Token as a Token, not merely
+  // reparse its raw source. This preserves every referenced Token-owned
+  // modifier. The current Token's modifier is applied below, giving the stable
+  // order: deepest referenced Token -> alias Token -> Property modifier.
+  const colorReference =
+    type === 'color' ? asPureReference(primitiveToken.source) : null;
+  let result: ReturnType<typeof resolveTokenSource>;
+  if (colorReference === null) {
+    result = resolveTokenSource(primitiveToken.source, type, evalCtx);
+  } else {
+    const referencedColor = resolveFromContext(
+      colorReference,
+      context,
+      branch,
+      memo,
+    );
+    if (referencedColor.kind !== 'Resolved') {
+      return { result: freezeResolutionResult(referencedColor) };
+    }
+    if (!isRGBA(referencedColor.value)) {
+      return {
+        result: freezeResolutionResult({
+          kind: 'Invalid',
+          reason: 'Referenced color did not resolve to a color',
+        }),
+      };
+    }
+    result = {
+      kind: 'Resolved',
+      value: { type: 'color', rgba: referencedColor.value },
+    };
+  }
   if (result.kind !== 'Resolved') return { result: freezeResolutionResult(result) };
 
   const literal = result.value;

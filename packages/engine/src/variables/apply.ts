@@ -69,19 +69,19 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
   const fills = node.components.fills?.fills;
   fills?.forEach((fill, itemIndex) => {
     const fillKey = fill.referenceId ?? generateId();
-    targets.push(
-      { kind: 'fill', fillKey, field: 'paint', itemIndex },
-      { kind: 'fill', fillKey, field: 'opacity', itemIndex },
-    );
+    if (fill.paint.type === 'solid') {
+      targets.push({ kind: 'fill', fillKey, field: 'paint', itemIndex });
+    }
+    targets.push({ kind: 'fill', fillKey, field: 'opacity', itemIndex });
   });
 
   const strokes = node.components.strokes?.strokes;
   strokes?.forEach((stroke, itemIndex) => {
     const strokeKey = stroke.referenceId ?? generateId();
-    targets.push(
-      { kind: 'stroke', strokeKey, field: 'paint', itemIndex },
-      { kind: 'stroke', strokeKey, field: 'opacity', itemIndex },
-    );
+    if (stroke.paint.type === 'solid') {
+      targets.push({ kind: 'stroke', strokeKey, field: 'paint', itemIndex });
+    }
+    targets.push({ kind: 'stroke', strokeKey, field: 'opacity', itemIndex });
   });
 
   const effects = node.components.effects?.effects;
