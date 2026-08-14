@@ -362,5 +362,4 @@ void _compileTimeExhaustive;
 
 export const COMPILED_TOKEN_REGISTRY = compileTokenTypeRegistry(
   TOKEN_REGISTRY_DEFINITIONS,
-  { requireAllTypes: true },
 );
