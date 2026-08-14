@@ -1,3 +1,4 @@
+use super::job::EXPORT_WALK_POPS_PER_CHUNK;
 use super::*;
 
 use crate::delta::generated_layout_v2::SECTION_BIT_TEXT;
@@ -6,8 +7,8 @@ use crate::render::engine::text_overrides::{
 };
 use crate::render::{FrameType, InstantClock, RenderState, Viewport};
 use crate::scene::paint_data::{
-    AutoResize, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign,
-    TextCase, TextDecoration, TextTruncation, VerticalAlign,
+    AutoResize, BlendMode, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle,
+    Paint, TextAlign, TextCase, TextDecoration, TextTruncation, VerticalAlign,
 };
 use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, Kind, Shape};
 use crate::scene::shapes_pool::ROOT_PARENT;
@@ -183,6 +184,68 @@ fn oversized_single_occurrence_text_job_is_rejected_before_clone_or_layout() {
         state.export_status(request),
         ExportStatus::ResourceBytes,
         "the working-set bound must reject before retaining or shaping one oversized job",
+    );
+}
+
+#[test]
+fn zero_budget_resumes_inside_one_occurrences_repeated_resource_payload() {
+    let Some(mut state) = state() else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    const ASSET: u32 = 77;
+    const ITEMS: usize = EXPORT_WALK_POPS_PER_CHUNK * 4;
+    let image = ImageRef {
+        asset_id: ASSET,
+        fit: ImageFit::Fill,
+        ..ImageRef::default()
+    };
+    let mut text = text_data(1);
+    let span = text.paragraphs[0].spans[0].clone();
+    text.paragraphs[0].spans = vec![span; ITEMS];
+    state.pool.upsert(Shape {
+        id: 10,
+        parent: ROOT_PARENT,
+        kind: Kind::Text,
+        w: 1.0,
+        h: 1.0,
+        fills: vec![
+            Fill {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                paint: Paint::Image { image },
+            };
+            ITEMS
+        ],
+        text: Some(text),
+        ..Shape::default()
+    });
+    let request = begin_slice_export(&mut state);
+    let clock = InstantClock::default();
+    let mut previous = 0usize;
+    let mut steps = 0usize;
+    loop {
+        let frame = state.export_step(0.0, &clock);
+        steps += 1;
+        if let Some((_, job)) = state.export_queue.active() {
+            let inspected = job.resource_items_inspected;
+            assert!(
+                inspected - previous <= EXPORT_WALK_POPS_PER_CHUNK,
+                "one spent-deadline step inspected {} payload items",
+                inspected - previous,
+            );
+            previous = inspected;
+        }
+        if frame == FrameType::Full {
+            break;
+        }
+        assert!(steps < 64, "resource scan did not resume to completion");
+    }
+    assert_eq!(state.export_status(request), ExportStatus::Completed);
+    assert!(
+        previous >= ITEMS * 2,
+        "duplicate image and font references must still consume inspection work",
     );
 }
 

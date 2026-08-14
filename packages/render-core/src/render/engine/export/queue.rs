@@ -27,6 +27,60 @@ pub enum ExportStatus {
     SceneCycle,
 }
 
+/// Stable raster-export status vocabulary shared by native and WASM hosts.
+///
+/// The numeric values are part of the WASM wire protocol. Keep the exhaustive
+/// TypeScript twin pinned by `raster_terminal_status_consistency`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum RasterTerminalStatus {
+    Unknown = 0,
+    Queued = 1,
+    Active = 2,
+    Completed = 3,
+    Rejected = 4,
+    Cancelled = 5,
+    Failed = 6,
+    SceneLimit = 7,
+    SceneCycle = 8,
+    ByteLimit = 9,
+}
+
+impl RasterTerminalStatus {
+    pub const fn code(self) -> i32 {
+        self as i32
+    }
+
+    pub const fn for_outcome(outcome: &ExportOutcome) -> Self {
+        match outcome {
+            ExportOutcome::Completed(_) => Self::Completed,
+            ExportOutcome::Rejected => Self::Rejected,
+            ExportOutcome::Cancelled => Self::Cancelled,
+            ExportOutcome::Failed => Self::Failed,
+            ExportOutcome::ResourceLimit => Self::SceneLimit,
+            ExportOutcome::ResourceBytes => Self::ByteLimit,
+            ExportOutcome::SceneCycle => Self::SceneCycle,
+        }
+    }
+}
+
+impl From<ExportStatus> for RasterTerminalStatus {
+    fn from(status: ExportStatus) -> Self {
+        match status {
+            ExportStatus::Unknown => Self::Unknown,
+            ExportStatus::Queued => Self::Queued,
+            ExportStatus::Active => Self::Active,
+            ExportStatus::Completed => Self::Completed,
+            ExportStatus::Rejected => Self::Rejected,
+            ExportStatus::Cancelled => Self::Cancelled,
+            ExportStatus::Failed => Self::Failed,
+            ExportStatus::ResourceLimit => Self::SceneLimit,
+            ExportStatus::ResourceBytes => Self::ByteLimit,
+            ExportStatus::SceneCycle => Self::SceneCycle,
+        }
+    }
+}
+
 struct ActiveExport<A> {
     id: ExportRequestId,
     payload: A,

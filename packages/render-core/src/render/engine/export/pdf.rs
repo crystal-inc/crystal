@@ -19,7 +19,7 @@ use crate::render::paint::try_paint_export_subtree;
 use crate::render::text::{layout_text, text_layout_working_bytes, CachedText, TextLayoutProvider};
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{
-    SceneWalk, SceneWalkError, SceneWalkEvent, SceneWalkOptions, ShapeSource,
+    SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions, ShapeSource,
 };
 
 type PdfTextOccurrence = (
@@ -324,18 +324,22 @@ impl RenderState {
         } else {
             self.modifiers.clone()
         };
-        let roots = if framing == ExportFraming::DocumentRegion {
-            self.pool.roots().to_vec()
+        let single_root = [id];
+        let roots: &[u32] = if framing == ExportFraming::DocumentRegion {
+            self.pool.roots()
         } else {
-            vec![id]
+            &single_root
         };
+        SceneWalkBudget::production()
+            .preflight(roots.len())
+            .map_err(|_| PdfExportError::SceneWalkLimit)?;
 
         let mut image_budget = PdfImageMemoryBudget::production();
         let mut projected_text = LateProjectionTextLayouts::default();
         let projection = EffectSubtreeProjection::build_with_memory_limit(
             &self.pool,
             &export_modifiers,
-            &roots,
+            roots,
             &projected_text,
             image_budget.remaining_bytes(),
         )?;

@@ -37,6 +37,7 @@ use skia_safe::{
     surfaces, AlphaType, Color, ColorType, Data, EncodedImageFormat, Image, ImageInfo, Matrix,
 };
 
+use render_core::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_OPACITY;
 use render_core::export::pdf::{
     effect_subtree_island_geometry, emit_pdf, emit_slice_region_pdf, DegradationCode,
     EffectSubtreeBoundsPlan, EffectSubtreeProjection, ExportReport, NoEffects, NoImages,
@@ -543,6 +544,25 @@ fn filled_rect_pdf_matches_raster() {
 }
 
 #[test]
+fn translucent_vector_rect_pdf_matches_raster() {
+    let mut pool = ShapesPool::new();
+    let mut rect = base_shape(1, Kind::Rect, 0.0, 0.0, 100.0, 100.0);
+    rect.opacity = 0.5;
+    rect.fills = vec![solid_fill(RED)];
+    pool.upsert(rect);
+    let scene = Scene {
+        pool,
+        root: 1,
+        page_w: 100.0,
+        page_h: 100.0,
+    };
+
+    let (s, report) = parity(&scene, 3.0);
+    assert!(report.degradations.is_empty(), "vector opacity is lossless");
+    assert_parity("translucent_vector_rect", s);
+}
+
+#[test]
 fn rounded_rect_with_stroke_pdf_matches_raster() {
     // A CENTER stroke needs no alignment approximation — a lossless degrade report.
     let (s, report) = parity(&scene_rounded_rect_stroke(), 3.0);
@@ -909,6 +929,97 @@ fn slice_region_pdf_keeps_overflowing_variant_descendants_in_an_instance_island(
     assert_parity(
         "slice_region_instance_variant_overflow",
         ssim(&pdf_png, &reference_png),
+    );
+}
+
+#[test]
+fn slice_region_pdf_applies_instance_and_normalized_child_opacity_once() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(base_shape(10, Kind::Frame, 500.0, 500.0, 80.0, 80.0));
+    let mut child = base_shape(11, Kind::Rect, 0.0, 0.0, 80.0, 80.0);
+    child.parent = 10;
+    child.fills = vec![solid_fill(RED)];
+    pool.upsert(child);
+
+    let mut instance = base_shape(1, Kind::Instance, 10.0, 10.0, 80.0, 80.0);
+    instance.opacity = 0.5;
+    instance.instance_variant = Some(10);
+    instance.instance_overrides = Some(InstanceOverrides {
+        hash: 123,
+        records: vec![InstanceNodeOverride {
+            source_id: 11,
+            core_mask: INSTANCE_OVERRIDE_CORE_FLAG_OPACITY,
+            opacity: 0.5,
+            ..InstanceNodeOverride::default()
+        }],
+    });
+    pool.upsert(instance);
+    pool.upsert(base_shape(2, Kind::Slice, 0.0, 0.0, 100.0, 100.0));
+
+    let effects =
+        ProjectedRasterizeEffects::new(&pool, pool.roots(), &EmptyTextLayoutProvider, 3.0);
+    let (bytes, report) = emit_slice_region_pdf(
+        &pool,
+        &Modifiers::new(),
+        2,
+        &Matrix::default(),
+        &NoImages,
+        &effects,
+        &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit translucent instance Slice PDF");
+    assert!(report.has(DegradationCode::InstanceRasterized));
+
+    let pdf = Pdf::new(Arc::new(bytes)).expect("parse translucent instance Slice PDF");
+    let pdf_png = render(
+        &pdf.pages()[0],
+        &RenderCache::new(),
+        &InterpreterSettings::default(),
+        &RenderSettings {
+            x_scale: 3.0,
+            y_scale: 3.0,
+            width: None,
+            height: None,
+            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+        },
+    )
+    .into_png()
+    .expect("translucent instance PDF png");
+
+    let mut surface = surfaces::raster_n32_premul((300, 300)).expect("reference surface");
+    paint_export_roots(
+        surface.canvas(),
+        &pool,
+        &Modifiers::new(),
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        pool.roots(),
+        &Matrix::scale((3.0, 3.0)),
+        3.0,
+        Color::WHITE,
+    );
+    let reference_png = surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("reference png")
+        .as_bytes()
+        .to_vec();
+
+    let (_, _, pdf_rgba) = decode(&pdf_png);
+    let (_, _, reference_rgba) = decode(&reference_png);
+    let center = ((50 * 300 + 50) * 4) as usize;
+    let pdf_green = pdf_rgba[center + 1];
+    let reference_green = reference_rgba[center + 1];
+    assert!(
+        (188..=194).contains(&reference_green),
+        "fixture must independently render 0.5 × 0.5 opacity (green={reference_green})"
+    );
+    assert!(
+        pdf_green.abs_diff(reference_green) <= 4,
+        "PDF must consume effective instance opacity exactly once: PDF green={pdf_green}, reference green={reference_green}"
     );
 }
 

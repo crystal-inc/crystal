@@ -44,7 +44,9 @@ use std::sync::{Arc, Mutex};
 
 use render_core::export::pdf::PdfTerminalStatus;
 use render_core::native_api::{ExportTicket, HostDead, PdfExportOutcome, RenderHost};
-use render_core::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};
+use render_core::render::engine::{
+    ExportOutcome, NodeExportRequest, RasterTerminalStatus, RegionExportRequest,
+};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
@@ -404,22 +406,32 @@ pub enum NativeExportOutcome {
 
 impl From<ExportOutcome> for NativeExportOutcome {
     fn from(outcome: ExportOutcome) -> Self {
-        match outcome {
-            ExportOutcome::Completed(bytes) => Self::Completed { bytes },
-            ExportOutcome::Rejected => Self::Rejected,
-            ExportOutcome::Cancelled => Self::Cancelled,
-            ExportOutcome::Failed => Self::Failed,
-            ExportOutcome::ResourceLimit => Self::ResourceLimit {
+        match RasterTerminalStatus::for_outcome(&outcome) {
+            RasterTerminalStatus::Completed => {
+                let ExportOutcome::Completed(bytes) = outcome else {
+                    unreachable!("completed raster status owns completed bytes")
+                };
+                Self::Completed { bytes }
+            }
+            RasterTerminalStatus::Rejected => Self::Rejected,
+            RasterTerminalStatus::Cancelled => Self::Cancelled,
+            RasterTerminalStatus::Failed => Self::Failed,
+            RasterTerminalStatus::SceneLimit => Self::ResourceLimit {
                 limit: "scene",
                 detail: "render-core scene walk exceeded its export limit",
             },
-            ExportOutcome::ResourceBytes => Self::ResourceLimit {
+            RasterTerminalStatus::ByteLimit => Self::ResourceLimit {
                 limit: "bytes",
                 detail: "render-core raster export exceeded its byte budget",
             },
-            ExportOutcome::SceneCycle => Self::SceneCycle {
+            RasterTerminalStatus::SceneCycle => Self::SceneCycle {
                 detail: "render-core export scene contains a cycle",
             },
+            RasterTerminalStatus::Unknown
+            | RasterTerminalStatus::Queued
+            | RasterTerminalStatus::Active => {
+                unreachable!("an export outcome is always terminal")
+            }
         }
     }
 }

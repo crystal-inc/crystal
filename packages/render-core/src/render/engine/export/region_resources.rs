@@ -7,20 +7,6 @@ use crate::render::paint::{
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{SceneWalkBudget, SceneWalkError, ShapeSource};
 
-pub(in crate::render::engine) enum ExportResourceWalk {
-    DocumentRegion(DocumentRegionResourceWalk),
-}
-
-#[cfg(test)]
-impl ExportResourceWalk {
-    #[allow(dead_code)]
-    pub(super) fn visits(&self) -> usize {
-        match self {
-            Self::DocumentRegion(walk) => walk.budget.visits(),
-        }
-    }
-}
-
 struct Frame {
     id: u32,
     scope: Option<OccurrenceScope>,
@@ -31,7 +17,7 @@ struct Frame {
     variant_scheduled: bool,
 }
 
-pub(in crate::render::engine) struct DocumentRegionResourceWalk {
+pub(in crate::render::engine) struct EffectiveOccurrenceResourceWalk {
     next_root: usize,
     stack: Vec<Frame>,
     active: HashSet<u32>,
@@ -39,12 +25,12 @@ pub(in crate::render::engine) struct DocumentRegionResourceWalk {
     resolver: OccurrenceResolver,
 }
 
-pub(super) struct DocumentRegionResourceNode<'a> {
+pub(super) struct EffectiveOccurrenceResourceNode<'a> {
     pub source_id: u32,
     pub occurrence: EffectiveOccurrence<'a>,
 }
 
-impl DocumentRegionResourceWalk {
+impl EffectiveOccurrenceResourceWalk {
     pub(super) fn new() -> Self {
         Self {
             next_root: 0,
@@ -68,11 +54,17 @@ impl DocumentRegionResourceWalk {
         self.resolver.work_units()
     }
 
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(super) fn visits(&self) -> usize {
+        self.budget.visits()
+    }
+
     pub(super) fn next<'a>(
         &mut self,
         source: &'a dyn ShapeSource,
         roots: &[u32],
-    ) -> Result<Option<DocumentRegionResourceNode<'a>>, SceneWalkError> {
+    ) -> Result<Option<EffectiveOccurrenceResourceNode<'a>>, SceneWalkError> {
         loop {
             if self.stack.is_empty() {
                 let Some(&root) = roots.get(self.next_root) else {
@@ -131,7 +123,7 @@ impl DocumentRegionResourceWalk {
                 } else {
                     None
                 };
-                return Ok(Some(DocumentRegionResourceNode {
+                return Ok(Some(EffectiveOccurrenceResourceNode {
                     source_id: id,
                     occurrence,
                 }));
@@ -225,7 +217,7 @@ mod tests {
         });
         pool.upsert(outer);
 
-        let mut walk = DocumentRegionResourceWalk::new();
+        let mut walk = EffectiveOccurrenceResourceWalk::new();
         let mut visited = Vec::new();
         while let Some(node) = walk.next(&pool, &[20]).expect("hidden cycle is pruned") {
             visited.push(node.source_id);
@@ -250,7 +242,7 @@ mod tests {
         outer.component_props = Some(vec![(SWAP_DEF, PropValue::Ref(50))]);
         pool.upsert(outer);
 
-        let mut walk = DocumentRegionResourceWalk::new();
+        let mut walk = EffectiveOccurrenceResourceWalk::new();
         let mut visited = Vec::new();
         while let Some(node) = walk.next(&pool, &[20]).unwrap() {
             visited.push(node.source_id);
@@ -277,7 +269,7 @@ mod tests {
             }
         }
 
-        let mut walk = DocumentRegionResourceWalk::new();
+        let mut walk = EffectiveOccurrenceResourceWalk::new();
         let mut visited = 0usize;
         while walk
             .next(&pool, &[1])
@@ -313,7 +305,7 @@ mod tests {
             }
         }
 
-        let mut walk = DocumentRegionResourceWalk::new();
+        let mut walk = EffectiveOccurrenceResourceWalk::new();
         loop {
             match walk.next(&pool, &[1]) {
                 Ok(Some(_)) => {}
@@ -351,7 +343,7 @@ mod tests {
             roots.push(id);
         }
 
-        let mut walk = DocumentRegionResourceWalk::with_occurrence_memory_limit(2_048);
+        let mut walk = EffectiveOccurrenceResourceWalk::with_occurrence_memory_limit(2_048);
         let error = loop {
             match walk.next(&pool, &roots) {
                 Ok(Some(node)) => {
@@ -405,7 +397,7 @@ mod tests {
         });
         pool.upsert(instance);
 
-        let mut walk = DocumentRegionResourceWalk::with_occurrence_memory_limit(8 * 1024);
+        let mut walk = EffectiveOccurrenceResourceWalk::with_occurrence_memory_limit(8 * 1024);
         let error = loop {
             match walk.next(&pool, &[20]) {
                 Ok(Some(_)) => {}

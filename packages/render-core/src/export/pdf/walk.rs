@@ -132,7 +132,11 @@ pub(super) fn emit_nodes(
                     EffectDisposition::Plain => {}
                 }
 
-                let opacity_pushed = shape.opacity < 1.0;
+                // Instance bodies are precomposed raster islands. Their effective
+                // opacity (including normalized descendant overrides) is already
+                // consumed by the raster walk, so wrapping the image in the raw
+                // instance opacity would apply that value a second time.
+                let opacity_pushed = shape.opacity < 1.0 && !matches!(shape.kind, Kind::Instance);
                 if opacity_pushed {
                     surface.push_opacity(norm(shape.opacity));
                 }

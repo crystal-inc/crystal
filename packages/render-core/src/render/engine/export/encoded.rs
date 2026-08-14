@@ -6,10 +6,11 @@
 use skia_safe::{gpu, ClipOp, Color, Image, Matrix, Rect};
 
 use super::job::{
-    ExportJob, ExportJobFailure, ExportPhase, EXPORT_PAINT_ROOTS_PER_SLICE,
-    EXPORT_TEXT_LAYOUTS_PER_STEP, EXPORT_WALK_POPS_PER_CHUNK,
+    ExportJob, ExportJobFailure, ExportPhase, ResourceOccurrenceCursor, ResourceOccurrenceStep,
+    RetainedResourceShape, EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP,
+    EXPORT_WALK_POPS_PER_CHUNK,
 };
-use super::region_resources::{DocumentRegionResourceWalk, ExportResourceWalk};
+use super::region_resources::EffectiveOccurrenceResourceWalk;
 use super::request::AcceptedExport;
 use super::{
     export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
@@ -30,12 +31,57 @@ use crate::render::engine::{
     alloc_render_target, AssetStore, RenderState, TextLayoutCache, MAX_TEXT_LAYOUTS_PER_FRAME,
 };
 use crate::render::paint::try_paint_export_root_slice;
-use crate::render::text::{text_layout_working_bytes, text_stroke, OccurrenceTextSource};
+use crate::render::text::OccurrenceTextSource;
 use crate::render::{Clock, FrameType};
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::SceneWalkError;
+use crate::scene::shapes_pool::{SceneWalkError, SCENE_WALK_VISIT_LIMIT};
 
 const RESOURCE_ID_SLOT_BYTES: usize = 128;
+const RASTER_RESOURCE_SNAPSHOT_BYTES: usize = 128 * 1024 * 1024;
+const ROOT_ID_ADMISSION_BYTES: usize = 16;
+
+#[derive(Clone, Copy)]
+enum ExportRootSelection {
+    Single(u32),
+    Document,
+}
+
+#[derive(Clone, Copy)]
+enum ExportJobBuildError {
+    Allocation,
+    Export(ExportJobFailure),
+}
+
+fn materialize_export_roots_with(
+    roots: &[u32],
+    remaining_bytes: usize,
+    copy: impl FnOnce(&[u32]) -> Result<Vec<u32>, ()>,
+) -> Result<(Vec<u32>, usize), ExportJobFailure> {
+    crate::scene::shapes_pool::SceneWalkBudget::production()
+        .preflight(roots.len())
+        .map_err(|_| ExportJobFailure::ResourceLimit)?;
+    let reservation = roots
+        .len()
+        .checked_mul(ROOT_ID_ADMISSION_BYTES)
+        .ok_or(ExportJobFailure::ResourceBytes)?;
+    let remaining = remaining_bytes
+        .checked_sub(reservation)
+        .ok_or(ExportJobFailure::ResourceBytes)?;
+    let owned = copy(roots).map_err(|_| ExportJobFailure::ResourceBytes)?;
+    Ok((owned, remaining))
+}
+
+fn materialize_export_roots(
+    roots: &[u32],
+    remaining_bytes: usize,
+) -> Result<(Vec<u32>, usize), ExportJobFailure> {
+    materialize_export_roots_with(roots, remaining_bytes, |roots| {
+        let mut owned = Vec::new();
+        owned.try_reserve_exact(roots.len()).map_err(|_| ())?;
+        owned.extend_from_slice(roots);
+        Ok(owned)
+    })
+}
 
 pub(super) fn admit_resource_id(
     id: u32,
@@ -80,7 +126,7 @@ pub(super) fn encode_export(
 /// starting its turn builds one of these; `build_export_job` turns it into an
 /// `ExportJob` (or, on a GPU alloc failure, into no job at all).
 struct ExportStart {
-    roots: Vec<u32>,
+    roots: ExportRootSelection,
     /// The gesture-overlay SNAPSHOT the job paints against — the live map for a
     /// node export, an empty one for a region (preview) export.
     modifiers: Modifiers,
@@ -164,7 +210,7 @@ impl RenderState {
                     ExportRequest::Node(request) => {
                         self.node_export_start(&shapes, &accepted.modifiers, request)
                     }
-                    ExportRequest::Region(request) => self.region_export_start(&shapes, request),
+                    ExportRequest::Region(request) => self.region_export_start(request),
                 }
             };
             let Some(start) = start else {
@@ -174,12 +220,21 @@ impl RenderState {
                 continue;
             };
             match self.build_export_job(accepted, start) {
-                Some(job) => {
+                Ok(job) => {
                     self.export_queue.activate(id, job);
                     break;
                 }
-                None => {
+                Err(ExportJobBuildError::Allocation) => {
                     self.export_queue.terminalize(id, ExportOutcome::Failed);
+                    self.collect_export_version_history();
+                }
+                Err(ExportJobBuildError::Export(failure)) => {
+                    let outcome = match failure {
+                        ExportJobFailure::ResourceLimit => ExportOutcome::ResourceLimit,
+                        ExportJobFailure::ResourceBytes => ExportOutcome::ResourceBytes,
+                        ExportJobFailure::SceneCycle => ExportOutcome::SceneCycle,
+                    };
+                    self.export_queue.terminalize(id, outcome);
                     self.collect_export_version_history();
                 }
             }
@@ -220,7 +275,7 @@ impl RenderState {
                 // order and let the surface boundary perform the final crop.
                 // TODO(CRY-89): Composite document masks in this full-scene pass
                 // before the Slice crop, with PNG/JPG/SVG/PDF parity coverage.
-                roots: pool.roots().to_vec(),
+                roots: ExportRootSelection::Document,
                 // Editor drag/resize previews, selection, pan, zoom, and chrome
                 // are not document content and cannot affect an exported asset.
                 modifiers: Modifiers::new(),
@@ -245,7 +300,7 @@ impl RenderState {
             Color::TRANSPARENT
         };
         Some(ExportStart {
-            roots: vec![id],
+            roots: ExportRootSelection::Single(id),
             // The acceptance-time modifier copy used by both bounds and paint.
             modifiers: modifiers.clone(),
             base,
@@ -259,11 +314,7 @@ impl RenderState {
     }
 
     /// The region twin of [`RenderState::node_export_start`].
-    fn region_export_start(
-        &self,
-        pool: &dyn crate::scene::shapes_pool::ShapeSource,
-        request: RegionExportRequest,
-    ) -> Option<ExportStart> {
+    fn region_export_start(&self, request: RegionExportRequest) -> Option<ExportStart> {
         let background_rgb = request.background_rgb;
         let geometry = region_export_geometry(request)?;
         if background_rgb > 0x00ff_ffff {
@@ -277,7 +328,7 @@ impl RenderState {
             (background_rgb & 0xff) as u8,
         );
         Some(ExportStart {
-            roots: pool.roots().to_vec(),
+            roots: ExportRootSelection::Document,
             // The preview bake never observes live gesture overlays.
             modifiers: Modifiers::new(),
             base,
@@ -305,7 +356,7 @@ impl RenderState {
         &mut self,
         accepted: AcceptedExport,
         start: ExportStart,
-    ) -> Option<ExportJob> {
+    ) -> Result<ExportJob, ExportJobBuildError> {
         let ExportStart {
             roots,
             modifiers,
@@ -317,13 +368,27 @@ impl RenderState {
             quality,
             paint_clip,
         } = start;
-        let surface = alloc_render_target(&mut self.ctx, dw, dh)?;
+        let (roots, resource_snapshot_remaining_bytes) = {
+            let shapes = self.pool.pinned(&accepted.pin);
+            let single;
+            let borrowed = match roots {
+                ExportRootSelection::Single(id) => {
+                    single = [id];
+                    &single[..]
+                }
+                ExportRootSelection::Document => shapes.roots(),
+            };
+            materialize_export_roots(borrowed, RASTER_RESOURCE_SNAPSHOT_BYTES)
+                .map_err(ExportJobBuildError::Export)?
+        };
+        let surface =
+            alloc_render_target(&mut self.ctx, dw, dh).ok_or(ExportJobBuildError::Allocation)?;
         // Effective discovery owns admission. Starting with empty export-local
         // stores prevents hidden or unreferenced registrations from being
         // decoded/parsed before the bounded occurrence walk selects them.
         let assets = AssetStore::empty_export();
         let fonts = crate::text::fonts::FontStore::with_bundled();
-        Some(ExportJob {
+        Ok(ExportJob {
             pin: accepted.pin,
             assets,
             fonts,
@@ -343,7 +408,9 @@ impl RenderState {
             // the EFFECTIVE occurrence tree. A physical SceneWalk misses images,
             // text and swaps introduced by instance overrides, which used to be
             // masked by eagerly snapshotting every registered resource.
-            resource_walk: ExportResourceWalk::DocumentRegion(DocumentRegionResourceWalk::new()),
+            resource_walk: EffectiveOccurrenceResourceWalk::new(),
+            resource_occurrence: None,
+            resource_items_inspected: 0,
             roots,
             painted_roots: 0,
             cleared: false,
@@ -360,7 +427,7 @@ impl RenderState {
             resources_finalized: false,
             snapshotted_assets: 0,
             font_snapshot_cursor: FontExportSnapshotCursor::new(),
-            resource_snapshot_remaining_bytes: 128 * 1024 * 1024,
+            resource_snapshot_remaining_bytes,
             asset_ids: Vec::new(),
             asset_id_set: std::collections::HashSet::new(),
             font_family_ids: Vec::new(),
@@ -489,83 +556,121 @@ impl RenderState {
         let modifiers = &job.modifiers;
 
         // ── The walk ─────────────────────────────────────────────────────────
-        let mut popped = 0usize;
+        let mut inspected_this_call = 0usize;
         loop {
-            let next = match &mut job.resource_walk {
-                ExportResourceWalk::DocumentRegion(walk) => walk
-                    .next(pool, &job.roots)
-                    .map(|node| node.map(|node| (node.source_id, Some(node.occurrence)))),
-            };
-            let Some((nid, occurrence)) = (match next {
-                Ok(node) => node,
-                Err(error) => {
-                    job.failure = Some(match error {
-                        SceneWalkError::Cycle => ExportJobFailure::SceneCycle,
-                        SceneWalkError::Limit | SceneWalkError::DepthLimit => {
-                            ExportJobFailure::ResourceLimit
-                        }
-                    });
+            if job.resource_occurrence.is_none() {
+                let next = job.resource_walk.next(pool, &job.roots);
+                let Some(node) = (match next {
+                    Ok(node) => node,
+                    Err(error) => {
+                        job.failure = Some(match error {
+                            SceneWalkError::Cycle => ExportJobFailure::SceneCycle,
+                            SceneWalkError::Limit | SceneWalkError::DepthLimit => {
+                                ExportJobFailure::ResourceLimit
+                            }
+                        });
+                        job.surface = None;
+                        job.phase = ExportPhase::Done;
+                        return;
+                    }
+                }) else {
+                    break;
+                };
+                let retained = match node.occurrence.shape {
+                    std::borrow::Cow::Borrowed(_) => RetainedResourceShape::Source(node.source_id),
+                    std::borrow::Cow::Owned(shape) => {
+                        RetainedResourceShape::Effective(Box::new(shape))
+                    }
+                };
+                let component_text_bytes =
+                    node.occurrence.component_text.map(str::len).unwrap_or(0);
+                let Some(cursor) = ResourceOccurrenceCursor::new(
+                    node.source_id,
+                    node.occurrence.text_source,
+                    component_text_bytes,
+                    retained,
+                    pool,
+                ) else {
+                    job.failure = Some(ExportJobFailure::ResourceBytes);
                     job.surface = None;
                     job.phase = ExportPhase::Done;
                     return;
-                }
-            }) else {
-                break;
-            };
-            if let Some(source) = pool.get(nid) {
-                let shape = occurrence
-                    .as_ref()
-                    .map(|occurrence| occurrence.shape.as_ref())
-                    .unwrap_or(source);
-                for image in shape.visible_image_refs() {
-                    if !admit_resource_id(
-                        image.asset_id,
-                        &mut job.asset_ids,
-                        &mut job.asset_id_set,
-                        &mut job.resource_snapshot_remaining_bytes,
-                    ) {
+                };
+                job.resource_occurrence = Some(cursor);
+            }
+
+            let mut occurrence = job
+                .resource_occurrence
+                .take()
+                .expect("resource occurrence installed above");
+            match occurrence.advance(pool) {
+                ResourceOccurrenceStep::InspectedImage(asset_id) => {
+                    job.resource_items_inspected = match job.resource_items_inspected.checked_add(1)
+                    {
+                        Some(items) if items <= SCENE_WALK_VISIT_LIMIT => items,
+                        _ => {
+                            job.failure = Some(ExportJobFailure::ResourceLimit);
+                            job.surface = None;
+                            job.phase = ExportPhase::Done;
+                            return;
+                        }
+                    };
+                    if asset_id.is_some_and(|asset_id| {
+                        !admit_resource_id(
+                            asset_id,
+                            &mut job.asset_ids,
+                            &mut job.asset_id_set,
+                            &mut job.resource_snapshot_remaining_bytes,
+                        )
+                    }) {
                         job.failure = Some(ExportJobFailure::ResourceBytes);
                         job.surface = None;
                         job.phase = ExportPhase::Done;
                         return;
                     }
+                    job.resource_occurrence = Some(occurrence);
                 }
-                // The same predicate `text_layout_job` returns `Some` under, and
-                // the same one the render pre-pass admits candidates with, so the
-                // batch below never sees an id it would only skip.
-                if let Some(text) = shape.text.as_ref() {
-                    for span in text
-                        .paragraphs
-                        .iter()
-                        .flat_map(|paragraph| paragraph.spans.iter())
+                ResourceOccurrenceStep::InspectedText(font_id) => {
+                    job.resource_items_inspected = match job.resource_items_inspected.checked_add(1)
                     {
-                        if !admit_resource_id(
-                            span.font_id,
-                            &mut job.font_family_ids,
-                            &mut job.font_family_id_set,
-                            &mut job.resource_snapshot_remaining_bytes,
-                        ) {
-                            job.failure = Some(ExportJobFailure::ResourceBytes);
+                        Some(items) if items <= SCENE_WALK_VISIT_LIMIT => items,
+                        _ => {
+                            job.failure = Some(ExportJobFailure::ResourceLimit);
                             job.surface = None;
                             job.phase = ExportPhase::Done;
                             return;
                         }
+                    };
+                    if font_id.is_some_and(|font_id| {
+                        !admit_resource_id(
+                            font_id,
+                            &mut job.font_family_ids,
+                            &mut job.font_family_id_set,
+                            &mut job.resource_snapshot_remaining_bytes,
+                        )
+                    }) {
+                        job.failure = Some(ExportJobFailure::ResourceBytes);
+                        job.surface = None;
+                        job.phase = ExportPhase::Done;
+                        return;
                     }
-                    if let Some(occurrence) = occurrence.as_ref() {
+                    job.resource_occurrence = Some(occurrence);
+                }
+                ResourceOccurrenceStep::Complete { working_bytes } => {
+                    let nid = occurrence.source_id;
+                    let Some(shape) = occurrence.shape(pool) else {
+                        continue;
+                    };
+                    if let Some(working_bytes) = working_bytes {
                         if matches!(occurrence.text_source, OccurrenceTextSource::Base { .. })
                             && !job.pending_text_keys.contains(&nid)
                         {
-                            let Some(reservation) = text_layout_working_bytes(
-                                text,
-                                text_stroke(shape.strokes.as_slice()).is_some(),
-                            )
-                            .and_then(|bytes| {
-                                bytes
-                                    .checked_add(std::mem::size_of::<u32>())
-                                    .and_then(|bytes| {
-                                        bytes.checked_add(3 * std::mem::size_of::<(u32, usize)>())
-                                    })
-                            }) else {
+                            let Some(reservation) = working_bytes
+                                .checked_add(std::mem::size_of::<u32>())
+                                .and_then(|bytes| {
+                                    bytes.checked_add(3 * std::mem::size_of::<(u32, usize)>())
+                                })
+                            else {
                                 job.failure = Some(ExportJobFailure::ResourceBytes);
                                 job.surface = None;
                                 job.phase = ExportPhase::Done;
@@ -600,12 +705,13 @@ impl RenderState {
                         {
                             let key = (nid, occurrence_key);
                             if !job.effective_override_text_keys.contains(&key) {
-                                let Some(text_job) = crate::render::engine::text_overrides::effective_override_text_job(
+                                let Some(text_job) = crate::render::engine::text_overrides::effective_override_text_job_with_working_bytes(
                                     pool,
                                     nid,
                                     shape,
                                     occurrence.text_source,
-                                    occurrence.component_text,
+                                    working_bytes,
+                                    occurrence.component_text_bytes(),
                                 ) else {
                                     continue;
                                 };
@@ -650,20 +756,29 @@ impl RenderState {
                         }
                     }
                 }
+                ResourceOccurrenceStep::Overflow => {
+                    job.failure = Some(ExportJobFailure::ResourceBytes);
+                    job.surface = None;
+                    job.phase = ExportPhase::Done;
+                    return;
+                }
             }
-            popped += 1;
-            // Checked AFTER a full chunk, so every call pops at least once.
-            if popped >= EXPORT_WALK_POPS_PER_CHUNK {
+
+            inspected_this_call += 1;
+            // Checked after a bounded payload item, so every call still makes
+            // progress under a zero or already-spent deadline.
+            if inspected_this_call >= EXPORT_WALK_POPS_PER_CHUNK {
                 if clock.now_ms() >= deadline_ms {
                     return;
                 }
-                popped = 0;
+                inspected_this_call = 0;
             }
         }
 
         if !job.resources_finalized {
-            job.asset_ids.sort_unstable();
-            job.font_family_ids.sort_unstable();
+            // First-seen order is deterministic because the scene and payload
+            // cursors are deterministic. Avoid an atomic O(N log N) sort at the
+            // end of an otherwise resumable discovery phase.
             job.resources_finalized = true;
         }
 
@@ -805,29 +920,24 @@ impl RenderState {
         job.subtree_text.extend(fresh);
         job.laid_out_text += result.consumed;
         if job.laid_out_text >= job.pending_text.len() {
-            match &job.resource_walk {
-                ExportResourceWalk::DocumentRegion(_) => {
-                    let end = (job.effective_override_laid_out
-                        + EXPORT_TEXT_LAYOUTS_PER_STEP as usize)
-                        .min(job.effective_override_text.len());
-                    while job.effective_override_laid_out < end {
-                        crate::render::engine::text_overrides::layout_effective_override_text_job(
-                            pool,
-                            fonts,
-                            &job.effective_override_text[job.effective_override_laid_out],
-                            &mut job.override_text,
-                        );
-                        job.effective_override_laid_out += 1;
-                        if clock.now_ms() >= deadline_ms
-                            && job.effective_override_laid_out < job.effective_override_text.len()
-                        {
-                            return;
-                        }
-                    }
-                    if job.effective_override_laid_out < job.effective_override_text.len() {
-                        return;
-                    }
+            let end = (job.effective_override_laid_out + EXPORT_TEXT_LAYOUTS_PER_STEP as usize)
+                .min(job.effective_override_text.len());
+            while job.effective_override_laid_out < end {
+                crate::render::engine::text_overrides::layout_effective_override_text_job(
+                    pool,
+                    fonts,
+                    &job.effective_override_text[job.effective_override_laid_out],
+                    &mut job.override_text,
+                );
+                job.effective_override_laid_out += 1;
+                if clock.now_ms() >= deadline_ms
+                    && job.effective_override_laid_out < job.effective_override_text.len()
+                {
+                    return;
                 }
+            }
+            if job.effective_override_laid_out < job.effective_override_text.len() {
+                return;
             }
             job.phase = ExportPhase::Paint;
         }
@@ -1021,4 +1131,44 @@ fn materialize_assets(
         decoded += 1;
     }
     true
+}
+
+#[cfg(test)]
+mod root_admission_tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[test]
+    fn root_admission_rejects_work_and_bytes_before_copying() {
+        let roots = vec![1u32; SCENE_WALK_VISIT_LIMIT + 1];
+        let copies = Cell::new(0usize);
+        let scene_error = materialize_export_roots_with(&roots, usize::MAX, |roots| {
+            copies.set(copies.get() + 1);
+            Ok(roots.to_vec())
+        });
+        assert_eq!(
+            scene_error.map(|_| ()),
+            Err(ExportJobFailure::ResourceLimit)
+        );
+        assert_eq!(
+            copies.get(),
+            0,
+            "over-wide roots were copied before admission"
+        );
+
+        let bytes_error = materialize_export_roots_with(&roots[..2], 1, |roots| {
+            copies.set(copies.get() + 1);
+            Ok(roots.to_vec())
+        });
+        assert_eq!(
+            bytes_error.map(|_| ()),
+            Err(ExportJobFailure::ResourceBytes)
+        );
+        assert_eq!(
+            copies.get(),
+            0,
+            "root storage was copied before byte admission"
+        );
+    }
 }
