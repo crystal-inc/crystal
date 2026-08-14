@@ -616,9 +616,47 @@ describe('CreationHandler — authored viewport-box creation', () => {
     await Promise.all([resolution.task, latePointerUp]);
 
     expect(h.graph.getAllNodes().size).toBe(1);
+    const created = [...h.graph.getAllNodes().values()][0]!;
+    expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(created.id)]);
     expect(h.localScene.isEmpty()).toBe(true);
     expect(h.amendHistory).toHaveBeenCalledTimes(1);
     expect(h.presence.getLocalPresence()).toBeNull();
+  });
+
+  it('does not replace a newer selection when a settled insertion finishes late', async () => {
+    const pending = deferred();
+    h = makeHarness({
+      commitImplementation: async (_label, action, graph) => {
+        await pending.promise;
+        action(graph);
+      },
+    });
+    h.setTool('shapes', 'rect');
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+
+    const terminal = h.handler.onEscape(escapeContext(canvas, 60, 80)).task;
+    h.graph.addNode({
+      ...createNode('rect', {
+        transform: {
+          x: 200,
+          y: 200,
+          width: 100,
+          height: 100,
+          rotation: 0,
+        },
+      }),
+      id: 'newer-selection',
+    });
+    h.select([nodeSceneTarget('newer-selection')]);
+
+    pending.resolve();
+    await terminal;
+
+    expect(h.graph.getAllNodes().size).toBe(2);
+    expect(h.select).toHaveBeenLastCalledWith([
+      nodeSceneTarget('newer-selection'),
+    ]);
   });
 
   it.each<InteractionCancelReason>([
@@ -672,6 +710,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
     const node = [...h.graph.getAllNodes().values()][0]!;
     expectCanonicalSegment(node, { x: 10, y: 10 }, { x: 110, y: 130 });
     expect(h.otherGraph.getAllNodes().size).toBe(0);
+    expect(h.select).not.toHaveBeenCalled();
     expect(h.amendHistory).toHaveBeenCalledTimes(1);
   });
 

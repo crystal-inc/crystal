@@ -66,7 +66,6 @@ export interface UndoEvent {
 
 /** Opaque identity for one exact undo/redo stack item owned by this document. */
 export interface HistoryReceipt {
-  readonly id: symbol;
   amend(amendment: HistoryAmendment): void;
 }
 
@@ -213,7 +212,6 @@ export class Undo {
     const existing = this.receiptsByItem.get(item);
     if (existing) return existing;
     const receipt: HistoryReceipt = Object.freeze({
-      id: Symbol('history'),
       amend: (amendment: HistoryAmendment) =>
         this.amendHistory(receipt, {
           apply: () => runUntracked(amendment.apply),
