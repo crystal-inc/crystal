@@ -10,6 +10,7 @@ import type { BaseNode, ComponentPropertyDef } from '../nodes/types';
 import {
   isChildVisibleInInstance,
   resolveComponentPropertyValue,
+  resolveTextOverride,
 } from './componentProperties';
 import type {
   ComponentIndexReader,
@@ -254,15 +255,30 @@ function effectiveNode(
   source: BaseNode,
   layerPath: ComponentLayerPath | PersistentLayerPath,
   visible: boolean,
+  componentText: string | null = null,
 ): BaseNode {
-  const visibilityResolved =
-    source.components.appearance.visible === visible
+  // Component TEXT is occurrence-owned just like component visibility. Apply
+  // it before normalized layer overrides so an explicit text-field override at
+  // this path retains the canonical last-writer precedence.
+  const componentEffective =
+    componentText === null
       ? source
+      : materializePropertyOverrideOnNode(
+          source,
+          { kind: 'text-field', field: 'content' },
+          { kind: 'value', value: componentText },
+        );
+  const visibilityResolved =
+    componentEffective.components.appearance.visible === visible
+      ? componentEffective
       : {
-          ...source,
+          ...componentEffective,
           components: {
-            ...source.components,
-            appearance: { ...source.components.appearance, visible },
+            ...componentEffective.components,
+            appearance: {
+              ...componentEffective.components.appearance,
+              visible,
+            },
           },
         };
   const overrides =
@@ -581,12 +597,17 @@ export function resolveInstanceLayer(
         (source.id === variant.id
           ? source.components.appearance.visible
           : isChildVisibleInInstance(source, scope.ownerInstance, definitions));
+      const componentText =
+        source.id === variant.id
+          ? null
+          : resolveTextOverride(scope.ownerInstance, source, definitions);
       const effective = effectiveNode(
         context,
         scope.source.address.pageId,
         source,
         sourcePath,
         propertyVisible,
+        componentText,
       );
       world = concatAffine(world, nodeLocalAffine(effective));
       visible = effective.components.appearance.visible;
@@ -775,12 +796,18 @@ function walkComponentScopes(
     const propertyVisible =
       frame.parentVisible &&
       isChildVisibleInInstance(source, frame.scope.ownerInstance, definitions);
+    const componentText = resolveTextOverride(
+      frame.scope.ownerInstance,
+      source,
+      definitions,
+    );
     const node = effectiveNode(
       context,
       frame.scope.source.address.pageId,
       source,
       layerPath,
       propertyVisible,
+      componentText,
     );
     const world = concatAffine(frame.parentWorld, nodeLocalAffine(node));
     const nested = instanceNode(node);

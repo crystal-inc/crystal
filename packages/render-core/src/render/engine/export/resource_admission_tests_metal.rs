@@ -1,0 +1,187 @@
+use super::*;
+
+use crate::delta::generated_layout_v2::SECTION_BIT_TEXT;
+use crate::render::engine::text_overrides::{
+    export_override_job_touches_for_test, reset_export_override_job_touches_for_test,
+};
+use crate::render::{FrameType, InstantClock, RenderState, Viewport};
+use crate::scene::paint_data::{
+    AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    TextTruncation, VerticalAlign,
+};
+use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, Kind, Shape};
+use crate::scene::shapes_pool::ROOT_PARENT;
+use crate::text::doc::{TextData, TextParagraph, TextSpan};
+
+const SLICE_ID: u32 = 90;
+
+fn state() -> Option<RenderState> {
+    let (ctx, screen) = crate::platform::metal::offscreen_pair(8, 8)?;
+    let mut state = RenderState::new(ctx, screen, Viewport::default());
+    crate::testing::configure_test_background(&mut state);
+    state.pool.upsert(Shape {
+        id: SLICE_ID,
+        parent: ROOT_PARENT,
+        kind: Kind::Slice,
+        w: 1.0,
+        h: 1.0,
+        ..Shape::default()
+    });
+    Some(state)
+}
+
+fn begin_slice_export(state: &mut RenderState) -> ExportRequestId {
+    state.begin_node_export(NodeExportRequest {
+        node_id: SLICE_ID,
+        scale: 1.0,
+        format: EXPORT_FORMAT_PNG,
+        quality: 100,
+        contents_only: true,
+    })
+}
+
+fn text_data(paragraphs: usize) -> TextData {
+    let paragraph = || TextParagraph {
+        align: TextAlign::Left,
+        list_style: ListStyle::None,
+        paragraph_spacing: 0.0,
+        paragraph_indent: 0.0,
+        list_level: 0,
+        spans: vec![TextSpan {
+            font_id: 0,
+            font_alias: "inter-400-normal".to_string(),
+            pm_start: 0,
+            text: "x".to_string(),
+            font_size: 12.0,
+            font_weight: 400,
+            color: 0x101010ff,
+            letter_spacing: 0.0,
+            letter_spacing_unit: LetterSpacingUnit::Px,
+            line_height: 0.0,
+            line_height_unit: LineHeightUnit::Auto,
+            italic: false,
+            text_case: TextCase::None,
+            decoration: TextDecoration::None,
+            decoration_style: 0,
+            decoration_color: 0,
+            decoration_thickness: 0.0,
+            decoration_offset: 0.0,
+        }],
+    };
+    TextData {
+        auto_resize: AutoResize::Fixed,
+        vertical_align: VerticalAlign::Top,
+        truncation: TextTruncation::None,
+        max_lines: None,
+        paragraphs: (0..paragraphs).map(|_| paragraph()).collect(),
+    }
+}
+
+#[test]
+fn slice_start_does_not_touch_unreferenced_pinned_assets_or_fonts() {
+    let Some(mut state) = state() else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    const RESOURCES: u32 = 8;
+    for id in 0..RESOURCES {
+        state.register_asset(id, vec![id as u8; 1024 * 1024]);
+        state.register_font(
+            100 + id,
+            100 + id,
+            include_bytes!("../../../text/text_fonts/Inter-Regular.ttf"),
+            400,
+            0,
+            0,
+        );
+    }
+    state.assets.reset_export_snapshot_touches_for_test();
+    state.fonts.reset_export_snapshot_touches_for_test();
+
+    let request = begin_slice_export(&mut state);
+
+    assert_eq!(state.export_status(request), ExportStatus::Active);
+    assert_eq!(
+        (
+            state.assets.export_snapshot_touches_for_test(),
+            state.fonts.export_snapshot_touches_for_test(),
+        ),
+        (0, 0),
+        "resource discovery must select effective references before snapshots touch payloads",
+    );
+}
+
+#[test]
+fn oversized_single_occurrence_text_job_is_rejected_before_clone_or_layout() {
+    let Some(mut state) = state() else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    const LIBRARY: u32 = 9;
+    const VARIANT: u32 = 10;
+    const TEXT: u32 = 11;
+    const INSTANCE: u32 = 20;
+    state.pool.upsert(Shape {
+        id: LIBRARY,
+        parent: ROOT_PARENT,
+        kind: Kind::Frame,
+        visible: false,
+        ..Shape::default()
+    });
+    state.pool.upsert(Shape {
+        id: VARIANT,
+        parent: LIBRARY,
+        kind: Kind::Frame,
+        w: 1.0,
+        h: 1.0,
+        ..Shape::default()
+    });
+    state.pool.upsert(Shape {
+        id: TEXT,
+        parent: VARIANT,
+        kind: Kind::Text,
+        w: 1.0,
+        h: 1.0,
+        text: Some(text_data(1)),
+        ..Shape::default()
+    });
+    state.pool.upsert(Shape {
+        id: INSTANCE,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        instance_variant: Some(VARIANT),
+        instance_overrides: Some(InstanceOverrides {
+            hash: 1,
+            records: vec![InstanceNodeOverride {
+                source_id: TEXT,
+                section_mask: SECTION_BIT_TEXT,
+                text: Some(text_data(520)),
+                ..InstanceNodeOverride::default()
+            }],
+        }),
+        ..Shape::default()
+    });
+    reset_export_override_job_touches_for_test();
+    let request = begin_slice_export(&mut state);
+
+    let clock = InstantClock::default();
+    let mut steps = 0;
+    loop {
+        let frame = state.export_step(0.0, &clock);
+        steps += 1;
+        assert_eq!(
+            export_override_job_touches_for_test(),
+            (0, 0),
+            "step {steps} retained or shaped an oversized job before rejecting it",
+        );
+        if frame == FrameType::Full {
+            break;
+        }
+        assert!(steps < 32, "oversized text admission did not converge");
+    }
+    assert_eq!(
+        state.export_status(request),
+        ExportStatus::ResourceLimit,
+        "the working-set bound must reject before retaining or shaping one oversized job",
+    );
+}

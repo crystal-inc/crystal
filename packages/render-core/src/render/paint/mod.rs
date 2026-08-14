@@ -198,6 +198,7 @@ impl<'a> OverridePolicyView<'a> {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn resolve_text(&self, definition: u32) -> Option<&'a str> {
         self.values.iter().find_map(|(id, value)| match value {
             PropValue::Text(value) if *id == definition => Some(value.as_str()),
@@ -231,16 +232,24 @@ pub(crate) fn apply_appearance_sections(
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ComponentValuesSource {
     Shape(u32),
     Record { owner: u32, index: usize },
 }
 
 impl ComponentValuesSource {
-    fn owner(self) -> u32 {
+    pub(crate) fn text_source(self) -> crate::render::text::OccurrenceComponentValuesSource {
         match self {
-            Self::Shape(owner) | Self::Record { owner, .. } => owner,
+            Self::Shape(owner) => {
+                crate::render::text::OccurrenceComponentValuesSource::Shape { owner }
+            }
+            Self::Record { owner, index } => {
+                crate::render::text::OccurrenceComponentValuesSource::Record {
+                    owner,
+                    record: u32::try_from(index).unwrap_or(u32::MAX),
+                }
+            }
         }
     }
 }
@@ -402,7 +411,7 @@ pub(crate) fn select_occurrence_text_source<'a>(
     }) {
         return OccurrenceTextSelection {
             source: crate::render::text::OccurrenceTextSource::Component {
-                owner: values.source.owner(),
+                values: values.source.text_source(),
                 definition,
             },
             component_text: Some(value),
@@ -427,6 +436,7 @@ pub(crate) fn select_occurrence_text_source<'a>(
 #[derive(Clone)]
 pub struct OverrideContext<'a> {
     owner: u32,
+    values_source: ComponentValuesSource,
     values: &'a [(u32, PropValue)],
     appearance: Option<InstanceAppearanceOverride<'a>>,
     normalized: &'a [InstanceNodeOverride],
@@ -454,16 +464,16 @@ struct BorrowedOverrideLayers<'context, 'scene> {
 impl<'a> OverrideContext<'a> {
     /// Wrap an instance's `componentProperties` values as an override lens.
     pub fn new(values: &'a [(u32, PropValue)]) -> Self {
-        Self::from_parts(values, &[], 0)
+        Self::from_parts(values, &[])
     }
 
     pub(crate) fn from_parts(
         values: &'a [(u32, PropValue)],
         normalized: &'a [InstanceNodeOverride],
-        _normalized_hash: u64,
     ) -> Self {
         Self {
             owner: 0,
+            values_source: ComponentValuesSource::Shape(0),
             values,
             appearance: None,
             normalized,
@@ -491,6 +501,7 @@ impl<'a> OverrideContext<'a> {
         }
         Some(Self {
             owner: instance.id,
+            values_source: ComponentValuesSource::Shape(instance.id),
             values,
             appearance: (mask != 0).then_some(InstanceAppearanceOverride {
                 root_id,
@@ -514,7 +525,13 @@ impl<'a> OverrideContext<'a> {
         root_id: u32,
         parent: Option<&'a OverrideContext<'a>>,
     ) -> Option<Self> {
-        let values = instance.component_props.as_deref().unwrap_or(&[]);
+        let inherited_values = parent.map(|context| context.values_for(source_id));
+        let values = inherited_values
+            .map(|binding| binding.values)
+            .unwrap_or_else(|| instance.component_props.as_deref().unwrap_or(&[]));
+        let values_source = inherited_values
+            .map(|binding| binding.source)
+            .unwrap_or(ComponentValuesSource::Shape(instance.id));
         let mask = appearance_source.instance_appearance_overrides;
         let normalized = instance
             .instance_overrides
@@ -531,6 +548,7 @@ impl<'a> OverrideContext<'a> {
         let scope_start = scope.len();
         Some(Self {
             owner: instance.id,
+            values_source,
             values,
             appearance: (mask != 0).then_some(InstanceAppearanceOverride {
                 root_id,
@@ -545,6 +563,18 @@ impl<'a> OverrideContext<'a> {
             scope,
             scope_start,
         })
+    }
+
+    fn values_for(&self, id: u32) -> ComponentValueBinding<'a> {
+        let mut adapter = BorrowedOverrideLayers {
+            context: self,
+            id,
+            current_scope: &self.scope,
+        };
+        match reduce_ordered_override_layers(None, &mut adapter) {
+            Ok(reduction) => reduction.values,
+            Err(never) => match never {},
+        }
     }
 
     /// Return the effective source shape when this lens carries values for it.
@@ -689,7 +719,7 @@ impl<'context, 'scene> OrderedOverrideLayerAdapter<'scene>
 
     fn initial_values(&self) -> ComponentValueBinding<'scene> {
         ComponentValueBinding {
-            source: ComponentValuesSource::Shape(self.context.owner),
+            source: self.context.values_source,
             values: self.context.values,
         }
     }

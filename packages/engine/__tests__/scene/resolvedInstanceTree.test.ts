@@ -876,6 +876,126 @@ describe('resolved instance tree', () => {
     expect(content.components.appearance.visible).toBe(true);
   });
 
+  it('materializes distinct nested text properties from one outer override owner', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = setAndVariant(graph, 'outer-labels');
+    const inner = setAndVariant(graph, 'inner-label');
+    graph.updateComponent(inner.set.id, 'componentPropertyDefs', {
+      definitions: [
+        {
+          id: 'label-text',
+          name: 'Label',
+          type: 'text',
+          defaultValue: 'BASE',
+        },
+      ],
+    });
+    const leftId = componentLayerId('left-label');
+    const rightId = componentLayerId('right-label');
+    const textId = componentLayerId('shared-label-text');
+    const nested = (id: string, layerId: typeof leftId, x: number) =>
+      addNode(
+        graph,
+        createTestNode('frame', {
+          transform: { x },
+          componentLayer: { id: layerId },
+          instance: {
+            componentSetId: inner.set.id,
+            variantId: inner.variant.id,
+          },
+          instanceOverrides: { properties: [] },
+          componentProperties: { values: { 'label-text': 'BASE' } },
+        }),
+        id,
+        outer.variant.id,
+      );
+    const left = nested('left-label-source', leftId, 0);
+    const right = nested('right-label-source', rightId, 110);
+    const textNode = createTestNode('text', {
+      componentLayer: { id: textId },
+      componentPropertyRefs: { characters: 'label-text' },
+    });
+    setPlainTextOnYFragment(textNode.components.text!.doc, 'BASE');
+    const text = addNode(
+      graph,
+      textNode,
+      'shared-label-source',
+      inner.variant.id,
+    );
+    const root = instance(
+      graph,
+      'outer-labels-instance',
+      outer.set,
+      outer.variant,
+      0,
+      0,
+    );
+    graph.updateComponent(root.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [leftId],
+          property: {
+            kind: 'component-field',
+            component: 'componentProperties',
+            path: ['values', 'label-text'],
+          },
+          value: { kind: 'value', value: 'I' },
+        },
+        {
+          layerPath: [rightId],
+          property: {
+            kind: 'component-field',
+            component: 'componentProperties',
+            path: ['values', 'label-text'],
+          },
+          value: { kind: 'value', value: 'WWWWWW' },
+        },
+      ],
+    });
+    const components = testComponentIndex(graph, {
+      sets: [outer.set, inner.set],
+      variants: [
+        { setId: outer.set.id, node: outer.variant },
+        { setId: inner.set.id, node: inner.variant },
+      ],
+      layers: [
+        {
+          setId: outer.set.id,
+          variantId: outer.variant.id,
+          path: [leftId],
+          node: left,
+        },
+        {
+          setId: outer.set.id,
+          variantId: outer.variant.id,
+          path: [rightId],
+          node: right,
+        },
+        {
+          setId: inner.set.id,
+          variantId: inner.variant.id,
+          path: [textId],
+          node: text,
+        },
+      ],
+    });
+
+    const tree = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: root.id,
+    });
+    const occurrences = tree?.layers.filter(
+      ({ sourceNode }) => sourceNode.id === text.id,
+    );
+
+    expect(
+      occurrences?.map(({ node }) => readPlainText(node.components.text!.doc)),
+    ).toEqual(['I', 'WWWWWW']);
+    expect(readPlainText(text.components.text!.doc)).toBe('BASE');
+  });
+
   it('projects normalized scalar, collection-item, and explicit empty-collection overrides without mutating sources', () => {
     const graph = createStandaloneSceneGraph();
     const { set, variant } = setAndVariant(graph, 'styled-card');

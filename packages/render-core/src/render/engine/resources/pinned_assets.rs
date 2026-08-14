@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 #[cfg(test)]
 use std::ops::Index;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use skia_safe::Image;
@@ -66,6 +68,8 @@ pub(crate) struct AssetStore {
     entries: HashMap<u32, AssetEntry>,
     history: VersionHistory<u32, Option<Arc<AssetRegistration>>>,
     pin_registry: PinRegistry,
+    #[cfg(test)]
+    export_snapshot_touches: AtomicUsize,
 }
 
 impl AssetStore {
@@ -79,7 +83,13 @@ impl AssetStore {
             entries: HashMap::new(),
             history: VersionHistory::new(),
             pin_registry,
+            #[cfg(test)]
+            export_snapshot_touches: AtomicUsize::new(0),
         }
+    }
+
+    pub(crate) fn empty_export() -> Self {
+        Self::with_pin_registry(PinRegistry::new())
     }
 
     pub(crate) fn register(
@@ -141,25 +151,51 @@ impl AssetStore {
         PinnedAssetView::new(self, pin)
     }
 
-    pub(crate) fn export_snapshot(&self, pin: &ScenePin) -> Self {
+    pub(crate) fn export_snapshot_selected_into(
+        &self,
+        pin: &ScenePin,
+        id: u32,
+        snapshot: &mut Self,
+        remaining_bytes: &mut usize,
+    ) -> bool {
         let view = self.pinned(pin);
-        let entries = view
-            .registrations()
-            .into_iter()
-            .map(|(id, registration)| {
-                let cpu_source = registration
-                    .rgba_source()
-                    .and_then(|(rgba, width, height)| {
-                        super::super::assets::raster_from_rgba(rgba, width, height)
-                    });
-                (id, AssetEntry::new(registration.clone(), cpu_source))
-            })
-            .collect();
-        Self {
-            entries,
-            history: VersionHistory::new(),
-            pin_registry: PinRegistry::new(),
-        }
+        let Some(registration) = view.get(id) else {
+            return true;
+        };
+        let Some(retained_bytes) = (match &registration.source {
+            AssetSource::Encoded(bytes) => Some(bytes.len()),
+            AssetSource::Rgba { pixels, .. } => pixels.len().checked_mul(2),
+        })
+        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<AssetEntry>())) else {
+            return false;
+        };
+        let Some(remaining) = remaining_bytes.checked_sub(retained_bytes) else {
+            return false;
+        };
+        *remaining_bytes = remaining;
+        #[cfg(test)]
+        self.export_snapshot_touches.fetch_add(1, Ordering::Relaxed);
+        let cpu_source = registration
+            .rgba_source()
+            .and_then(|(rgba, width, height)| {
+                super::super::assets::raster_from_rgba(rgba, width, height)
+            });
+        snapshot
+            .entries
+            .insert(id, AssetEntry::new(registration.clone(), cpu_source));
+        true
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn reset_export_snapshot_touches_for_test(&self) {
+        self.export_snapshot_touches.store(0, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn export_snapshot_touches_for_test(&self) -> usize {
+        self.export_snapshot_touches.load(Ordering::Relaxed)
     }
 
     pub(crate) fn get(&self, id: &u32) -> Option<&AssetEntry> {
@@ -220,11 +256,5 @@ impl<'a> PinnedAssetView<'a> {
             Some(registration) => registration.as_ref(),
             None => self.store.live_registration(id),
         }
-    }
-
-    pub fn registrations(&self) -> Vec<(u32, &'a Arc<AssetRegistration>)> {
-        let mut ids: std::collections::BTreeSet<u32> = self.store.entries.keys().copied().collect();
-        ids.extend(self.store.history.keys());
-        ids.into_iter().filter_map(|id| self.get(id).map(|value| (id, value))).collect()
     }
 }

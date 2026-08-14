@@ -200,6 +200,7 @@ const ROOT_SCOPE: ScopeId = 0;
 
 #[derive(Clone)]
 struct IndexedOverrideRecord {
+    owner: u32,
     records: Arc<[InstanceNodeOverride]>,
     index: usize,
     depth: u32,
@@ -283,6 +284,7 @@ impl ProjectionOverridePlan {
 
     fn register_records(
         &mut self,
+        owner: u32,
         base_scope: ScopeId,
         depth: u32,
         records: &[InstanceNodeOverride],
@@ -320,6 +322,7 @@ impl ProjectionOverridePlan {
                 continue;
             }
             entry.push(IndexedOverrideRecord {
+                owner,
                 records: Arc::clone(&records),
                 index,
                 depth,
@@ -497,9 +500,30 @@ impl ProjectionOverridePlan {
                     && record.text.is_some()
             })
             .map(|binding| OccurrenceTextSource::Normalized {
-                owner: lens.owner,
+                owner: binding.owner,
                 record: u32::try_from(binding.index).unwrap_or(u32::MAX),
             }))
+    }
+
+    fn effective_values_source(
+        &mut self,
+        lens: &ProjectionOverrides,
+        id: u32,
+    ) -> Result<crate::render::paint::ComponentValuesSource, PdfExportError> {
+        let mut source = lens.values_source;
+        let records = self.record_slice(lens.scope, id)?;
+        for binding in records {
+            let record = &binding.records[binding.index];
+            if record.section_mask & crate::delta::generated_layout_v2::SECTION_BIT_COMPONENT_PROPS
+                != 0
+            {
+                source = crate::render::paint::ComponentValuesSource::Record {
+                    owner: binding.owner,
+                    index: binding.index,
+                };
+            }
+        }
+        Ok(source)
     }
 }
 
@@ -509,7 +533,7 @@ impl ProjectionOverridePlan {
 /// frames. Shape mutation policy stays centralized in `render::paint` helpers.
 #[derive(Clone)]
 struct ProjectionOverrides {
-    owner: u32,
+    values_source: crate::render::paint::ComponentValuesSource,
     values: Arc<[(u32, PropValue)]>,
     appearance: Option<(u32, u16, Arc<Shape>)>,
     inherited_body: Option<(ScopeId, u32, u32)>,
@@ -524,6 +548,7 @@ impl ProjectionOverrides {
         source_id: u32,
         root_id: u32,
         parent: Option<&Self>,
+        values_source: crate::render::paint::ComponentValuesSource,
         plan: &mut ProjectionOverridePlan,
     ) -> Result<Option<Self>, PdfExportError> {
         let values = instance.component_props.as_deref().unwrap_or(&[]);
@@ -541,7 +566,7 @@ impl ProjectionOverrides {
         let depth = parent
             .map(|context| context.depth.saturating_add(1))
             .unwrap_or(1);
-        plan.register_records(scope, depth, normalized)?;
+        plan.register_records(instance.id, scope, depth, normalized)?;
         plan.reserve_memory(
             prop_values_payload_bytes(values).ok_or(PdfExportError::ResourceBytes)?,
         )?;
@@ -551,7 +576,7 @@ impl ProjectionOverrides {
             )?;
         }
         Ok(Some(Self {
-            owner: instance.id,
+            values_source,
             values: values.into(),
             appearance: (mask != 0).then(|| (root_id, mask, Arc::new(appearance_source.clone()))),
             inherited_body: parent.map(|_| (parent_scope, source_id, root_id)),
@@ -564,6 +589,7 @@ impl ProjectionOverrides {
         self.policy().resolve_visible(definition)
     }
 
+    #[cfg(test)]
     fn resolve_text(&self, definition: u32) -> Option<&str> {
         self.policy().resolve_text(definition)
     }
@@ -705,32 +731,29 @@ impl<'a> EffectSubtreeProjection<'a> {
                 continue;
             }
 
-            let definition = effective.component_prop_refs.and_then(|refs| refs[1]);
-            let text_source = if let Some(lens) = job.overrides.as_ref() {
-                override_plan
-                    .normalized_text_source(lens, job.source_id)?
-                    .or_else(|| {
-                        definition
-                            .filter(|definition| lens.resolve_text(*definition).is_some())
-                            .map(|definition| OccurrenceTextSource::Component {
-                                owner: lens.owner,
-                                definition,
-                            })
-                    })
-                    .unwrap_or(OccurrenceTextSource::Base {
-                        node: job.source_id,
-                    })
-            } else {
-                OccurrenceTextSource::Base {
-                    node: job.source_id,
-                }
+            let values_source = match job.overrides.as_ref() {
+                Some(lens) => override_plan.effective_values_source(lens, job.source_id)?,
+                None => crate::render::paint::ComponentValuesSource::Shape(job.source_id),
             };
-            if let Some(value) = job.overrides.as_ref().and_then(|lens| {
-                effective
-                    .component_prop_refs
-                    .and_then(|refs| refs[1])
-                    .and_then(|definition| lens.resolve_text(definition))
-            }) {
+            let values = match job.overrides.as_ref() {
+                Some(lens) if values_source == lens.values_source => lens.values.as_ref(),
+                _ => effective.component_props.as_deref().unwrap_or(&[]),
+            };
+            let normalized_text_source = match job.overrides.as_ref() {
+                Some(lens) => override_plan.normalized_text_source(lens, job.source_id)?,
+                None => None,
+            };
+            let text_selection = crate::render::paint::select_occurrence_text_source(
+                job.source_id,
+                effective.component_prop_refs.and_then(|refs| refs[1]),
+                normalized_text_source,
+                crate::render::paint::ComponentValueBinding {
+                    source: values_source,
+                    values,
+                },
+            );
+            let text_source = text_selection.source;
+            if let Some(value) = text_selection.component_text {
                 if let Some(base_text) = effective.text.as_ref() {
                     effective.text = override_text_data(base_text, value);
                 }
@@ -774,6 +797,7 @@ impl<'a> EffectSubtreeProjection<'a> {
                             source.id,
                             variant_id,
                             job.overrides.as_ref(),
+                            values_source,
                             &mut override_plan,
                         )?;
                         Some((variant_id, nested))
@@ -1881,6 +1905,7 @@ mod bounded_walk_tests {
             1,
             42,
             None,
+            crate::render::paint::ComponentValuesSource::Shape(instance.id),
             &mut owned_plan,
         )
         .expect("bounded owned plan")
