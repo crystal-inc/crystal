@@ -42,6 +42,9 @@ describe('history amendment receipts', () => {
     expect(second).toBe(first);
     expect(firstRevert).toHaveBeenCalledOnce();
     expect(secondRevert).toHaveBeenCalledOnce();
+    await doc.undo.redoAsync();
+
+    expect(doc.createHistoryReceipt(action.origin)).toBe(first);
     await doc.destroy();
   });
 
