@@ -13,10 +13,22 @@ const subscribe = (notify: () => void) =>
   subscribeActiveAuthoredEditProjection(presenceProvider, notify);
 const getSnapshot = () => getActiveAuthoredEditProjection(presenceProvider);
 const getServerSnapshot = () => null;
+const getIsAuthoredCreationActiveSnapshot = () =>
+  getActiveAuthoredEditProjection(presenceProvider)?.kind === 'creation';
+const getIsAuthoredCreationActiveServerSnapshot = () => false;
 
 /** Subscribe to the current local authored-node gesture projection. */
 export function useActiveAuthoredEditProjection() {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
+/** Subscribe only to whether the active authored gesture is creation. */
+export function useIsAuthoredCreationActive(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    getIsAuthoredCreationActiveSnapshot,
+    getIsAuthoredCreationActiveServerSnapshot,
+  );
 }
 
 /** Overlay the active authored gesture on resolved canonical node targets. */
