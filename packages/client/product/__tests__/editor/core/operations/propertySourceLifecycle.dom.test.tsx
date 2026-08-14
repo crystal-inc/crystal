@@ -70,12 +70,17 @@ describe('Sizing Property-source public lifecycle', () => {
     ).toMatchObject({ width: 64, height: 64 });
 
     const token = doc.variableStore.getFlatContext().get('card.size');
-    if (!token) throw new Error('Expected card.size Token');
+    if (!token?.id) throw new Error('Expected materialized card.size Token');
+    const tokenId = token.id;
     const propagated = await new WorkspaceActionRunner(doc).run(
       'Update card size',
       (mutation) => {
-        mutation.variables().setVariable('tokens', token.id, {
-          ...token,
+        mutation.variables().setVariable('tokens', tokenId, {
+          id: tokenId,
+          setId: 'tokens',
+          path: 'card.size',
+          name: 'card.size',
+          type: 'sizing',
           value: { type: 'sizing', source: '5rem' },
         });
         return propagateValueSources(doc, mutation, new Set(['card.size']));
