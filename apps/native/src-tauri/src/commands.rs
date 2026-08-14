@@ -387,7 +387,9 @@ fn reclaim_stored_export<T>(tickets: &Mutex<std::collections::HashMap<u32, T>>, 
 #[derive(serde::Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum NativeExportOutcome {
-    Completed { bytes: Vec<u8> },
+    Completed {
+        bytes: Vec<u8>,
+    },
     Rejected,
     Cancelled,
     Failed,
@@ -519,7 +521,7 @@ pub async fn cancel_export(state: State<'_, AppState>, id: u32) -> Result<bool, 
 /// recorded and the caller never receives is a silent export, and the wasm side
 /// keeps the same promise by publishing its report beside the bytes for the same
 /// call. Status values mirror wasm (`3` completed, `6` failed, `7` scene limit,
-/// `8` scene cycle), so no hard `PdfExportError` collapses to empty bytes.
+/// `8` scene cycle, `9` byte limit), so no hard `PdfExportError` collapses to empty bytes.
 #[tauri::command]
 pub async fn export_node_pdf(
     state: State<'_, AppState>,
@@ -543,6 +545,7 @@ fn frame_pdf_export(outcome: PdfExportOutcome) -> Vec<u8> {
     const FAILED: u8 = 6;
     const RESOURCE_LIMIT: u8 = 7;
     const SCENE_CYCLE: u8 = 8;
+    const RESOURCE_BYTES: u8 = 9;
 
     let (status, report, bytes) = match outcome {
         PdfExportOutcome::Completed(export) => {
@@ -553,6 +556,9 @@ fn frame_pdf_export(outcome: PdfExportOutcome) -> Vec<u8> {
         }
         PdfExportOutcome::Failed(PdfExportError::SceneCycle) => {
             (SCENE_CYCLE, Vec::new(), Vec::new())
+        }
+        PdfExportOutcome::Failed(PdfExportError::ResourceBytes) => {
+            (RESOURCE_BYTES, Vec::new(), Vec::new())
         }
         PdfExportOutcome::Failed(_) => (FAILED, Vec::new(), Vec::new()),
     };
@@ -870,6 +876,10 @@ mod tests {
         assert_eq!(
             frame_pdf_export(PdfExportOutcome::Failed(PdfExportError::SceneCycle)),
             vec![8, 0, 0, 0, 0],
+        );
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportError::ResourceBytes)),
+            vec![9, 0, 0, 0, 0],
         );
         for error in [
             PdfExportError::UnknownNode,

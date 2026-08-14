@@ -6,7 +6,7 @@ use crate::render::text::{
 };
 use crate::render::OverrideContext;
 use crate::scene::paint_data::Paint as PaintData;
-use crate::scene::shape::{scoped_instance_override_hash, Kind, PropValue};
+use crate::scene::shape::{scoped_instance_override_hash, Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{
     SceneWalk, SceneWalkEvent, SceneWalkOptions, SceneWalkState, ShapeSource,
     SCENE_WALK_VISIT_LIMIT,
@@ -16,14 +16,75 @@ use crate::text::fonts::FontStore;
 
 use super::{OverrideTextLayoutCache, RenderState};
 
-struct OverrideJob {
-    node: u32,
-    hash: u64,
+pub(super) struct ExportOverrideTextJob {
+    pub(super) node: u32,
+    pub(super) hash: u64,
     data: TextData,
     box_w: f32,
     box_h: f32,
     version: u64,
     stroke: Option<TextStroke>,
+}
+
+pub(super) fn effective_override_text_job(
+    pool: &dyn ShapeSource,
+    node: u32,
+    effective: &Shape,
+    normalized_hash: Option<u64>,
+    component_text: Option<&str>,
+) -> Option<ExportOverrideTextJob> {
+    let (hash, data) = if let Some(hash) = normalized_hash {
+        (hash, effective.text.clone()?)
+    } else {
+        let value = component_text?;
+        let text = effective.text.as_ref()?;
+        (override_text_hash(value), override_text_data(text, value)?)
+    };
+    let (box_w, box_h) = effective_layout_box(data.auto_resize, (effective.w, effective.h), None);
+    Some(ExportOverrideTextJob {
+        node,
+        hash,
+        data,
+        box_w,
+        box_h,
+        version: pool.text_version(node),
+        stroke: text_stroke(effective.strokes.as_slice()),
+    })
+}
+
+pub(super) fn layout_effective_override_text_jobs(
+    fonts: &FontStore,
+    jobs: &[ExportOverrideTextJob],
+    destination: &mut OverrideTextLayoutCache,
+) {
+    destination.clear();
+    for job in jobs {
+        destination.insert(
+            (job.node, job.hash),
+            layout_text(
+                fonts,
+                &job.data,
+                job.box_w,
+                job.box_h,
+                job.version,
+                job.stroke,
+            ),
+        );
+    }
+}
+
+fn text_stroke(strokes: &[crate::scene::paint_data::Stroke]) -> Option<TextStroke> {
+    strokes
+        .iter()
+        .find(|stroke| stroke.visible && stroke.width > 0.0)
+        .and_then(|stroke| match &stroke.paint {
+            PaintData::Solid { rgba } => Some(TextStroke {
+                width: stroke.width,
+                color: *rgba,
+                position: stroke.position,
+            }),
+            _ => None,
+        })
 }
 
 /// Lay out character-property values for instances reachable from `roots`.
@@ -113,18 +174,8 @@ pub(super) fn layout_override_text_for_instances(
                 } else {
                     source.strokes.as_slice()
                 };
-                let stroke = strokes
-                    .iter()
-                    .find(|stroke| stroke.visible && stroke.width > 0.0)
-                    .and_then(|stroke| match &stroke.paint {
-                        PaintData::Solid { rgba } => Some(TextStroke {
-                            width: stroke.width,
-                            color: *rgba,
-                            position: stroke.position,
-                        }),
-                        _ => None,
-                    });
-                jobs.push(OverrideJob {
+                let stroke = text_stroke(strokes);
+                jobs.push(ExportOverrideTextJob {
                     node: record.source_id,
                     hash: record_hash,
                     data: data.clone(),
@@ -198,19 +249,8 @@ pub(super) fn layout_override_text_for_instances(
             let Some(data) = override_text_data(text, value) else {
                 continue;
             };
-            let stroke = node
-                .strokes
-                .iter()
-                .find(|stroke| stroke.visible && stroke.width > 0.0)
-                .and_then(|stroke| match &stroke.paint {
-                    PaintData::Solid { rgba } => Some(TextStroke {
-                        width: stroke.width,
-                        color: *rgba,
-                        position: stroke.position,
-                    }),
-                    _ => None,
-                });
-            jobs.push(OverrideJob {
+            let stroke = text_stroke(node.strokes.as_slice());
+            jobs.push(ExportOverrideTextJob {
                 node: id,
                 hash,
                 data,

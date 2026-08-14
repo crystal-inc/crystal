@@ -10,27 +10,32 @@ use krilla::image::{BitsPerComponent, CustomImage, Image, ImageColorspace};
 /// Aggregate image working-set ceiling for one PDF export. The reservation is
 /// shared by regular document assets and effect/instance islands. Its charge
 /// covers the largest of the real overlapping phases: bake surface + readback +
-/// retained input; retained input + planar split + encoded streams; and retained
-/// input + encoded streams + PDF chunk/final-output copies. A per-image allowance
-/// covers XObject dictionaries, xref entries and stored-zlib block headers.
+/// retained input; and, during serialization, retained RGBA + raw planar split +
+/// encoded channels + Krilla image chunks + the final PDF copy. Per-copy object
+/// allowances cover XObject dictionaries, xref entries and allocator metadata.
 pub(crate) const MAX_PDF_IMAGE_WORKING_BYTES: u64 = 192 * 1024 * 1024;
 const CONSERVATIVE_DEFLATE_BLOCK: u64 = 16 * 1024;
 const PDF_IMAGE_OBJECT_ALLOWANCE: u64 = 1024;
 
 pub(crate) struct PdfImageMemoryBudget {
+    limit: u64,
     remaining: u64,
 }
 
 impl PdfImageMemoryBudget {
     pub(crate) fn production() -> Self {
         Self {
+            limit: MAX_PDF_IMAGE_WORKING_BYTES,
             remaining: MAX_PDF_IMAGE_WORKING_BYTES,
         }
     }
 
     #[cfg(test)]
     pub(crate) fn with_bytes(remaining: u64) -> Self {
-        Self { remaining }
+        Self {
+            limit: remaining,
+            remaining,
+        }
     }
 
     pub(crate) fn required_bytes(width: i32, height: i32) -> Option<u64> {
@@ -45,23 +50,34 @@ impl PdfImageMemoryBudget {
         let alpha_stream = stored_stream_upper_bound(pixels)?;
         let encoded = rgb_stream.checked_add(alpha_stream)?;
         let bake_peak = rgba.checked_mul(3)?;
-        let encode_peak = rgba.checked_mul(2)?.checked_add(encoded)?;
-        let output_peak = rgba.checked_add(encoded.checked_mul(2)?)?;
-        bake_peak
-            .max(encode_peak)
-            .max(output_peak)
-            .checked_add(PDF_IMAGE_OBJECT_ALLOWANCE)
+        let serialized_copies = encoded.checked_mul(3)?;
+        let serialized_object_overhead = PDF_IMAGE_OBJECT_ALLOWANCE.checked_mul(3)?;
+        let output_peak = rgba
+            .checked_mul(2)?
+            .checked_add(serialized_copies)?
+            .checked_add(serialized_object_overhead)?;
+        Some(
+            bake_peak
+                .checked_add(PDF_IMAGE_OBJECT_ALLOWANCE)?
+                .max(output_peak),
+        )
     }
 
     pub(crate) fn reserve_rgba(&mut self, width: i32, height: i32) -> bool {
-        let Some(required) = Self::required_bytes(width, height) else {
-            return false;
-        };
+        self.reserve_rgba_bytes(width, height).is_some()
+    }
+
+    pub(crate) fn reserve_rgba_bytes(&mut self, width: i32, height: i32) -> Option<u64> {
+        let required = Self::required_bytes(width, height)?;
         if required > self.remaining {
-            return false;
+            return None;
         }
         self.remaining -= required;
-        true
+        Some(required)
+    }
+
+    pub(crate) fn release_bytes(&mut self, bytes: u64) {
+        self.remaining = self.remaining.saturating_add(bytes).min(self.limit);
     }
 
     pub(crate) fn reserve_bytes(&mut self, bytes: usize) -> bool {

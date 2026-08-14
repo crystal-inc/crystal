@@ -22,6 +22,9 @@ pub enum PdfExportError {
     /// The scene walk exceeded its cumulative work budget. The whole export is
     /// rejected rather than returning a silently truncated PDF.
     SceneWalkLimit,
+    /// The PDF export's checked byte budget was exceeded. The whole export is
+    /// rejected before publishing bytes rather than returning a partial document.
+    ResourceBytes,
     /// The subtree carries content the vector policy cannot represent
     /// (reserved for future animated / dynamic / video / custom kinds — always a
     /// hard error, never a silent skip).

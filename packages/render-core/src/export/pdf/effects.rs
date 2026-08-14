@@ -17,7 +17,9 @@ use crate::render::effects::{
     subtree_effect_outset_per_side,
 };
 use crate::render::instances::snapshot_base_matrix;
-use crate::render::text::{override_text_hash, text_extent_height, CachedText, TextLayoutProvider};
+use crate::render::text::{
+    override_text_data, override_text_hash, text_extent_height, CachedText, TextLayoutProvider,
+};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::{
@@ -240,7 +242,7 @@ impl ProjectionOverridePlan {
         self.memory_remaining = self
             .memory_remaining
             .checked_sub(bytes)
-            .ok_or(PdfExportError::SceneWalkLimit)?;
+            .ok_or(PdfExportError::ResourceBytes)?;
         Ok(())
     }
 
@@ -265,6 +267,7 @@ impl ProjectionOverridePlan {
             .next_scope
             .checked_add(1)
             .ok_or(PdfExportError::SceneWalkLimit)?;
+        self.reserve_memory(128)?;
         self.scope_edges.insert((parent, source_id), scope);
         Ok(scope)
     }
@@ -294,14 +297,22 @@ impl ProjectionOverridePlan {
         let mut bytes = records
             .len()
             .checked_mul(std::mem::size_of::<InstanceNodeOverride>())
-            .ok_or(PdfExportError::SceneWalkLimit)?;
+            .ok_or(PdfExportError::ResourceBytes)?;
         for record in records {
             bytes = bytes
                 .checked_add(
-                    override_record_payload_bytes(record).ok_or(PdfExportError::SceneWalkLimit)?,
+                    override_record_payload_bytes(record).ok_or(PdfExportError::ResourceBytes)?,
                 )
-                .ok_or(PdfExportError::SceneWalkLimit)?;
+                .ok_or(PdfExportError::ResourceBytes)?;
         }
+        bytes = bytes
+            .checked_add(
+                records
+                    .len()
+                    .checked_mul(std::mem::size_of::<IndexedOverrideRecord>() + 128)
+                    .ok_or(PdfExportError::ResourceBytes)?,
+            )
+            .ok_or(PdfExportError::ResourceBytes)?;
         self.reserve_memory(bytes)?;
         let records: Arc<[InstanceNodeOverride]> = records.into();
         for (index, record) in records.iter().enumerate() {
@@ -389,6 +400,45 @@ impl ProjectionOverridePlan {
         Ok(effective)
     }
 
+    fn resolve_visibility(
+        &mut self,
+        lens: &ProjectionOverrides,
+        id: u32,
+        base: &Shape,
+    ) -> Result<bool, PdfExportError> {
+        let mut visible = base.visible;
+        let mut refs = base.component_prop_refs;
+        let mut apply = |record: &InstanceNodeOverride| {
+            if record.core_mask
+                & crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE
+                != 0
+            {
+                visible = record.visible;
+            }
+            if record.section_mask & crate::delta::generated_layout_v2::SECTION_BIT_COMPONENT_PROPS
+                != 0
+            {
+                refs = record.component_prop_refs;
+            }
+        };
+        {
+            let records = self.record_slice(lens.scope, id)?;
+            for binding in records.iter().filter(|binding| binding.depth < lens.depth) {
+                apply(&binding.records[binding.index]);
+            }
+        }
+        {
+            let records = self.record_slice(lens.scope, id)?;
+            for binding in records.iter().filter(|binding| binding.depth == lens.depth) {
+                apply(&binding.records[binding.index]);
+            }
+        }
+        Ok(refs
+            .and_then(|refs| refs[0])
+            .and_then(|definition| lens.resolve_visible(definition))
+            .unwrap_or(visible))
+    }
+
     fn normalized_text_hash(
         &mut self,
         lens: &ProjectionOverrides,
@@ -451,11 +501,11 @@ impl ProjectionOverrides {
             .unwrap_or(1);
         plan.register_records(scope, depth, normalized_hash, normalized)?;
         plan.reserve_memory(
-            prop_values_payload_bytes(values).ok_or(PdfExportError::SceneWalkLimit)?,
+            prop_values_payload_bytes(values).ok_or(PdfExportError::ResourceBytes)?,
         )?;
         if mask != 0 {
             plan.reserve_memory(
-                shape_payload_bytes(appearance_source).ok_or(PdfExportError::SceneWalkLimit)?,
+                shape_payload_bytes(appearance_source).ok_or(PdfExportError::ResourceBytes)?,
             )?;
         }
         Ok(Some(Self {
@@ -518,6 +568,12 @@ impl<'a> EffectSubtreeProjection<'a> {
         budget
             .preflight(roots.len())
             .map_err(|_| PdfExportError::SceneWalkLimit)?;
+        let mut override_plan = ProjectionOverridePlan::with_memory_limit(memory_limit);
+        let root_storage = roots
+            .len()
+            .checked_mul(std::mem::size_of::<u32>() + std::mem::size_of::<ProjectionFrame>() + 64)
+            .ok_or(PdfExportError::ResourceBytes)?;
+        override_plan.reserve_memory(root_storage)?;
         let mut next_id = 1u32;
         let mut allocate = || {
             let id = next_id;
@@ -543,7 +599,6 @@ impl<'a> EffectSubtreeProjection<'a> {
         let mut children = HashMap::new();
         let mut source_roots = HashMap::new();
         let mut text_keys = HashMap::new();
-        let mut override_plan = ProjectionOverridePlan::with_memory_limit(memory_limit);
         let mut active = std::collections::HashSet::new();
         let mut pending_enters = roots.len();
         while let Some(frame) = pending.pop() {
@@ -563,8 +618,19 @@ impl<'a> EffectSubtreeProjection<'a> {
             let Some(source) = pool.get(job.source_id) else {
                 continue;
             };
+            let occurrence_visible = match job.overrides.as_ref() {
+                Some(lens) => override_plan.resolve_visibility(lens, job.source_id, source)?,
+                None => source.visible,
+            };
+            if !occurrence_visible {
+                continue;
+            }
+            let payload = shape_payload_bytes(source).ok_or(PdfExportError::ResourceBytes)?;
             override_plan.reserve_memory(
-                shape_payload_bytes(source).ok_or(PdfExportError::SceneWalkLimit)?,
+                payload
+                    .checked_mul(2)
+                    .and_then(|bytes| bytes.checked_add(512))
+                    .ok_or(PdfExportError::ResourceBytes)?,
             )?;
             let mut effective = match job.overrides.as_ref() {
                 Some(lens) => override_plan.apply_shape(lens, job.source_id, source)?,
@@ -583,16 +649,7 @@ impl<'a> EffectSubtreeProjection<'a> {
                 effective.effects.clear();
             }
 
-            effective.visible = job
-                .overrides
-                .as_ref()
-                .and_then(|lens| {
-                    effective
-                        .component_prop_refs
-                        .and_then(|refs| refs[0])
-                        .and_then(|definition| lens.resolve_visible(definition))
-                })
-                .unwrap_or(effective.visible);
+            effective.visible = occurrence_visible;
 
             // Visibility is resolved before any structural or virtual edge is
             // scheduled. A hidden occurrence paints nothing, so malformed or
@@ -614,6 +671,16 @@ impl<'a> EffectSubtreeProjection<'a> {
             } else {
                 None
             };
+            if let Some(value) = job.overrides.as_ref().and_then(|lens| {
+                effective
+                    .component_prop_refs
+                    .and_then(|refs| refs[1])
+                    .and_then(|definition| lens.resolve_text(definition))
+            }) {
+                if let Some(base_text) = effective.text.as_ref() {
+                    effective.text = override_text_data(base_text, value);
+                }
+            }
             text_keys.insert(job.projected_id, (job.source_id, text_hash));
 
             let effective_local = modifiers.effective_local(&effective);
@@ -661,6 +728,12 @@ impl<'a> EffectSubtreeProjection<'a> {
                 .enter_with_pending(pending_enters, scheduled)
                 .map_err(|_| PdfExportError::SceneWalkLimit)?;
             pending_enters = pending_enters.saturating_add(scheduled);
+            let scheduled_storage = scheduled
+                .checked_mul(
+                    std::mem::size_of::<ProjectionFrame>() + std::mem::size_of::<u32>() * 2 + 32,
+                )
+                .ok_or(PdfExportError::ResourceBytes)?;
+            override_plan.reserve_memory(scheduled_storage)?;
             let mut projected_children = Vec::with_capacity(structural_children.len());
             for _ in structural_children {
                 let child_id = allocate().ok_or(PdfExportError::SceneWalkLimit)?;
@@ -746,6 +819,13 @@ impl<'a> EffectSubtreeProjection<'a> {
 
     pub fn source_id(&self, projected_id: u32) -> Option<u32> {
         self.text_keys.get(&projected_id).map(|(source, _)| *source)
+    }
+
+    pub(crate) fn occurrences(&self) -> impl Iterator<Item = (u32, u32, Option<u64>, &Shape)> {
+        self.shapes.iter().filter_map(|(&projected, shape)| {
+            let &(source, text_hash) = self.text_keys.get(&projected)?;
+            Some((projected, source, text_hash, shape))
+        })
     }
 }
 
@@ -1378,7 +1458,7 @@ mod bounded_walk_tests {
                 &EmptyTextLayoutProvider,
                 512,
             ),
-            Err(PdfExportError::SceneWalkLimit)
+            Err(PdfExportError::ResourceBytes)
         ));
     }
 

@@ -36,7 +36,11 @@ export type TransportOutcome =
     }
   | { readonly kind: 'rejected' }
   | { readonly kind: 'cancelled' }
-  | { readonly kind: 'resource-limit'; readonly limit: 'scene'; readonly detail: string }
+  | {
+      readonly kind: 'resource-limit';
+      readonly limit: 'bytes' | 'scene';
+      readonly detail: string;
+    }
   | { readonly kind: 'failed'; readonly detail: string };
 
 export interface ExportTicket {

@@ -17,6 +17,7 @@ const PDF_STATUS_COMPLETED: i32 = 3;
 const PDF_STATUS_FAILED: i32 = 6;
 const PDF_STATUS_RESOURCE_LIMIT: i32 = 7;
 const PDF_STATUS_SCENE_CYCLE: i32 = 8;
+const PDF_STATUS_RESOURCE_BYTES: i32 = 9;
 
 #[no_mangle]
 pub extern "C" fn export_node(
@@ -127,6 +128,9 @@ pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
             }
             Err(PdfExportError::SceneCycle) => {
                 (Vec::new(), String::from("[]"), PDF_STATUS_SCENE_CYCLE)
+            }
+            Err(PdfExportError::ResourceBytes) => {
+                (Vec::new(), String::from("[]"), PDF_STATUS_RESOURCE_BYTES)
             }
             Err(_) => (Vec::new(), String::from("[]"), PDF_STATUS_FAILED),
         }

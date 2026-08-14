@@ -4,6 +4,7 @@ import type {
   ExportTransport,
   TransportOutcome,
 } from '../ExportTransport';
+import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
 
 export type NativeExportInvoke = (
   command: string,
@@ -25,11 +26,6 @@ interface PendingExport {
   done: boolean;
   remoteCleanup: Promise<void> | null;
 }
-
-const PDF_STATUS_COMPLETED = 3;
-const PDF_STATUS_FAILED = 6;
-const PDF_STATUS_RESOURCE_LIMIT = 7;
-const PDF_STATUS_SCENE_CYCLE = 8;
 
 function bytesFrom(value: unknown): Uint8Array | null {
   if (value instanceof Uint8Array) return value;
@@ -244,37 +240,25 @@ export class NativeExportTransport implements ExportTransport {
             detail: 'native host returned a malformed PDF response',
           };
         }
-        switch (unframed.status) {
-          case PDF_STATUS_COMPLETED:
-            return unframed.bytes.length > 0
-              ? {
-                  kind: 'completed',
-                  bytes: unframed.bytes,
-                  reportJson: unframed.reportJson,
-                }
-              : {
-                  kind: 'failed',
-                  detail: 'native host produced an empty PDF buffer',
-                };
-          case PDF_STATUS_RESOURCE_LIMIT:
-            return {
-              kind: 'resource-limit',
-              limit: 'scene',
-              detail: 'render-core PDF scene walk exceeded its export limit',
-            };
-          case PDF_STATUS_SCENE_CYCLE:
-            return {
-              kind: 'failed',
-              detail: 'render-core PDF export scene contains a cycle',
-            };
-          case PDF_STATUS_FAILED:
-            return { kind: 'failed', detail: 'render-core PDF export failed' };
-          default:
-            return {
+        const terminal = decodePdfTerminalStatus(unframed.status);
+        if (terminal.kind === 'completed') {
+          return unframed.bytes.length > 0
+            ? {
+                kind: 'completed',
+                bytes: unframed.bytes,
+                reportJson: unframed.reportJson,
+              }
+            : {
+                kind: 'failed',
+                detail: 'native host produced an empty PDF buffer',
+              };
+        }
+        return terminal.kind === 'error'
+          ? terminal.outcome
+          : {
               kind: 'failed',
               detail: 'native host PDF export returned an unknown terminal status',
             };
-        }
       },
       (error) => {
         this.reportHostDeath(error);
