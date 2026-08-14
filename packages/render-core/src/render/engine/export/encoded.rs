@@ -543,11 +543,10 @@ impl RenderState {
     /// PREPARE — walk the roots for referenced assets and text candidates,
     /// materialize the assets, then lay the text out.
     ///
-    /// All three yield: the walk per [`EXPORT_WALK_POPS_PER_CHUNK`], the assets
-    /// per decode, the layout per batch. The asset pass looks free on the bench
-    /// scenes and is not — no fixture registers an asset, so that figure measures
-    /// a failed hash lookup rather than the `Image::from_encoded` it is there to
-    /// perform (see `materialize_assets` and the module doc in `job.rs`).
+    /// All three yield: the walk per [`EXPORT_WALK_POPS_PER_CHUNK`], the selected
+    /// asset snapshot per decode, and the layout per batch. Snapshotting owns the
+    /// export-local store and decodes each retained asset before advancing its
+    /// cursor; later phases never need to rescan that immutable store.
     fn advance_prepare(&mut self, job: &mut ExportJob, deadline_ms: f64, clock: &impl Clock) {
         let shapes = self.pool.pinned(&job.pin);
         let pool = &shapes;
@@ -872,21 +871,7 @@ impl RenderState {
             }
             job.resources_snapshotted = true;
         }
-        let assets = &mut job.assets;
         let fonts = &job.fonts;
-
-        // ── The assets ───────────────────────────────────────────────────────
-        // Decoded here so the cost lands inside the BUDGETED phase, and BOUNDED
-        // there: one image is 60–326 ms of `Image::from_encoded`, so a workspace
-        // of them is the largest single thing an export can do. Yields with the
-        // phase unchanged when the sweep has decodes left, so the text drain
-        // below never starts on a step that already spent its deadline on images.
-        // `Paint` sweeps the SAME list again as the actual residency guarantee
-        // (see `materialize_assets`), which is why the id list is kept for the
-        // job's life rather than drained.
-        if !materialize_assets(assets, &job.asset_ids, deadline_ms, clock) {
-            return;
-        }
 
         // ── The text ─────────────────────────────────────────────────────────
         // THE JOB OWNS EVERY LAYOUT IT PAINTS. The frame cache is deliberately NOT
@@ -970,22 +955,8 @@ impl RenderState {
         }
     }
 
-    /// PAINT — re-materialize the assets, one clear, then the roots a slice at a
-    /// time.
+    /// PAINT — one clear, then the roots a slice at a time.
     fn advance_paint(&mut self, job: &mut ExportJob, deadline_ms: f64, clock: &impl Clock) {
-        // THE ASSET GUARANTEE. `Prepare` already decoded these, but
-        // `enforce_cpu_asset_budget` runs every frame and drops the `cpu_source`
-        // of any over-budget encoded-path asset that frame did not touch — so an
-        // image the job prepared can be gone by the time it paints, and can go
-        // again between two paint steps. The re-sweep costs one hash lookup per
-        // asset while everything is resident; a re-decode it does find is the
-        // 60–326 ms unit this budget bounds, and the step yields BEFORE any pixels
-        // rather than painting a slice against a half-recovered image list.
-        {
-            if !materialize_assets(&mut job.assets, &job.asset_ids, deadline_ms, clock) {
-                return;
-            }
-        }
         // TAKEN for the paint and put back after — the canvas and the rest of the
         // job's fields need disjoint mutable borrows at the same time.
         let Some(mut surface) = job.surface.take() else {
@@ -1098,66 +1069,6 @@ impl RenderState {
         }
         job.phase = ExportPhase::Done;
     }
-}
-
-/// Decode every referenced asset to its retained CPU raster, in place, BUDGETED.
-/// `true` when the sweep is done with the list — the caller must not advance its
-/// phase until it is.
-///
-/// `ids` is the job's own dependency list, sorted and deduplicated by the walk
-/// that built it (one asset referenced by twenty nodes must decode once, not
-/// twenty times) and KEPT for the job's life. It is swept by EVERY `Prepare` step
-/// once the walk has drained, and again by every `Paint` step — that last sweep,
-/// immediately before pixels, is what makes the job robust against a `cpu_source`
-/// eviction landing between the two phases.
-///
-/// WHAT IS BUDGETED IS THE DECODE. `ensure_cpu_source` is `Image::from_encoded`,
-/// the crate's ONLY decode site, measured at 60–326 ms per image; a residency
-/// check on an entry that already has its raster is one hash lookup. So this
-/// sweep re-examines the WHOLE list on every call and gates only the decodes —
-/// which is also what keeps `Paint`'s eviction guarantee intact, since an asset
-/// `enforce_cpu_asset_budget` dropped between two steps sits BEFORE wherever an
-/// index cursor would have been left behind.
-///
-/// The FIRST SUCCESSFUL decode of a call always proceeds and every one after it
-/// is gated on the deadline — the same rule, and for the same reason, as
-/// `upgrade_budget_exhausted`'s `i > 0` on the render path's own decode loop: a
-/// call always makes progress even when an earlier pass in the same step already
-/// spent the deadline. That is what makes the sweep converge, since a list of N
-/// needs at most N calls.
-///
-/// SUCCESSFUL is load-bearing. A MALFORMED asset can never become resident, so a
-/// failed decode is not progress and must not consume the call's one guaranteed
-/// slot: if it did, a malformed entry sorted ahead of a valid one would take that
-/// slot on every call and gate the valid one forever — the sweep would never
-/// finish, the phase would never advance, and `export_step` would report `Partial`
-/// for as long as anyone kept calling it. The failed entry is therefore skipped
-/// and RE-ATTEMPTED next call (`ensure_cpu_source` has no failure memo). That is
-/// cheap and bounded: a rejected container fails in its header parse, allocating
-/// no pixels, which is why the retry is not what this budget counts.
-fn materialize_assets(
-    assets: &mut AssetStore,
-    ids: &[u32],
-    deadline_ms: f64,
-    clock: &impl Clock,
-) -> bool {
-    let mut decoded = 0usize;
-    for &asset_id in ids {
-        let Some(entry) = assets.get_mut(&asset_id) else {
-            continue;
-        };
-        if entry.cpu_source.is_some() {
-            continue;
-        }
-        if decoded > 0 && clock.now_ms() >= deadline_ms {
-            return false;
-        }
-        if !ensure_cpu_source(entry) {
-            continue;
-        }
-        decoded += 1;
-    }
-    true
 }
 
 #[cfg(test)]

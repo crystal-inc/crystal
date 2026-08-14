@@ -848,6 +848,10 @@ pub struct RasterIsland {
     /// `[x, y, w, h]` in the node's LOCAL space. It encloses the complete painted
     /// subtree and scales to fill this rect exactly.
     pub local_rect: (f32, f32, f32, f32),
+    /// A backdrop-dependent blend owned by the active variant root. It cannot
+    /// be baked against the island's transparent clear; the emitter reapplies
+    /// it immediately around the island, inside the physical instance scope.
+    pub inner_blend: Option<(crate::scene::paint_data::BlendMode, u32)>,
     /// Losses discovered while planning this exact effective subtree. The emitter
     /// consumes them only after the island was actually drawn, so a failed bake
     /// cannot claim limitations for pixels it did not replace.

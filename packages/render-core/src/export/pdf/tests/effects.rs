@@ -104,6 +104,7 @@ fn island_map(id: u32, local_rect: (f32, f32, f32, f32)) -> HashMap<u32, RasterI
             px_w: 4,
             px_h: 4,
             local_rect,
+            inner_blend: None,
             limitations: EffectSubtreeLimitations::default(),
         },
     );

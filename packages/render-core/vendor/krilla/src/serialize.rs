@@ -258,6 +258,11 @@ pub(crate) struct SerializeContext {
     /// Keep track of object hashes and their corresponding reference. This is used for
     /// caching, so that for example same images will not be embedded twice in the document.
     cached_mappings: HashMap<u128, Ref>,
+    /// Images retain exact equality behind their digest. Keeping their key here
+    /// lets `HashMap` disambiguate a final SipHash collision instead of aliasing
+    /// two distinct pixel payloads through `cached_mappings`.
+    #[cfg(feature = "raster-images")]
+    image_mappings: HashMap<Image, Ref>,
     /// The current ref in use. All serializers should use the `new_ref` method (which indirectly
     /// is based on this field) to generate a new Ref, instead of creating one manually with
     /// `Ref::new`.
@@ -302,6 +307,8 @@ impl SerializeContext {
 
         Self {
             cached_mappings: HashMap::new(),
+            #[cfg(feature = "raster-images")]
+            image_mappings: HashMap::new(),
             pdf2_ns,
             global_objects: GlobalObjects::default(),
             cur_ref,
@@ -623,9 +630,13 @@ impl SerializeContext {
         chunk_container: &mut ChunkContainer,
         image: Image,
     ) -> Ref {
-        self.register_cached(image, |sc, object, root_ref| {
-            object.serialize(sc, chunk_container, root_ref);
-        })
+        if let Some(root_ref) = self.image_mappings.get(&image) {
+            return *root_ref;
+        }
+        let root_ref = self.new_ref();
+        image.clone().serialize(self, chunk_container, root_ref);
+        self.image_mappings.insert(image, root_ref);
+        root_ref
     }
 
     pub(crate) fn register_xyz_destination(&mut self, dest: XyzDestination) -> Ref {

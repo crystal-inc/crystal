@@ -16,7 +16,7 @@ it is returned so later catalog/xref bytes cannot escape the contract.
 
 ## Emscripten custom-image channel encoding
 
-File: `src/graphics/image.rs`
+Files: `src/graphics/image.rs`, `src/serialize.rs`
 
 Krilla 0.8.2 eagerly compresses `CustomImage` color and alpha channels through
 flate2/miniz. On `wasm32-unknown-emscripten`, valid larger effect-island buffers
@@ -37,6 +37,8 @@ Upstream reduces a `CustomImage` to a 128-bit SipHash and also uses that digest
 as equality, so a final digest collision can alias distinct pixel payloads in
 the document resource cache. Custom images now retain a type-erased exact
 identity and compare it after the digest fast path. The public custom-image
-contract therefore requires `Eq`; encoded upstream image formats retain their
-existing identity behavior. A forced final-SipHash collision test proves that
-different custom pixel channels remain distinct.
+contract therefore requires `Eq`; the serializer's image cache retains the
+exact `Image` key so `HashMap` resolves a final digest collision through that
+equality. Encoded upstream image formats retain their existing identity
+behavior. A forced final-SipHash collision test serializes two different custom
+pixel channels into one document and proves both image objects remain distinct.

@@ -28,6 +28,38 @@ type PdfTextOccurrence = (
     Option<crate::render::text::OccurrenceTextLayoutKey>,
 );
 
+/// One-shape view used only while baking an instance island. The active
+/// variant-root blend needs the real document backdrop, so the transparent
+/// bake sees that root as normal and returns the authored blend as metadata for
+/// the PDF emitter to apply around the finished image.
+struct NeutralizedBlendSource<'a> {
+    inner: &'a dyn ShapeSource,
+    id: u32,
+    shape: crate::scene::shape::Shape,
+}
+
+impl ShapeSource for NeutralizedBlendSource<'_> {
+    fn get(&self, id: u32) -> Option<&crate::scene::shape::Shape> {
+        if id == self.id {
+            Some(&self.shape)
+        } else {
+            self.inner.get(id)
+        }
+    }
+
+    fn children_of(&self, parent: u32) -> &[u32] {
+        self.inner.children_of(parent)
+    }
+
+    fn text_version(&self, id: u32) -> u64 {
+        self.inner.text_version(id)
+    }
+
+    fn scene_revision(&self) -> u64 {
+        self.inner.scene_revision()
+    }
+}
+
 // Admit collection storage before allocating it. Each asset candidate can
 // occupy the ordered-id Vec, resolver HashMap/HashSet storage, and the emitter's
 // materialization cache. One KiB per candidate is above four worst-case table
@@ -594,9 +626,39 @@ impl RenderState {
                 let Some(mut surface) = alloc_render_target(ctx, geo.dev_w, geo.dev_h) else {
                     return Ok(None);
                 };
+                let inner_blend = projection
+                    .get(projected_id)
+                    .filter(|shape| matches!(shape.kind, Kind::Instance))
+                    .and_then(|shape| shape.instance_variant)
+                    .and_then(|variant_id| {
+                        let variant = projection.get(variant_id)?;
+                        (!matches!(
+                            variant.blend_mode,
+                            crate::scene::paint_data::BlendMode::PassThrough
+                                | crate::scene::paint_data::BlendMode::Normal
+                        ))
+                        .then_some((
+                            variant_id,
+                            variant.blend_mode,
+                            projection.source_id(variant_id)?,
+                        ))
+                    });
+                let neutralized = inner_blend.and_then(|(variant_id, _, _)| {
+                    let mut shape = projection.get(variant_id)?.clone();
+                    shape.blend_mode = crate::scene::paint_data::BlendMode::Normal;
+                    Some(NeutralizedBlendSource {
+                        inner: projection,
+                        id: variant_id,
+                        shape,
+                    })
+                });
+                let paint_source: &dyn ShapeSource = neutralized
+                    .as_ref()
+                    .map(|source| source as &dyn ShapeSource)
+                    .unwrap_or(projection);
                 try_paint_export_subtree(
                     surface.canvas(),
-                    projection,
+                    paint_source,
                     &projected_modifiers,
                     &images,
                     &instances,
@@ -630,6 +692,7 @@ impl RenderState {
                     px_w: pw,
                     px_h: ph,
                     local_rect: geo.local_rect,
+                    inner_blend: inner_blend.map(|(_, mode, node)| (mode, node)),
                     limitations,
                 }))
             })?;

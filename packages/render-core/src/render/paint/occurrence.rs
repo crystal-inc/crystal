@@ -6,6 +6,7 @@ use crate::delta::generated_layout_v2::{
     SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_STROKES,
     SECTION_BIT_TEXT,
 };
+use crate::scene::resource_accounting::{PayloadMeasureCursor, PayloadMeasureStep};
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{SceneWalkError, ShapeSource, SCENE_WALK_VISIT_LIMIT};
 
@@ -162,247 +163,36 @@ enum PayloadLocator {
     Record { owner: u32, index: usize },
 }
 
-enum PayloadFieldsStep {
-    Inspected(usize),
-    Complete,
-}
-
-struct PayloadFieldsCursor {
+struct PendingPayload {
     locator: PayloadLocator,
-    initialized: bool,
-    fill: usize,
-    stroke: usize,
-    stroke_path: Option<usize>,
-    path: usize,
-    paragraph: usize,
-    span: usize,
-    paragraph_initialized: bool,
-    value: usize,
+    cursor: PayloadMeasureCursor,
 }
 
-struct PayloadMeasureCursor {
-    root_shape: Option<u32>,
-    next_record: usize,
-    fields: PayloadFieldsCursor,
-    bytes: usize,
-}
-
-enum PayloadMeasureStep {
-    Inspected,
-    Complete(usize),
-}
-
-enum PayloadFieldsRef<'a> {
-    Shape(&'a Shape),
-    Record(&'a crate::scene::shape::InstanceNodeOverride),
-}
-
-impl PayloadFieldsCursor {
-    fn new(locator: PayloadLocator) -> Self {
-        Self {
-            locator,
-            initialized: false,
-            fill: 0,
-            stroke: 0,
-            stroke_path: None,
-            path: 0,
-            paragraph: 0,
-            span: 0,
-            paragraph_initialized: false,
-            value: 0,
-        }
-    }
-
-    fn fields<'a>(&self, pool: &'a dyn ShapeSource) -> Option<PayloadFieldsRef<'a>> {
-        match self.locator {
-            PayloadLocator::Shape(id) => pool.get(id).map(PayloadFieldsRef::Shape),
-            PayloadLocator::Record { owner, index } => pool
-                .get(owner)?
-                .instance_overrides
-                .as_ref()?
-                .records
-                .get(index)
-                .map(PayloadFieldsRef::Record),
-        }
-    }
-
-    fn advance(&mut self, pool: &dyn ShapeSource) -> Option<PayloadFieldsStep> {
-        use crate::scene::resource_accounting::{
-            paint_payload_bytes, path_payload_header_bytes, prop_value_payload_bytes,
-            sub_path_payload_bytes, text_paragraph_payload_header_bytes, text_payload_header_bytes,
-            text_span_payload_bytes, vec_storage,
-        };
-        let fields = self.fields(pool)?;
-        let (fills, strokes, effects_len, points_len, path, text, values, initial_extra) =
-            match fields {
-                PayloadFieldsRef::Shape(shape) => (
-                    shape.fills.as_slice(),
-                    shape.strokes.as_slice(),
-                    shape.effects.len(),
-                    shape.points.as_ref().map(|points| points.points.len()),
-                    shape.path.as_ref(),
-                    shape.text.as_ref(),
-                    shape.component_props.as_deref(),
-                    std::mem::size_of::<Shape>().checked_add(vec_storage::<
-                        crate::scene::shape::InstanceNodeOverride,
-                    >(
-                        shape
-                            .instance_overrides
-                            .as_ref()
-                            .map(|overrides| overrides.records.len())
-                            .unwrap_or(0),
-                    )?)?,
-                ),
-                PayloadFieldsRef::Record(record) => (
-                    record.fills.as_slice(),
-                    record.strokes.as_slice(),
-                    record.effects.len(),
-                    record.points.as_ref().map(|points| points.points.len()),
-                    record.path.as_ref(),
-                    record.text.as_ref(),
-                    record.component_props.as_deref(),
-                    vec_storage::<u32>(record.scope.len())?,
-                ),
-            };
-        if !self.initialized {
-            self.initialized = true;
-            let mut bytes = initial_extra
-                .checked_add(vec_storage::<crate::scene::paint_data::Fill>(fills.len())?)?
-                .checked_add(vec_storage::<crate::scene::paint_data::Stroke>(
-                    strokes.len(),
-                )?)?
-                .checked_add(vec_storage::<crate::scene::paint_data::Effect>(
-                    effects_len,
-                )?)?;
-            if let Some(points_len) = points_len {
-                bytes = bytes.checked_add(vec_storage::<(f32, f32)>(points_len)?)?;
-            }
-            if let Some(path) = path {
-                bytes = bytes.checked_add(path_payload_header_bytes(path)?)?;
-            }
-            if let Some(text) = text {
-                bytes = bytes.checked_add(text_payload_header_bytes(text)?)?;
-            }
-            if let Some(values) = values {
-                bytes = bytes.checked_add(vec_storage::<(u32, crate::scene::shape::PropValue)>(
-                    values.len(),
-                )?)?;
-            }
-            return Some(PayloadFieldsStep::Inspected(bytes));
-        }
-        if let Some(fill) = fills.get(self.fill) {
-            self.fill += 1;
-            return Some(PayloadFieldsStep::Inspected(paint_payload_bytes(
-                &fill.paint,
-            )?));
-        }
-        if let Some(stroke) = strokes.get(self.stroke) {
-            if let Some(sub_path_index) = self.stroke_path {
-                let path = stroke.border_contour.as_ref()?;
-                if let Some(sub_path) = path.sub_paths.get(sub_path_index) {
-                    self.stroke_path = Some(sub_path_index + 1);
-                    return Some(PayloadFieldsStep::Inspected(sub_path_payload_bytes(
-                        sub_path,
-                    )?));
-                }
-                self.stroke_path = None;
-                self.stroke += 1;
-                return Some(PayloadFieldsStep::Inspected(0));
-            }
-            let mut bytes = vec_storage::<f32>(stroke.dash.len())?
-                .checked_add(paint_payload_bytes(&stroke.paint)?)?;
-            if let Some(path) = stroke.border_contour.as_ref() {
-                bytes = bytes.checked_add(path_payload_header_bytes(path)?)?;
-                self.stroke_path = Some(0);
-            } else {
-                self.stroke += 1;
-            }
-            return Some(PayloadFieldsStep::Inspected(bytes));
-        }
-        if let Some(path) = path {
-            if let Some(sub_path) = path.sub_paths.get(self.path) {
-                self.path += 1;
-                return Some(PayloadFieldsStep::Inspected(sub_path_payload_bytes(
-                    sub_path,
-                )?));
-            }
-        }
-        if let Some(text) = text {
-            if let Some(paragraph) = text.paragraphs.get(self.paragraph) {
-                if !self.paragraph_initialized {
-                    self.paragraph_initialized = true;
-                    return Some(PayloadFieldsStep::Inspected(
-                        text_paragraph_payload_header_bytes(paragraph)?,
-                    ));
-                }
-                if let Some(span) = paragraph.spans.get(self.span) {
-                    self.span += 1;
-                    return Some(PayloadFieldsStep::Inspected(text_span_payload_bytes(span)?));
-                }
-                self.paragraph += 1;
-                self.span = 0;
-                self.paragraph_initialized = false;
-                return Some(PayloadFieldsStep::Inspected(0));
-            }
-        }
-        if let Some(values) = values {
-            if let Some((_, value)) = values.get(self.value) {
-                self.value += 1;
-                return Some(PayloadFieldsStep::Inspected(prop_value_payload_bytes(
-                    value,
-                )));
-            }
-        }
-        Some(PayloadFieldsStep::Complete)
-    }
-}
-
-impl PayloadMeasureCursor {
+impl PendingPayload {
     fn shape(id: u32) -> Self {
         Self {
-            root_shape: Some(id),
-            next_record: 0,
-            fields: PayloadFieldsCursor::new(PayloadLocator::Shape(id)),
-            bytes: 0,
+            locator: PayloadLocator::Shape(id),
+            cursor: PayloadMeasureCursor::shape(),
         }
     }
 
     fn record(owner: u32, index: usize) -> Self {
         Self {
-            root_shape: None,
-            next_record: 0,
-            fields: PayloadFieldsCursor::new(PayloadLocator::Record { owner, index }),
-            bytes: 0,
+            locator: PayloadLocator::Record { owner, index },
+            cursor: PayloadMeasureCursor::record(),
         }
     }
 
     fn advance(&mut self, pool: &dyn ShapeSource) -> Option<PayloadMeasureStep> {
-        match self.fields.advance(pool)? {
-            PayloadFieldsStep::Inspected(bytes) => {
-                self.bytes = self.bytes.checked_add(bytes)?;
-                Some(PayloadMeasureStep::Inspected)
-            }
-            PayloadFieldsStep::Complete => {
-                let Some(root) = self.root_shape else {
-                    return Some(PayloadMeasureStep::Complete(self.bytes));
-                };
-                let records = pool
-                    .get(root)?
+        match self.locator {
+            PayloadLocator::Shape(id) => self.cursor.advance_shape(pool.get(id)?),
+            PayloadLocator::Record { owner, index } => self.cursor.advance_record(
+                pool.get(owner)?
                     .instance_overrides
-                    .as_ref()
-                    .map(|overrides| overrides.records.len())
-                    .unwrap_or(0);
-                if self.next_record < records {
-                    self.fields = PayloadFieldsCursor::new(PayloadLocator::Record {
-                        owner: root,
-                        index: self.next_record,
-                    });
-                    self.next_record += 1;
-                    Some(PayloadMeasureStep::Inspected)
-                } else {
-                    Some(PayloadMeasureStep::Complete(self.bytes))
-                }
-            }
+                    .as_ref()?
+                    .records
+                    .get(index)?,
+            ),
         }
     }
 }
@@ -431,7 +221,7 @@ pub(crate) struct OccurrenceResolveCursor {
     stage: OccurrenceResolveStage,
     phase: usize,
     binding: usize,
-    pending_payload: Option<PayloadMeasureCursor>,
+    pending_payload: Option<PendingPayload>,
     layers: Vec<AdmittedOverrideLayer>,
     payload_layer: usize,
     source_payload_started: bool,
@@ -851,15 +641,15 @@ impl OccurrenceResolver {
                 cursor.pending_payload = Some(match layer {
                     AdmittedOverrideLayer::Normalized(binding)
                     | AdmittedOverrideLayer::Body(binding) => {
-                        PayloadMeasureCursor::record(binding.owner, binding.index)
+                        PendingPayload::record(binding.owner, binding.index)
                     }
                     AdmittedOverrideLayer::Appearance { owner, .. } => {
-                        PayloadMeasureCursor::shape(*owner)
+                        PendingPayload::shape(*owner)
                     }
                 });
                 cursor.payload_layer += 1;
             } else if !cursor.source_payload_started && !cursor.layers.is_empty() {
-                cursor.pending_payload = Some(PayloadMeasureCursor::shape(cursor.id));
+                cursor.pending_payload = Some(PendingPayload::shape(cursor.id));
                 cursor.source_payload_started = true;
             } else {
                 let values = cursor.values.unwrap_or(scope.values);
