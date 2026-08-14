@@ -60,7 +60,7 @@ const SECTION_VIEWPORT_BOX_BEHAVIOR = {
     },
     anchor: 'center',
   },
-  drag: { geometry: 'bounds', captureContainedSiblings: false },
+  drag: { geometry: 'bounds', captureContainedSiblings: true },
 } satisfies DirectCreationInteraction;
 
 const LINEAR_SEGMENT_BEHAVIOR = {
@@ -168,7 +168,7 @@ describe('NODE_TYPE_DEFINITIONS', () => {
         },
         anchor: 'center',
       },
-      drag: { geometry: 'bounds', captureContainedSiblings: false },
+      drag: { geometry: 'bounds', captureContainedSiblings: true },
     });
   });
 

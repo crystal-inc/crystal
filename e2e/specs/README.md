@@ -38,6 +38,12 @@ Frame has its own sticky-size creation contract:
 | `CMN-CREATE-005 — a fresh click creates the baseline 100 × 100 frame`                        | a frame click starts at the session baseline size                      |
 | `FRAME-DEF-001 — a preset size survives deselection and becomes the next click-created size` | a chosen frame size remains the click default after clearing selection |
 
+Frame also has one web-only held-pointer capture journey:
+
+| test                                                                                  | what it checks                                                                                                                                                   |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FRAME-CAPTURE-001 — held pixels reveal content before one-step hierarchy settlement` | a held frame stays transparent over visible content, then reveals its fill, captures the child in Layers, and restores the exact hierarchy through undo and redo |
+
 ### Native pointer gates (explicit-only, not part of `full`)
 
 These verify the test infrastructure itself — that a real macOS pointer reaches

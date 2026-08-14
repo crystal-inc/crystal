@@ -36,6 +36,7 @@ import type {
 
 function viewportBoxCreation(
   maxSize: CreationSize = { width: 100, height: 100 },
+  captureContainedSiblings = false,
 ) {
   return {
     kind: 'viewport-box',
@@ -46,7 +47,7 @@ function viewportBoxCreation(
       },
       anchor: 'center',
     },
-    drag: { geometry: 'bounds', captureContainedSiblings: false },
+    drag: { geometry: 'bounds', captureContainedSiblings },
   } as const;
 }
 
@@ -218,7 +219,7 @@ export const NODE_TYPE_DEFINITIONS = {
   ),
   section: defineNodeTypeWithoutCreationProperties(
     SECTION_DEFAULTS,
-    viewportBoxCreation({ width: 500, height: 500 }),
+    viewportBoxCreation({ width: 500, height: 500 }, true),
     {
       accessibility: {
         role: 'group',
