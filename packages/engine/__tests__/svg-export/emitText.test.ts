@@ -4,11 +4,14 @@ import { createNode } from '../../src/nodes/factory';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
 import type { TextGeometryProvider } from '../../src/svg-export/types';
+import { uniformValue } from '@repo/shared';
 
 describe('serializeNodeToSvg — text with a provider', () => {
   it('emits one positioned <tspan> per run carrying the run style', () => {
     const graph = createStandaloneSceneGraph();
-    const textNode = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 60, rotation: 0 } });
+    const textNode = createNode('text', {
+      transform: { x: 0, y: 0, width: 200, height: 60, rotation: 0 },
+    });
     graph.addNode(textNode);
 
     const provider: TextGeometryProvider = {
@@ -16,17 +19,39 @@ describe('serializeNodeToSvg — text with a provider', () => {
         {
           x: 0,
           baseline: 16,
-          runs: [{ xOffset: 0, text: 'Hel', fontFamily: 'Inter', fontSize: 16, fontWeight: 400, fontStyle: 'normal', fill: '#111111' }],
+          runs: [
+            {
+              xOffset: 0,
+              text: 'Hel',
+              fontFamily: 'Inter',
+              fontSize: 16,
+              fontWeight: 400,
+              fontStyle: 'normal',
+              fill: '#111111',
+            },
+          ],
         },
         {
           x: 4,
           baseline: 32,
-          runs: [{ xOffset: 2, text: 'lo', fontFamily: 'Inter', fontSize: 16, fontWeight: 700, fontStyle: 'italic', fill: '#222222' }],
+          runs: [
+            {
+              xOffset: 2,
+              text: 'lo',
+              fontFamily: 'Inter',
+              fontSize: 16,
+              fontWeight: 700,
+              fontStyle: 'italic',
+              fill: '#222222',
+            },
+          ],
         },
       ],
     };
 
-    const { svg, report } = serializeNodeToSvg(graph, textNode.id, { text: provider });
+    const { svg, report } = serializeNodeToSvg(graph, textNode.id, {
+      text: provider,
+    });
     expect(svg).toContain('<text>');
     // line 1 run
     expect(svg).toContain('<tspan x="0" y="16"');
@@ -40,7 +65,73 @@ describe('serializeNodeToSvg — text with a provider', () => {
     expect(svg).toContain('>lo</tspan>');
     // positioned text is faithful vector — no omitted outcome
     expect(report.outcomes.some((o) => o.kind === 'omitted')).toBe(false);
-    expect(report.outcomes).toContainEqual({ kind: 'vector', nodeId: textNode.id });
+    expect(report.outcomes).toContainEqual({
+      kind: 'vector',
+      nodeId: textNode.id,
+    });
+  });
+
+  it('emits a visible text stroke and reports unsupported alignment honestly', () => {
+    const graph = createStandaloneSceneGraph();
+    const textNode = createNode('text', {
+      transform: {
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 60,
+        rotation: 0,
+      },
+      strokes: {
+        strokes: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 1, g: 0, b: 0, a: 1 },
+            },
+            weight: uniformValue(4),
+            opacity: 0.5,
+            position: 'outside',
+            visible: true,
+          },
+        ],
+      },
+    });
+    graph.addNode(textNode);
+    const provider: TextGeometryProvider = {
+      getPositionedText: () => [
+        {
+          x: 0,
+          baseline: 20,
+          runs: [
+            {
+              xOffset: 0,
+              text: 'Outlined',
+              fontFamily: 'Inter',
+              fontSize: 18,
+              fontWeight: 400,
+              fontStyle: 'normal',
+              fill: '#111111',
+            },
+          ],
+        },
+      ],
+    };
+
+    const { svg, report } = serializeNodeToSvg(graph, textNode.id, {
+      text: provider,
+    });
+
+    expect(svg).toContain(
+      '<text stroke="#ff0000" stroke-width="4" stroke-opacity="0.5">',
+    );
+    expect(report.outcomes).toContainEqual({
+      kind: 'approximated',
+      nodeId: textNode.id,
+      reason: {
+        code: 'stroke-alignment-approximated',
+        detail: 'outside stroke approximated as SVG center stroke',
+      },
+    });
   });
 });
 
@@ -60,7 +151,9 @@ describe('serializeNodeToSvg — text without a provider (headless fallback)', (
         ],
       },
     ]);
-    const textNode = createNode('text', { transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 } });
+    const textNode = createNode('text', {
+      transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
+    });
     const text = textNode.components.text;
     if (!text) throw new Error('expected default text component');
     text.doc = doc;
@@ -74,7 +167,9 @@ describe('serializeNodeToSvg — text without a provider (headless fallback)', (
     expect(svg).toContain('fill="#ff0000"');
     // never-silent: the dropped positioning is an omitted outcome
     expect(
-      report.outcomes.some((o) => o.kind === 'omitted' && o.reason.code === 'text-unpositioned'),
+      report.outcomes.some(
+        (o) => o.kind === 'omitted' && o.reason.code === 'text-unpositioned',
+      ),
     ).toBe(true);
   });
 });

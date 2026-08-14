@@ -49,7 +49,7 @@ export function PrimaryToolbar() {
           </Toolbar.Menu>
           <Toolbar.Separator />
           <Toolbar.Menu
-            active={activeTool === 'frame' || activeTool === 'section'}
+            active={activeTool === 'frame'}
             label='Frame'
             onPrimaryClick={() => setTool('frame')}
           >

@@ -60,6 +60,16 @@ describe('keyboard shortcuts: tool switching', () => {
     expect(useToolStore.getState().activeSubTools['frame']).toBe('slice');
   });
 
+  it('Shift+S selects the frame tool on its Section sub-tool', async () => {
+    render(<ShortcutHost />);
+
+    const user = userEvent.setup();
+    await user.keyboard('{Shift>}s{/Shift}');
+
+    expect(useToolStore.getState().activeTool).toBe('frame');
+    expect(useToolStore.getState().activeSubTools['frame']).toBe('section');
+  });
+
   it('F returns to the Frame sub-tool after S selected Slice', async () => {
     render(<ShortcutHost />);
 

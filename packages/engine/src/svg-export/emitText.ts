@@ -1,8 +1,14 @@
 import type { BaseNode } from '../nodes/types';
+import { hasComponent } from '../nodes/guards';
 import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
-import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT } from '../nodes/text/fontDefaults';
+import {
+  DEFAULT_FONT_FAMILY,
+  DEFAULT_FONT_WEIGHT,
+} from '../nodes/text/fontDefaults';
+import { strokeScalarWidth } from '@repo/paint';
 import { fmt } from './format';
 import { escapeXmlAttr, escapeXmlText } from './escapeXml';
+import { strokeToAttrs } from './emitPaint';
 import type { PositionedTextLine } from './types';
 import type { SerializeContext } from './context';
 
@@ -17,12 +23,33 @@ const FALLBACK_LINE_HEIGHT_MULTIPLIER = 1.2;
  * Requires the node to carry a `text` component (the caller guards this).
  */
 export function emitTextBody(node: BaseNode, ctx: SerializeContext): string {
-  const positioned = ctx.provider?.getPositionedText(node.id) ?? null;
-  if (positioned) return emitPositioned(positioned, ctx);
-  return emitFallback(node, ctx);
+  const strokeAttrs = textStrokeAttrs(node, ctx);
+  const positioned =
+    ctx.provider?.getPositionedText(node.id, ctx.textOccurrence) ?? null;
+  if (positioned) return emitPositioned(positioned, ctx, strokeAttrs);
+  return emitFallback(node, ctx, strokeAttrs);
 }
 
-function emitPositioned(lines: readonly PositionedTextLine[], ctx: SerializeContext): string {
+function textStrokeAttrs(node: BaseNode, ctx: SerializeContext): string | null {
+  if (!hasComponent(node, 'strokes')) return null;
+  // Match the canvas text model: one effective stroke, selected from the fully
+  // materialized occurrence. SVG paint resolution then preserves supported
+  // vector paint and records existing alignment/blend degradations truthfully.
+  const stroke = node.components.strokes.strokes.find(
+    (candidate) => candidate.visible && strokeScalarWidth(candidate.weight) > 0,
+  );
+  return stroke === undefined ? null : strokeToAttrs(stroke, ctx);
+}
+
+function textOpenTag(strokeAttrs: string | null): string {
+  return strokeAttrs === null ? '<text>' : `<text ${strokeAttrs}>`;
+}
+
+function emitPositioned(
+  lines: readonly PositionedTextLine[],
+  ctx: SerializeContext,
+  strokeAttrs: string | null,
+): string {
   const p = ctx.precision;
   const spans: string[] = [];
   for (const line of lines) {
@@ -41,10 +68,12 @@ function emitPositioned(lines: readonly PositionedTextLine[], ctx: SerializeCont
       if (run.textDecoration && run.textDecoration !== 'none') {
         attrs.push(`text-decoration="${escapeXmlAttr(run.textDecoration)}"`);
       }
-      spans.push(`<tspan ${attrs.join(' ')}>${escapeXmlText(run.text)}</tspan>`);
+      spans.push(
+        `<tspan ${attrs.join(' ')}>${escapeXmlText(run.text)}</tspan>`,
+      );
     }
   }
-  return `<text>${spans.join('')}</text>`;
+  return `${textOpenTag(strokeAttrs)}${spans.join('')}</text>`;
 }
 
 interface RunStyle {
@@ -69,8 +98,15 @@ interface FallbackRun {
  * import→export→import instead of collapsing to the first run's style. The
  * dropped positioning is the ONE `text-unpositioned` degradation (never-silent).
  */
-function emitFallback(node: BaseNode, ctx: SerializeContext): string {
-  ctx.addDegradation('text-unpositioned', `text node "${node.id}" emitted as a single unpositioned block`);
+function emitFallback(
+  node: BaseNode,
+  ctx: SerializeContext,
+  strokeAttrs: string | null,
+): string {
+  ctx.addDegradation(
+    'text-unpositioned',
+    `text node "${node.id}" emitted as a single unpositioned block`,
+  );
   const paragraphs = extractParagraphs(node.components.text?.doc);
   const p = ctx.precision;
   const firstSize = firstFontSize(paragraphs);
@@ -78,14 +114,19 @@ function emitFallback(node: BaseNode, ctx: SerializeContext): string {
 
   const spans: string[] = [];
   paragraphs.forEach((runs, lineIdx) => {
-    const lineRuns = runs.length > 0 ? runs : [{ text: '', style: defaultRunStyle() }];
+    const lineRuns =
+      runs.length > 0 ? runs : [{ text: '', style: defaultRunStyle() }];
     lineRuns.forEach((run, runIdx) => {
       const attrs: string[] = [];
       // Only the FIRST run of a line carries a break position; later runs flow
       // inline after it (no x/y), so the whole line reads as one styled span row.
       if (runIdx === 0) {
         attrs.push('x="0"');
-        attrs.push(lineIdx === 0 ? `y="${fmt(run.style.fontSize, p)}"` : `dy="${fmt(lineHeight, p)}"`);
+        attrs.push(
+          lineIdx === 0
+            ? `y="${fmt(run.style.fontSize, p)}"`
+            : `dy="${fmt(lineHeight, p)}"`,
+        );
       }
       attrs.push(`font-family="${escapeXmlAttr(run.style.fontFamily)}"`);
       attrs.push(`font-size="${fmt(run.style.fontSize, p)}"`);
@@ -93,12 +134,16 @@ function emitFallback(node: BaseNode, ctx: SerializeContext): string {
       if (run.style.fontStyle === 'italic') attrs.push('font-style="italic"');
       attrs.push(`fill="${escapeXmlAttr(run.style.fill)}"`);
       if (run.style.textDecoration && run.style.textDecoration !== 'none') {
-        attrs.push(`text-decoration="${escapeXmlAttr(run.style.textDecoration)}"`);
+        attrs.push(
+          `text-decoration="${escapeXmlAttr(run.style.textDecoration)}"`,
+        );
       }
-      spans.push(`<tspan ${attrs.join(' ')}>${escapeXmlText(run.text)}</tspan>`);
+      spans.push(
+        `<tspan ${attrs.join(' ')}>${escapeXmlText(run.text)}</tspan>`,
+      );
     });
   });
-  return `<text>${spans.join('')}</text>`;
+  return `${textOpenTag(strokeAttrs)}${spans.join('')}</text>`;
 }
 
 function defaultRunStyle(): RunStyle {
@@ -131,7 +176,9 @@ function extractParagraphs(doc: unknown): FallbackRun[][] {
   try {
     // textFragmentToPmJson requires a real Y.XmlFragment; the try/catch guards
     // a missing / non-fragment doc so the headless serializer never throws.
-    const json = textFragmentToPmJson(doc as Parameters<typeof textFragmentToPmJson>[0]);
+    const json = textFragmentToPmJson(
+      doc as Parameters<typeof textFragmentToPmJson>[0],
+    );
     const root = asRecord(json);
     const blocks = root && Array.isArray(root.content) ? root.content : [];
     const paragraphs = blocks.map((block) => collectRuns(block));
@@ -151,7 +198,8 @@ function collectRuns(block: unknown): FallbackRun[] {
       runs.push({ text: rec.text, style: runStyleFromMarks(leafMarks(rec)) });
       return;
     }
-    if (Array.isArray(rec.content)) for (const child of rec.content) visit(child);
+    if (Array.isArray(rec.content))
+      for (const child of rec.content) visit(child);
   };
   visit(block);
   return runs;
@@ -164,7 +212,8 @@ function runStyleFromMarks(marks: readonly unknown[]): RunStyle {
     const value = markValue(mark);
     switch (markType(mark)) {
       case 'fontFamily':
-        if (typeof value === 'string' && value.length > 0) style.fontFamily = value;
+        if (typeof value === 'string' && value.length > 0)
+          style.fontFamily = value;
         break;
       case 'fontSize':
         if (typeof value === 'number' && value > 0) style.fontSize = value;
@@ -179,7 +228,8 @@ function runStyleFromMarks(marks: readonly unknown[]): RunStyle {
         if (typeof value === 'string' && value.length > 0) style.fill = value;
         break;
       case 'textDecoration':
-        if (typeof value === 'string' && value.length > 0) style.textDecoration = value;
+        if (typeof value === 'string' && value.length > 0)
+          style.textDecoration = value;
         break;
     }
   }
@@ -189,7 +239,9 @@ function runStyleFromMarks(marks: readonly unknown[]): RunStyle {
 // --- Defensive PM-JSON walkers (no `any`; narrow every node as a plain record) ---
 
 function asRecord(node: unknown): Record<string, unknown> | null {
-  return typeof node === 'object' && node !== null ? (node as Record<string, unknown>) : null;
+  return typeof node === 'object' && node !== null
+    ? (node as Record<string, unknown>)
+    : null;
 }
 
 function leafMarks(leaf: Record<string, unknown> | null): unknown[] {

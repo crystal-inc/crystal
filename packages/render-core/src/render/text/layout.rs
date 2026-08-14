@@ -2,7 +2,10 @@
 //! builds + lays out one `SkParagraph` per logical paragraph, stroke paragraphs,
 //! truncation fit, and stacks them into the public `CachedText`.
 
-use skia_safe::{textlayout::{Paragraph, TextStyle}, Paint};
+use skia_safe::{
+    textlayout::{Paragraph, TextStyle},
+    Paint,
+};
 
 use crate::render::paints::rgba_color;
 use crate::scene::paint_data::{AutoResize, StrokePosition, TextAlign, TextTruncation};
@@ -50,6 +53,97 @@ pub fn effective_layout_box(
     (layout_width(mode, w), h)
 }
 
+// SkParagraph owns native shaping/line-breaking structures whose allocator is
+// opaque to Rust. Export admission therefore reserves a conservative 64 KiB
+// allowance for every constructed paragraph in addition to exact Rust container
+// and UTF-8-driven slots. This is an input admission bound, not a claim about the
+// opaque allocator's internal byte count. Truncation can construct a replacement
+// paragraph and text stroke builds a second retained set, so both passes are
+// admitted before layout begins.
+const OPAQUE_PARAGRAPH_WORKING_BYTES: usize = 64 * 1024;
+const TEXT_INPUT_WORKING_BYTES_PER_BYTE: usize = 256;
+
+/// Resumable admission calculation for one text payload. Each `advance` call
+/// inspects at most one paragraph or span, so export preparation can honour its
+/// deadline even when a single node carries a very large document.
+pub(crate) struct TextLayoutWorkingBytesCursor {
+    paragraph: usize,
+    span: usize,
+    paragraph_admitted: bool,
+    paragraph_passes: usize,
+    per_paragraph: usize,
+    bytes: usize,
+}
+
+pub(crate) enum TextLayoutWorkingBytesStep {
+    Inspected { font_id: Option<u32> },
+    Complete(usize),
+}
+
+impl TextLayoutWorkingBytesCursor {
+    pub(crate) fn new(text: &TextData, has_stroke: bool) -> Option<Self> {
+        let truncation_pass = usize::from(matches!(text.truncation, TextTruncation::Ending));
+        let paragraph_passes = 1usize
+            .checked_add(truncation_pass)?
+            .checked_add(usize::from(has_stroke))?;
+        let retained_per_paragraph = std::mem::size_of::<LaidParagraph>()
+            .checked_add(std::mem::size_of::<Paragraph>())?
+            .checked_add(std::mem::size_of::<ParagraphPmRange>())?
+            .checked_add(std::mem::size_of::<Option<ListPrefix>>())?
+            .checked_add(std::mem::size_of::<f32>() * 2)?
+            .checked_add(std::mem::size_of::<u32>())?;
+        let per_paragraph = OPAQUE_PARAGRAPH_WORKING_BYTES
+            .checked_mul(paragraph_passes)?
+            .checked_add(retained_per_paragraph.checked_mul(paragraph_passes)?)?;
+        Some(Self {
+            paragraph: 0,
+            span: 0,
+            paragraph_admitted: false,
+            paragraph_passes,
+            per_paragraph,
+            bytes: 0,
+        })
+    }
+
+    pub(crate) fn advance(&mut self, text: &TextData) -> Option<TextLayoutWorkingBytesStep> {
+        loop {
+            let Some(paragraph) = text.paragraphs.get(self.paragraph) else {
+                return Some(TextLayoutWorkingBytesStep::Complete(self.bytes));
+            };
+            if !self.paragraph_admitted {
+                self.bytes = self.bytes.checked_add(self.per_paragraph)?;
+                self.paragraph_admitted = true;
+                return Some(TextLayoutWorkingBytesStep::Inspected { font_id: None });
+            }
+            if let Some(span) = paragraph.spans.get(self.span) {
+                let input = span.text.len().checked_add(span.font_alias.len())?;
+                self.bytes = self.bytes.checked_add(
+                    input
+                        .checked_mul(TEXT_INPUT_WORKING_BYTES_PER_BYTE)?
+                        .checked_mul(self.paragraph_passes)?,
+                )?;
+                self.span += 1;
+                return Some(TextLayoutWorkingBytesStep::Inspected {
+                    font_id: Some(span.font_id),
+                });
+            }
+            self.paragraph += 1;
+            self.span = 0;
+            self.paragraph_admitted = false;
+        }
+    }
+}
+
+pub(crate) fn text_layout_working_bytes(text: &TextData, has_stroke: bool) -> Option<usize> {
+    let mut cursor = TextLayoutWorkingBytesCursor::new(text, has_stroke)?;
+    loop {
+        match cursor.advance(text)? {
+            TextLayoutWorkingBytesStep::Inspected { .. } => {}
+            TextLayoutWorkingBytesStep::Complete(bytes) => return Some(bytes),
+        }
+    }
+}
+
 /// PRE-PASS (EXPENSIVE): lay out `text` at constraint width `box_w` × `box_h`,
 /// stamping `version` onto the result. Builds + lays out one `SkParagraph` per
 /// logical paragraph. Call ONLY when a node's cache is missing or stale — NEVER
@@ -86,7 +180,15 @@ pub fn layout_text(
     // PASS 1 — lay out every paragraph at its full (unbudgeted) line count.
     let mut laid = Vec::with_capacity(text.paragraphs.len());
     for (pi, para) in text.paragraphs.iter().enumerate() {
-        laid.push(lay_out_paragraph(fonts, para, pi, box_w, None, None, item_indices[pi]));
+        laid.push(lay_out_paragraph(
+            fonts,
+            para,
+            pi,
+            box_w,
+            None,
+            None,
+            item_indices[pi],
+        ));
     }
 
     // Compute the node-level line budget for Ending truncation, then re-fit any
@@ -107,8 +209,14 @@ pub fn layout_text(
     // count (so a truncated heading's stroke ends with the glyphs, not beyond).
     if let Some(stroke) = stroke {
         if stroke.width > 0.0 {
-            cached.stroke_paragraphs =
-                Some(build_stroke_paragraphs(fonts, text, box_w, &cached, &item_indices, stroke));
+            cached.stroke_paragraphs = Some(build_stroke_paragraphs(
+                fonts,
+                text,
+                box_w,
+                &cached,
+                &item_indices,
+                stroke,
+            ));
             cached.stroke_position = stroke.position;
         }
     }
@@ -152,8 +260,15 @@ fn build_stroke_paragraphs(
             }
             _ => None,
         };
-        let laid =
-            lay_out_paragraph(fonts, src, slot, box_w, max_lines, Some(&transform), item_indices[slot]);
+        let laid = lay_out_paragraph(
+            fonts,
+            src,
+            slot,
+            box_w,
+            max_lines,
+            Some(&transform),
+            item_indices[slot],
+        );
         out.push(laid.paragraph);
     }
     out
@@ -401,5 +516,38 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         content_width,
         decoration_overlays,
         pm_ranges,
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+    use crate::scene::paint_data::{ListStyle, TextAlign};
+
+    fn empty_paragraph() -> TextParagraph {
+        TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn prelayout_admission_charges_empty_paragraphs_and_the_stroke_pass() {
+        let text = TextData {
+            paragraphs: (0..100).map(|_| empty_paragraph()).collect(),
+            ..TextData::default()
+        };
+        let fill = text_layout_working_bytes(&text, false).expect("bounded text");
+        let stroked = text_layout_working_bytes(&text, true).expect("bounded text");
+
+        assert!(
+            fill > 1024 * 1024,
+            "opaque empty paragraphs must not be free"
+        );
+        assert!(stroked > fill, "stroke builds a second paragraph set");
     }
 }

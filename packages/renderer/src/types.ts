@@ -1,12 +1,12 @@
 // packages/renderer/src/types.ts
-import type {
-  BaseNode,
-  CreationPropertiesByNodeType,
-  CreationPropertiesFor,
-  NodeComponents,
-  NodeType,
-  OptionalComponentKey,
-  TextCreationProperties,
+import {
+  resolveCreationPropertiesForType,
+  type BaseNode,
+  type CreationPropertiesFor,
+  type NodeComponents,
+  type NodeType,
+  type OptionalComponentKey,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { EditIntent } from '@repo/engine/operations';
@@ -26,40 +26,19 @@ type StickyCreationPropertySources = {
     : Type]: () => CreationPropertiesFor<Type>;
 };
 
-type CreationPropertyResolvers = {
-  [Type in NodeType]: () => CreationPropertiesFor<Type>;
-};
-
 /**
- * Build the generic renderer-facing creation-property lookup from the
- * product-owned sticky sources.
- *
- * Both mapped types are intentionally exhaustive. Adding a node type or making
- * an existing type sticky fails compilation here and at every composition root
- * until its source is wired deliberately.
+ * Build the generic renderer-facing creation-property lookup from optional
+ * product-owned sticky sources, falling back to engine-configured baselines.
  */
 export function createCreationPropertiesResolver(
-  sources: StickyCreationPropertySources,
+  sources: Partial<StickyCreationPropertySources> = {},
 ): <Type extends NodeType>(type: Type) => CreationPropertiesFor<Type> {
-  const resolvers: CreationPropertyResolvers = {
-    text: sources.text,
-    frame: () => null,
-    group: () => null,
-    rect: () => null,
-    ellipse: () => null,
-    polygon: () => null,
-    star: () => null,
-    line: () => null,
-    arrow: () => null,
-    image: () => null,
-    path: () => null,
-    slice: () => null,
-    section: () => null,
+  return <Type extends NodeType>(type: Type) => {
+    const source = sources[type as keyof StickyCreationPropertySources] as
+      | (() => CreationPropertiesFor<Type>)
+      | undefined;
+    return source?.() ?? resolveCreationPropertiesForType(type, undefined);
   };
-
-  return <Type extends NodeType>(
-    type: Type,
-  ): CreationPropertiesByNodeType[Type] => resolvers[type]();
 }
 
 export type InteractionMode =
@@ -111,6 +90,10 @@ export interface CanvasStateProvider {
   getCreationProperties<Type extends NodeType>(
     type: Type,
   ): CreationPropertiesFor<Type>;
+  /** Optional host capability for persisting post-transform creation defaults. */
+  createCreationPropertyCapture?():
+    | ((targets: readonly SceneTarget[]) => void)
+    | null;
   getTheme(): {
     theme: 'light' | 'dark';
     /** Dot-grid color, 0xRRGGBB (the background pass is opaque). */

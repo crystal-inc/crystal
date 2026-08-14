@@ -520,6 +520,163 @@ describe('resolved instance tree', () => {
     });
   });
 
+  it('does not confuse distinct page-qualified variants whose ids contain colons', () => {
+    const consumer = createStandaloneSceneGraph();
+    const outerScene = createStandaloneSceneGraph();
+    const innerScene = createStandaloneSceneGraph();
+    const variantId = 'd';
+    const outerSet = addNode(
+      outerScene,
+      createTestNode('frame', {
+        componentSet: { defaultVariantId: variantId, variantAxes: [] },
+      }),
+      'b:c',
+    );
+    const outerVariant = addNode(
+      outerScene,
+      createTestNode('frame', { componentVariant: { coordinates: {} } }),
+      variantId,
+      outerSet.id,
+    );
+    const innerSet = addNode(
+      innerScene,
+      createTestNode('frame', {
+        componentSet: { defaultVariantId: variantId, variantAxes: [] },
+      }),
+      'c',
+    );
+    const innerVariant = addNode(
+      innerScene,
+      createTestNode('frame', { componentVariant: { coordinates: {} } }),
+      variantId,
+      innerSet.id,
+    );
+    const nestedLayerId = componentLayerId('nested');
+    const leafLayerId = componentLayerId('leaf');
+    const nested = addNode(
+      outerScene,
+      createTestNode('frame', {
+        componentLayer: { id: nestedLayerId },
+        instance: {
+          componentSetId: innerSet.id,
+          variantId: innerVariant.id,
+        },
+        instanceOverrides: { properties: [] },
+      }),
+      'nested-source',
+      outerVariant.id,
+    );
+    const leaf = addNode(
+      innerScene,
+      createTestNode('rect', {
+        componentLayer: { id: leafLayerId },
+      }),
+      'leaf-source',
+      innerVariant.id,
+    );
+    const root = addNode(
+      consumer,
+      createTestNode('frame', {
+        instance: {
+          componentSetId: outerSet.id,
+          variantId: outerVariant.id,
+        },
+        instanceOverrides: { properties: [] },
+      }),
+      'consumer-instance',
+    );
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) => {
+        if (pageId === 'consumer' && nodeId === outerSet.id) {
+          return {
+            address: { pageId: 'a', nodeId: outerSet.id },
+            node: outerSet,
+            scene: outerScene,
+          };
+        }
+        if (pageId === 'a' && nodeId === innerSet.id) {
+          return {
+            address: { pageId: 'a:b', nodeId: innerSet.id },
+            node: innerSet,
+            scene: innerScene,
+          };
+        }
+        return undefined;
+      },
+      getComponentSet: ({ pageId, nodeId }) => {
+        if (pageId === 'a' && nodeId === outerSet.id) return outerSet;
+        if (pageId === 'a:b' && nodeId === innerSet.id) return innerSet;
+        return undefined;
+      },
+      getVariant: ({ pageId, componentSetId, variantId: candidate }) => {
+        if (
+          pageId === 'a' &&
+          componentSetId === outerSet.id &&
+          candidate === outerVariant.id
+        ) {
+          return outerVariant;
+        }
+        if (
+          pageId === 'a:b' &&
+          componentSetId === innerSet.id &&
+          candidate === innerVariant.id
+        ) {
+          return innerVariant;
+        }
+        return undefined;
+      },
+      getVariantLayer: ({
+        pageId,
+        componentSetId,
+        variantId: candidate,
+        layerPath,
+      }) => {
+        if (
+          pageId === 'a' &&
+          componentSetId === outerSet.id &&
+          candidate === outerVariant.id &&
+          pathKey(layerPath) === pathKey([nestedLayerId])
+        ) {
+          return nested;
+        }
+        if (
+          pageId === 'a:b' &&
+          componentSetId === innerSet.id &&
+          candidate === innerVariant.id &&
+          pathKey(layerPath) === pathKey([leafLayerId])
+        ) {
+          return leaf;
+        }
+        return undefined;
+      },
+      getInstances: () => [],
+    };
+
+    const tree = resolveInstanceTree({
+      pageId: 'consumer',
+      graph: consumer,
+      components,
+      instanceId: root.id,
+    });
+
+    expect(tree?.layers.map(({ sourceNode }) => sourceNode.id)).toEqual([
+      nested.id,
+      leaf.id,
+    ]);
+
+    const direct = resolveSceneTarget({
+      pageId: 'consumer',
+      graph: consumer,
+      components,
+      target: {
+        kind: 'instance-layer',
+        instanceId: root.id,
+        layerPath: [nestedLayerId, leafLayerId],
+      },
+    });
+    expect(direct?.sourceNode.id).toBe(leaf.id);
+  });
+
   it('uses the same effective nested-instance geometry in tree and direct resolution', () => {
     const graph = createStandaloneSceneGraph();
     const outer = setAndVariant(graph, 'geometry-host');
@@ -874,6 +1031,126 @@ describe('resolved instance tree', () => {
 
     expect(resolvedContent?.node.components.appearance.visible).toBe(false);
     expect(content.components.appearance.visible).toBe(true);
+  });
+
+  it('materializes distinct nested text properties from one outer override owner', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = setAndVariant(graph, 'outer-labels');
+    const inner = setAndVariant(graph, 'inner-label');
+    graph.updateComponent(inner.set.id, 'componentPropertyDefs', {
+      definitions: [
+        {
+          id: 'label-text',
+          name: 'Label',
+          type: 'text',
+          defaultValue: 'BASE',
+        },
+      ],
+    });
+    const leftId = componentLayerId('left-label');
+    const rightId = componentLayerId('right-label');
+    const textId = componentLayerId('shared-label-text');
+    const nested = (id: string, layerId: typeof leftId, x: number) =>
+      addNode(
+        graph,
+        createTestNode('frame', {
+          transform: { x },
+          componentLayer: { id: layerId },
+          instance: {
+            componentSetId: inner.set.id,
+            variantId: inner.variant.id,
+          },
+          instanceOverrides: { properties: [] },
+          componentProperties: { values: { 'label-text': 'BASE' } },
+        }),
+        id,
+        outer.variant.id,
+      );
+    const left = nested('left-label-source', leftId, 0);
+    const right = nested('right-label-source', rightId, 110);
+    const textNode = createTestNode('text', {
+      componentLayer: { id: textId },
+      componentPropertyRefs: { characters: 'label-text' },
+    });
+    setPlainTextOnYFragment(textNode.components.text!.doc, 'BASE');
+    const text = addNode(
+      graph,
+      textNode,
+      'shared-label-source',
+      inner.variant.id,
+    );
+    const root = instance(
+      graph,
+      'outer-labels-instance',
+      outer.set,
+      outer.variant,
+      0,
+      0,
+    );
+    graph.updateComponent(root.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [leftId],
+          property: {
+            kind: 'component-field',
+            component: 'componentProperties',
+            path: ['values', 'label-text'],
+          },
+          value: { kind: 'value', value: 'I' },
+        },
+        {
+          layerPath: [rightId],
+          property: {
+            kind: 'component-field',
+            component: 'componentProperties',
+            path: ['values', 'label-text'],
+          },
+          value: { kind: 'value', value: 'WWWWWW' },
+        },
+      ],
+    });
+    const components = testComponentIndex(graph, {
+      sets: [outer.set, inner.set],
+      variants: [
+        { setId: outer.set.id, node: outer.variant },
+        { setId: inner.set.id, node: inner.variant },
+      ],
+      layers: [
+        {
+          setId: outer.set.id,
+          variantId: outer.variant.id,
+          path: [leftId],
+          node: left,
+        },
+        {
+          setId: outer.set.id,
+          variantId: outer.variant.id,
+          path: [rightId],
+          node: right,
+        },
+        {
+          setId: inner.set.id,
+          variantId: inner.variant.id,
+          path: [textId],
+          node: text,
+        },
+      ],
+    });
+
+    const tree = resolveInstanceTree({
+      pageId: PAGE_ID,
+      graph,
+      components,
+      instanceId: root.id,
+    });
+    const occurrences = tree?.layers.filter(
+      ({ sourceNode }) => sourceNode.id === text.id,
+    );
+
+    expect(
+      occurrences?.map(({ node }) => readPlainText(node.components.text!.doc)),
+    ).toEqual(['I', 'WWWWWW']);
+    expect(readPlainText(text.components.text!.doc)).toBe('BASE');
   });
 
   it('projects normalized scalar, collection-item, and explicit empty-collection overrides without mutating sources', () => {

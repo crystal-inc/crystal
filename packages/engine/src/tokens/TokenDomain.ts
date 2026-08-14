@@ -101,79 +101,82 @@ const summaries: readonly TokenTypeSummary[] = Object.freeze(
   ),
 );
 
-class EngineTokenDomain implements TokenDomain {
-  readonly types = summaries;
-
-  create<Type extends TokenType>(type: Type): TokenDraft<Type> {
-    const definition = COMPILED_TOKEN_REGISTRY.byType.get(type);
-    if (!definition) {
-      return { type, value: null, complete: false };
-    }
-    const defaultValue = definition.defaultValue as
-      | TokenValueFor<Type>
-      | undefined;
-    if (!defaultValue) return { type, value: null, complete: false };
-    return { type, value: cloneValue(defaultValue), complete: true };
+function createTokenDraft<Type extends TokenType>(type: Type): TokenDraft<Type> {
+  const definition = COMPILED_TOKEN_REGISTRY.byType.get(type);
+  if (!definition) {
+    return { type, value: null, complete: false };
   }
-
-  prepare<Type extends TokenType>(
-    input: TokenInput<Type>,
-    _context: TokenResolutionContext,
-  ): TokenResult<PreparedToken<Type>> {
-    if (input.value === null) {
-      return {
-        ok: false,
-        error: {
-          code: 'incomplete-draft',
-          type: input.type,
-          message: `Token type '${input.type}' requires a value`,
-        },
-      };
-    }
-    const definition = COMPILED_TOKEN_REGISTRY.byType.get(input.type);
-    if (
-      !definition ||
-      !isValidTokenValue(
-        definition,
-        input.value as TokenValue,
-        COMPILED_TOKEN_REGISTRY.byType,
-      )
-    ) {
-      return invalidSource(input.type);
-    }
-    const resolutionContext = new Map<string, Variable>();
-    for (const [path, value] of _context.values ?? []) {
-      resolutionContext.set(path, {
-        name: path,
-        path,
-        type: value.type,
-        value,
-      });
-    }
-    if (!referencesAreValid(input.value, definition, _context.values)) {
-      return invalidSource(input.type);
-    }
-    const isEmptyStringValue =
-      'source' in input.value &&
-      typeof input.value.source === 'string' &&
-      isEmptyTokenSource(input.type, input.value.source);
-    if (
-      !isEmptyStringValue &&
-      resolveVariableValue(input.value, input.type, resolutionContext).kind !==
-        'Resolved'
-    ) {
-      return invalidSource(input.type);
-    }
-    return {
-      ok: true,
-      value: { type: input.type, value: cloneValue(input.value) },
-    };
-  }
-
-  forProperty(target: TokenPropertyTarget): PropertyTokenContract | null {
-    const types = COMPILED_TOKEN_REGISTRY.byProperty.get(target);
-    return types ? { property: target, types } : null;
-  }
+  const defaultValue = definition.defaultValue as
+    | TokenValueFor<Type>
+    | undefined;
+  if (!defaultValue) return { type, value: null, complete: false };
+  return { type, value: cloneValue(defaultValue), complete: true };
 }
 
-export const TOKEN_DOMAIN: TokenDomain = new EngineTokenDomain();
+function prepareToken<Type extends TokenType>(
+  input: TokenInput<Type>,
+  context: TokenResolutionContext,
+): TokenResult<PreparedToken<Type>> {
+  if (input.value === null) {
+    return {
+      ok: false,
+      error: {
+        code: 'incomplete-draft',
+        type: input.type,
+        message: `Token type '${input.type}' requires a value`,
+      },
+    };
+  }
+  const definition = COMPILED_TOKEN_REGISTRY.byType.get(input.type);
+  if (
+    !definition ||
+    !isValidTokenValue(
+      definition,
+      input.value as TokenValue,
+      COMPILED_TOKEN_REGISTRY.byType,
+    )
+  ) {
+    return invalidSource(input.type);
+  }
+  const resolutionContext = new Map<string, Variable>();
+  for (const [path, value] of context.values ?? []) {
+    resolutionContext.set(path, {
+      name: path,
+      path,
+      type: value.type,
+      value,
+    });
+  }
+  if (!referencesAreValid(input.value, definition, context.values)) {
+    return invalidSource(input.type);
+  }
+  const isEmptyStringValue =
+    'source' in input.value &&
+    typeof input.value.source === 'string' &&
+    isEmptyTokenSource(input.type, input.value.source);
+  if (
+    !isEmptyStringValue &&
+    resolveVariableValue(input.value, input.type, resolutionContext).kind !==
+      'Resolved'
+  ) {
+    return invalidSource(input.type);
+  }
+  return {
+    ok: true,
+    value: { type: input.type, value: cloneValue(input.value) },
+  };
+}
+
+function tokenContractForProperty(
+  target: TokenPropertyTarget,
+): PropertyTokenContract | null {
+  const types = COMPILED_TOKEN_REGISTRY.byProperty.get(target);
+  return types ? { property: target, types } : null;
+}
+
+export const TOKEN_DOMAIN: TokenDomain = {
+  types: summaries,
+  create: createTokenDraft,
+  prepare: prepareToken,
+  forProperty: tokenContractForProperty,
+};

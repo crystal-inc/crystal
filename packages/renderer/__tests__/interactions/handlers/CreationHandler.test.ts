@@ -9,12 +9,14 @@ import {
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
+  DEFAULT_FRAME_CREATION_PROPERTIES,
   DEFAULT_TEXT_CREATION_PROPERTIES,
   createNode,
   hasComponent,
   textFragmentToPmJson,
   type BaseNode,
   type CreationPropertiesFor,
+  type FrameCreationProperties,
   type NodeType,
   type TextCreationProperties,
 } from '@repo/engine/nodes';
@@ -71,20 +73,26 @@ function makeHarness(options: HarnessOptions = {}) {
       action(graph);
     },
   );
-  const select = vi.fn((targets: Parameters<CanvasStateProvider['select']>[0]) => {
-    selectedIds.clear();
-    nodeIdsFromTargets(targets).forEach((id) => selectedIds.add(id));
-  });
+  const select = vi.fn(
+    (targets: Parameters<CanvasStateProvider['select']>[0]) => {
+      selectedIds.clear();
+      nodeIdsFromTargets(targets).forEach((id) => selectedIds.add(id));
+    },
+  );
   const setActiveTool = vi.fn();
   let active: ActiveTool = { activeTool: 'shapes', activeSubTool: 'rect' };
   let viewport = { x: 0, y: 0, scale: 1 };
   let textCreationProperties: TextCreationProperties =
     DEFAULT_TEXT_CREATION_PROPERTIES;
+  let frameCreationProperties: FrameCreationProperties =
+    DEFAULT_FRAME_CREATION_PROPERTIES;
   const getCreationProperties = vi.fn(
     <Type extends NodeType>(type: Type): CreationPropertiesFor<Type> =>
       (type === 'text'
         ? textCreationProperties
-        : null) as CreationPropertiesFor<Type>,
+        : type === 'frame'
+          ? frameCreationProperties
+          : null) as CreationPropertiesFor<Type>,
   );
 
   const state = {
@@ -133,6 +141,9 @@ function makeHarness(options: HarnessOptions = {}) {
     },
     setTextCreationProperties: (next: TextCreationProperties) => {
       textCreationProperties = next;
+    },
+    setFrameCreationProperties: (next: FrameCreationProperties) => {
+      frameCreationProperties = next;
     },
     seedText: () => {
       const node = {
@@ -336,7 +347,7 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
   it.each([
     ['frame', undefined, 'frame'],
     ['frame', 'slice', 'slice'],
-    ['section', undefined, 'section'],
+    ['frame', 'section', 'section'],
     ['shapes', 'rect', 'rect'],
     ['shapes', 'ellipse', 'ellipse'],
     ['shapes', 'polygon', 'polygon'],
@@ -590,7 +601,7 @@ describe('CreationHandler — text tool', () => {
 
     expect(nodeFactory).toHaveBeenCalledTimes(1);
     expect(nodeFactory.mock.calls[0]?.[0]).toBe('text');
-    expect(nodeFactory.mock.calls[0]?.[2]?.creationProperties).toBe(
+    expect(nodeFactory.mock.calls[0]?.[2]?.creationProperties).toEqual(
       DEFAULT_TEXT_CREATION_PROPERTIES,
     );
   });
@@ -843,6 +854,94 @@ describe('CreationHandler — text tool', () => {
 });
 
 describe('CreationHandler — shape click creation', () => {
+  it('click-creates a frame at the exact sampled remembered size', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    h.setViewport({ x: 0, y: 0, scale: 8 });
+    h.setFrameCreationProperties({ width: 240, height: 160 });
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(3200, 2400), canvas);
+    await h.handler.onPointerUp(up(3200, 2400), canvas);
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 280,
+      y: 220,
+      width: 240,
+      height: 160,
+    });
+  });
+
+  it('canonicalizes fractional remembered size before centering the persisted frame', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    h.setFrameCreationProperties({ width: 240.5, height: 160.25 });
+    const canvas = canvasWithRect();
+    const clickedWorldPoint = { x: 400, y: 300 };
+
+    h.handler.onPointerDown(
+      down(clickedWorldPoint.x, clickedWorldPoint.y),
+      canvas,
+    );
+    await h.handler.onPointerUp(
+      up(clickedWorldPoint.x, clickedWorldPoint.y),
+      canvas,
+    );
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 279.5,
+      y: 220,
+      width: 241,
+      height: 160,
+    });
+    expect({
+      x: frame.components.transform.x + frame.components.transform.width / 2,
+      y: frame.components.transform.y + frame.components.transform.height / 2,
+    }).toEqual(clickedWorldPoint);
+  });
+
+  it('owns the frame property snapshot captured at pointer-down', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    const source = { width: 240, height: 160 };
+    h.setFrameCreationProperties(source);
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(400, 300), canvas);
+    source.width = 320;
+    source.height = 180;
+    await h.handler.onPointerUp(up(400, 300), canvas);
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 280,
+      y: 220,
+      width: 240,
+      height: 160,
+    });
+  });
+
+  it('drag-creates a frame at the pointer-sized bounds despite remembered size', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    h.setFrameCreationProperties({ width: 240, height: 160 });
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(90, 70), canvas);
+    await h.handler.onPointerUp(up(90, 70), canvas);
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 80,
+      height: 60,
+    });
+  });
+
   it('clamps a section click to its configured 500x500 maximum and centers it', async () => {
     const widthSpy = vi
       .spyOn(window, 'innerWidth', 'get')
@@ -852,7 +951,7 @@ describe('CreationHandler — shape click creation', () => {
       .mockReturnValue(1000);
     try {
       const h = makeHarness();
-      h.setTool('section');
+      h.setTool('frame', 'section');
       h.setViewport({ x: 0, y: 0, scale: 1 });
       const canvas = canvasWithRect();
       const clickedWorldPoint = { x: 400, y: 300 };

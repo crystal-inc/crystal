@@ -14,7 +14,9 @@ use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 
 mod effects;
 mod paint;
+mod region;
 mod text;
+mod walk;
 
 const RED: u32 = 0xFF0000FF;
 const BLUE: u32 = 0x0000FFFF;
