@@ -676,6 +676,8 @@ interface WalkedInstanceLayer {
   readonly path: PersistentLayerPath;
   readonly sourceNode: BaseNode;
   readonly node: BaseNode;
+  /** Active variant selected for this instance occurrence, including swaps. */
+  readonly activeVariant?: BaseNode;
   readonly worldAffine: Affine2D;
   readonly clipChain: PersistentClipChain | null;
 }
@@ -781,10 +783,28 @@ function walkComponentScopes(
       propertyVisible,
     );
     const world = concatAffine(frame.parentWorld, nodeLocalAffine(node));
+    const nested = instanceNode(node);
+    const nestedSource = nested
+      ? nestedComponentScope(
+          context,
+          frame.scope.source.address.pageId,
+          frame.scope.ownerInstance,
+          definitions,
+          nested,
+        )
+      : undefined;
+    const activeVariant = nestedSource
+      ? context.components.getVariant({
+          pageId: nestedSource.source.address.pageId,
+          componentSetId: nestedSource.source.address.nodeId,
+          variantId: nestedSource.variantId,
+        })
+      : undefined;
     const resolved: WalkedInstanceLayer = {
       path: layerPath,
       sourceNode: source,
       node,
+      activeVariant,
       worldAffine: world,
       clipChain: frame.parentClips,
     };
@@ -802,15 +822,7 @@ function walkComponentScopes(
       resolved.node,
       world,
     );
-    const nested = instanceNode(resolved.node);
     if (nested) {
-      const nestedSource = nestedComponentScope(
-        context,
-        frame.scope.source.address.pageId,
-        frame.scope.ownerInstance,
-        definitions,
-        nested,
-      );
       if (nestedSource !== undefined) {
         stack.push({
           kind: 'scope',
@@ -850,6 +862,7 @@ interface WalkedInstanceTree {
   readonly sourceRoot: InstanceNode;
   readonly rootInstance: InstanceNode;
   readonly rootNode: InstanceNode;
+  readonly rootVariant?: BaseNode;
   readonly rootWorld: Affine2D;
   readonly layers: readonly WalkedInstanceLayer[];
 }
@@ -867,6 +880,13 @@ function walkInstanceTreeInternal(
     components: context.components,
     rootInstance,
   });
+  const rootVariant = source
+    ? context.components.getVariant({
+        pageId: source.address.pageId,
+        componentSetId: source.address.nodeId,
+        variantId: rootInstance.components.instance.variantId,
+      })
+    : undefined;
   const rootWorld = effectiveInstanceRootWorldAffine(
     input.graph,
     effectiveRoot,
@@ -892,6 +912,7 @@ function walkInstanceTreeInternal(
     sourceRoot,
     rootInstance,
     rootNode: effectiveRoot,
+    rootVariant,
     rootWorld,
     layers,
   };
@@ -935,6 +956,8 @@ export interface ResolvedInstanceWalkNode {
   readonly parentKey: number | null;
   readonly node: BaseNode;
   readonly sourceNode: BaseNode;
+  /** Active variant selected for this occurrence, including instance swaps. */
+  readonly activeVariant?: BaseNode;
   readonly worldAffine: Affine2D;
 }
 
@@ -957,6 +980,7 @@ export function resolveInstanceTreeWithWalkControl(
       parentKey: null,
       node: walked.rootNode,
       sourceNode: walked.sourceRoot,
+      activeVariant: walked.rootVariant,
       worldAffine: walked.rootWorld,
     },
     layers: walked.layers.map((layer) => ({
@@ -964,6 +988,7 @@ export function resolveInstanceTreeWithWalkControl(
       parentKey: layer.path.parent?.key ?? 0,
       node: layer.node,
       sourceNode: layer.sourceNode,
+      activeVariant: layer.activeVariant,
       worldAffine: layer.worldAffine,
     })),
   };

@@ -83,12 +83,12 @@ fn emit_roots_pdf(
 ) -> Result<(Vec<u8>, ExportReport), PdfExportFailure> {
     let size = Size::from_wh(page_w, page_h).ok_or(PdfExportError::EmptyBounds)?;
     let estimated = estimate_vector_pdf_working_bytes(pool, roots, text_layouts)?;
-    if estimated > max_memory_bytes {
-        return Err(PdfExportError::ResourceBytes.into());
-    }
+    let output_budget = max_memory_bytes
+        .checked_sub(estimated)
+        .ok_or(PdfExportError::ResourceBytes)?;
 
     let mut report = ExportReport::default();
-    let mut document = Document::new_with(serialize_settings(max_memory_bytes));
+    let mut document = Document::new_with(serialize_settings(output_budget));
     let (walk_result, hard_error) = {
         let mut page = document.start_page_with(PageSettings::new(size));
         let mut surface = page.surface();
@@ -128,7 +128,7 @@ fn emit_roots_pdf(
             return Err(PdfExportFailure::new(error, report));
         }
     };
-    let bytes = ensure_serialized_output_fits_budget(bytes, max_memory_bytes)
+    let bytes = ensure_serialized_output_fits_budget(bytes, output_budget)
         .map_err(|error| PdfExportFailure::new(error, report.clone()))?;
     Ok((bytes, report))
 }
@@ -464,6 +464,63 @@ pub(crate) fn emit_slice_region_pdf_with_resource_limits(
 #[cfg(test)]
 mod memory_tests {
     use super::*;
+    use crate::export::pdf::{NoEffects, NoImages, SkiaTypefaceEmbedder};
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::ROOT_PARENT;
+
+    #[test]
+    fn vector_work_and_final_output_share_one_additive_budget() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 1,
+            parent: ROOT_PARENT,
+            kind: Kind::Rect,
+            visible: true,
+            w: 32.0,
+            h: 32.0,
+            ..Shape::default()
+        });
+        let mut layouts = HashMap::new();
+        let estimated =
+            estimate_vector_pdf_working_bytes(&pool, &[1], &mut layouts).expect("bounded scene");
+        let (baseline, _) = emit_pdf_with_resource_limits(
+            &pool,
+            &Modifiers::new(),
+            1,
+            32.0,
+            32.0,
+            &Matrix::default(),
+            &NoImages,
+            &NoEffects,
+            &mut layouts,
+            &mut SkiaTypefaceEmbedder::new(),
+            MAX_SCENE_WALK_VISITS,
+            usize::try_from(MAX_PDF_IMAGE_WORKING_BYTES).unwrap(),
+        )
+        .expect("baseline export");
+        let individually_sufficient_but_not_additive = estimated
+            .checked_add(baseline.len())
+            .and_then(|bytes| bytes.checked_sub(1))
+            .expect("test budget");
+
+        assert_eq!(
+            emit_pdf_with_resource_limits(
+                &pool,
+                &Modifiers::new(),
+                1,
+                32.0,
+                32.0,
+                &Matrix::default(),
+                &NoImages,
+                &NoEffects,
+                &mut layouts,
+                &mut SkiaTypefaceEmbedder::new(),
+                MAX_SCENE_WALK_VISITS,
+                individually_sufficient_but_not_additive,
+            ),
+            Err(PdfExportFailure::from(PdfExportError::ResourceBytes)),
+        );
+    }
 
     #[test]
     fn final_pdf_copy_is_rejected_when_it_exceeds_the_remaining_export_budget() {

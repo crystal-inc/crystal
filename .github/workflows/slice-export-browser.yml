@@ -1,0 +1,102 @@
+name: Slice export browser
+
+on:
+  pull_request:
+    paths:
+      - '.gitmodules'
+      - '.github/workflows/slice-export-browser.yml'
+      - 'apps/web/**'
+      - 'packages/client/product/**'
+      - 'packages/engine/**'
+      - 'packages/render-core/**'
+      - 'packages/renderer/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'scripts/ensure-links.sh'
+      - 'scripts/links.manifest.sh'
+  push:
+    branches: [main]
+    paths:
+      - '.gitmodules'
+      - '.github/workflows/slice-export-browser.yml'
+      - 'apps/web/**'
+      - 'packages/client/product/**'
+      - 'packages/engine/**'
+      - 'packages/render-core/**'
+      - 'packages/renderer/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'scripts/ensure-links.sh'
+      - 'scripts/links.manifest.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slice-export-browser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stored-zlib-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout glaze
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Generate dependency token
+        id: dependency-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
+          private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
+          owner: glaze-design
+          repositories: |
+            glaze-ai
+            glaze-server
+
+      - name: Initialize private workspace dependencies
+        env:
+          DEPENDENCY_TOKEN: ${{ steps.dependency-token.outputs.token }}
+        run: |
+          git config submodule.recurse false
+          git -c "url.https://x-access-token:${DEPENDENCY_TOKEN}@github.com/.insteadOf=git@github.com:" \
+            submodule update --init .private/glaze-ai .private/glaze-server
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Setup Rust
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal --component rust-src \
+            --target wasm32-unknown-emscripten
+          rustup default 1.96.0
+
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.1
+          actions-cache-folder: emsdk-cache
+
+      - name: Install Chromium
+        run: pnpm --filter web exec playwright install --with-deps chromium
+
+      # The package lifecycle runs prepare:web -> ensure:wasm before Playwright.
+      # A fresh checkout has no dist artifact, so this builds and fingerprints the
+      # exact vendored Krilla + render-core sources exercised by the browser spec.
+      - name: Run stored-zlib Slice export gate
+        run: pnpm --filter web test:slice-export-browser

@@ -50,6 +50,42 @@ pub fn effective_layout_box(
     (layout_width(mode, w), h)
 }
 
+// SkParagraph owns native shaping/line-breaking structures whose allocator is
+// opaque to Rust. Export admission therefore gives every constructed paragraph
+// a fixed 64 KiB ceiling in addition to exact Rust container and UTF-8-driven
+// slots. Truncation can construct a replacement paragraph and text stroke builds
+// a second retained set, so both passes are charged before layout begins.
+const OPAQUE_PARAGRAPH_WORKING_BYTES: usize = 64 * 1024;
+const TEXT_INPUT_WORKING_BYTES_PER_BYTE: usize = 256;
+
+pub(crate) fn text_layout_working_bytes(text: &TextData, has_stroke: bool) -> Option<usize> {
+    let truncation_pass = usize::from(matches!(text.truncation, TextTruncation::Ending));
+    let paragraph_passes = 1usize
+        .checked_add(truncation_pass)?
+        .checked_add(usize::from(has_stroke))?;
+    let retained_per_paragraph = std::mem::size_of::<LaidParagraph>()
+        .checked_add(std::mem::size_of::<Paragraph>())?
+        .checked_add(std::mem::size_of::<ParagraphPmRange>())?
+        .checked_add(std::mem::size_of::<Option<ListPrefix>>())?
+        .checked_add(std::mem::size_of::<f32>() * 2)?
+        .checked_add(std::mem::size_of::<u32>())?;
+    let per_paragraph = OPAQUE_PARAGRAPH_WORKING_BYTES
+        .checked_mul(paragraph_passes)?
+        .checked_add(retained_per_paragraph.checked_mul(paragraph_passes)?)?;
+    let mut bytes = text.paragraphs.len().checked_mul(per_paragraph)?;
+    for paragraph in &text.paragraphs {
+        for span in &paragraph.spans {
+            let input = span.text.len().checked_add(span.font_alias.len())?;
+            bytes = bytes.checked_add(
+                input
+                    .checked_mul(TEXT_INPUT_WORKING_BYTES_PER_BYTE)?
+                    .checked_mul(paragraph_passes)?,
+            )?;
+        }
+    }
+    Some(bytes)
+}
+
 /// PRE-PASS (EXPENSIVE): lay out `text` at constraint width `box_w` × `box_h`,
 /// stamping `version` onto the result. Builds + lays out one `SkParagraph` per
 /// logical paragraph. Call ONLY when a node's cache is missing or stale — NEVER
@@ -401,5 +437,38 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         content_width,
         decoration_overlays,
         pm_ranges,
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+    use crate::scene::paint_data::{ListStyle, TextAlign};
+
+    fn empty_paragraph() -> TextParagraph {
+        TextParagraph {
+            align: TextAlign::default(),
+            list_style: ListStyle::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn prelayout_admission_charges_empty_paragraphs_and_the_stroke_pass() {
+        let text = TextData {
+            paragraphs: (0..100).map(|_| empty_paragraph()).collect(),
+            ..TextData::default()
+        };
+        let fill = text_layout_working_bytes(&text, false).expect("bounded text");
+        let stroked = text_layout_working_bytes(&text, true).expect("bounded text");
+
+        assert!(
+            fill > 1024 * 1024,
+            "opaque empty paragraphs must not be free"
+        );
+        assert!(stroked > fill, "stroke builds a second paragraph set");
     }
 }

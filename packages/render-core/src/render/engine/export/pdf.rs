@@ -16,11 +16,86 @@ use crate::render::engine::raster::ensure_cpu_source;
 use crate::render::engine::text_nodes::text_layout_job;
 use crate::render::engine::{alloc_render_target, OverrideTextLayoutCache, RenderState};
 use crate::render::paint::try_paint_export_subtree;
-use crate::render::text::{layout_text, CachedText, TextLayoutProvider};
+use crate::render::text::{layout_text, text_layout_working_bytes, CachedText, TextLayoutProvider};
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{
     SceneWalk, SceneWalkError, SceneWalkEvent, SceneWalkOptions, ShapeSource,
 };
+
+type PdfTextOccurrence = (u32, u32, Option<u64>);
+
+// Admit collection storage before allocating it. Each asset candidate can
+// occupy the ordered-id Vec, resolver HashMap/HashSet storage, and the emitter's
+// materialization cache. One KiB per candidate is above four worst-case table
+// buckets for those concrete entry types; text payload/layout has its own charge.
+const PDF_RESOURCE_COLLECTION_FIXED_BYTES: usize = 64 * 1024;
+const PDF_ASSET_COLLECTION_SLOT_BYTES: usize = 1024;
+const PDF_TEXT_COLLECTION_SLOT_BYTES: usize = 64;
+
+#[derive(Clone, Copy)]
+struct PdfResourceCollectionPlan {
+    asset_capacity: usize,
+    text_capacity: usize,
+    memory_bytes: usize,
+}
+
+struct PdfResourceCollections {
+    asset_ids: Vec<u32>,
+    text_occurrences: Vec<PdfTextOccurrence>,
+}
+
+impl PdfResourceCollectionPlan {
+    fn with_counts(asset_capacity: usize, text_capacity: usize) -> Option<Self> {
+        let memory_bytes = PDF_RESOURCE_COLLECTION_FIXED_BYTES
+            .checked_add(asset_capacity.checked_mul(PDF_ASSET_COLLECTION_SLOT_BYTES)?)?
+            .checked_add(text_capacity.checked_mul(PDF_TEXT_COLLECTION_SLOT_BYTES)?)?;
+        Some(Self {
+            asset_capacity,
+            text_capacity,
+            memory_bytes,
+        })
+    }
+
+    fn for_projection(projection: &EffectSubtreeProjection<'_>) -> Result<Self, PdfExportError> {
+        let mut assets = 0usize;
+        let mut text = 0usize;
+        for (_, _, _, shape) in projection.occurrences() {
+            assets = assets
+                .checked_add(shape.visible_image_refs().count())
+                .ok_or(PdfExportError::ResourceBytes)?;
+            text = text
+                .checked_add(usize::from(shape.text.is_some()))
+                .ok_or(PdfExportError::ResourceBytes)?;
+        }
+        Self::with_counts(assets, text).ok_or(PdfExportError::ResourceBytes)
+    }
+
+    #[cfg(test)]
+    fn memory_bytes(self) -> usize {
+        self.memory_bytes
+    }
+
+    fn allocate(
+        self,
+        budget: &mut PdfImageMemoryBudget,
+    ) -> Result<PdfResourceCollections, PdfExportError> {
+        if !budget.reserve_bytes(self.memory_bytes) {
+            return Err(PdfExportError::ResourceBytes);
+        }
+        let mut asset_ids = Vec::new();
+        asset_ids
+            .try_reserve_exact(self.asset_capacity)
+            .map_err(|_| PdfExportError::ResourceBytes)?;
+        let mut text_occurrences = Vec::new();
+        text_occurrences
+            .try_reserve_exact(self.text_capacity)
+            .map_err(|_| PdfExportError::ResourceBytes)?;
+        Ok(PdfResourceCollections {
+            asset_ids,
+            text_occurrences,
+        })
+    }
+}
 
 #[derive(Default)]
 struct LateProjectionTextLayouts {
@@ -85,6 +160,18 @@ fn estimate_projection_text_bytes(
         else {
             continue;
         };
+        let has_stroke = text_layout_job(
+            projection,
+            &crate::scene::modifiers::Modifiers::new(),
+            projected,
+        )
+        .and_then(|(_, _, _, stroke)| stroke)
+        .is_some();
+        bytes = bytes
+            .checked_add(
+                text_layout_working_bytes(text, has_stroke).ok_or(PdfExportError::ResourceBytes)?,
+            )
+            .ok_or(PdfExportError::ResourceBytes)?;
         bytes = bytes
             .checked_add(std::mem::size_of_val(text))
             .and_then(|total| {
@@ -199,26 +286,33 @@ impl RenderState {
         // island bounds and paint. Raw-hidden library nodes, stale variants and
         // overridden-away cycles never participate; override-revealed/swapped
         // images and text do, even in a cold renderer.
-        let mut asset_ids = std::collections::HashSet::new();
+        let collection_plan = PdfResourceCollectionPlan::for_projection(&projection)?;
+        let mut collections = collection_plan.allocate(&mut image_budget)?;
         let mut text_layouts: std::collections::HashMap<u32, CachedText> =
             std::collections::HashMap::new();
         let mut override_text_layouts = OverrideTextLayoutCache::new();
-        let mut text_occurrences = Vec::new();
         for (projected_id, source_id, text_hash, shape) in projection.occurrences() {
             for image in shape.visible_image_refs() {
-                asset_ids.insert(image.asset_id);
+                collections.asset_ids.push(image.asset_id);
             }
             if shape.text.is_some() {
-                text_occurrences.push((projected_id, source_id, text_hash));
+                collections
+                    .text_occurrences
+                    .push((projected_id, source_id, text_hash));
             }
         }
-        text_occurrences.sort_unstable_by_key(|(projected, _, _)| *projected);
-        let text_allowance =
-            estimate_projection_text_bytes(&projection, &text_occurrences, &self.fonts)?;
+        collections
+            .text_occurrences
+            .sort_unstable_by_key(|(projected, _, _)| *projected);
+        let text_allowance = estimate_projection_text_bytes(
+            &projection,
+            &collections.text_occurrences,
+            &self.fonts,
+        )?;
         if !image_budget.reserve_bytes(text_allowance) {
             return Err(PdfExportError::ResourceBytes.into());
         }
-        for (projected_id, source_id, text_hash) in text_occurrences {
+        for (projected_id, source_id, text_hash) in collections.text_occurrences {
             if let Some((version, box_w, box_h, stroke)) = text_layout_job(
                 &projection,
                 &crate::scene::modifiers::Modifiers::new(),
@@ -246,9 +340,15 @@ impl RenderState {
         let mut images: std::collections::HashMap<u32, (std::sync::Arc<[u8]>, u32, u32)> =
             std::collections::HashMap::new();
         let mut budget_rejected_images = std::collections::HashSet::new();
-        let mut asset_ids: Vec<_> = asset_ids.into_iter().collect();
-        asset_ids.sort_unstable();
-        for asset_id in asset_ids {
+        collections.asset_ids.sort_unstable();
+        collections.asset_ids.dedup();
+        images
+            .try_reserve(collections.asset_ids.len())
+            .map_err(|_| PdfExportError::ResourceBytes)?;
+        budget_rejected_images
+            .try_reserve(collections.asset_ids.len())
+            .map_err(|_| PdfExportError::ResourceBytes)?;
+        for asset_id in collections.asset_ids {
             let Some(entry) = self.assets.get_mut(&asset_id) else {
                 continue;
             };
@@ -664,6 +764,23 @@ mod island_budget_tests {
     use crate::render::engine::resources::pinned_assets::AssetRegistration;
 
     use super::{prepare_pdf_asset, PreparedPdfAsset};
+
+    #[test]
+    fn resource_collections_are_admitted_before_allocating_wide_asset_fanout() {
+        let plan = super::PdfResourceCollectionPlan::with_counts(100_000, 0)
+            .expect("bounded collection plan");
+        let required = plan.memory_bytes();
+        let mut too_small = PdfImageMemoryBudget::with_bytes(required.saturating_sub(1) as u64);
+        assert_eq!(
+            plan.allocate(&mut too_small).map(|_| ()),
+            Err(crate::export::pdf::PdfExportError::ResourceBytes),
+        );
+
+        let mut exact = PdfImageMemoryBudget::with_bytes(required as u64);
+        let collections = plan.allocate(&mut exact).expect("exact budget admits plan");
+        assert!(collections.asset_ids.capacity() >= 100_000);
+        assert_eq!(exact.remaining_bytes(), 0);
+    }
 
     #[test]
     fn shared_budget_charges_retained_split_stream_chunk_and_output_copies() {

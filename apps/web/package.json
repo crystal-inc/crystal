@@ -14,6 +14,7 @@
     "check-types": "tsc -b --noEmit",
     "test:e2e": "playwright test",
     "test:gates": "playwright test",
+    "test:slice-export-browser": "playwright test e2e/slice-region-export.spec.ts --project=chromium",
     "prepare:wasm": "pnpm --filter @repo/render-core ensure:wasm",
     "prepare:web": "bash ../../scripts/ensure-links.sh && pnpm prepare:wasm",
     "predev": "pnpm prepare:web",
@@ -21,6 +22,7 @@
     "prebuild:e2e": "pnpm prepare:web",
     "pretest:e2e": "pnpm prepare:web",
     "pretest:gates": "pnpm prepare:web",
+    "pretest:slice-export-browser": "pnpm prepare:web",
     "pretest": "bash ../../scripts/ensure-links.sh",
     "precheck-types": "bash ../../scripts/ensure-links.sh"
   },
