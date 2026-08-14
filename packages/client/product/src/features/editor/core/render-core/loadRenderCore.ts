@@ -101,7 +101,13 @@ export interface RenderCoreModule {
   // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
   // UNPREMULTIPLIED, row-major) decoded in TS off the render thread — render-core
   // wraps them with NO `from_encoded` decode (`decodeUs` ≈ 0). Same channel id space.
-  _register_asset_rgba: (id: number, ptr: number, len: number, w: number, h: number) => void;
+  _register_asset_rgba: (
+    id: number,
+    ptr: number,
+    len: number,
+    w: number,
+    h: number,
+  ) => void;
   _unregister_asset: (id: number) => void;
   // Font channel — TTF bytes cross here, not in the scene
   // delta (the serializer emits only the per-span `fontId`). The core keys the
@@ -163,8 +169,22 @@ export interface RenderCoreModule {
   // length (call AFTER — the same order contract as `_sample_pixels` / the text
   // snapshots). A zero pointer / zero length signals "no export" (unknown id /
   // non-positive scale / over-cap size / a job something cancelled).
-  _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => number;
-  _export_region: (viewportX: number, viewportY: number, scale: number, width: number, height: number, dpr: number, background: number) => number;
+  _export_node: (
+    id: number,
+    scale: number,
+    format: number,
+    quality: number,
+    contentsOnly: number,
+  ) => number;
+  _export_region: (
+    viewportX: number,
+    viewportY: number,
+    scale: number,
+    width: number,
+    height: number,
+    dpr: number,
+    background: number,
+  ) => number;
   _export_step: () => number;
   _export_status: (id: number) => number;
   _export_cancel: (id: number) => void;
@@ -177,6 +197,11 @@ export interface RenderCoreModule {
   // The companion status distinguishes bounded scene failures; a zero pointer /
   // zero length on a completed status still signals a hard `PdfExportError`.
   _export_node_pdf: (id: number, contentsOnly: number) => number;
+  /** Starts an addressed, resumable PDF export job. */
+  _export_node_pdf_begin: (id: number, contentsOnly: number) => number;
+  _export_node_pdf_job_status: (id: number) => number;
+  _export_node_pdf_take: (id: number) => number;
+  _export_node_pdf_cancel: (id: number) => void;
   /** Terminal status for the last synchronous PDF call; mirrors `_export_status`. */
   _export_node_pdf_status: () => number;
   _export_node_pdf_len: () => number;
@@ -283,7 +308,12 @@ export interface LoadedRenderCore {
    * RGBA (`width·height·4` bytes, row-major, top-left origin); render-core wraps
    * them with NO decode (`decodeUs` ≈ 0). A re-register replaces the asset.
    */
-  registerAssetRgba: (assetId: number, rgba: Uint8Array, width: number, height: number) => void;
+  registerAssetRgba: (
+    assetId: number,
+    rgba: Uint8Array,
+    width: number,
+    height: number,
+  ) => void;
   /** Drop a registered image asset (nodes referencing it show a placeholder). */
   unregisterAsset: (assetId: number) => void;
   /**
@@ -298,7 +328,12 @@ export interface LoadedRenderCore {
     familyId: number,
     faceId: number,
     bytes: Uint8Array,
-    opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
+    opts: {
+      weight: number;
+      italic: boolean;
+      isFallback?: boolean;
+      isEmoji?: boolean;
+    },
   ) => void;
   /** Drop a registered font face (a re-register replaces; this is API symmetry). */
   unregisterFont: (fontId: number, weight: number, italic: boolean) => void;
@@ -328,7 +363,10 @@ export interface LoadedRenderCore {
    * Returns `null` on an out-of-bounds / failed read. Used by the eyedropper for
    * color-picking from render-core.
    */
-  samplePixel: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
+  samplePixel: (
+    x: number,
+    y: number,
+  ) => { r: number; g: number; b: number; a: number } | null;
   /**
    * Host-owned text extents read-back. Rendered `{ width, height }`
    * of a text node BY ITS INTERNED numeric id, decoded from the `_text_extents`
@@ -388,9 +426,10 @@ export async function loadRenderCore(
   canvas: HTMLCanvasElement,
   callbacks: RenderCoreCallbacks = {},
 ): Promise<LoadedRenderCore> {
-  const createModule = (
-    await import('@repo/render-core/dist/render_core.js')
-  ).default as unknown as (arg?: Record<string, unknown>) => Promise<RenderCoreModule>;
+  const createModule = (await import('@repo/render-core/dist/render_core.js'))
+    .default as unknown as (
+    arg?: Record<string, unknown>,
+  ) => Promise<RenderCoreModule>;
 
   const module = await createModule();
 
@@ -408,14 +447,21 @@ export async function loadRenderCore(
    * the first boot or `'reinit_gl'` after a context loss (the latter drops the
    * dead `RenderState` first). Throws on a missing context or non-zero init code.
    */
-  const acquireAndInit = (fn: 'init_gl' | 'reinit_gl'): WebGL2RenderingContext => {
+  const acquireAndInit = (
+    fn: 'init_gl' | 'reinit_gl',
+  ): WebGL2RenderingContext => {
     const ctx = canvas.getContext('webgl2', GL_ATTRS);
     if (!ctx) {
       throw new Error('Failed to acquire a WebGL2 context (stencil required).');
     }
     const handle = module.GL.registerContext(ctx, { majorVersion: 2 });
     module.GL.makeContextCurrent(handle);
-    const rc = module.ccall(fn, 'number', ['number', 'number'], [canvas.width, canvas.height]);
+    const rc = module.ccall(
+      fn,
+      'number',
+      ['number', 'number'],
+      [canvas.width, canvas.height],
+    );
     if (rc !== 0) {
       throw new Error(`${fn} returned ${rc} (expected 0).`);
     }
@@ -489,7 +535,11 @@ export async function loadRenderCore(
     if (disposed) return;
     disposed = true;
     canvas.removeEventListener('webglcontextlost', onContextLost, false);
-    canvas.removeEventListener('webglcontextrestored', onContextRestored, false);
+    canvas.removeEventListener(
+      'webglcontextrestored',
+      onContextRestored,
+      false,
+    );
     document.removeEventListener('visibilitychange', onVisibilityOrShow, false);
     window.removeEventListener('pageshow', onVisibilityOrShow, false);
     // Force-release the GL context (frees it toward the ~16-per-page cap) so a
@@ -526,7 +576,8 @@ export async function loadRenderCore(
       module._set_viewport(x, y, scale, w, h, dpr),
     resizeSurface: (width, height) => module._resize_surface(width, height),
     render: (nowMs, budgetMs) => module._render(nowMs, budgetMs),
-    setModifier: (internedId, tx, ty) => module._set_modifier(internedId, tx, ty),
+    setModifier: (internedId, tx, ty) =>
+      module._set_modifier(internedId, tx, ty),
     setModifierBox: (internedId, x, y, w, h, rotation, skew, flipHorizontal) =>
       module._set_modifier_box(
         internedId,
