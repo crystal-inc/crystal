@@ -88,6 +88,7 @@ interface AuthoredCreationLifecycle {
   readonly graph: SceneGraphLike;
   readonly gesture: NodeLiveEditSession;
   readonly selectionKeysBeforeInsertion: ReadonlySet<SceneTargetKey>;
+  readonly selectionPrimaryKeyBeforeInsertion: SceneTargetKey | null;
   insertion: Promise<CanvasHistoryReceipt> | null;
   gestureReady: boolean;
   latestPatch: AuthoredGeometryPatch;
@@ -404,13 +405,15 @@ export class CreationHandler extends BaseInputHandler {
       overlay: 'presence',
       kind: 'creation',
     });
+    const selectionBeforeInsertion = state.getSelection();
     const lifecycle: AuthoredCreationLifecycle = {
       nodeId,
       graph,
       gesture,
       selectionKeysBeforeInsertion: new Set(
-        state.getSelection().targets.keys(),
+        selectionBeforeInsertion.targets.keys(),
       ),
+      selectionPrimaryKeyBeforeInsertion: selectionBeforeInsertion.primaryKey,
       insertion: null,
       gestureReady: false,
       latestPatch: initialPatch,
@@ -425,6 +428,8 @@ export class CreationHandler extends BaseInputHandler {
         const selectionIsUnchanged =
           currentSelection.targets.size ===
             lifecycle.selectionKeysBeforeInsertion.size &&
+          currentSelection.primaryKey ===
+            lifecycle.selectionPrimaryKeyBeforeInsertion &&
           [...lifecycle.selectionKeysBeforeInsertion].every((key) =>
             currentSelection.targets.has(key),
           );

@@ -659,6 +659,49 @@ describe('CreationHandler — authored viewport-box creation', () => {
     ]);
   });
 
+  it('does not replace a newer primary target when selected members stay the same', async () => {
+    const pending = deferred();
+    h = makeHarness({
+      commitImplementation: async (_label, action, graph) => {
+        await pending.promise;
+        action(graph);
+      },
+    });
+    for (const [id, x] of [
+      ['first-selection', 200],
+      ['second-selection', 400],
+    ] as const) {
+      h.graph.addNode({
+        ...createNode('rect', {
+          transform: { x, y: 200, width: 100, height: 100, rotation: 0 },
+        }),
+        id,
+      });
+    }
+    h.select([
+      nodeSceneTarget('first-selection'),
+      nodeSceneTarget('second-selection'),
+    ]);
+    h.setTool('shapes', 'rect');
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+
+    const terminal = h.handler.onEscape(escapeContext(canvas, 60, 80)).task;
+    h.select([
+      nodeSceneTarget('second-selection'),
+      nodeSceneTarget('first-selection'),
+    ]);
+
+    pending.resolve();
+    await terminal;
+
+    expect(h.graph.getAllNodes().size).toBe(3);
+    expect(h.select).toHaveBeenLastCalledWith([
+      nodeSceneTarget('second-selection'),
+      nodeSceneTarget('first-selection'),
+    ]);
+  });
+
   it.each<InteractionCancelReason>([
     'pointer-cancel',
     'lost-capture',
