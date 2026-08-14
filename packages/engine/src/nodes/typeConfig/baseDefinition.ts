@@ -17,16 +17,6 @@ export type BaseNodeTypeDefinition = Omit<
   'defaults' | 'creation'
 >;
 
-type CreationDefinitionInput<Type extends NodeType> = Omit<
-  CreationDefinition<Type>,
-  'drag'
-> &
-  Partial<Pick<CreationDefinition<Type>, 'drag'>>;
-
-const DEFAULT_CREATION_DRAG = {
-  captureContainedSiblings: false,
-} as const;
-
 type NodeTypeWithoutCreationProperties = {
   [Type in NodeType]: CreationPropertyMemoryFor<Type> extends null
     ? Type
@@ -93,16 +83,13 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
 
 export function defineNodeType<Type extends NodeType>(
   defaults: NodeDefaultsDefinition<Type>,
-  creation: CreationDefinitionInput<Type>,
+  creation: CreationDefinition<Type>,
   overrides: DeepPartial<BaseNodeTypeDefinition> = {},
 ): NodeTypeDefinition<Type> {
   return {
     ...deepAssign(deepClone(BASE_NODE_TYPE_DEFINITION), overrides),
     defaults,
-    creation: {
-      ...creation,
-      drag: creation.drag ?? DEFAULT_CREATION_DRAG,
-    },
+    creation,
   };
 }
 
@@ -110,7 +97,7 @@ export function defineNodeTypeWithCreationProperties<
   Type extends NodeTypeWithCreationProperties,
 >(
   defaults: NodeDefaultsDefinition<Type>,
-  creation: CreationDefinitionInput<Type>,
+  creation: CreationDefinition<Type>,
   overrides: DeepPartial<BaseNodeTypeDefinition> = {},
 ): NodeTypeDefinition<Type> {
   return defineNodeType(defaults, creation, overrides);

@@ -1,31 +1,18 @@
-import { localPositionUnderParent } from '../geometry';
 import {
   canAcceptChildInGraph,
   getCreationDefinitionByType,
 } from '../nodes/typeConfig/accessors';
-import type { BaseNode } from '../nodes/types';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import {
+  prepareReversibleSiblingAbsorptionFromPlan,
+  type PreparedSiblingAbsorption,
+  type ReversibleSiblingAbsorption,
+} from './absorbOverlappingNodes';
 
 const CONTAINMENT_TOLERANCE = 1e-6;
 
-export interface PreparedContainedSiblingCapture {
-  readonly containerId: string;
-  readonly children: readonly {
-    readonly id: string;
-    readonly localX: number;
-    readonly localY: number;
-  }[];
-}
-
-export interface ReversibleContainedSiblingCapture {
-  readonly prepared: PreparedContainedSiblingCapture;
-  readonly originals: readonly {
-    readonly id: string;
-    readonly parentId: string | null;
-    readonly index: number;
-    readonly transform: BaseNode['components']['transform'];
-  }[];
-}
+export type PreparedContainedSiblingCapture = PreparedSiblingAbsorption;
+export type ReversibleContainedSiblingCapture = ReversibleSiblingAbsorption;
 
 /**
  * Freeze the eligible direct siblings below a newly drawn axis-aligned
@@ -38,8 +25,11 @@ export function prepareContainedSiblingCapture(
 ): PreparedContainedSiblingCapture | null {
   const container = graph.getNode(containerId);
   if (!container) return null;
+  const interaction = getCreationDefinitionByType(container.type).interaction;
   if (
-    !getCreationDefinitionByType(container.type).drag.captureContainedSiblings
+    !interaction ||
+    interaction.kind === 'asset-placement' ||
+    !interaction.drag.captureContainedSiblings
   ) {
     return null;
   }
@@ -53,7 +43,7 @@ export function prepareContainedSiblingCapture(
     containerTransform.x + containerTransform.width + CONTAINMENT_TOLERANCE;
   const maxY =
     containerTransform.y + containerTransform.height + CONTAINMENT_TOLERANCE;
-  const children: PreparedContainedSiblingCapture['children'][number][] = [];
+  const children: PreparedSiblingAbsorption['children'][number][] = [];
 
   for (const siblingId of siblings.slice(0, containerIndex)) {
     const sibling = graph.getNode(siblingId);
@@ -76,7 +66,7 @@ export function prepareContainedSiblingCapture(
     });
   }
 
-  return children.length === 0 ? null : { containerId, children };
+  return children.length === 0 ? null : { absorberId: containerId, children };
 }
 
 export function prepareReversibleContainedSiblingCapture(
@@ -84,72 +74,12 @@ export function prepareReversibleContainedSiblingCapture(
   containerId: string,
 ): ReversibleContainedSiblingCapture | null {
   const prepared = prepareContainedSiblingCapture(graph, containerId);
-  if (!prepared) return null;
-  const originals = prepared.children.flatMap(({ id }) => {
-    const child = graph.getNode(id);
-    if (!child) return [];
-    return [
-      {
-        id,
-        parentId: child.parentId,
-        index: [...graph.getChildIds(child.parentId)].indexOf(id),
-        transform: { ...child.components.transform },
-      },
-    ];
-  });
-  return { prepared, originals };
+  return prepared
+    ? prepareReversibleSiblingAbsorptionFromPlan(graph, prepared)
+    : null;
 }
 
-export function applyReversibleContainedSiblingCapture(
-  graph: SceneGraphLike,
-  reversible: ReversibleContainedSiblingCapture,
-): void {
-  graph.batchUpdate(() => {
-    const container = graph.getNode(reversible.prepared.containerId);
-    if (!container) return;
-    for (const child of reversible.prepared.children) {
-      const childNode = graph.getNode(child.id);
-      if (!childNode || childNode.id === container.id) continue;
-      const liveSiblings = new Set(graph.getChildIdsLive(childNode.parentId));
-      if (!liveSiblings.has(child.id) || !liveSiblings.has(container.id))
-        continue;
-      if (!canAcceptChildInGraph(graph, container, childNode)) continue;
-      graph.moveNode(child.id, container.id);
-      graph.updateComponent(child.id, 'transform', {
-        x: child.localX,
-        y: child.localY,
-      });
-    }
-  });
-}
-
-export function revertReversibleContainedSiblingCapture(
-  graph: SceneGraphLike,
-  reversible: ReversibleContainedSiblingCapture,
-): void {
-  graph.batchUpdate(() => {
-    for (const original of reversible.originals) {
-      const child = graph.getNode(original.id);
-      if (!child || child.parentId !== reversible.prepared.containerId) {
-        continue;
-      }
-      const originalParent =
-        original.parentId === null ? null : graph.getNode(original.parentId);
-      if (
-        original.parentId === null ||
-        (originalParent && canAcceptChildInGraph(graph, originalParent, child))
-      ) {
-        graph.moveNode(original.id, original.parentId, original.index);
-        graph.updateComponent(original.id, 'transform', original.transform);
-        continue;
-      }
-      const rootPosition = localPositionUnderParent(graph, original.id, null);
-      graph.moveNode(original.id, null);
-      graph.updateComponent(original.id, 'transform', {
-        ...original.transform,
-        x: rootPosition.x,
-        y: rootPosition.y,
-      });
-    }
-  });
-}
+export {
+  applyReversibleSiblingAbsorption as applyReversibleContainedSiblingCapture,
+  revertReversibleSiblingAbsorption as revertReversibleContainedSiblingCapture,
+} from './absorbOverlappingNodes';

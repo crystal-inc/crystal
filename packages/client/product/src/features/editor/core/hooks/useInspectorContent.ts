@@ -1,16 +1,6 @@
-import { useSyncExternalStore } from 'react';
-import {
-  getActiveAuthoredEditProjection,
-  subscribeActiveAuthoredEditProjection,
-} from '@repo/renderer';
-import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { useActiveAuthoredEditProjection } from './useAuthoredEditProjection';
 import { useEditingPathId, useSceneSelection } from './useSelection';
 import { useActiveTool } from './useTool';
-
-const subscribeAuthoredEdit = (notify: () => void) =>
-  subscribeActiveAuthoredEditProjection(presenceProvider, notify);
-const getAuthoredEdit = () => getActiveAuthoredEditProjection(presenceProvider);
-const getServerAuthoredEdit = () => null;
 
 /**
  * What the right properties panel (the "inspector") should show — the SINGLE
@@ -53,11 +43,7 @@ export function useInspectorContent(): InspectorContent {
   const selection = useSceneSelection();
   const editingPathId = useEditingPathId();
   const { activeTool, activeSubTools } = useActiveTool();
-  const authoredEdit = useSyncExternalStore(
-    subscribeAuthoredEdit,
-    getAuthoredEdit,
-    getServerAuthoredEdit,
-  );
+  const authoredEdit = useActiveAuthoredEditProjection();
 
   const frameToolActive =
     activeTool === 'frame' && (activeSubTools['frame'] ?? 'frame') === 'frame';

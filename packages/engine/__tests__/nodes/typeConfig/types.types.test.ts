@@ -8,7 +8,10 @@ test('creation-property viewport boxes are supported by frame', () => {
       readonly size: { readonly kind: 'creation-properties' };
       readonly anchor: 'center';
     };
-    readonly drag: { readonly geometry: 'bounds' };
+    readonly drag: {
+      readonly geometry: 'bounds';
+      readonly captureContainedSiblings: true;
+    };
   }>().toExtend<DirectCreationInteraction<'frame'>>();
 });
 
@@ -19,7 +22,10 @@ test('creation-property viewport boxes are not supported by rect', () => {
       readonly size: { readonly kind: 'creation-properties' };
       readonly anchor: 'center';
     };
-    readonly drag: { readonly geometry: 'bounds' };
+    readonly drag: {
+      readonly geometry: 'bounds';
+      readonly captureContainedSiblings: true;
+    };
   }>().not.toExtend<DirectCreationInteraction<'rect'>>();
 });
 
@@ -30,6 +36,9 @@ test('creation-property viewport boxes are not supported by text', () => {
       readonly size: { readonly kind: 'creation-properties' };
       readonly anchor: 'center';
     };
-    readonly drag: { readonly geometry: 'bounds' };
+    readonly drag: {
+      readonly geometry: 'bounds';
+      readonly captureContainedSiblings: true;
+    };
   }>().not.toExtend<DirectCreationInteraction<'text'>>();
 });

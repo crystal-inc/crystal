@@ -130,6 +130,14 @@ export function prepareReversibleSiblingAbsorption(
 ): ReversibleSiblingAbsorption | null {
   const prepared = prepareSiblingAbsorption(graph, absorberId);
   if (!prepared) return null;
+  return prepareReversibleSiblingAbsorptionFromPlan(graph, prepared);
+}
+
+/** Attach exact reversal state to any engine-owned sibling-reparent plan. */
+export function prepareReversibleSiblingAbsorptionFromPlan(
+  graph: SceneGraphLike,
+  prepared: PreparedSiblingAbsorption,
+): ReversibleSiblingAbsorption {
   const originals = prepared.children.flatMap(({ id }) => {
     const child = graph.getNode(id);
     if (!child) return [];

@@ -14,16 +14,17 @@ const subscribe = (notify: () => void) =>
 const getSnapshot = () => getActiveAuthoredEditProjection(presenceProvider);
 const getServerSnapshot = () => null;
 
+/** Subscribe to the current local authored-node gesture projection. */
+export function useActiveAuthoredEditProjection() {
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
 /** Overlay the active authored gesture on resolved canonical node targets. */
 export function useAuthoredEditProjection(
   graph: SceneGraphLike | null,
   canonicalTargets: readonly ResolvedSceneTarget[],
 ): readonly ResolvedSceneTarget[] {
-  const authoredEdit = useSyncExternalStore(
-    subscribe,
-    getSnapshot,
-    getServerSnapshot,
-  );
+  const authoredEdit = useActiveAuthoredEditProjection();
   const worldTransformCache = useMemo(() => new WorldTransformCache(), []);
 
   return useMemo(() => {
