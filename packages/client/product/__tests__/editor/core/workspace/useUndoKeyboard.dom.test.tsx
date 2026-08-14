@@ -31,12 +31,13 @@ afterEach(() => {
 
 describe('useUndoKeyboard', () => {
   it.each([
-    { name: 'undo', key: 'z', shiftKey: false },
-    { name: 'redo', key: 'z', shiftKey: true },
+    { name: 'undoAsync', key: 'z', shiftKey: false },
+    { name: 'redoAsync', key: 'z', shiftKey: true },
   ] as const)(
     'waits for active canvas settlement before $name',
     async ({ name, key, shiftKey }) => {
       const settlement = deferred();
+      const historySettlement = deferred();
       const engine: CanvasEngineResetPort = {
         id: 'settling-engine',
         beginReset: vi.fn(() => settlement.promise),
@@ -45,7 +46,9 @@ describe('useUndoKeyboard', () => {
       };
       publishCurrentCanvasEngine(engine);
       const rendered = await renderWithDoc(<UndoKeyboardHarness />);
-      const history = vi.spyOn(rendered.doc.undo, name);
+      const history = vi
+        .spyOn(rendered.doc.undo, name)
+        .mockImplementation(() => historySettlement.promise);
 
       act(() => {
         window.dispatchEvent(
@@ -66,7 +69,22 @@ describe('useUndoKeyboard', () => {
 
       settlement.resolve();
       await waitFor(() => expect(history).toHaveBeenCalledTimes(1));
-      expect(engine.endReset).toHaveBeenCalledTimes(1);
+      expect(engine.endReset).not.toHaveBeenCalled();
+
+      act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key,
+            ctrlKey: true,
+            shiftKey,
+            bubbles: true,
+          }),
+        );
+      });
+      expect(history).toHaveBeenCalledTimes(1);
+
+      historySettlement.resolve();
+      await waitFor(() => expect(engine.endReset).toHaveBeenCalledTimes(1));
     },
   );
 });

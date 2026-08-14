@@ -19,36 +19,41 @@ import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCan
  */
 export function useUndoKeyboard(doc: WorkspaceDoc): void {
   const historyPending = useRef(false);
-  const runAfterInteractionSettlement = useCallback((action: () => void) => {
-    if (historyPending.current) return;
-    const engine = getCurrentCanvasEngine();
-    if (!engine) {
-      action();
-      return;
-    }
+  const runAfterInteractionSettlement = useCallback(
+    (action: () => Promise<void>) => {
+      if (historyPending.current) return;
+      const engine = getCurrentCanvasEngine();
+      if (!engine) {
+        void action().catch((error: unknown) => {
+          console.error('[product] history action failed', error);
+        });
+        return;
+      }
 
-    historyPending.current = true;
-    void engine
-      .beginReset()
-      .then(action)
-      .catch((error: unknown) => {
-        console.error('[product] history settlement failed', error);
-      })
-      .finally(() => {
-        engine.endReset();
-        historyPending.current = false;
-      });
-  }, []);
+      historyPending.current = true;
+      void engine
+        .beginReset()
+        .then(action)
+        .catch((error: unknown) => {
+          console.error('[product] history settlement failed', error);
+        })
+        .finally(() => {
+          engine.endReset();
+          historyPending.current = false;
+        });
+    },
+    [],
+  );
 
   useKeyDown(useCallback((e: KeyboardEvent) => {
     if (isTypingInInput(e.target)) return;
     if (!hasMod(e)) return;
     if (e.key === 'z' && !e.shiftKey) {
       e.preventDefault();
-      runAfterInteractionSettlement(() => doc.undo.undo());
+      runAfterInteractionSettlement(() => doc.undo.undoAsync());
     } else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
       e.preventDefault();
-      runAfterInteractionSettlement(() => doc.undo.redo());
+      runAfterInteractionSettlement(() => doc.undo.redoAsync());
     }
   }, [doc, runAfterInteractionSettlement]));
 }
