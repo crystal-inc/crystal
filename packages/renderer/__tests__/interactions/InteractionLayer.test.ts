@@ -596,7 +596,9 @@ describe('InteractionLayer', () => {
     const reset = layer.beginReset().then(() => {
       resetSettled = true;
     });
-    await Promise.resolve();
+    for (let index = 0; index < 5; index += 1) {
+      await Promise.resolve();
+    }
 
     expect(handler.cancellations).toEqual(['reset']);
     expect(resetSettled).toBe(false);

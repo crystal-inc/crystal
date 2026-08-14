@@ -33,11 +33,16 @@ export class InteractionTaskScope {
     return tracked;
   }
 
-  async beginReset(): Promise<void> {
+  /** Freeze input immediately so reset-owned cancellation can be queued safely. */
+  freeze(): void {
     if (!this.frozen) {
       this.frozen = true;
       this.generation += 1;
     }
+  }
+
+  async beginReset(): Promise<void> {
+    this.freeze();
     while (this.pending.size > 0) {
       await Promise.allSettled([...this.pending]);
     }
