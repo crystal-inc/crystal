@@ -74,9 +74,15 @@ use skia_safe::{Color, Matrix, Surface};
 use super::super::resources::pinned_assets::AssetStore;
 use super::super::resources::pinned_fonts::FontExportSnapshotCursor;
 use super::super::{OverrideTextLayoutCache, TextLayoutCache};
-use super::region_resources::ExportResourceWalk;
+use super::region_resources::EffectiveOccurrenceResourceWalk;
 use crate::render::engine::text_overrides::ExportOverrideTextJob;
+use crate::render::text::{
+    OccurrenceTextSource, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep,
+};
 use crate::scene::modifiers::Modifiers;
+use crate::scene::paint_data::Paint;
+use crate::scene::shape::Shape;
+use crate::scene::shapes_pool::ShapeSource;
 use crate::scene::versioned::ScenePin;
 use crate::text::fonts::FontStore;
 
@@ -133,6 +139,125 @@ pub(crate) enum ExportJobFailure {
     SceneCycle,
 }
 
+pub(super) enum RetainedResourceShape {
+    Source(u32),
+    Effective(Box<Shape>),
+}
+
+pub(super) enum ResourceOccurrenceStep {
+    InspectedImage(Option<u32>),
+    InspectedText(Option<u32>),
+    Complete { working_bytes: Option<usize> },
+    Overflow,
+}
+
+/// Continuation inside one effective occurrence. An override-materialized shape
+/// is moved into the job; an unchanged source occurrence retains only its id and
+/// continues borrowing from the pinned scene. No large physical payload is
+/// cloned merely to make the resource scan resumable.
+pub(super) struct ResourceOccurrenceCursor {
+    pub source_id: u32,
+    pub text_source: OccurrenceTextSource,
+    component_text_bytes: usize,
+    shape: RetainedResourceShape,
+    image_slot: usize,
+    text_working: Option<TextLayoutWorkingBytesCursor>,
+}
+
+impl ResourceOccurrenceCursor {
+    pub(super) fn new(
+        source_id: u32,
+        text_source: OccurrenceTextSource,
+        component_text_bytes: usize,
+        shape: RetainedResourceShape,
+        source: &dyn ShapeSource,
+    ) -> Option<Self> {
+        let effective = match &shape {
+            RetainedResourceShape::Source(id) => source.get(*id)?,
+            RetainedResourceShape::Effective(shape) => shape,
+        };
+        let text_working = match effective.text.as_ref() {
+            Some(text) => Some(TextLayoutWorkingBytesCursor::new(
+                text,
+                crate::render::text::text_stroke(effective.strokes.as_slice()).is_some(),
+            )?),
+            None => None,
+        };
+        Some(Self {
+            source_id,
+            text_source,
+            component_text_bytes,
+            shape,
+            image_slot: 0,
+            text_working,
+        })
+    }
+
+    pub(super) fn shape<'a>(&'a self, source: &'a dyn ShapeSource) -> Option<&'a Shape> {
+        match &self.shape {
+            RetainedResourceShape::Source(id) => source.get(*id),
+            RetainedResourceShape::Effective(shape) => Some(shape),
+        }
+    }
+
+    pub(super) fn component_text_bytes(&self) -> usize {
+        self.component_text_bytes
+    }
+
+    pub(super) fn advance(&mut self, source: &dyn ShapeSource) -> ResourceOccurrenceStep {
+        if self.image_slot == 0 {
+            let asset = self
+                .shape(source)
+                .and_then(|shape| shape.image.as_ref().map(|image| image.asset_id));
+            self.image_slot = 1;
+            return ResourceOccurrenceStep::InspectedImage(asset);
+        }
+        let fill_index = self.image_slot - 1;
+        let fill_asset = self.shape(source).and_then(|shape| {
+            shape.fills.get(fill_index).map(|fill| {
+                if fill.visible {
+                    match &fill.paint {
+                        Paint::Image { image } => Some(image.asset_id),
+                        _ => None,
+                    }
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some(asset) = fill_asset {
+            self.image_slot += 1;
+            return ResourceOccurrenceStep::InspectedImage(asset);
+        }
+        if self
+            .shape(source)
+            .and_then(|shape| shape.text.as_ref())
+            .is_none()
+        {
+            return ResourceOccurrenceStep::Complete {
+                working_bytes: None,
+            };
+        }
+        let Some(mut cursor) = self.text_working.take() else {
+            return ResourceOccurrenceStep::Overflow;
+        };
+        let step = self
+            .shape(source)
+            .and_then(|shape| shape.text.as_ref())
+            .and_then(|text| cursor.advance(text));
+        self.text_working = Some(cursor);
+        match step {
+            Some(TextLayoutWorkingBytesStep::Inspected { font_id }) => {
+                ResourceOccurrenceStep::InspectedText(font_id)
+            }
+            Some(TextLayoutWorkingBytesStep::Complete(bytes)) => ResourceOccurrenceStep::Complete {
+                working_bytes: Some(bytes),
+            },
+            None => ResourceOccurrenceStep::Overflow,
+        }
+    }
+}
+
 /// One in-flight offscreen export. The top block is captured at start and never
 /// changes for the job's life; the rest is the continuation.
 ///
@@ -185,7 +310,12 @@ pub(crate) struct ExportJob {
     // ── Continuation ─────────────────────────────────────────────────────────
     pub phase: ExportPhase,
     /// Bounded, cycle-aware resource-walk continuation.
-    pub resource_walk: ExportResourceWalk,
+    pub resource_walk: EffectiveOccurrenceResourceWalk,
+    /// Effective occurrence currently being inspected. Its image, paragraph and
+    /// span cursors survive between calls to `export_step`.
+    pub(super) resource_occurrence: Option<ResourceOccurrenceCursor>,
+    /// Every payload probe consumes work, including duplicate resource ids.
+    pub resource_items_inspected: usize,
     /// The ordered root list captured from the request's retained scene revision.
     pub roots: Vec<u32>,
     /// How much of `roots` has been painted.

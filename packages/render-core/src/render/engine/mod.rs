@@ -114,7 +114,8 @@ pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 /// frames (stale-blit fills meanwhile) instead of one flush spike.
 pub const MAX_TILE_BAKES_PER_FRAME: usize = 48;
 pub use export::{
-    ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest,
+    ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RasterTerminalStatus,
+    RegionExportRequest,
 };
 pub use metrics::{pack_frame_metrics, FRAME_METRICS_BYTES};
 pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;

@@ -66,20 +66,21 @@ pub(super) fn effective_override_text_key(
     ))
 }
 
-pub(super) fn effective_override_text_job(
+/// Build the retained locator after the caller has incrementally admitted the
+/// base text payload. Component characters remain borrowed from the pinned
+/// scene; only their byte length participates before any clone or layout.
+pub(super) fn effective_override_text_job_with_working_bytes(
     pool: &dyn ShapeSource,
     node: u32,
     effective: &Shape,
     source: OccurrenceTextSource,
-    component_text: Option<&str>,
+    base_working_bytes: usize,
+    component_text_bytes: usize,
 ) -> Option<ExportOverrideTextJob> {
     let text = effective.text.as_ref()?;
     let (box_w, box_h) = effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
     let stroke = text_stroke(effective.strokes.as_slice());
-    let mut working_bytes = crate::render::text::text_layout_working_bytes(text, stroke.is_some())?;
-    if let Some(value) = component_text {
-        working_bytes = working_bytes.checked_add(value.len().checked_mul(768)?)?;
-    }
+    let working_bytes = base_working_bytes.checked_add(component_text_bytes.checked_mul(768)?)?;
     Some(ExportOverrideTextJob {
         node,
         key: effective_override_text_key(pool, effective, source)?,

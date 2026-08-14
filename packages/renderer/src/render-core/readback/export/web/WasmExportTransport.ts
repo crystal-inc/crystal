@@ -6,6 +6,7 @@ import type {
 } from '../ExportTransport';
 import { copyWasmExportBuffer } from '../result';
 import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
+import { decodeRasterTerminalStatus } from '../rasterTerminalStatus';
 import { ExportStepScheduler } from './ExportStepScheduler';
 
 export interface RenderCoreExportExports {
@@ -47,17 +48,6 @@ interface PendingRequest {
   readonly resolve: (outcome: TransportOutcome) => void;
   cancelSent: boolean;
 }
-
-const STATUS_UNKNOWN = 0;
-const STATUS_QUEUED = 1;
-const STATUS_ACTIVE = 2;
-const STATUS_COMPLETED = 3;
-const STATUS_REJECTED = 4;
-const STATUS_CANCELLED = 5;
-const STATUS_FAILED = 6;
-const STATUS_RESOURCE_LIMIT = 7;
-const STATUS_SCENE_CYCLE = 8;
-const STATUS_RESOURCE_BYTES = 9;
 
 export class WasmExportTransport implements ExportTransport {
   private readonly pending = new Map<number, PendingRequest>();
@@ -217,11 +207,11 @@ export class WasmExportTransport implements ExportTransport {
   };
 
   private settleFromStatus(id: number, pending: PendingRequest): void {
-    switch (this.mod._export_status(id)) {
-      case STATUS_QUEUED:
-      case STATUS_ACTIVE:
+    const status = decodeRasterTerminalStatus(this.mod._export_status(id));
+    switch (status.kind) {
+      case 'pending':
         return;
-      case STATUS_COMPLETED: {
+      case 'completed': {
         const ptr = this.mod._export_take(id);
         const len = this.mod._export_take_len();
         const bytes = copyWasmExportBuffer(this.mod, ptr, len);
@@ -234,42 +224,11 @@ export class WasmExportTransport implements ExportTransport {
         );
         return;
       }
-      case STATUS_REJECTED:
+      case 'outcome':
         this.retire(id);
-        this.settle(id, pending, { kind: 'rejected' });
+        this.settle(id, pending, status.outcome);
         return;
-      case STATUS_CANCELLED:
-        this.retire(id);
-        this.settle(id, pending, { kind: 'cancelled' });
-        return;
-      case STATUS_FAILED:
-        this.retire(id);
-        this.settle(id, pending, { kind: 'failed', detail: 'render-core export failed' });
-        return;
-      case STATUS_RESOURCE_LIMIT:
-        this.retire(id);
-        this.settle(id, pending, {
-          kind: 'resource-limit',
-          limit: 'scene',
-          detail: 'render-core scene walk exceeded its export limit',
-        });
-        return;
-      case STATUS_SCENE_CYCLE:
-        this.retire(id);
-        this.settle(id, pending, {
-          kind: 'failed',
-          detail: 'render-core export scene contains a cycle',
-        });
-        return;
-      case STATUS_RESOURCE_BYTES:
-        this.retire(id);
-        this.settle(id, pending, {
-          kind: 'resource-limit',
-          limit: 'bytes',
-          detail: 'render-core raster export exceeded its byte budget',
-        });
-        return;
-      case STATUS_UNKNOWN:
+      case 'unknown':
       default:
         this.failAccepted(
           id,
