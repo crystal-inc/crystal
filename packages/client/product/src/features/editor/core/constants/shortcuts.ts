@@ -46,7 +46,7 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'p', modifiers: ['shift'], tool: 'pen', subTool: 'pencil' },
   { key: 'c', tool: 'comment' },
   { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker, action: true },
-  { key: 's', modifiers: ['shift'], tool: 'section' },
+  { key: 's', modifiers: ['shift'], tool: 'frame', subTool: 'section' },
   // Cmd/Ctrl+G WRAPS the selection in a new group (selection becomes children) —
   // NOT an in-place type flip. Cmd/Ctrl+Shift+G ungroups (group is `unwrappable`),
   // mirroring the existing Cmd/Ctrl+Backspace ungroup.

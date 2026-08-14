@@ -83,7 +83,14 @@ function getElementConfig(
 function resolveNodeType(tool: string, subTool?: string): NodeType | null {
   switch (tool) {
     case 'frame':
-      return subTool === 'slice' ? 'slice' : 'frame';
+      switch (subTool) {
+        case 'slice':
+          return 'slice';
+        case 'section':
+          return 'section';
+        default:
+          return 'frame';
+      }
     case 'shapes':
       switch (subTool) {
         case 'rect':
@@ -101,8 +108,6 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
         default:
           return null;
       }
-    case 'section':
-      return 'section';
     case 'text':
       return 'text';
     default:
