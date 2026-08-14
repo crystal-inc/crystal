@@ -18,15 +18,27 @@ export class SvgSceneWalkFailure extends Error {
 
 /** One cumulative work budget shared by physical and virtual scene expansion. */
 export class SvgSceneWalkBudget {
-  private visits = 0;
-  private readonly maxVisits: number;
+  private work = 0;
+  private readonly maxWork: number;
 
-  constructor(maxVisits = MAX_SVG_SCENE_WALK_VISITS) {
-    this.maxVisits = maxVisits;
+  constructor(maxWork = MAX_SVG_SCENE_WALK_VISITS) {
+    this.maxWork = maxWork;
   }
 
   visit(): void {
-    this.visits += 1;
-    if (this.visits > this.maxVisits) throw new SvgSceneWalkFailure('limit');
+    this.allocate(1);
+  }
+
+  /** Reject known pending work before callers materialize its adapters. */
+  preflight(pending: number): void {
+    if (pending > this.maxWork - this.work) {
+      throw new SvgSceneWalkFailure('limit');
+    }
+  }
+
+  /** Charge a known allocation or batch of constant-size work. */
+  allocate(units: number): void {
+    this.preflight(units);
+    this.work += units;
   }
 }

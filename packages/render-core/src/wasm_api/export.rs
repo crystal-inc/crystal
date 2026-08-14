@@ -74,6 +74,8 @@ pub extern "C" fn export_status(id: u32) -> i32 {
         Some(ExportStatus::Rejected) => 4,
         Some(ExportStatus::Cancelled) => 5,
         Some(ExportStatus::Failed) => 6,
+        Some(ExportStatus::ResourceLimit) => 7,
+        Some(ExportStatus::SceneCycle) => 8,
         Some(ExportStatus::Unknown) | None => 0,
     })
 }

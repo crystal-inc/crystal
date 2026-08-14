@@ -148,6 +148,12 @@ describe('WasmExportTransport', () => {
     [4, { kind: 'rejected' }],
     [5, { kind: 'cancelled' }],
     [6, { kind: 'failed', detail: 'render-core export failed' }],
+    [7, {
+      kind: 'resource-limit',
+      limit: 'scene',
+      detail: 'render-core scene walk exceeded its export limit',
+    }],
+    [8, { kind: 'failed', detail: 'render-core export scene contains a cycle' }],
   ])('maps terminal status %i before taking bytes', async (status, expected) => {
     const host = wasmModule();
     const manual = manualScheduler();

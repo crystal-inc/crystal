@@ -1,11 +1,11 @@
 use super::*;
 
-use skia_safe::{Color, Image};
 use super::encoded::encode_export;
 use crate::export::pdf::effect_island_geometry;
 use crate::render::effects::painted_outset_per_side;
-use crate::render::paint::{paint_export_roots, paint_export_subtree};
+use crate::render::paint::{paint_export_roots, paint_export_subtree, try_paint_export_roots};
 use skia_safe::{surfaces, Surface};
+use skia_safe::{Color, Image};
 
 use crate::render::images::EmptyImageProvider;
 use crate::render::instances::EmptyInstanceProvider;
@@ -84,6 +84,29 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
 }
 
 #[test]
+fn scene_failures_keep_their_typed_terminal_status_and_never_carry_bytes() {
+    let registry = PinRegistry::new();
+    let mut queue = ExportQueue::<()>::new();
+    let limited = queue.accept(accepted_node(&registry, 1));
+    let cycle = queue.accept(accepted_node(&registry, 2));
+
+    let request = queue.pop_queued().unwrap();
+    queue.activate(request.id, ());
+    queue.terminalize_active(ExportOutcome::ResourceLimit);
+    let request = queue.pop_queued().unwrap();
+    queue.activate(request.id, ());
+    queue.terminalize_active(ExportOutcome::SceneCycle);
+
+    assert_eq!(queue.status(limited), ExportStatus::ResourceLimit);
+    assert_eq!(queue.status(cycle), ExportStatus::SceneCycle);
+    assert_eq!(
+        queue.take_outcome(limited),
+        Some(ExportOutcome::ResourceLimit)
+    );
+    assert_eq!(queue.take_outcome(cycle), Some(ExportOutcome::SceneCycle));
+}
+
+#[test]
 fn cancelling_a_queued_or_active_id_never_removes_another_request() {
     let registry = PinRegistry::new();
     let mut queue = ExportQueue::<()>::new();
@@ -156,8 +179,7 @@ fn decoded_slice_asset(
     format: u32,
 ) -> Image {
     let modifiers = Modifiers::new();
-    let mut surface =
-        surfaces::raster_n32_premul((width, height)).expect("raster surface");
+    let mut surface = surfaces::raster_n32_premul((width, height)).expect("raster surface");
     let base = slice_region_base(pool, &modifiers, slice_id, 1.0).expect("slice crop");
     let clear = if format == EXPORT_FORMAT_JPEG {
         Color::WHITE
@@ -177,8 +199,7 @@ fn decoded_slice_asset(
         1.0,
         clear,
     );
-    let bytes =
-        encode_export(&surface.image_snapshot(), None, format, 100).expect("asset bytes");
+    let bytes = encode_export(&surface.image_snapshot(), None, format, 100).expect("asset bytes");
     Image::from_encoded(skia_safe::Data::new_copy(&bytes)).expect("decode Slice asset")
 }
 
@@ -237,6 +258,46 @@ fn export_paint_produces_png_and_jpeg_of_the_right_size() {
 }
 
 #[test]
+fn raster_export_paint_rejects_a_cycle_instead_of_encoding_partial_pixels() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        parent: 2,
+        kind: Kind::Frame,
+        visible: true,
+        w: 20.0,
+        h: 20.0,
+        ..Shape::default()
+    });
+    pool.upsert(Shape {
+        id: 2,
+        parent: 1,
+        kind: Kind::Frame,
+        visible: true,
+        w: 20.0,
+        h: 20.0,
+        ..Shape::default()
+    });
+    let mut surface = surfaces::raster_n32_premul((20, 20)).expect("raster surface");
+
+    let result = try_paint_export_roots(
+        surface.canvas(),
+        &pool,
+        &Modifiers::new(),
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        &[1],
+        &Matrix::new_identity(),
+        1.0,
+        Color::TRANSPARENT,
+    );
+
+    assert_eq!(result, Err(crate::render::paint::PaintWalkError::Cycle));
+}
+
+#[test]
 fn region_roots_share_one_clear_and_the_world_to_screen_matrix() {
     let mut pool = ShapesPool::new();
     // Ordered roots must both remain visible; a clear per root would erase red.
@@ -246,8 +307,16 @@ fn region_roots_share_one_clear_and_the_world_to_screen_matrix() {
     let mut surface = surfaces::raster_n32_premul((40, 20)).expect("raster surface");
     let base = Matrix::translate((5.0, 3.0)) * Matrix::scale((1.0, 1.0));
     paint_export_roots(
-        surface.canvas(), &pool, &modifiers, &EmptyImageProvider, &EmptyInstanceProvider,
-        &FontStore::new(), &EmptyTextLayoutProvider, pool.roots(), &base, 1.0,
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        pool.roots(),
+        &base,
+        1.0,
         Color::from_rgb(12, 34, 56),
     );
     assert_eq!(&read_px(&mut surface, 10, 8)[0..3], &[255, 0, 0]);
@@ -261,11 +330,20 @@ fn empty_region_paints_and_encodes_its_requested_background() {
     let modifiers = Modifiers::new();
     let mut surface = surfaces::raster_n32_premul((8, 6)).expect("raster surface");
     paint_export_roots(
-        surface.canvas(), &pool, &modifiers, &EmptyImageProvider, &EmptyInstanceProvider,
-        &FontStore::new(), &EmptyTextLayoutProvider, pool.roots(), &Matrix::default(), 1.0,
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        pool.roots(),
+        &Matrix::default(),
+        1.0,
         Color::from_rgb(7, 8, 9),
     );
-    let png = encode_export(&surface.image_snapshot(), None, EXPORT_FORMAT_PNG, 100).expect("png bytes");
+    let png =
+        encode_export(&surface.image_snapshot(), None, EXPORT_FORMAT_PNG, 100).expect("png bytes");
     assert_eq!(&png[1..4], b"PNG");
     assert_eq!(&read_px(&mut surface, 4, 3)[0..3], &[7, 8, 9]);
 }
@@ -301,18 +379,21 @@ fn slice_region_composes_the_scene_then_crops_without_painting_its_guide() {
     let mut surface = surfaces::raster_n32_premul((20, 10)).expect("raster surface");
     let base = slice_region_base(&pool, &modifiers, 2, 1.0).expect("slice crop");
     paint_export_roots(
-        surface.canvas(), &pool, &modifiers, &EmptyImageProvider, &EmptyInstanceProvider,
-        &FontStore::new(), &EmptyTextLayoutProvider, pool.roots(), &base, 1.0,
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        pool.roots(),
+        &base,
+        1.0,
         Color::TRANSPARENT,
     );
 
-    let png = encode_export(
-        &surface.image_snapshot(),
-        None,
-        EXPORT_FORMAT_PNG,
-        100,
-    )
-    .expect("png bytes");
+    let png =
+        encode_export(&surface.image_snapshot(), None, EXPORT_FORMAT_PNG, 100).expect("png bytes");
     let decoded = Image::from_encoded(skia_safe::Data::new_copy(&png)).expect("decode png");
     assert_eq!((decoded.width(), decoded.height()), (20, 10));
     assert_eq!(&read_image_px(&decoded, 10, 5)[0..3], &[0, 0, 255]);
@@ -543,11 +624,26 @@ fn region_geometry_rejects_finite_values_that_overflow_the_device_transform() {
     assert!(region_export_geometry(valid).is_some());
 
     for request in [
-        RegionExportRequest { scale: f32::MAX, ..valid },
-        RegionExportRequest { viewport_x: f32::MAX, ..valid },
-        RegionExportRequest { viewport_y: f32::MAX, ..valid },
-        RegionExportRequest { width: f32::MAX, ..valid },
-        RegionExportRequest { height: f32::MAX, ..valid },
+        RegionExportRequest {
+            scale: f32::MAX,
+            ..valid
+        },
+        RegionExportRequest {
+            viewport_x: f32::MAX,
+            ..valid
+        },
+        RegionExportRequest {
+            viewport_y: f32::MAX,
+            ..valid
+        },
+        RegionExportRequest {
+            width: f32::MAX,
+            ..valid
+        },
+        RegionExportRequest {
+            height: f32::MAX,
+            ..valid
+        },
     ] {
         assert!(region_export_geometry(request).is_none());
     }
@@ -579,13 +675,11 @@ fn effect_island_bakes_the_drop_shadow_into_an_isolated_raster() {
     let reach = painted_outset_per_side(shape);
     let local = local_matrix(&eff);
     let scale = 2.0;
-    let geo =
-        effect_island_geometry(eff.w, eff.h, reach, &local, scale).expect("island geometry");
+    let geo = effect_island_geometry(eff.w, eff.h, reach, &local, scale).expect("island geometry");
     // MINIMAL region: box (40) + per-side reach, not the whole scene.
     assert!((geo.local_rect.2 - (40.0 + reach[0] + reach[2])).abs() < 1e-3);
 
-    let mut surface =
-        surfaces::raster_n32_premul((geo.dev_w, geo.dev_h)).expect("raster surface");
+    let mut surface = surfaces::raster_n32_premul((geo.dev_w, geo.dev_h)).expect("raster surface");
     paint_export_subtree(
         surface.canvas(),
         &pool,
@@ -602,7 +696,11 @@ fn effect_island_bakes_the_drop_shadow_into_an_isolated_raster() {
 
     // Center of the island = the rect fill.
     let center = read_px(&mut surface, geo.dev_w / 2, geo.dev_h / 2);
-    assert_eq!(&center[0..3], &[255, 0, 0], "island center is the rect fill");
+    assert_eq!(
+        &center[0..3],
+        &[255, 0, 0],
+        "island center is the rect fill"
+    );
     assert_eq!(center[3], 255, "fill is opaque");
 
     // A pixel just OUTSIDE the rect box (the top-left reach margin), still INSIDE
@@ -768,9 +866,11 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
     // The child's VISUAL bounds = its world AABB inflated by its painted reach
     // (drop-shadow spread + blur), computed with the SAME helper export uses.
     let frame_box = pool.world_aabb(1, &modifiers).expect("frame aabb");
-    let child_reach =
-        crate::render::effects::painted_outset(pool.get(2).expect("child"));
-    let child_visual = pool.world_aabb(2, &modifiers).expect("child aabb").outset(child_reach);
+    let child_reach = crate::render::effects::painted_outset(pool.get(2).expect("child"));
+    let child_visual = pool
+        .world_aabb(2, &modifiers)
+        .expect("child aabb")
+        .outset(child_reach);
 
     let exp_l = frame_box.x.min(child_visual.x);
     let exp_t = frame_box.y.min(child_visual.y);
@@ -785,8 +885,14 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
 
     // …and it strictly expands past the frame on every side because of the
     // EFFECT reach (not geometry) — the clip this gap forbids would drop it.
-    assert!(exp_l < frame_box.x, "shadow expands the union left past the frame");
-    assert!(exp_t < frame_box.y, "shadow expands the union top past the frame");
+    assert!(
+        exp_l < frame_box.x,
+        "shadow expands the union left past the frame"
+    );
+    assert!(
+        exp_t < frame_box.y,
+        "shadow expands the union top past the frame"
+    );
     assert!(
         exp_r > frame_box.x + frame_box.w,
         "shadow expands the union right past the frame"
@@ -809,7 +915,10 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
 fn export_device_size_is_the_single_capped_source_for_both_hosts() {
     let cap = MAX_EXPORT_PX as f32;
     // Right at the cap is accepted; one past it is rejected (never truncated).
-    assert_eq!(export_device_size(cap, 10.0, 1.0), Some((MAX_EXPORT_PX, 10)));
+    assert_eq!(
+        export_device_size(cap, 10.0, 1.0),
+        Some((MAX_EXPORT_PX, 10))
+    );
     assert!(
         export_device_size(cap + 1.0, 10.0, 1.0).is_none(),
         "one past MAX_EXPORT_PX → rejected (empty export, never downscaled)"

@@ -130,9 +130,105 @@ mod tests;
 
 pub use cull::relevant_ids_for_tile;
 pub use entry::{
-    paint_export_root_slice, paint_export_roots, paint_export_subtree, paint_tile, snapshot_variant,
+    paint_export_root_slice, paint_export_roots, paint_export_subtree, paint_tile,
+    snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
+    try_paint_export_subtree,
 };
 pub use telemetry::{reset_save_layer_count, save_layer_count};
+pub use walk::PaintWalkError;
+pub(crate) use walk::MAX_PAINT_DEPTH;
+
+pub(crate) trait OverrideScopeView {
+    fn suffix_matches(&self, start: usize, expected: &[u32]) -> bool;
+}
+
+impl OverrideScopeView for [u32] {
+    fn suffix_matches(&self, start: usize, expected: &[u32]) -> bool {
+        self.get(start..).is_some_and(|scope| scope == expected)
+    }
+}
+
+pub(crate) struct OverridePolicyView<'a> {
+    values: &'a [(u32, PropValue)],
+    normalized: &'a [InstanceNodeOverride],
+    normalized_hash: u64,
+    scope_start: usize,
+}
+
+impl<'a> OverridePolicyView<'a> {
+    pub(crate) fn new(
+        values: &'a [(u32, PropValue)],
+        normalized: &'a [InstanceNodeOverride],
+        normalized_hash: u64,
+        scope_start: usize,
+    ) -> Self {
+        Self {
+            values,
+            normalized,
+            normalized_hash,
+            scope_start,
+        }
+    }
+
+    pub(crate) fn record<S: OverrideScopeView + ?Sized>(
+        &self,
+        id: u32,
+        scope: &S,
+    ) -> Option<&'a InstanceNodeOverride> {
+        self.normalized.iter().find(|record| {
+            record.source_id == id && scope.suffix_matches(self.scope_start, &record.scope)
+        })
+    }
+
+    pub(crate) fn resolve_visible(&self, definition: u32) -> Option<bool> {
+        self.values.iter().find_map(|(id, value)| match value {
+            PropValue::Bool(value) if *id == definition => Some(*value),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn resolve_text(&self, definition: u32) -> Option<&'a str> {
+        self.values.iter().find_map(|(id, value)| match value {
+            PropValue::Text(value) if *id == definition => Some(value.as_str()),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn resolve_swap(&self, definition: u32) -> Option<u32> {
+        self.values.iter().find_map(|(id, value)| match value {
+            PropValue::Ref(target) if *id == definition && *target != 0 => Some(*target),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn normalized_text_hash<S: OverrideScopeView + ?Sized>(
+        &self,
+        id: u32,
+        scope: &S,
+    ) -> Option<u64> {
+        self.record(id, scope)
+            .filter(|record| record.section_mask & SECTION_BIT_TEXT != 0 && record.text.is_some())
+            .map(|record| scoped_instance_override_hash(self.normalized_hash, &record.scope))
+    }
+}
+
+pub(crate) fn apply_appearance_sections(
+    effective: &mut Shape,
+    mask: u16,
+    fills: &[Fill],
+    strokes: &[Stroke],
+    effects: &[Effect],
+) {
+    if mask & SECTION_BIT_FILLS != 0 {
+        effective.fills = fills.to_vec();
+    }
+    if mask & SECTION_BIT_STROKES != 0 {
+        effective.strokes = strokes.to_vec();
+    }
+    if mask & SECTION_BIT_EFFECTS != 0 {
+        effective.effects = effects.to_vec();
+    }
+}
 
 /// B.1a — the per-instance component-property OVERRIDE LENS threaded through an
 /// instance's variant subtree (both the inline paint in `walk::paint_subtree` and
@@ -274,7 +370,7 @@ impl<'a> OverrideContext<'a> {
     /// Return the effective source shape when this lens carries values for it.
     /// The shared source remains immutable and only the one shape currently
     /// visited by the paint walk is cloned.
-    fn apply_shape(&self, id: u32, base: &Shape) -> Option<Shape> {
+    pub(crate) fn apply_shape(&self, id: u32, base: &Shape) -> Option<Shape> {
         self.apply_shape_in_scope(id, base, &self.scope)
     }
 
@@ -295,24 +391,25 @@ impl<'a> OverrideContext<'a> {
         }
         let inherited_base = inherited.as_ref().unwrap_or(base);
         let appearance = self.appearance.filter(|override_| id == override_.root_id);
-        let normalized = self.normalized.iter().find(|override_| {
-            override_.source_id == id
-                && override_.scope.as_slice() == &current_scope[self.scope_start..]
-        });
+        let policy = OverridePolicyView::new(
+            self.values,
+            self.normalized,
+            self.normalized_hash,
+            self.scope_start,
+        );
+        let normalized = policy.record(id, current_scope);
         if appearance.is_none() && normalized.is_none() {
             return inherited;
         }
         let mut effective = inherited_base.clone();
         if let Some(appearance) = appearance {
-            if appearance.mask & SECTION_BIT_FILLS != 0 {
-                effective.fills = appearance.fills.to_vec();
-            }
-            if appearance.mask & SECTION_BIT_STROKES != 0 {
-                effective.strokes = appearance.strokes.to_vec();
-            }
-            if appearance.mask & SECTION_BIT_EFFECTS != 0 {
-                effective.effects = appearance.effects.to_vec();
-            }
+            apply_appearance_sections(
+                &mut effective,
+                appearance.mask,
+                appearance.fills,
+                appearance.strokes,
+                appearance.effects,
+            );
         }
         if let Some(override_) = normalized {
             apply_normalized_record(&mut effective, override_);
@@ -330,10 +427,13 @@ impl<'a> OverrideContext<'a> {
             .parent
             .and_then(|parent| parent.apply_instance_body_in_scope(id, base, current_scope));
         let base = inherited.as_ref().unwrap_or(base);
-        let Some(override_) = self.normalized.iter().find(|override_| {
-            override_.source_id == id
-                && override_.scope.as_slice() == &current_scope[self.scope_start..]
-        }) else {
+        let policy = OverridePolicyView::new(
+            self.values,
+            self.normalized,
+            self.normalized_hash,
+            self.scope_start,
+        );
+        let Some(override_) = policy.record(id, current_scope) else {
             return inherited;
         };
         let body_core_mask = INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT
@@ -360,11 +460,14 @@ impl<'a> OverrideContext<'a> {
     /// (the child keeps its own wire `visible`) OR the value isn't a boolean
     /// (defensive — only `boolean` defs drive `visible`); the caller falls back to
     /// `s.visible` in that case, so ordinary/un-overridden nodes are unchanged.
-    fn resolve_visible(&self, def_id: u32) -> Option<bool> {
-        self.values.iter().find_map(|(d, v)| match v {
-            PropValue::Bool(b) if *d == def_id => Some(*b),
-            _ => None,
-        })
+    pub(crate) fn resolve_visible(&self, def_id: u32) -> Option<bool> {
+        OverridePolicyView::new(
+            self.values,
+            self.normalized,
+            self.normalized_hash,
+            self.scope_start,
+        )
+        .resolve_visible(def_id)
     }
 
     /// CP-D — TEXT (characters). Resolve the override STRING a variant-child's
@@ -377,31 +480,32 @@ impl<'a> OverrideContext<'a> {
     /// / `resolve_swap`: a lens over the same values, never a materialized clone —
     /// the paint walk re-lays-out the returned string in the node's base style
     /// instead of mutating the mirror.
-    fn resolve_text(&self, char_def: u32) -> Option<&str> {
-        self.values.iter().find_map(|(d, v)| match v {
-            PropValue::Text(s) if *d == char_def => Some(s.as_str()),
-            _ => None,
-        })
+    pub(crate) fn resolve_text(&self, char_def: u32) -> Option<&str> {
+        OverridePolicyView::new(
+            self.values,
+            self.normalized,
+            self.normalized_hash,
+            self.scope_start,
+        )
+        .resolve_text(char_def)
     }
 
-    fn normalized_text_hash(&self, id: u32) -> Option<u64> {
+    pub(crate) fn normalized_text_hash(&self, id: u32) -> Option<u64> {
         self.normalized_text_hash_in_scope(id, &self.scope)
     }
 
     fn normalized_text_hash_in_scope(&self, id: u32, current_scope: &[u32]) -> Option<u64> {
-        self.normalized
-            .iter()
-            .find(|override_| {
-                override_.source_id == id
-                    && override_.scope.as_slice() == &current_scope[self.scope_start..]
-                    && override_.section_mask & SECTION_BIT_TEXT != 0
-                    && override_.text.is_some()
-            })
-            .map(|override_| scoped_instance_override_hash(self.normalized_hash, &override_.scope))
-            .or_else(|| {
-                self.parent
-                    .and_then(|parent| parent.normalized_text_hash_in_scope(id, current_scope))
-            })
+        OverridePolicyView::new(
+            self.values,
+            self.normalized,
+            self.normalized_hash,
+            self.scope_start,
+        )
+        .normalized_text_hash(id, current_scope)
+        .or_else(|| {
+            self.parent
+                .and_then(|parent| parent.normalized_text_hash_in_scope(id, current_scope))
+        })
     }
 
     /// CP-E — INSTANCE-SWAP. Resolve the target variant a nested instance's
@@ -415,11 +519,14 @@ impl<'a> OverrideContext<'a> {
     /// value isn't a ref, or the target is unresolvable (`0`) — so an un-swapped
     /// nested instance renders UNCHANGED. This is the swap twin of
     /// `resolve_visible`: a lens over the same values, never a materialized clone.
-    fn resolve_swap(&self, swap_def: u32) -> Option<u32> {
-        self.values.iter().find_map(|(d, v)| match v {
-            PropValue::Ref(target) if *d == swap_def && *target != 0 => Some(*target),
-            _ => None,
-        })
+    pub(crate) fn resolve_swap(&self, swap_def: u32) -> Option<u32> {
+        OverridePolicyView::new(
+            self.values,
+            self.normalized,
+            self.normalized_hash,
+            self.scope_start,
+        )
+        .resolve_swap(swap_def)
     }
 }
 

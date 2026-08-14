@@ -6,16 +6,16 @@
 use skia_safe::{gpu, ClipOp, Color, Image, Matrix, Rect};
 
 use super::job::{
-    ExportJob, ExportPhase, EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP,
-    EXPORT_WALK_HOP_CAP, EXPORT_WALK_POPS_PER_CHUNK,
-};
-use super::{
-    export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
-    region_export_geometry, slice_raster_geometry, slice_region_base, ExportOutcome, ExportRequest, ExportRequestId,
-    ExportStatus, NodeExportRequest, RegionExportRequest, EXPORT_FORMAT_JPEG,
-    PREVIEW_JPEG_QUALITY,
+    ExportJob, ExportJobFailure, ExportPhase, EXPORT_PAINT_ROOTS_PER_SLICE,
+    EXPORT_TEXT_LAYOUTS_PER_STEP, EXPORT_WALK_POPS_PER_CHUNK,
 };
 use super::request::AcceptedExport;
+use super::{
+    export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
+    region_export_geometry, slice_raster_geometry, slice_region_base, ExportOutcome, ExportRequest,
+    ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest, EXPORT_FORMAT_JPEG,
+    PREVIEW_JPEG_QUALITY,
+};
 use crate::export::framing::ExportFraming;
 use crate::render::engine::frame::remaining_budget_ms;
 use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
@@ -24,9 +24,10 @@ use crate::render::engine::text_nodes::{layout_text_batch, TextLayoutBatch};
 use crate::render::engine::{
     alloc_render_target, AssetStore, RenderState, TextLayoutCache, MAX_TEXT_LAYOUTS_PER_FRAME,
 };
-use crate::render::paint::paint_export_root_slice;
+use crate::render::paint::try_paint_export_root_slice;
 use crate::render::{Clock, FrameType};
 use crate::scene::modifiers::Modifiers;
+use crate::scene::shapes_pool::{SceneWalkError, SceneWalkEvent, SceneWalkOptions, SceneWalkState};
 
 /// Encode a rendered surface `image` to `format` bytes (PNG or JPEG @ `quality`,
 /// clamped to a sane 1..=100). `ctx` is the GPU context (`Some` for a GPU image
@@ -131,10 +132,10 @@ impl RenderState {
             let start = {
                 let shapes = self.pool.pinned(&accepted.pin);
                 match accepted.request {
-                ExportRequest::Node(request) => {
-                    self.node_export_start(&shapes, &accepted.modifiers, request)
-                }
-                ExportRequest::Region(request) => self.region_export_start(&shapes, request),
+                    ExportRequest::Node(request) => {
+                        self.node_export_start(&shapes, &accepted.modifiers, request)
+                    }
+                    ExportRequest::Region(request) => self.region_export_start(&shapes, request),
                 }
             };
             let Some(start) = start else {
@@ -203,14 +204,17 @@ impl RenderState {
                 paint_clip: Some(raster_geometry.exact_clip),
             });
         }
-        let (origin_x, origin_y, w, h) =
-            export_bounds(pool, modifiers, id, contents_only)?;
+        let (origin_x, origin_y, w, h) = export_bounds(pool, modifiers, id, contents_only)?;
         let (dw, dh) = export_device_size(w, h, scale)?;
         let parent_world = parent_world_matrix(pool, modifiers, id);
         let base = Matrix::scale((scale, scale))
             * Matrix::translate((-origin_x, -origin_y))
             * parent_world;
-        let clear = if format == EXPORT_FORMAT_JPEG { Color::WHITE } else { Color::TRANSPARENT };
+        let clear = if format == EXPORT_FORMAT_JPEG {
+            Color::WHITE
+        } else {
+            Color::TRANSPARENT
+        };
         Some(ExportStart {
             roots: vec![id],
             // The acceptance-time modifier copy used by both bounds and paint.
@@ -233,7 +237,9 @@ impl RenderState {
     ) -> Option<ExportStart> {
         let background_rgb = request.background_rgb;
         let geometry = region_export_geometry(request)?;
-        if background_rgb > 0x00ff_ffff { return None }
+        if background_rgb > 0x00ff_ffff {
+            return None;
+        }
         let base = Matrix::translate((geometry.offset_x, geometry.offset_y))
             * Matrix::scale((geometry.factor, geometry.factor));
         let clear = Color::from_rgb(
@@ -266,9 +272,20 @@ impl RenderState {
     /// the queue's length, all of it charged to the tile pool (see
     /// `ExportJob::surface`). Shapes and modifiers were planned through the pin;
     /// assets and fonts below are materialized from that same accepted revision.
-    fn build_export_job(&mut self, accepted: AcceptedExport, start: ExportStart) -> Option<ExportJob> {
+    fn build_export_job(
+        &mut self,
+        accepted: AcceptedExport,
+        start: ExportStart,
+    ) -> Option<ExportJob> {
         let ExportStart {
-            roots, modifiers, base, paint_scale, device: (dw, dh), clear, format, quality,
+            roots,
+            modifiers,
+            base,
+            paint_scale,
+            device: (dw, dh),
+            clear,
+            format,
+            quality,
             paint_clip,
         } = start;
         let surface = alloc_render_target(&mut self.ctx, dw, dh)?;
@@ -287,12 +304,17 @@ impl RenderState {
             quality,
             paint_clip,
             phase: ExportPhase::Prepare,
-            // The walk pops from the END, so it visits the roots in reverse — the
-            // order the pre-job walk used. It only decides the order text nodes
-            // are laid out into an id-keyed map, so it cannot move a pixel; it is
-            // kept identical anyway so nothing has to prove that twice.
-            stack: roots.clone(),
-            hops: 0,
+            // This prepares text into an id-keyed map before paint, so traversal
+            // order cannot move a pixel. The persistent iterator also lets the
+            // job enforce cycle and resource limits before encoding any bytes.
+            resource_walk: SceneWalkState::with_limits(
+                SceneWalkOptions {
+                    follow_instance_variants: true,
+                    visible_only: false,
+                },
+                crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT,
+                Some(crate::render::paint::MAX_PAINT_DEPTH),
+            ),
             roots,
             painted_roots: 0,
             cleared: false,
@@ -302,6 +324,7 @@ impl RenderState {
             override_text: crate::render::engine::OverrideTextLayoutCache::new(),
             asset_ids: Vec::new(),
             bytes: None,
+            failure: None,
         })
     }
 
@@ -329,10 +352,17 @@ impl RenderState {
                 .active()
                 .is_none_or(|(_, job)| job.phase == ExportPhase::Done);
             if finished {
-                let (id, mut job) = self.export_queue.take_active().expect("finished active export");
+                let (id, mut job) = self
+                    .export_queue
+                    .take_active()
+                    .expect("finished active export");
                 let outcome = match job.bytes.take() {
                     Some(bytes) => ExportOutcome::Completed(bytes),
-                    None => ExportOutcome::Failed,
+                    None => match job.failure {
+                        Some(ExportJobFailure::ResourceLimit) => ExportOutcome::ResourceLimit,
+                        Some(ExportJobFailure::SceneCycle) => ExportOutcome::SceneCycle,
+                        None => ExportOutcome::Failed,
+                    },
                 };
                 self.export_queue.restore_active(id, job);
                 self.export_queue.terminalize_active(outcome);
@@ -383,7 +413,9 @@ impl RenderState {
     /// `RenderState` (`pool` / `assets` / `fonts` / `text_layout`) at the same
     /// time, which is impossible while the job is still a field of the state.
     fn advance_export_phase(&mut self, budget_ms: f64, start_ms: f64, clock: &impl Clock) {
-        let Some((id, mut job)) = self.export_queue.take_active() else { return };
+        let Some((id, mut job)) = self.export_queue.take_active() else {
+            return;
+        };
         // ONE clock read: `now + (budget - (now - start))` is `start + budget`
         // however many times `now` is sampled, so sampling twice would only add a
         // read and a chance for the two to disagree.
@@ -417,24 +449,25 @@ impl RenderState {
 
         // ── The walk ─────────────────────────────────────────────────────────
         let mut popped = 0usize;
-        while let Some(nid) = job.stack.pop() {
-            job.hops += 1;
-            if job.hops > EXPORT_WALK_HOP_CAP {
-                // The cap is a WORK BUDGET, not a cycle detector: `export_region`
-                // walks the whole document, so `hops` is simply the node count and
-                // a 100k-node scene sits right on it. So DEGRADE, exactly as the
-                // sibling walks in `export_bounds` and `export::pdf` do — drop the
-                // rest of the walk and paint with what was gathered. It cannot
-                // hang: `paint_subtree` carries its own `MAX_PAINT_DEPTH` cycle
-                // guard. Failing closed here would instead deny a 100_001-node
-                // document any preview at all, which is not a safety property.
-                //
-                // What the JOB must own is the counter itself — a per-call one
-                // would reset every step and so never trip.
-                job.stack.clear();
-                break;
-            }
-            job.stack.extend(pool.children_of(nid).iter().copied());
+        loop {
+            let event = match job.resource_walk.next_event(pool, &job.roots) {
+                Ok(Some(event)) => event,
+                Ok(None) => break,
+                Err(error) => {
+                    job.failure = Some(match error {
+                        SceneWalkError::Cycle => ExportJobFailure::SceneCycle,
+                        SceneWalkError::Limit | SceneWalkError::DepthLimit => {
+                            ExportJobFailure::ResourceLimit
+                        }
+                    });
+                    job.surface = None;
+                    job.phase = ExportPhase::Done;
+                    return;
+                }
+            };
+            let SceneWalkEvent::Enter(nid) = event else {
+                continue;
+            };
             if let Some(shape) = pool.get(nid) {
                 for image in shape.visible_image_refs() {
                     // SORTED + UNIQUE ON THE WAY IN, so the sweeps that read this
@@ -445,9 +478,6 @@ impl RenderState {
                     if let Err(at) = job.asset_ids.binary_search(&image.asset_id) {
                         job.asset_ids.insert(at, image.asset_id);
                     }
-                }
-                if let Some(variant) = shape.instance_variant {
-                    job.stack.push(variant);
                 }
                 // The same predicate `text_layout_job` returns `Some` under, and
                 // the same one the render pre-pass admits candidates with, so the
@@ -514,8 +544,8 @@ impl RenderState {
         // AND advanced `consumed`; a batch that deferred nothing consumed its whole
         // slice. Hot and non-text candidates are consumed without counting toward
         // the cap, so even a slice made entirely of them advances the drain.
-        let end = (job.laid_out_text + MAX_TEXT_LAYOUTS_PER_FRAME as usize)
-            .min(job.pending_text.len());
+        let end =
+            (job.laid_out_text + MAX_TEXT_LAYOUTS_PER_FRAME as usize).min(job.pending_text.len());
         // A staging map: `layout_text_batch` reads the hot cache while writing its
         // destination, so the two cannot be one map. Merged straight after, so the
         // next batch sees this one's output as hot.
@@ -577,8 +607,19 @@ impl RenderState {
         {
             let shapes = self.pool.pinned(&job.pin);
             let ExportJob {
-                roots, painted_roots, cleared, subtree_text, base, paint_scale, clear, paint_clip,
-                modifiers, assets, fonts, override_text, ..
+                roots,
+                painted_roots,
+                cleared,
+                subtree_text,
+                base,
+                paint_scale,
+                clear,
+                paint_clip,
+                modifiers,
+                assets,
+                fonts,
+                override_text,
+                ..
             } = &mut *job;
             // The job's OWN overlay snapshot, never the live map — see `ExportJob`.
             let modifiers = &*modifiers;
@@ -614,7 +655,7 @@ impl RenderState {
             }
             while *painted_roots < roots.len() {
                 let end = (*painted_roots + EXPORT_PAINT_ROOTS_PER_SLICE).min(roots.len());
-                paint_export_root_slice(
+                let paint_result = try_paint_export_root_slice(
                     canvas,
                     &shapes,
                     modifiers,
@@ -626,6 +667,15 @@ impl RenderState {
                     base,
                     *paint_scale,
                 );
+                if let Err(error) = paint_result {
+                    job.failure = Some(match error {
+                        crate::render::paint::PaintWalkError::Cycle => ExportJobFailure::SceneCycle,
+                        crate::render::paint::PaintWalkError::DepthLimit => {
+                            ExportJobFailure::ResourceLimit
+                        }
+                    });
+                    break;
+                }
                 *painted_roots = end;
                 if *painted_roots < roots.len() && clock.now_ms() >= deadline_ms {
                     break;
@@ -633,7 +683,10 @@ impl RenderState {
             }
         }
         job.surface = Some(surface);
-        if job.painted_roots >= job.roots.len() {
+        if job.failure.is_some() {
+            job.surface = None;
+            job.phase = ExportPhase::Done;
+        } else if job.painted_roots >= job.roots.len() {
             job.phase = ExportPhase::EncodeBoundary;
         }
     }

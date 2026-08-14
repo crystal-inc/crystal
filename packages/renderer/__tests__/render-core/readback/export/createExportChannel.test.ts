@@ -285,6 +285,10 @@ describe('createExportChannel', () => {
       { kind: 'failed', detail: 'encoder stopped' } as const,
       { kind: 'failed', detail: 'encoder stopped' },
     ],
+    [
+      { kind: 'resource-limit', limit: 'scene', detail: 'scene walk limit' } as const,
+      { kind: 'resource-limit', limit: 'scene', detail: 'scene walk limit' },
+    ],
   ])(
     'maps transport outcome %o without throwing',
     async (outcome, expected) => {

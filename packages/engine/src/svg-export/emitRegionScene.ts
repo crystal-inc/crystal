@@ -1,6 +1,6 @@
 import { strokeScalarWidth } from '@repo/paint';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { resolveEffectiveInstanceBody, sceneTargetKey } from '../scene';
+import { resolveEffectiveInstanceBody } from '../scene';
 import { resolveInstanceTreeWithWalkControl } from '../scene/resolvedInstanceTree';
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
@@ -84,6 +84,8 @@ function resolvedInstanceRegionNode(
     },
     {
       visit: () => budget.visit(),
+      preflight: (pending) => budget.preflight(pending),
+      allocate: (units) => budget.allocate(units),
       cycle: () => {
         throw new SvgSceneWalkFailure('cycle');
       },
@@ -91,25 +93,28 @@ function resolvedInstanceRegionNode(
   );
   if (!tree) return undefined;
 
-  const targets = [tree.root, ...tree.layers];
-  const nodes = new Map<string, RegionNode>();
-  const children = new Map<string, RegionNode[]>();
-  const worldByKey = new Map<string, Affine2D>();
-  for (const target of targets) {
-    worldByKey.set(sceneTargetKey(target.target), target.worldAffine);
+  const nodeCount = tree.layers.length + 1;
+  budget.allocate(nodeCount);
+  const nodes = new Map<number, RegionNode>();
+  const children = new Map<number, RegionNode[]>();
+  const worldByKey = new Map<number, Affine2D>();
+  worldByKey.set(tree.root.key, tree.root.worldAffine);
+  for (const target of tree.layers) {
+    worldByKey.set(target.key, target.worldAffine);
   }
-  for (const target of targets) {
-    const key = sceneTargetKey(target.target);
-    const parentKey = target.parentTarget
-      ? sceneTargetKey(target.parentTarget)
-      : null;
-    const parentWorld = parentKey ? worldByKey.get(parentKey) : undefined;
-    const transform =
-      target === tree.root
-        ? nodeLocalAffine(target.node)
-        : parentWorld
-          ? concatAffine(invertAffine(parentWorld), target.worldAffine)
-          : target.worldAffine;
+  const addTarget = (
+    target: (typeof tree.layers)[number],
+    isRoot: boolean,
+  ): void => {
+    const key = target.key;
+    const parentKey = target.parentKey;
+    const parentWorld =
+      parentKey === null ? undefined : worldByKey.get(parentKey);
+    const transform = isRoot
+      ? nodeLocalAffine(target.node)
+      : parentWorld
+        ? concatAffine(invertAffine(parentWorld), target.worldAffine)
+        : target.worldAffine;
     const node = hasComponent(target.node, 'instance')
       ? resolveEffectiveInstanceBody(
           target.node,
@@ -122,19 +127,23 @@ function resolvedInstanceRegionNode(
     const regionNode: RegionNode = {
       key: `${physical.id}:${key}`,
       node,
-      outcomeNodeId: target === tree.root ? physical.id : target.sourceNode.id,
+      outcomeNodeId: isRoot ? physical.id : target.sourceNode.id,
       transform,
       instanceResolutionFailed: nestedInstanceResolutionFailed,
       children: () => children.get(key) ?? [],
     };
     nodes.set(key, regionNode);
-    if (parentKey) {
+    if (parentKey !== null) {
       const siblings = children.get(parentKey) ?? [];
       siblings.push(regionNode);
       children.set(parentKey, siblings);
     }
+  };
+  addTarget(tree.root, true);
+  for (const target of tree.layers) {
+    addTarget(target, false);
   }
-  return nodes.get(sceneTargetKey(tree.root.target));
+  return nodes.get(tree.root.key);
 }
 
 function physicalRegionNode(
@@ -153,11 +162,14 @@ function physicalRegionNode(
     transform: nodeLocalAffine(node),
     instanceResolutionFailed: hasComponent(node, 'instance'),
     children: () => {
-      children ??= graph
-        .getChildIds(node.id)
-        .map((id) => graph.getNode(id))
-        .filter((child): child is BaseNode => child !== undefined)
-        .map((child) => physicalRegionNode(graph, options, child, budget));
+      if (!children) {
+        const childIds = graph.getChildIds(node.id);
+        budget.allocate(childIds.length);
+        children = childIds
+          .map((id) => graph.getNode(id))
+          .filter((child): child is BaseNode => child !== undefined)
+          .map((child) => physicalRegionNode(graph, options, child, budget));
+      }
       return children;
     },
   };
@@ -221,8 +233,9 @@ export function emitRegionScene(
   // TODO(CRY-89): Apply document mask compositing here once masks are part of
   // the retained scene model; Slice region export must use the same mask
   // semantics as the visible canvas.
-  const roots = graph
-    .getRootIds()
+  const rootIds = graph.getRootIds();
+  budget.allocate(rootIds.length);
+  const roots = rootIds
     .map((id) => graph.getNode(id))
     .filter((node): node is BaseNode => node !== undefined)
     .map((node) => physicalRegionNode(graph, options, node, budget));

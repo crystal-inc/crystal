@@ -154,8 +154,8 @@ export function omittedOutcome(
   return { kind: 'omitted', nodeId, reason };
 }
 
-/** The three resource ceilings an export can hit. */
-export type ResourceLimitKind = 'bytes' | 'pixels' | 'time';
+/** The resource ceilings an export can hit, including renderer scene-work limits. */
+export type ResourceLimitKind = 'bytes' | 'pixels' | 'time' | 'scene';
 
 /**
  * The closed set of ways an export can FAIL as a whole (distinct from a per-element

@@ -14,7 +14,7 @@ use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayo
 use crate::render::engine::raster::ensure_cpu_source;
 use crate::render::engine::text_nodes::text_layout_job;
 use crate::render::engine::{alloc_render_target, OverrideTextLayoutCache, RenderState};
-use crate::render::paint::paint_export_subtree;
+use crate::render::paint::try_paint_export_subtree;
 use crate::render::text::{layout_text, CachedText};
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{
@@ -137,7 +137,7 @@ impl RenderState {
             &export_modifiers,
             &text_layouts,
             &override_text_layouts,
-        );
+        )?;
 
         let mut embedder = SkiaTypefaceEmbedder::new();
         if framing == ExportFraming::DocumentRegion {
@@ -206,7 +206,7 @@ impl RenderState {
         modifiers: &crate::scene::modifiers::Modifiers,
         subtree_text: &std::collections::HashMap<u32, CachedText>,
         override_text: &OverrideTextLayoutCache,
-    ) -> std::collections::HashMap<u32, RasterIsland> {
+    ) -> Result<std::collections::HashMap<u32, RasterIsland>, PdfExportError> {
         // Collect effect-node ids (DFS with the crate's malformed-cycle hop cap).
         let mut targets: Vec<u32> = Vec::new();
         let mut walk = SceneWalk::new(
@@ -217,32 +217,37 @@ impl RenderState {
                 visible_only: false,
             },
         );
+        let mut covered = Vec::new();
         loop {
             let event = match walk.next_event() {
                 Ok(Some(event)) => event,
                 Ok(None) => break,
-                Err(_) => return std::collections::HashMap::new(),
+                Err(error) => return Err(pdf_walk_error(error)),
             };
             let SceneWalkEvent::Enter(nid) = event else {
+                covered.pop();
                 continue;
             };
             let Some(shape) = self.pool.get(nid) else {
+                covered.push(covered.last().copied().unwrap_or(false));
                 continue;
             };
             // An INSTANCE is isolated for the same reason an unrepresentable
             // effect is: its content is its variant's subtree, which has no
             // vector form here yet. Baking it keeps the node in the export
             // instead of leaving a hole where a component was.
-            if export_paintability(&shape.kind) == ExportPaintability::Artwork
+            let target = export_paintability(&shape.kind) == ExportPaintability::Artwork
                 && (matches!(effect_disposition(shape), EffectDisposition::Rasterize)
-                    || matches!(shape.kind, Kind::Instance))
-            {
+                    || matches!(shape.kind, Kind::Instance));
+            let ancestor_covered = covered.last().copied().unwrap_or(false);
+            if target && !ancestor_covered {
                 targets.push(nid);
             }
+            covered.push(ancestor_covered || target);
         }
         let mut islands = std::collections::HashMap::new();
         if targets.is_empty() {
-            return islands;
+            return Ok(islands);
         }
 
         // Split disjoint field borrows so the GPU bake holds `&mut ctx` while it reads
@@ -264,9 +269,7 @@ impl RenderState {
         // covers everything the emit can paint — the frame cache is not consulted
         // and does not need to be.
         let text = TextLayouts(subtree_text, override_text);
-        let Some(projection) = EffectSubtreeProjection::build(pool, modifiers, roots, &text) else {
-            return islands;
-        };
+        let projection = EffectSubtreeProjection::build(pool, modifiers, roots, &text)?;
         let projected_modifiers = crate::scene::modifiers::Modifiers::new();
         let Some(bounds) = EffectSubtreeBoundsPlan::build(
             &projection,
@@ -274,7 +277,7 @@ impl RenderState {
             projection.roots(),
             &projection,
         ) else {
-            return islands;
+            return Err(PdfExportError::SceneWalkLimit);
         };
         let mut budget = EffectIslandBudget::production();
 
@@ -296,7 +299,7 @@ impl RenderState {
             let Some(mut surface) = alloc_render_target(ctx, geo.dev_w, geo.dev_h) else {
                 continue;
             };
-            paint_export_subtree(
+            try_paint_export_subtree(
                 surface.canvas(),
                 &projection,
                 &projected_modifiers,
@@ -308,7 +311,11 @@ impl RenderState {
                 &geo.base,
                 EFFECT_ISLAND_SCALE,
                 Color::TRANSPARENT,
-            );
+            )
+            .map_err(|error| match error {
+                crate::render::paint::PaintWalkError::Cycle => PdfExportError::SceneCycle,
+                crate::render::paint::PaintWalkError::DepthLimit => PdfExportError::SceneWalkLimit,
+            })?;
             if let Some((rgba, pw, ph)) = read_surface_rgba(&mut surface, geo.dev_w, geo.dev_h) {
                 let mut limitations = bounds.limitations(projected_id);
                 for node in &mut limitations.backdrop_unsupported_nodes {
@@ -330,13 +337,13 @@ impl RenderState {
                 );
             }
         }
-        islands
+        Ok(islands)
     }
 }
 
 fn pdf_walk_error(error: SceneWalkError) -> PdfExportError {
     match error {
-        SceneWalkError::Limit => PdfExportError::SceneWalkLimit,
+        SceneWalkError::Limit | SceneWalkError::DepthLimit => PdfExportError::SceneWalkLimit,
         SceneWalkError::Cycle => PdfExportError::SceneCycle,
     }
 }

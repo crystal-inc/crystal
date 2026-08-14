@@ -33,8 +33,8 @@ describe('ExportError', () => {
     expectTypeOf<ExportError['kind']>().toEqualTypeOf<'cancelled' | 'resource-limit' | 'failed'>();
   });
 
-  it('resource-limit is tagged by the three ceilings', () => {
-    expectTypeOf<ResourceLimitKind>().toEqualTypeOf<'bytes' | 'pixels' | 'time'>();
+  it('resource-limit is tagged by the four ceilings', () => {
+    expectTypeOf<ResourceLimitKind>().toEqualTypeOf<'bytes' | 'pixels' | 'time' | 'scene'>();
   });
 });
 

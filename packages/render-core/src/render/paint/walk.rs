@@ -3,6 +3,8 @@
 //! clipping, the tile-local prune + sub-pixel skip. The hot core of the tile
 //! raster; never inlined (large recursive fn).
 
+use std::collections::HashSet;
+
 use skia_safe::{Canvas, Matrix, Paint, Rect};
 
 use crate::render::effects::{
@@ -34,7 +36,13 @@ use super::{OverrideContext, PaintPass};
 /// mirrors the codebase's existing hop-cap convention (`ShapesPool::
 /// owning_variants_of` / `parent_world_affine`, 10_000) so it should never
 /// actually trigger in practice.
-const MAX_PAINT_DEPTH: usize = 10_000;
+pub(crate) const MAX_PAINT_DEPTH: usize = 10_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaintWalkError {
+    Cycle,
+    DepthLimit,
+}
 
 /// Recursively paint a shape and its subtree into the tile canvas.
 ///
@@ -58,9 +66,10 @@ pub(super) fn paint_subtree(
     parent_matrix: &Matrix,
     world_opacity: f32,
     depth: usize,
-) {
+    active: &mut HashSet<u32>,
+) -> Result<(), PaintWalkError> {
     let Some(source) = pass.pool.get(id) else {
-        return;
+        return Ok(());
     };
     let overridden = pass.overrides.and_then(|ov| ov.apply_shape(id, source));
     let effective_source = overridden.as_ref().unwrap_or(source);
@@ -114,7 +123,7 @@ pub(super) fn paint_subtree(
         })
         .unwrap_or(s.visible);
     if !effective_visible {
-        return;
+        return Ok(());
     }
 
     // Defense-in-depth cycle guard (P0 #13) — see `MAX_PAINT_DEPTH`. Bails out
@@ -124,7 +133,7 @@ pub(super) fn paint_subtree(
     // past `apply_delta_v2`'s wire guard, or a legitimate subtree nests
     // absurdly (10_000+) deep — both pathological, neither a real document.
     if depth >= MAX_PAINT_DEPTH {
-        return;
+        return Err(PaintWalkError::DepthLimit);
     }
 
     // METRICS (8a.1): count this node as VISITED by the per-tile paint walk —
@@ -278,8 +287,13 @@ pub(super) fn paint_subtree(
     // inside the inflation), so nothing inside can paint into this tile —
     // skip the recursion.
     if clips && !intersects {
-        return;
+        return Ok(());
     }
+
+    if !active.insert(id) {
+        return Err(PaintWalkError::Cycle);
+    }
+    let mut walk_error = None;
 
     // Enter the node's coordinate space. The canvas already carries the tile
     // transform (and the ancestors' matrices, concat'd by the recursion), so
@@ -508,14 +522,17 @@ pub(super) fn paint_subtree(
                             overrides: overrides.as_ref(),
                             ..*pass
                         };
-                        paint_subtree(
+                        if let Err(error) = paint_subtree(
                             canvas,
                             &inline_pass,
                             variant,
                             &inline_parent,
                             body_opacity,
                             depth + 1,
-                        );
+                            active,
+                        ) {
+                            walk_error.get_or_insert(error);
+                        }
                         canvas.restore();
                     }
                 }
@@ -706,7 +723,18 @@ pub(super) fn paint_subtree(
         // subtree, children paint at the ancestor opacity (the layer applies
         // s.opacity once on the flattened group), so overlapping children no
         // longer multiply their alphas independently — that's the flatten.
-        paint_subtree(canvas, pass, child, &world_matrix, child_opacity, depth + 1);
+        if let Err(error) = paint_subtree(
+            canvas,
+            pass,
+            child,
+            &world_matrix,
+            child_opacity,
+            depth + 1,
+            active,
+        ) {
+            walk_error.get_or_insert(error);
+            break;
+        }
     }
 
     // INNER SHADOWS (C.2): OVER the body AND over the children — TS parity:
@@ -734,4 +762,6 @@ pub(super) fn paint_subtree(
         canvas.restore();
     }
     canvas.restore();
+    active.remove(&id);
+    walk_error.map_or(Ok(()), Err)
 }

@@ -97,6 +97,7 @@ describe('ExportError', () => {
     expect(describeError({ kind: 'resource-limit', limit: 'bytes' })).toBe('resource-limit:bytes');
     expect(describeError({ kind: 'resource-limit', limit: 'pixels' })).toBe('resource-limit:pixels');
     expect(describeError({ kind: 'resource-limit', limit: 'time' })).toBe('resource-limit:time');
+    expect(describeError({ kind: 'resource-limit', limit: 'scene' })).toBe('resource-limit:scene');
     expect(describeError({ kind: 'failed', detail: 'encoder trap' })).toBe('failed:encoder trap');
   });
 
