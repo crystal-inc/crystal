@@ -1,5 +1,4 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import type { BaseNode } from '../nodes/types';
 import {
   getNodeWorldBounds,
   overlapsFrame,
@@ -11,25 +10,10 @@ import {
 } from '../nodes/typeConfig/accessors';
 import { localPositionUnderParent } from '../geometry';
 import { devTrace, devTraceObjectId } from '@repo/shared';
-
-export interface PreparedSiblingAbsorption {
-  readonly absorberId: string;
-  readonly children: readonly {
-    readonly id: string;
-    readonly localX: number;
-    readonly localY: number;
-  }[];
-}
-
-export interface ReversibleSiblingAbsorption {
-  readonly prepared: PreparedSiblingAbsorption;
-  readonly originals: readonly {
-    readonly id: string;
-    readonly parentId: string | null;
-    readonly index: number;
-    readonly transform: BaseNode['components']['transform'];
-  }[];
-}
+import {
+  applyPreparedSiblingReparent,
+  type PreparedSiblingReparent,
+} from './reparentSiblings';
 
 /**
  * Prepare sibling nodes that overlap the absorber's bounds by at least
@@ -45,7 +29,7 @@ export interface ReversibleSiblingAbsorption {
 export function prepareSiblingAbsorption(
   graph: SceneGraphLike,
   absorberId: string,
-): PreparedSiblingAbsorption | null {
+): PreparedSiblingReparent | null {
   const absorber = graph.getNode(absorberId);
   if (!absorber) return null;
   if (!getParentingConfig(absorber).absorbsSiblingsOnPlace) return null;
@@ -54,7 +38,7 @@ export function prepareSiblingAbsorption(
   if (absorberBounds.width <= 0 || absorberBounds.height <= 0) return null;
   const siblingIds = [...graph.getChildIds(absorber.parentId)];
 
-  const children: PreparedSiblingAbsorption['children'][number][] = [];
+  const children: PreparedSiblingReparent['children'][number][] = [];
 
   for (const siblingId of siblingIds) {
     if (siblingId === absorberId) continue;
@@ -87,129 +71,7 @@ export function prepareSiblingAbsorption(
     });
   }
 
-  return children.length > 0 ? { absorberId, children } : null;
-}
-
-export function applyPreparedSiblingAbsorption(
-  graph: SceneGraphLike,
-  prepared: PreparedSiblingAbsorption,
-): void {
-  graph.batchUpdate(() => {
-    for (const child of prepared.children) {
-      const childNode = graph.getNode(child.id);
-      const absorber = graph.getNode(prepared.absorberId);
-      if (!childNode || !absorber || child.id === prepared.absorberId) continue;
-
-      const liveSiblings = new Set(graph.getChildIdsLive(childNode.parentId));
-      if (
-        !liveSiblings.has(child.id) ||
-        !liveSiblings.has(prepared.absorberId) ||
-        hasLiveDescendant(graph, child.id, prepared.absorberId)
-      ) {
-        continue;
-      }
-      if (!canAcceptChildInGraph(graph, absorber, childNode)) continue;
-
-      graph.moveNode(child.id, prepared.absorberId);
-      graph.updateComponent(child.id, 'transform', {
-        x: child.localX,
-        y: child.localY,
-      });
-    }
-  });
-}
-
-/**
- * Capture both the absorption plan and the exact hierarchy state needed to
- * reverse it. History owners can keep this opaque value instead of rebuilding
- * engine-owned parenting details at the interaction layer.
- */
-export function prepareReversibleSiblingAbsorption(
-  graph: SceneGraphLike,
-  absorberId: string,
-): ReversibleSiblingAbsorption | null {
-  const prepared = prepareSiblingAbsorption(graph, absorberId);
-  if (!prepared) return null;
-  return prepareReversibleSiblingAbsorptionFromPlan(graph, prepared);
-}
-
-/** Attach exact reversal state to any engine-owned sibling-reparent plan. */
-export function prepareReversibleSiblingAbsorptionFromPlan(
-  graph: SceneGraphLike,
-  prepared: PreparedSiblingAbsorption,
-): ReversibleSiblingAbsorption {
-  const originals = prepared.children.flatMap(({ id }) => {
-    const child = graph.getNode(id);
-    if (!child) return [];
-    return [
-      {
-        id,
-        parentId: child.parentId,
-        index: [...graph.getChildIds(child.parentId)].indexOf(id),
-        transform: { ...child.components.transform },
-      },
-    ];
-  });
-  return { prepared, originals };
-}
-
-export function applyReversibleSiblingAbsorption(
-  graph: SceneGraphLike,
-  reversible: ReversibleSiblingAbsorption,
-): void {
-  applyPreparedSiblingAbsorption(graph, reversible.prepared);
-}
-
-export function revertReversibleSiblingAbsorption(
-  graph: SceneGraphLike,
-  reversible: ReversibleSiblingAbsorption,
-): void {
-  graph.batchUpdate(() => {
-    for (const original of reversible.originals) {
-      const child = graph.getNode(original.id);
-      if (!child || child.parentId !== reversible.prepared.absorberId) continue;
-      const originalParent =
-        original.parentId === null ? null : graph.getNode(original.parentId);
-      const canRestoreExactly =
-        original.parentId === null ||
-        (originalParent != null &&
-          canAcceptChildInGraph(graph, originalParent, child));
-      if (canRestoreExactly) {
-        graph.moveNode(original.id, original.parentId, original.index);
-        graph.updateComponent(original.id, 'transform', original.transform);
-        continue;
-      }
-
-      // A concurrent or later policy change can make the captured parent
-      // illegal. Root is always a legal destination; preserving the child's
-      // current visible position there prevents the absorber's later removal
-      // from deleting content that can no longer be restored exactly.
-      const rootPosition = localPositionUnderParent(graph, original.id, null);
-      graph.moveNode(original.id, null);
-      graph.updateComponent(original.id, 'transform', {
-        ...original.transform,
-        x: rootPosition.x,
-        y: rootPosition.y,
-      });
-    }
-  });
-}
-
-function hasLiveDescendant(
-  graph: SceneGraphLike,
-  rootId: string,
-  candidateId: string,
-): boolean {
-  const visited = new Set<string>();
-  const pending = [...graph.getChildIdsLive(rootId)];
-  while (pending.length > 0) {
-    const id = pending.pop()!;
-    if (id === candidateId) return true;
-    if (visited.has(id)) continue;
-    visited.add(id);
-    pending.push(...graph.getChildIdsLive(id));
-  }
-  return false;
+  return children.length > 0 ? { targetParentId: absorberId, children } : null;
 }
 
 export function absorbOverlappingNodes(
@@ -217,7 +79,7 @@ export function absorbOverlappingNodes(
   absorberId: string,
 ): void {
   const prepared = prepareSiblingAbsorption(graph, absorberId);
-  if (prepared) applyPreparedSiblingAbsorption(graph, prepared);
+  if (prepared) applyPreparedSiblingReparent(graph, prepared);
 }
 
 /**

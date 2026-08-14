@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import {
-  applyReversibleSiblingAbsorption,
   absorbOverlappingNodes,
-  applyPreparedSiblingAbsorption,
-  prepareReversibleSiblingAbsorption,
   prepareSiblingAbsorption,
-  revertReversibleSiblingAbsorption,
 } from '../../src/operations/absorbOverlappingNodes';
+import {
+  applyPreparedSiblingReparent,
+  applyReversibleSiblingReparent,
+  prepareReversibleSiblingReparent,
+  revertReversibleSiblingReparent,
+} from '../../src/operations/reparentSiblings';
 import { getWorldTransform } from '../../src/geometry';
 import { getParentingConfig } from '../../src/nodes/typeConfig/accessors';
 import { expectSamePoints, worldCorners } from './_worldPlacement';
@@ -149,7 +151,7 @@ describe('absorbOverlappingNodes', () => {
     const prepared = prepareSiblingAbsorption(graph, section.id);
 
     expect(prepared).toEqual({
-      absorberId: section.id,
+      targetParentId: section.id,
       children: [{ id: child.id, localX: 50, localY: 60 }],
     });
     expect(graph.getNode(child.id)?.parentId).toBeNull();
@@ -167,7 +169,7 @@ describe('absorbOverlappingNodes', () => {
     graph.addNode(child);
     const before = getWorldTransform(graph, child.id);
 
-    applyPreparedSiblingAbsorption(
+    applyPreparedSiblingReparent(
       graph,
       prepareSiblingAbsorption(graph, section.id)!,
     );
@@ -192,7 +194,7 @@ describe('absorbOverlappingNodes', () => {
       variantId: 'variant',
     });
 
-    applyPreparedSiblingAbsorption(graph, prepared);
+    applyPreparedSiblingReparent(graph, prepared);
 
     expect(graph.getNode(child.id)?.parentId).toBeNull();
   });
@@ -223,9 +225,12 @@ describe('absorbOverlappingNodes', () => {
     const firstTransform = { ...first.components.transform };
     const secondTransform = { ...second.components.transform };
 
-    const reversible = prepareReversibleSiblingAbsorption(graph, section.id)!;
-    applyReversibleSiblingAbsorption(graph, reversible);
-    revertReversibleSiblingAbsorption(graph, reversible);
+    const reversible = prepareReversibleSiblingReparent(
+      graph,
+      prepareSiblingAbsorption(graph, section.id)!,
+    );
+    applyReversibleSiblingReparent(graph, reversible);
+    revertReversibleSiblingReparent(graph, reversible);
 
     expect(graph.getRootIds()).toEqual(originalOrder);
     expect(graph.getNode(first.id)?.components.transform).toEqual(firstTransform);
@@ -248,8 +253,11 @@ describe('absorbOverlappingNodes', () => {
     graph.addNode(parent);
     graph.addNode(section, parent.id);
     graph.addNode(child, parent.id);
-    const reversible = prepareReversibleSiblingAbsorption(graph, section.id)!;
-    applyReversibleSiblingAbsorption(graph, reversible);
+    const reversible = prepareReversibleSiblingReparent(
+      graph,
+      prepareSiblingAbsorption(graph, section.id)!,
+    );
+    applyReversibleSiblingReparent(graph, reversible);
     expect(graph.getNode(child.id)?.parentId).toBe(section.id);
     const beforeRevert = getWorldTransform(graph, child.id);
     graph.updateComponent(parent.id, 'instance', {
@@ -257,7 +265,7 @@ describe('absorbOverlappingNodes', () => {
       variantId: 'variant',
     });
 
-    revertReversibleSiblingAbsorption(graph, reversible);
+    revertReversibleSiblingReparent(graph, reversible);
 
     expect(graph.getNode(child.id)?.parentId).toBeNull();
     expect(getWorldTransform(graph, child.id)).toMatchObject({
@@ -277,8 +285,8 @@ describe('absorbOverlappingNodes', () => {
     graph.addNode(outer);
     graph.addNode(nestedAbsorber, outer.id);
 
-    applyPreparedSiblingAbsorption(graph, {
-      absorberId: nestedAbsorber.id,
+    applyPreparedSiblingReparent(graph, {
+      targetParentId: nestedAbsorber.id,
       children: [{ id: outer.id, localX: 0, localY: 0 }],
     });
 
@@ -302,12 +310,12 @@ describe('absorbOverlappingNodes', () => {
     graph.addNode(child);
     const preparedChild = { id: child.id, localX: 10, localY: 20 };
 
-    applyPreparedSiblingAbsorption(graph, {
-      absorberId: first.id,
+    applyPreparedSiblingReparent(graph, {
+      targetParentId: first.id,
       children: [preparedChild],
     });
-    applyPreparedSiblingAbsorption(graph, {
-      absorberId: second.id,
+    applyPreparedSiblingReparent(graph, {
+      targetParentId: second.id,
       children: [preparedChild],
     });
 

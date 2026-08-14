@@ -2,17 +2,36 @@ import {
   canAcceptChildInGraph,
   getCreationDefinitionByType,
 } from '../nodes/typeConfig/accessors';
+import { getNodeAutoLayout } from '../layout';
+import type { NodeType } from '../nodes/types';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import {
-  prepareReversibleSiblingAbsorptionFromPlan,
-  type PreparedSiblingAbsorption,
-  type ReversibleSiblingAbsorption,
-} from './absorbOverlappingNodes';
+import type { PreparedSiblingReparent } from './reparentSiblings';
 
 const CONTAINMENT_TOLERANCE = 1e-6;
 
-export type PreparedContainedSiblingCapture = PreparedSiblingAbsorption;
-export type ReversibleContainedSiblingCapture = ReversibleSiblingAbsorption;
+export interface ContainedSiblingCaptureActivation {
+  readonly siblingParentId: string | null;
+}
+
+/** Resolve document-domain capture policy once when drag creation starts. */
+export function resolveContainedSiblingCaptureActivation(
+  graph: SceneGraphLike,
+  type: NodeType,
+  siblingParentId: string | null,
+): ContainedSiblingCaptureActivation | null {
+  const interaction = getCreationDefinitionByType(type).interaction;
+  if (
+    !interaction ||
+    interaction.kind === 'asset-placement' ||
+    !interaction.drag.captureContainedSiblings
+  ) {
+    return null;
+  }
+  const parent = siblingParentId ? graph.getNode(siblingParentId) : null;
+  return parent == null || getNodeAutoLayout(parent) == null
+    ? { siblingParentId }
+    : null;
+}
 
 /**
  * Freeze the eligible direct siblings below a newly drawn axis-aligned
@@ -22,17 +41,23 @@ export type ReversibleContainedSiblingCapture = ReversibleSiblingAbsorption;
 export function prepareContainedSiblingCapture(
   graph: SceneGraphLike,
   containerId: string,
-): PreparedContainedSiblingCapture | null {
+  activation?: ContainedSiblingCaptureActivation | null,
+): PreparedSiblingReparent | null {
   const container = graph.getNode(containerId);
   if (!container) return null;
-  const interaction = getCreationDefinitionByType(container.type).interaction;
+  const resolvedActivation =
+    activation === undefined
+      ? resolveContainedSiblingCaptureActivation(
+          graph,
+          container.type,
+          container.parentId,
+        )
+      : activation;
   if (
-    !interaction ||
-    interaction.kind === 'asset-placement' ||
-    !interaction.drag.captureContainedSiblings
-  ) {
+    !resolvedActivation ||
+    resolvedActivation.siblingParentId !== container.parentId
+  )
     return null;
-  }
   const siblings = [...graph.getChildIds(container.parentId)];
   const containerIndex = siblings.indexOf(containerId);
   if (containerIndex < 0) return null;
@@ -43,7 +68,7 @@ export function prepareContainedSiblingCapture(
     containerTransform.x + containerTransform.width + CONTAINMENT_TOLERANCE;
   const maxY =
     containerTransform.y + containerTransform.height + CONTAINMENT_TOLERANCE;
-  const children: PreparedSiblingAbsorption['children'][number][] = [];
+  const children: PreparedSiblingReparent['children'][number][] = [];
 
   for (const siblingId of siblings.slice(0, containerIndex)) {
     const sibling = graph.getNode(siblingId);
@@ -66,20 +91,7 @@ export function prepareContainedSiblingCapture(
     });
   }
 
-  return children.length === 0 ? null : { absorberId: containerId, children };
+  return children.length === 0
+    ? null
+    : { targetParentId: containerId, children };
 }
-
-export function prepareReversibleContainedSiblingCapture(
-  graph: SceneGraphLike,
-  containerId: string,
-): ReversibleContainedSiblingCapture | null {
-  const prepared = prepareContainedSiblingCapture(graph, containerId);
-  return prepared
-    ? prepareReversibleSiblingAbsorptionFromPlan(graph, prepared)
-    : null;
-}
-
-export {
-  applyReversibleSiblingAbsorption as applyReversibleContainedSiblingCapture,
-  revertReversibleSiblingAbsorption as revertReversibleContainedSiblingCapture,
-} from './absorbOverlappingNodes';

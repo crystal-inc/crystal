@@ -22,16 +22,17 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import {
-  applyReversibleContainedSiblingCapture,
-  applyReversibleSiblingAbsorption,
+  applyReversibleSiblingReparent,
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
-  prepareReversibleContainedSiblingCapture,
-  prepareReversibleSiblingAbsorption,
-  revertReversibleContainedSiblingCapture,
-  revertReversibleSiblingAbsorption,
+  prepareContainedSiblingCapture,
+  prepareReversibleSiblingReparent,
+  prepareSiblingAbsorption,
+  resolveContainedSiblingCaptureActivation,
+  revertReversibleSiblingReparent,
+  type ContainedSiblingCaptureActivation,
+  type ReversibleSiblingReparent,
 } from '@repo/engine/operations';
-import { getNodeAutoLayout } from '@repo/engine/layout';
 import type {
   CanvasHistoryReceipt,
   InteractionMode,
@@ -95,7 +96,7 @@ interface AuthoredCreationLifecycle {
   readonly selectionPrimaryKeyBeforeInsertion: SceneTargetKey | null;
   insertion: Promise<CanvasHistoryReceipt> | null;
   gestureReady: boolean;
-  readonly captureContainedSiblings: boolean;
+  readonly containedSiblingCaptureActivation: ContainedSiblingCaptureActivation | null;
   latestPatch: AuthoredGeometryPatch;
 }
 
@@ -400,12 +401,12 @@ export class CreationHandler extends BaseInputHandler {
     const authoredNode = this.buildFinalNode(node, config.interaction);
     const nodeId = authoredNode.id;
     const parentId = this.parentFrameId;
-    const parent = parentId ? graph.getNode(parentId) : null;
-    const captureContainedSiblings =
-      config.interaction.drag.captureContainedSiblings &&
-      (parent === null ||
-        parent === undefined ||
-        getNodeAutoLayout(parent) === null);
+    const containedSiblingCaptureActivation =
+      resolveContainedSiblingCaptureActivation(
+        graph,
+        authoredNode.type,
+        parentId,
+      );
     const interactionGeneration = this.interactionGeneration;
 
     const overlay = this.context.localScene.forOwner(Symbol('shape-creation'));
@@ -427,7 +428,7 @@ export class CreationHandler extends BaseInputHandler {
       selectionPrimaryKeyBeforeInsertion: selectionBeforeInsertion.primaryKey,
       insertion: null,
       gestureReady: false,
-      captureContainedSiblings,
+      containedSiblingCaptureActivation,
       latestPatch: initialPatch,
     };
     this.authoredCreation = lifecycle;
@@ -436,7 +437,7 @@ export class CreationHandler extends BaseInputHandler {
       `Create ${config.type}`,
       (mutationGraph) => {
         mutationGraph.addNode(authoredNode, parentId ?? undefined);
-        if (captureContainedSiblings) {
+        if (containedSiblingCaptureActivation) {
           overlay.overrideNode(nodeId, { fills: { fills: [] } });
         }
         const currentSelection = state.getSelection();
@@ -543,13 +544,8 @@ export class CreationHandler extends BaseInputHandler {
 
     try {
       const receipt = await task;
-      let absorptionPrepared = false;
-      let capturePrepared = false;
-      let reversible: ReturnType<typeof prepareReversibleSiblingAbsorption> =
-        null;
-      let reversibleCapture: ReturnType<
-        typeof prepareReversibleContainedSiblingCapture
-      > = null;
+      let reparentPrepared = false;
+      let reversibleSiblingReparent: ReversibleSiblingReparent | null = null;
       receipt.amend({
         apply: () => {
           if (!graph.getNode(nodeId)) return;
@@ -557,32 +553,26 @@ export class CreationHandler extends BaseInputHandler {
           if (patch.points) {
             graph.updateComponent(nodeId, 'points', patch.points);
           }
-          if (lifecycle.captureContainedSiblings && !capturePrepared) {
-            reversibleCapture = prepareReversibleContainedSiblingCapture(
-              graph,
-              nodeId,
-            );
-            capturePrepared = true;
-          } else if (
-            !lifecycle.captureContainedSiblings &&
-            !absorptionPrepared
-          ) {
-            reversible = prepareReversibleSiblingAbsorption(graph, nodeId);
-            absorptionPrepared = true;
+          if (!reparentPrepared) {
+            const prepared = lifecycle.containedSiblingCaptureActivation
+              ? prepareContainedSiblingCapture(
+                  graph,
+                  nodeId,
+                  lifecycle.containedSiblingCaptureActivation,
+                )
+              : prepareSiblingAbsorption(graph, nodeId);
+            reversibleSiblingReparent = prepared
+              ? prepareReversibleSiblingReparent(graph, prepared)
+              : null;
+            reparentPrepared = true;
           }
-          if (reversibleCapture) {
-            applyReversibleContainedSiblingCapture(graph, reversibleCapture);
-          }
-          if (reversible) {
-            applyReversibleSiblingAbsorption(graph, reversible);
+          if (reversibleSiblingReparent) {
+            applyReversibleSiblingReparent(graph, reversibleSiblingReparent);
           }
         },
         revert: () => {
-          if (reversibleCapture) {
-            revertReversibleContainedSiblingCapture(graph, reversibleCapture);
-          }
-          if (reversible) {
-            revertReversibleSiblingAbsorption(graph, reversible);
+          if (reversibleSiblingReparent) {
+            revertReversibleSiblingReparent(graph, reversibleSiblingReparent);
           }
         },
       });
