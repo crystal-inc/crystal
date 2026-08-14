@@ -390,6 +390,13 @@ pub enum NativeExportOutcome {
     Rejected,
     Cancelled,
     Failed,
+    ResourceLimit {
+        limit: &'static str,
+        detail: &'static str,
+    },
+    SceneCycle {
+        detail: &'static str,
+    },
 }
 
 impl From<ExportOutcome> for NativeExportOutcome {
@@ -399,6 +406,13 @@ impl From<ExportOutcome> for NativeExportOutcome {
             ExportOutcome::Rejected => Self::Rejected,
             ExportOutcome::Cancelled => Self::Cancelled,
             ExportOutcome::Failed => Self::Failed,
+            ExportOutcome::ResourceLimit => Self::ResourceLimit {
+                limit: "scene",
+                detail: "render-core scene walk exceeded its export limit",
+            },
+            ExportOutcome::SceneCycle => Self::SceneCycle {
+                detail: "render-core export scene contains a cycle",
+            },
         }
     }
 }
@@ -788,6 +802,30 @@ mod tests {
     #[test]
     fn parse_rgba_header_rejects_short_buffer() {
         assert!(parse_rgba_header(&[0u8; 11]).is_none());
+    }
+
+    #[test]
+    fn native_export_outcome_preserves_scene_failures() {
+        let limited = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::ResourceLimit))
+            .expect("serialize resource limit");
+        assert_eq!(
+            limited,
+            serde_json::json!({
+                "kind": "resourceLimit",
+                "limit": "scene",
+                "detail": "render-core scene walk exceeded its export limit",
+            })
+        );
+
+        let cycle = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::SceneCycle))
+            .expect("serialize scene cycle");
+        assert_eq!(
+            cycle,
+            serde_json::json!({
+                "kind": "sceneCycle",
+                "detail": "render-core export scene contains a cycle",
+            })
+        );
     }
 
     struct BlockingTicket {

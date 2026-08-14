@@ -183,7 +183,7 @@ describe('serializeNodeToSvg — bounded scene walk', () => {
     expect(serializeNodeToSvg(malformed, slice.id)).toMatchObject({
       ok: false,
       svg: '',
-      error: { kind: 'resource-limit', limit: 'time' },
+      error: { kind: 'resource-limit', limit: 'scene' },
     });
   });
 
@@ -210,7 +210,7 @@ describe('serializeNodeToSvg — bounded scene walk', () => {
     expect(serializeNodeToSvg(malformed, root.id)).toMatchObject({
       ok: false,
       svg: '',
-      error: { kind: 'resource-limit', limit: 'time' },
+      error: { kind: 'resource-limit', limit: 'scene' },
     });
   });
 
@@ -488,7 +488,92 @@ describe('serializeNodeToSvg — bounded scene walk', () => {
       svg: '',
       error: {
         kind: 'resource-limit',
-        limit: 'time',
+        limit: 'scene',
+        detail: 'SVG export scene walk exceeded its work budget',
+      },
+    });
+  });
+
+  it('rejects an over-budget instance override index before iterating its records', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'override-set',
+    };
+    const variant = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'override-variant',
+    };
+    const override = {
+      layerPath: [],
+      property: { kind: 'node-field' as const, field: 'name' as const },
+      value: { kind: 'value' as const, value: 'Overridden' },
+    };
+    const guardedOverrides = new Proxy([override], {
+      get(target, property, receiver) {
+        if (property === 'length') return 100_001;
+        if (property === Symbol.iterator) {
+          throw new Error('override records iterated before budget preflight');
+        }
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const createdOuter = createInstanceNode({
+      transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    const outer = {
+      ...createdOuter,
+      id: 'override-outer',
+    };
+    const guardedOuter = {
+      ...outer,
+      components: {
+        ...createdOuter.components,
+        instanceOverrides: { properties: guardedOverrides },
+      },
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+      }),
+      id: 'override-slice',
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(outer);
+    graph.addNode(slice);
+    const malformed = new Proxy(graph, {
+      get(target, property, receiver) {
+        if (property === 'getNode') {
+          return (id: string) =>
+            id === outer.id ? guardedOuter : target.getNode(id);
+        }
+        const value = Reflect.get(target, property, receiver) as unknown;
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+
+    expect(
+      serializeNodeToSvg(malformed, slice.id, {
+        scene: {
+          pageId: 'page',
+          components: createTestComponentIndex(graph),
+        },
+      }),
+    ).toMatchObject({
+      ok: false,
+      svg: '',
+      error: {
+        kind: 'resource-limit',
+        limit: 'scene',
         detail: 'SVG export scene walk exceeded its work budget',
       },
     });

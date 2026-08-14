@@ -174,9 +174,11 @@ export interface RenderCoreModule {
   // a resolution-independent PDF via krilla (no scale/format/quality), stashes the
   // bytes in a static buffer, and returns its pointer; `_export_node_pdf_len`
   // reports that buffer's length (call AFTER — same order contract as `_export_node`).
-  // A zero pointer / zero length signals a hard `PdfExportError` (unknown / hidden /
-  // degenerate root).
+  // The companion status distinguishes bounded scene failures; a zero pointer /
+  // zero length on a completed status still signals a hard `PdfExportError`.
   _export_node_pdf: (id: number, contentsOnly: number) => number;
+  /** Terminal status for the last synchronous PDF call; mirrors `_export_status`. */
+  _export_node_pdf_status: () => number;
   _export_node_pdf_len: () => number;
   // The degradation report for the PDF the LAST `_export_node_pdf` produced —
   // published beside the bytes and read with the same call, because the next

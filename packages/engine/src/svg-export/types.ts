@@ -33,8 +33,12 @@ export interface PositionedTextRun {
 export interface PositionedTextLine {
   /** Line inline origin (x-origin), node-local. Alignment/indent already folded in. */
   x: number;
+  /** Line box block-start in node-local coordinates, when supplied by layout. */
+  blockStart?: number;
   /** Block-start + baseline, node-local — the `y` a `<tspan>` sits on. */
   baseline: number;
+  /** Line box block-axis extent, when supplied by layout. */
+  height?: number;
   runs: PositionedTextRun[];
 }
 

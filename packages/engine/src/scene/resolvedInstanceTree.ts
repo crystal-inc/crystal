@@ -16,8 +16,11 @@ import type {
   ComponentSourceScene,
   ResolvedComponentSet,
 } from './ComponentIndexReader';
-import type { ComponentLayerId, ComponentLayerPath } from './componentIdentity';
-import type { InstancePropertyOverride } from './componentIdentity';
+import type {
+  ComponentLayerId,
+  ComponentLayerPath,
+  InstancePropertyOverride,
+} from './componentIdentity';
 import type { ResolvedSceneTarget } from './resolveSceneTarget';
 import type { SceneGraphLike } from './SceneGraphLike';
 import { materializeInstancePropertyOverrides } from './instanceOverrideStorage';
@@ -106,18 +109,29 @@ interface ResolveContext {
 
 function indexOverridePaths(
   overrides: readonly InstancePropertyOverride[],
+  control?: InstanceTreeWalkControl,
 ): OverridePathNode {
+  // Reject a known-wide record set before allocating even the trie root. Each
+  // record and path segment is then charged to the same budget as physical and
+  // virtual scene expansion, so preprocessing cannot escape the walk ceiling.
+  control?.preflight(1 + overrides.length);
+  control?.allocate(1);
   const root: OverridePathNode = { direct: [], children: new Map() };
   for (const override of overrides) {
+    control?.preflight(2 + override.layerPath.length);
+    control?.allocate(1);
     let current = root;
     for (const segment of override.layerPath) {
+      control?.allocate(1);
       let child = current.children.get(segment);
       if (!child) {
+        control?.allocate(1);
         child = { direct: [], children: new Map() };
         current.children.set(segment, child);
       }
       current = child;
     }
+    control?.allocate(1);
     current.direct.push(override);
   }
   return root;
@@ -126,12 +140,14 @@ function indexOverridePaths(
 function resolveContext(
   input: ResolveInstanceTreeInput,
   rootInstance: InstanceNode,
+  control?: InstanceTreeWalkControl,
 ): ResolveContext {
   return {
     ...input,
     rootInstance,
     overridePaths: indexOverridePaths(
       rootInstance.components.instanceOverrides?.properties ?? [],
+      control,
     ),
   };
 }
@@ -845,7 +861,7 @@ function walkInstanceTreeInternal(
   const sourceRoot = instanceNode(input.graph.getNode(input.instanceId));
   if (!sourceRoot) return undefined;
   const rootInstance = projectInstanceRoot(sourceRoot, input.projection);
-  const context = resolveContext(input, rootInstance);
+  const context = resolveContext(input, rootInstance, control);
   const { source, node: effectiveRoot } = resolveEffectiveInstanceRoot({
     pageId: context.pageId,
     components: context.components,

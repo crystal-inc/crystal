@@ -14,7 +14,7 @@ import {
 } from '../geometry/affine';
 import { unionBounds as unionGeometryBounds } from '../geometry/bounds';
 import { boundsFromPoints } from '../geometry/transform';
-import type { SerializeSvgOptions } from './types';
+import type { SerializeSvgOptions, TextGeometryProvider } from './types';
 import type { SerializeContext } from './context';
 import {
   emitMarkupTree,
@@ -196,7 +196,10 @@ function mapBounds(bounds: EffectBounds, matrix: Affine2D): EffectBounds {
   return boundsFromPoints(corners);
 }
 
-function ownPaintBounds(node: BaseNode): EffectBounds {
+function ownPaintBounds(
+  node: BaseNode,
+  textProvider?: TextGeometryProvider,
+): EffectBounds {
   const t = node.components.transform;
   const strokePad = hasComponent(node, 'strokes')
     ? node.components.strokes.strokes.reduce(
@@ -209,12 +212,33 @@ function ownPaintBounds(node: BaseNode): EffectBounds {
     : 0;
   // A full stroke width is conservative for inside/center strokes and exact for
   // the maximum possible outside contribution.
-  return {
+  let bounds: EffectBounds = {
     x: -strokePad,
     y: -strokePad,
     width: t.width + strokePad * 2,
     height: t.height + strokePad * 2,
   };
+  if (!hasComponent(node, 'text')) return bounds;
+
+  const lines = textProvider?.getPositionedText(node.id) ?? [];
+  for (const line of lines) {
+    if (
+      line.blockStart === undefined ||
+      line.height === undefined ||
+      !Number.isFinite(line.blockStart) ||
+      !Number.isFinite(line.height) ||
+      line.height < 0
+    ) {
+      continue;
+    }
+    bounds = unionBounds(bounds, {
+      x: 0,
+      y: line.blockStart,
+      width: t.width,
+      height: line.height,
+    });
+  }
+  return bounds;
 }
 
 /**
@@ -285,7 +309,7 @@ export function emitRegionScene(
   const visualBounds = new Map<string, EffectBounds>();
   for (let index = ordered.length - 1; index >= 0; index -= 1) {
     const current = ordered[index]!;
-    let bounds = ownPaintBounds(current.node);
+    let bounds = ownPaintBounds(current.node, ctx.provider);
     for (const child of childrenByKey.get(current.key) ?? []) {
       const childBounds = visualBounds.get(child.key);
       if (childBounds) {

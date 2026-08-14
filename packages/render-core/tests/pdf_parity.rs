@@ -1237,7 +1237,7 @@ impl PdfEffectRasterizer for RasterizeEffectsWithText<'_> {
                 skia_safe::image::CachingHint::Allow,
             )
             .then_some(RasterIsland {
-                rgba,
+                rgba: rgba.into(),
                 px_w: w as u32,
                 px_h: h as u32,
                 local_rect: geo.local_rect,
@@ -1314,7 +1314,7 @@ impl PdfEffectRasterizer for ProjectedRasterizeEffects<'_> {
                 skia_safe::image::CachingHint::Allow,
             )
             .then_some(RasterIsland {
-                rgba,
+                rgba: rgba.into(),
                 px_w: w as u32,
                 px_h: h as u32,
                 local_rect: geo.local_rect,
@@ -1356,7 +1356,7 @@ impl PdfEffectRasterizer for RasterizeEffects<'_> {
             )
             .then_some(())?;
         Some(RasterIsland {
-            rgba: buf,
+            rgba: buf.into(),
             px_w: w as u32,
             px_h: h as u32,
             local_rect: geo.local_rect,
@@ -1506,8 +1506,8 @@ fn oracle_has_teeth_against_a_color_error() {
 /// PDF-side resolver: a uniform-green 2×2 RGBA asset.
 struct GreenImage;
 impl PdfImageResolver for GreenImage {
-    fn resolve(&self, _asset_id: u32) -> Option<(Vec<u8>, u32, u32)> {
-        Some(([0, 204, 0, 255].repeat(4), 2, 2))
+    fn resolve(&self, _asset_id: u32) -> Option<(std::sync::Arc<[u8]>, u32, u32)> {
+        Some(([0, 204, 0, 255].repeat(4).into(), 2, 2))
     }
 }
 
@@ -1515,8 +1515,8 @@ const LARGE_IMAGE_RGBA: [u8; 4] = [20, 120, 220, 128];
 
 struct LargeTranslucentImage;
 impl PdfImageResolver for LargeTranslucentImage {
-    fn resolve(&self, _asset_id: u32) -> Option<(Vec<u8>, u32, u32)> {
-        Some((LARGE_IMAGE_RGBA.repeat(257 * 129), 257, 129))
+    fn resolve(&self, _asset_id: u32) -> Option<(std::sync::Arc<[u8]>, u32, u32)> {
+        Some((LARGE_IMAGE_RGBA.repeat(257 * 129).into(), 257, 129))
     }
 }
 

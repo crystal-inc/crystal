@@ -8,7 +8,7 @@ use crate::export::framing::{export_paintability, ExportFraming, ExportPaintabil
 use crate::export::pdf::{
     effect_disposition, emit_pdf, emit_slice_region_pdf, EffectDisposition,
     EffectSubtreeBoundsPlan, EffectSubtreeProjection, ExportReport, PdfExportError,
-    PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
+    PdfImageMemoryBudget, PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
 };
 use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
 use crate::render::engine::raster::ensure_cpu_source;
@@ -105,13 +105,21 @@ impl RenderState {
         // Materialize the subtree's image assets to RGBA (the SAME retained
         // `cpu_source` the raster export uses), then hand the emitter a resolver
         // over them so it never touches the asset store.
-        let mut images: std::collections::HashMap<u32, (Vec<u8>, u32, u32)> =
+        let mut image_budget = PdfImageMemoryBudget::production();
+        let mut images: std::collections::HashMap<u32, (std::sync::Arc<[u8]>, u32, u32)> =
             std::collections::HashMap::new();
+        let mut asset_ids: Vec<_> = asset_ids.into_iter().collect();
+        asset_ids.sort_unstable();
         for asset_id in asset_ids {
             if let Some(entry) = self.assets.get_mut(&asset_id) {
                 ensure_cpu_source(entry);
-                if let Some(rgba) = entry.cpu_source.as_ref().and_then(read_image_rgba) {
-                    images.insert(asset_id, rgba);
+                if let Some(image) = entry.cpu_source.as_ref() {
+                    if !image_budget.reserve_rgba(image.width(), image.height()) {
+                        continue;
+                    }
+                    if let Some(rgba) = read_image_rgba(image) {
+                        images.insert(asset_id, rgba);
+                    }
                 }
             }
         }
@@ -137,6 +145,7 @@ impl RenderState {
             &export_modifiers,
             &text_layouts,
             &override_text_layouts,
+            &mut image_budget,
         )?;
 
         let mut embedder = SkiaTypefaceEmbedder::new();
@@ -206,6 +215,7 @@ impl RenderState {
         modifiers: &crate::scene::modifiers::Modifiers,
         subtree_text: &std::collections::HashMap<u32, CachedText>,
         override_text: &OverrideTextLayoutCache,
+        budget: &mut PdfImageMemoryBudget,
     ) -> Result<std::collections::HashMap<u32, RasterIsland>, PdfExportError> {
         // Collect effect-node ids (DFS with the crate's malformed-cycle hop cap).
         let mut targets: Vec<u32> = Vec::new();
@@ -279,8 +289,6 @@ impl RenderState {
         ) else {
             return Err(PdfExportError::SceneWalkLimit);
         };
-        let mut budget = EffectIslandBudget::production();
-
         for id in targets {
             let Some(projected_id) = projection.projected_id(id) else {
                 continue;
@@ -328,7 +336,7 @@ impl RenderState {
                 islands.insert(
                     id,
                     RasterIsland {
-                        rgba,
+                        rgba: rgba.into(),
                         px_w: pw,
                         px_h: ph,
                         local_rect: geo.local_rect,
@@ -347,54 +355,6 @@ fn pdf_walk_error(error: SceneWalkError) -> PdfExportError {
         SceneWalkError::Cycle => PdfExportError::SceneCycle,
     }
 }
-
-/// Aggregate retained-pixel budget for one PDF export. The per-island 4096² cap
-/// still bounds one allocation; this cap bounds the sum of every RGBA island.
-/// Reservation happens before allocation with checked arithmetic, and is not
-/// refunded on a failed allocation/readback, so retained bytes can never exceed
-/// the configured ceiling even on adversarial dimensions or partial failures.
-struct EffectIslandBudget {
-    remaining_working_bytes: u64,
-}
-
-impl EffectIslandBudget {
-    fn production() -> Self {
-        Self {
-            remaining_working_bytes: MAX_EFFECT_ISLAND_WORKING_BYTES,
-        }
-    }
-
-    #[cfg(test)]
-    fn with_bytes(remaining_working_bytes: u64) -> Self {
-        Self {
-            remaining_working_bytes,
-        }
-    }
-
-    fn reserve_rgba(&mut self, width: i32, height: i32) -> bool {
-        let Some(working_bytes) = u64::try_from(width)
-            .ok()
-            .and_then(|w| u64::try_from(height).ok().and_then(|h| w.checked_mul(h)))
-            .and_then(|pixels| pixels.checked_mul(4))
-            // Conservatively charge the GPU/CPU surface, readback Vec, and retained
-            // island even though their lifetimes only partly overlap.
-            .and_then(|rgba_bytes| rgba_bytes.checked_mul(3))
-        else {
-            return false;
-        };
-        if working_bytes == 0 || working_bytes > self.remaining_working_bytes {
-            return false;
-        }
-        self.remaining_working_bytes -= working_bytes;
-        true
-    }
-}
-
-/// One established maximum-size 4096² island needs 64 MiB per RGBA copy. Charge
-/// three copies (surface + readback + retained image) so a PDF export's effect
-/// isolation stays within a derived 192 MiB working-set ceiling. Multiple smaller
-/// islands share the same aggregate cap.
-const MAX_EFFECT_ISLAND_WORKING_BYTES: u64 = 3 * 4096 * 4096 * 4;
 
 /// The device scale an effect island is baked at. PDF pages are resolution-
 /// independent, but a raster-isolated effect is not — this is the fixed DPI factor
@@ -428,21 +388,25 @@ fn read_surface_rgba(
 
 #[cfg(test)]
 mod island_budget_tests {
-    use super::EffectIslandBudget;
+    use crate::export::pdf::PdfImageMemoryBudget;
 
     #[test]
-    fn aggregate_budget_charges_three_rgba_copies_before_allocation() {
-        // A 2×2 RGBA island costs 16 bytes per copy, conservatively charged as
-        // surface + readback + retained = 48 bytes.
-        let mut budget = EffectIslandBudget::with_bytes(96);
+    fn shared_budget_charges_retained_split_stream_chunk_and_output_copies() {
+        // 2×2 is deliberately tiny: zlib headers dominate and prove the budget
+        // counts real stored streams, not a coarse N×RGBA multiplier.
+        let charge = PdfImageMemoryBudget::required_bytes(2, 2).unwrap();
+        assert_eq!(charge, 1_116);
+        let mut budget = PdfImageMemoryBudget::with_bytes(charge * 2);
+        // The same reservation interface is consumed first by a regular asset
+        // and then by an effect island; they cannot each spend a private cap.
         assert!(budget.reserve_rgba(2, 2));
         assert!(budget.reserve_rgba(2, 2));
         assert!(!budget.reserve_rgba(1, 1));
     }
 
     #[test]
-    fn aggregate_budget_rejects_invalid_or_overflowing_dimensions() {
-        let mut budget = EffectIslandBudget::with_bytes(u64::MAX);
+    fn shared_budget_rejects_invalid_or_overflowing_dimensions() {
+        let mut budget = PdfImageMemoryBudget::with_bytes(u64::MAX);
         assert!(!budget.reserve_rgba(-1, 10));
         assert!(!budget.reserve_rgba(i32::MAX, i32::MAX));
     }
@@ -451,7 +415,7 @@ mod island_budget_tests {
 /// Read a decoded raster `Image`'s pixels as straight-alpha RGBA8 + dimensions,
 /// for the PDF emitter's image resolver. `None` on a degenerate size or a
 /// read-back failure.
-fn read_image_rgba(img: &Image) -> Option<(Vec<u8>, u32, u32)> {
+fn read_image_rgba(img: &Image) -> Option<(std::sync::Arc<[u8]>, u32, u32)> {
     let (w, h) = (img.width(), img.height());
     if w <= 0 || h <= 0 {
         return None;
@@ -470,15 +434,15 @@ fn read_image_rgba(img: &Image) -> Option<(Vec<u8>, u32, u32)> {
         (0, 0),
         skia_safe::image::CachingHint::Allow,
     )
-    .then_some((buf, w as u32, h as u32))
+    .then_some((buf.into(), w as u32, h as u32))
 }
 
 /// Resolves image-node asset ids against a pre-materialized RGBA map (built once
 /// per export from the retained `cpu_source` rasters).
-struct MapImageResolver(std::collections::HashMap<u32, (Vec<u8>, u32, u32)>);
+struct MapImageResolver(std::collections::HashMap<u32, (std::sync::Arc<[u8]>, u32, u32)>);
 
 impl PdfImageResolver for MapImageResolver {
-    fn resolve(&self, asset_id: u32) -> Option<(Vec<u8>, u32, u32)> {
+    fn resolve(&self, asset_id: u32) -> Option<(std::sync::Arc<[u8]>, u32, u32)> {
         self.0.get(&asset_id).cloned()
     }
 }

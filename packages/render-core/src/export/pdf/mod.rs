@@ -33,6 +33,7 @@ pub use effects::{
 };
 pub use emitter::{emit_pdf, emit_slice_region_pdf};
 pub use image::{NoImages, PdfImageResolver};
+pub(crate) use image::PdfImageMemoryBudget;
 pub use report::{Degradation, DegradationCode, DegradationStatus, ExportReport, PdfExportError};
 
 pub use font_embed::{
