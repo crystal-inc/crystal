@@ -23,6 +23,7 @@ import {
 import { committedConstraintSizeToken } from '../interactions/constraintCommitCoordinator';
 import { projectPlannedEditIntents } from '../interactions/projectPlannedEditIntents';
 import { DEFAULT_GEOMETRY_STAGES } from './sceneGeometry/defaultStages';
+import type { GeometryProjectionEnvironment } from '../geometry-projection/environment';
 import {
   collectGeometryInvalidation,
   geometryPlansEqual,
@@ -60,14 +61,22 @@ const ALL_SENTINEL = '__all__';
 export class SceneGeometryProjection {
   private readonly stages: readonly GeometryStage[];
   private readonly maxPasses: number;
+  private readonly environment?: GeometryProjectionEnvironment;
 
   constructor(
     options: {
       readonly stages?: readonly GeometryStage[];
       readonly maxPasses?: number;
+      readonly environment?: GeometryProjectionEnvironment;
     } = {},
   ) {
-    this.stages = options.stages ?? DEFAULT_GEOMETRY_STAGES;
+    this.environment = options.environment;
+    this.stages = Object.freeze([
+      ...(options.stages ??
+        (options.environment
+          ? options.environment.createStages(options.environment)
+          : DEFAULT_GEOMETRY_STAGES)),
+    ]);
     this.maxPasses = options.maxPasses ?? 8;
   }
 
@@ -78,6 +87,7 @@ export class SceneGeometryProjection {
     const affectedIds = collectGeometryInvalidation(
       read,
       options.invalidatedIds,
+      this.environment?.compareCodeUnits,
     );
     const previousContainerSizes = options.previousContainerSizes ?? new Map();
     let patches: SceneGeometryPlan = new Map();
@@ -95,6 +105,7 @@ export class SceneGeometryProjection {
           read: patchedGeometryRead(read, patches),
           affectedIds,
           previousContainerSizes,
+          environment: this.environment,
           activeTextCreationProperties: options.activeTextCreationProperties,
         });
         patches = mergeDesiredGeometry(read, patches, desired);
@@ -114,7 +125,9 @@ export class SceneGeometryProjection {
           kind: 'non-convergence',
           passes,
           stages: changingStages,
-          affectedIds: [...affectedIds].sort(),
+          affectedIds: [...affectedIds].sort(
+            this.environment?.compareCodeUnits,
+          ),
         },
       ],
     };

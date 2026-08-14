@@ -139,7 +139,9 @@ mod window {
     use objc2_metal::{MTLCommandQueue, MTLPixelFormat};
     use objc2_quartz_core::CAMetalLayer;
 
-    use render_core::native_api::{BuiltTarget, HostConfig, RenderHost, ResizeFn};
+    use render_core::native_api::{
+        BuiltTarget, HostConfig, RenderDrivePolicy, RenderHost, ResizeFn,
+    };
     use render_core::platform::metal::{make_context, offscreen_surface, LayerTarget, SendLayer};
     use render_core::render::Viewport;
     use render_core::testing::tiny_scene_delta_v2;
@@ -252,6 +254,7 @@ mod window {
                 },
                 budget: None,
                 frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Autonomous,
             },
         )
         .expect("spawn render host (needs a Metal GPU + GUI session)");

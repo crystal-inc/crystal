@@ -1,0 +1,452 @@
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::State;
+
+use super::registry::INVALID_PAYLOAD;
+use super::wire::{
+    parse_apply_deltas, parse_register_asset_rgba, parse_register_font, parse_session_id,
+};
+use crate::AppState;
+
+fn json_body<T: DeserializeOwned>(request: &Request<'_>) -> Result<T, String> {
+    match request.body() {
+        InvokeBody::Json(value) => {
+            serde_json::from_value(value.clone()).map_err(|_| INVALID_PAYLOAD.to_owned())
+        }
+        InvokeBody::Raw(_) => Err(INVALID_PAYLOAD.to_owned()),
+    }
+}
+
+fn raw_body<'a>(request: &'a Request<'_>) -> Result<&'a [u8], String> {
+    match request.body() {
+        InvokeBody::Raw(bytes) => Ok(bytes),
+        InvokeBody::Json(_) => Err(INVALID_PAYLOAD.to_owned()),
+    }
+}
+
+fn session_id(value: &str) -> Result<u64, String> {
+    parse_session_id(value).map_err(str::to_owned)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmptyRequest {}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SessionRequest {
+    session_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ResizeRequest {
+    session_id: String,
+    width: u32,
+    height: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ViewportRequest {
+    session_id: String,
+    x: f32,
+    y: f32,
+    scale: f32,
+    width: f32,
+    height: f32,
+    dpr: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BackgroundRequest {
+    session_id: String,
+    bg_color: u32,
+    dot_color: u32,
+    pattern: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GeometryRequest {
+    session_id: String,
+    id: u32,
+    scale: f32,
+    contents_only: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WaitRequest {
+    session_id: String,
+    max_frames: u32,
+    max_wall_time_ms: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExportRequest {
+    session_id: String,
+    id: u32,
+    scale: f32,
+    format: u32,
+    quality: u32,
+    contents_only: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RendererIdentityResponse {
+    renderer_id: &'static str,
+    build_id: String,
+    backend: &'static str,
+    color_profile: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CreateSessionResponse {
+    session_id: String,
+    renderer: RendererIdentityResponse,
+}
+
+#[derive(Serialize)]
+pub(crate) struct DestroySessionResponse {
+    destroyed: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GeometryResponse {
+    device_left: i32,
+    device_top: i32,
+    device_width: i32,
+    device_height: i32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WaitResponse {
+    status: &'static str,
+    frames: u32,
+    elapsed_ms: f64,
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_create_session(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<CreateSessionResponse, String> {
+    let _: EmptyRequest = json_body(&request)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    let id = tauri::async_runtime::spawn_blocking(move || registry.create_session())
+        .await
+        .map_err(|_| "detached-renderer: host-dead".to_owned())??;
+    let build_id = render_core::renderer_build_id();
+    if build_id.len() != 64
+        || !build_id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        let _ = crate::detached_sessions_for_app_state(state.inner()).destroy_session(id);
+        return Err("detached-renderer: host-dead".to_owned());
+    }
+    Ok(CreateSessionResponse {
+        session_id: id.to_string(),
+        renderer: RendererIdentityResponse {
+            renderer_id: "render-core",
+            build_id: format!("sha256:{build_id}"),
+            backend: "metal-offscreen",
+            color_profile: "srgb",
+        },
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_destroy_session(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<DestroySessionResponse, String> {
+    let body: SessionRequest = json_body(&request)?;
+    let id = session_id(&body.session_id)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    let destroyed = tauri::async_runtime::spawn_blocking(move || registry.destroy_session(id))
+        .await
+        .map_err(|_| "detached-renderer: host-dead".to_owned())??;
+    Ok(DestroySessionResponse { destroyed })
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_register_font(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<(), String> {
+    let body = raw_body(&request)?;
+    let parsed = parse_register_font(body).map_err(str::to_owned)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    let (prepared, bytes) = registry.prepare_font_registration(
+        parsed.session_id,
+        parsed.id,
+        parsed.bytes,
+        parsed.weight,
+        parsed.style,
+        parsed.flags,
+    )?;
+    tauri::async_runtime::spawn_blocking(move || registry.finish_font_registration(prepared, bytes))
+        .await
+        .map_err(|_| "detached-renderer: host-dead".to_owned())?
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_register_asset_rgba(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<(), String> {
+    let body = raw_body(&request)?;
+    let parsed = parse_register_asset_rgba(body).map_err(str::to_owned)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    let (prepared, rgba) = registry.prepare_asset_rgba_registration(
+        parsed.session_id,
+        parsed.id,
+        parsed.rgba,
+        parsed.width,
+        parsed.height,
+    )?;
+    tauri::async_runtime::spawn_blocking(move || {
+        registry.finish_asset_rgba_registration(prepared, rgba)
+    })
+    .await
+    .map_err(|_| "detached-renderer: host-dead".to_owned())?
+}
+
+#[tauri::command]
+pub(crate) fn detached_renderer_seal_resources(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<(), String> {
+    let body: SessionRequest = json_body(&request)?;
+    crate::detached_sessions_for_app_state(state.inner())
+        .seal_resources(session_id(&body.session_id)?)
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_resize_surface(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<(), String> {
+    let body: ResizeRequest = json_body(&request)?;
+    let id = session_id(&body.session_id)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        registry.resize_surface(id, body.width, body.height)
+    })
+    .await
+    .map_err(|_| "detached-renderer: host-dead".to_owned())?
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_set_viewport(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<(), String> {
+    let body: ViewportRequest = json_body(&request)?;
+    let id = session_id(&body.session_id)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        registry.set_viewport(
+            id,
+            body.x,
+            body.y,
+            body.scale,
+            body.width,
+            body.height,
+            body.dpr,
+        )
+    })
+    .await
+    .map_err(|_| "detached-renderer: host-dead".to_owned())?
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_set_background(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<(), String> {
+    let body: BackgroundRequest = json_body(&request)?;
+    let id = session_id(&body.session_id)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        registry.set_background(id, body.bg_color, body.dot_color, body.pattern)
+    })
+    .await
+    .map_err(|_| "detached-renderer: host-dead".to_owned())?
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_apply_deltas(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<i32, String> {
+    let body = raw_body(&request)?;
+    let (id, delta) = parse_apply_deltas(body).map_err(str::to_owned)?;
+    super::wire::preflight_bulk_delta(delta).map_err(str::to_owned)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    let (prepared, delta) = registry.prepare_apply_deltas(id, delta)?;
+    tauri::async_runtime::spawn_blocking(move || registry.finish_apply_deltas(prepared, delta))
+        .await
+        .map_err(|_| "detached-renderer: host-dead".to_owned())?
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_node_export_geometry(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<Option<GeometryResponse>, String> {
+    let body: GeometryRequest = json_body(&request)?;
+    let id = session_id(&body.session_id)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    let geometry = tauri::async_runtime::spawn_blocking(move || {
+        registry.geometry(id, body.id, body.scale, body.contents_only)
+    })
+    .await
+    .map_err(|_| "detached-renderer: host-dead".to_owned())??;
+    Ok(geometry.map(
+        |[device_left, device_top, device_width, device_height]| GeometryResponse {
+            device_left,
+            device_top,
+            device_width,
+            device_height,
+        },
+    ))
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_wait_until_full(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<WaitResponse, String> {
+    let body: WaitRequest = json_body(&request)?;
+    let id = session_id(&body.session_id)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    let evidence = tauri::async_runtime::spawn_blocking(move || {
+        registry.wait_until_full(id, body.max_frames, body.max_wall_time_ms)
+    })
+    .await
+    .map_err(|_| "detached-renderer: host-dead".to_owned())??;
+    Ok(WaitResponse {
+        status: match evidence.status {
+            render_core::native_api::RenderSettleStatus::Full => "full",
+            render_core::native_api::RenderSettleStatus::Exhausted => "exhausted",
+        },
+        frames: evidence.frames,
+        elapsed_ms: evidence.elapsed_ms,
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn detached_renderer_export_node(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<Response, String> {
+    let body: ExportRequest = json_body(&request)?;
+    let id = session_id(&body.session_id)?;
+    let registry = crate::detached_sessions_for_app_state(state.inner());
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        registry.export_node(
+            id,
+            body.id,
+            body.scale,
+            body.format,
+            body.quality,
+            body.contents_only,
+        )
+    })
+    .await
+    .map_err(|_| "detached-renderer: host-dead".to_owned())??;
+    Ok(Response::new(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIRE_FIXTURE: &str = include_str!("../../../fixtures/detached-renderer-wire-v1.json");
+
+    fn fixture_request(name: &str) -> serde_json::Value {
+        serde_json::from_str::<serde_json::Value>(WIRE_FIXTURE).unwrap()["json"]["requests"][name]
+            .clone()
+    }
+
+    fn assert_exact_request<T: DeserializeOwned>(name: &str) {
+        let value = fixture_request(name);
+        serde_json::from_value::<T>(value.clone()).expect("fixture request uses production schema");
+        let mut extra = value.as_object().unwrap().clone();
+        extra.insert("extra".to_owned(), serde_json::Value::Bool(true));
+        assert!(serde_json::from_value::<T>(serde_json::Value::Object(extra)).is_err());
+    }
+
+    #[test]
+    fn shared_fixture_exercises_every_production_json_request_and_response_shape() {
+        assert_exact_request::<EmptyRequest>("createSession");
+        assert_exact_request::<SessionRequest>("destroySession");
+        assert_exact_request::<SessionRequest>("sealResources");
+        assert_exact_request::<ResizeRequest>("resizeSurface");
+        assert_exact_request::<ViewportRequest>("setViewport");
+        assert_exact_request::<BackgroundRequest>("setBackground");
+        assert_exact_request::<GeometryRequest>("nodeExportGeometry");
+        assert_exact_request::<WaitRequest>("waitUntilFull");
+        assert_exact_request::<ExportRequest>("exportNode");
+
+        let fixture: serde_json::Value = serde_json::from_str(WIRE_FIXTURE).unwrap();
+        let responses = &fixture["json"]["responses"];
+        assert_eq!(
+            serde_json::to_value(CreateSessionResponse {
+                session_id: "72623859790382856".to_owned(),
+                renderer: RendererIdentityResponse {
+                    renderer_id: "render-core",
+                    build_id: format!("sha256:{}", "a".repeat(64)),
+                    backend: "metal-offscreen",
+                    color_profile: "srgb",
+                },
+            })
+            .unwrap(),
+            responses["createSession"]
+        );
+        assert_eq!(
+            serde_json::to_value(DestroySessionResponse { destroyed: true }).unwrap(),
+            responses["destroySession"]
+        );
+        assert_eq!(serde_json::to_value(()).unwrap(), responses["unit"]);
+        assert_eq!(serde_json::json!(0), responses["applyDeltas"]);
+        assert_eq!(
+            serde_json::to_value(GeometryResponse {
+                device_left: -2,
+                device_top: 3,
+                device_width: 40,
+                device_height: 20,
+            })
+            .unwrap(),
+            responses["geometry"]
+        );
+        assert!(responses["geometryMissing"].is_null());
+        assert_eq!(
+            serde_json::to_value(WaitResponse {
+                status: "full",
+                frames: 2,
+                elapsed_ms: 4.5,
+            })
+            .unwrap(),
+            responses["settleFull"]
+        );
+        assert_eq!(
+            serde_json::to_value(WaitResponse {
+                status: "exhausted",
+                frames: 240,
+                elapsed_ms: 30_000.0,
+            })
+            .unwrap(),
+            responses["settleExhausted"]
+        );
+    }
+}

@@ -12,7 +12,7 @@ use super::job::{
 use super::region_resources::{EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk};
 use super::request::AcceptedExport;
 use super::{
-    export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
+    compute_node_export_geometry, export_encoded_format, parent_world_matrix,
     region_export_geometry, slice_raster_geometry, slice_region_base, ExportOutcome, ExportRequest,
     ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest, EXPORT_FORMAT_JPEG,
     PREVIEW_JPEG_QUALITY,
@@ -140,6 +140,16 @@ struct ExportStart {
 }
 
 impl RenderState {
+    /// Exact outward-aligned device rectangle used by raster export.
+    pub fn node_export_geometry(
+        &self,
+        id: u32,
+        scale: f32,
+        contents_only: bool,
+    ) -> Option<(i32, i32, i32, i32)> {
+        compute_node_export_geometry(&self.pool, &self.modifiers, id, scale, contents_only)
+    }
+
     /// ENQUEUE an offscreen export of node `id`'s subtree at `scale`× its world
     /// visual bounds, encoded as `format` (0 = PNG, 1 = JPEG @ `quality`). The
     /// bake reuses the same `paint_subtree` walk the tile raster runs, with
@@ -287,8 +297,10 @@ impl RenderState {
                 paint_clip: Some(raster_geometry.exact_clip),
             });
         }
-        let (origin_x, origin_y, w, h) = export_bounds(pool, modifiers, id, contents_only)?;
-        let (dw, dh) = export_device_size(w, h, scale)?;
+        let (device_left, device_top, dw, dh) =
+            compute_node_export_geometry(pool, modifiers, id, scale, contents_only)?;
+        let origin_x = device_left as f32 / scale;
+        let origin_y = device_top as f32 / scale;
         let parent_world = parent_world_matrix(pool, modifiers, id);
         let base = Matrix::scale((scale, scale))
             * Matrix::translate((-origin_x, -origin_y))

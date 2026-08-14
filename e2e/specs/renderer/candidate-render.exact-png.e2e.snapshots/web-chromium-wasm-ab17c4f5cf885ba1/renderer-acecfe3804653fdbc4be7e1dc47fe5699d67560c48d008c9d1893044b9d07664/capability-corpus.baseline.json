@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "targetId": "web-chromium-wasm",
+  "executionProfileKey": "web-chromium-wasm-ab17c4f5cf885ba1",
+  "visualBaselineKey": "web-chromium-wasm-ab17c4f5cf885ba1",
+  "renderer": {
+    "rendererId": "render-core",
+    "buildId": "sha256:bacee1d81e2d6c600b1f4a352aa9dba746903e953191e72151009d289f9143bc",
+    "backend": "wasm-webgl2",
+    "colorProfile": "srgb"
+  },
+  "artifact": {
+    "sourceSnapshotHash": "sha256:12c19f0e8ce9de68a7a3d819374f696c1271beb8723930021ac692c21d21a89c",
+    "rootIds": [
+      "frontier-render-capability-root"
+    ],
+    "width": 960,
+    "height": 640,
+    "sha256": "sha256:4b3acfa0b6ed594040f1d59b1ae85c9a62d31eb6ea7778ff3607188f52e0eec0"
+  }
+}

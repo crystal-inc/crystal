@@ -1,5 +1,6 @@
 import type { BaseNode, TextCreationProperties } from '@repo/engine/nodes';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
+import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
 
 export interface GeometryReadView {
   getNode(id: string): BaseNode | undefined;
@@ -45,6 +46,7 @@ export interface GeometryStageContext {
   readonly read: GeometryReadView;
   readonly affectedIds: ReadonlySet<string>;
   readonly previousContainerSizes: ReadonlyMap<string, GeometrySize>;
+  readonly environment?: GeometryProjectionEnvironment;
   readonly activeTextCreationProperties:
     | GeometryProjectionOptions['activeTextCreationProperties']
     | undefined;

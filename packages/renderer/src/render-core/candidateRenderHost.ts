@@ -1,0 +1,102 @@
+import type { ExportReport, ExportResult } from '@repo/engine/export';
+import type { SceneGraph } from '@repo/engine/scene';
+import type {
+  CandidateRendererIdentityV1,
+  CandidateRenderRequiredResourceV1,
+  CandidateRenderResourceAcknowledgementV1,
+  CandidateRenderSettleBudgetV1,
+  CandidateRenderSettleEvidenceV1,
+  CandidateRenderDiagnosticV1,
+  CandidateRenderRootSelectionV1,
+} from './candidateRenderContracts';
+import type { RasterExportNodeOptions } from './readback/ExportChannel';
+import type { FrozenSceneResourceSourceV1 } from './SceneResourceSource';
+import type { SceneRasterizerViewportV1 } from './SceneRasterizer';
+
+export interface SceneRasterizerRootBoundsV1 {
+  readonly rootId: string;
+  readonly bounds: { readonly width: number; readonly height: number };
+}
+
+export interface SceneRasterizerRegisterResourcesInputV1 {
+  readonly requiredResources: readonly CandidateRenderRequiredResourceV1[];
+  readonly source: FrozenSceneResourceSourceV1;
+  readonly signal: AbortSignal;
+  readonly remainingMs: number;
+}
+
+export interface SceneRasterizerApplySnapshotInputV1 {
+  readonly graph: SceneGraph;
+  readonly selection: CandidateRenderRootSelectionV1;
+  readonly viewport: SceneRasterizerViewportV1;
+  readonly signal: AbortSignal;
+  readonly remainingMs: number;
+}
+
+export interface SceneRasterizerApplySnapshotResultV1 {
+  readonly rootBounds: readonly SceneRasterizerRootBoundsV1[];
+  readonly diagnostics: readonly CandidateRenderDiagnosticV1[];
+}
+
+export interface SceneRasterizerSettleRenderInputV1 {
+  readonly budget: CandidateRenderSettleBudgetV1;
+  readonly signal: AbortSignal;
+}
+
+export interface SceneRasterizerHostReadinessV1 {
+  registerResources(
+    input: SceneRasterizerRegisterResourcesInputV1,
+  ):
+    | readonly CandidateRenderResourceAcknowledgementV1[]
+    | Promise<readonly CandidateRenderResourceAcknowledgementV1[]>;
+  applySnapshot(
+    input: SceneRasterizerApplySnapshotInputV1,
+  ):
+    | SceneRasterizerApplySnapshotResultV1
+    | Promise<SceneRasterizerApplySnapshotResultV1>;
+  settleRender(
+    input: SceneRasterizerSettleRenderInputV1,
+  ): CandidateRenderSettleEvidenceV1 | Promise<CandidateRenderSettleEvidenceV1>;
+}
+
+export interface SceneRasterizerOrderedRootExportV1 {
+  readonly rootId: string;
+  readonly pngBytes: Uint8Array;
+  readonly report: ExportReport;
+}
+
+export interface SceneRasterizerComposeResultV1 {
+  readonly pngBytes: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly diagnostics: readonly CandidateRenderDiagnosticV1[];
+}
+
+export interface SceneRasterizerExportChannelV1 {
+  exportNode(
+    nodeId: string,
+    options: RasterExportNodeOptions,
+  ): ExportResult | Promise<ExportResult>;
+}
+
+export interface SceneRasterizerCaptureV1 {
+  readonly exportChannel: SceneRasterizerExportChannelV1;
+  composePng(
+    roots: readonly SceneRasterizerOrderedRootExportV1[],
+    viewport: SceneRasterizerViewportV1,
+    signal: AbortSignal,
+  ): SceneRasterizerComposeResultV1 | Promise<SceneRasterizerComposeResultV1>;
+}
+
+export interface SceneRasterizerHostSessionV1 {
+  readonly renderer: CandidateRendererIdentityV1;
+  readonly readiness: SceneRasterizerHostReadinessV1;
+  readonly capture: SceneRasterizerCaptureV1;
+  dispose(): void | Promise<void>;
+}
+
+export interface SceneRasterizerHostFactoryV1 {
+  createSession(
+    signal: AbortSignal,
+  ): SceneRasterizerHostSessionV1 | Promise<SceneRasterizerHostSessionV1>;
+}

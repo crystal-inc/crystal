@@ -3132,6 +3132,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-metal",
  "objc2-quartz-core",
+ "sha2",
  "skia-safe",
 ]
 

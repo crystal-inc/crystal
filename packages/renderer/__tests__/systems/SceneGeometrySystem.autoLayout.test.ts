@@ -2,7 +2,14 @@ import { describe, it, expect, afterEach } from "vitest";
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode, type NodeComponents } from '@repo/engine/nodes';
 import { DEFAULT_LAYOUT_CONFIG, type LayoutConfig } from "@repo/engine/layout";
-import { SceneGeometrySystem } from "../../src/systems/SceneGeometryProjection";
+import {
+  SceneGeometryProjection,
+  SceneGeometrySystem,
+} from "../../src/systems/SceneGeometryProjection";
+import {
+  graphGeometryRead,
+  writeGeometryPlan,
+} from "../../src/systems/sceneGeometry/readPlan";
 import type { DirtyFlags } from "../../src/types";
 import {
   setActiveTextLayoutSource,
@@ -180,6 +187,79 @@ describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
     expect(after?.x).toBe(settled?.x);
     expect(after?.y).toBe(settled?.y);
     expect(dirty2.nodes.size).toBe(0);
+  });
+});
+
+describe("SceneGeometryProjection — wrapped alignSelf integration (EXT-2)", () => {
+  it("resolves wrapped lines and a per-child max alignment through the real pipeline", () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 140, height: 1 },
+      children: {
+        layout: {
+          ...DEFAULT_LAYOUT_CONFIG,
+          mode: "horizontal",
+          crossAxisAlign: "min",
+          paddingTop: 10,
+          paddingRight: 10,
+          paddingBottom: 10,
+          paddingLeft: 10,
+          gap: 10,
+          widthSizing: "fixed",
+          heightSizing: "hug",
+          wrap: true,
+        },
+      },
+    });
+    graph.addNode(frame);
+    const firstTall = createNode("rect", {
+      transform: { x: 500, y: 500, width: 60, height: 40 },
+    });
+    const firstShort = createNode("rect", {
+      transform: { x: 500, y: 500, width: 50, height: 20 },
+    });
+    const secondTall = createNode("rect", {
+      transform: { x: 500, y: 500, width: 70, height: 30 },
+    });
+    const secondPinned = createNode("rect", {
+      transform: { x: 500, y: 500, width: 40, height: 10 },
+      layoutChild: {
+        sizingAlongPrimary: "fixed",
+        sizingAlongCross: "fixed",
+        isAbsolute: false,
+        alignSelf: "max",
+      },
+    });
+    for (const child of [firstTall, firstShort, secondTall, secondPinned]) {
+      graph.addNode(child, frame.id);
+    }
+
+    const projection = new SceneGeometryProjection();
+    const first = projection.project(graphGeometryRead(graph));
+    expect(first.diagnostics).toEqual([]);
+    writeGeometryPlan(graph, first.patches);
+
+    expect(graph.getNode(firstTall.id)?.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+    expect(graph.getNode(firstShort.id)?.components.transform).toMatchObject({
+      x: 80,
+      y: 10,
+    });
+    expect(graph.getNode(secondTall.id)?.components.transform).toMatchObject({
+      x: 10,
+      y: 60,
+    });
+    expect(graph.getNode(secondPinned.id)?.components.transform).toMatchObject({
+      x: 90,
+      y: 80,
+    });
+    expect(graph.getNode(frame.id)?.components.transform.height).toBe(100);
+
+    const second = projection.project(graphGeometryRead(graph));
+    expect(second.diagnostics).toEqual([]);
+    expect(second.patches.size).toBe(0);
   });
 });
 

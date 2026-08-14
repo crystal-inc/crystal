@@ -37,6 +37,7 @@ import { checkCodepointsCovered } from '../harfbuzzjs/coverageCheck';
 import { getRegistered, getRegisteredAllSubsets } from '../harfbuzzjs/fontRegistry';
 import { resolveFallbackFont } from '../fonts/resolveFallbackFont';
 import type { UnwrappedRun } from '../wrap';
+import type { GeometryProjectionEnvironment } from '../../../geometry-projection/environment';
 
 /**
  * Split each UnwrappedRun into sub-runs grouped by grapheme cluster
@@ -44,7 +45,13 @@ import type { UnwrappedRun } from '../wrap';
  * unchanged. Runs with mixed coverage emit one sub-run per consecutive
  * same-font group.
  */
-export function splitRunsByCoverage(runs: readonly UnwrappedRun[]): UnwrappedRun[] {
+export function splitRunsByCoverage(
+  runs: readonly UnwrappedRun[],
+  environment?: GeometryProjectionEnvironment,
+): UnwrappedRun[] {
+  if (environment) {
+    return [...environment.resolveFontCoverageFallback(runs)];
+  }
   const out: UnwrappedRun[] = [];
   for (const run of runs) {
     if (run.text.length === 0) {

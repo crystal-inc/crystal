@@ -14,6 +14,11 @@ import type { WorkspacePage } from "../../doc/WorkspacePage";
 import { buildCandidateNode } from "./buildCandidateNode";
 import { createCandidateInstance } from "./createCandidateInstance";
 import {
+  assertAndApplyCandidateRootPlacement,
+  assertCandidatePlacementPlan,
+  CandidatePlacementError,
+} from "./candidatePlacementExecution";
+import {
   locateCollectionItem,
   resolveParagraphRange,
   resolveTextRange,
@@ -31,6 +36,7 @@ export function executePlan(
   afterOperationApplied?: (operationIndex: number) => void,
 ): void {
   const graph = page.sceneGraph;
+  let placementOrdinal = 0;
   for (const [operationIndex, operation] of plan.operations.entries()) {
     switch (operation.kind) {
       case "insertNode": {
@@ -205,6 +211,31 @@ export function executePlan(
           operation.modeId,
         );
         break;
+      case "placeCandidateRoot": {
+        const placement = plan.placement;
+        if (!placement) {
+          throw new CandidatePlacementError(
+            "placement-authority-violation",
+            "Placement operation has no prepared candidate-place authority",
+            operationIndex,
+          );
+        }
+        if (placementOrdinal === 0) {
+          assertCandidatePlacementPlan({
+            graph,
+            operations: placement.operations,
+            authority: placement.authority,
+          });
+        }
+        assertAndApplyCandidateRootPlacement({
+          graph,
+          operation,
+          authority: placement.authority,
+          expectedOrdinal: placementOrdinal,
+        });
+        placementOrdinal += 1;
+        break;
+      }
     }
     afterOperationApplied?.(operationIndex);
   }

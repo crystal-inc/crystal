@@ -46,8 +46,14 @@ src/
 │   ├── createImportedWorkspace.ts — createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
 │   └── candidate/            — validated, replayable candidate-operation batches
 │       ├── candidateOperation.ts — trust-boundary parsing, budgets, exact keys, and deep freeze
-│       ├── applyCandidateOperations.ts — isolated dry run followed by one labeled commit
+│       ├── applyCandidateOperations.ts — validate → isolated dry run → re-validate →
+│                                   atomic execution through `WorkspaceActionRunner` as one
+│                                   labeled undo step; frozen resources are re-hashed before use
 │       ├── createCandidateInstance.ts / nodeForestToCandidateOperations.ts — producers
+│       ├── postInsertEditContract.ts / postInsertEditPrivacyProjection.ts — strict bounded,
+│                                   content-free edit-batch wire contract and privacy projection
+│       ├── postInsertEditCapture.ts — consented local tracked transaction attribution,
+│                                   deterministic batching, retry, and lifecycle cleanup
 │       └── index.ts
 │
 ├── snapshots/                — canonical native scene data ⇄ a workspace
@@ -81,22 +87,56 @@ A cold doc gets a default `Page 1` plus a default lowercase `global` variable se
 
 Barrel exports from `./src/index.ts`:
 
-| Export                                                                                        | Purpose                                                       |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `WorkspaceDoc`, `WorkspaceDocOptions`                                                         | top-level composition                                         |
-| `workspaceDbName(id)`                                                                         | canonical IDB database name — `designer-workspace-${id}`      |
-| `WorkspacePage`                                                                               | per-page wrapper                                              |
-| `ValueSourceIndex`, `BoundNodeRef`                                                            | reverse index: referenced source path → nodes                 |
-| `ComponentRegistry`                                                                           | componentSet nodes per page                                   |
-| `Undo`, `UNDO_STACK_LIMIT`, `UndoEvent`, `UndoEventHandler`, `UndoEventType`, `UndoStackItem` | undo manager                                                  |
-| `AtomicError`                                                                                 | thrown by `doc.atomic` on rollback                            |
-| `atomicWithStackItemMeta(doc, label, patchMeta, fn)`                                          | atomic + caller-controlled stack-item meta patch (see Undo §) |
-| `Persistence`                                                                                 | y-indexeddb wrapper                                           |
-| `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                             | product workspace metadata and visits                         |
-| `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet`       | native snapshot hydration and variable-set resource mapping   |
-| candidate-operation parsers, applicators, and producers                                       | validated generator-to-workspace operation contract           |
+| Export | Purpose |
+| --- | --- |
+| `WorkspaceDoc`, `WorkspaceDocOptions`, `workspaceDbName(id)`, `WorkspacePage` | document composition |
+| `ValueSourceIndex`, `BoundNodeRef`, `ComponentRegistry` | cross-page indexes |
+| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)` | labeled undo and atomic writes |
+| `Persistence` | IndexedDB persistence |
+| `createLocalWorkspaceCatalog`, `WorkspaceCatalog` | product workspace metadata and visits |
+| `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet` | native snapshot hydration and variable-set resource mapping |
+| candidate-operation parsers, applicators, placement binders, commit contracts, and producers | validated generator-to-workspace contract |
+| `createPostInsertEditCaptureSession`, `parsePostInsertEditBatch`, `POST_INSERT_EDIT_BATCH_CONTRACT_HASH` | consented, bounded post-insert edit summaries |
+
+`candidate-place` is the only authority mode that can execute the
+`placeCandidateRoot` operation. Placement is not a parallel mutation path: it
+stays inside the shared candidate executor's **validate → isolated dry run →
+re-validate → atomic execute** invariant. `candidate-create` and
+`candidate-patch` reject every placement operation, and placement cannot widen
+ordinary candidate operations to mutate an existing parent or sibling.
+`assertAndApplyCandidateRootPlacement` is deliberately internal: the public
+barrel exposes read-only target validation/derivation, while every public
+placement mutation route funnels through `applyCandidateOperations`.
+
+A successful `bindCandidatePlacement` handoff returns both the frozen cumulative
+artifact and `cumulativeOperationsHash`. That hash covers the complete creation
+and placement operation sequence and is equal across repeated independent binds.
+Its parser, deep-freeze, and hash all consume the same bounded canonical
+descriptor snapshot; no live proxy value is reread after validation.
+It is distinct from `placementBinding.placementOperationHash` (the placement
+suffix only), from the artifact's source/snapshot references, and from the
+placement-binding hash.
 
 `SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
+
+### Post-insert edit observation
+
+Post-insert capture is an observational workspace boundary, not a mutation or
+selection authority. A session starts only after independently re-hashing the
+current page snapshot against an exact `CandidateCommitReceiptV1`, confirming
+every unique created root, and receiving explicit telemetry consent. It listens
+at the Yjs transaction boundary and includes only local tracked direct, undo,
+and redo changes attributable to those roots. Remote, ephemeral, bootstrap,
+selection/viewport, and outside-subtree writes are excluded.
+
+Serialized batches contain closed category/source/node counts, elapsed counts,
+and hashes of a projection limited to node identity/type/parent relation,
+component-key presence, finite geometry, and text-length buckets. Raw text,
+names, paint/material/resource/variable/plugin values, snapshots, node payloads,
+prompts, presentation order, and pick labels are never serialized or hashed.
+Delivery runs after the editor transaction and cannot roll back or block it;
+failed bounded batches remain retryable, while close, abort, destroy, root
+deletion, and exact limits detach observation idempotently.
 
 ## Testing subpath
 

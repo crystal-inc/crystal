@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { WorkspaceTesting } from '../src/testing';
 import { AtomicContext } from '../src/atomic/AtomicContext';
 import type { BaseNode } from '@repo/engine/nodes';
@@ -68,5 +68,45 @@ describe('AtomicContext', () => {
     ctx.rollback();
     expect(doc.undo.undoStackLength).toBe(0);
     await doc.destroy();
+  });
+
+  it('keeps outbound updates buffered until every local commit cleanup succeeds', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'ac-commit-cleanup-buffer' });
+    const page = doc.getPages()[0]!;
+    const broadcaster = { send: vi.fn() };
+    const beforeRollback = vi.fn();
+    const originalRemove = doc.undo.removeTrackedOrigin.bind(doc.undo);
+    let injected = false;
+    const removeSpy = vi
+      .spyOn(doc.undo, 'removeTrackedOrigin')
+      .mockImplementation((origin) => {
+        if (!injected) {
+          injected = true;
+          throw new Error('local cleanup failed');
+        }
+        originalRemove(origin);
+      });
+    const ctx = new AtomicContext(
+      'Buffered failure',
+      doc,
+      broadcaster,
+      undefined,
+      beforeRollback,
+    );
+
+    try {
+      ctx.open();
+      page.sceneGraph.addNode(rect('buffered-partial'));
+      expect(() => ctx.commit()).toThrow(/local cleanup failed/i);
+      expect(broadcaster.send).not.toHaveBeenCalled();
+
+      ctx.rollback();
+      expect(beforeRollback).toHaveBeenCalledOnce();
+      expect(broadcaster.send).not.toHaveBeenCalled();
+      expect(page.sceneGraph.getNode('buffered-partial')).toBeUndefined();
+    } finally {
+      removeSpy.mockRestore();
+      await doc.destroy();
+    }
   });
 });

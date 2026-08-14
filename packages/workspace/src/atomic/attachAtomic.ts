@@ -9,7 +9,12 @@ type AttachedAtomic = <T>(
   label: string,
   fn: () => T | Promise<T>,
   origin?: LocalOrigin,
+  hooks?: AttachedAtomicHooks,
 ) => Promise<T>;
+
+interface AttachedAtomicHooks {
+  readonly beforeRollback?: () => void;
+}
 
 const attachedAtomics = new WeakMap<WorkspaceDoc, AttachedAtomic>();
 
@@ -19,6 +24,7 @@ export function runAttachedAtomic<T>(
   label: string,
   origin: LocalOrigin,
   fn: () => T | Promise<T>,
+  hooks: AttachedAtomicHooks = {},
 ): Promise<T> {
   const atomic = attachedAtomics.get(doc);
   if (!atomic) {
@@ -33,7 +39,7 @@ export function runAttachedAtomic<T>(
     doc: devTraceObjectId(doc, 'doc'),
     actionId: 'actionId' in origin ? origin.actionId : null,
   }));
-  return atomic(label, fn, origin);
+  return atomic(label, fn, origin, hooks);
 }
 
 /**
@@ -66,6 +72,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     label: string,
     fn: () => T | Promise<T>,
     origin?: LocalOrigin,
+    hooks: AttachedAtomicHooks = {},
   ): Promise<T> {
     devTrace('atomic.run.begin', () => ({
       runtimeId,
@@ -73,7 +80,13 @@ export function attachAtomic(doc: WorkspaceDoc): void {
       doc: devTraceObjectId(doc, 'doc'),
       actionId: origin && 'actionId' in origin ? origin.actionId : null,
     }));
-    const ctx = new AtomicContext(label, doc, null, origin);
+    const ctx = new AtomicContext(
+      label,
+      doc,
+      null,
+      origin,
+      hooks.beforeRollback ?? null,
+    );
     // Phase 1: open. If this throws, no state was mutated and `activeAtomic`
     // was never set — surface the error directly. rolledBack=false because
     // there were no writes to revert.
@@ -105,11 +118,21 @@ export function attachAtomic(doc: WorkspaceDoc): void {
         label,
         cause,
       }));
-      ctx.rollback(() => {
-        for (const callback of rollbackCallbacks) callback();
-      });
+      let rollbackFailure: unknown;
+      try {
+        ctx.rollback(() => {
+          for (const callback of rollbackCallbacks) callback();
+        });
+      } catch (rollbackCause) {
+        rollbackFailure = rollbackCause;
+      }
       devTrace('atomic.run.rolled-back', () => ({ runtimeId, label }));
-      throw new AtomicError(label, cause, true);
+      throw new AtomicError(
+        label,
+        cause,
+        rollbackFailure === undefined,
+        rollbackFailure === undefined ? [] : [rollbackFailure],
+      );
     } finally {
       activeAtomic = null;
       activeRollbackCallbacks = null;
@@ -121,6 +144,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     label: string,
     fn: () => T | Promise<T>,
     origin?: LocalOrigin,
+    hooks: AttachedAtomicHooks = {},
   ): Promise<T> => {
     if (activeAtomic !== null) {
       devTrace('atomic.reentrant-bypass', () => ({ runtimeId, label }));
@@ -130,7 +154,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
       return Promise.resolve(fn());
     }
     devTrace('atomic.queued', () => ({ runtimeId, label }));
-    return queue.enqueue(() => runAtomic(label, fn, origin));
+    return queue.enqueue(() => runAtomic(label, fn, origin, hooks));
   };
   attachedAtomics.set(doc, atomic);
   doc.atomic = (label, fn) => atomic(label, fn);
