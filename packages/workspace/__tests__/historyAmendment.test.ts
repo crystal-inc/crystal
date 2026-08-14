@@ -22,6 +22,91 @@ function rect(id: string): BaseNode {
 }
 
 describe('history amendment receipts', () => {
+  it('keeps a throwing initial apply attached for later reversal', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'receipt-apply-error' });
+    const page = doc.getPages()[0]!;
+    const action = await new WorkspaceActionRunner(doc).run(
+      'Create node',
+      (mutation) => mutation.scene(page.id).addNode(rect('created')),
+    );
+    if (!action.ok) throw new Error('action failed');
+    const receipt = doc.createHistoryReceipt(action.origin);
+    const applyError = new Error('apply failed');
+    const revert = vi.fn();
+
+    expect(() =>
+      receipt.amend({
+        apply: () => {
+          throw applyError;
+        },
+        revert,
+      }),
+    ).toThrow(applyError);
+    await doc.undo.undoAsync();
+
+    expect(revert).toHaveBeenCalledOnce();
+    await doc.destroy();
+  });
+
+  it('finishes every amendment in order and reports the first undo/redo error', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'receipt-errors' });
+    const page = doc.getPages()[0]!;
+    const action = await new WorkspaceActionRunner(doc).run(
+      'Create node',
+      (mutation) => mutation.scene(page.id).addNode(rect('created')),
+    );
+    if (!action.ok) throw new Error('action failed');
+    const receipt = doc.createHistoryReceipt(action.origin);
+    const events: string[] = [];
+    const firstUndoError = new Error('first undo error');
+    const laterUndoError = new Error('later undo error');
+    const firstRedoError = new Error('first redo error');
+    const laterRedoError = new Error('later redo error');
+    let throwOnHistory = false;
+
+    receipt.amend({
+      apply: () => events.push('apply-a'),
+      revert: () => {
+        events.push('revert-a');
+        if (throwOnHistory) throw laterUndoError;
+      },
+    });
+    receipt.amend({
+      apply: () => {
+        events.push('apply-b');
+        if (throwOnHistory) throw firstRedoError;
+      },
+      revert: () => {
+        events.push('revert-b');
+        if (throwOnHistory) throw firstUndoError;
+      },
+    });
+    receipt.amend({
+      apply: () => {
+        events.push('apply-c');
+        if (throwOnHistory) throw laterRedoError;
+      },
+      revert: () => events.push('revert-c'),
+    });
+    events.length = 0;
+    throwOnHistory = true;
+
+    await expect(doc.undo.undoAsync()).rejects.toBe(firstUndoError);
+    expect(events).toEqual(['revert-c', 'revert-b', 'revert-a']);
+    expect(page.sceneGraph.getNode('created')).toBeUndefined();
+
+    events.length = 0;
+    await expect(doc.undo.redoAsync()).rejects.toBe(firstRedoError);
+    expect(events).toEqual(['apply-a', 'apply-b', 'apply-c']);
+    expect(page.sceneGraph.getNode('created')).toBeDefined();
+
+    events.length = 0;
+    throwOnHistory = false;
+    await expect(doc.undo.undoAsync()).resolves.toBeUndefined();
+    expect(events).toEqual(['revert-c', 'revert-b', 'revert-a']);
+    await doc.destroy();
+  });
+
   it('reuses one receipt capability for an exact history item', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'receipt-reused' });
     const page = doc.getPages()[0]!;

@@ -125,6 +125,8 @@ export class Undo {
     NativeUndoStackItem,
     HistoryReceipt
   >();
+  private pendingHistoryError: unknown;
+  private hasPendingHistoryError = false;
   private scheduleHistoryAction: HistoryActionScheduler = (action) => {
     action();
     return Promise.resolve();
@@ -177,8 +179,15 @@ export class Undo {
           ? [...sidecar.amendments].reverse()
           : sidecar.amendments;
       for (const amendment of amendments) {
-        if (event.type === 'undo') amendment.revert();
-        else amendment.apply();
+        try {
+          if (event.type === 'undo') amendment.revert();
+          else amendment.apply();
+        } catch (error) {
+          if (!this.hasPendingHistoryError) {
+            this.pendingHistoryError = error;
+            this.hasPendingHistoryError = true;
+          }
+        }
       }
     });
   }
@@ -231,8 +240,8 @@ export class Undo {
     if (!this.manager.undoStack.includes(state.currentItem)) {
       throw new Error('History receipt does not refer to an applied undo item');
     }
-    amendment.apply();
     state.amendments.push(amendment);
+    amendment.apply();
   }
 
   /** Register a transient origin with the UndoManager so a transaction using
@@ -274,17 +283,33 @@ export class Undo {
 
   /** Awaitable form for callers that need to observe queue contention. */
   undoAsync(): Promise<void> {
-    return this.scheduleHistoryAction(() => this.manager.undo());
+    return this.scheduleHistoryAction(() =>
+      this.runHistoryAction(() => this.manager.undo()),
+    );
   }
 
   /** Awaitable form for callers that need to observe queue contention. */
   redoAsync(): Promise<void> {
-    return this.scheduleHistoryAction(() => this.manager.redo());
+    return this.scheduleHistoryAction(() =>
+      this.runHistoryAction(() => this.manager.redo()),
+    );
   }
 
   /** @internal Rollback already owns the action queue and must never re-enqueue. */
   undoImmediately(): void {
-    this.manager.undo();
+    this.runHistoryAction(() => this.manager.undo());
+  }
+
+  /** Delay amendment callback failures until Yjs has cleared currStackItem. */
+  private runHistoryAction(action: () => void): void {
+    this.pendingHistoryError = undefined;
+    this.hasPendingHistoryError = false;
+    action();
+    if (!this.hasPendingHistoryError) return;
+    const error = this.pendingHistoryError;
+    this.pendingHistoryError = undefined;
+    this.hasPendingHistoryError = false;
+    throw error;
   }
 
   /**
