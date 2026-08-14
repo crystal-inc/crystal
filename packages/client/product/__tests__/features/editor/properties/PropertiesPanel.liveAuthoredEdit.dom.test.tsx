@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { WorldTransformCache, type Point } from '@repo/engine/geometry';
+import {
+  canonicalLinearSegment,
+  WorldTransformCache,
+  type Point,
+} from '@repo/engine/geometry';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import {
@@ -486,4 +490,110 @@ describe('PropertiesPanel — live authored edits', () => {
       height: 120,
     });
   });
+
+  it.each([
+    ['line', 'release'],
+    ['arrow', 'Escape'],
+    ['line', 'pointercancel'],
+  ] as const)(
+    'keeps held %s creation synchronized through %s and one-step undo/redo',
+    async (subTool, terminal) => {
+      const rendered = await renderWithDoc(<CreationSurfaces />, {
+        setup: (doc) => {
+          const page = doc.getPages()[0]!;
+          attachSceneGraph(page.sceneGraph);
+          useActivePageStore.setState({ activePageId: page.id });
+          useViewportStore.setState({ x: 0, y: 0, scale: 1 });
+          useToolStore.getState().setSubTool('shapes', subTool);
+        },
+      });
+      const graph = rendered.doc.getPages()[0]!.sceneGraph;
+      const context = interactionContext(
+        createStateProvider(),
+        graph,
+        new WorldTransformCache(),
+        presenceProvider,
+      );
+      setCurrentLocalScene(context.localScene);
+      const handler = new CreationHandler();
+      activeHandler = handler;
+      handler.init(context);
+      const start = { x: 10, y: 10 };
+      const threshold = { x: 60, y: 80 };
+      const held = { x: 110, y: 130 };
+      const firstGeometry = canonicalLinearSegment(start, threshold);
+      const finalGeometry = canonicalLinearSegment(start, held);
+
+      act(() => {
+        handler.onPointerDown(pointer('pointerdown', start), context.canvas);
+        handler.onPointerMove(pointer('pointermove', threshold), context.canvas);
+        handler.onPointerMove(pointer('pointermove', held), context.canvas);
+      });
+
+      await waitFor(() => expect(graph.getAllNodes().size).toBe(1));
+      const created = [...graph.getAllNodes().values()][0]!;
+      await waitFor(() => {
+        expect(
+          screen
+            .getByRole('treeitem', { name: created.name })
+            .getAttribute('aria-selected'),
+        ).toBe('true');
+        expect(Number(inputValue('Width'))).toBe(
+          Math.round(finalGeometry.transform.width),
+        );
+        expect(Number(inputValue('Rotation'))).toBe(
+          Math.round(finalGeometry.transform.rotation),
+        );
+      });
+      expect(created.components.transform).toEqual(firstGeometry.transform);
+      expect(created.components.points?.points).toEqual(firstGeometry.points);
+
+      const chrome = new ChromeProducer(context, (text, fontSize) => ({
+        width: text.length * fontSize,
+        height: fontSize,
+      })).build();
+      expect(chrome.selection).toHaveLength(1);
+      expect(chrome.selection[0]?.isPrimary).toBe(true);
+      expect(chrome.selection[0]?.bbox.w).toBeCloseTo(
+        finalGeometry.transform.width,
+        10,
+      );
+      expect(chrome.selection[0]?.bbox.h).toBeCloseTo(
+        finalGeometry.transform.height,
+        10,
+      );
+
+      await act(async () => {
+        if (terminal === 'release') {
+          await handler.onPointerUp(pointer('pointerup', held), context.canvas);
+        } else if (terminal === 'Escape') {
+          await handler.onEscape({
+            pointerEvent: pointer('pointerup', held),
+            canvas: context.canvas,
+          }).task;
+        } else {
+          await handler.onPointerUp(
+            pointer('pointercancel', held),
+            context.canvas,
+          );
+        }
+      });
+      expect(graph.getNode(created.id)?.components.transform).toEqual(
+        finalGeometry.transform,
+      );
+      expect(graph.getNode(created.id)?.components.points?.points).toEqual(
+        finalGeometry.points,
+      );
+
+      await act(async () => rendered.doc.undo.undoAsync());
+      expect(graph.getNode(created.id)).toBeUndefined();
+      await act(async () => rendered.doc.undo.redoAsync());
+      expect(graph.getNode(created.id)?.components.transform).toEqual(
+        finalGeometry.transform,
+      );
+      expect(graph.getNode(created.id)?.components.points?.points).toEqual(
+        finalGeometry.points,
+      );
+    },
+  );
 });

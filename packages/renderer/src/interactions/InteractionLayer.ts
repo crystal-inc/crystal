@@ -32,7 +32,7 @@ export interface InputHandler extends EnginePlugin {
     reason: InteractionCancelReason,
     event?: PointerEvent,
     canvas?: HTMLCanvasElement,
-  ): void;
+  ): void | Promise<void>;
   isInteractionActive(): boolean;
   isEscapeActive(): boolean;
 }
@@ -71,7 +71,7 @@ export abstract class BaseInputHandler implements InputHandler {
     _reason: InteractionCancelReason,
     event?: PointerEvent,
     canvas?: HTMLCanvasElement,
-  ): void {
+  ): void | Promise<void> {
     if (!event || !canvas) return;
     const normalized =
       event.type === 'pointercancel'
@@ -84,7 +84,7 @@ export abstract class BaseInputHandler implements InputHandler {
             button: event.button,
             buttons: event.buttons,
           });
-    this.onPointerUp(normalized, canvas);
+    return this.onPointerUp(normalized, canvas);
   }
   isInteractionActive(): boolean {
     return false;
@@ -316,8 +316,11 @@ export class InteractionLayer extends EngineLayer {
       graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
     }));
     this.clearActive();
-    if (handler)
-      handler.onCancel(reason, cancellationEvent, canvas ?? undefined);
+    if (handler) {
+      this.track(
+        handler.onCancel(reason, cancellationEvent, canvas ?? undefined),
+      );
+    }
   }
 
   async beginReset(): Promise<void> {

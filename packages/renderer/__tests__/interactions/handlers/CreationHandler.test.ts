@@ -26,6 +26,7 @@ import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
 import type { CanvasStateProvider } from '../../../src/types';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 import type { EscapeContext } from '../../../src/interactions/InteractionLayer';
+import type { InteractionCancelReason } from '../../../src/interactions/InteractionLayer';
 import { nodeIdsFromTargets, nodeSelection } from '../../_sceneSelection';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
@@ -58,6 +59,8 @@ function deferred(): {
  */
 function makeHarness(options: HarnessOptions = {}) {
   const graph = createStandaloneSceneGraph();
+  const otherGraph = createStandaloneSceneGraph();
+  let activeGraph = graph;
   const localScene = new LocalScene(graph);
   const spatialIndex = new SpatialIndex();
   const selectedIds = new Set<string>();
@@ -105,7 +108,7 @@ function makeHarness(options: HarnessOptions = {}) {
   const state = {
     getActiveTool: () => active,
     getViewport: () => viewport,
-    getGraph: () => graph,
+    getGraph: () => activeGraph,
     getSelection: () => nodeSelection(selectedIds),
     getCreationProperties,
     commit,
@@ -146,6 +149,7 @@ function makeHarness(options: HarnessOptions = {}) {
   return {
     handler,
     graph,
+    otherGraph,
     localScene,
     commit,
     commitEphemeral,
@@ -160,6 +164,9 @@ function makeHarness(options: HarnessOptions = {}) {
     },
     setViewport: (next: typeof viewport) => {
       viewport = next;
+    },
+    setGraph: (next: TestGraph) => {
+      activeGraph = next;
     },
     setTextCreationProperties: (next: TextCreationProperties) => {
       textCreationProperties = next;
@@ -446,7 +453,8 @@ describe('CreationHandler — authored viewport-box creation', () => {
     // Exactly one atomic commit, labeled.
     expect(h.commit).toHaveBeenCalledTimes(1);
     expect(h.commit.mock.calls[0]![0]).toBe('Create rect');
-    expect(h.commitEphemeral).toHaveBeenCalledTimes(1);
+    expect(h.commitEphemeral).not.toHaveBeenCalled();
+    expect(h.amendHistory).toHaveBeenCalledTimes(1);
 
     // One real node at the final size.
     const nodes = [...h.graph.getAllNodes().values()];
@@ -579,6 +587,111 @@ describe('CreationHandler — authored viewport-box creation', () => {
 
     expect(h.graph.getAllNodes().size).toBe(1);
     expect(h.localScene.isEmpty()).toBe(true);
+    expect(h.amendHistory).toHaveBeenCalledTimes(1);
+    expect(h.presence.getLocalPresence()).toBeNull();
+  });
+
+  it.each<InteractionCancelReason>([
+    'pointer-cancel',
+    'lost-capture',
+    'window-blur',
+    'page-hidden',
+    'context-changed',
+    'reset',
+    'destroy',
+  ])('settles the latest valid authored geometry on %s', async (reason) => {
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+    h.handler.onPointerMove(move(110, 130), canvas);
+
+    await h.handler.onCancel(reason, cancel(110, 130), canvas);
+
+    const node = [...h.graph.getAllNodes().values()][0]!;
+    expect(node.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 100,
+      height: 120,
+    });
+    expect(h.amendHistory).toHaveBeenCalledTimes(1);
+    expect(h.presence.getLocalPresence()).toBeNull();
+  });
+
+  it('settles into the graph captured at threshold when active context changes', async () => {
+    const pending = deferred();
+    h = makeHarness({
+      commitImplementation: async (_label, action, graph) => {
+        await pending.promise;
+        action(graph);
+      },
+    });
+    h.setTool('shapes', 'arrow');
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+    h.handler.onPointerMove(move(110, 130), canvas);
+    h.setGraph(h.otherGraph);
+
+    const terminal = h.handler.onCancel(
+      'context-changed',
+      cancel(110, 130),
+      canvas,
+    );
+    pending.resolve();
+    await terminal;
+
+    const node = [...h.graph.getAllNodes().values()][0]!;
+    expectCanonicalSegment(node, { x: 10, y: 10 }, { x: 110, y: 130 });
+    expect(h.otherGraph.getAllNodes().size).toBe(0);
+    expect(h.amendHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('coalesces racing release, Escape, cancellation, and destruction into one settle', async () => {
+    const pending = deferred();
+    h = makeHarness({
+      commitImplementation: async (_label, action, graph) => {
+        await pending.promise;
+        action(graph);
+      },
+    });
+    h.setTool('shapes', 'line');
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+    h.handler.onPointerMove(move(110, 130), canvas);
+
+    const release = h.handler.onPointerUp(up(110, 130), canvas);
+    const escape = h.handler.onEscape(escapeContext(canvas, 110, 130)).task;
+    const cancelTask = h.handler.onCancel(
+      'window-blur',
+      cancel(110, 130),
+      canvas,
+    );
+    h.handler.destroy();
+    pending.resolve();
+    await Promise.all([release, escape, cancelTask]);
+
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.amendHistory).toHaveBeenCalledTimes(1);
+    expect(h.graph.getAllNodes().size).toBe(1);
+    expect(h.presence.getLocalPresence()).toBeNull();
+    expect(h.localScene.isEmpty()).toBe(true);
+  });
+
+  it('settles an authored node when the handler itself is destroyed', async () => {
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+    h.handler.onPointerMove(move(110, 130), canvas);
+
+    h.handler.destroy();
+    await vi.waitFor(() => expect(h.amendHistory).toHaveBeenCalledTimes(1));
+
+    const node = [...h.graph.getAllNodes().values()][0]!;
+    expect(node.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 100,
+      height: 120,
+    });
+    expect(h.presence.getLocalPresence()).toBeNull();
   });
 
   it('a rejected Escape commit cleans the ghost and cannot be duplicated by pointerup', async () => {
@@ -601,7 +714,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.localScene.isEmpty()).toBe(true);
   });
 
-  it('pointercancel mid-draw removes the ghost and creates no node', async () => {
+  it('pointercancel preserves the authored node at its latest valid geometry', async () => {
     h.setTool('shapes', 'line');
     h.handler.onPointerDown(down(10, 10), canvas);
     h.handler.onPointerMove(move(60, 80), canvas);
@@ -609,8 +722,11 @@ describe('CreationHandler — authored viewport-box creation', () => {
     await h.handler.onPointerUp(cancel(60, 80), canvas);
 
     expect(h.localScene.isEmpty()).toBe(true);
-    expect(h.graph.getAllNodes().size).toBe(0);
-    expect(h.commit).not.toHaveBeenCalled();
+    const node = [...h.graph.getAllNodes().values()][0]!;
+    expect(h.graph.getAllNodes().size).toBe(1);
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.amendHistory).toHaveBeenCalledTimes(1);
+    expectCanonicalSegment(node, { x: 10, y: 10 }, { x: 60, y: 80 });
   });
 
   it('a plain rectangle click commits a centered dynamic box', async () => {
@@ -705,7 +821,7 @@ describe('CreationHandler — point-to-point (line)', () => {
       end: { x: 20, y: 10 },
     },
   ])(
-    'previews and atomically commits a canonical $name',
+    'authors, solely selects, and live-previews a canonical $name',
     async ({ subTool, start, end }) => {
       const h = makeHarness();
       h.setTool('shapes', subTool);
@@ -714,33 +830,42 @@ describe('CreationHandler — point-to-point (line)', () => {
       h.handler.onPointerDown(down(start.x, start.y), canvas);
       h.handler.onPointerMove(move(end.x, end.y), canvas);
 
-      expect(h.graph.getAllNodes().size).toBe(0);
-      expect(h.commit).not.toHaveBeenCalled();
-      const ghostIds = [...h.localScene.ghostIds()];
-      expect(ghostIds).toHaveLength(1);
-      const ghost = h.localScene.getNode(ghostIds[0]!)!;
-      expect(ghost.type).toBe(subTool);
-      expectCanonicalSegment(ghost, start, end);
-
-      await h.handler.onPointerUp(up(end.x, end.y), canvas);
-
+      expect(h.graph.getAllNodes().size).toBe(1);
       expect(h.commit).toHaveBeenCalledTimes(1);
-      expect(h.commit).toHaveBeenCalledWith(
-        `Create ${subTool}`,
-        expect.any(Function),
-      );
-      const nodes = [...h.graph.getAllNodes().values()];
-      expect(nodes).toHaveLength(1);
-      const node = nodes[0]!;
+      const node = [...h.graph.getAllNodes().values()][0]!;
       expect(node.type).toBe(subTool);
       expectCanonicalSegment(node, start, end);
+      expect(h.select).toHaveBeenLastCalledWith([nodeSceneTarget(node.id)]);
+      expect(h.localScene.isEmpty()).toBe(true);
+
+      const laterEnd = { x: end.x + 30, y: end.y + 20 };
+      h.handler.onPointerMove(move(laterEnd.x, laterEnd.y), canvas);
+
+      expect(h.commit).toHaveBeenCalledTimes(1);
+      expect(h.commitEphemeral).not.toHaveBeenCalled();
+      expectCanonicalSegment(h.graph.getNode(node.id)!, start, end);
+      const effective = h.presence.getLocalPresence()?.overrides.get(node.id);
+      expect(effective?.points?.points).toEqual(
+        canonicalLinearSegment(start, laterEnd).points,
+      );
+      expect(effective?.transform).toMatchObject(
+        canonicalLinearSegment(start, laterEnd).transform,
+      );
+
+      await h.handler.onPointerUp(up(laterEnd.x, laterEnd.y), canvas);
+
+      expect(h.commit).toHaveBeenCalledTimes(1);
+      expect(h.commitEphemeral).not.toHaveBeenCalled();
+      expect(h.amendHistory).toHaveBeenCalledTimes(1);
+      const nodes = [...h.graph.getAllNodes().values()];
+      expect(nodes).toHaveLength(1);
+      expectCanonicalSegment(nodes[0]!, start, laterEnd);
       if (subTool === 'arrow') {
-        expect(node.components.arrowheads).toEqual({
+        expect(nodes[0]!.components.arrowheads).toEqual({
           startArrowhead: 'none',
           endArrowhead: 'arrow',
         });
       }
-      expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(node.id)]);
       expect(h.setActiveTool).toHaveBeenCalledWith('move');
       expect(h.localScene.isEmpty()).toBe(true);
     },
