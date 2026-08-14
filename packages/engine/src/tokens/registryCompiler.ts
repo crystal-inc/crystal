@@ -208,6 +208,40 @@ function validatesColorModifier(
   );
 }
 
+export type TokenValueSourceExpectation = readonly [
+  source: string,
+  expectedType: string,
+];
+
+export function tokenValueSourceExpectations(
+  definition: TokenRegistryDefinition,
+  value: TokenValue,
+): TokenValueSourceExpectation[] {
+  const source =
+    'source' in value && typeof value.source === 'string' ? value.source : null;
+  const expectations: TokenValueSourceExpectation[] = [];
+  if (source !== null) {
+    expectations.push([source, definition.type]);
+    if ('modifier' in value && value.modifier) {
+      expectations.push([value.modifier.value, 'number']);
+      if (value.modifier.type === 'mix') {
+        expectations.push([value.modifier.color, 'color']);
+      }
+    }
+  } else if ('parts' in value && definition.value.kind === 'composite') {
+    const parts = Array.isArray(value.parts) ? value.parts : [value.parts];
+    for (const part of parts) {
+      for (const field of definition.value.fields) {
+        const fieldSource = (part as Record<string, unknown>)[field.key];
+        if (typeof fieldSource === 'string') {
+          expectations.push([fieldSource, field.type]);
+        }
+      }
+    }
+  }
+  return expectations;
+}
+
 function contextFreeSourceResolves(type: string, source: string): boolean {
   if (isEmptyTokenSource(type, source)) return true;
   const parsed = parseSource(source, type as VariableType);
@@ -220,37 +254,9 @@ function contextFreeDefaultResolves(
   definition: TokenRegistryDefinition,
   value: TokenValue,
 ): boolean {
-  if ('source' in value && typeof value.source === 'string') {
-    if (!contextFreeSourceResolves(definition.type, value.source)) return false;
-    if ('modifier' in value && value.modifier) {
-      if (!contextFreeSourceResolves('number', value.modifier.value)) {
-        return false;
-      }
-      if (
-        value.modifier.type === 'mix' &&
-        !contextFreeSourceResolves('color', value.modifier.color)
-      ) {
-        return false;
-      }
-    }
-    return true;
-  }
-  if (!('parts' in value) || definition.value.kind !== 'composite') {
-    return false;
-  }
-  const parts = Array.isArray(value.parts) ? value.parts : [value.parts];
-  for (const part of parts) {
-    for (const field of definition.value.fields) {
-      const source = (part as Record<string, unknown>)[field.key];
-      if (
-        typeof source === 'string' &&
-        !contextFreeSourceResolves(field.type, source)
-      ) {
-        return false;
-      }
-    }
-  }
-  return true;
+  return tokenValueSourceExpectations(definition, value).every(
+    ([source, expectedType]) => contextFreeSourceResolves(expectedType, source),
+  );
 }
 
 export function isValidTokenValue(

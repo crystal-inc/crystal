@@ -3,6 +3,7 @@ import { COMPILED_TOKEN_REGISTRY } from './registry';
 import {
   isEmptyTokenSource,
   isValidTokenValue,
+  tokenValueSourceExpectations,
   type TokenRegistryDefinition,
 } from './registryCompiler';
 import { resolveVariableValue } from '../variables/resolution';
@@ -43,37 +44,6 @@ function invalidSource<Type extends TokenType>(
   };
 }
 
-type SourceExpectation = readonly [source: string, expectedType: TokenType];
-
-function sourceExpectationsFor(
-  value: TokenValue,
-  definition: TokenRegistryDefinition,
-): SourceExpectation[] {
-  const source =
-    'source' in value && typeof value.source === 'string' ? value.source : null;
-  const expectations: SourceExpectation[] = [];
-  if (source !== null) {
-    expectations.push([source, definition.type as TokenType]);
-    if ('modifier' in value && value.modifier) {
-      expectations.push([value.modifier.value, 'number']);
-      if (value.modifier.type === 'mix') {
-        expectations.push([value.modifier.color, 'color']);
-      }
-    }
-  } else if ('parts' in value && definition.value.kind === 'composite') {
-    const parts = Array.isArray(value.parts) ? value.parts : [value.parts];
-    for (const part of parts) {
-      for (const field of definition.value.fields) {
-        const fieldSource = (part as Record<string, unknown>)[field.key];
-        if (typeof fieldSource === 'string') {
-          expectations.push([fieldSource, field.type as TokenType]);
-        }
-      }
-    }
-  }
-  return expectations;
-}
-
 function referencesAreValid(
   value: TokenValue,
   definition: TokenRegistryDefinition,
@@ -81,9 +51,9 @@ function referencesAreValid(
   visiting = new Set<string>(),
   validated = new Set<string>(),
 ): boolean {
-  for (const [authoredSource, expectedType] of sourceExpectationsFor(
-    value,
+  for (const [authoredSource, expectedType] of tokenValueSourceExpectations(
     definition,
+    value,
   )) {
     for (const referencedPath of findReferences(authoredSource)) {
       const referencedValue = values?.get(referencedPath);
