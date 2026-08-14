@@ -558,7 +558,7 @@ export function resolveInstanceLayer(
   const activeVariants = new Set<string>();
 
   while (remaining.length > 0) {
-    const cycleKey = `${scope.source.address.pageId}:${scope.source.address.nodeId}:${scope.variantId}`;
+    const cycleKey = variantSourceKey(scope);
     if (activeVariants.has(cycleKey)) return undefined;
     activeVariants.add(cycleKey);
 

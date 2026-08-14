@@ -104,6 +104,8 @@ pub(crate) struct AssetStore {
     pin_registry: PinRegistry,
     #[cfg(test)]
     export_snapshot_touches: AtomicUsize,
+    #[cfg(test)]
+    export_entry_mut_touches: AtomicUsize,
 }
 
 impl AssetStore {
@@ -119,6 +121,8 @@ impl AssetStore {
             pin_registry,
             #[cfg(test)]
             export_snapshot_touches: AtomicUsize::new(0),
+            #[cfg(test)]
+            export_entry_mut_touches: AtomicUsize::new(0),
         }
     }
 
@@ -244,7 +248,22 @@ impl AssetStore {
     }
 
     pub(crate) fn get_mut(&mut self, id: &u32) -> Option<&mut AssetEntry> {
+        #[cfg(test)]
+        self.export_entry_mut_touches
+            .fetch_add(1, Ordering::Relaxed);
         self.entries.get_mut(id)
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn reset_export_entry_mut_touches_for_test(&self) {
+        self.export_entry_mut_touches.store(0, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn export_entry_mut_touches_for_test(&self) -> usize {
+        self.export_entry_mut_touches.load(Ordering::Relaxed)
     }
 
     pub(crate) fn values(&self) -> impl Iterator<Item = &AssetEntry> {

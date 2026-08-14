@@ -12,20 +12,12 @@
 //! cost (paint), and one atomic tail (encode — 2–4 ms as JPEG, 15–19 ms if a user
 //! asked for PNG).
 //!
-//! THE ASSET PASS IS BUDGETED INSIDE `Prepare` AND `Paint` — it has no phase, but
-//! it does have a deadline. It measures 0.00 ms on every bench scene, and that
-//! figure is worth nothing: NO bench fixture registers an asset (the fixtures are
-//! scene deltas; image bytes travel a separate registration channel), so the
-//! measurement is a failed hash lookup per id, not a decode. What the pass
-//! actually does is `ensure_cpu_source` — `Image::from_encoded`, the crate's ONLY
-//! decode site, 60–326 ms per image — and it is reached with everything to decode
-//! on this branch's headline caller every time: the web preview baker registers
-//! ENCODED bytes and starts the region export without a `render()` in between, so
-//! the first `Prepare` step that gets past the walk faces a whole workspace of
-//! undecoded images. `materialize_assets` therefore bounds itself the way the
-//! render path's own decode loop does (`upgrade_budget_exhausted`, FIX #22):
-//! first decode of a call always proceeds, the rest are deadline-gated, and the
-//! phase does not advance while any remain.
+//! ASSET SNAPSHOTTING IS BUDGETED INSIDE `Prepare`: one selected registration is
+//! admitted, copied and decoded before the cursor advances, then the deadline is
+//! checked. The resulting `AssetStore` belongs only to the export job; frame-side
+//! CPU eviction touches `RenderState.assets`, never this immutable snapshot. Paint
+//! therefore reads the retained rasters directly instead of repeatedly sweeping
+//! the complete dependency list.
 //!
 //! PAINT DIVISIBILITY IS A PROPERTY OF THE DOCUMENT, NOT A GUARANTEE THIS CODE
 //! MAKES. The paint phase yields between ROOTS — [`EXPORT_PAINT_ROOTS_PER_SLICE`]
@@ -46,7 +38,7 @@
 //! content, 35.2 ms in a single step rather than the 0.06 ms its widest slice
 //! actually takes — and no slice size can divide a unit that is already one root.
 //!
-//! TO RE-MEASURE THE ASSET PASS, register real encoded bytes first — every figure
+//! TO RE-MEASURE ASSET SNAPSHOTTING, register real encoded bytes first — every figure
 //! taken over the fixtures alone measures the absence of assets.
 //!
 //! TO RE-MEASURE (the numbers above are one box's, and belong to a build): load a
@@ -56,8 +48,8 @@
 //! Each such step paints exactly one slice at that budget (which is what
 //! `no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline` pins), so
 //! the sum is the phase and the max is the widest slice — with one caveat on the
-//! max: the FIRST paint step also carries the one `canvas.clear` and a
-//! `materialize_assets` sweep, so it is a slice plus phase entry, not a slice.
+//! max: the FIRST paint step also carries the one `canvas.clear`, so it is a slice
+//! plus phase entry, not a slice.
 //! Build in RELEASE — the debug figures are several times larger and not
 //! comparable.
 //!
@@ -373,11 +365,9 @@ pub(crate) struct ExportJob {
     /// Matches the engine's retained CPU image ceiling. Selected asset/font
     /// payloads must be admitted before their export-local materialization.
     pub resource_snapshot_remaining_bytes: usize,
-    /// Referenced image asset ids, append-only during discovery and sorted once
-    /// before snapshots. KEPT (not drained) for the job's life: `Paint` re-materializes
-    /// them, because `enforce_cpu_asset_budget` can drop a `cpu_source` between
-    /// the two phases, and a job that forgot its own dependency list could not
-    /// recover it.
+    /// Referenced image asset ids, append-only during discovery and retained for
+    /// selected snapshotting. The export-local store owns every decoded raster
+    /// after that cursor completes and is not subject to frame-side eviction.
     pub asset_ids: Vec<u32>,
     pub asset_id_set: std::collections::HashSet<u32>,
     /// Referenced logical font family ids, sorted and unique like `asset_ids`.

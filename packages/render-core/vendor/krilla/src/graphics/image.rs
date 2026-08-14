@@ -906,7 +906,10 @@ fn get_icc_profile_type(data: &[u8], color_space: ImageColorspace) -> Option<Gen
 
 #[cfg(test)]
 mod tests {
+    use crate::document::Document;
+    use crate::geom::Size;
     use crate::image::{BitsPerComponent, CustomImage, Image, ImageColorspace};
+    use crate::page::PageSettings;
     use flate2::read::ZlibDecoder;
     use std::io::Read;
     use std::sync::Arc;
@@ -945,6 +948,33 @@ mod tests {
         Arc::get_mut(&mut second.0).unwrap().sip = 7;
 
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn serializer_keeps_distinct_custom_images_after_final_sip_collision() {
+        let mut first = Image::from_custom(ExactPixel([255, 0, 0]), false).unwrap();
+        let mut second = Image::from_custom(ExactPixel([0, 0, 255]), false).unwrap();
+        Arc::get_mut(&mut first.0).unwrap().sip = 7;
+        Arc::get_mut(&mut second.0).unwrap().sip = 7;
+
+        let mut document = Document::new();
+        {
+            let mut page = document.start_page_with(PageSettings::from_wh(2.0, 1.0).unwrap());
+            let mut surface = page.surface();
+            let size = Size::from_wh(1.0, 1.0).unwrap();
+            surface.draw_image(first, size);
+            surface.draw_image(second, size);
+        }
+        let pdf = document.finish().expect("serialize custom images");
+        let image_objects = pdf
+            .windows(b"/Subtype/Image".len())
+            .filter(|window| *window == b"/Subtype/Image")
+            .count();
+
+        assert_eq!(
+            image_objects, 2,
+            "a final digest collision aliased distinct custom-image payloads",
+        );
     }
 
     fn assert_stored_zlib_roundtrip(input: &[u8]) {

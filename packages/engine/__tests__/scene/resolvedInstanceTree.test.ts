@@ -551,10 +551,12 @@ describe('resolved instance tree', () => {
       variantId,
       innerSet.id,
     );
+    const nestedLayerId = componentLayerId('nested');
+    const leafLayerId = componentLayerId('leaf');
     const nested = addNode(
       outerScene,
       createTestNode('frame', {
-        componentLayer: { id: componentLayerId('nested') },
+        componentLayer: { id: nestedLayerId },
         instance: {
           componentSetId: innerSet.id,
           variantId: innerVariant.id,
@@ -567,7 +569,7 @@ describe('resolved instance tree', () => {
     const leaf = addNode(
       innerScene,
       createTestNode('rect', {
-        componentLayer: { id: componentLayerId('leaf') },
+        componentLayer: { id: leafLayerId },
       }),
       'leaf-source',
       innerVariant.id,
@@ -623,7 +625,30 @@ describe('resolved instance tree', () => {
         }
         return undefined;
       },
-      getVariantLayer: () => undefined,
+      getVariantLayer: ({
+        pageId,
+        componentSetId,
+        variantId: candidate,
+        layerPath,
+      }) => {
+        if (
+          pageId === 'a' &&
+          componentSetId === outerSet.id &&
+          candidate === outerVariant.id &&
+          pathKey(layerPath) === pathKey([nestedLayerId])
+        ) {
+          return nested;
+        }
+        if (
+          pageId === 'a:b' &&
+          componentSetId === innerSet.id &&
+          candidate === innerVariant.id &&
+          pathKey(layerPath) === pathKey([leafLayerId])
+        ) {
+          return leaf;
+        }
+        return undefined;
+      },
       getInstances: () => [],
     };
 
@@ -638,6 +663,18 @@ describe('resolved instance tree', () => {
       nested.id,
       leaf.id,
     ]);
+
+    const direct = resolveSceneTarget({
+      pageId: 'consumer',
+      graph: consumer,
+      components,
+      target: {
+        kind: 'instance-layer',
+        instanceId: root.id,
+        layerPath: [nestedLayerId, leafLayerId],
+      },
+    });
+    expect(direct?.sourceNode.id).toBe(leaf.id);
   });
 
   it('uses the same effective nested-instance geometry in tree and direct resolution', () => {

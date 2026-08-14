@@ -313,9 +313,16 @@ fn draw_island(
                 Size::from_wh(lw, lh),
                 image_from_rgba8(island.rgba, island.px_w, island.px_h),
             ) {
+                let inner_blend = island
+                    .inner_blend
+                    .map(|(mode, node)| push_blend_scope(surface, ctx, mode, node))
+                    .unwrap_or(false);
                 surface.push_transform(&KTransform::from_translate(lx, ly));
                 surface.draw_image(image, size);
                 surface.pop();
+                if inner_blend {
+                    surface.pop();
+                }
                 return Some(island.limitations);
             }
         }

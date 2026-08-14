@@ -1113,6 +1113,112 @@ fn slice_region_pdf_composes_variant_root_and_physical_instance_opacity() {
 }
 
 #[test]
+fn slice_region_pdf_composes_active_variant_root_blend_against_document_backdrop() {
+    let mut pool = ShapesPool::new();
+    let mut backdrop = base_shape(90, Kind::Rect, 0.0, 0.0, 150.0, 40.0);
+    backdrop.fills = vec![solid_fill(0x6699CCFF)];
+    pool.upsert(backdrop);
+
+    let mut screen_variant = base_shape(10, Kind::Frame, 500.0, 500.0, 40.0, 40.0);
+    screen_variant.blend_mode = BlendMode::Screen;
+    screen_variant.fills = vec![solid_fill(RED)];
+    pool.upsert(screen_variant);
+    let mut screen_instance = base_shape(1, Kind::Instance, 0.0, 0.0, 40.0, 40.0);
+    screen_instance.instance_variant = Some(10);
+    pool.upsert(screen_instance);
+
+    let mut multiply_variant = base_shape(20, Kind::Frame, 600.0, 500.0, 40.0, 40.0);
+    multiply_variant.blend_mode = BlendMode::Multiply;
+    multiply_variant.fills = vec![solid_fill(GREEN)];
+    pool.upsert(multiply_variant);
+    let mut multiply_instance = base_shape(2, Kind::Instance, 50.0, 0.0, 40.0, 40.0);
+    multiply_instance.instance_variant = Some(20);
+    pool.upsert(multiply_instance);
+
+    let mut nested_variant = base_shape(30, Kind::Frame, 700.0, 500.0, 40.0, 40.0);
+    nested_variant.blend_mode = BlendMode::Screen;
+    nested_variant.fills = vec![solid_fill(RED)];
+    pool.upsert(nested_variant);
+    let mut nested_instance = base_shape(3, Kind::Instance, 100.0, 0.0, 40.0, 40.0);
+    nested_instance.opacity = 0.5;
+    nested_instance.blend_mode = BlendMode::Multiply;
+    nested_instance.instance_variant = Some(30);
+    pool.upsert(nested_instance);
+
+    pool.upsert(base_shape(99, Kind::Slice, 0.0, 0.0, 150.0, 40.0));
+
+    let effects =
+        ProjectedRasterizeEffects::new(&pool, pool.roots(), &EmptyTextLayoutProvider, 3.0);
+    let (bytes, report) = emit_slice_region_pdf(
+        &pool,
+        &Modifiers::new(),
+        99,
+        &Matrix::default(),
+        &NoImages,
+        &effects,
+        &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit active variant-root blend Slice PDF");
+    assert!(report.has(DegradationCode::InstanceRasterized));
+
+    let pdf = Pdf::new(Arc::new(bytes)).expect("parse active variant-root blend Slice PDF");
+    let pdf_png = render(
+        &pdf.pages()[0],
+        &RenderCache::new(),
+        &InterpreterSettings::default(),
+        &RenderSettings {
+            x_scale: 3.0,
+            y_scale: 3.0,
+            width: None,
+            height: None,
+            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+        },
+    )
+    .into_png()
+    .expect("active variant-root blend PDF png");
+
+    let mut surface = surfaces::raster_n32_premul((450, 120)).expect("reference surface");
+    paint_export_roots(
+        surface.canvas(),
+        &pool,
+        &Modifiers::new(),
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        pool.roots(),
+        &Matrix::scale((3.0, 3.0)),
+        3.0,
+        Color::WHITE,
+    );
+    let reference_png = surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("reference png")
+        .as_bytes()
+        .to_vec();
+
+    assert_parity(
+        "slice_region_active_variant_root_blend",
+        ssim(&pdf_png, &reference_png),
+    );
+    let (_, _, pdf_rgba) = decode(&pdf_png);
+    let (_, _, reference_rgba) = decode(&reference_png);
+    for (label, x) in [("screen", 60), ("multiply", 210), ("nested", 360)] {
+        let center = ((60 * 450 + x) * 4) as usize;
+        for channel in 0..4 {
+            assert!(
+                pdf_rgba[center + channel].abs_diff(reference_rgba[center + channel]) <= 4,
+                "{label} variant-root blend channel {channel} must match raster: PDF={}, reference={}",
+                pdf_rgba[center + channel],
+                reference_rgba[center + channel]
+            );
+        }
+    }
+}
+
+#[test]
 fn instance_island_projection_keeps_revealed_and_swapped_overflow() {
     const VISIBLE_DEF: u32 = 70;
     const SWAP_DEF: u32 = 80;
@@ -1449,6 +1555,7 @@ impl PdfEffectRasterizer for RasterizeEffectsWithText<'_> {
                 px_w: w as u32,
                 px_h: h as u32,
                 local_rect: geo.local_rect,
+                inner_blend: None,
                 limitations: Default::default(),
             })
     }
@@ -1461,6 +1568,34 @@ struct ProjectedRasterizeEffects<'a> {
     bounds: EffectSubtreeBoundsPlan,
     modifiers: Modifiers,
     scale: f32,
+}
+
+struct NeutralizedProjectedBlend<'a> {
+    inner: &'a EffectSubtreeProjection<'a>,
+    id: u32,
+    shape: Shape,
+}
+
+impl ShapeSource for NeutralizedProjectedBlend<'_> {
+    fn get(&self, id: u32) -> Option<&Shape> {
+        if id == self.id {
+            Some(&self.shape)
+        } else {
+            self.inner.get(id)
+        }
+    }
+
+    fn children_of(&self, parent: u32) -> &[u32] {
+        self.inner.children_of(parent)
+    }
+
+    fn text_version(&self, id: u32) -> u64 {
+        self.inner.text_version(id)
+    }
+
+    fn scene_revision(&self) -> u64 {
+        self.inner.scene_revision()
+    }
 }
 
 impl<'a> ProjectedRasterizeEffects<'a> {
@@ -1496,9 +1631,39 @@ impl PdfEffectRasterizer for ProjectedRasterizeEffects<'_> {
             self.bounds
                 .geometry(&self.projection, &self.modifiers, projected_id, self.scale)?;
         let mut surface = surfaces::raster_n32_premul((geo.dev_w, geo.dev_h))?;
+        let inner_blend = self
+            .projection
+            .get(projected_id)
+            .filter(|shape| matches!(shape.kind, Kind::Instance))
+            .and_then(|shape| shape.instance_variant)
+            .and_then(|variant_id| {
+                let variant = self.projection.get(variant_id)?;
+                (!matches!(
+                    variant.blend_mode,
+                    BlendMode::PassThrough | BlendMode::Normal
+                ))
+                .then_some((
+                    variant_id,
+                    variant.blend_mode,
+                    self.projection.source_id(variant_id)?,
+                ))
+            });
+        let neutralized = inner_blend.and_then(|(variant_id, _, _)| {
+            let mut shape = self.projection.get(variant_id)?.clone();
+            shape.blend_mode = BlendMode::Normal;
+            Some(NeutralizedProjectedBlend {
+                inner: &self.projection,
+                id: variant_id,
+                shape,
+            })
+        });
+        let paint_source: &dyn ShapeSource = neutralized
+            .as_ref()
+            .map(|source| source as &dyn ShapeSource)
+            .unwrap_or(&self.projection);
         paint_export_subtree(
             surface.canvas(),
-            &self.projection,
+            paint_source,
             &self.modifiers,
             &EmptyImageProvider,
             &EmptyInstanceProvider,
@@ -1526,6 +1691,7 @@ impl PdfEffectRasterizer for ProjectedRasterizeEffects<'_> {
                 px_w: w as u32,
                 px_h: h as u32,
                 local_rect: geo.local_rect,
+                inner_blend: inner_blend.map(|(_, mode, node)| (mode, node)),
                 limitations: Default::default(),
             })
     }
@@ -1568,6 +1734,7 @@ impl PdfEffectRasterizer for RasterizeEffects<'_> {
             px_w: w as u32,
             px_h: h as u32,
             local_rect: geo.local_rect,
+            inner_blend: None,
             limitations: Default::default(),
         })
     }

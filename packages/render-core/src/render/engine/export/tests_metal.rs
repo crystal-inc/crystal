@@ -1024,16 +1024,92 @@
         );
     }
 
-    /// A MALFORMED ASSET MUST NOT STALL THE DRAIN. The asset sweep's progress
-    /// guarantee is one decode per call, and a decode that FAILS is not progress:
-    /// the entry can never become resident, so a sweep that let it consume the
-    /// guaranteed slot would spend that slot on it again on every call, gate every
-    /// asset sorted after it forever, and leave `export_step` reporting `Partial`
+    #[test]
+    fn no_spent_deadline_step_rescans_the_complete_export_asset_set() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+
+        const ASSETS: u32 = EXPORT_WALK_POPS_PER_CHUNK as u32 + 32;
+        const TEXTS: u32 = 32;
+        let encoded = tiny_png(0x3366ccff);
+        for index in 0..ASSETS {
+            let asset_id = 10_000 + index;
+            state.register_asset(asset_id, encoded.clone());
+            state.pool.upsert(Shape {
+                id: 20_000 + index,
+                parent: ROOT_PARENT,
+                kind: Kind::Image,
+                w: 1.0,
+                h: 1.0,
+                image: Some(ImageRef {
+                    asset_id,
+                    fit: ImageFit::Fill,
+                    ..Default::default()
+                }),
+                ..Shape::default()
+            });
+        }
+        for index in 0..TEXTS {
+            let mut text = text_shape(0.0, 0.0, 8.0, 8.0);
+            text.id = 30_000 + index;
+            state.pool.upsert(text);
+        }
+
+        let request_id = state.begin_region_export(RegionExportRequest {
+            viewport_x: 0.0,
+            viewport_y: 0.0,
+            scale: 1.0,
+            width: SIZE as f32,
+            height: SIZE as f32,
+            dpr: 1.0,
+            background_rgb: 0x00fa_fafa,
+        });
+        let clock = InstantClock::default();
+        let mut steps = 0usize;
+        let mut widest_probe_step = 0usize;
+        loop {
+            if let Some((_, job)) = state.export_queue.active() {
+                job.assets.reset_export_entry_mut_touches_for_test();
+            }
+            let frame = state.export_step(0.0, &clock);
+            steps += 1;
+            assert!(steps < 100_000, "export never completed");
+            if let Some((_, job)) = state.export_queue.active() {
+                let probes = job.assets.export_entry_mut_touches_for_test();
+                assert!(
+                    probes <= EXPORT_WALK_POPS_PER_CHUNK,
+                    "one spent-deadline step probed {probes} export-local assets; \
+                     the residency pass must not restart over the complete asset set",
+                );
+                widest_probe_step = widest_probe_step.max(probes);
+            }
+            if frame == FrameType::Full {
+                break;
+            }
+        }
+
+        assert!(widest_probe_step > 0, "fixture never exercised asset materialization");
+        assert!(
+            !completed(state.take_export_outcome(request_id).expect("completed outcome")).is_empty(),
+            "the bounded export produced no bytes",
+        );
+    }
+
+    /// A MALFORMED ASSET MUST NOT STALL THE DRAIN. The selected-snapshot cursor's
+    /// progress guarantee is one decode per call, and a decode that FAILS is not
+    /// progress: the entry can never become resident, so a cursor that let it
+    /// consume the guaranteed slot would spend that slot on it again on every
+    /// call, gate every asset sorted after it forever, and leave `export_step`
+    /// reporting `Partial`
     /// for as long as anyone kept calling — falsifying the convergence its own doc
     /// promises "under ANY budget".
     ///
     /// The ORDER is the fixture: the malformed id sorts BEFORE the valid one, so
-    /// the valid one is only ever reached by a sweep that declined to count the
+    /// the valid one is only ever reached by a cursor that declined to count the
     /// failure. Its sibling `an_export_converges_on_a_budget_with_nothing_to_spend`
     /// cannot see any of this — `mixed-1k` registers no assets at all.
     #[test]
