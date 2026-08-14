@@ -213,7 +213,10 @@ pub(crate) struct ExportJob {
     /// Effective Slice text occurrences whose override-specific layout is
     /// required by paint. Collected only by the DocumentRegion resource walk.
     pub effective_override_text: Vec<ExportOverrideTextJob>,
-    pub effective_override_text_keys: std::collections::HashSet<(u32, u64)>,
+    pub effective_override_laid_out: usize,
+    pub effective_override_text_keys:
+        std::collections::HashSet<(u32, crate::render::text::OccurrenceTextLayoutKey)>,
+    pub effective_override_text_remaining_bytes: usize,
     /// Referenced image asset ids, SORTED AND UNIQUE — the walk maintains that on
     /// insertion so the sweeps that read the list on every step re-establish
     /// nothing. KEPT (not drained) for the job's life: `Paint` re-materializes

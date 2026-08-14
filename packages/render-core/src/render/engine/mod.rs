@@ -37,13 +37,12 @@
 //                       scale) and corner-radius gesture overlays.
 //   * `clean_modifiers` — end a gesture; re-dirty the affected tiles.
 
-use skia_safe::{gpu::{self, Budgeted, SurfaceOrigin}, AlphaType, ColorType, Image, ImageInfo, Surface};
 use crate::budget::VramBudget;
-use crate::render::{LodFlags, Viewport, lod_flags_for};
 use crate::render::background::BackgroundSlot;
 use crate::render::eviction::EvictionReport;
 use crate::render::snapshot_cache::SnapshotPool;
 use crate::render::text::CachedText;
+use crate::render::{lod_flags_for, LodFlags, Viewport};
 use crate::scene::chrome_state::ChromeState;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::ShapesPool;
@@ -53,30 +52,35 @@ use crate::tiles::pending::PendingTiles;
 use crate::tiles::pool::TexturePool;
 use resources::pinned_assets::AssetStore;
 use resources::pinned_fonts::FontResourceStore;
+use skia_safe::{
+    gpu::{self, Budgeted, SurfaceOrigin},
+    AlphaType, ColorType, Image, ImageInfo, Surface,
+};
 use tile_space::zoom_step;
 
-mod providers;
-mod delta;
 mod assets;
-mod raster;
+mod compose;
+mod delta;
 mod fonts;
+mod input;
+mod providers;
+mod raster;
+mod snapshot_variants;
 mod text_nodes;
 mod text_overrides;
-mod input;
+mod tile_space;
 mod tiles;
-mod tile_space;mod snapshot_variants;
-mod compose;
 /// The per-tile bleed budget, re-exported for the effect policy matrix that
 /// checks every effect kind's answer to it alongside its other decisions.
 /// Test-only: production callers reach it through `compose` itself.
 #[cfg(test)]
 pub(crate) use compose::tile_bleed_bucket;
-mod frame;
 mod evict;
-mod staleness;
-mod metrics;
 pub(crate) mod export;
+mod frame;
+mod metrics;
 pub mod resources;
+mod staleness;
 
 #[cfg(test)]
 mod instance_text_metal_tests;
@@ -101,7 +105,6 @@ mod instance_text_metal_tests;
 // settle re-bake spreads across a few frames (each responsive) instead of one spike.
 pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 
-
 /// Max TILE textures baked per frame (the count cap in `run_frame`, complementing
 /// the time budget). The time budget bounds CPU recording, but each baked tile's
 /// real cost is the GPU FLUSH of the batch; a band-cross / zoom-out re-bake records
@@ -110,9 +113,11 @@ pub const MAX_SNAPSHOT_BAKES_PER_FRAME: u32 = 12;
 /// ordinary re-bakes are uncapped; a huge zoom-out backlog streams over a few
 /// frames (stale-blit fills meanwhile) instead of one flush spike.
 pub const MAX_TILE_BAKES_PER_FRAME: usize = 48;
-pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
+pub use export::{
+    ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest,
+};
 pub use metrics::{pack_frame_metrics, FRAME_METRICS_BYTES};
-pub use export::{ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest};
+pub use text_nodes::MAX_TEXT_LAYOUTS_PER_FRAME;
 /// Max LIVE layer-blur `save_layer`s baked per frame (the cost cap in `run_frame`).
 /// Tile COUNT is a poor flush-cost proxy for blur-heavy scenes: a single re-bake of
 /// 48 tiles carrying overlapping layer blurs measured 291 save_layers → 382 ms GPU
@@ -121,7 +126,6 @@ pub use export::{ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest
 /// bakes its full tile count. (The real fix is caching blurred subtrees — level-2 —
 /// so they blit instead of re-blurring; until then this bounds the stutter.)
 pub const MAX_SAVE_LAYERS_PER_FRAME: u32 = 32;
-
 
 /// LEVER 3 (8e.2 timeslice): the maximum number of image GPU-texture (re)uploads
 /// ONE `render()` may perform across BOTH the pre-paint upload pass and the
@@ -141,7 +145,6 @@ pub const MAX_SAVE_LAYERS_PER_FRAME: u32 = 32;
 // resumable). Images appear in a couple more waves — never a freeze.
 pub const MAX_IMAGE_UPLOADS_PER_FRAME: u32 = 3;
 
-
 /// How many consecutive stable `set_viewport` frames mark the gesture as SETTLED.
 /// At ~60 Hz this is ~33 ms of no scale movement — a continuous sweep moves every
 /// frame so it never reaches it (stays blit-only), but the moment the user pauses
@@ -151,14 +154,12 @@ pub const MAX_IMAGE_UPLOADS_PER_FRAME: u32 = 3;
 /// re-tile mid-zoom. Lowered from 4 (~67 ms, the "delayed sharpening" the user saw).
 const SETTLE_FRAMES: u32 = 2;
 
-
 /// INTERACTION FAST-MODE settle window (B1). How many consecutive motion-free
 /// `render()` frames clear fast-mode. Mirrors `SETTLE_FRAMES` (the zoom-settle
 /// window) — at ~60 Hz this is ~67 ms after the last pan/zoom/drag tick, long
 /// enough that a continuous gesture never drops out of fast-mode between ticks,
 /// short enough that the crisp full-fidelity re-bake lands promptly on release.
 const FAST_MODE_IDLE_FRAMES: u32 = 4;
-
 
 /// Per-node laid-out text, keyed by the text node's id (B.1). Each entry is the
 /// node's `TextData` laid out ONCE by `layout_text` in the `render()` pre-pass
@@ -168,14 +169,13 @@ const FAST_MODE_IDLE_FRAMES: u32 = 4;
 /// read-only via `TextLayouts` and never lays out (the speed mechanism).
 type TextLayoutCache = std::collections::HashMap<u32, CachedText>;
 
-
 /// CP-D — per-(text node, effective occurrence) laid-out text, keyed by content
 /// identity plus effective wrapping box and stroke. The pre-pass lays each distinct
 /// occurrence once, so the paint walk can blit without layout while geometry-only
 /// instance overrides still reflow correctly. Identical effective inputs share an
 /// entry; the map is pruned to the working set each frame like `text_layout`.
-type OverrideTextLayoutCache = std::collections::HashMap<(u32, u64), CachedText>;
-
+type OverrideTextLayoutCache =
+    std::collections::HashMap<(u32, crate::render::text::OccurrenceTextLayoutKey), CachedText>;
 
 /// Everything the renderer holds between calls. One per render thread (the WASM
 /// main thread, or a native bench thread). The emscripten FFI shim keeps the
@@ -475,7 +475,6 @@ pub struct RenderState {
     export_queue: export::queue::ExportQueue<export::ExportJob>,
 }
 
-
 impl RenderState {
     /// Construct a `RenderState` over an already-created Skia GPU context + target
     /// surface, with the DEFAULT (web/desktop) VRAM budget. The CALLER owns
@@ -586,7 +585,6 @@ impl RenderState {
             export_queue: export::queue::ExportQueue::new(),
         }
     }
-
 }
 
 /// The per-bucket bleed scratch pool (audit BLOK 4 / P1): one lazily-allocated
@@ -608,7 +606,9 @@ impl BleedScratches {
         ctx: &mut gpu::DirectContext,
         bucket: i32,
     ) -> Option<&mut Surface> {
-        let slot = crate::render::bleed::BLEED_BUCKETS.iter().position(|&b| b == bucket)?;
+        let slot = crate::render::bleed::BLEED_BUCKETS
+            .iter()
+            .position(|&b| b == bucket)?;
         if self.by_bucket[slot].is_none() {
             let px = crate::render::bleed::bleed_surface_px(bucket);
             self.by_bucket[slot] = alloc_render_target(ctx, px, px);
@@ -624,11 +624,7 @@ impl BleedScratches {
 /// the snapshot / tile bake callers invoke it inside a `get_or_bake` closure that
 /// has already split `ctx` off `self`, so a method would re-borrow the rest of
 /// `self` and collide with the live `snapshot_pool` borrow.
-pub(crate) fn alloc_render_target(
-    ctx: &mut gpu::DirectContext,
-    w: i32,
-    h: i32,
-) -> Option<Surface> {
+pub(crate) fn alloc_render_target(ctx: &mut gpu::DirectContext, w: i32, h: i32) -> Option<Surface> {
     let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Premul, None);
     gpu::surfaces::render_target(
         ctx,

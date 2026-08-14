@@ -28,3 +28,15 @@ Only on Emscripten, and only for the two raw channels supplied through
 (uncompressed) DEFLATE blocks plus an Adler-32 checksum. Native targets and all
 other Krilla compression sites are unchanged. Tests round-trip empty and
 multi-block streams through flate2's decoder.
+
+## Collision-safe custom-image identity
+
+File: `src/graphics/image.rs`
+
+Upstream reduces a `CustomImage` to a 128-bit SipHash and also uses that digest
+as equality, so a final digest collision can alias distinct pixel payloads in
+the document resource cache. Custom images now retain a type-erased exact
+identity and compare it after the digest fast path. The public custom-image
+contract therefore requires `Eq`; encoded upstream image formats retain their
+existing identity behavior. A forced final-SipHash collision test proves that
+different custom pixel channels remain distinct.

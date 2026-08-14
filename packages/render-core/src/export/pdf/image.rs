@@ -108,7 +108,7 @@ fn stored_stream_upper_bound(raw_bytes: u64) -> Option<u64> {
 /// A cheap-to-clone/hash custom-image adapter. Krilla's Emscripten-only patch
 /// applies its safe stored-zlib encoder solely at this explicit seam; every
 /// native target and every non-image PDF stream keeps the upstream compressor.
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 struct PdfRgbaImage {
     rgb: Arc<[u8]>,
     alpha: Arc<[u8]>,

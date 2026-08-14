@@ -8,6 +8,7 @@
 //! - WEBP
 //! - Custom image formats via [`CustomImage`]
 
+use std::any::Any;
 use std::fmt::{Debug, Formatter};
 use std::hash::{Hash, Hasher};
 use std::io::Cursor;
@@ -126,7 +127,7 @@ impl Repr {
 ///
 /// Note that a struct implementing this trait should be cheap to
 /// hash and clone, otherwise performance might be bad!
-pub trait CustomImage: Hash + Clone + Send + Sync + 'static {
+pub trait CustomImage: Hash + Eq + Clone + Send + Sync + 'static {
     /// Return the raw bytes of the color channel.
     fn color_channel(&self) -> &[u8];
     /// Return the raw bytes of the alpha channel, if available.
@@ -207,7 +208,23 @@ struct ImageRepr {
     inner: Deferred<Result<Repr, String>>,
     metadata: ImageMetadata,
     sip: u128,
+    custom_identity: Option<Arc<dyn ExactCustomImageIdentity>>,
     interpolate: bool,
+}
+
+trait ExactCustomImageIdentity: Send + Sync {
+    fn as_any(&self) -> &dyn Any;
+    fn equals(&self, other: &dyn ExactCustomImageIdentity) -> bool;
+}
+
+impl<T: Eq + Send + Sync + 'static> ExactCustomImageIdentity for T {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn equals(&self, other: &dyn ExactCustomImageIdentity) -> bool {
+        other.as_any().downcast_ref::<T>() == Some(self)
+    }
 }
 
 impl ImageRepr {
@@ -238,7 +255,16 @@ impl Hash for ImageRepr {
 
 impl PartialEq for ImageRepr {
     fn eq(&self, other: &Self) -> bool {
-        self.sip == other.sip
+        if self.sip != other.sip {
+            return false;
+        }
+        match (&self.custom_identity, &other.custom_identity) {
+            (Some(left), Some(right)) => {
+                self.interpolate == other.interpolate && left.equals(right.as_ref())
+            }
+            (None, None) => true,
+            _ => false,
+        }
     }
 }
 
@@ -260,6 +286,7 @@ impl Image {
             inner: Deferred::new(move || decode_png(data.as_ref())),
             metadata,
             sip: hash,
+            custom_identity: None,
             interpolate,
         })))
     }
@@ -273,6 +300,7 @@ impl Image {
             inner: Deferred::new(move || decode_jpeg(data)),
             metadata,
             sip: hash,
+            custom_identity: None,
             interpolate,
         })))
     }
@@ -294,6 +322,7 @@ impl Image {
             inner: Deferred::new(move || decode_jpeg(data)),
             metadata,
             sip: hash,
+            custom_identity: None,
             interpolate,
         })))
     }
@@ -307,6 +336,7 @@ impl Image {
             inner: Deferred::new(move || decode_gif(data)),
             metadata,
             sip: hash,
+            custom_identity: None,
             interpolate,
         })))
     }
@@ -322,6 +352,7 @@ impl Image {
             inner: Deferred::new(move || decode_webp(data)),
             metadata,
             sip: hash,
+            custom_identity: None,
             interpolate,
         })))
     }
@@ -332,6 +363,7 @@ impl Image {
     /// data doesn't match.
     pub fn from_custom<T: CustomImage>(image: T, interpolate: bool) -> Result<Image, String> {
         let hash = (image.clone(), interpolate).sip_hash();
+        let custom_identity: Arc<dyn ExactCustomImageIdentity> = Arc::new(image.clone());
         let metadata = ImageMetadata {
             size: image.size(),
             color_space: image.color_space(),
@@ -366,6 +398,7 @@ impl Image {
             }),
             metadata,
             sip: hash,
+            custom_identity: Some(custom_identity),
             interpolate,
         })))
     }
@@ -394,6 +427,7 @@ impl Image {
             }),
             metadata,
             sip: hash,
+            custom_identity: None,
             interpolate: false,
         }))
     }
@@ -872,12 +906,46 @@ fn get_icc_profile_type(data: &[u8], color_space: ImageColorspace) -> Option<Gen
 
 #[cfg(test)]
 mod tests {
-    use crate::image::Image;
+    use crate::image::{BitsPerComponent, CustomImage, Image, ImageColorspace};
     use flate2::read::ZlibDecoder;
     use std::io::Read;
     use std::sync::Arc;
 
     use super::stored_zlib;
+
+    #[derive(Clone, Eq, Hash, PartialEq)]
+    struct ExactPixel([u8; 3]);
+
+    impl CustomImage for ExactPixel {
+        fn color_channel(&self) -> &[u8] {
+            &self.0
+        }
+        fn alpha_channel(&self) -> Option<&[u8]> {
+            None
+        }
+        fn bits_per_component(&self) -> BitsPerComponent {
+            BitsPerComponent::Eight
+        }
+        fn size(&self) -> (u32, u32) {
+            (1, 1)
+        }
+        fn icc_profile(&self) -> Option<&[u8]> {
+            None
+        }
+        fn color_space(&self) -> ImageColorspace {
+            ImageColorspace::Rgb
+        }
+    }
+
+    #[test]
+    fn custom_image_equality_checks_exact_content_after_final_sip_collision() {
+        let mut first = Image::from_custom(ExactPixel([1, 2, 3]), false).unwrap();
+        let mut second = Image::from_custom(ExactPixel([9, 8, 7]), false).unwrap();
+        Arc::get_mut(&mut first.0).unwrap().sip = 7;
+        Arc::get_mut(&mut second.0).unwrap().sip = 7;
+
+        assert_ne!(first, second);
+    }
 
     fn assert_stored_zlib_roundtrip(input: &[u8]) {
         let mut decoded = Vec::new();

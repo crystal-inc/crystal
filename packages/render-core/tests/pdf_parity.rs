@@ -1619,7 +1619,10 @@ impl render_core::render::text::TextLayoutProvider for MapTextLayout {
 
 struct OverrideMapTextLayout {
     base: HashMap<u32, render_core::render::text::CachedText>,
-    overrides: HashMap<(u32, u64), render_core::render::text::CachedText>,
+    overrides: HashMap<
+        (u32, render_core::render::text::OccurrenceTextLayoutKey),
+        render_core::render::text::CachedText,
+    >,
 }
 
 /// Negative-control lens: retain base text but deliberately erase the effective
@@ -1641,7 +1644,7 @@ impl render_core::render::text::TextLayoutProvider for OverrideMapTextLayout {
     fn layout_override(
         &self,
         node_id: u32,
-        text_hash: u64,
+        text_hash: render_core::render::text::OccurrenceTextLayoutKey,
     ) -> Option<&render_core::render::text::CachedText> {
         self.overrides.get(&(node_id, text_hash))
     }
@@ -1775,17 +1778,6 @@ fn instance_island_projection_uses_override_text_extent() {
     let override_layout =
         render_core::render::text::layout_text(&fonts, &override_data, 80.0, 10.0, 1, None);
     assert!(override_layout.total_height > base_layout.total_height + 30.0);
-    let override_occurrence_key = render_core::render::text::occurrence_text_layout_hash(
-        123,
-        80.0,
-        10.0,
-        None,
-    );
-    let provider = OverrideMapTextLayout {
-        base: HashMap::from([(11, base_layout)]),
-        overrides: HashMap::from([((11, override_occurrence_key), override_layout)]),
-    };
-
     let mut pool = ShapesPool::new();
     let mut variant = base_shape(10, Kind::Frame, 500.0, 500.0, 80.0, 10.0);
     variant.effects = vec![layer_blur_effect()];
@@ -1807,6 +1799,21 @@ fn instance_island_projection_uses_override_text_extent() {
     });
     pool.upsert(instance);
     pool.upsert(base_shape(2, Kind::Slice, 0.0, 0.0, 110.0, 120.0));
+
+    let override_occurrence_key = render_core::render::text::OccurrenceTextLayoutKey::new(
+        pool.scene_revision(),
+        render_core::render::text::OccurrenceTextSource::Normalized {
+            owner: 1,
+            record: 0,
+        },
+        80.0,
+        10.0,
+        None,
+    );
+    let provider = OverrideMapTextLayout {
+        base: HashMap::from([(11, base_layout)]),
+        overrides: HashMap::from([((11, override_occurrence_key), override_layout)]),
+    };
 
     let projected = ProjectedRasterizeEffects::new(&pool, pool.roots(), &provider, 3.0);
     let without_occurrence_text = WithoutOccurrenceTextLayout(&provider);

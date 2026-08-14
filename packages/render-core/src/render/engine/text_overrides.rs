@@ -1,12 +1,11 @@
 use std::collections::HashSet;
 
-use crate::delta::generated_layout_v2::SECTION_BIT_STROKES;
 use crate::render::text::{
-    effective_layout_box, layout_text, occurrence_text_layout_hash, override_text_data,
-    override_text_hash, text_stroke, TextStroke,
+    effective_layout_box, layout_text, override_text_data, text_stroke, OccurrenceTextLayoutKey,
+    OccurrenceTextSource, TextStroke,
 };
 use crate::render::OverrideContext;
-use crate::scene::shape::{scoped_instance_override_hash, Kind, PropValue, Shape};
+use crate::scene::shape::{Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{
     SceneWalk, SceneWalkEvent, SceneWalkOptions, SceneWalkState, ShapeSource,
     SCENE_WALK_VISIT_LIMIT,
@@ -18,7 +17,7 @@ use super::{OverrideTextLayoutCache, RenderState};
 
 pub(super) struct ExportOverrideTextJob {
     pub(super) node: u32,
-    pub(super) hash: u64,
+    pub(super) key: OccurrenceTextLayoutKey,
     data: TextData,
     box_w: f32,
     box_h: f32,
@@ -26,28 +25,44 @@ pub(super) struct ExportOverrideTextJob {
     stroke: Option<TextStroke>,
 }
 
+pub(super) fn effective_override_text_key(
+    pool: &dyn ShapeSource,
+    effective: &Shape,
+    source: OccurrenceTextSource,
+) -> Option<OccurrenceTextLayoutKey> {
+    let text = effective.text.as_ref()?;
+    let (box_w, box_h) = effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
+    Some(OccurrenceTextLayoutKey::new(
+        pool.scene_revision(),
+        source,
+        box_w,
+        box_h,
+        text_stroke(effective.strokes.as_slice()),
+    ))
+}
+
 pub(super) fn effective_override_text_job(
     pool: &dyn ShapeSource,
     node: u32,
     effective: &Shape,
-    normalized_hash: Option<u64>,
+    source: OccurrenceTextSource,
     component_text: Option<&str>,
 ) -> Option<ExportOverrideTextJob> {
-    let (identity, data) = if let Some(hash) = normalized_hash {
-        (hash, effective.text.clone()?)
+    let data = if matches!(source, OccurrenceTextSource::Normalized { .. }) {
+        effective.text.clone()?
     } else {
         let text = effective.text.as_ref()?;
         if let Some(value) = component_text {
-            (override_text_hash(value), override_text_data(text, value)?)
+            override_text_data(text, value)?
         } else {
-            (pool.text_version(node), text.clone())
+            text.clone()
         }
     };
     let (box_w, box_h) = effective_layout_box(data.auto_resize, (effective.w, effective.h), None);
     let stroke = text_stroke(effective.strokes.as_slice());
     Some(ExportOverrideTextJob {
         node,
-        hash: occurrence_text_layout_hash(identity, box_w, box_h, stroke),
+        key: effective_override_text_key(pool, effective, source)?,
         data,
         box_w,
         box_h,
@@ -56,25 +71,22 @@ pub(super) fn effective_override_text_job(
     })
 }
 
-pub(super) fn layout_effective_override_text_jobs(
+pub(super) fn layout_effective_override_text_job(
     fonts: &FontStore,
-    jobs: &[ExportOverrideTextJob],
+    job: &ExportOverrideTextJob,
     destination: &mut OverrideTextLayoutCache,
 ) {
-    destination.clear();
-    for job in jobs {
-        destination.insert(
-            (job.node, job.hash),
-            layout_text(
-                fonts,
-                &job.data,
-                job.box_w,
-                job.box_h,
-                job.version,
-                job.stroke,
-            ),
-        );
-    }
+    destination.insert(
+        (job.node, job.key),
+        layout_text(
+            fonts,
+            &job.data,
+            job.box_w,
+            job.box_h,
+            job.version,
+            job.stroke,
+        ),
+    );
 }
 
 /// Lay out character-property values for instances reachable from `roots`.
@@ -140,34 +152,45 @@ pub(super) fn layout_override_text_for_instances(
         {
             continue;
         }
-        if let Some(overrides) = instance.instance_overrides.as_ref() {
-            for record in &overrides.records {
-                let Some(data) = record.text.as_ref() else {
+        if let Some(normalized) = instance.instance_overrides.as_ref() {
+            for (record_index, record) in normalized.records.iter().enumerate() {
+                if record.text.is_none() {
                     continue;
-                };
+                }
                 let Some(source) = pool.get(record.source_id) else {
                     continue;
                 };
-                let record_hash = scoped_instance_override_hash(overrides.hash, &record.scope);
-                let key = (record.source_id, record_hash);
-                seen.insert(key);
+                let effective = overrides
+                    .as_ref()
+                    .and_then(|context| context.apply_shape(record.source_id, source));
+                let effective = effective.as_ref().unwrap_or(source);
+                let Some(data) = effective.text.as_ref() else {
+                    continue;
+                };
                 let (box_w, box_h) =
-                    effective_layout_box(data.auto_resize, (source.w, source.h), None);
+                    effective_layout_box(data.auto_resize, (effective.w, effective.h), None);
                 let version = pool.text_version(record.source_id);
+                let stroke = text_stroke(effective.strokes.as_slice());
+                let occurrence_key = OccurrenceTextLayoutKey::new(
+                    pool.scene_revision(),
+                    OccurrenceTextSource::Normalized {
+                        owner: iid,
+                        record: u32::try_from(record_index).unwrap_or(u32::MAX),
+                    },
+                    box_w,
+                    box_h,
+                    stroke,
+                );
+                let key = (record.source_id, occurrence_key);
+                seen.insert(key);
                 if destination.get(&key).is_some_and(|cached| {
                     cached.version == version && cached.box_w == box_w && cached.box_h == box_h
                 }) {
                     continue;
                 }
-                let strokes = if record.section_mask & SECTION_BIT_STROKES != 0 {
-                    record.strokes.as_slice()
-                } else {
-                    source.strokes.as_slice()
-                };
-                let stroke = text_stroke(strokes);
                 jobs.push(ExportOverrideTextJob {
                     node: record.source_id,
-                    hash: record_hash,
+                    key: occurrence_key,
                     data: data.clone(),
                     box_w,
                     box_h,
@@ -223,26 +246,35 @@ pub(super) fn layout_override_text_for_instances(
             else {
                 continue;
             };
-            let hash = override_text_hash(value);
-            let key = (id, hash);
-            seen.insert(key);
             let Some(text) = node.text.as_ref() else {
                 continue;
             };
             let (box_w, box_h) = effective_layout_box(text.auto_resize, (node.w, node.h), None);
             let version = pool.text_version(id);
+            let Some(data) = override_text_data(text, value) else {
+                continue;
+            };
+            let stroke = text_stroke(node.strokes.as_slice());
+            let occurrence_key = OccurrenceTextLayoutKey::new(
+                pool.scene_revision(),
+                OccurrenceTextSource::Component {
+                    owner: iid,
+                    definition,
+                },
+                box_w,
+                box_h,
+                stroke,
+            );
+            let key = (id, occurrence_key);
+            seen.insert(key);
             if destination.get(&key).is_some_and(|cached| {
                 cached.version == version && cached.box_w == box_w && cached.box_h == box_h
             }) {
                 continue;
             }
-            let Some(data) = override_text_data(text, value) else {
-                continue;
-            };
-            let stroke = text_stroke(node.strokes.as_slice());
             jobs.push(ExportOverrideTextJob {
                 node: id,
-                hash,
+                key: occurrence_key,
                 data,
                 box_w,
                 box_h,
@@ -254,7 +286,7 @@ pub(super) fn layout_override_text_for_instances(
     destination.retain(|key, _| seen.contains(key));
     for job in jobs {
         destination.insert(
-            (job.node, job.hash),
+            (job.node, job.key),
             layout_text(
                 fonts,
                 &job.data,
@@ -326,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn lays_out_normalized_descendant_text_by_instance_override_hash() {
+    fn lays_out_normalized_descendant_text_by_exact_occurrence_source() {
         let mut pool = ShapesPool::new();
         pool.upsert(Shape {
             id: 10,
@@ -368,6 +400,16 @@ mod tests {
             &mut destination,
         );
 
-        assert!(destination.contains_key(&(11, 123)));
+        let key = OccurrenceTextLayoutKey::new(
+            pool.scene_revision(),
+            OccurrenceTextSource::Normalized {
+                owner: 20,
+                record: 0,
+            },
+            120.0,
+            30.0,
+            None,
+        );
+        assert!(destination.contains_key(&(11, key)));
     }
 }

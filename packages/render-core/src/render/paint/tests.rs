@@ -3258,7 +3258,7 @@ fn normalized_descendant_size_override_changes_effective_geometry() {
 }
 
 #[test]
-fn normalized_text_layout_uses_the_instance_override_hash() {
+fn normalized_text_layout_uses_the_exact_instance_record_source() {
     use crate::delta::generated_layout_v2::SECTION_BIT_TEXT;
     use crate::text::doc::TextData;
 
@@ -3277,8 +3277,17 @@ fn normalized_text_layout_uses_the_instance_override_hash() {
     };
 
     let lens = OverrideContext::for_instance(&instance, 10).expect("text override lens");
-    assert_eq!(lens.normalized_text_hash(42), Some(123));
-    assert_eq!(lens.normalized_text_hash(43), None);
+    assert_eq!(
+        lens.text_source(42, None),
+        crate::render::text::OccurrenceTextSource::Normalized {
+            owner: 0,
+            record: 0,
+        }
+    );
+    assert_eq!(
+        lens.text_source(43, None),
+        crate::render::text::OccurrenceTextSource::Base { node: 43 }
+    );
 }
 
 #[test]
@@ -3535,6 +3544,156 @@ fn nested_scope_separates_two_occurrences_of_the_same_source_layer() {
 
     assert_eq!(first.apply_shape(42, &source).unwrap().opacity, 0.2);
     assert_eq!(second.apply_shape(42, &source).unwrap().opacity, 0.8);
+}
+
+#[test]
+fn borrowed_and_indexed_occurrence_adapters_share_layer_and_text_precedence() {
+    const TEXT_DEF: u32 = 77;
+    let outer = Shape {
+        id: 1,
+        kind: Kind::Instance,
+        instance_variant: Some(10),
+        instance_overrides: Some(InstanceOverrides {
+            hash: 1,
+            records: vec![
+                InstanceNodeOverride {
+                    source_id: 30,
+                    section_mask: SECTION_BIT_FILLS,
+                    fills: solid_fills(0x22AA22FF),
+                    ..InstanceNodeOverride::default()
+                },
+                InstanceNodeOverride {
+                    source_id: 40,
+                    scope: vec![30],
+                    core_mask: INSTANCE_OVERRIDE_CORE_FLAG_OPACITY,
+                    opacity: 0.2,
+                    ..InstanceNodeOverride::default()
+                },
+            ],
+        }),
+        ..Shape::default()
+    };
+    let variant = Shape {
+        id: 10,
+        kind: Kind::Frame,
+        ..Shape::default()
+    };
+    let nested = Shape {
+        id: 30,
+        parent: 10,
+        kind: Kind::Instance,
+        instance_variant: Some(40),
+        instance_appearance_overrides: SECTION_BIT_FILLS,
+        fills: solid_fills(0x2255CCFF),
+        instance_overrides: Some(InstanceOverrides {
+            hash: 2,
+            records: vec![InstanceNodeOverride {
+                source_id: 40,
+                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_OPACITY,
+                opacity: 0.4,
+                section_mask: SECTION_BIT_FILLS | SECTION_BIT_COMPONENT_PROPS,
+                fills: solid_fills(0xEEAA22FF),
+                component_prop_refs: Some([None, Some(TEXT_DEF), None]),
+                component_props: Some(vec![(TEXT_DEF, PropValue::Text("record text".to_owned()))]),
+                ..InstanceNodeOverride::default()
+            }],
+        }),
+        ..Shape::default()
+    };
+    let root = Shape {
+        id: 40,
+        kind: Kind::Text,
+        opacity: 1.0,
+        fills: solid_fills(0xCC2222FF),
+        text: Some(crate::text::doc::TextData::default()),
+        ..Shape::default()
+    };
+
+    let outer_lens = OverrideContext::for_instance(&outer, variant.id).expect("outer lens");
+    let effective_nested = outer_lens
+        .apply_shape(nested.id, &nested)
+        .unwrap_or_else(|| nested.clone());
+    let nested_lens = OverrideContext::for_nested_instance(
+        &effective_nested,
+        &nested,
+        nested.id,
+        root.id,
+        Some(&outer_lens),
+    )
+    .expect("nested lens");
+    let borrowed_shape = nested_lens
+        .apply_shape(root.id, &root)
+        .expect("ordered borrowed overrides");
+    let borrowed_text_source = nested_lens.text_source(
+        root.id,
+        borrowed_shape.component_prop_refs.and_then(|refs| refs[1]),
+    );
+
+    let mut pool = ShapesPool::new();
+    pool.upsert(outer.clone());
+    pool.upsert(variant);
+    pool.upsert(nested.clone());
+    pool.upsert(root.clone());
+    let mut resolver = OccurrenceResolver::new();
+    let outer_occurrence = resolver
+        .resolve(&pool, outer.id, pool.get(outer.id).unwrap(), None)
+        .expect("outer occurrence");
+    let outer_scope = resolver
+        .nested_scope(
+            &pool,
+            NestedOccurrenceScope {
+                instance: outer_occurrence.shape.as_ref(),
+                appearance_source: pool.get(outer.id).unwrap(),
+                source_id: outer.id,
+                root_id: 10,
+                parent: None,
+                values: outer_occurrence.values,
+            },
+        )
+        .expect("outer scope")
+        .expect("outer overrides");
+    let nested_occurrence = resolver
+        .resolve(
+            &pool,
+            nested.id,
+            pool.get(nested.id).unwrap(),
+            Some(&outer_scope),
+        )
+        .expect("nested occurrence");
+    let nested_scope = resolver
+        .nested_scope(
+            &pool,
+            NestedOccurrenceScope {
+                instance: nested_occurrence.shape.as_ref(),
+                appearance_source: pool.get(nested.id).unwrap(),
+                source_id: nested.id,
+                root_id: root.id,
+                parent: Some(&outer_scope),
+                values: nested_occurrence.values,
+            },
+        )
+        .expect("nested scope")
+        .expect("nested overrides");
+    let indexed = resolver
+        .resolve(
+            &pool,
+            root.id,
+            pool.get(root.id).unwrap(),
+            Some(&nested_scope),
+        )
+        .expect("indexed root occurrence");
+
+    assert_eq!(borrowed_shape.opacity, 0.4, "current record wins inherited");
+    assert_eq!(borrowed_shape.fills, solid_fills(0xEEAA22FF));
+    assert_eq!(indexed.shape.opacity, borrowed_shape.opacity);
+    assert_eq!(indexed.shape.fills, borrowed_shape.fills);
+    let expected_source = crate::render::text::OccurrenceTextSource::Component {
+        owner: nested.id,
+        definition: TEXT_DEF,
+    };
+    assert_eq!(indexed.text_source, expected_source);
+    assert_eq!(indexed.component_text, Some("record text"));
+    assert_eq!(borrowed_text_source, expected_source);
 }
 
 // ── B.1a override lens: resolve_visible / resolve_text / resolve_swap edges ──
