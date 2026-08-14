@@ -51,10 +51,12 @@ pub fn effective_layout_box(
 }
 
 // SkParagraph owns native shaping/line-breaking structures whose allocator is
-// opaque to Rust. Export admission therefore gives every constructed paragraph
-// a fixed 64 KiB ceiling in addition to exact Rust container and UTF-8-driven
-// slots. Truncation can construct a replacement paragraph and text stroke builds
-// a second retained set, so both passes are charged before layout begins.
+// opaque to Rust. Export admission therefore reserves a conservative 64 KiB
+// allowance for every constructed paragraph in addition to exact Rust container
+// and UTF-8-driven slots. This is an input admission bound, not a claim about the
+// opaque allocator's internal byte count. Truncation can construct a replacement
+// paragraph and text stroke builds a second retained set, so both passes are
+// admitted before layout begins.
 const OPAQUE_PARAGRAPH_WORKING_BYTES: usize = 64 * 1024;
 const TEXT_INPUT_WORKING_BYTES_PER_BYTE: usize = 256;
 

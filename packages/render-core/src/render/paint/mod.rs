@@ -135,7 +135,9 @@ pub use entry::{
     snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
     try_paint_export_subtree,
 };
-pub(crate) use occurrence::{EffectiveOccurrence, OccurrenceResolver, OccurrenceScope};
+pub(crate) use occurrence::{
+    EffectiveOccurrence, NestedOccurrenceScope, OccurrenceResolver, OccurrenceScope,
+};
 pub use telemetry::{reset_save_layer_count, save_layer_count};
 pub use walk::PaintWalkError;
 pub(crate) use walk::MAX_PAINT_DEPTH;
@@ -544,6 +546,21 @@ impl<'a> OverrideContext<'a> {
 }
 
 pub(crate) fn apply_normalized_record(effective: &mut Shape, override_: &InstanceNodeOverride) {
+    apply_normalized_record_impl(effective, override_, true);
+}
+
+pub(crate) fn apply_normalized_record_without_component_values(
+    effective: &mut Shape,
+    override_: &InstanceNodeOverride,
+) {
+    apply_normalized_record_impl(effective, override_, false);
+}
+
+fn apply_normalized_record_impl(
+    effective: &mut Shape,
+    override_: &InstanceNodeOverride,
+    clone_component_values: bool,
+) {
     if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_OPACITY != 0 {
         effective.opacity = override_.opacity;
     }
@@ -594,7 +611,9 @@ pub(crate) fn apply_normalized_record(effective: &mut Shape, override_: &Instanc
     }
     if override_.section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
         effective.component_prop_refs = override_.component_prop_refs;
-        effective.component_props = override_.component_props.clone();
+        if clone_component_values {
+            effective.component_props = override_.component_props.clone();
+        }
     }
     if override_.section_mask & SECTION_BIT_RADIAL != 0 {
         effective.radial = override_.radial;

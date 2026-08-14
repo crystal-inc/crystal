@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
 use crate::render::paint::{
-    EffectiveOccurrence, OccurrenceResolver, OccurrenceScope, MAX_PAINT_DEPTH,
+    EffectiveOccurrence, NestedOccurrenceScope, OccurrenceResolver, OccurrenceScope,
+    MAX_PAINT_DEPTH,
 };
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{SceneWalkBudget, SceneWalkError, SceneWalkState, ShapeSource};
@@ -46,6 +47,14 @@ impl DocumentRegionResourceWalk {
     }
 
     #[cfg(test)]
+    fn with_occurrence_memory_limit(bytes: usize) -> Self {
+        Self {
+            resolver: OccurrenceResolver::with_memory_limit(bytes),
+            ..Self::new()
+        }
+    }
+
+    #[cfg(test)]
     pub(super) fn resolution_work_units(&self) -> usize {
         self.resolver.work_units()
     }
@@ -73,7 +82,7 @@ impl DocumentRegionResourceWalk {
                 };
                 let occurrence =
                     self.resolver
-                        .resolve(id, shape, self.stack[frame_index].scope.as_ref())?;
+                        .resolve(source, id, shape, self.stack[frame_index].scope.as_ref())?;
                 if !occurrence.visible {
                     self.stack.pop();
                     continue;
@@ -95,11 +104,15 @@ impl DocumentRegionResourceWalk {
                 self.stack[frame_index].variant_scope = if matches!(shape.kind, Kind::Instance) {
                     match variant {
                         Some(variant) => self.resolver.nested_scope(
-                            occurrence.shape.as_ref(),
-                            shape,
-                            id,
-                            variant,
-                            self.stack[frame_index].scope.as_ref(),
+                            source,
+                            NestedOccurrenceScope {
+                                instance: occurrence.shape.as_ref(),
+                                appearance_source: shape,
+                                source_id: id,
+                                root_id: variant,
+                                parent: self.stack[frame_index].scope.as_ref(),
+                                values: occurrence.values,
+                            },
                         )?,
                         None => None,
                     }
@@ -299,5 +312,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn repeated_large_override_payloads_stay_borrowed_until_metadata_limit() {
+        const ROOTS: u32 = 64;
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(10, ROOT_PARENT, Kind::Frame));
+        pool.upsert(shape(11, 10, Kind::Text));
+        let large = "x".repeat(256 * 1024);
+        let mut roots = Vec::new();
+        for offset in 0..ROOTS {
+            let id = 1_000 + offset;
+            let mut instance = shape(id, ROOT_PARENT, Kind::Instance);
+            instance.instance_variant = Some(10);
+            instance.instance_overrides = Some(InstanceOverrides {
+                hash: u64::from(id),
+                records: vec![InstanceNodeOverride {
+                    source_id: 11,
+                    section_mask:
+                        crate::delta::generated_layout_v2::SECTION_BIT_COMPONENT_PROPS,
+                    component_props: Some(vec![(7, PropValue::Text(large.clone()))]),
+                    ..InstanceNodeOverride::default()
+                }],
+            });
+            pool.upsert(instance);
+            roots.push(id);
+        }
+
+        let mut walk = DocumentRegionResourceWalk::with_occurrence_memory_limit(2_048);
+        let error = loop {
+            match walk.next(&pool, &roots) {
+                Ok(Some(node)) => {
+                    if node.source_id == 11 {
+                        assert!(
+                            node.occurrence.shape.component_props.is_none(),
+                            "effective values stay in the borrowed scope lens"
+                        );
+                    }
+                }
+                Ok(None) => panic!("tiny metadata budget unexpectedly admitted every scope"),
+                Err(error) => break error,
+            }
+        };
+        assert_eq!(error, SceneWalkError::Limit);
+        assert!(walk.resolution_work_units() < 1_000);
     }
 }

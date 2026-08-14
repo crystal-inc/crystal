@@ -69,6 +69,53 @@ pub fn override_text_hash(s: &str) -> u64 {
     h.finish()
 }
 
+/// Stable key for an effective text occurrence. Text content alone is not a
+/// layout identity: instance overrides can change the wrapping box or glyph
+/// stroke without changing `characters`. The pre-pass and paint walk both use
+/// this key, so geometry-only occurrences cannot accidentally reuse base text.
+pub fn occurrence_text_layout_hash(
+    text_identity: u64,
+    box_w: f32,
+    box_h: f32,
+    stroke: Option<TextStroke>,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text_identity.hash(&mut h);
+    box_w.to_bits().hash(&mut h);
+    box_h.to_bits().hash(&mut h);
+    match stroke {
+        None => 0u8.hash(&mut h),
+        Some(stroke) => {
+            1u8.hash(&mut h);
+            stroke.width.to_bits().hash(&mut h);
+            stroke.color.hash(&mut h);
+            match stroke.position {
+                StrokePosition::Center => 0u8,
+                StrokePosition::Inside => 1u8,
+                StrokePosition::Outside => 2u8,
+            }
+            .hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+pub fn text_stroke(strokes: &[crate::scene::paint_data::Stroke]) -> Option<TextStroke> {
+    use crate::scene::paint_data::Paint;
+    strokes
+        .iter()
+        .find(|stroke| stroke.visible && stroke.width > 0.0)
+        .and_then(|stroke| match &stroke.paint {
+            Paint::Solid { rgba } => Some(TextStroke {
+                width: stroke.width,
+                color: *rgba,
+                position: stroke.position,
+            }),
+            _ => None,
+        })
+}
+
 /// CP-D — build the override `TextData` a characters-overridden text node lays out
 /// as: the `override_str` as ONE run in the node's BASE STYLE (the node's own first
 /// paragraph's first span — font / size / weight / color / spacing / decoration),

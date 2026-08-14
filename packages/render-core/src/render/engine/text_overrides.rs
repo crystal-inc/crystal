@@ -2,10 +2,10 @@ use std::collections::HashSet;
 
 use crate::delta::generated_layout_v2::SECTION_BIT_STROKES;
 use crate::render::text::{
-    effective_layout_box, layout_text, override_text_data, override_text_hash, TextStroke,
+    effective_layout_box, layout_text, occurrence_text_layout_hash, override_text_data,
+    override_text_hash, text_stroke, TextStroke,
 };
 use crate::render::OverrideContext;
-use crate::scene::paint_data::Paint as PaintData;
 use crate::scene::shape::{scoped_instance_override_hash, Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{
     SceneWalk, SceneWalkEvent, SceneWalkOptions, SceneWalkState, ShapeSource,
@@ -33,22 +33,26 @@ pub(super) fn effective_override_text_job(
     normalized_hash: Option<u64>,
     component_text: Option<&str>,
 ) -> Option<ExportOverrideTextJob> {
-    let (hash, data) = if let Some(hash) = normalized_hash {
+    let (identity, data) = if let Some(hash) = normalized_hash {
         (hash, effective.text.clone()?)
     } else {
-        let value = component_text?;
         let text = effective.text.as_ref()?;
-        (override_text_hash(value), override_text_data(text, value)?)
+        if let Some(value) = component_text {
+            (override_text_hash(value), override_text_data(text, value)?)
+        } else {
+            (pool.text_version(node), text.clone())
+        }
     };
     let (box_w, box_h) = effective_layout_box(data.auto_resize, (effective.w, effective.h), None);
+    let stroke = text_stroke(effective.strokes.as_slice());
     Some(ExportOverrideTextJob {
         node,
-        hash,
+        hash: occurrence_text_layout_hash(identity, box_w, box_h, stroke),
         data,
         box_w,
         box_h,
         version: pool.text_version(node),
-        stroke: text_stroke(effective.strokes.as_slice()),
+        stroke,
     })
 }
 
@@ -71,20 +75,6 @@ pub(super) fn layout_effective_override_text_jobs(
             ),
         );
     }
-}
-
-fn text_stroke(strokes: &[crate::scene::paint_data::Stroke]) -> Option<TextStroke> {
-    strokes
-        .iter()
-        .find(|stroke| stroke.visible && stroke.width > 0.0)
-        .and_then(|stroke| match &stroke.paint {
-            PaintData::Solid { rgba } => Some(TextStroke {
-                width: stroke.width,
-                color: *rgba,
-                position: stroke.position,
-            }),
-            _ => None,
-        })
 }
 
 /// Lay out character-property values for instances reachable from `roots`.

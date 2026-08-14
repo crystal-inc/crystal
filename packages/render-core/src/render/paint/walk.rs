@@ -15,7 +15,10 @@ use crate::render::images::draw_image;
 use crate::render::instances::{draw_instance, resolved_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
-use crate::render::text::{override_text_hash, paint_text, paint_text_shadows, text_extent_height};
+use crate::render::text::{
+    effective_layout_box, occurrence_text_layout_hash, override_text_hash, paint_text,
+    paint_text_shadows, text_extent_height, text_stroke,
+};
 use crate::render::transform::local_matrix;
 use crate::scene::paint_data::{AutoResize, BlendMode, VerticalAlign};
 use crate::scene::shape::Kind;
@@ -580,21 +583,25 @@ pub(super) fn paint_subtree(
                 // node lacks (override not baked), or the snapshot path (never bakes
                 // override text) — falls back to `layout(id)` (the node's own base
                 // text). So the un-overridden path is byte-identical to before.
-                let cached = pass
-                    .overrides
-                    .and_then(|ov| {
-                        ov.normalized_text_hash(id)
-                            .and_then(|hash| pass.text_layout.layout_override(id, hash))
-                            .or_else(|| {
-                                s.component_prop_refs
-                                    .and_then(|refs| refs[1])
-                                    .and_then(|char_def| ov.resolve_text(char_def))
-                                    .and_then(|text| {
-                                        pass.text_layout
-                                            .layout_override(id, override_text_hash(text))
-                                    })
-                            })
+                let cached = pass.overrides.and_then(|ov| {
+                    let identity = ov.normalized_text_hash(id).or_else(|| {
+                        s.component_prop_refs
+                            .and_then(|refs| refs[1])
+                            .and_then(|char_def| ov.resolve_text(char_def))
+                            .map(override_text_hash)
                     })
+                    .unwrap_or_else(|| pass.pool.text_version(id));
+                    let text = s.text.as_ref()?;
+                    let (box_w, box_h) =
+                        effective_layout_box(text.auto_resize, (eff.w, eff.h), None);
+                    let key = occurrence_text_layout_hash(
+                        identity,
+                        box_w,
+                        box_h,
+                        text_stroke(s.strokes.as_slice()),
+                    );
+                    pass.text_layout.layout_override(id, key)
+                })
                     .or_else(|| pass.text_layout.layout(id));
                 if let Some(cached) = cached {
                     // Vertical-align shift (B.7) — CHEAP, computed here per frame,

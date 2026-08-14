@@ -42,6 +42,8 @@ impl ExportFraming {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use serde::Deserialize;
 
     use super::*;
@@ -79,6 +81,76 @@ mod tests {
     struct FixtureSize { width: f32, height: f32 }
     #[derive(Deserialize)]
     struct FixtureDeviceSize { width: i32, height: i32 }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct FramingFixtureEntry {
+        render_core_kinds: Vec<String>,
+        framing: String,
+    }
+
+    fn kind_name(kind: &Kind) -> &'static str {
+        match kind {
+            Kind::Rect => "rect",
+            Kind::Frame => "frame",
+            Kind::Ellipse => "ellipse",
+            Kind::Line => "line",
+            Kind::Arrow => "arrow",
+            Kind::Path => "path",
+            Kind::Slice => "slice",
+            Kind::Section => "section",
+            Kind::Image => "image",
+            Kind::Instance => "instance",
+            Kind::Text => "text",
+            Kind::Group => "group",
+            Kind::Polygon => "polygon",
+            Kind::Star => "star",
+        }
+    }
+
+    fn framing_name(framing: ExportFraming) -> &'static str {
+        match framing {
+            ExportFraming::NodeSubtree => "node-subtree",
+            ExportFraming::DocumentRegion => "document-region",
+        }
+    }
+
+    #[test]
+    fn every_render_core_kind_matches_the_cross_language_framing_fixture() {
+        let fixture: Vec<FramingFixtureEntry> =
+            serde_json::from_str(include_str!("../../tests/fixtures/export_framing.json"))
+                .expect("export framing fixture");
+        let kinds: Vec<_> = (u8::MIN..=u8::MAX).filter_map(Kind::from_byte).collect();
+        let fixture_kind_count: usize = fixture
+            .iter()
+            .map(|entry| entry.render_core_kinds.len())
+            .sum();
+        let fixture_kinds: BTreeSet<_> = fixture
+            .iter()
+            .flat_map(|entry| entry.render_core_kinds.iter().map(String::as_str))
+            .collect();
+        let actual_kinds: BTreeSet<_> = kinds.iter().map(kind_name).collect();
+        assert_eq!(
+            fixture_kind_count,
+            fixture_kinds.len(),
+            "duplicate fixture kind"
+        );
+        assert_eq!(fixture_kinds, actual_kinds);
+
+        for kind in &kinds {
+            let name = kind_name(kind);
+            let entry = fixture
+                .iter()
+                .find(|entry| {
+                    entry
+                        .render_core_kinds
+                        .iter()
+                        .any(|candidate| candidate == name)
+                })
+                .unwrap_or_else(|| panic!("missing framing fixture for {name}"));
+            assert_eq!(framing_name(ExportFraming::for_kind(kind)), entry.framing);
+        }
+    }
 
     #[test]
     fn slice_geometry_matches_the_svg_cross_language_fixture() {

@@ -2,34 +2,8 @@ name: Slice export browser
 
 on:
   pull_request:
-    paths:
-      - '.gitmodules'
-      - '.github/workflows/slice-export-browser.yml'
-      - 'apps/web/**'
-      - 'packages/client/product/**'
-      - 'packages/engine/**'
-      - 'packages/render-core/**'
-      - 'packages/renderer/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'scripts/ensure-links.sh'
-      - 'scripts/links.manifest.sh'
   push:
     branches: [main]
-    paths:
-      - '.gitmodules'
-      - '.github/workflows/slice-export-browser.yml'
-      - 'apps/web/**'
-      - 'packages/client/product/**'
-      - 'packages/engine/**'
-      - 'packages/render-core/**'
-      - 'packages/renderer/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'scripts/ensure-links.sh'
-      - 'scripts/links.manifest.sh'
   workflow_dispatch:
 
 permissions:

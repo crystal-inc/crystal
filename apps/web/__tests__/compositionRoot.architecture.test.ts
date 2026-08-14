@@ -66,5 +66,6 @@ describe('web composition root', () => {
     expect(sliceExportWorkflow).toMatch(
       /\n\s+run: pnpm --filter web test:slice-export-browser\n/,
     );
+    expect(sliceExportWorkflow).not.toMatch(/\n\s+paths:\n/);
   });
 });
