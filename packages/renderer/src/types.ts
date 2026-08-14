@@ -168,6 +168,15 @@ export interface CanvasStateProvider {
     ) => void | Promise<void>,
   ): Promise<void>;
 
+  /** Commit one action and return an opaque receipt for its exact undo item. */
+  commitWithHistoryReceipt(
+    label: string,
+    fn: (
+      scene: SceneGraphLike,
+      scenes: SceneGraphsByPage,
+    ) => void | Promise<void>,
+  ): Promise<CanvasHistoryReceipt>;
+
   /** Commit exact semantic edits as one undoable workspace action. */
   commitEditIntents(
     label: string,
@@ -245,6 +254,14 @@ export interface CanvasStateProvider {
      */
     subscribe?(cb: () => void): () => void;
   } | null;
+}
+
+/** Document-owned capability for one exact, currently applied history item. */
+export interface CanvasHistoryReceipt {
+  amend(amendment: {
+    readonly apply: () => void;
+    readonly revert: () => void;
+  }): void;
 }
 
 export interface DirtyFlags {

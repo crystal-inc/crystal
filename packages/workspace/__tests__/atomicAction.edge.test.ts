@@ -14,6 +14,8 @@ import { describe, it, expect } from 'vitest';
 import { WorkspaceTesting } from '../src/testing';
 import { AtomicError } from '../src/atomic/AtomicError';
 import type { BaseNode } from '@repo/engine/nodes';
+import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
+import { WorkspaceActionRunner } from '../src/mutations';
 
 // ---------------------------------------------------------------------------
 // Shared fixture helper
@@ -34,6 +36,14 @@ function rect(id: string): BaseNode {
         blendMode: 'normal',
       },
     },
+  };
+}
+
+function section(id: string): BaseNode {
+  return {
+    ...rect(id),
+    type: 'section',
+    name: 'Section',
   };
 }
 
@@ -848,7 +858,8 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'creation-insert-live-settle',
     });
-    const graph = doc.getPages()[0]!.sceneGraph;
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
     const baseline = doc.undo.undoStackLength;
 
     await doc.atomic('Create rect', () => graph.addNode(rect('created')));
@@ -880,6 +891,80 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
       width: 120,
       height: 80,
     });
+
+    await doc.destroy();
+  });
+
+  it('amends an exact creation receipt with reversible late section absorption', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'section-creation-history-amendment',
+    });
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    const runner = new WorkspaceActionRunner(doc, { ownerId: 'test' });
+    const sibling = {
+      ...rect('sibling'),
+      components: {
+        ...rect('sibling').components,
+        transform: {
+          x: 80,
+          y: 80,
+          width: 20,
+          height: 20,
+          rotation: 0,
+        },
+      },
+    };
+    await doc.atomic('Seed sibling', () => graph.addNode(sibling));
+
+    const creation = await runner.run('Create section', (mutation) => {
+      mutation.scene(page.id).addNode(section('created-section'));
+    });
+    expect(creation.ok).toBe(true);
+    if (!creation.ok) throw new Error('creation failed');
+    const receipt = doc.createHistoryReceipt(creation.origin);
+
+    doc.ephemeralLive(() => {
+      graph.updateComponent('created-section', 'transform', {
+        x: 0,
+        y: 0,
+        width: 120,
+        height: 120,
+        rotation: 0,
+      });
+    });
+    await doc.atomic('Unrelated', () => graph.addNode(rect('unrelated')));
+
+    receipt.amend({
+      apply: () => maybeAbsorbAfterPlace(graph, 'created-section'),
+      revert: () => {
+        graph.moveNode('sibling', null);
+        graph.updateComponent('sibling', 'transform', sibling.components.transform);
+      },
+    });
+    expect(graph.getNode('sibling')?.parentId).toBe('created-section');
+
+    await doc.undo.undoAsync();
+    expect(graph.getNode('unrelated')).toBeUndefined();
+    expect(graph.getNode('created-section')).toBeDefined();
+    expect(graph.getNode('sibling')?.parentId).toBe('created-section');
+
+    await doc.undo.undoAsync();
+    expect(graph.getNode('created-section')).toBeUndefined();
+    expect(graph.getNode('sibling')?.parentId).toBeNull();
+    expect(graph.getNode('sibling')?.components.transform).toEqual(
+      sibling.components.transform,
+    );
+
+    await doc.undo.redoAsync();
+    expect(graph.getNode('created-section')?.components.transform).toMatchObject({
+      width: 120,
+      height: 120,
+    });
+    expect(graph.getNode('sibling')?.parentId).toBe('created-section');
+
+    await doc.undo.redoAsync();
+    expect(graph.getNode('unrelated')).toBeDefined();
 
     await doc.destroy();
   });

@@ -17,7 +17,10 @@ import { createComponentFromSelection } from '@/features/editor/core/operations/
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  runWorkspaceAction,
+  runWorkspaceActionWithReceipt,
+} from '@/features/editor/core/workspace/workspaceActions';
 import { findScenePage } from './scenePage';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
@@ -227,6 +230,26 @@ export function createStateProvider(): AppCanvasStateProvider {
         }));
         throw error;
       }
+    },
+
+    commitWithHistoryReceipt: async (label, fn) => {
+      const doc = getCurrentDoc();
+      const graph = requireGraph();
+      if (!doc) {
+        throw new Error('Cannot commit without an active workspace document');
+      }
+      const page = findScenePage(doc, graph);
+      if (!page) {
+        throw new Error(
+          'Active scene graph does not belong to the current workspace document',
+        );
+      }
+      const { receipt } = await runWorkspaceActionWithReceipt(
+        doc,
+        label,
+        (mutation) => fn(mutation.scene(page.id), mutation),
+      );
+      return receipt;
     },
 
     commitEditIntents: (label, intents) =>

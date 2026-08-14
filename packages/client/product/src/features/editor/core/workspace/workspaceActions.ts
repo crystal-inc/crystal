@@ -1,6 +1,8 @@
 import {
   AtomicError,
   WorkspaceActionRunner,
+  type HistoryReceipt,
+  type WorkspaceActionSuccess,
   type WorkspaceDoc,
   type WorkspaceMutationContext,
 } from '@repo/workspace';
@@ -27,12 +29,11 @@ function runnerFor(doc: WorkspaceDoc): WorkspaceActionRunner {
   return runner;
 }
 
-/** The single client-product boundary for a labeled workspace mutation. */
-export async function runWorkspaceAction<T>(
+async function executeWorkspaceAction<T>(
   doc: WorkspaceDoc,
   label: string,
   action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
-): Promise<T> {
+): Promise<WorkspaceActionSuccess<T>> {
   const runner = runnerFor(doc);
   devTrace('workspace-actions.run.begin', () => ({
     label,
@@ -58,7 +59,29 @@ export async function runWorkspaceAction<T>(
   }));
   if (!result.ok)
     throw new AtomicError(label, result.error.cause, result.error.rolledBack);
-  return result.value;
+  return result;
+}
+
+/** The single client-product boundary for a labeled workspace mutation. */
+export async function runWorkspaceAction<T>(
+  doc: WorkspaceDoc,
+  label: string,
+  action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
+): Promise<T> {
+  return (await executeWorkspaceAction(doc, label, action)).value;
+}
+
+/** Run one action and identify its exact undo item for a later amendment. */
+export async function runWorkspaceActionWithReceipt<T>(
+  doc: WorkspaceDoc,
+  label: string,
+  action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
+): Promise<{ readonly value: T; readonly receipt: HistoryReceipt }> {
+  const result = await executeWorkspaceAction(doc, label, action);
+  return {
+    value: result.value,
+    receipt: doc.createHistoryReceipt(result.origin),
+  };
 }
 
 /** Wait until every product-owned workspace action already in flight has settled. */

@@ -139,6 +139,7 @@ function makeProvider(
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
     toggleAutoLayoutOnSelection: vi.fn(),
     commit,
+    commitWithHistoryReceipt: async () => ({ amend: () => {} }),
     commitEditIntents: (label, intents) =>
       commit(label, () => applySemanticNodeEdits(graph, intents)),
     commitEphemeral: (fn) => fn(),

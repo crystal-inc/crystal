@@ -54,23 +54,29 @@ function deferred(): {
 /**
  * Harness: a real standalone SceneGraph + a real LocalScene bound to it, a fake
  * `commit` that runs its body synchronously against the graph, and captured
- * keyboard / textEditing / selection spies. The whole point is to observe that
- * the GRAPH stays empty during a draw (only a LocalScene ghost exists) and the
- * real node lands in exactly ONE commit on release.
+ * keyboard / textEditing / selection spies.
  */
 function makeHarness(options: HarnessOptions = {}) {
   const graph = createStandaloneSceneGraph();
   const localScene = new LocalScene(graph);
   const spatialIndex = new SpatialIndex();
   const selectedIds = new Set<string>();
+  const amendHistory = vi.fn(
+    (amendment: {
+      readonly apply: () => void;
+      readonly revert: () => void;
+    }) => amendment.apply(),
+  );
+  const historyReceipt = { amend: amendHistory };
 
   const commit = vi.fn(
     async (label: string, action: (scene: typeof graph) => void) => {
       if (options.commitImplementation) {
         await options.commitImplementation(label, action, graph);
-        return;
+        return historyReceipt;
       }
       action(graph);
+      return historyReceipt;
     },
   );
   const select = vi.fn(
@@ -103,6 +109,7 @@ function makeHarness(options: HarnessOptions = {}) {
     getSelection: () => nodeSelection(selectedIds),
     getCreationProperties,
     commit,
+    commitWithHistoryReceipt: commit,
     commitEphemeral,
     select,
     setActiveTool,
@@ -142,6 +149,7 @@ function makeHarness(options: HarnessOptions = {}) {
     localScene,
     commit,
     commitEphemeral,
+    amendHistory,
     presence,
     select,
     setActiveTool,
@@ -306,6 +314,34 @@ describe('CreationHandler — authored viewport-box creation', () => {
       ]);
     },
   );
+
+  it('defers section absorption to final geometry and attaches it to creation history', async () => {
+    h.graph.addNode({
+      ...createNode('rect', {
+        transform: {
+          x: 80,
+          y: 80,
+          width: 20,
+          height: 20,
+          rotation: 0,
+        },
+      }),
+      id: 'sibling',
+    });
+    h.setTool('frame', 'section');
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(30, 30), canvas);
+    h.handler.onPointerMove(move(120, 120), canvas);
+    expect(h.graph.getNode('sibling')?.parentId).toBeNull();
+
+    await h.handler.onPointerUp(up(120, 120), canvas);
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.type === 'section',
+    )!;
+    expect(h.amendHistory).toHaveBeenCalledTimes(1);
+    expect(h.graph.getNode('sibling')?.parentId).toBe(created.id);
+  });
 
   it('previews later viewport-box geometry through authored presence without another graph write', () => {
     h.handler.onPointerDown(down(10, 10), canvas);

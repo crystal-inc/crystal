@@ -144,6 +144,13 @@ export function RenderCoreEngineSpikeScreen() {
             scene: (pageId) => doc!.getPage(pageId)!.sceneGraph,
           }),
         ),
+      commitWithHistoryReceipt: async (_label, fn) => {
+        await fn(doc!.getPage(activePageId)!.sceneGraph, {
+          getPageIds: () => doc!.getPages().map(({ id }) => id),
+          scene: (pageId) => doc!.getPage(pageId)!.sceneGraph,
+        });
+        return { amend: ({ apply }) => apply() };
+      },
       commitEditIntents: async () => undefined,
       commitEphemeral: (fn) => fn(),
       select: (targets) => {
