@@ -7,7 +7,13 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 - One feature per directory: `.scratch/<feature-slug>/`
 - The spec is `.scratch/<feature-slug>/spec.md`
 - Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` — never a single combined tickets file
-- Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
+- Each approved set gets an immutable manifest at
+  `.scratch/<feature-slug>/ticket-sets/<manifest-id>.md`; later or unrelated
+  files in `issues/` are not automatically members
+- Execution state is recorded as a `Status:` line near the top of each issue
+  file: `ready-for-agent`, `in-progress`, `complete`, or `blocked`. When triage
+  labels are configured, raw incoming issues may use those mapped states before
+  execution.
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
 
 ## When a skill says "publish to the issue tracker"
@@ -17,6 +23,18 @@ Create a new file under `.scratch/<feature-slug>/` (creating the directory if ne
 ## When a skill says "fetch the relevant ticket"
 
 Read the file at the referenced path. The user will normally pass the path or the issue number directly.
+
+## Ticket execution operations
+
+- **Ticket-set handle**: the unique
+  `.scratch/<feature-slug>/ticket-sets/<manifest-id>.md` path plus the SHA-256
+  digest of its canonical content. Never overwrite an existing manifest.
+- **Membership**: only the exact ticket paths listed in the manifest file.
+- **Drift**: recompute the digest before execution and on resume; stop on a
+  mismatch.
+- **Blocking**: parse each ticket's `Blocked by` line.
+- **Active**: set `Status: in-progress`.
+- **Completed**: set `Status: complete` only after independent verification.
 
 ## Wayfinding operations
 

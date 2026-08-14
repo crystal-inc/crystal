@@ -1,6 +1,6 @@
 ---
 name: to-tickets
-description: Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edges, published to the configured tracker — edges as text in one file per ticket locally, or native blocking links on a real tracker.
+description: Break a plan, spec, or the current conversation into approved tracer-bullet tickets with blocking edges, publish a stable ticket set, then let the user choose more-control or less-control execution.
 disable-model-invocation: true
 ---
 
@@ -62,11 +62,51 @@ Iterate until the user approves the breakdown.
 Publish the approved tickets. **How** depends on the tracker `/setup-matt-pocock-skills` configured — the tickets are the same either way, only the shape of the blocking edges changes:
 
 - **Local files** → write one file per ticket under `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` in dependency order (blockers first). Each file's "Blocked by" lists the numbers/titles it depends on. Use the per-ticket file template below — one ticket per file, never a single combined file.
-- **A real issue tracker (GitHub, Linear, …)** → publish one issue per ticket in dependency order (blockers first) so each ticket's blocking edges can reference real identifiers. Use the platform's native blocking / sub-issue relationship where it has one; otherwise set each ticket's "Blocked by" to the blocking issues. Apply the `ready-for-agent` triage label only when a triage-label mapping is configured — the tickets are agent-grabbable by construction regardless.
+- **A real issue tracker (GitHub, Linear, …)** → publish one issue per ticket in dependency order (blockers first) so each ticket's blocking edges can reference real identifiers. Attach every ticket to the parent spec using native child/sub-issue relationships when available. Use the platform's native blocking relationship where it has one; otherwise set each ticket's "Blocked by" to the blocking issues. Apply the `ready-for-agent` triage label only when a triage-label mapping is configured — the tickets are agent-grabbable by construction regardless.
 
 Work the **frontier**: any ticket whose blockers are all done. For a purely linear chain that means top to bottom.
 
-Do NOT close or modify any parent issue.
+Do NOT close a parent issue or modify its body or status. Adding the ticket-set
+manifest comment or note described below is required.
+
+Following `.oneagent/context/issue-tracker.md`, publish a persistent manifest
+containing the parent spec and exact approved ticket identifiers. Return its
+stable **ticket-set handle**, including a SHA-256 content digest so later edits
+cannot silently change the approved set.
+
+Apply the tracker's publication metadata contract to every created ticket.
+Treat the approved set as one issue family: inherit the parent project's exact
+project, or select one project once from the parent scope when it has none.
+Treat a pre-existing parent as manual: preserve its labels and metadata.
+
+Never resolve membership by taking every child of a parent or every file in a
+directory; unrelated or later tickets must not silently enter the approved set.
+
+### 6. Ask how much control the user wants
+
+After publication, present these exact English labels. Never translate the
+labels; any supporting explanation may match the conversation language.
+Use a numbered list with the literal markers `1.` and `2.`, then ask the user
+to reply with `1` or `2`. Describe the human experience, not the internal skill
+names:
+
+1. **Step by step — more control** — execute one frontier ticket, show its
+   implementation, checks, and review, then wait for the user's decision before
+   selecting the next ticket.
+2. **Autonomously to completion — less control** — execute the whole approved
+   ticket graph with the same per-ticket quality gates, stopping only for a real
+   blocker or a decision that changes the approved work, then return with the
+   final report and branch-integration options.
+
+Both modes use the same ticket graph, a fresh implementer per ticket,
+`implement`, Standards + Spec review, and
+`verification-before-completion`. The only difference is the frequency of human
+checkpoints.
+
+**REQUIRED SUB-SKILL:** For either choice, invoke `ticket-driven-development`
+with the stable ticket-set handle and the selected control mode. In step-by-step
+mode it waits after each verified ticket. In autonomous mode the user's choice
+authorizes continuous execution, so it does not ask again between tickets.
 
 <local-ticket-template>
 

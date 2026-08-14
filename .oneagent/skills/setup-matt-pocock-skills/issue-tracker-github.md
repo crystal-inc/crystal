@@ -33,6 +33,22 @@ Create a GitHub issue.
 
 Run `gh issue view <number> --comments`.
 
+## Ticket execution operations
+
+- **Manifest**: after publishing the approved tickets, `to-tickets` adds one
+  comment to the parent spec listing their exact issue numbers.
+- **Ticket-set handle**: the parent spec issue number plus that manifest
+  comment's database identifier or URL and SHA-256 digest of its canonical body.
+- **Membership**: read only the child numbers from the referenced manifest;
+  never infer a feature set from all sub-issues, labels, or title search.
+- **Drift**: recompute the digest before execution and on resume; stop on a
+  mismatch rather than accepting an edited comment.
+- **Blocking**: use native issue dependencies where available, otherwise the
+  `Blocked by` line written in each child body.
+- **Active**: assign the issue to the implementing developer, unless the repo
+  config defines a more specific state.
+- **Completed**: close the issue only after independent verification.
+
 ## Wayfinding operations
 
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.

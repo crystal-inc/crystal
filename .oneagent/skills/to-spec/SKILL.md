@@ -19,8 +19,11 @@ missing. Use triage labels only when a mapping is explicitly configured.
 Check with the user that these seams match their expectations.
 
 3. Write the spec using the template below, then publish it according to
-   `.oneagent/context/issue-tracker.md`. Apply the `ready-for-agent` triage label
-   only when a triage-label mapping is configured.
+   `.oneagent/context/issue-tracker.md`, including its publication metadata
+   contract. Apply the `ready-for-agent` triage label only when a triage-label
+   mapping is configured. Preserve the published spec's stable identifier:
+   `/to-tickets` uses it as the parent, then publishes an exact ticket manifest
+   whose identifier completes the ticket-set handle.
 
 <spec-template>
 
