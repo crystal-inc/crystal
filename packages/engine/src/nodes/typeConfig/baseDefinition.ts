@@ -56,6 +56,9 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
     alwaysPixelSnaps: false,
     transformWritePrecision: 'rounded',
   },
+  exporting: {
+    framing: 'node-subtree',
+  },
   autoLayout: {
     participates: true,
     hosts: false,
@@ -104,7 +107,7 @@ export function defineNodeTypeWithoutCreationProperties<
   Type extends NodeTypeWithoutCreationProperties,
 >(
   defaults: NodeDefaultsDefinition<Type>,
-  interaction: DirectCreationInteraction,
+  interaction: DirectCreationInteraction<Type>,
   overrides: DeepPartial<BaseNodeTypeDefinition> = {},
 ): NodeTypeDefinition<Type> {
   return defineNodeType(

@@ -64,11 +64,19 @@ function isRuntimeFieldDefinitions(
 }
 
 function isRuntimeDefinition(value: unknown): value is RuntimeDefinition {
+  const capture = isRecord(value) ? value.capture : undefined;
+  const hasValidCapture =
+    isRecord(capture) &&
+    (capture.kind === 'external' ||
+      (capture.kind === 'node-snapshot' &&
+        typeof capture.snapshot === 'function'));
+
   return (
     isRecord(value) &&
     value.kind === 'session-sticky' &&
     isRecord(value.baseline) &&
-    isRuntimeFieldDefinitions(value.fields)
+    isRuntimeFieldDefinitions(value.fields) &&
+    hasValidCapture
   );
 }
 

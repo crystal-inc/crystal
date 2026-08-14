@@ -1,15 +1,17 @@
+use render_core::export::pdf::PdfTerminalStatus;
 use render_core::render::engine::{
-    ExportOutcome, ExportStatus, NodeExportRequest, RegionExportRequest,
+    ExportOutcome, ExportStatus, NodeExportRequest, RasterExportStatus, RegionExportRequest,
 };
 use render_core::render::FrameType;
 
 use super::frame::MonotonicClock;
-use super::state::with_state_mut;
+use super::state::{with_state_detached, with_state_mut};
 
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
 static mut EXPORT_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_NODE_PDF_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_NODE_PDF_REPORT_BUF: Vec<u8> = Vec::new();
+static mut EXPORT_NODE_PDF_STATUS: i32 = 0;
 
 #[no_mangle]
 pub extern "C" fn export_node(
@@ -67,14 +69,11 @@ pub extern "C" fn export_step() -> i32 {
 
 #[no_mangle]
 pub extern "C" fn export_status(id: u32) -> i32 {
-    with_state_mut(|state| match state.map(|state| state.export_status(id)) {
-        Some(ExportStatus::Queued) => 1,
-        Some(ExportStatus::Active) => 2,
-        Some(ExportStatus::Completed) => 3,
-        Some(ExportStatus::Rejected) => 4,
-        Some(ExportStatus::Cancelled) => 5,
-        Some(ExportStatus::Failed) => 6,
-        Some(ExportStatus::Unknown) | None => 0,
+    with_state_mut(|state| {
+        RasterExportStatus::from(
+            state.map_or(ExportStatus::Unknown, |state| state.export_status(id)),
+        )
+        .code()
     })
 }
 
@@ -107,18 +106,107 @@ pub extern "C" fn export_take_len() -> usize {
 
 #[no_mangle]
 pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
-    let (bytes, report) = with_state_mut(|state| {
-        state
-            .and_then(|state| state.export_node_pdf(id, contents_only != 0).ok())
-            .map(|(bytes, report)| (bytes, report.to_json()))
-            .unwrap_or_else(|| (Vec::new(), String::from("[]")))
+    let (bytes, report, status) = with_state_detached(|state| {
+        let Some(state) = state else {
+            return (
+                Vec::new(),
+                String::from("[]"),
+                i32::from(PdfTerminalStatus::Failed.code()),
+            );
+        };
+        match state.export_node_pdf(id, contents_only != 0) {
+            Ok((bytes, report)) => (
+                bytes,
+                report.to_json(),
+                i32::from(PdfTerminalStatus::Completed.code()),
+            ),
+            Err(failure) => (
+                Vec::new(),
+                failure.report.to_json(),
+                i32::from(PdfTerminalStatus::for_error(failure.error).code()),
+            ),
+        }
     });
     // The report is published beside the bytes, for the same call. A degradation
     // the emitter recorded and the host dropped is a silent export with extra
     // steps — the never-silent contract is only true if the record leaves here.
     unsafe { EXPORT_NODE_PDF_BUF = bytes };
     unsafe { EXPORT_NODE_PDF_REPORT_BUF = report.into_bytes() };
+    unsafe { EXPORT_NODE_PDF_STATUS = status };
     unsafe { (*(&raw const EXPORT_NODE_PDF_BUF)).as_ptr() }
+}
+
+/// Begin the persistent PDF job used by the browser transport. The legacy
+/// synchronous entry above remains ABI-compatible for embedders that have not
+/// adopted the queue yet; product code uses this addressed lifecycle.
+#[no_mangle]
+pub extern "C" fn export_node_pdf_begin(id: u32, contents_only: u32) -> u32 {
+    with_state_mut(|state| {
+        state.map_or(0, |state| {
+            state.begin_node_pdf_export(id, contents_only != 0)
+        })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn export_node_pdf_job_status(id: u32) -> i32 {
+    with_state_mut(|state| {
+        let Some(state) = state else {
+            return 0;
+        };
+        match state.pdf_export_status(id) {
+            ExportStatus::Unknown => 0,
+            ExportStatus::Queued => 1,
+            ExportStatus::Active => 2,
+            ExportStatus::Completed => i32::from(PdfTerminalStatus::Completed.code()),
+            ExportStatus::ResourceLimit => i32::from(PdfTerminalStatus::SceneLimit.code()),
+            ExportStatus::ResourceBytes => i32::from(PdfTerminalStatus::ByteLimit.code()),
+            ExportStatus::SceneCycle => i32::from(PdfTerminalStatus::SceneCycle.code()),
+            ExportStatus::Rejected | ExportStatus::Cancelled | ExportStatus::Failed => {
+                i32::from(PdfTerminalStatus::Failed.code())
+            }
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn export_node_pdf_take(id: u32) -> *const u8 {
+    let outcome = with_state_mut(|state| state.and_then(|state| state.take_pdf_export_outcome(id)));
+    let (bytes, report, status) = match outcome {
+        Some(Ok((bytes, report))) => (
+            bytes,
+            report.to_json(),
+            i32::from(PdfTerminalStatus::Completed.code()),
+        ),
+        Some(Err(failure)) => (
+            Vec::new(),
+            failure.report.to_json(),
+            i32::from(PdfTerminalStatus::for_error(failure.error).code()),
+        ),
+        None => (Vec::new(), String::from("[]"), 0),
+    };
+    unsafe { EXPORT_NODE_PDF_BUF = bytes };
+    unsafe { EXPORT_NODE_PDF_REPORT_BUF = report.into_bytes() };
+    unsafe { EXPORT_NODE_PDF_STATUS = status };
+    unsafe { (*(&raw const EXPORT_NODE_PDF_BUF)).as_ptr() }
+}
+
+#[no_mangle]
+pub extern "C" fn export_node_pdf_cancel(id: u32) {
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.cancel_pdf_export(id);
+        }
+    });
+}
+
+/// Terminal status for the LAST synchronous `export_node_pdf` call. Uses the
+/// shared [`PdfTerminalStatus`] protocol (whose ordinary terminal codes align
+/// with `export_status`, plus the PDF byte-limit code) so the JS adapter cannot
+/// silently collapse a bounded failure into an empty-buffer error.
+#[no_mangle]
+pub extern "C" fn export_node_pdf_status() -> i32 {
+    unsafe { EXPORT_NODE_PDF_STATUS }
 }
 
 /// The JSON degradation report for the PDF the LAST `export_node_pdf` produced.

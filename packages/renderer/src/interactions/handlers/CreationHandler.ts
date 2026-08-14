@@ -33,7 +33,7 @@ import {
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE } from '../../config';
 import { DragTracker } from '../helpers/DragTracker';
-import { calculateViewportBoxClickSize } from '../helpers/viewportBoxSize';
+import { resolveViewportBoxClickSize } from '../helpers/viewportBoxSize';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
@@ -83,7 +83,14 @@ function getElementConfig(
 function resolveNodeType(tool: string, subTool?: string): NodeType | null {
   switch (tool) {
     case 'frame':
-      return subTool === 'slice' ? 'slice' : 'frame';
+      switch (subTool) {
+        case 'slice':
+          return 'slice';
+        case 'section':
+          return 'section';
+        default:
+          return 'frame';
+      }
     case 'shapes':
       switch (subTool) {
         case 'rect':
@@ -101,8 +108,6 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
         default:
           return null;
       }
-    case 'section':
-      return 'section';
     case 'text':
       return 'text';
     default:
@@ -692,8 +697,8 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   /**
-   * Shape/container click creation uses a screen-relative size converted to
-   * world units, clamped for usability, and centered on the pointer.
+   * Shape/container click creation resolves its configured size policy and
+   * centers the resulting box on the pointer.
    */
   private async clickCreateViewportBox(
     worldPoint: Point,
@@ -710,10 +715,17 @@ export class CreationHandler extends BaseInputHandler {
     }
     const viewport = this.context.state.getViewport();
     const shortestApplicationSide = Math.min(view.innerWidth, view.innerHeight);
-    const { width, height } = calculateViewportBoxClickSize(
+    const session = this.creationPropertySession;
+    if (!session) {
+      throw new Error(
+        'Viewport-box click creation requires sampled creation properties',
+      );
+    }
+    const { width, height } = resolveViewportBoxClickSize(
       shortestApplicationSide,
       viewport.scale,
-      interaction.click.maxSize,
+      interaction.click.size,
+      session.properties,
     );
     const worldX = worldPoint.x - width / 2;
     const worldY = worldPoint.y - height / 2;

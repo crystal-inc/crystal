@@ -58,7 +58,18 @@ fn drive(state: &mut RenderState, id: u32, budget_ms: f64) -> (Vec<u8>, u32) {
         if frame == FrameType::Full {
             let bytes = match state.take_export_outcome(id) {
                 Some(ExportOutcome::Completed(bytes)) => bytes,
-                Some(ExportOutcome::Rejected | ExportOutcome::Cancelled | ExportOutcome::Failed) => Vec::new(),
+                Some(ExportOutcome::Rejected) => panic!("request {id} was rejected"),
+                Some(ExportOutcome::Cancelled) => panic!("request {id} was cancelled"),
+                Some(ExportOutcome::Failed) => panic!("request {id} failed"),
+                Some(ExportOutcome::ResourceLimit) => {
+                    panic!("request {id} exceeded the scene resource limit")
+                }
+                Some(ExportOutcome::ResourceBytes) => {
+                    panic!("request {id} exceeded the byte resource limit")
+                }
+                Some(ExportOutcome::SceneCycle) => {
+                    panic!("request {id} encountered a scene cycle")
+                }
                 None => panic!("request {id} had no terminal outcome"),
             };
             return (bytes, steps);

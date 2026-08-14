@@ -1,12 +1,17 @@
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
-import type { ExportError, ExportReport } from '@repo/engine/export';
-import { getNodeVisualBounds } from '@repo/engine/geometry';
+import {
+  resolveExportChannelTarget,
+  type ExportError,
+  type ExportReport,
+} from '@repo/engine/export';
 import { serializeNodeToSvg } from '@repo/engine/svg-export';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
+import { svgExportSceneContext } from '@/features/editor/core/operations/svgExportSceneContext';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { DEFAULT_EXPORT_LIMITS } from '@/features/editor/core/operations/exportPolicy';
 import { saveFile } from '@/platform/saveFile';
 
@@ -39,7 +44,7 @@ const MIME: Record<ExportSetting['format'], string> = {
  * pdf) so a caller can tell the raster and vector paths apart.
  */
 function mapExportError(
-  format: 'png' | 'jpg' | 'pdf',
+  format: 'svg' | 'png' | 'jpg' | 'pdf',
   error: ExportError,
 ): { code: string; message: string } {
   const label = format.toUpperCase();
@@ -52,12 +57,14 @@ function mapExportError(
         message: `${label} export exceeded its ${error.limit} limit`,
       };
     case 'failed':
-      return format === 'pdf'
-        ? { code: 'pdf-failed', message: 'PDF export produced no document' }
-        : {
-            code: 'raster-failed',
-            message: `${label} export produced no image`,
-          };
+      return format === 'svg'
+        ? { code: 'export-failed', message: 'SVG export produced no document' }
+        : format === 'pdf'
+          ? { code: 'pdf-failed', message: 'PDF export produced no document' }
+          : {
+              code: 'raster-failed',
+              message: `${label} export produced no image`,
+            };
   }
 }
 
@@ -116,7 +123,7 @@ function exportFilename(name: string, setting: ExportSetting): string {
  *                 emitter's degradation report travels back with the bytes and
  *                 every non-vector outcome is surfaced via `notify`. Needs the
  *                 render-core renderer (krilla lives there), so no channel →
- *                 `raster-unavailable`, `ok:false`.
+ *                 `renderer-unavailable`, `ok:false`.
  */
 export async function runExport(
   input: RunExportInput,
@@ -151,10 +158,17 @@ async function runExportUnsafe(
   const filename = exportFilename(node.name, setting);
 
   if (setting.format === 'svg') {
-    const { svg, report } = serializeNodeToSvg(graph, nodeId, {
+    const result = serializeNodeToSvg(graph, nodeId, {
       text: createTextGeometryProvider(graph),
       contentsOnly: setting.contentsOnly ?? true,
+      scene: svgExportSceneContext(getCurrentDoc(), graph),
     });
+    if (!result.ok) {
+      const mapped = mapExportError('svg', result.error);
+      notify('SVG export failed', { error: true });
+      return { ok: false, error: mapped };
+    }
+    const { svg, report } = result;
     const save = await saveFile(svg, filename, MIME.svg);
     if (save !== 'saved') {
       return {
@@ -190,7 +204,7 @@ async function runExportUnsafe(
     return {
       ok: false,
       error: {
-        code: 'raster-unavailable',
+        code: 'renderer-unavailable',
         message: `${setting.format} export unavailable`,
       },
     };
@@ -201,10 +215,24 @@ async function runExportUnsafe(
   // hands the node's world visual bounds so the channel can reject an over-budget
   // surface BEFORE allocation.
   const isRaster = setting.format === 'png' || setting.format === 'jpg';
+  const requestedContentsOnly = setting.contentsOnly ?? true;
   let bounds: { width: number; height: number } | undefined;
-  if (isRaster) {
-    const visual = getNodeVisualBounds(graph, nodeId);
-    bounds = { width: visual.width, height: visual.height };
+  let contentsOnly = requestedContentsOnly;
+  if (isRaster || setting.format === 'pdf') {
+    const resolved = resolveExportChannelTarget(
+      graph,
+      nodeId,
+      requestedContentsOnly,
+      isRaster,
+    );
+    if (!resolved) {
+      return {
+        ok: false,
+        error: { code: 'no-node', message: `Node ${nodeId} not found` },
+      };
+    }
+    bounds = resolved.bounds;
+    contentsOnly = resolved.contentsOnly;
   }
 
   // Both hosts resolve asynchronously: web steps a budgeted job across frames,
@@ -218,7 +246,7 @@ async function runExportUnsafe(
     ? channel.exportNode(nodeId, {
         scale: setting.scale,
         format: 'pdf',
-        contentsOnly: setting.contentsOnly ?? true,
+        contentsOnly,
         limits:
           requestedLimits.maxBytes === undefined
             ? undefined
@@ -227,7 +255,7 @@ async function runExportUnsafe(
     : channel.exportNode(nodeId, {
         scale: setting.scale,
         format: setting.format,
-        contentsOnly: setting.contentsOnly ?? true,
+        contentsOnly,
         bounds,
         limits: requestedLimits,
       }));
@@ -267,7 +295,9 @@ async function runExportUnsafe(
  * produced it — the never-silent contract stated once.
  */
 function notifyApproximations(filename: string, report: ExportReport): void {
-  const dropped = report.outcomes.filter((outcome) => outcome.kind !== 'vector').length;
+  const dropped = report.outcomes.filter(
+    (outcome) => outcome.kind !== 'vector',
+  ).length;
   if (dropped === 0) return;
   notify(
     `Exported ${filename} with ${dropped} approximation${dropped === 1 ? '' : 's'}`,

@@ -134,7 +134,10 @@
                 ExportStatus::Completed
                 | ExportStatus::Rejected
                 | ExportStatus::Cancelled
-                | ExportStatus::Failed => {
+                | ExportStatus::Failed
+                | ExportStatus::ResourceLimit
+                | ExportStatus::ResourceBytes
+                | ExportStatus::SceneCycle => {
                     return state.take_export_outcome(id).expect("ready outcome");
                 }
                 ExportStatus::Unknown => panic!("request {id} became unknown before take"),
@@ -146,6 +149,103 @@
         match outcome {
             ExportOutcome::Completed(bytes) => bytes,
             other => panic!("expected completed export, got {other:?}"),
+        }
+    }
+
+    fn assert_blank_export(bytes: &[u8], format: u32, label: &str) {
+        let image = Image::from_encoded(Data::new_copy(bytes))
+            .unwrap_or_else(|| panic!("decode {label}"));
+        let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(&info, &mut pixel, 4, (10, 10), CachingHint::Allow));
+        if format == EXPORT_FORMAT_PNG {
+            assert_eq!(pixel[3], 0, "{label} stays transparent: {pixel:?}");
+        } else {
+            assert!(
+                pixel[..3].iter().all(|channel| *channel > 245),
+                "{label} stays white: {pixel:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn public_raster_export_prunes_hidden_physical_subtree_before_its_virtual_cycle() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("public_raster_export_prunes_hidden_physical_subtree_before_its_virtual_cycle: no Metal device; skipping");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(Shape {
+            id: 30,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            visible: false,
+            w: 20.0,
+            h: 20.0,
+            ..Shape::default()
+        });
+        state.pool.upsert(Shape {
+            id: 31,
+            parent: 30,
+            kind: Kind::Instance,
+            visible: true,
+            w: 20.0,
+            h: 20.0,
+            instance_variant: Some(30),
+            ..Shape::default()
+        });
+
+        for (format, label) in [(EXPORT_FORMAT_PNG, "PNG"), (EXPORT_FORMAT_JPEG, "JPG")] {
+            let bytes = export_node_bytes(&mut state, 30, 1.0, format, 100, true);
+            assert_blank_export(&bytes, format, label);
+        }
+    }
+
+    #[test]
+    fn public_raster_export_prunes_effectively_hidden_variant_before_its_cycle() {
+        const VISIBLE_DEF: u32 = 7;
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("public_raster_export_prunes_effectively_hidden_variant_before_its_cycle: no Metal device; skipping");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(Shape {
+            id: 10,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            visible: true,
+            w: 20.0,
+            h: 20.0,
+            component_prop_refs: Some([Some(VISIBLE_DEF), None, None]),
+            ..Shape::default()
+        });
+        state.pool.upsert(Shape {
+            id: 11,
+            parent: 10,
+            kind: Kind::Instance,
+            visible: true,
+            w: 20.0,
+            h: 20.0,
+            instance_variant: Some(10),
+            ..Shape::default()
+        });
+        state.pool.upsert(Shape {
+            id: 20,
+            parent: ROOT_PARENT,
+            kind: Kind::Instance,
+            visible: true,
+            w: 20.0,
+            h: 20.0,
+            instance_variant: Some(10),
+            component_props: Some(vec![(VISIBLE_DEF, PropValue::Bool(false))]),
+            ..Shape::default()
+        });
+
+        for (format, label) in [(EXPORT_FORMAT_PNG, "PNG"), (EXPORT_FORMAT_JPEG, "JPG")] {
+            let bytes = export_node_bytes(&mut state, 20, 1.0, format, 100, true);
+            assert_blank_export(&bytes, format, label);
         }
     }
 
@@ -554,6 +654,122 @@
     }
 
     #[test]
+    fn pdf_export_is_a_persistent_job_with_a_scheduling_boundary() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state
+            .pool
+            .upsert(solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
+
+        let request = state.begin_node_pdf_export(1, true);
+        assert!(matches!(
+            state.pdf_export_status(request),
+            ExportStatus::Queued | ExportStatus::Active
+        ));
+        assert_eq!(state.export_step(0.0, &InstantClock::default()), FrameType::Partial);
+        assert!(state.take_pdf_export_outcome(request).is_none());
+
+        for _ in 0..32 {
+            if state.export_step(f64::INFINITY, &InstantClock::default()) == FrameType::Full
+                && !matches!(
+                    state.pdf_export_status(request),
+                    ExportStatus::Queued | ExportStatus::Active
+                )
+            {
+                break;
+            }
+        }
+        let (bytes, report) = state
+            .take_pdf_export_outcome(request)
+            .expect("terminal PDF outcome")
+            .expect("PDF export succeeds");
+        assert!(bytes.starts_with(b"%PDF-"));
+        assert!(report.degradations.is_empty());
+    }
+
+    #[test]
+    fn queued_pdf_finishes_from_the_accepted_scene_revision() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state
+            .pool
+            .upsert(solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
+        let expected = state
+            .export_node_pdf(1, true)
+            .expect("accepted revision exports")
+            .0;
+
+        let request = state.begin_node_pdf_export(1, true);
+        let mut hidden = solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0x0000FFFF);
+        hidden.visible = false;
+        state.pool.upsert(hidden);
+        assert!(!state.pool.get(1).expect("live node").visible);
+        for _ in 0..32 {
+            state.export_step(f64::INFINITY, &InstantClock::default());
+            if !matches!(
+                state.pdf_export_status(request),
+                ExportStatus::Queued | ExportStatus::Active
+            ) {
+                break;
+            }
+        }
+        let actual = state
+            .take_pdf_export_outcome(request)
+            .expect("terminal PDF outcome")
+            .expect("PDF export succeeds")
+            .0;
+        assert_eq!(actual, expected, "queued PDF uses its accepted scene pin");
+    }
+
+    #[test]
+    fn public_slice_pdf_uses_the_slice_page_and_composes_independent_roots() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("public_slice_pdf_uses_the_slice_page_and_composes_independent_roots: no Metal device; skipping");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(solid_rect_shape(1, 15.0, 5.0, 10.0, 20.0, 0xFF0000FF));
+        state.pool.upsert(Shape {
+            id: 2,
+            parent: ROOT_PARENT,
+            kind: Kind::Slice,
+            x: 10.0,
+            y: 10.0,
+            w: 20.0,
+            h: 10.0,
+            rotation: 90.0,
+            ..Shape::default()
+        });
+        state.pool.upsert(solid_rect_shape(3, 15.0, 15.0, 10.0, 10.0, 0x0000FFFF));
+
+        // Unrelated editor state must not alter committed document export.
+        state.set_viewport(900.0, -700.0, 3.0, 128.0, 128.0, 2.0);
+        state.set_modifier(2, 400.0, 300.0);
+        let (bytes, report) = state.export_node_pdf(2, true).expect("Slice PDF export");
+        assert!(bytes.starts_with(b"%PDF-") && bytes.windows(5).any(|w| w == b"%%EOF"));
+        assert!(report.degradations.is_empty());
+
+        let source = String::from_utf8_lossy(&bytes);
+        let media = source.find("MediaBox").expect("MediaBox");
+        let open = source[media..].find('[').expect("[") + media + 1;
+        let close = source[open..].find(']').expect("]") + open;
+        let numbers: Vec<f32> = source[open..close]
+            .split_whitespace()
+            .filter_map(|token| token.parse().ok())
+            .collect();
+        assert_eq!(numbers.len(), 4);
+        assert!((numbers[2] - numbers[0] - 20.0).abs() < 0.01, "{numbers:?}");
+        assert!((numbers[3] - numbers[1] - 10.0).abs() < 0.01, "{numbers:?}");
+    }
+
+    #[test]
     fn offscreen_image_exports_native_pixels_without_a_viewport_gpu_texture() {
         let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
             return;
@@ -581,6 +797,104 @@
         let mut pixel = [0u8; 4];
         assert!(image.read_pixels(&info, &mut pixel, 4, (200, 160), CachingHint::Allow));
         assert_eq!(pixel, [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn public_slice_png_and_jpg_export_compose_the_scene_into_the_transformed_crop_region() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("public_slice_png_and_jpg_export_compose_the_scene_into_the_transformed_crop_region: no Metal device; skipping");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(solid_rect_shape(
+            1,
+            15.0,
+            5.0,
+            10.0,
+            20.0,
+            0xFF0000FF,
+        ));
+        state.pool.upsert(Shape {
+            id: 2,
+            parent: ROOT_PARENT,
+            kind: Kind::Slice,
+            x: 10.0,
+            y: 10.0,
+            w: 20.0,
+            h: 10.0,
+            rotation: 90.0,
+            ..Shape::default()
+        });
+        state.pool.upsert(solid_rect_shape(
+            3,
+            15.0,
+            15.0,
+            10.0,
+            10.0,
+            0x0000FFFF,
+        ));
+
+        // Deliberately unrelated pan/zoom and live gesture state. A Slice export
+        // reads committed document geometry, not the editor's camera or chrome.
+        state.set_viewport(900.0, -700.0, 3.0, 128.0, 128.0, 2.0);
+        state.set_modifier(2, 400.0, 300.0);
+        for (format, label) in [
+            (EXPORT_FORMAT_PNG, "PNG"),
+            (EXPORT_FORMAT_JPEG, "JPG"),
+        ] {
+            let bytes = export_node_bytes(&mut state, 2, 1.0, format, 100, true);
+            let image = Image::from_encoded(Data::new_copy(&bytes))
+                .unwrap_or_else(|| panic!("decode Slice {label}"));
+            assert_eq!((image.width(), image.height()), (20, 10), "{label} bounds");
+
+            let info = ImageInfo::new(
+                (1, 1),
+                ColorType::RGBA8888,
+                AlphaType::Unpremul,
+                None,
+            );
+            let mut left = [0u8; 4];
+            let mut right = [0u8; 4];
+            assert!(image.read_pixels(&info, &mut left, 4, (5, 5), CachingHint::Allow));
+            assert!(image.read_pixels(&info, &mut right, 4, (15, 5), CachingHint::Allow));
+            assert!(
+                left[0] > left[2].saturating_add(100),
+                "{label} left half must remain red, got {left:?}",
+            );
+            assert!(
+                right[2] > right[0].saturating_add(100),
+                "{label} right half must remain blue, got {right:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn public_empty_slice_png_has_requested_dimensions_and_no_guide_pixels() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("public_empty_slice_png_has_requested_dimensions_and_no_guide_pixels: no Metal device; skipping");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(Shape {
+            id: 8,
+            parent: ROOT_PARENT,
+            kind: Kind::Slice,
+            x: 400.0,
+            y: -200.0,
+            w: 31.0,
+            h: 17.0,
+            ..Shape::default()
+        });
+
+        let png = export_node_bytes(&mut state, 8, 2.0, EXPORT_FORMAT_PNG, 100, true);
+        let image = Image::from_encoded(Data::new_copy(&png)).expect("decode empty Slice PNG");
+        assert_eq!((image.width(), image.height()), (62, 34));
+        let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut pixel = [1u8; 4];
+        assert!(image.read_pixels(&info, &mut pixel, 4, (31, 17), CachingHint::Allow));
+        assert_eq!(pixel, [0, 0, 0, 0], "the Slice guide must contribute no pixels");
     }
 
     /// THE MODIFIER SNAPSHOT, stepped. `ExportJob` documents its overlay map as a
@@ -784,16 +1098,92 @@
         );
     }
 
-    /// A MALFORMED ASSET MUST NOT STALL THE DRAIN. The asset sweep's progress
-    /// guarantee is one decode per call, and a decode that FAILS is not progress:
-    /// the entry can never become resident, so a sweep that let it consume the
-    /// guaranteed slot would spend that slot on it again on every call, gate every
-    /// asset sorted after it forever, and leave `export_step` reporting `Partial`
+    #[test]
+    fn no_spent_deadline_step_rescans_the_complete_export_asset_set() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+
+        const ASSETS: u32 = EXPORT_WALK_POPS_PER_CHUNK as u32 + 32;
+        const TEXTS: u32 = 32;
+        let encoded = tiny_png(0x3366ccff);
+        for index in 0..ASSETS {
+            let asset_id = 10_000 + index;
+            state.register_asset(asset_id, encoded.clone());
+            state.pool.upsert(Shape {
+                id: 20_000 + index,
+                parent: ROOT_PARENT,
+                kind: Kind::Image,
+                w: 1.0,
+                h: 1.0,
+                image: Some(ImageRef {
+                    asset_id,
+                    fit: ImageFit::Fill,
+                    ..Default::default()
+                }),
+                ..Shape::default()
+            });
+        }
+        for index in 0..TEXTS {
+            let mut text = text_shape(0.0, 0.0, 8.0, 8.0);
+            text.id = 30_000 + index;
+            state.pool.upsert(text);
+        }
+
+        let request_id = state.begin_region_export(RegionExportRequest {
+            viewport_x: 0.0,
+            viewport_y: 0.0,
+            scale: 1.0,
+            width: SIZE as f32,
+            height: SIZE as f32,
+            dpr: 1.0,
+            background_rgb: 0x00fa_fafa,
+        });
+        let clock = InstantClock::default();
+        let mut steps = 0usize;
+        let mut widest_probe_step = 0usize;
+        loop {
+            if let Some((_, job)) = state.export_queue.active() {
+                job.assets.reset_export_entry_mut_touches_for_test();
+            }
+            let frame = state.export_step(0.0, &clock);
+            steps += 1;
+            assert!(steps < 100_000, "export never completed");
+            if let Some((_, job)) = state.export_queue.active() {
+                let probes = job.assets.export_entry_mut_touches_for_test();
+                assert!(
+                    probes <= EXPORT_WALK_POPS_PER_CHUNK,
+                    "one spent-deadline step probed {probes} export-local assets; \
+                     the residency pass must not restart over the complete asset set",
+                );
+                widest_probe_step = widest_probe_step.max(probes);
+            }
+            if frame == FrameType::Full {
+                break;
+            }
+        }
+
+        assert!(widest_probe_step > 0, "fixture never exercised asset materialization");
+        assert!(
+            !completed(state.take_export_outcome(request_id).expect("completed outcome")).is_empty(),
+            "the bounded export produced no bytes",
+        );
+    }
+
+    /// A MALFORMED ASSET MUST NOT STALL THE DRAIN. The selected-snapshot cursor's
+    /// progress guarantee is one decode per call, and a decode that FAILS is not
+    /// progress: the entry can never become resident, so a cursor that let it
+    /// consume the guaranteed slot would spend that slot on it again on every
+    /// call, gate every asset sorted after it forever, and leave `export_step`
+    /// reporting `Partial`
     /// for as long as anyone kept calling — falsifying the convergence its own doc
     /// promises "under ANY budget".
     ///
     /// The ORDER is the fixture: the malformed id sorts BEFORE the valid one, so
-    /// the valid one is only ever reached by a sweep that declined to count the
+    /// the valid one is only ever reached by a cursor that declined to count the
     /// failure. Its sibling `an_export_converges_on_a_budget_with_nothing_to_spend`
     /// cannot see any of this — `mixed-1k` registers no assets at all.
     #[test]
@@ -808,9 +1198,13 @@
         let mut state = RenderState::new(ctx, screen, Viewport::default());
         crate::testing::configure_test_background(&mut state);
 
-        // Not a container Skia can open — the "asset bytes arrived truncated /
-        // corrupt" case, which the store accepts and only the decode rejects.
-        state.register_asset(MALFORMED, vec![0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]);
+        // Valid header metadata (so admission reserves its decoded footprint),
+        // but no IDAT/IEND payload, so only the actual decoder rejects it.
+        let mut malformed = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR".to_vec();
+        malformed.extend_from_slice(&8u32.to_be_bytes());
+        malformed.extend_from_slice(&8u32.to_be_bytes());
+        malformed.extend_from_slice(&[8, 6, 0, 0, 0]);
+        state.register_asset(MALFORMED, malformed);
         state.register_asset(VALID, tiny_png(0x00FF00FF));
         for (node, asset) in [(100, MALFORMED), (101, VALID)] {
             state.pool.upsert(Shape {
@@ -836,6 +1230,15 @@
             dpr: 1.0,
             background_rgb: 0x00fa_fafa,
         });
+        // Enough for resource-id metadata plus either 8×8 asset, not both. The
+        // valid second asset can proceed only if the failed first decode refunds
+        // its reservation before the cursor advances.
+        state
+            .export_queue
+            .active_mut()
+            .expect("accepted export")
+            .1
+            .resource_snapshot_remaining_bytes = 1_300;
 
         // A budget with nothing to spend, so every deadline check inside every
         // phase is already past — the instrument the sibling unit tests use, and
@@ -994,8 +1397,17 @@
         let mut final_counts = (0usize, 0usize, 0usize);
         loop {
             let before = state.export_queue.active().map(|(_, job)| {
-                final_counts = (job.hops, job.pending_text.len(), job.roots.len());
-                (job.hops, job.laid_out_text, job.subtree_text.len(), job.painted_roots)
+                final_counts = (
+                    job.resource_walk.visits(),
+                    job.pending_text.len(),
+                    job.roots.len(),
+                );
+                (
+                    job.resource_walk.visits(),
+                    job.laid_out_text,
+                    job.subtree_text.len(),
+                    job.painted_roots,
+                )
             });
             let frame = state.export_step(0.0, &clock);
             steps += 1;
@@ -1004,7 +1416,7 @@
                 (before, state.export_queue.active().map(|(_, job)| job))
             {
                 let (chunk, batch, layouts, slice) = (
-                    job.hops - hops,
+                    job.resource_walk.visits() - hops,
                     job.laid_out_text - text,
                     job.subtree_text.len() - laid_out,
                     job.painted_roots - roots,
@@ -1688,5 +2100,31 @@
             }
             let actual = completed(stepped.take_export_outcome(stepped_id).expect("stepped outcome"));
             assert_eq!(actual, expected, "seed {seed} changed acceptance-time bytes");
+        }
+    }
+
+    #[test]
+    fn fractional_slice_crop_does_not_leak_the_ceil_pixel_outside_its_boundary() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("[skip] no system-default Metal device");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(solid_rect_shape(1, 0.0, 0.0, 10.1, 4.1, 0xFF0000FF));
+        state.pool.upsert(solid_rect_shape(2, 10.2, 0.0, 2.0, 4.1, 0x0000FFFF));
+        state.pool.upsert(Shape {
+            id: 9, parent: ROOT_PARENT, kind: Kind::Slice, w: 10.1, h: 4.1,
+            ..Shape::default()
+        });
+
+        for format in [EXPORT_FORMAT_PNG, EXPORT_FORMAT_JPEG] {
+            let bytes = export_node_bytes(&mut state, 9, 2.0, format, 100, true);
+            let image = Image::from_encoded(Data::new_copy(&bytes)).expect("decode Slice export");
+            assert_eq!((image.width(), image.height()), (21, 9));
+            let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+            let mut pixel = [0u8; 4];
+            assert!(image.read_pixels(&info, &mut pixel, 4, (20, 4), CachingHint::Allow));
+            assert!(pixel[0] >= pixel[2], "outside blue leaked into the ceil pixel: {pixel:?}");
         }
     }

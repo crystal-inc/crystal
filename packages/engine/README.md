@@ -1,6 +1,6 @@
 # @repo/engine
 
-Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `VariableStore`, geometry, selection scopes, paths, layout, snapping, and the variable resolver. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces — nothing domain-specific lives above this package.
+Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `VariableStore`, the canonical Token type registry, geometry, selection scopes, paths, layout, snapping, and value resolution. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces — nothing domain-specific lives above this package.
 
 **Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval`, `polyclip-ts`, `rbush`.
 
@@ -19,6 +19,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
 @repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, resolveAutoLayout)
+@repo/engine/tokens      — canonical TokenDomain facade + exhaustive Token type registry
 @repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
 @repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
 @repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
@@ -78,6 +79,13 @@ src/
 │   ├── rename.ts              — rewriteRefsInVariableValue / rewriteExpression + RemapReport
 │   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
+├── tokens/                — canonical TokenDomain facade + exhaustive type registry
+│   ├── TokenDomain.ts         — public create / prepare / types / forProperty facade
+│   ├── registry.ts            — stable 24-type catalog and declarative definitions
+│   ├── registryCompiler.ts    — registry invariants and authored-value validation
+│   ├── propertyContracts.ts   — canonical Property target resolution kinds
+│   ├── types.ts               — Token API, schema, draft, and result contracts
+│   └── index.ts               — public subpath surface
 ├── selection/             — one affine per selection scope, per gesture frame
 │   ├── types.ts               — Scope, ScopeMember, CarriedMember, ScopePlacement, ScopeSelectionBox
 │   ├── measured.ts            — SELECTION_ROTATION_SNAP_DEGREES (15), SELECTION_ORIENTATION_EPSILON_DEG (1e-9)
@@ -378,7 +386,7 @@ the remaining static behavior groups:
 | `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                               |
 | `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                            |
 | `creation`        | `interaction`                                  | Discriminated direct-creation interaction: `'viewport-box'`, `'linear-segment'`, `'text-box'`, `'asset-placement'`, or `null` when the type cannot be created directly.                                                                                                                                                                                       |
-| `creation`        | `propertyMemory`                               | Optional typed persistence declaration for creation properties. Text currently uses session-sticky properties.                                                                                                                                                                                                                                                |
+| `creation`        | `propertyMemory`                               | Optional typed session-sticky creation-property declaration: baseline, exhaustive field parsers/equality, and capture source. Text uses an external adapter for editor/ProseMirror state; Frame snapshots canonical width/height directly from resolved nodes.                                                                                                |
 | `wrapping`        | `removesDefaultFillsWhenWrappingExistingNodes` | When `wrapInContainer` creates this type around existing nodes, remove its default fills. Frame opts in; Section and Group do not.                                                                                                                                                                                                                            |
 | `editing`         | `textEditable`                                 | Double-click enters text editing.                                                                                                                                                                                                                                                                                                                             |
 | `componentSystem` | `componentable`                                | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error.                                 |
@@ -386,11 +394,19 @@ the remaining static behavior groups:
 | `display`         | `hidesChildContainerLabels`                    | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels).                           |
 
 `creation.interaction` owns both click and drag policy. `viewport-box` uses a
-centered click box capped at 100×100 (500×500 for section) and bounds geometry
-for dragging. `linear-segment` uses a centered horizontal 100×1 click segment
-and endpoint geometry for dragging. `text-box` uses content-driven, auto-both click
-layout and fixed bounds drag layout. `asset-placement` delegates geometry to
-the placed asset. `null` disables direct creation.
+centered click box whose size policy is either `responsive-max` (capped at
+100×100, or 500×500 for section) or `creation-properties` (Frame's canonical
+session-sticky width/height); dragging always uses pointer bounds independently
+of the click policy. `linear-segment` uses a centered horizontal 100×1 click
+segment and endpoint geometry for dragging. `text-box` uses content-driven,
+auto-both click layout and fixed bounds drag layout. `asset-placement` delegates
+geometry to the placed asset. `null` disables direct creation.
+
+Session-sticky memory remains config-driven. Adding node-local properties uses
+the node type's typed creation-property shape plus `propertyMemory.fields` and a
+`node-snapshot` capture declaration; generic product selection/edit capture and
+storage then pick it up automatically. Sources outside the node model, such as
+Text marks and editor state, provide an explicit external capture adapter.
 
 Inherited behavior lives in `baseDefinition.ts`. Each registry entry supplies
 its defaults factory and creation interaction, then overrides only behavior

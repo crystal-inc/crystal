@@ -8,10 +8,9 @@ import { DIMENSION_SUBTYPES, getDefaultVariableValue } from '../../src/variables
 import { PersistedVariableDecodeError } from '../../src/variables/persistedVariable';
 import type { VariableType } from '../../src/variables/types';
 
-// Every concrete VariableType — the runtime source of truth for "is this a
-// valid type" in the table assertions below. Built from the discriminant union
-// via getDefaultVariableValue's exhaustive switch is not enumerable, so we keep
-// a literal list mirroring src/variables/types.ts and assert each entry is real.
+// Every concrete VariableType used to validate the type-hierarchy table below.
+// Keep this independent literal list so the test catches drift between the
+// hierarchy and the registry-backed runtime type catalog.
 const ALL_VARIABLE_TYPES: readonly VariableType[] = [
   'color', 'number', 'boolean', 'string',
   'dimension', 'opacity',

@@ -7,7 +7,11 @@ import {
 import { substituteReferences } from '../variables/source/references';
 import { validateVariableValue } from '../variables/validation';
 import type { AnyVariableValue, VariableType } from '../variables/types';
-import { TOKEN_PROPERTY_CONTRACTS } from './propertyContracts';
+import {
+  TOKEN_PROPERTY_CONTRACTS,
+  type TokenPropertyContractDefinition,
+  type TokenResolvedKind,
+} from './propertyContracts';
 import type {
   TokenAuthoringSchema,
   TokenStandardMapping,
@@ -16,10 +20,6 @@ import type {
   TokenValueFor,
   TokenValueSchema,
 } from './types';
-import type {
-  TokenPropertyContractDefinition,
-  TokenResolvedKind,
-} from './propertyContracts';
 
 type UntrustedTokenValueSchema =
   | Exclude<TokenValueSchema, { readonly kind: 'composite' }>

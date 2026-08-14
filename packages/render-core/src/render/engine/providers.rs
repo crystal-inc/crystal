@@ -77,7 +77,7 @@ impl InstanceProvider for RenderedInstances<'_> {
 }
 
 /// A read-only view over a base-text `TextLayoutCache` (`.0`) + the CP-D
-/// per-(node, override-string) `OverrideTextLayoutCache` (`.1`), handed to the
+/// per-(node, effective-occurrence-key) `OverrideTextLayoutCache` (`.1`), handed to the
 /// paint walk (mirrors `DecodedAssets` / `RenderedInstances`). Whoever laid the
 /// text out did so BEFORE the walk, so a lookup is a pure `&CachedText` borrow —
 /// no `&mut` during paint.
@@ -99,11 +99,15 @@ impl TextLayoutProvider for TextLayouts<'_> {
         self.0.get(&node_id)
     }
 
-    /// CP-D — the override layout for `(node_id, text_hash)`, baked by
+    /// CP-D — the occurrence layout for `(node_id, text_hash)`, baked by
     /// `layout_override_text_nodes`. `None` (a miss) makes the walk fall back to the
     /// node's own base text — so an un-overridden node paints exactly as before.
-    fn layout_override(&self, node_id: u32, text_hash: u64) -> Option<&CachedText> {
-        self.1.get(&(node_id, text_hash))
+    fn layout_override(
+        &self,
+        node_id: u32,
+        key: crate::render::text::OccurrenceTextLayoutKey,
+    ) -> Option<&CachedText> {
+        self.1.get(&(node_id, key))
     }
 }
 

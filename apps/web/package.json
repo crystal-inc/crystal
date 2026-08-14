@@ -19,6 +19,8 @@
     "predev": "pnpm prepare:web",
     "prebuild": "pnpm prepare:web",
     "prebuild:e2e": "pnpm prepare:web",
+    "pretest:e2e": "pnpm prepare:web",
+    "pretest:gates": "pnpm prepare:web",
     "pretest": "bash ../../scripts/ensure-links.sh",
     "precheck-types": "bash ../../scripts/ensure-links.sh"
   },

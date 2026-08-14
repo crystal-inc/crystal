@@ -13,6 +13,7 @@ import {
 import { NODE_TYPE_DEFINITIONS } from './nodeDefinitions';
 import type {
   CreationPropertiesFor,
+  NodeCreationPropertySnapshot,
   NodeCreationContentByType,
   NodeDefaultsDefinition,
   WrappingDefinition,
@@ -25,6 +26,7 @@ import type {
   CreationDefinition,
   DisplayConfig,
   EditingConfig,
+  ExportConfig,
   GeometryConfig,
   HitTestConfig,
   ParentingConfig,
@@ -50,6 +52,10 @@ export function getParentingConfig(node: BaseNode): ParentingConfig {
 
 export function getGeometryConfig(node: BaseNode): GeometryConfig {
   return NODE_TYPE_DEFINITIONS[node.type].geometry;
+}
+
+export function getExportConfig(node: BaseNode): ExportConfig {
+  return NODE_TYPE_DEFINITIONS[node.type].exporting;
 }
 
 export function getGeometryConfigByType(type: NodeType): GeometryConfig {
@@ -106,6 +112,53 @@ export function resolveCreationPropertiesForType(
   const propertyMemory = NODE_TYPE_DEFINITIONS[type].creation.propertyMemory;
   if (propertyMemory === null) return null;
   return properties ?? propertyMemory.baseline;
+}
+
+export function snapshotCreationPropertiesForType<Type extends NodeType>(
+  type: Type,
+  properties: CreationPropertiesFor<Type>,
+): CreationPropertiesFor<Type>;
+export function snapshotCreationPropertiesForType(
+  type: NodeType,
+  properties: CreationPropertiesFor<NodeType>,
+): CreationPropertiesFor<NodeType> {
+  const propertyMemory = NODE_TYPE_DEFINITIONS[type].creation.propertyMemory;
+  if (propertyMemory === null) return null;
+  if (typeof properties !== 'object' || properties === null) {
+    throw new Error(`Invalid creation properties for node type "${type}"`);
+  }
+
+  const snapshot: Record<PropertyKey, unknown> = {};
+  const fields = Object.values(propertyMemory.fields) as Array<{
+    readonly key: PropertyKey;
+    parse(value: unknown): unknown;
+  }>;
+
+  for (const field of fields) {
+    const parsed = field.parse(Reflect.get(properties, field.key));
+    if (parsed === null) {
+      throw new Error(
+        `Invalid creation property "${String(field.key)}" for node type "${type}"`,
+      );
+    }
+    Reflect.set(snapshot, field.key, parsed);
+  }
+
+  return snapshot as unknown as CreationPropertiesFor<NodeType>;
+}
+
+export function snapshotCreationPropertiesForNode(
+  node: BaseNode,
+): NodeCreationPropertySnapshot | null {
+  const propertyMemory = NODE_TYPE_DEFINITIONS[node.type].creation.propertyMemory;
+  if (
+    propertyMemory === null ||
+    propertyMemory.capture.kind !== 'node-snapshot'
+  ) {
+    return null;
+  }
+  const properties = propertyMemory.capture.snapshot(node);
+  return { type: node.type, properties } as NodeCreationPropertySnapshot;
 }
 
 export function parseNodeCreationContent<Type extends NodeType>(

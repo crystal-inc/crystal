@@ -14,9 +14,11 @@ Deeper background for a group lives in a README beside its specs — currently
 
 ## editor / creation — making a shape
 
-Each spec runs the same 12-case contract for one node type: click and drag
-creation, resulting geometry, selection, naming, tool reset, and undo. The case
-labels come from `creation.contracts.ts`, so all types are held to one matrix.
+The shared runner defines a 12-case creation matrix for ordinary shapes and
+containers: click and drag creation, resulting geometry, selection, naming,
+tool reset, and undo. Each matching spec runs its assigned cases from
+`creation.contracts.ts`. Frame is separate because its click size is
+session-sticky rather than responsive.
 
 | test                              | what it checks                                                              |
 | --------------------------------- | --------------------------------------------------------------------------- |
@@ -26,9 +28,15 @@ labels come from `creation.contracts.ts`, so all types are held to one matrix.
 | `CMN-CREATE-002 — Line — <case>`  | the same for a line                                                         |
 | `CMN-CREATE-003 — Polygon`        | the contract for a polygon                                                  |
 | `CMN-CREATE-004 — Star`           | the contract for a star                                                     |
-| `CMN-CREATE-005 — Frame`          | the contract for a frame, the container case                                |
 | `CMN-CREATE-006 — Section`        | the contract for a section, which absorbs overlapping siblings on placement |
 | `CMN-CREATE-007 — Slice`          | the contract for a slice, whose interior is click-through                   |
+
+Frame has its own sticky-size creation contract:
+
+| test                                                                                         | what it checks                                                         |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `CMN-CREATE-005 — a fresh click creates the baseline 100 × 100 frame`                        | a frame click starts at the session baseline size                      |
+| `FRAME-DEF-001 — a preset size survives deselection and becomes the next click-created size` | a chosen frame size remains the click default after clearing selection |
 
 ### Native pointer gates (explicit-only, not part of `full`)
 

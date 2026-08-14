@@ -1,0 +1,23 @@
+{
+  "slice": {
+    "x": 22.0,
+    "y": 17.0,
+    "width": 37.0,
+    "height": 19.0,
+    "rotation": -33.0,
+    "skew": 22.0,
+    "flipHorizontal": true
+  },
+  "worldToCrop": {
+    "a": -0.6186221141858007,
+    "b": 0.5874121214820995,
+    "c": 0.8834839393010443,
+    "d": 0.9045353451902807,
+    "tx": 20.141871233047254,
+    "ty": -38.26037756756747
+  },
+  "rasterCrop": { "width": 37.25, "height": 18.5 },
+  "rasterScale": 2.5,
+  "exactDeviceCrop": { "width": 93.125, "height": 46.25 },
+  "deviceSize": { "width": 94, "height": 47 }
+}
