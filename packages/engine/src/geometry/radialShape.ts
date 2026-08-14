@@ -45,9 +45,9 @@ export interface RadialShapeSpec {
 }
 
 export interface RadialContourSpec extends RadialShapeSpec {
-  /** Target box width (box space `[0, width]`). */
+  /** Finite signed target width (box space `[0, width]`); negatives mirror. */
   width: number;
-  /** Target box height (box space `[0, height]`). */
+  /** Finite signed target height (box space `[0, height]`); negatives mirror. */
   height: number;
   /**
    * Uniform corner radius in box units. Non-negative; the effective radius at
@@ -127,10 +127,13 @@ function straightVertex(x: number, y: number): PathVertex {
 
 /**
  * The full radial contour in `[0,width]×[0,height]` box space, with corner
- * radius + smoothing applied. Returns `null` for an invalid point count / ratio.
+ * radius + smoothing applied. Returns `null` for an invalid point count /
+ * ratio or a non-finite dimension. Finite signed and zero dimensions remain
+ * valid so live effective boxes preserve mirror and degenerate behavior.
  */
 export function buildRadialContour(spec: RadialContourSpec): SubPath | null {
   const { pointCount, innerRatio, width, height, cornerRadius, cornerSmoothing } = spec;
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return null;
   const normalized = radialShapePoints({ pointCount, innerRatio });
   if (normalized === null) return null;
 

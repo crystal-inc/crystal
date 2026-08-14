@@ -4,6 +4,7 @@ import { PropertiesStack } from './components/Stack';
 import { PropertiesRow } from './components/Row';
 import { PropertiesField } from './components/Field';
 import { PropertiesDivider } from './components/Divider';
+import { PropertiesEmptyState } from './components/EmptyState';
 
 export const Properties = {
   Section: PropertiesSection,
@@ -12,4 +13,5 @@ export const Properties = {
   Row: PropertiesRow,
   Field: PropertiesField,
   Divider: PropertiesDivider,
+  EmptyState: PropertiesEmptyState,
 } as const;

@@ -7,7 +7,7 @@ applyTo: "packages/engine/**"
 
 # @repo/engine
 
-Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `VariableStore`, geometry, paths, layout, snapping, and the variable resolver. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces — nothing domain-specific lives above this package.
+Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `VariableStore`, geometry, selection scopes, paths, layout, snapping, and the variable resolver. The consuming layers (`@repo/workspace`, `@repo/renderer`, `apps/web`) compose these pieces — nothing domain-specific lives above this package.
 
 **Dependencies:** `@repo/paint`, `@repo/shared`, `yjs`, `jittered-fractional-indexing`, `expr-eval`, `polyclip-ts`, `rbush`.
 
@@ -19,6 +19,9 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
                             mark ops (applyMarkToYFragment, applyParagraphAttrToYFragment, findActiveMark)
 @repo/engine/scene       — SceneGraph + queries (hierarchy, traversal, componentHelpers)
 @repo/engine/geometry    — Point, Bounds, transforms, coordinates, resize/rotate/scale
+@repo/engine/selection   — selection scopes: resolveScopes, carrySubtrees, rotateScope,
+                            resizeScope, applyScopeTransform, applySelectionTransform,
+                            ScopeSelectionBox, snapAnchorDelta, snapResizeCorrection
 @repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
@@ -82,6 +85,19 @@ src/
 │   ├── rename.ts              — rewriteRefsInVariableValue / rewriteExpression + RemapReport
 │   ├── apply.ts               — defaultTargetsForVariable / compatibleTargetsForVariable (single source of truth for left-click apply fan-out)
 │   ├── usage.ts, validation.ts, narrowing.ts
+├── selection/             — one affine per selection scope, per gesture frame
+│   ├── types.ts               — Scope, ScopeMember, CarriedMember, ScopePlacement, ScopeSelectionBox
+│   ├── measured.ts            — SELECTION_ROTATION_SNAP_DEGREES (15), SELECTION_ORIENTATION_EPSILON_DEG (1e-9)
+│   ├── resolveScopes.ts       — the ONLY graph read: selection → frozen Scope[]
+│   ├── carrySubtrees.ts       — the other graph read: add each member's subtree as carried
+│   ├── rotateScope.ts         — rigid turn about the scope's pivot
+│   ├── resizeScope.ts         — scale about a named anchor, in the handle box's frame
+│   ├── applyScopeTransform.ts — ONE scope's matrix → per-member transform patches
+│   ├── applySelectionTransform.ts — a selection's placements → one patch map
+│   ├── snapResizeCorrection.ts — where the matrices land vs. nearby targets → a correction
+│   ├── isSingleElementSelection.ts — shared whole-selection cardinality predicate for chrome
+│   ├── snapAnchorDelta.ts     — Shift: snap the ANCHOR's resulting orientation
+│   └── memberCorners.ts       — internal: the one outline derivation
 ├── operations/            — atomic scene mutations (positional args, raw returns)
 │   ├── moveNode.ts            — moveNodePreservingWorldPosition
 │   ├── wrapInContainer.ts     — wrapInContainer (frame or section wrapper)
@@ -153,11 +169,11 @@ interface NodeComponents {
 Detection via `hasComponent`:
 
 ```ts
-hasComponent(node, "fills"); // type-narrows to node with fills
-hasComponent(node, "componentSet"); // node is a component set
-hasComponent(node, "component") && !hasComponent(node, "componentSet");
-// node is a variant (inside a set)
-hasComponent(node, "instance"); // read-only instance of a component
+hasComponent(node, 'fills'); // type-narrows to node with fills
+hasComponent(node, 'componentSet'); // node is a component set
+hasComponent(node, 'componentVariant'); // node is a variant inside a set
+hasComponent(node, 'componentLayer'); // node has persistent logical identity
+hasComponent(node, 'instance'); // read-only instance of a component
 ```
 
 Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`, `SectionNode`. The `SceneNode` union covers all of them.
@@ -277,7 +293,7 @@ CRDT-backed variable store in `variables/VariableStore.ts`. Mirrors the `SceneGr
 
 ```ts
 // Tests:
-import { createStandaloneVariableStore } from "@repo/engine/testing";
+import { createStandaloneVariableStore } from '@repo/engine/testing';
 const store = createStandaloneVariableStore();
 
 // Sets CRUD
@@ -356,32 +372,40 @@ exhaustive over `NodeType`. Each definition owns its display name, fresh
 optional-component factory, direct-creation contract, wrapping behavior, and
 the remaining static behavior groups:
 
-| Group             | Field                          | Meaning                                                                                                                                                                                                                                                                                                                                                       |
-| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defaults`        | `name`, `createComponents`     | Human-readable name and a factory that returns fresh mutable optional components for every node. Transform is never a default.                                                                                                                                                                                                                               |
-| `hitTest`         | `outlineOnly`                  | Interior is click-through; only the outline is hittable (slice).                                                                                                                                                                                                                                                                                              |
-| `parenting`       | `acceptsChildren`              | Data-model capability to hold children (frame, section).                                                                                                                                                                                                                                                                                                      |
-| `parenting`       | `rootOnly`                     | Must live at the document root (slice).                                                                                                                                                                                                                                                                                                                       |
-| `parenting`       | `allowedParentTypes`           | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root.                                                                                                                          |
-| `parenting`       | `scalesDescendants`            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                               |
-| `parenting`       | `absorbsSiblingsOnPlace`       | On any placement — creation (draw, paste, duplicate, programmatic insert) or move (canvas drag-end, layer-panel reparent) — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions (a section dropped onto a larger rectangle leaves the rectangle alone). Section: true. |
-| `parenting`       | `unwrappable`                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                  |
-| `geometry`        | `primitive`                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                                |
-| `autoLayout`      | `participates`                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                            |
-| `creation`        | `interaction`                  | Discriminated direct-creation interaction: `'viewport-box'`, `'linear-segment'`, `'text-box'`, `'asset-placement'`, or `null` when the type cannot be created directly.                                                                                                                                                                                        |
-| `creation`        | `propertyMemory`               | Optional typed persistence declaration for creation properties. Text currently uses session-sticky properties.                                                                                                                                                                                                                                               |
-| `wrapping`        | `removesDefaultFillsWhenWrappingExistingNodes` | When `wrapInContainer` creates this type around existing nodes, remove its default fills. Frame opts in; Section and Group do not.                                                                                                                                                                                                                 |
-| `editing`         | `textEditable`                 | Double-click enters text editing.                                                                                                                                                                                                                                                                                                                             |
-| `componentSystem` | `componentable`                | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error.                                 |
-| `display`         | `containerLabelFontSizePx`     | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers).                                                                                                                                                                       |
-| `display`         | `hidesChildContainerLabels`    | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels).                           |
+| Group             | Field                                          | Meaning                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defaults`        | `name`, `createComponents`                     | Human-readable name and a factory that returns fresh mutable optional components for every node. Transform is never a default.                                                                                                                                                                                                                                |
+| `hitTest`         | `outlineOnly`                                  | Interior is click-through; only the outline is hittable (slice).                                                                                                                                                                                                                                                                                              |
+| `parenting`       | `acceptsChildren`                              | Data-model capability to hold children (frame, section).                                                                                                                                                                                                                                                                                                      |
+| `parenting`       | `rootOnly`                                     | Must live at the document root (slice).                                                                                                                                                                                                                                                                                                                       |
+| `parenting`       | `allowedParentTypes`                           | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root.                                                                                                                          |
+| `parenting`       | `scalesDescendants`                            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                               |
+| `parenting`       | `absorbsSiblingsOnPlace`                       | On any placement — creation (draw, paste, duplicate, programmatic insert) or move (canvas drag-end, layer-panel reparent) — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions (a section dropped onto a larger rectangle leaves the rectangle alone). Section: true. |
+| `parenting`       | `unwrappable`                                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                  |
+| `geometry`        | `primitive`                                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'radial' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                               |
+| `autoLayout`      | `participates`                                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                            |
+| `creation`        | `interaction`                                  | Discriminated direct-creation interaction: `'viewport-box'`, `'linear-segment'`, `'text-box'`, `'asset-placement'`, or `null` when the type cannot be created directly.                                                                                                                                                                                       |
+| `creation`        | `propertyMemory`                               | Optional typed session-sticky creation-property declaration: baseline, exhaustive field parsers/equality, and capture source. Text uses an external adapter for editor/ProseMirror state; Frame snapshots canonical width/height directly from resolved nodes.                                                                                                |
+| `wrapping`        | `removesDefaultFillsWhenWrappingExistingNodes` | When `wrapInContainer` creates this type around existing nodes, remove its default fills. Frame opts in; Section and Group do not.                                                                                                                                                                                                                            |
+| `editing`         | `textEditable`                                 | Double-click enters text editing.                                                                                                                                                                                                                                                                                                                             |
+| `componentSystem` | `componentable`                                | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error.                                 |
+| `display`         | `containerLabelFontSizePx`                     | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers).                                                                                                                                                                       |
+| `display`         | `hidesChildContainerLabels`                    | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels).                           |
 
 `creation.interaction` owns both click and drag policy. `viewport-box` uses a
-centered click box capped at 100×100 (500×500 for section) and bounds geometry
-for dragging. `linear-segment` uses a centered horizontal 100×1 click segment
-and endpoint geometry for dragging. `text-box` uses content-driven, auto-both click
-layout and fixed bounds drag layout. `asset-placement` delegates geometry to
-the placed asset. `null` disables direct creation.
+centered click box whose size policy is either `responsive-max` (capped at
+100×100, or 500×500 for section) or `creation-properties` (Frame's canonical
+session-sticky width/height); dragging always uses pointer bounds independently
+of the click policy. `linear-segment` uses a centered horizontal 100×1 click
+segment and endpoint geometry for dragging. `text-box` uses content-driven,
+auto-both click layout and fixed bounds drag layout. `asset-placement` delegates
+geometry to the placed asset. `null` disables direct creation.
+
+Session-sticky memory remains config-driven. Adding node-local properties uses
+the node type's typed creation-property shape plus `propertyMemory.fields` and a
+`node-snapshot` capture declaration; generic product selection/edit capture and
+storage then pick it up automatically. Sources outside the node model, such as
+Text marks and editor state, provide an explicit external capture adapter.
 
 Inherited behavior lives in `baseDefinition.ts`. Each registry entry supplies
 its defaults factory and creation interaction, then overrides only behavior
@@ -455,7 +479,7 @@ import {
   getDisplayConfig,
   isInertContainer,
   canAcceptChild,
-} from "@repo/engine/nodes";
+} from '@repo/engine/nodes';
 
 getHitTestConfig(node).outlineOnly; // slice
 getParentingConfig(node).acceptsChildren; // frame, section
@@ -466,8 +490,7 @@ getGeometryConfig(node).primitive; // dispatch shape rendering
 getAutoLayoutConfig(node).participates; // auto-layout skip
 getCreationDefinitionByType(type).interaction; // direct creation policy
 getCreationDefinitionByType(type).propertyMemory; // typed creation memory
-getWrappingDefinitionByType(type)
-  .removesDefaultFillsWhenWrappingExistingNodes;
+getWrappingDefinitionByType(type).removesDefaultFillsWhenWrappingExistingNodes;
 getEditingConfig(node).textEditable; // double-click → edit
 getComponentSystemConfig(node).componentable; // createComponent gate (section: false)
 getDisplayConfig(node).containerLabelFontSizePx; // renderer label font size (section: 12)
@@ -489,14 +512,14 @@ Prefer `canAcceptChildInGraph(graph, parent, child)` over the bare `canAcceptChi
 
 Current callers, i.e. the pattern to follow:
 
-| Caller | Where |
-| --- | --- |
-| `findDropTargetContainer` (canvas drag-and-drop drop target) | `scene/hierarchy.ts` |
-| `wrapInContainer`, `unwrapContainer`, `absorbOverlappingNodes`, `canConvertNodeType` | `operations/` |
-| `validateSourceIr` (import IR — every parent→child edge) | `import/source-ir/validate.ts` |
-| `CreationHandler` (parent resolution while drawing) | `@repo/renderer` |
-| `useLayerDrag` (layers-panel drag controller) | `@repo/product` |
-| `applyCandidateOperations` (validation stage of the untrusted candidate contract) | `@repo/workspace` |
+| Caller                                                                               | Where                          |
+| ------------------------------------------------------------------------------------ | ------------------------------ |
+| `findDropTargetContainer` (canvas drag-and-drop drop target)                         | `scene/hierarchy.ts`           |
+| `wrapInContainer`, `unwrapContainer`, `absorbOverlappingNodes`, `canConvertNodeType` | `operations/`                  |
+| `validateSourceIr` (import IR — every parent→child edge)                             | `import/source-ir/validate.ts` |
+| `CreationHandler` (parent resolution while drawing)                                  | `@repo/renderer`               |
+| `useLayerDrag` (layers-panel drag controller)                                        | `@repo/product`                |
+| `applyCandidateOperations` (validation stage of the untrusted candidate contract)    | `@repo/workspace`              |
 
 ### Adding new behavior
 
@@ -515,7 +538,9 @@ Rule of thumb: if you can ask "could another type want this?" and answer "plausi
 
 ## Geometry (`@repo/engine/geometry`)
 
-Screen ↔ world coordinates, world transforms through nested frames, world-space AABB for rotated nodes, combined bounds for multi-selection, resize/rotate/scale with multi-node and modifier-key behavior (shift = proportional, alt = symmetric).
+Screen ↔ world coordinates, world transforms through nested frames, world-space AABB for rotated nodes, and combined bounds for multi-selection.
+
+**Transforming a SELECTION is not here at all** — see [Selection](#selection-repoengineselection). Resize, scale and rotate each compose one matrix per selection scope in `src/selection/` and apply it through `applyScopeTransform`, so the general affine case — shear on a member turned relative to the box, mirroring past an anchor — falls out of the model instead of being special-cased per gesture. The AABB-based `computeResize` / `computeRotate` / `computeScale` (and their `*Single` variants) that used to live here had no callers left and were deleted; nothing in this folder builds a matrix from an angle any more, which the repo-wide lint guard in `@repo/eslint-config/transform-guard` now enforces file-wide.
 
 ```ts
 screenToWorld(clientX, clientY, viewport);
@@ -527,19 +552,16 @@ getNodeStrokeOutset(node); // max world-units strokes extend outside transform b
 getEffectPadding(node); // max world-units visible effects extend outside box
 //   per effect: radius + spread + max(|offset.x|, |offset.y|)
 getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; use for hit-test / selection
-getNodeRotatedVisualBounds(graph, id); // rotation-aware world AABB + stroke outset + effect padding
+getNodeWorldCorners(graph, id); // committed local corners mapped by the full world affine
+getNodeRotatedVisualBounds(graph, id); // full-affine world AABB + stroke outset + effect padding
 computeCombinedBounds(graph, ids); // AABB of a selection
-
-computeResize(startNodes, startBounds, handle, delta, modifiers);
-computeRotate(startNodes, center, startAngle, cursor, shift);
-computeScale(startNodes, center, handle, delta, bounds, descendants);
 
 overlapsFrame(item, frame, threshold); // drop-target helper
 ```
 
 `WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
 
-`getNodeRotatedVisualBounds` rotates the node's own corners around its own center by the world rotation, then takes the axis-aligned min/max and inflates uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`. It follows the existing `getWorldTransform` model — ancestor rotations sum additively, child positions are NOT rotated by ancestor rotation, scale is fixed at 1 — so a node under a rotated parent reports an AABB that diverges from true screen geometry (a pre-existing engine limitation). Matching it keeps the spatial index in step with hit-testing and selection bounds.
+`getNodeWorldCorners` maps all four committed local corners directly through `nodeWorldAffine`, preserving the complete ancestor composition, including the axis magnitudes introduced by nested skews. `getNodeRotatedVisualBounds` takes the AABB of those corners and inflates it uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`, so committed bounds remain exact under the full affine. `getWorldTransform` and the renderer's compatibility `EffectiveWorldTransform` expose only position, rotation, and skew; secondary chrome that rebuilds geometry from that projection can still omit composed axis scale and should use the committed or effective world-corner APIs when exact geometry matters.
 
 ### SpatialIndex (`@repo/engine/geometry`)
 
@@ -558,6 +580,250 @@ index.size                            // getter
 ```
 
 `update` keeps a `Map<id, item>` alongside the tree so RBush gets the exact stored object reference back — its default `remove` compares by reference, so there's no per-entry equals scan. `bulkLoad` is preferred over per-id `insert` on a full rebuild.
+
+## Selection (`@repo/engine/selection`)
+
+Transforming a SELECTION — rotate, resize, scale — rather than a single node. A
+gesture splits its selection into **scopes**, builds **one affine matrix per
+scope per frame**, and composes that matrix onto every member. Because every
+gesture reduces to a matrix, rotation, shear and mirroring are handled once
+instead of once per gesture, and a new gesture only has to say what its matrix
+is.
+
+A **scale is a resize with two inputs set** — its axes coupled, and its scopes
+carrying each member's subtree — not a second geometry. That is the whole of the
+difference, and it is why there is one pipeline here rather than two.
+
+`@repo/renderer` owns the gestures; this module owns the geometry.
+
+### `Scope` — a frozen snapshot, not a query
+
+A `Scope` is a group of selected nodes that **share a parent**, together with a
+copy of each member's transform. Everything is expressed in the **parent's local
+space** — the only space in which the group's transform is well defined — and
+`parentWorld` is the bridge back out to world space.
+
+```ts
+interface Scope {
+  readonly parentId: string | null; // null = page root; parentWorld is identity
+  readonly members: readonly ScopeMember[]; // { id, transform } snapshots
+  readonly carried: readonly CarriedMember[]; // + { containerId }, parents first
+  readonly parentWorld: Affine2D;
+  readonly bounds: Bounds; // union of the MEMBERS' boxes, parent space
+  readonly orientation: number; // members' shared rotation, or 0 if they differ
+}
+```
+
+`carried` is the subtree a scale drags along. It is a **second member list, not a
+second kind of selection**: `bounds`, `orientation` and the box the handles ride
+are measured from `members` alone, so a descendant hanging outside its container
+cannot move a handle. `applyScopeTransform` is the only thing that PLACES it;
+`snapResizeCorrection` reads it too, to refuse a correction that would shear a
+carried descendant the drag has turned.
+
+It is built **once, when the gesture starts**, and is immutable until the gesture
+ends. That is a correctness requirement, not an optimisation: every stage
+measures its matrix against the state the drag STARTED from and then moves the
+very members it measured. Re-reading them mid-drag would feed the result into its
+own input — the pivot would chase the members it is turning, and one pointer
+position would give a different answer on every frame. The freeze also keeps a
+gesture off mid-transaction reads, where `SceneGraph`'s shadow still reports
+pre-gesture state.
+
+`resolveScopes(ids, graph)` and `carrySubtrees(scopes, graph)` are the **only**
+functions in the module that touch the graph. Scope order follows each parent's
+first appearance in `ids`; ids absent from the graph are skipped.
+
+`carrySubtrees` is separate from `resolveScopes` on purpose. The split into
+scopes is resolved once and shared with the chrome, so the box the user grabs and
+the box the gesture measures are one derivation. Whether the drag CARRIES the
+subtree is decided a moment later — from the modifier held and the container's
+own kind — and answering it by resolving the selection a second time would make
+the two answers merely likely to agree. A member contributes its descendants when
+its type declares `parenting.scalesDescendants`; a selected descendant, and
+everything under it, is left to its own scope.
+
+### The pipeline
+
+```ts
+import {
+  resolveScopes,
+  carrySubtrees,
+  rotateScope,
+  resizeScope,
+  applySelectionTransform,
+  snapAnchorDelta,
+  type Scope,
+  type ScopeSelectionBox,
+} from '@repo/engine/selection';
+import type { Point } from '@repo/engine/geometry';
+
+// ONCE, on gesture start:
+const resolved = resolveScopes(selectedIds, graph);
+const scopes = isScale ? carrySubtrees(resolved, graph) : resolved;
+// The renderer retains the exact chrome box hit-tested at pointerdown and
+// selectionBoxPlacement(entry) converts it from world to this parent-local form.
+declare const boxes: readonly ScopeSelectionBox[];
+declare const pivots: readonly Point[];
+
+// EVERY FRAME: say what each scope's matrix is, then write the selection out.
+const placements = scopes.map((scope, index) => ({
+  scope,
+  matrix: rotateScope(scope, { pivot: pivots[index]!, deltaDeg }), // …or
+  // matrix: resizeScope({ handle, delta, anchor, coupling, box: boxes[index]! }),
+}));
+const patches = applySelectionTransform(placements); // Map<id, Partial<TransformComponent>>
+```
+
+- **`rotateScope(scope, { pivot, deltaDeg })`** — `translate(pivot) · rotate(δ) ·
+translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
+  selects and freezes it before calling the engine, and `rotateScope` never
+  derives a fallback from `Scope.bounds`.
+- **`resizeScope({ handle, delta, anchor, coupling, box })`** — a scale
+  about a fixed point, measured **in the frame of the box the handles ride**.
+  `box` is an explicit `ScopeSelectionBox`, whose `boxToParent` maps the local
+  rectangle into the scope parent's space. The renderer creates it from the
+  visible world box through `selectionBoxPlacement`; engine never remeasures
+  scope members to derive a resize frame.
+  It knows nothing about the keyboard: `anchor` (`'opposite' | 'center'`) and
+  `coupling` (`'free' | 'uniform'`) are what a modifier means, so re-mapping a key
+  never reaches the geometry. `delta` arrives in the scope's parent space.
+  Dragging a handle past its anchor inverts the factor and MIRRORS the selection;
+  only exactly-zero is refused, pushed out to a floor (`MIN_RESIZE_SCALE`, in
+  `resizeScope.ts`) with its sign kept, because a singular matrix decomposes to a
+  ±90° skew the write path rejects.
+- **`applyScopeTransform(scope, matrix)`** — the one place a gesture meets a
+  member. Pure, over the snapshot. Each member is **conjugated through its own
+  frame** — `A⁻¹ · M · A · L`, where `A` carries the member's parent space into
+  the scope's. A selected member's `A` is the identity, so that is the plain
+  `M · L` it has always been, bit for bit; a carried member's is the chain of
+  boxes it is nested in. The result is decomposed and emitted as box fields: the
+  size absorbs the scale, the position is derived from the CENTRE (the one point
+  that survives the trip at any orientation), and `skew` and `flipHorizontal` are
+  ALWAYS emitted — a patch is merged, so omitting a field would strand a shear or
+  a reflection the new matrix has undone.
+
+  The two sides of the conjugation are **not the same frame**: `A` is where the
+  container sat at gesture start and `A⁻¹` where it has MOVED to. A carried
+  member's container is being transformed in the same gesture, and freezing one
+  frame for both sides counts the container's own displacement twice. It cancels
+  exactly when the matrix's fixed point is the container's own origin — which is
+  what a plain corner drag produces, so a fixture written by hand tends not to
+  notice; Alt anchors the centre and does not.
+
+- **`applySelectionTransform(placements)`** — the same act across a whole
+  selection: one `ScopePlacement` (`{ scope, matrix }`) per scope in, one patch
+  map out. A gesture supplies its matrices and nothing else, so group flip, a
+  pinch and a handle drag cannot assemble their patches three subtly different
+  ways. Ids never collide, because `resolveScopes` groups by shared parent and
+  `carrySubtrees` skips anything already selected — a node belongs to exactly one
+  scope, so merging is a union rather than a precedence rule.
+
+  It takes **placements rather than a `(scope) => matrix` callback** on purpose.
+  A stage already sits between deciding the matrices and applying them:
+  `snapResizeCorrection` has to measure the box EVERY scope's matrix lands in
+  before any of them is composed onto a member. A callback would build the
+  matrices inside the applier where no stage can reach them. As values,
+  `ScopePlacement[]` is both that stage's input and its output, so
+  gesture → correction → apply speaks one vocabulary the whole way down.
+
+  Which FIELDS a patch carries stays with the gesture: `applyScopeTransform`
+  emits the full box because a resize can move every field of it, and a rigid
+  turn trims to position and angle afterwards, because re-emitting a size that
+  changed by 1e-14 rescales a polyline's points.
+
+- **`snapResizeCorrection(placements, freeEdges, targets, threshold)`** — given
+  where the gesture's matrices land the selection, the correction that puts that
+  box on nearby targets, in WORLD space, plus the guides to draw. The caller
+  composes it on the LEFT of each scope's matrix, so **snapping corrects the
+  matrix rather than rewriting the finished patches**: a snapped element is
+  placed by the same composition an unsnapped one is. One correction is measured
+  over the whole selection, because one handle is being dragged and the box the
+  user watches for a guide is the union. The correction is a scale about a point,
+  so it returns the identity unless every box it would land on is
+  world-axis-aligned — a turned or sheared member would be SHEARED by it. That
+  precondition replaces two `rotation !== 0` bail-outs which stated the same rule
+  as guards keeping wrong arithmetic out of sight.
+
+  This is the one place the module reads `@repo/engine/snapping`, and the
+  direction is one-way: snapping owns target computation and knows nothing about
+  scopes.
+
+`memberCorners` stays private. Pivot selection belongs to the rotation-session
+owner, so the engine neither publishes a second pivot helper nor derives one
+from a scope.
+
+### `orientation` anchors the Shift-snap, and nothing else
+
+`Scope.orientation` is the members' shared rotation (0 when they disagree, within
+`SELECTION_ORIENTATION_EPSILON_DEG`). Its ONLY consumer is `snapAnchorDelta(anchor,
+rawDeltaDeg)`, which snaps the **resulting orientation** rather than the bare
+delta: the anchor's current orientation is added in, the SUM is snapped to
+`SELECTION_ROTATION_SNAP_DEGREES`, and the orientation is taken back out. An anchor already
+at 7° therefore snaps to 15, not to 7 + 15, and there is no dead zone — from 29°
+the stop at 30 is a legal one-degree move. Ties resolve to the higher stop on
+both sides of zero, which keeps the rule monotonic. The caller applies the
+returned delta to EVERY scope, including the anchor, so a scope that sat 3° off
+its neighbour stays 3° off it.
+
+It is deliberately NOT the input to a resize: the visible box captured by the
+renderer, not a scope orientation, owns the resize frame.
+
+### The measured rules
+
+These come from an audit of a reference design tool (2026-08-06/07) and are
+frozen. The readings live in `__tests__/selection/__goldens__/scopeTransforms.ts`;
+changing an expectation needs a fresh measurement, not a patched digit.
+
+- **The selection box is axis-aligned from two elements upward, and rotated for a
+  single element.** MEASURED: two rectangles sharing a 30° rotation report a box
+  of 963.62 × 650.11 — the axis-aligned union of the two turned rectangles, where
+  the union measured in their shared 30° frame would be 986.32 × 300.00. A lone
+  element's box IS that element, drawn turned with it. Renderer
+  `selectionScopeBoxes` makes this whole-selection decision once, and
+  `selectionBoxPlacement` carries that exact visible box into engine's parent
+  space; deriving it per scope would hand a turned box to each member of a
+  two-frame selection, which is not what the user is dragging.
+- **The first rotation gesture pivots about that box's centre**, i.e. the centre
+  of the axis-aligned union. Keeping that pivot stable until the selection
+  changes is an owner decision, not a measured claim about re-grabs: the visible
+  AABB is still remeasured after each gesture and may have a different centre.
+- **Stretching a multi-element selection SHEARS members turned relative to the
+  box** — that is the measured result, and it is why the model carries `skew` and
+  why `applyScopeTransform` decomposes rather than assigning a width. A lone
+  element is never sheared, because its box is its own.
+- **The properties panel is a different verb and does NOT use this pipeline.** A
+  panel field writes one absolute value onto each selected element independently
+  — typing a rotation gives every element that angle without moving any of them,
+  typing an X stacks the selection on that coordinate. A rotate DRAG snaps the
+  anchor scope's orientation and shares the delta; the measurement separating the
+  two landed on 30 and 29 where an absolute rule would have given 30 and 30. The
+  panel lives in `@repo/product` and reaching for a pivot there would be
+  answering the drag's question.
+
+### What is NOT measured about the scale gesture
+
+Folding scale into this pipeline changed two behaviours, and no probe in the
+audit covers either. They are recorded here rather than presented as decisions:
+
+- **Which axis a diagonal Cmd-drag takes its factor from.** The scale gesture
+  used to blend both — `(w + h + dx + dy) / (w + h)` — and now takes the axis
+  pushed hardest in ratio terms, which is what `coupling: 'uniform'` has always
+  meant for Shift on a resize. Identical on an edge handle; a different feel on a
+  corner.
+- **Scaling a rotated group.** The old paths disagreed with each other — the
+  multi-selection one scaled the world AABB's corner, the single-element one the
+  element's centre — and everything now measures in the visible box frame that
+  `selectionBoxPlacement` converts for resize. Only the turned case moves.
+
+Both are the shared rule rather than a preserved special case, because preserving
+either would mean a permanent configuration field bought with an unmeasured
+behaviour. Both want a probe before anyone treats them as settled.
+
+The selection module uses direct named constants from `measured.ts`:
+`SELECTION_ROTATION_SNAP_DEGREES` (15) is measured, while
+`SELECTION_ORIENTATION_EPSILON_DEG` (1e-9) is a floating-point tolerance rather
+than a measurement.
 
 ## Traversal (`@repo/engine/scene`)
 
@@ -697,6 +963,7 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 - **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.
 - **Every insertion path must CALL `canAcceptChild` (`canAcceptChildInGraph` when a graph is at hand)** — don't reimplement the rules, and don't assume the graph enforces them. `SceneGraph.addNode` / `moveNode` write whatever parent link they're handed; the check is the caller's job and nothing catches a caller that skips it.
 - **Hooks must not mutate synchronously.** Defer with `queueMicrotask()` if you must.
+- **Resolve selection scopes ONCE per gesture and never re-measure one.** Hold the `Scope`, feed it back unchanged on every frame. `SelectionRotationSession` / `RotationStart` owns the explicit pivot; `rotateScope` only consumes it and must never derive one from `bounds`.
 - **Never import `@repo/engine/testing` from production code** — the subpath export exists so test-only usage stays visible in imports.
 
 ## Testing

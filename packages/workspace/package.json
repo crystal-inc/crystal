@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./catalog": "./src/catalog/index.ts",
     "./surface": "./src/surface/index.ts",
     "./operations": "./src/operations/index.ts",
     "./testing": "./src/testing.ts"
@@ -17,6 +18,7 @@
     "lint": "eslint . --max-warnings 0"
   },
   "devDependencies": {
+    "@fast-check/vitest": "catalog:testing",
     "@repo/eslint-config": "workspace:*",
     "eslint": "catalog:eslint-9",
     "@repo/typescript-config": "workspace:*",

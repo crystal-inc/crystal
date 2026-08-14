@@ -1,27 +1,42 @@
 import { useState } from 'react';
-import type { Fill, BlendMode, Paint, RGBA } from '@repo/paint';
+import type { Fill, BlendMode, Paint } from '@repo/paint';
 import { useFill } from '../hooks/useFill';
 import { Properties } from '../index';
 import { PaintRow, MixedPaintRow } from '../inputs';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
-import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 // The fill "+" seeds when collapsing a mixed selection — matches `useFill`'s
 // own `newFill` gray, so "Add fill" and "collapse mixed" land the same paint.
-const DEFAULT_FILL_PAINT: Paint = { type: 'solid', color: { r: 0.851, g: 0.851, b: 0.851, a: 1 } };
+const DEFAULT_FILL_PAINT: Paint = {
+  type: 'solid',
+  color: { r: 0.851, g: 0.851, b: 0.851, a: 1 },
+};
 
-export function FillInputs({ ids }: { ids: readonly string[] }) {
-  const { fills, mixed, addFill, removeFill, updateFill, toggleFillVisibility, collapseTo, clearAll } =
-    useFill(ids);
+export function FillInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
+  const {
+    fills,
+    mixed,
+    addFill,
+    removeFill,
+    updateFill,
+    toggleFillVisibility,
+    collapseTo,
+    clearAll,
+  } = useFill(selection.targets);
   // PaintRow's variable-binding plumbing requires a single nodeId. Multi
   // selection currently hides that plumbing (no detach button); the underlying
   // write still fans out to all ids via the hook.
-  const nodeId = ids.length === 1 ? ids[0] : '';
+  const nodeId = selection.bindingNodeId ?? '';
 
   // Keep the Mixed row mounted while its collapse picker is open: the first pick
   // flips `mixed` false, and unmounting mid-drag would tear the picker down.
@@ -30,9 +45,11 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
 
   return (
     <Properties.Section
-      label="Fill"
+      label='Fill'
+      showDisclosure={showMixed || fills.length > 0}
+      empty={!showMixed && fills.length === 0}
       action={
-        ids.length >= 1 ? (
+        selection.targets.length >= 1 ? (
           // A mixed selection's "+" collapses to one default fill ("click + to
           // replace mixed content"); a uniform selection's "+" appends a fill.
           <SectionAddButton
@@ -42,13 +59,12 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
         ) : null
       }
     >
-      <Properties.Stack gap="1">
+      <Properties.Stack gap='1'>
         {showMixed ? (
           <MixedPaintRow
             onCollapse={collapseTo}
             onClearAll={clearAll}
             onPickerOpenChange={setCollapsing}
-            extraPickerTabs={<DocumentColors onSelect={(color) => collapseTo({ type: 'solid', color }, 1)} />}
           />
         ) : (
           <>
@@ -71,17 +87,15 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
                 index={i}
                 nodeId={nodeId}
                 fill={fill}
-                onPaintChange={(paint, opacity) => updateFill(i, { paint, opacity })}
+                onPaintChange={(paint, opacity) =>
+                  updateFill(i, { paint, opacity })
+                }
                 onOpacityChange={(opacity) => updateFill(i, { opacity })}
                 onBlendModeChange={(blendMode) => updateFill(i, { blendMode })}
                 onToggleVisibility={() => toggleFillVisibility(i)}
                 onRemove={() => removeFill(i)}
-                onPickColor={(color) => updateFill(i, { paint: { type: 'solid', color } })}
               />
             ))}
-            {fills.length === 0 && (
-              <div className="flex items-center h-7 text-label text-foreground-muted italic opacity-60">No fills</div>
-            )}
           </>
         )}
       </Properties.Stack>
@@ -95,9 +109,14 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
  * `referenceId` yet (cached fallback id).
  */
 function FillRow({
-  index, nodeId, fill,
-  onPaintChange, onOpacityChange, onBlendModeChange,
-  onToggleVisibility, onRemove, onPickColor,
+  index,
+  nodeId,
+  fill,
+  onPaintChange,
+  onOpacityChange,
+  onBlendModeChange,
+  onToggleVisibility,
+  onRemove,
 }: {
   /** This fill's position in `fills[]` — passed to the write-back as
    * `itemIndex` so a commit targets THIS fill even when several fills are still
@@ -110,40 +129,54 @@ function FillRow({
   onBlendModeChange: (blendMode: BlendMode) => void;
   onToggleVisibility: () => void;
   onRemove: () => void;
-  onPickColor: (color: RGBA) => void;
 }) {
   const fillKey = useStableTargetKey(fill.referenceId);
-  const paintTarget: BindingTarget = { kind: 'fill', fillKey, field: 'paint', itemIndex: index };
-  const opacityTarget: BindingTarget = { kind: 'fill', fillKey, field: 'opacity', itemIndex: index };
+  const paintTarget: BindingTarget = {
+    kind: 'fill',
+    fillKey,
+    field: 'paint',
+    itemIndex: index,
+  };
+  const opacityTarget: BindingTarget = {
+    kind: 'fill',
+    fillKey,
+    field: 'opacity',
+    itemIndex: index,
+  };
+  const position = index + 1;
 
   return (
-    <Properties.Stack gap="0.5">
-      <PaintRow
-        nodeId={nodeId}
-        paint={fill.paint}
-        opacity={fill.opacity}
-        visible={fill.visible}
-        paintTarget={paintTarget}
-        opacityTarget={opacityTarget}
-        onPaintChange={onPaintChange}
-        onOpacityChange={onOpacityChange}
-        onToggleVisibility={onToggleVisibility}
-        onRemove={onRemove}
-        extraPickerTabs={<DocumentColors onSelect={onPickColor} />}
-      />
-      {fill.blendMode && fill.blendMode !== 'normal' && (
-        <Properties.Field>
-          <InputRow>
-            <Select
-              aria-label="Fill blend mode"
-              value={fill.blendMode}
-              onChange={(v) => onBlendModeChange(v as BlendMode)}
-              options={BLEND_OPTIONS}
-              className="text-caption flex-1"
-            />
-          </InputRow>
-        </Properties.Field>
-      )}
-    </Properties.Stack>
+    <div role='group' aria-label={`Fill ${position}`}>
+      <Properties.Stack gap='0.5'>
+        <PaintRow
+          nodeId={nodeId}
+          paint={fill.paint}
+          opacity={fill.opacity}
+          visible={fill.visible}
+          paintTarget={paintTarget}
+          opacityTarget={opacityTarget}
+          onPaintChange={onPaintChange}
+          onOpacityChange={onOpacityChange}
+          onToggleVisibility={onToggleVisibility}
+          onRemove={onRemove}
+          rowLabel={`Fill ${position}`}
+          kind='fill'
+          position={position}
+        />
+        {fill.blendMode && fill.blendMode !== 'normal' && (
+          <Properties.Field>
+            <InputRow>
+              <Select
+                aria-label={`Fill ${position} blend mode`}
+                value={fill.blendMode}
+                onChange={(v) => onBlendModeChange(v as BlendMode)}
+                options={BLEND_OPTIONS}
+                className='text-caption flex-1'
+              />
+            </InputRow>
+          </Properties.Field>
+        )}
+      </Properties.Stack>
+    </div>
   );
 }

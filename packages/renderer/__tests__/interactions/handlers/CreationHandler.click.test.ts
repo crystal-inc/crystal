@@ -8,7 +8,10 @@ describe('CreationHandler click-create config plumbing', () => {
     expect(getCreationDefinitionByType('rect').interaction).toEqual({
       kind: 'viewport-box',
       click: {
-        maxSize: { width: 100, height: 100 },
+        size: {
+          kind: 'responsive-max',
+          maxSize: { width: 100, height: 100 },
+        },
         anchor: 'center',
       },
       drag: { geometry: 'bounds' },

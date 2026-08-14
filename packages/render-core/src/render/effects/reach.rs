@@ -28,7 +28,9 @@
 //! affects render-core's internal dirty space.
 
 use crate::render::arrows::ARROWHEAD_LENGTH;
-use crate::scene::paint_data::{ArrowheadKind, EffectKind, StrokePosition};
+use crate::scene::paint_data::{ArrowheadKind, StrokePosition};
+
+use super::registry::{reach_contribution, wraps_subtree, ReachContribution};
 use crate::scene::shape::{Kind, Shape};
 
 /// A Gaussian blur's write extent past the silhouette: 3σ at σ = radius/2 (see
@@ -53,8 +55,9 @@ fn blur_write_reach(radius: f32) -> f32 {
 /// * **layer blur** — symmetric `1.5·radius` on every side (it wraps the
 ///   node's whole scope).
 /// * **inner shadow / backgroundBlur** — 0 outward: an inner shadow is
-///   SrcIn-clipped to the silhouette; a backdrop node's frost paints in the
-///   screen-space backdrop pass, never into tiles.
+///   SrcIn-clipped to the silhouette, and a backdrop filter draws only inside
+///   it. A backdrop filter READS past the box, but reach is a WRITE-extent
+///   budget — its read is covered by the tile bleed margin instead.
 /// * **stroke + shadow SUM** (not max): a stroke-ring's shadow lands
 ///   `stroke_outset + shadow reach` past the box.
 /// * **text-stroke / arrowhead reach** — uniform, folded by max (see
@@ -65,6 +68,27 @@ fn blur_write_reach(radius: f32) -> f32 {
 /// outside a blurred non-clipping frame can bleed its blur past the padded
 /// bounds.
 pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
+    painted_outset_per_side_where(shape, |_| true, true)
+}
+
+/// Reach belonging to the node's own body. Effects that wrap the whole subtree
+/// are excluded because their reach is applied after descendant bounds are
+/// unioned by subtree-isolation consumers.
+pub fn body_painted_outset_per_side(shape: &Shape) -> [f32; 4] {
+    painted_outset_per_side_where(shape, |effect| !wraps_subtree(effect), true)
+}
+
+/// Reach contributed by effects that wrap the complete subtree, without the
+/// node's stroke/body reach. Apply this once to the union of body + descendants.
+pub fn subtree_effect_outset_per_side(shape: &Shape) -> [f32; 4] {
+    painted_outset_per_side_where(shape, wraps_subtree, false)
+}
+
+fn painted_outset_per_side_where(
+    shape: &Shape,
+    include_effect: impl Fn(&crate::scene::paint_data::Effect) -> bool,
+    include_body_reach: bool,
+) -> [f32; 4] {
     let mut stroke_outset: f32 = 0.0;
     let mut has_paintable_stroke = false;
     for stroke in shape.strokes.iter().filter(|s| s.visible) {
@@ -81,9 +105,15 @@ pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
 
     // [left, top, right, bottom] effect write-extent, max over visible effects.
     let mut fx = [0.0_f32; 4];
-    for effect in shape.effects.iter().filter(|e| e.visible) {
-        match effect.kind {
-            EffectKind::DropShadow => {
+    for effect in shape
+        .effects
+        .iter()
+        .filter(|effect| effect.visible && include_effect(effect))
+    {
+        match reach_contribution(effect) {
+            // Displaced per side by the effect's local offset, so a shadow
+            // pushed right reaches further right and less far left.
+            ReachContribution::OffsetShadowTail => {
                 let grow = effect.spread + blur_write_reach(effect.radius);
                 let (dx, dy) = effect.offset;
                 fx[0] = fx[0].max((-dx + grow).max(0.0));
@@ -91,27 +121,33 @@ pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
                 fx[2] = fx[2].max((dx + grow).max(0.0));
                 fx[3] = fx[3].max((dy + grow).max(0.0));
             }
-            EffectKind::Blur => {
+            ReachContribution::UniformBlurTail => {
                 let reach = blur_write_reach(effect.radius);
                 for side in &mut fx {
                     *side = side.max(reach);
                 }
             }
-            // Inner shadow: SrcIn-clipped to the silhouette — never paints
-            // outside the box. BackgroundBlur: painted in the screen-space
-            // backdrop pass, not into tiles. Both are 0 outward.
-            EffectKind::InnerShadow | EffectKind::BackgroundBlur => {}
+            // Confined to the silhouette: an inner shadow is clipped into it and
+            // a backdrop filter draws only inside it. A backdrop filter READS
+            // past the box, but reach is a WRITE-extent budget — its read is
+            // covered by the tile bleed margin instead.
+            ReachContribution::None => {}
         }
     }
 
     // SUM stroke + effect per side: the shadow of a stroke ring lands
     // `stroke_outset + write extent` past the box.
-    let mut reach = fx.map(|side| stroke_outset + side);
+    let body_stroke_outset = if include_body_reach {
+        stroke_outset
+    } else {
+        0.0
+    };
+    let mut reach = fx.map(|side| body_stroke_outset + side);
 
     // Text strokes (B.9) paint a stroked foreground over the glyphs, reaching
     // ~stroke width outside the glyph edges on every side — an extra uniform
     // term maxed against the base (it isn't a `getNodeStrokeOutset` path).
-    if matches!(shape.kind, Kind::Text) {
+    if include_body_reach && matches!(shape.kind, Kind::Text) {
         let text_stroke_reach = shape
             .strokes
             .iter()
@@ -128,7 +164,7 @@ pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
     // uniform term maxed against the base: heads are excluded from shadow
     // geometry in v1 (they cast no shadow), so their reach never needs to
     // stack on the effect extent.
-    if has_paintable_stroke {
+    if include_body_reach && has_paintable_stroke {
         if let Some(points) = &shape.points {
             if points.start_arrowhead != ArrowheadKind::None
                 || points.end_arrowhead != ArrowheadKind::None

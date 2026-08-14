@@ -8,7 +8,6 @@
  * manager would, asserting on store state rather than callback spies.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import React from 'react';
 import * as Y from 'yjs';
 import { screen, cleanup, waitFor } from '@testing-library/react';
 import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
@@ -119,7 +118,7 @@ describe('useVariableListActions', () => {
     expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
 
     // Confirm — the destructive button is labelled "Delete".
-    await user.click(screen.getByRole('button', { name: 'Delete', exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
 
     expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeUndefined();
     // Sibling untouched.
@@ -224,7 +223,7 @@ describe('useVariableListActions', () => {
     expect(screen.getByText(/Delete group "color"/)).toBeTruthy();
 
     // The confirm dialog's destructive button is labelled "Delete group".
-    await user.click(screen.getByRole('button', { name: 'Delete group', exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Delete group' }));
 
     expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeUndefined();
     expect(getTestVariable(doc.variableStore, SET_ID, 'color.cta')).toBeUndefined();
@@ -303,7 +302,7 @@ describe('useVariableListActions', () => {
     });
     const run = WorkspaceActionRunner.prototype.run;
     vi.spyOn(WorkspaceActionRunner.prototype, 'run').mockImplementationOnce(
-      async function (label, action) {
+      async function (this: WorkspaceActionRunner, label, action) {
         await gate;
         return run.call(this, label, action);
       },

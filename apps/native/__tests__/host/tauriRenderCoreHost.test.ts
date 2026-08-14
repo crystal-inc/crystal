@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { FRAME_METRICS_BYTES } from '@repo/renderer';
 import {
   createTauriRenderCoreHost,
   type TauriInvoke,
@@ -80,6 +81,26 @@ function idAndF32s(record: DecodedRecord): number[] {
     (_, i) => dv.getFloat32(4 + i * 4, true),
   );
   return [dv.getUint32(0, true), ...rest];
+}
+
+/**
+ * Read a SET_MODIFIER_BOX body: `u32 id | u32 flipHorizontal | f32 × 6`. The
+ * mirror bit rides in the u32 run because the wire has no bool, so this record
+ * needs its own reader rather than the generic `idAndF32s`.
+ */
+function modifierBox(record: DecodedRecord): {
+  id: number;
+  flip: number;
+  floats: number[];
+} {
+  const dv = new DataView(record.body.buffer, record.body.byteOffset, record.body.byteLength);
+  return {
+    id: dv.getUint32(0, true),
+    flip: dv.getUint32(4, true),
+    floats: Array.from({ length: (record.body.byteLength - 8) / 4 }, (_, i) =>
+      dv.getFloat32(8 + i * 4, true),
+    ),
+  };
 }
 
 /** Read a record body as u32s. */
@@ -199,7 +220,7 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     host.setChrome(new Uint8Array([7]));
     host.cleanModifiers();
     host.setModifier(11, 4, 5);
-    host.setModifierBox(12, 1, 2, 3, 4, 90);
+    host.setModifierBox(12, 1, 2, 3, 4, 90, -24, true);
     host.setModifierCorner(13, 1, 2, 3, 4);
     host.setBackground(0x111111, 0x222222, 1);
     host.render(0, 16);
@@ -216,7 +237,15 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
       FRAME_RECORD.SET_BACKGROUND,
     ]);
     expect(idAndF32s(records[4]!)).toEqual([11, 4, 5]);
-    expect(idAndF32s(records[5]!)).toEqual([12, 1, 2, 3, 4, 90]);
+    // The Rust decoder reads these exact offsets
+    // (`native_api/frame_commit.rs::modifier_box_args`); every value is
+    // distinct so a swapped pair cannot pass.
+    expect(records[5]!.body.byteLength, 'id + flip + 6 floats').toBe(32);
+    expect(modifierBox(records[5]!)).toEqual({
+      id: 12,
+      flip: 1,
+      floats: [1, 2, 3, 4, 90, -24],
+    });
     expect(idAndF32s(records[6]!)).toEqual([13, 1, 2, 3, 4]);
     expect(u32s(records[7]!)).toEqual([0x111111, 0x222222, 1]);
     expect(records[3]!.body.byteLength, 'clean carries no payload').toBe(0);
@@ -238,10 +267,10 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     expect(decodeFrame(frames[1]?.[1]).map((r) => r.tag)).toEqual([FRAME_RECORD.SET_CHROME]);
   });
 
-  it('registerFont prefixes a 16-byte LE header [id, weight, style, flags]', () => {
+  it('registerFont prefixes a 20-byte LE header [familyId, faceId, weight, style, flags]', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
     const host = make(invoke);
-    host.registerFont(7, new Uint8Array([9, 9]), {
+    host.registerFont(7, 99, new Uint8Array([9, 9]), {
       weight: 700,
       italic: true,
       isFallback: true,
@@ -249,11 +278,12 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     });
     const body = invoke.mock.calls[0]![1] as Uint8Array;
     const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
-    expect(dv.getUint32(0, true)).toBe(7); // id
-    expect(dv.getUint32(4, true)).toBe(700); // weight
-    expect(dv.getUint32(8, true)).toBe(1); // style: italic → 1
-    expect(dv.getUint32(12, true)).toBe(0b01); // flags: isFallback bit0
-    expect(Array.from(body.slice(16))).toEqual([9, 9]); // font bytes after header
+    expect(dv.getUint32(0, true)).toBe(7); // logical family id
+    expect(dv.getUint32(4, true)).toBe(99); // physical face id
+    expect(dv.getUint32(8, true)).toBe(700); // weight
+    expect(dv.getUint32(12, true)).toBe(1); // style: italic → 1
+    expect(dv.getUint32(16, true)).toBe(0b01); // flags: isFallback bit0
+    expect(Array.from(body.slice(20))).toEqual([9, 9]); // font bytes after header
   });
 
   it('registerAsset prefixes a 4-byte LE id header', () => {
@@ -502,7 +532,7 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
   });
 
   it('applyDeltas invalidates the TEXT read caches but RETAINS frame metrics', async () => {
-    const metricsBuf = new ArrayBuffer(308);
+    const metricsBuf = new ArrayBuffer(FRAME_METRICS_BYTES);
     new DataView(metricsBuf).setUint32(4, 9, true); // tilesPainted @ offset 4
     const invoke = vi.fn<TauriInvoke>((cmd) => {
       if (cmd === 'read_frame_metrics') return Promise.resolve(metricsBuf);
@@ -530,7 +560,7 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
   });
 
   it('readFrameMetrics returns a zero snapshot on miss, then the parsed snapshot', async () => {
-    const buf = new ArrayBuffer(308);
+    const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
     new DataView(buf).setUint32(4, 9, true); // tilesPainted @ offset 4
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(buf);
     const host = make(invoke);
@@ -544,7 +574,7 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     let tiles = 1;
     const invoke = vi.fn<TauriInvoke>((cmd) => {
       if (cmd === 'read_frame_metrics') {
-        const buf = new ArrayBuffer(308);
+        const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
         new DataView(buf).setUint32(4, tiles, true);
         return Promise.resolve(buf);
       }
@@ -571,7 +601,31 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     host.readFrameMetrics!();
     host.readFrameMetrics!(); // in-flight → deduped, no second invoke
     expect(invoke).toHaveBeenCalledTimes(1);
-    resolveIt(new ArrayBuffer(308));
+    resolveIt(new ArrayBuffer(FRAME_METRICS_BYTES));
+  });
+
+  it('publishes a current-host metrics refresh across a scene delta', async () => {
+    let resolveMetrics!: (value: unknown) => void;
+    const invoke = vi.fn<TauriInvoke>((cmd) => {
+      if (cmd === 'read_frame_metrics') {
+        return new Promise((resolve) => {
+          resolveMetrics = resolve;
+        });
+      }
+      return Promise.resolve(0);
+    });
+    const host = make(invoke);
+
+    host.readFrameMetrics!();
+    host.applyDeltas(new Uint8Array([1]).buffer);
+
+    const metrics = new ArrayBuffer(FRAME_METRICS_BYTES);
+    new DataView(metrics).setUint32(4, 13, true);
+    resolveMetrics(metrics);
+    await flush();
+
+    expect(host.readFrameMetrics!().tilesPainted).toBe(13);
+    host.teardown();
   });
 
   it('samplePixel parses the 4 sampled bytes to RGBA 0-1', async () => {
@@ -584,6 +638,155 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     expect(px!.g).toBeCloseTo(128 / 255);
     expect(px!.b).toBeCloseTo(0);
     expect(px!.a).toBeCloseTo(1);
+  });
+});
+
+describe('createTauriRenderCoreHost — addressed native export', () => {
+  it('keeps direct PDF behind an unresolved ordered scene mutation', async () => {
+    let releaseFrame!: (value: unknown) => void;
+    const frame = new Promise((resolve) => {
+      releaseFrame = resolve;
+    });
+    const reached: string[] = [];
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      reached.push(command);
+      if (command === 'frame_commit') return frame;
+      // Framed as `[status u8][reportLen u32 LE][report][pdf]`,
+      // so the degradation report reaches the caller with its own export.
+      if (command === 'export_node_pdf')
+        return Promise.resolve(Uint8Array.from([3, 2, 0, 0, 0, 0x5b, 0x5d, 7, 8]));
+      return Promise.resolve(undefined);
+    });
+    const host = make(invoke);
+
+    const applied = host.applyDeltas(new Uint8Array([1]).buffer);
+    host.render();
+    const pdf = host.exportTransport!.submit({ kind: 'pdf', nodeId: 9, contentsOnly: false });
+
+    await flush();
+    expect(reached).toEqual(['frame_commit']);
+    releaseFrame(0);
+    await applied;
+    await expect(pdf.result).resolves.toEqual({
+      kind: 'completed',
+      bytes: Uint8Array.from([7, 8]),
+      reportJson: '[]',
+    });
+    expect(reached).toEqual(['frame_commit', 'export_node_pdf']);
+  });
+
+  it.each([
+    [
+      7,
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core PDF scene walk exceeded its export limit',
+      },
+    ],
+    [
+      8,
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export scene contains a cycle',
+      },
+    ],
+  ])('publishes direct PDF terminal status %i from the Tauri frame', async (status, expected) => {
+    const invoke = vi.fn<TauriInvoke>((command) =>
+      command === 'export_node_pdf'
+        ? Promise.resolve(Uint8Array.from([status, 0, 0, 0, 0]))
+        : Promise.resolve(undefined),
+    );
+    const host = make(invoke);
+
+    const pdf = host.exportTransport!.submit({
+      kind: 'pdf',
+      nodeId: 9,
+      contentsOnly: false,
+    });
+
+    await expect(pdf.result).resolves.toEqual(expected);
+  });
+
+  it('latches one fatal host notification when an accepted export loses its host', async () => {
+    const onHostDead = vi.fn();
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      if (command === 'begin_export_region') return Promise.resolve(43);
+      if (command === 'await_export' || command === 'cancel_export') {
+        return Promise.reject(new Error('host dead'));
+      }
+      return Promise.resolve(undefined);
+    });
+    const host = make(invoke, onHostDead);
+
+    const ticket = host.exportTransport!.submit({
+      kind: 'region',
+      viewportX: 0,
+      viewportY: 0,
+      scale: 1,
+      width: 100,
+      height: 100,
+      dpr: 1,
+      background: 0xfafafa,
+    });
+    await expect(ticket.result).resolves.toMatchObject({ kind: 'failed' });
+    await flush();
+
+    expect(onHostDead).toHaveBeenCalledTimes(1);
+    invoke.mockClear();
+    host.setDebugTiles(true);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('lets a frame commit and cancellation pass while an export wait is outstanding', async () => {
+    let resolveAwait!: (value: unknown) => void;
+    const reached: string[] = [];
+    const invoke = vi.fn<TauriInvoke>((cmd) => {
+      reached.push(cmd);
+      if (cmd === 'begin_export_region') return Promise.resolve(41);
+      if (cmd === 'await_export') {
+        return new Promise((resolve) => {
+          resolveAwait = resolve;
+        });
+      }
+      if (cmd === 'cancel_export') return Promise.resolve(true);
+      if (cmd === 'frame_commit') return Promise.resolve(0);
+      return Promise.resolve(undefined);
+    });
+    const host = make(invoke);
+
+    const ticket = host.exportTransport!.submit({
+      kind: 'region',
+      viewportX: 1,
+      viewportY: 2,
+      scale: 3,
+      width: 400,
+      height: 300,
+      dpr: 2,
+      background: 0xfafafa,
+    });
+    await flush();
+    expect(reached).toEqual(['begin_export_region', 'await_export']);
+    expect(invoke).toHaveBeenCalledWith('begin_export_region', {
+      viewportX: 1,
+      viewportY: 2,
+      scale: 3,
+      width: 400,
+      height: 300,
+      dpr: 2,
+      backgroundRgb: 0xfafafa,
+    });
+
+    host.setViewport(1, 2, 3, 800, 600, 2);
+    host.render(0, 16);
+    ticket.cancel();
+    await flush();
+
+    expect(reached).toContain('frame_commit');
+    expect(reached).toContain('cancel_export');
+
+    resolveAwait({ kind: 'cancelled' });
+    await expect(ticket.result).resolves.toEqual({ kind: 'cancelled' });
   });
 });
 
@@ -607,27 +810,51 @@ describe('createTauriRenderCoreHost — teardown', () => {
   });
 
   it('does not dispatch queued commands after teardown and settles queued reads', async () => {
-    let releaseFirst!: (value: unknown) => void;
-    const first = new Promise((resolve) => {
-      releaseFirst = resolve;
+    // The command that holds the FIFO has to be one the host actually issues.
+    // Per-frame pushes buffer instead of invoking, so the in-flight request is
+    // the frame itself — and everything asked for after `render()` queues behind
+    // it, unsent, which is exactly what teardown must not let out.
+    let releaseFrame!: (value: unknown) => void;
+    const frame = new Promise((resolve) => {
+      releaseFrame = resolve;
     });
     const invoke = vi.fn<TauriInvoke>((command) =>
-      command === 'apply_deltas' ? first : Promise.resolve(new Uint8Array([255, 0, 0, 255])),
+      command === 'frame_commit' ? frame : Promise.resolve(new Uint8Array([255, 0, 0, 255])),
     );
     const host = make(invoke);
 
     const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+    host.render();
     const pixel = host.samplePixel(3, 4);
-    host.setViewport(1, 2, 3, 4, 5, 6);
+    host.setDebugTiles(true);
 
     expect(invoke).toHaveBeenCalledOnce();
+    expect(invoke).toHaveBeenCalledWith('frame_commit', expect.anything());
     host.teardown();
-    releaseFirst(0);
+    releaseFrame(0);
 
     expect(await delta).toBe(0);
     await expect(pixel).resolves.toBeNull();
     await flush();
+    // The queued read and toggle were dropped, not dispatched.
     expect(invoke).toHaveBeenCalledOnce();
+  });
+
+  it('settles an active frame when teardown cannot wait for native IPC', async () => {
+    const neverSettles = new Promise<unknown>(() => {});
+    const invoke = vi.fn<TauriInvoke>(() => neverSettles);
+    const host = make(invoke);
+    const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+    let settlement: number | 'pending' = 'pending';
+    void Promise.resolve(delta).then((status) => {
+      settlement = status;
+    });
+
+    host.render();
+    host.teardown();
+    await flush();
+
+    expect(settlement).toBe(0);
   });
 
   it.each([
@@ -649,7 +876,7 @@ describe('createTauriRenderCoreHost — teardown', () => {
       name: 'frame metrics',
       start: (host: ReturnType<typeof make>) => host.readFrameMetrics!(),
       result: (() => {
-        const bytes = new ArrayBuffer(308);
+        const bytes = new ArrayBuffer(FRAME_METRICS_BYTES);
         new DataView(bytes).setUint32(4, 9, true);
         return bytes;
       })(),
@@ -871,7 +1098,7 @@ describe('createTauriRenderCoreHost — frame batching (atomicity)', () => {
     // repaint DURING a window drag, not wait for a frame), and font/asset bytes
     // must land before any frame whose delta references them.
     host.resizeSurface(1600, 1200);
-    host.registerFont(1, new Uint8Array([1]), { weight: 400, italic: false });
+    host.registerFont(1, 1, new Uint8Array([1]), { weight: 400, italic: false });
     await flush();
 
     expect(invoke.mock.calls.map((c) => c[0])).toEqual(['resize_surface', 'register_font']);

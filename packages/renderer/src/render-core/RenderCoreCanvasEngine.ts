@@ -1,71 +1,32 @@
 // packages/renderer/src/render-core/RenderCoreCanvasEngine.ts
 import type { CanvasStateProvider } from '../types';
-import type {
-  SharedEngineContext,
-  EnginePlugin,
-  TextEditingShim,
-} from '../core/EnginePlugin';
+import type { SharedEngineContext, EnginePlugin, TextEditingShim } from '../core/EnginePlugin';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { readCanvasBackgroundGesture } from '../core/canvasBackgroundGesture';
 import { cssToRgb24 } from '@repo/paint';
-import {
-  DirtyTracker,
-  ALL_SENTINEL as ALL_NODES_SENTINEL,
-} from '../core/DirtyTracker';
+import { DirtyTracker, ALL_SENTINEL as ALL_NODES_SENTINEL } from '../core/DirtyTracker';
 import type { DirtyFlags } from '../types';
-import { RenderScheduler } from '../core/RenderScheduler';
 import { SystemLayer } from '../systems/SystemLayer';
 import { InteractionLayer } from '../interactions/InteractionLayer';
-import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import type { LocalScene, SceneGraph } from '@repo/engine/scene';
 import { devTrace } from '@repo/shared';
-import { DeltaSerializerV2 } from './delta/DeltaSerializerV2';
 import {
-  createPresenceModifierBridge,
-  type PresenceModifierBridge,
-} from './preview/PresenceModifierBridge';
-import { effectiveBodyParentOffset } from './preview/effectiveBodyParentOffset';
-import { ChromeProducer } from './chrome/ChromeProducer';
-import {
+  createExportChannel,
   createRenderCoreExportChannel,
-  createAsyncRenderCoreExportChannel,
   type ExportChannel,
 } from './readback/ExportChannel';
-import { setActiveTextLayoutSource } from './readback/activeTextLayoutSource';
 import type { RenderCoreHost } from './RenderCoreHost';
-import { DELTA_APPLY_OK } from './delta/deltaApplyStatus';
-import {
-  ZERO_TS_ENGINE_TIMING,
-  type TsEngineTiming,
-  type FrameMetricsSink,
-} from './readback/renderCoreFrameMetrics';
-import {
-  createFontPushChannel,
-  type FontPushChannel,
-} from './channels/fontPushChannel';
-import {
-  createAssetPushChannel,
-  type AssetPushChannel,
-} from './channels/assetPushChannel';
-import {
-  applyDeltaWithRecovery,
-  type DeltaRecoveryHost,
-} from './delta/deltaApplyRecovery';
-import { installTextLayoutSource } from './readback/installTextLayoutSource';
-import {
-  installCanvasDensityWatcher,
-  type CanvasDensityWatcher,
-} from './canvasDensityWatcher';
+import { type TsEngineTiming, type FrameMetricsSink } from './readback/renderCoreFrameMetrics';
+import { installCanvasDensityWatcher, type CanvasDensityWatcher } from './canvasDensityWatcher';
 import { buildEngineContext } from './buildEngineContext';
 import { wireInputAndWakeSources } from './wireInputAndWakeSources';
-import { HEADER_SIZE } from './generated/deltaLayoutV2';
+import { RenderCoreViewportPublisher } from './engine/RenderCoreViewportPublisher';
+import { RenderCoreGraphBinding } from './engine/RenderCoreGraphBinding';
+import { RenderCoreFrameDriver, type RenderCoreFrameResult } from './engine/RenderCoreFrameDriver';
 // Re-exported so consumers importing these from `RenderCoreCanvasEngine` (its
 // frozen public surface) need no change — the definitions live in the
 // frame-metrics module now.
-export type {
-  TsEngineTiming,
-  FrameMetricsSample,
-  FrameMetricsSink,
-} from './readback/renderCoreFrameMetrics';
+export type { TsEngineTiming, FrameMetricsSample, FrameMetricsSink } from './readback/renderCoreFrameMetrics';
 
 /**
  * @deprecated Renamed to {@link RenderCoreHost} (promoted to its own module,
@@ -94,33 +55,6 @@ export interface ReloadRequiredInfo {
 
 /** A registered reload-required consumer (see {@link ReloadRequiredInfo}). */
 export type ReloadRequiredSink = (info: ReloadRequiredInfo) => void;
-
-/**
- * True for an incremental delta buffer that carries NO information: a bare
- * header (zero records — any record would grow the buffer past `HEADER_SIZE`)
- * with no flags set. Applying it is a guaranteed no-op in the Rust mirror.
- *
- * Header layout (`writeHeaderV2`): magic u8[4], version u16 @4, count u32 @6,
- * flags u16 @10 (LE). The flags check keeps a BULK — which is meaningful even
- * with zero records, since it RESETS the mirror to an empty scene — out of the
- * skip.
- */
-function isEmptyIncrementalDelta(buf: ArrayBuffer): boolean {
-  if (buf.byteLength !== HEADER_SIZE) return false;
-  return new DataView(buf).getUint16(10, true) === 0;
-}
-
-/**
- * Byte-wise equality for the chrome buffer's change check. Must compare CONTENT:
- * a chrome change that keeps the buffer SIZE (a container label sliding with its
- * frame rewrites coordinates in place) is the common case, so a length-only
- * check would freeze chrome on screen at its first-frame state.
- */
-function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
 
 /** The wasm `Full` render code: 0 = the frame's whole tile schedule drained. */
 const RENDER_FULL = 0;
@@ -158,9 +92,7 @@ const SETTLE_MAX_FRAMES = 240;
  */
 export class RenderCoreCanvasEngine {
   private context: SharedEngineContext | null = null;
-  private rafId: number | null = null;
   private dirtyTracker: DirtyTracker | null = null;
-  private readonly scheduler = new RenderScheduler();
   private readonly plugins = new Map<string, EnginePlugin>();
   private textEditing: TextEditingShim | null = null;
   /**
@@ -171,19 +103,15 @@ export class RenderCoreCanvasEngine {
    */
   private densityWatcher: CanvasDensityWatcher | null = null;
   private destroyed = false;
-  /** Re-arm the loop next frame to drain a timesliced (Partial) core render. */
-  private corePartialPending = false;
   /**
-   * WAKE-LOOP IN THE JS SHELL (7f.2). The wake sources (state / presence /
-   * variable subscriptions + the explicit push paths: `requestRender`,
-   * `markDirty`, resize) PUSH a change signal by setting this latch — the loop
-   * no longer re-diffs the full provider state on EVERY woken frame. `renderFrame`
-   * runs `DirtyTracker.poll()` ONLY when a signal is pending, then clears it. A
-   * frame that wakes purely to drain a timesliced (Partial) core render — where
-   * NOTHING in the provider changed — therefore skips the redundant poll-diff.
-   * The latch starts `true` so the very first frame always polls (initial bulk).
+   * The ONE export channel this engine hands out (see `getExportChannel`).
+   * render-core answers its export queue one request at a time, and the channel's
+   * driver is what keeps each answer attached to the request that asked for it —
+   * so a second channel over the same module would each collect takes the other
+   * was owed, swapping bytes between two exports. One channel per engine keeps
+   * that hand-off whole.
    */
-  private stateDirtySignaled = true;
+  private exportChannel: ExportChannel | null = null;
   /**
    * The single disposer returned by `wireInputAndWakeSources` — tears down the
    * six pointer listeners AND the state/presence/variable wake-source
@@ -192,85 +120,8 @@ export class RenderCoreCanvasEngine {
    */
   private wireTeardown: (() => void) | null = null;
 
-  /**
-   * PER-FRAME PUSH DEDUPLICATION (the native-IPC pan-feel fix). The last value
-   * handed to each of the three idempotent state channels — camera, background,
-   * chrome — so a frame that would re-push an IDENTICAL value pushes nothing
-   * instead. `null` = never pushed (or invalidated), which always pushes.
-   *
-   * WHY IT MATTERS ONLY ON NATIVE. Under the WASM host these are direct function
-   * calls into the same module, so the redundancy was invisible and free. Under
-   * the Tauri host each one is a SERIALIZED IPC round-trip, and every wasted
-   * round-trip is one more the live pan camera queues behind. The camera also had
-   * TWO push sites per frame (`ViewportManager.update` inside `systems.update`,
-   * plus the explicit `pushViewport` that covers a systems-less drain frame) —
-   * deduping here collapses them without either site having to know about the
-   * other.
-   *
-   * INVALIDATION. Cleared whenever the core's own state is dropped or re-seeded
-   * (context restore, page switch) — the memory describes what the CORE holds, so
-   * it must not outlive it (see `resetPushMemory`).
-   */
-  private lastPushedCamera: {
-    x: number;
-    y: number;
-    scale: number;
-    w: number;
-    h: number;
-    dpr: number;
-  } | null = null;
-  private lastPushedBackground: { bg: number; dot: number; pattern: number } | null = null;
-  private lastPushedChrome: Uint8Array | null = null;
-
   private canvas: HTMLCanvasElement | null = null;
   private core: RenderCoreHandle | null = null;
-  private serializer: DeltaSerializerV2 | null = null;
-  private bridge: PresenceModifierBridge | null = null;
-  private chromeProducer: ChromeProducer | null = null;
-  private dpr = 1;
-  /** The graph the live serializer is bound to — re-bulk on a page-switch change. */
-  private serializerGraph: SceneGraph | null = null;
-  /** Force a bulk re-seed on the next frame (first frame, page switch, restore). */
-  private needsBulk = true;
-  /** Detaches the onFontRegistered listener that pushes faces to render-core. */
-  private disposeFontPush: (() => void) | null = null;
-  /** Detaches the onAssetRegistered listener that pushes asset bytes to render-core. */
-  private disposeAssetPush: (() => void) | null = null;
-  /**
-   * The FONT-byte push channel. Font bytes travel on their own channel (not the
-   * scene delta); the channel closes over the LIVE serializer getter so a
-   * page-switch keeps pushing faces under the current interned-id space.
-   */
-  private readonly fontPushChannel: FontPushChannel = createFontPushChannel({
-    getCore: () => this.core,
-    getSerializer: () => this.serializer,
-  });
-  /**
-   * The ASSET-byte push channel + its bounded-concurrency decode semaphore. Like
-   * the font channel it closes over the LIVE serializer getter; its
-   * `releaseWaiters()` runs at the same semaphore-drain point in `destroy`.
-   */
-  private readonly assetPushChannel: AssetPushChannel = createAssetPushChannel({
-    getCore: () => this.core,
-    getSerializer: () => this.serializer,
-    isDestroyed: () => this.destroyed,
-    markDirty: () => this.markDirty(),
-  });
-  /**
-   * DEV-tools per-frame metrics sink (the profiler overlay). `null` ⇒ zero-cost:
-   * the post-render emit path short-circuits before touching the wasm read-back,
-   * so a production session with no sink registered pays nothing.
-   */
-  private frameMetricsSink: FrameMetricsSink | null = null;
-  /** `performance.now()` of the previous emitted metrics frame (for the delta). */
-  private lastMetricsTimestamp = 0;
-  /**
-   * The TS-engine per-stage timing captured by the LAST `pushAndRender` (the
-   * profiler's frame-budget split). Written only while a metrics sink is set
-   * (zero-cost otherwise — `pushAndRender` skips the `performance.now()` calls).
-   * Read by `emitFrameMetrics` right after the render returns.
-   */
-  private lastTsEngineTiming: TsEngineTiming = ZERO_TS_ENGINE_TIMING;
   /**
    * Registered consumer for {@link ReloadRequiredInfo} (render-core-audit P0
    * #19's deployment-skew signal). `null` ⇒ the ladder still detects + logs +
@@ -287,29 +138,28 @@ export class RenderCoreCanvasEngine {
    * last-good frame instead of degrading silently.
    */
   private reloadRequired = false;
-  /** Native IPC delta acknowledgements not yet settled. Empty on sync WASM. */
-  private readonly pendingDeltaApplications = new Set<Promise<void>>();
-  /**
-   * The engine state the `deltaApplyRecovery` ladder reaches back into (live
-   * getters + the sticky-flag owner). The DECISION logic lives in that module;
-   * the shell keeps the `needsBulk` / wake / reload-flag ownership here.
-   */
-  private readonly recoveryHost: DeltaRecoveryHost = {
+  private readonly viewportPublisher = new RenderCoreViewportPublisher({
+    getCore: () => this.core,
+    getCanvas: () => this.canvas,
+  });
+  private readonly graphBinding = new RenderCoreGraphBinding({
+    getCore: () => this.core,
     isDestroyed: () => this.destroyed,
     isReloadRequired: () => this.reloadRequired,
-    armBulk: () => {
-      this.needsBulk = true;
+    markDirty: () => this.markDirty(),
+    resetPushMemory: () => this.viewportPublisher.reset(),
+    signalReloadRequired: (code, reason) => this.signalReloadRequired(code, reason),
+  });
+  private readonly frameDriver = new RenderCoreFrameDriver({
+    isDestroyed: () => this.destroyed,
+    hasPendingDirtyWork: () => this.dirtyTracker?.hasPending() ?? false,
+    renderCoreFrame: () => this.renderCoreFrame(),
+    sampleFrameMetrics: () => {
+      const core = this.core;
+      const read = core?.readFrameMetrics;
+      return core && read ? read.call(core) : null;
     },
-    wake: () => this.markDirty(),
-    trackPending: (promise) => {
-      const tracked = promise.finally(() => {
-        this.pendingDeltaApplications.delete(tracked);
-      });
-      this.pendingDeltaApplications.add(tracked);
-    },
-    signalReloadRequired: (code, reason) =>
-      this.signalReloadRequired(code, reason),
-  };
+  });
 
   readonly systems = new SystemLayer();
   readonly interactions = new InteractionLayer();
@@ -325,17 +175,13 @@ export class RenderCoreCanvasEngine {
     this.canvas = canvas;
   }
 
-  init(
-    container: HTMLDivElement,
-    stateProvider: CanvasStateProvider,
-    presence: PresenceProvider,
-  ): void {
+  init(container: HTMLDivElement, stateProvider: CanvasStateProvider, presence: PresenceProvider): void {
     if (this.destroyed) return;
     const canvas = this.canvas;
     const core = this.core;
     if (!canvas || !core) return;
 
-    this.dpr = window.devicePixelRatio || 1;
+    this.viewportPublisher.setDevicePixelRatio(window.devicePixelRatio || 1);
 
     // The DOM canvas can already have the expected dimensions before init while
     // the injected native surface still has its full-window bootstrap size.
@@ -347,9 +193,10 @@ export class RenderCoreCanvasEngine {
 
     const syncSurfaceSize = (): void => {
       if (!this.canvas || this.destroyed) return;
-      this.dpr = window.devicePixelRatio || 1;
-      const w = Math.round(container.clientWidth * this.dpr);
-      const h = Math.round(container.clientHeight * this.dpr);
+      const dpr = window.devicePixelRatio || 1;
+      this.viewportPublisher.setDevicePixelRatio(dpr);
+      const w = Math.round(container.clientWidth * dpr);
+      const h = Math.round(container.clientHeight * dpr);
       if (this.canvas.width !== w || this.canvas.height !== h) {
         this.canvas.width = w;
         this.canvas.height = h;
@@ -369,10 +216,9 @@ export class RenderCoreCanvasEngine {
     const applyDensity = (): void => {
       syncSurfaceSize();
       // A resize changes the screen size the poll reads — signal it (7f.2).
-      this.stateDirtySignaled = true;
-      this.scheduler.invalidate();
-      this.renderFrame();
-      this.wake();
+      this.frameDriver.signalStateChange(false);
+      this.frameDriver.renderImmediately();
+      this.frameDriver.wake();
     };
     // Initial host synchronization is required independently of whether the DOM
     // canvas attributes already equal the container's physical dimensions.
@@ -390,9 +236,7 @@ export class RenderCoreCanvasEngine {
     // subscription (both had identical bodies): signal a state change so the
     // next frame re-diffs (7f.2).
     const requestRender = (): void => {
-      this.stateDirtySignaled = true;
-      this.scheduler.invalidate();
-      this.wake();
+      this.frameDriver.signalStateChange();
     };
 
     // Assemble the render-agnostic context (keyboard, world-transform cache,
@@ -412,8 +256,7 @@ export class RenderCoreCanvasEngine {
     const ctx = this.context;
 
     // Bind the render-core scene pipeline to the active page's graph.
-    this.bindGraph(stateProvider.getGraph() as unknown as SceneGraph);
-    this.chromeProducer = new ChromeProducer(ctx);
+    this.graphBinding.initialize(ctx, stateProvider.getGraph() as unknown as SceneGraph);
 
     // render-core paints from delta + chrome + presence. Systems and interactions
     // supply state and input behavior around that paint path.
@@ -437,7 +280,7 @@ export class RenderCoreCanvasEngine {
       name: 'containerLabels',
       init: () => {},
       destroy: () => {},
-      hitTestLabel: (x, y) => this.chromeProducer?.hitTestLabel(x, y) ?? null,
+      hitTestLabel: (x, y) => this.graphBinding.hitTestLabel(x, y),
     };
     this.plugins.set('containerLabels', labelHitProvider);
 
@@ -457,69 +300,7 @@ export class RenderCoreCanvasEngine {
     });
 
     this.dirtyTracker.markAll();
-    this.scheduler.invalidate();
-    this.wake();
-  }
-
-  /**
-   * (Re)bind the delta serializer + presence bridge to `graph`. Disposes the
-   * previous serializer (releases its LocalScene subscription) and arms a bulk
-   * re-seed. Called on init AND on a page switch (new graph reference). A fresh
-   * serializer means a fresh interned-id space, so the next frame MUST bulk —
-   * `needsBulk` enforces it.
-   */
-  private bindGraph(graph: SceneGraph): void {
-    this.serializer?.dispose();
-    const ls = this.context?.localScene;
-    // Reuse the engine's LocalScene (rebound below to this graph) so overlay
-    // ghosts/overrides feed the serializer's merged view.
-    const localScene = ls ?? new LocalScene(graph);
-    localScene.rebind(graph);
-    const serializer = new DeltaSerializerV2(graph, localScene);
-    this.serializer = serializer;
-    this.serializerGraph = graph;
-    this.needsBulk = true;
-    // A page switch re-seeds the core against a FRESH interned-id space, so the
-    // chrome bytes it holds describe the old page's ids. Drop the push memory so
-    // the new page's chrome is pushed even if it happens to encode identically.
-    this.resetPushMemory();
-    // Font push: a fresh serializer means a fresh fontId space, so re-register
-    // every loaded face under THIS serializer's ids (the prior listener pushed
-    // under the dead id space). Detach the old one first.
-    this.disposeFontPush?.();
-    this.disposeFontPush = this.fontPushChannel.install();
-    // Asset push: the twin of the font push for image bytes. A fresh serializer
-    // means a fresh assetId space, so re-register every loaded asset under THIS
-    // serializer's ids + keep pushing as more load. Detach the old listener first.
-    this.disposeAssetPush?.();
-    this.disposeAssetPush = this.assetPushChannel.install();
-    // Register the read-back text-layout source against THIS serializer's
-    // interned-id space (9d.2). A fresh serializer means fresh ids, so the
-    // source must rebind on every page switch — same lifecycle as the font push.
-    installTextLayoutSource(this.core, serializer);
-    this.bridge = createPresenceModifierBridge(
-      this.core!,
-      (id) => serializer.internedId(id),
-      (id) => {
-        const node = graph.getNode(id);
-        if (!node) return undefined;
-        const t = node.components.transform;
-        return {
-          x: t.x,
-          y: t.y,
-          width: t.width,
-          height: t.height,
-          rotation: t.rotation,
-        };
-      },
-      // The world offset of the parent render-core's MIRROR draws the node under —
-      // its EFFECTIVE (preview/reparent) parent, matching DeltaSerializerV2's overlay
-      // contract (it upserts each node under getEffectiveParentId, not node.parentId).
-      // The bridge subtracts it to re-anchor the WORLD override into that local frame.
-      // Committed when no reparent preview is active. Using the committed parent while
-      // the serializer reparents the body would push it a frame-offset off-screen.
-      (id) => effectiveBodyParentOffset(graph, localScene, id),
-    );
+    this.frameDriver.signalStateChange();
   }
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -568,57 +349,26 @@ export class RenderCoreCanvasEngine {
 
   private onPointerLeave = (): void => {
     const state = this.context?.state;
-    if (state && state.getSelection().hoveredId !== null) {
+    if (state && state.getSelection().hoveredTarget !== null) {
       state.setHovered(null);
     }
   };
-
-  private tick = (): void => {
-    this.renderFrame();
-    if (!this.dirtyTracker) {
-      this.rafId = null;
-      return;
-    }
-    // Keep looping while the tracker has pending work OR the core's last render
-    // was timesliced (Partial) and still needs draining.
-    if (
-      this.scheduler.shouldKeepLooping(this.dirtyTracker.hasPending()) ||
-      this.corePartialPending
-    ) {
-      this.rafId = requestAnimationFrame(this.tick);
-    } else {
-      this.rafId = null;
-      // Going to SLEEP (render-on-demand). Reset the metrics delta baseline so
-      // the first frame after wake reports deltaMs 0 instead of the whole sleep
-      // gap — an idle pause is not a frame stall, and the phantom "~3s spike"
-      // it painted on the HUD / bench aggregates has been misread as one twice
-      // (deltaMs ≈ the probe's idle wait, totalFrameUs single-digit ms).
-      this.lastMetricsTimestamp = 0;
-    }
-  };
-
-  private wake(): void {
-    if (this.destroyed) return;
-    if (this.rafId === null) {
-      this.rafId = requestAnimationFrame(this.tick);
-    }
-  }
 
   /**
    * One drive pass. Order: rebind overlay → poll/flush dirty → systems.update →
    * (re-bulk on page switch / first frame, else incremental) delta → viewport →
    * chrome → presence → background → `core.render`.
    */
-  private renderFrame(): void {
-    if (!this.dirtyTracker || !this.context || !this.core || !this.serializer)
-      return;
+  private renderCoreFrame(): RenderCoreFrameResult {
+    if (!this.dirtyTracker || !this.context || !this.core || !this.graphBinding.isReady()) {
+      return { rendered: false, partial: false };
+    }
     const core = this.core;
 
     // While the WebGL context is lost, render() is a silent no-op — skip the
     // whole frame so the loop doesn't spin no-ops (mirrors the spike).
     if (core.isContextLost()) {
-      this.corePartialPending = false;
-      return;
+      return { rendered: false, partial: false };
     }
 
     // PAGE-SWITCH HANDSHAKE: the active graph reference changed (the scene-store
@@ -626,15 +376,7 @@ export class RenderCoreCanvasEngine {
     // bulk re-seed BEFORE the dirty poll, so the DirtyTracker's own `'__all__'`
     // on the new graph lands against a fresh, correctly-bound serializer.
     const liveGraph = this.context.state.getGraph() as unknown as SceneGraph;
-    if (liveGraph !== this.serializerGraph) {
-      this.bindGraph(liveGraph);
-      // A page switch is a real change the poll must capture (the tracker emits
-      // its own `'__all__'` on the new graph) — signal it (7f.2).
-      this.stateDirtySignaled = true;
-    } else {
-      // Keep the overlay bound to the active page's graph (no-op when unchanged).
-      this.context.localScene.rebind(liveGraph);
-    }
+    const graphChanged = this.graphBinding.ensureGraph(liveGraph);
 
     // WAKE-LOOP IN THE JS SHELL (7f.2): the wake sources push a change signal,
     // so re-diff the full provider state ONLY when a signal is pending. A frame
@@ -642,19 +384,14 @@ export class RenderCoreCanvasEngine {
     // the provider changed — skips the redundant poll. `flush()` still runs so
     // any externally-marked nodes (markNode/markAll, which queue without a poll)
     // are drained and rendered.
-    if (this.stateDirtySignaled) {
+    const stateDirtySignaled = this.frameDriver.consumeStateDirtySignal();
+    if (graphChanged || stateDirtySignaled) {
       this.dirtyTracker.poll();
-      this.stateDirtySignaled = false;
     }
     const dirty = this.dirtyTracker.flush();
 
-    const shouldRun = this.scheduler.shouldRun(
-      dirty.isEmpty,
-      this.dirtyTracker.hasPending(),
-    );
-    this.scheduler.consumeRender();
-
-    if (!shouldRun && !this.corePartialPending) return;
+    const shouldRun = this.frameDriver.shouldRun(dirty.isEmpty, this.dirtyTracker.hasPending());
+    if (!shouldRun) return { rendered: false, partial: false };
 
     if (!dirty.isEmpty) {
       // Systems run first (LOD flags, spatial index, viewport sink, auto-layout)
@@ -682,27 +419,23 @@ export class RenderCoreCanvasEngine {
     // Push delta → viewport → chrome → presence → background → render. Factored
     // into `pushAndRender` so the deterministic `settleToFull` capture affordance
     // shares the EXACT same per-frame work (no second, drifting code path).
-    const code = this.pushAndRender(performance.now(), changedNodeIds, dirty);
-    // A Partial (timesliced) render re-arms the loop next frame to drain.
-    this.corePartialPending = code === RENDER_PARTIAL;
-
-    // DEV-tools profiler feed: emit this frame's metrics to a registered sink.
-    // Zero-cost when no sink (the guard short-circuits before the wasm read-back).
-    this.emitFrameMetrics();
+    const result = this.pushAndRender(performance.now(), changedNodeIds, dirty);
+    return {
+      rendered: true,
+      partial: result.code === RENDER_PARTIAL,
+      tsEngine: result.tsEngine,
+    };
   }
 
   /**
    * Register (or clear with `null`) the DEV-tools per-frame metrics sink. While a
-   * sink is set, each live `renderFrame` reads render-core's last-frame snapshot
+   * sink is set, each live frame reads render-core's last-frame snapshot
    * and calls the sink with it plus the sample timestamp + rAF inter-frame delta.
    * No-op / zero-cost when cleared. The client product wires the profiler overlay
    * through this — the renderer package never imports the overlay.
    */
   public setFrameMetricsSink(sink: FrameMetricsSink | null): void {
-    this.frameMetricsSink = sink;
-    // Reset the delta baseline so the first frame after (re)registering reports a
-    // 0 delta instead of a stale gap spanning the time the sink was absent.
-    this.lastMetricsTimestamp = 0;
+    this.frameDriver.setMetricsSink(sink);
   }
 
   /**
@@ -721,31 +454,12 @@ export class RenderCoreCanvasEngine {
   }
 
   /**
-   * Read the last frame's render-core metrics and push them to the sink. Guarded
-   * on BOTH a registered sink AND the core exposing `readFrameMetrics` (a test
-   * stub or an older handle may not) — so it's a true no-op otherwise.
-   */
-  private emitFrameMetrics(): void {
-    const sink = this.frameMetricsSink;
-    if (!sink) return;
-    const read = this.core?.readFrameMetrics;
-    if (!read || !this.core) return;
-    const snapshot = read.call(this.core);
-    const timestampMs = performance.now();
-    const deltaMs =
-      this.lastMetricsTimestamp > 0
-        ? timestampMs - this.lastMetricsTimestamp
-        : 0;
-    this.lastMetricsTimestamp = timestampMs;
-    sink({ snapshot, timestampMs, deltaMs, tsEngine: this.lastTsEngineTiming });
-  }
-
-  /**
    * One push-and-render pass: serialize the scene delta (bulk on first
    * frame/page-switch/restore, else incremental), push viewport + chrome +
    * presence + background, then `core.render(now, budget)`. Returns the render
-   * code (0 Full / 1 Partial / -1 uninit / -2 background not supplied). Shared by the live `renderFrame` loop
-   * and `settleToFull`. `now` is forwarded to `render` verbatim — the core
+   * code (0 Full / 1 Partial / -1 uninit / -2 background not supplied). Shared
+   * by the live frame loop and `settleToFull`. `now` is forwarded to `render`
+   * verbatim — the core
    * ignores it for budget timing (it measures the budget off its own internal
    * monotonic clock), so a synthetic monotonic `now` from `settleToFull` is
    * indistinguishable from `performance.now()` here.
@@ -754,17 +468,18 @@ export class RenderCoreCanvasEngine {
     now: number,
     changedNodeIds?: ReadonlySet<string>,
     dirty?: DirtyFlags,
-  ): number {
+  ): { code: number; tsEngine?: TsEngineTiming } {
     const core = this.core;
-    const serializer = this.serializer;
-    if (!core || !serializer || !this.context) return -1;
+    if (!core || !this.graphBinding.isReady() || !this.context) {
+      return { code: -1 };
+    }
 
     // DEV-tools profiler: time each TS-engine stage only when a metrics sink is
     // registered — production / no-overlay sessions skip every `performance.now()`
     // and write the zero timing once. `mark()` returns the current high-res clock
     // when timing is on, else `0` (the deltas collapse to 0). This keeps the live
     // render hot path free of the profiler when nobody's watching.
-    const timing = this.frameMetricsSink !== null;
+    const timing = this.frameDriver.isMetricsEnabled();
     const mark = (): number => (timing ? performance.now() : 0);
 
     // ── Scene delta ──────────────────────────────────────────────────────────
@@ -782,34 +497,7 @@ export class RenderCoreCanvasEngine {
     // FINAL status so a still-unresolved failure retries naturally next frame
     // instead of silently reverting to (possibly stale) incremental pushes.
     const t0 = mark();
-    if (!this.reloadRequired) {
-      if (this.needsBulk) {
-        const status = applyDeltaWithRecovery(
-          this.recoveryHost,
-          core,
-          serializer,
-          serializer.serializeBulk(),
-          true,
-        );
-        this.needsBulk = status !== DELTA_APPLY_OK;
-      } else {
-        const buf = serializer.serializeIncremental(changedNodeIds);
-        // A header-only incremental says nothing — skip it rather than spend a
-        // round-trip (native) telling the mirror to do nothing. The serializer
-        // still RAN, so its drain-once accumulators are consumed as usual.
-        if (!isEmptyIncrementalDelta(buf)) {
-          const status = applyDeltaWithRecovery(
-            this.recoveryHost,
-            core,
-            serializer,
-            buf,
-            false,
-          );
-          if (status !== DELTA_APPLY_OK && !this.reloadRequired)
-            this.needsBulk = true;
-        }
-      }
-    }
+    this.graphBinding.pushDelta(changedNodeIds);
     const t1 = mark();
 
     // ── Viewport ─────────────────────────────────────────────────────────────
@@ -825,23 +513,12 @@ export class RenderCoreCanvasEngine {
     // `dirty` lets the producer cache its one O(scene) piece (container labels) and
     // recompute it only on a label-relevant change; `undefined` (the `settleToFull`
     // capture path) forces a recompute. The bounded chrome stays per-frame.
-    if (this.chromeProducer) {
-      const chrome = this.chromeProducer.serialize(dirty);
-      // Chrome is re-encoded every frame (the bounded overlays must not be
-      // dirty-gated), but a pure pan / drain frame re-encodes the SAME bytes —
-      // and the core repaints chrome from its held state every frame anyway, so
-      // re-pushing identical bytes changes nothing on screen.
-      if (this.lastPushedChrome === null || !bytesEqual(this.lastPushedChrome, chrome)) {
-        this.lastPushedChrome = chrome;
-        core.setChrome(chrome);
-      }
-    }
+    const chrome = this.graphBinding.serializeChrome(dirty);
+    if (chrome) this.viewportPublisher.publishChrome(chrome);
     const t3 = mark();
 
     // ── Presence (gesture overlays) ──────────────────────────────────────────
-    if (this.bridge) {
-      this.bridge.apply(this.context.presence.getLocalPresence());
-    }
+    this.graphBinding.applyPresence(this.context.presence.getLocalPresence());
     const t4 = mark();
 
     // ── Background ───────────────────────────────────────────────────────────
@@ -851,46 +528,33 @@ export class RenderCoreCanvasEngine {
     // previews use, so the background previews live and commits once on release.
     const theme = this.context.state.getTheme();
     const bgOverride = readCanvasBackgroundGesture(this.context.presence);
-    const background = bgOverride
-      ? cssToRgb24(bgOverride.color)
-      : theme.background;
-    const backgroundPattern = bgOverride
-      ? bgOverride.pattern
-      : theme.backgroundPattern;
+    const background = bgOverride ? cssToRgb24(bgOverride.color) : theme.background;
+    const backgroundPattern = bgOverride ? bgOverride.pattern : theme.backgroundPattern;
     const pattern = backgroundPattern === 'plain' ? 1 : 0;
-    const lastBg = this.lastPushedBackground;
-    if (
-      lastBg === null ||
-      lastBg.bg !== background ||
-      lastBg.dot !== theme.dotColor ||
-      lastBg.pattern !== pattern
-    ) {
-      this.lastPushedBackground = { bg: background, dot: theme.dotColor, pattern };
-      core.setBackground(background, theme.dotColor, pattern);
-    }
+    this.viewportPublisher.publishBackground(background, theme.dotColor, pattern);
     const t5 = mark();
 
     // Capture the per-stage TS-engine timing for the profiler's frame-budget
     // split. `emitFrameMetrics` reads it right after `core.render` returns.
+    let tsEngine: TsEngineTiming | undefined;
     if (timing) {
       const serializeMs = t1 - t0;
       const viewportMs = t2 - t1;
       const chromeMs = t3 - t2;
       const presenceMs = t4 - t3;
       const backgroundMs = t5 - t4;
-      this.lastTsEngineTiming = {
+      tsEngine = {
         serializeMs,
         viewportMs,
         chromeMs,
         presenceMs,
         backgroundMs,
-        totalMs:
-          serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs,
+        totalMs: serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs,
       };
     }
 
     // ── Render ───────────────────────────────────────────────────────────────
-    return core.render(now, RENDER_BUDGET_MS);
+    return { code: core.render(now, RENDER_BUDGET_MS), tsEngine };
   }
 
   /**
@@ -920,6 +584,12 @@ export class RenderCoreCanvasEngine {
    * with no rAF in between, until the frame is Full — so a capture afterwards sits
    * on a fully-painted framebuffer.
    *
+   * IN-PROCESS ONLY, by construction. `core.render` reports a drained schedule
+   * because the WASM host paints inside that call. An IPC host answers the frame
+   * boundary, not the schedule, and always reports Full — so this loop settles
+   * after one pass there and the guarantee it exists to give is a WASM-host
+   * guarantee (see `RenderCoreHost.render`).
+   *
    * It does NOT touch the rAF loop or the scheduler's wake discipline (`rafId`,
    * `corePartialPending`, `scheduler` are left untouched), so the natural
    * frame-pacing the flip gate's 9d axis measures is unaffected — this is an
@@ -935,13 +605,13 @@ export class RenderCoreCanvasEngine {
    *          (a scene that can't drain in `maxFrames` is itself a finding).
    */
   public settleToFull(maxFrames: number = SETTLE_MAX_FRAMES): boolean {
-    if (!this.core || !this.serializer || !this.context) return false;
+    if (!this.core || !this.graphBinding.isReady() || !this.context) return false;
     // A lost context can never paint — report not-drained without spinning.
     if (this.core.isContextLost()) return false;
 
     let now = performance.now();
     for (let i = 0; i < maxFrames; i++) {
-      const code = this.pushAndRender(now);
+      const { code } = this.pushAndRender(now);
       now += RENDER_BUDGET_MS;
       if (code === RENDER_FULL) return true;
       // A negative (uninit) code can never become Full by re-driving — bail.
@@ -956,14 +626,12 @@ export class RenderCoreCanvasEngine {
    * drive once more so success means the acknowledged host state matches the
    * current scene rather than merely accepting the optimistic TS frame.
    */
-  public async settleToFullApplied(
-    maxFrames: number = SETTLE_MAX_FRAMES,
-  ): Promise<boolean> {
+  public async settleToFullApplied(maxFrames: number = SETTLE_MAX_FRAMES): Promise<boolean> {
     for (let pass = 0; pass < 3; pass += 1) {
       const drained = this.settleToFull(maxFrames);
-      await this.awaitPendingDeltaApplications();
+      await this.graphBinding.awaitPendingDeltaApplications();
       if (this.destroyed || this.reloadRequired) return false;
-      if (this.needsBulk) continue;
+      if (this.graphBinding.hasPendingBulk()) continue;
       return drained;
     }
     return false;
@@ -979,17 +647,11 @@ export class RenderCoreCanvasEngine {
     this.interactions.endReset();
   }
 
-  private async awaitPendingDeltaApplications(): Promise<void> {
-    while (this.pendingDeltaApplications.size > 0) {
-      await Promise.allSettled([...this.pendingDeltaApplications]);
-    }
-  }
-
   /** Push the camera into render-core from the current viewport + canvas size. */
   pushViewport(): void {
     if (!this.core || !this.canvas || !this.context) return;
     const { x, y, scale } = this.context.state.getViewport();
-    this.pushCamera(x, y, scale);
+    this.viewportPublisher.publishCamera(x, y, scale);
   }
 
   /**
@@ -999,60 +661,7 @@ export class RenderCoreCanvasEngine {
    * Closes over the canvas size + dpr; the system supplies the camera triple.
    */
   get viewportSink(): (x: number, y: number, scale: number) => void {
-    return (x, y, scale) => this.pushCamera(x, y, scale);
-  }
-
-  /**
-   * Push a camera triple to render-core, converting the viewport's SCREEN-CSS pan
-   * into render-core's WORLD-space pan. The `ViewportState.x/y` the provider holds
-   * is a SCREEN-pixel translation (device pan `x·dpr` under the dpr resolution).
-   * render-core's `set_viewport` takes pan in WORLD units
-   * (`Viewport.tx/ty`), and composes the on-screen translation as `tx·scale·dpr`
-   * at blit time. So to land the same device translation the screen pan must be
-   * divided by `scale`: `tx = x / scale` ⇒ `tx·scale·dpr = x·dpr`. Without this
-   * the rendered content would diverge from the requested pan by a factor of
-   * `scale`. A non-positive
-   * scale guards to a 0 pan (degenerate; the camera is unusable anyway).
-   */
-  private pushCamera(x: number, y: number, scale: number): void {
-    if (!this.core || !this.canvas) return;
-    const worldTx = scale > 0 ? x / scale : 0;
-    const worldTy = scale > 0 ? y / scale : 0;
-    const w = this.canvas.width;
-    const h = this.canvas.height;
-    const dpr = this.dpr;
-    // Skip an identical re-push (see `lastPushedCamera`). The surface size + dpr
-    // are part of the identity, so a resize always gets through.
-    const last = this.lastPushedCamera;
-    if (
-      last !== null &&
-      last.x === worldTx &&
-      last.y === worldTy &&
-      last.scale === scale &&
-      last.w === w &&
-      last.h === h &&
-      last.dpr === dpr
-    ) {
-      return;
-    }
-    this.lastPushedCamera = { x: worldTx, y: worldTy, scale, w, h, dpr };
-    this.core.setViewport(worldTx, worldTy, scale, w, h, dpr);
-  }
-
-  /**
-   * Forget what the core was last told (see `lastPushedCamera`). Call wherever
-   * the core's held state is dropped or re-seeded, so the next frame re-pushes
-   * everything instead of assuming a core that no longer remembers it.
-   */
-  /**
-   * Forget what the core was last told (see `lastPushedCamera`). Call wherever
-   * the core's held state is dropped or re-seeded, so the next frame re-pushes
-   * everything instead of assuming a core that no longer remembers it.
-   */
-  private resetPushMemory(): void {
-    this.lastPushedCamera = null;
-    this.lastPushedBackground = null;
-    this.lastPushedChrome = null;
+    return (x, y, scale) => this.viewportPublisher.publishCamera(x, y, scale);
   }
 
   public getLocalScene(): LocalScene | null {
@@ -1064,14 +673,24 @@ export class RenderCoreCanvasEngine {
    * a stable {@link ExportChannel} over THIS engine's wasm export exports, whose
    * `exportNode` resolves the interned node id against the LIVE delta serializer
    * AT CALL TIME — so it stays correct across page switches (each page binds a
-   * fresh serializer with a fresh interned-id space; see `bindGraph`), and
+   * fresh serializer with a fresh interned-id space), and
    * degrades to `null` after `destroy` (the serializer is cleared). A
    * user-initiated ONE-SHOT read (an Export click), never per-frame.
    *
-   * The client product registers the returned channel into its module-level
-   * export seam (`setActiveExportChannel`) on init + clears it on destroy — the
-   * same lifecycle as the text-layout read-back source, but pulled from OUTSIDE
-   * because that seam lives in the product (the renderer can't import it). REUSES
+   * The wasm transport owns a scheduler for its budgeted, resumable render-core
+   * jobs. The native channel needs no stepping — its host defers the IPC reply
+   * until the bake is done.
+   *
+   * STABLE means the same instance for one live render-core host generation.
+   * Context restore replaces the host request-id namespace, so
+   * {@link reapplyAfterRestore} disposes this owner and the next read creates a
+   * fresh channel. Within a generation, one channel owns all addressed request
+   * scheduling and lifecycle.
+   *
+   * The client product publishes the returned channel through its token-scoped
+   * export capability on init and releases that publication on destroy — the
+   * same lifecycle as the text-layout read-back source, but owned OUTSIDE because
+   * the capability lives in the product (the renderer can't import it). REUSES
    * {@link createRenderCoreExportChannel} verbatim — no re-implementation.
    *
    * Returns `null` when the handle didn't inject the export exports (an older
@@ -1080,19 +699,20 @@ export class RenderCoreCanvasEngine {
    */
   public getExportChannel(): ExportChannel | null {
     // Resolve the interned id against the CURRENT serializer at call time (not
-    // captured) — a page switch swaps `this.serializer` to a fresh interned-id
+    // captured) — a page switch swaps to a fresh interned-id
     // space, and after destroy it's null (→ undefined → the channel returns null).
     // The serializer is fork-owned (backend-agnostic), so this id resolution is
     // identical on the wasm and native hosts.
-    const idResolver = (id: string) => this.serializer?.internedId(id);
-    const syncExports = this.core?.rasterExport;
-    if (syncExports)
-      return createRenderCoreExportChannel(syncExports, idResolver);
-    // Native (Tauri/Metal) host: no shared heap → an async `export_node` IPC channel.
-    const asyncExport = this.core?.asyncRasterExport;
-    if (asyncExport)
-      return createAsyncRenderCoreExportChannel(asyncExport, idResolver);
-    return null;
+    const core = this.core;
+    if (!core) return null;
+    if (this.exportChannel) return this.exportChannel;
+    const idResolver = (id: string) => this.graphBinding.resolvedExportNode(id);
+    if (core.rasterExport) {
+      this.exportChannel = createRenderCoreExportChannel(core.rasterExport, idResolver);
+    } else if (core.exportTransport) {
+      this.exportChannel = createExportChannel(core.exportTransport, idResolver);
+    }
+    return this.exportChannel;
   }
 
   /** DEV-TOOLS: toggle render-core's tile-boundary debug overlay + repaint. */
@@ -1111,9 +731,7 @@ export class RenderCoreCanvasEngine {
     this.dirtyTracker?.markAll();
     // markAll already queues tracker work (hasPending → true), but signal the
     // poll too so the diff runs and clears the latch consistently (7f.2).
-    this.stateDirtySignaled = true;
-    this.scheduler.invalidate();
-    this.wake();
+    this.frameDriver.signalStateChange();
   }
 
   /**
@@ -1122,20 +740,23 @@ export class RenderCoreCanvasEngine {
    * `onContextRestored` calls this; the renderer never re-acquires GL itself.
    */
   public reapplyAfterRestore(): void {
-    this.needsBulk = true;
+    // `reinit_gl` installs a fresh request-id namespace. Retire every ticket
+    // owned by the previous host generation before another request can reuse
+    // the same numeric id, then lazily build a new transport on the next read.
+    this.exportChannel?.dispose();
+    this.exportChannel = null;
     // `reinit_gl` dropped the RenderState, so the core no longer holds the
     // camera / background / chrome we last pushed — forget them or the next
     // frame would skip re-pushing and the restored context would paint with a
     // default camera and no chrome.
-    this.resetPushMemory();
+    this.viewportPublisher.reset();
     // `reinit_gl` dropped the Rust RenderState — its font + asset GPU pools are
     // EMPTY. The bulk re-apply re-seeds the scene mirror, but the font/asset
     // bytes travel on their OWN channels (not the delta), so they must be
     // re-pushed explicitly or text renders in the fallback face + images vanish
-    // until the next page switch re-runs `bindGraph`. Re-push BOTH now (each
+    // until the next page switch rebinds the graph. Re-push BOTH now (each
     // channel no-ops if there's no live serializer).
-    this.fontPushChannel.pushAll();
-    this.assetPushChannel.pushAll();
+    this.graphBinding.armRestore();
     this.markDirty();
   }
 
@@ -1144,12 +765,15 @@ export class RenderCoreCanvasEngine {
 
     // Release any decode acquirers parked on a slot — they re-check `isDestroyed`
     // after the await and bail, so no orphaned image-push runs post-teardown.
-    this.assetPushChannel.releaseWaiters();
+    this.graphBinding.releaseResourceWaiters();
 
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
+    // Drop any export caught mid-flight while the core is still reachable — the
+    // host is about to stop, and an unsettled export would leave its caller
+    // awaiting forever. Disposal cancels each addressed request without baking
+    // the work the user is walking away from.
+    this.exportChannel?.dispose();
+    this.exportChannel = null;
+    this.frameDriver.destroy();
 
     // Tear down the six pointer listeners + the wake-source subscriptions in one
     // call (the disposer `wireInputAndWakeSources` returned). Null after so a
@@ -1172,18 +796,7 @@ export class RenderCoreCanvasEngine {
       this.context.keyboard.destroy();
     }
 
-    this.disposeFontPush?.();
-    this.disposeFontPush = null;
-    this.disposeAssetPush?.();
-    this.disposeAssetPush = null;
-    // Drop the read-back text-layout source so the editor/auto-resize fall back
-    // to in-thread once this render-core engine is gone (9d.2).
-    setActiveTextLayoutSource(null);
-    this.serializer?.dispose();
-    this.serializer = null;
-    this.bridge = null;
-    this.chromeProducer?.dispose();
-    this.chromeProducer = null;
+    this.graphBinding.destroy();
     // The host owns the render-core handle's GL teardown (it loaded the module);
     // the engine just drops its reference.
     this.core = null;

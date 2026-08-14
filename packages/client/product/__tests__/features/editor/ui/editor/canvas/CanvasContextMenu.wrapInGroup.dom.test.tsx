@@ -1,14 +1,22 @@
-import React from 'react';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import { renderWithDoc } from '../../../../../_test-utils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { attachSceneGraph, useSceneStore } from '@/features/editor/core/stores/scene';
+import {
+  attachSceneGraph,
+  useSceneStore,
+} from '@/features/editor/core/stores/scene';
 import {
   CanvasContextMenuProvider,
   useCanvasContextMenu,
 } from '@/features/editor/ui/editor/canvas/canvas-context-menu';
 import { createNode } from '@repo/engine/nodes';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+
+const selectionState = (ids: Iterable<string> = []) => ({
+  selection: createSceneSelection(nodeSceneTargets(ids)),
+});
 
 /** Probe that surfaces the provider's `canGroup` eligibility as text. */
 function Probe() {
@@ -18,7 +26,7 @@ function Probe() {
 
 afterEach(() => {
   cleanup();
-  useSelectionStore.setState({ selectedIds: new Set() });
+  useSelectionStore.setState(selectionState());
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
@@ -33,14 +41,18 @@ describe('CanvasContextMenu — "Wrap in group" eligibility (meta.canGroup)', ()
           const page = d.getPages()[0];
           attachSceneGraph(page.sceneGraph);
           page.sceneGraph.addNode({
-            ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 , rotation: 0 } }),
+            ...createNode('rect', {
+              transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+            }),
             id: 'a',
           });
           page.sceneGraph.addNode({
-            ...createNode('rect', { transform: { x: 100, y: 0, width: 10, height: 10 , rotation: 0 } }),
+            ...createNode('rect', {
+              transform: { x: 100, y: 0, width: 10, height: 10, rotation: 0 },
+            }),
             id: 'b',
           });
-          useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
+          useSelectionStore.setState(selectionState(['a', 'b']));
         },
       },
     );
@@ -58,23 +70,37 @@ describe('CanvasContextMenu — "Wrap in group" eligibility (meta.canGroup)', ()
           const page = d.getPages()[0];
           attachSceneGraph(page.sceneGraph);
           page.sceneGraph.addNode({
-            ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 , rotation: 0 } }),
+            ...createNode('frame', {
+              transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+            }),
             id: 'fa',
           });
           page.sceneGraph.addNode({
-            ...createNode('frame', { transform: { x: 300, y: 0, width: 200, height: 200 , rotation: 0 } }),
+            ...createNode('frame', {
+              transform: { x: 300, y: 0, width: 200, height: 200, rotation: 0 },
+            }),
             id: 'fb',
           });
           page.sceneGraph.addNode(
-            { ...createNode('rect', { transform: { x: 5, y: 5, width: 10, height: 10 , rotation: 0 } }), id: 'a' },
+            {
+              ...createNode('rect', {
+                transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
+              }),
+              id: 'a',
+            },
             'fa',
           );
           page.sceneGraph.addNode(
-            { ...createNode('rect', { transform: { x: 5, y: 5, width: 10, height: 10 , rotation: 0 } }), id: 'b' },
+            {
+              ...createNode('rect', {
+                transform: { x: 5, y: 5, width: 10, height: 10, rotation: 0 },
+              }),
+              id: 'b',
+            },
             'fb',
           );
           // Two rects living in DIFFERENT frames.
-          useSelectionStore.setState({ selectedIds: new Set(['a', 'b']) });
+          useSelectionStore.setState(selectionState(['a', 'b']));
         },
       },
     );
@@ -92,10 +118,12 @@ describe('CanvasContextMenu — "Wrap in group" eligibility (meta.canGroup)', ()
           const page = d.getPages()[0];
           attachSceneGraph(page.sceneGraph);
           page.sceneGraph.addNode({
-            ...createNode('slice', { transform: { x: 0, y: 0, width: 40, height: 40 , rotation: 0 } }),
+            ...createNode('slice', {
+              transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
+            }),
             id: 's',
           });
-          useSelectionStore.setState({ selectedIds: new Set(['s']) });
+          useSelectionStore.setState(selectionState(['s']));
         },
       },
     );

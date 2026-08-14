@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+
+import { E2E_TEST_TIMEOUT_MS } from "../../config/createWdioConfig.ts";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
@@ -18,7 +20,8 @@ import {
   packagedMacosExecutablePath,
 } from "../../harness/core/runtime/target.ts";
 
-const EMBEDDED_CREATION_SPECS = [
+const EMBEDDED_EDITOR_SPECS = [
+  "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts",
   "specs/editor/creation/create-arrow.e2e.ts",
   "specs/editor/creation/create-ellipse.e2e.ts",
   "specs/editor/creation/create-frame.e2e.ts",
@@ -84,11 +87,24 @@ function findNativeRuntimeServiceOptions(
   return undefined;
 }
 
+function findTauriServiceOptions(services: readonly unknown[]): unknown {
+  for (const service of services) {
+    if (isServiceTuple(service) && service[0] === "tauri") {
+      return service[1];
+    }
+  }
+
+  return undefined;
+}
+
 test("macOS embedded execution uses one retry-free session", () => {
   assert.equal(config.maxInstances, 1);
   assert.equal(config.connectionRetryCount, 0);
   assert.equal(config.waitforTimeout, 10_000);
-  assert.deepEqual(config.mochaOpts, { timeout: 120_000, retries: 0 });
+  assert.deepEqual(config.mochaOpts, {
+    timeout: E2E_TEST_TIMEOUT_MS,
+    retries: 0,
+  });
   assert.equal(config.specFileRetries, 0);
 });
 
@@ -112,7 +128,7 @@ test("macOS embedded execution uses its eligible plan instead of one hardcoded c
   assert.deepEqual(config.specs, expectedSpecs);
   assert.deepEqual(
     selectedSpecs.toSorted(),
-    EMBEDDED_CREATION_SPECS.map((spec) => e2eSpec(spec)).toSorted(),
+    EMBEDDED_EDITOR_SPECS.map((spec) => e2eSpec(spec)).toSorted(),
   );
   assert.deepEqual(
     DIAGNOSTIC_CREATION_SPECS.filter((spec) =>
@@ -152,6 +168,13 @@ test("macOS embedded execution composes Tauri with one local native E2E runtime 
 
 test("macOS embedded services use the WDIO runtime-compatible tuple form", () => {
   assert.equal((config.services ?? []).every(Array.isArray), true);
+});
+
+test("macOS embedded ignores persisted AppKit window state", () => {
+  assert.deepEqual(findTauriServiceOptions(config.services ?? []), {
+    appArgs: ["-ApplePersistenceIgnoreState", "YES"],
+    driverProvider: "embedded",
+  });
 });
 
 test("macOS embedded activates the same packaged app used by Tauri", () => {

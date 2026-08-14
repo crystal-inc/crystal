@@ -1,42 +1,22 @@
-import type { BaseNode } from '@repo/engine/nodes';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { nodeSceneTarget, type SceneTarget } from '@repo/engine/scene';
+import {
+  currentCreationPropertyNodes,
+  isCurrentVariableResolvable,
+} from '@/features/editor/core/creation-property-memory/currentCreationPropertyContext';
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
 import { captureTextCreationProperties } from './captureTextCreationProperties';
 import type { TextCreationPropertiesResolution } from './resolveTextCreationProperties';
 
-function isCurrentVariableResolvable(reference: string): boolean {
-  const store = getCurrentDoc()?.variableStore;
-  if (!store) return false;
-  try {
-    return store.resolve(reference).kind === 'Resolved';
-  } catch {
-    return false;
-  }
-}
-
-function currentNodes(nodeIds: Iterable<string>): readonly BaseNode[] {
-  const graph = useSceneStore.getState().graph;
-  if (!graph) return [];
-
-  const nodes: BaseNode[] = [];
-  for (const nodeId of nodeIds) {
-    const node = graph.getNode(nodeId);
-    if (node) nodes.push(node);
-  }
-  return nodes;
-}
-
 /**
- * Capture a local canvas selection. Non-text nodes are ignored by the
+ * Capture an exact local canvas selection. Non-text targets are ignored by the
  * resolver; a selection with no text, mixed values, or an invalid variable
  * binding therefore preserves the previous sticky snapshot.
  */
 export function captureCanvasTextCreationProperties(
-  nodeIds: Iterable<string>,
+  targets: Iterable<SceneTarget>,
 ): TextCreationPropertiesResolution {
   return captureTextCreationProperties({
-    nodes: currentNodes(nodeIds),
+    nodes: currentCreationPropertyNodes(targets),
     isVariableResolvable: isCurrentVariableResolvable,
   });
 }
@@ -51,7 +31,7 @@ export function captureActiveTextCreationProperties(): TextCreationPropertiesRes
   if (!context) return { status: 'unsupported' };
 
   return captureTextCreationProperties({
-    nodes: currentNodes([context.nodeId]),
+    nodes: currentCreationPropertyNodes([nodeSceneTarget(context.nodeId)]),
     activeEditor: {
       nodeId: context.nodeId,
       state: context.view.state,
@@ -77,5 +57,5 @@ export function captureEditedTextCreationProperties(
       return captureActiveTextCreationProperties();
     }
   }
-  return captureCanvasTextCreationProperties(nodeIds);
+  return captureCanvasTextCreationProperties(nodeIds.map(nodeSceneTarget));
 }

@@ -1,16 +1,45 @@
 export { useActiveTool, usePendingDrop } from './useTool';
 export { useToolShortcuts } from './useToolShortcuts';
 export { useSelectionShortcuts } from './useSelectionShortcuts';
-export { useSelectedIds, useHoveredId, useEditingPathId, useDropTargetFrameId, useSelectionActions } from './useSelection';
+export {
+  useSelectedIds,
+  useSceneSelection,
+  useHoveredId,
+  useEditingPathId,
+  useDropTargetFrameId,
+  useSelectionActions,
+} from './useSelection';
 export { useInspectorVisible } from './useInspectorVisible';
-export { useInspectorContent, type InspectorContent } from './useInspectorContent';
-export { useSceneActions, useSceneWithStructure, useSceneWithVersion } from './useScene';
+export {
+  useInspectorContent,
+  type InspectorContent,
+} from './useInspectorContent';
+export {
+  useSceneActions,
+  useSceneWithStructure,
+  useSceneWithVersion,
+} from './useScene';
 export { useViewport, useViewportActions } from './useViewport';
 export { useTheme } from './useTheme';
 export { usePageActions, usePages } from './usePage';
+export { usePageGroupActions, usePageStrip } from './usePageGroups';
 export { useIsEditing, useEditingNodeId, useEditingState } from './useEditing';
-export { useWorkspaceIndex, useWorkspaceName } from './useWorkspace';
+export {
+  useWorkspaceName,
+  useWorkspaceNameAvailability,
+  type WorkspaceNameAvailability,
+} from './useWorkspace';
 export { useDisableBrowserZoom } from './useDisableBrowserZoom';
 export { useZoomKeyboard } from './useZoomKeyboard';
 export { useAiMode } from './useAiMode';
 export { useCanvasAccessibility } from './useCanvasAccessibility';
+export {
+  useInstanceOverrideRows,
+  type InstanceOverrideRow,
+} from './useInstanceOverrideRows';
+export {
+  useResolvedSceneTargets,
+  useSceneGraph,
+  useSelectedScene,
+} from './useSelectedScene';
+export { useSceneRootIds } from './useSceneRootIds';

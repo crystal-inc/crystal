@@ -5,7 +5,11 @@ import {
   getParentWorldOffset,
   type Point,
 } from '@repo/engine/geometry';
-import { findFrameAtPoint, type OwnedLocalScene } from '@repo/engine/scene';
+import {
+  findFrameAtPoint,
+  nodeSceneTarget,
+  type OwnedLocalScene,
+} from '@repo/engine/scene';
 import {
   canAcceptChildInGraph,
   createNode as engineCreateNode,
@@ -21,12 +25,15 @@ import {
   maybeCleanupNode,
 } from '@repo/engine/operations';
 import type { InteractionMode, TextEditingEntrySelection } from '../../types';
-import { BaseInputHandler } from '../InteractionLayer';
+import {
+  BaseInputHandler,
+  type EscapeContext,
+  type EscapeResolution,
+} from '../InteractionLayer';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE } from '../../config';
-import { isKey } from '../../shortcuts/matching';
 import { DragTracker } from '../helpers/DragTracker';
-import { calculateViewportBoxClickSize } from '../helpers/viewportBoxSize';
+import { resolveViewportBoxClickSize } from '../helpers/viewportBoxSize';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
@@ -34,6 +41,7 @@ import {
   captureCreationPropertySession,
   type CreationPropertySession,
 } from '../helpers/creationPropertySession';
+import { selectedNodeIds } from '../../selection/projectSceneSelection';
 
 type StandardDirectCreationInteraction = Exclude<
   NonNullable<ReturnType<typeof getCreationDefinitionByType>['interaction']>,
@@ -49,6 +57,11 @@ interface DiscreteCreateOptions {
   interactionId?: string | null;
   preserveFractionalPosition?: boolean;
   creationProperties?: TextCreationProperties;
+  returnToMove: boolean;
+}
+
+interface CreationFinishOptions {
+  returnToMove: boolean;
 }
 
 interface ExistingTextEntry {
@@ -70,7 +83,14 @@ function getElementConfig(
 function resolveNodeType(tool: string, subTool?: string): NodeType | null {
   switch (tool) {
     case 'frame':
-      return subTool === 'slice' ? 'slice' : 'frame';
+      switch (subTool) {
+        case 'slice':
+          return 'slice';
+        case 'section':
+          return 'section';
+        default:
+          return 'frame';
+      }
     case 'shapes':
       switch (subTool) {
         case 'rect':
@@ -88,8 +108,6 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
         default:
           return null;
       }
-    case 'section':
-      return 'section';
     case 'text':
       return 'text';
     default:
@@ -112,9 +130,10 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
  *   REAL final node (the node did NOT exist during the draw), then the ghost is
  *   removed. Timing-independent — there is exactly one write, so a >500ms pause
  *   mid-draw can never split the create from the resize.
- * - Escape / pointercancel cancel the gesture and drop the ghost. A bare
- *   shape/container click never stages a ghost; pointer-up commits its dynamic,
- *   centered box directly.
+ * - Escape finalizes through the same path as pointer-up while retaining the
+ *   active creation tool; pointercancel cancels the gesture and drops the ghost.
+ *   A bare shape/container click never stages a ghost; pointer-up commits its
+ *   dynamic, centered box directly.
  *
  * Viewport-box, linear-segment, and text click fallbacks are discrete creates
  * committed in one atomic — not live-preview drags.
@@ -133,7 +152,6 @@ export class CreationHandler extends BaseInputHandler {
   private ghostId: string | null = null;
   private parentFrameId: string | null = null;
   private parentOffset = { x: 0, y: 0 };
-  private unsubEscape?: () => void;
   private interactionId: string | null = null;
   /** Monotonic token used to suppress stale post-commit selection/tool UX. */
   private interactionGeneration = 0;
@@ -204,7 +222,6 @@ export class CreationHandler extends BaseInputHandler {
     // Defer the ghost until the pointer actually crosses the drag threshold.
     // A plain click never stages a ghost, so nothing is left behind.
     this.tracker.begin(worldPoint);
-    this.unsubEscape = this.context.keyboard.onKeydown(this.onKeyDown);
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
@@ -247,9 +264,24 @@ export class CreationHandler extends BaseInputHandler {
     }
   }
 
-  async onPointerUp(
+  onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): Promise<void> {
+    return this.finishPointerSequence(event, canvas, { returnToMove: true });
+  }
+
+  onEscape({ pointerEvent, canvas }: EscapeContext): EscapeResolution {
+    return {
+      handled: true,
+      releasePointer: true,
+      task: this.finishPointerSequence(pointerEvent, canvas, {
+        returnToMove: false,
+      }),
+    };
+  }
+
+  private async finishPointerSequence(
     event: PointerEvent,
     _canvas: HTMLCanvasElement,
+    { returnToMove }: CreationFinishOptions,
   ): Promise<void> {
     const config = this.config;
     devTrace('creation.pointer-up', () => ({
@@ -281,8 +313,7 @@ export class CreationHandler extends BaseInputHandler {
         interactionId: this.interactionId,
         ghostId,
       }));
-      gesture?.cancel();
-      this.reset();
+      this.cancelCreation();
       return;
     }
 
@@ -300,8 +331,8 @@ export class CreationHandler extends BaseInputHandler {
           if (existingTextEntry) {
             this.reset();
             const state = this.context.state;
-            state.select([existingTextEntry.nodeId]);
-            state.setActiveTool('move');
+            state.select([nodeSceneTarget(existingTextEntry.nodeId)]);
+            if (returnToMove) state.setActiveTool('move');
             this.context.textEditing?.enterEditing(
               existingTextEntry.nodeId,
               undefined,
@@ -309,19 +340,21 @@ export class CreationHandler extends BaseInputHandler {
             );
             return;
           }
-          await this.clickCreateText();
+          await this.clickCreateText({ returnToMove });
           return;
         }
         case 'viewport-box':
           await this.clickCreateViewportBox(
             { x: this.startX, y: this.startY },
             config.interaction,
+            { returnToMove },
           );
           return;
         case 'linear-segment':
           await this.clickCreateLinearSegment(
             { x: this.startX, y: this.startY },
             config.interaction,
+            { returnToMove },
           );
           return;
         default: {
@@ -419,8 +452,8 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
     // Session-state (not graph writes) — after the commit resolves.
-    state.select([realNode.id]);
-    state.setActiveTool('move');
+    state.select([nodeSceneTarget(realNode.id)]);
+    if (returnToMove) state.setActiveTool('move');
     if (textEditable) {
       this.context.textEditing?.enterEditing(realNode.id, creationProperties);
     }
@@ -664,8 +697,8 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   /**
-   * Shape/container click creation uses a screen-relative size converted to
-   * world units, clamped for usability, and centered on the pointer.
+   * Shape/container click creation resolves its configured size policy and
+   * centers the resulting box on the pointer.
    */
   private async clickCreateViewportBox(
     worldPoint: Point,
@@ -673,6 +706,7 @@ export class CreationHandler extends BaseInputHandler {
       StandardDirectCreationInteraction,
       { kind: 'viewport-box' }
     >,
+    finishOptions: CreationFinishOptions,
   ): Promise<void> {
     const interactionId = this.interactionId;
     const view = this.context.canvas.ownerDocument.defaultView;
@@ -681,10 +715,17 @@ export class CreationHandler extends BaseInputHandler {
     }
     const viewport = this.context.state.getViewport();
     const shortestApplicationSide = Math.min(view.innerWidth, view.innerHeight);
-    const { width, height } = calculateViewportBoxClickSize(
+    const session = this.creationPropertySession;
+    if (!session) {
+      throw new Error(
+        'Viewport-box click creation requires sampled creation properties',
+      );
+    }
+    const { width, height } = resolveViewportBoxClickSize(
       shortestApplicationSide,
       viewport.scale,
-      interaction.click.maxSize,
+      interaction.click.size,
+      session.properties,
     );
     const worldX = worldPoint.x - width / 2;
     const worldY = worldPoint.y - height / 2;
@@ -711,6 +752,7 @@ export class CreationHandler extends BaseInputHandler {
     await this.discreteCreate(localNode, parentId, false, {
       interactionId,
       preserveFractionalPosition: true,
+      returnToMove: finishOptions.returnToMove,
     });
   }
 
@@ -721,6 +763,7 @@ export class CreationHandler extends BaseInputHandler {
       StandardDirectCreationInteraction,
       { kind: 'linear-segment' }
     >,
+    finishOptions: CreationFinishOptions,
   ): Promise<void> {
     const interactionId = this.interactionId;
     const { width, height } = interaction.click.size;
@@ -740,11 +783,14 @@ export class CreationHandler extends BaseInputHandler {
     this.reset();
     await this.discreteCreate(localNode, parentId, false, {
       interactionId,
+      returnToMove: finishOptions.returnToMove,
     });
   }
 
   /** Text-tool click-to-create: an auto-both text node at the click point. */
-  private async clickCreateText(): Promise<void> {
+  private async clickCreateText(
+    finishOptions: CreationFinishOptions,
+  ): Promise<void> {
     const config = this.config;
     if (!config || config.interaction.kind !== 'text-box') {
       throw new Error('Text click creation requires text-box interaction');
@@ -769,6 +815,7 @@ export class CreationHandler extends BaseInputHandler {
     await this.discreteCreate(localNode, parentId, true, {
       interactionId,
       creationProperties,
+      returnToMove: finishOptions.returnToMove,
     });
   }
 
@@ -780,7 +827,7 @@ export class CreationHandler extends BaseInputHandler {
     localNode: BaseNode,
     parentId: string | null,
     textEditable: boolean,
-    options: DiscreteCreateOptions = {},
+    options: DiscreteCreateOptions,
   ): Promise<void> {
     const interactionId = options.interactionId ?? this.interactionId;
     const interactionGeneration = this.interactionGeneration;
@@ -832,8 +879,8 @@ export class CreationHandler extends BaseInputHandler {
       }));
       return;
     }
-    state.select([localNode.id]);
-    state.setActiveTool('move');
+    state.select([nodeSceneTarget(localNode.id)]);
+    if (options.returnToMove) state.setActiveTool('move');
     if (textEditable) {
       this.context.textEditing?.enterEditing(
         localNode.id,
@@ -842,15 +889,8 @@ export class CreationHandler extends BaseInputHandler {
     }
   }
 
-  private onKeyDown = (e: KeyboardEvent): void => {
-    if (isKey(e, 'escape')) {
-      e.stopPropagation();
-      this.cancelCreation();
-    }
-  };
-
   private cancelCreation(): void {
-    devTrace('creation.cancelled-by-escape', () => ({
+    devTrace('creation.cancelled', () => ({
       interactionId: this.interactionId,
       ghostId: this.ghostId,
     }));
@@ -879,7 +919,7 @@ export class CreationHandler extends BaseInputHandler {
       worldPoint,
       state.getViewport(),
       this.context.spatialIndex,
-      state.getSelection().selectedIds,
+      selectedNodeIds(state.getSelection()),
     );
     if (!hitNodeId || !isTextEditable(graph.getNode(hitNodeId))) return null;
 
@@ -925,8 +965,6 @@ export class CreationHandler extends BaseInputHandler {
         pointerMoveCount: this.pointerMoveCount,
       }));
     }
-    this.unsubEscape?.();
-    this.unsubEscape = undefined;
     this.tracker.end();
     this.config = null;
     this.gesture = null;
@@ -942,7 +980,6 @@ export class CreationHandler extends BaseInputHandler {
 
   destroy(): void {
     // Mid-creation — the gesture owns and releases the staged projection.
-    this.gesture?.cancel();
-    this.reset();
+    this.cancelCreation();
   }
 }

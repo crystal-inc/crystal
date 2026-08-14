@@ -8,10 +8,9 @@ export {
 } from './apply';
 export { planCompositeBindings, type CompositeBindingLeg } from './composite';
 export {
+  resolveNumericValueSource,
   setValueSource,
-  clearValueSource,
   type SetValueSourceInput,
-  type ClearValueSourceInput,
 } from './setValueSource';
 export {
   setColorModifier,

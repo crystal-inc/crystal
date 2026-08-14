@@ -16,7 +16,7 @@ import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
  *               subscribe to stack-item-added for label stamping +
  *               preserve prior redo + activate the network buffer
  *   commit()    stamp label on any unlabeled items above baseline +
- *               unsubscribe handler + flush network + removeTrackedOrigin
+ *               unsubscribe handler + removeTrackedOrigin + flush network
  *   rollback()  undo() loop until baseline (network capture stays active) +
  *               restore prior redo + discard network +
  *               unsubscribe handler + removeTrackedOrigin
@@ -40,17 +40,20 @@ export class AtomicContext {
   private readonly networkBuffer: NetworkUpdateBuffer;
   private redoScope: AtomicRedoScope | null = null;
   private unsubscribeStackItem: (() => void) | null = null;
+  private readonly beforeRollback: (() => void) | null;
 
   constructor(
     label: string,
     doc: WorkspaceDoc,
     broadcaster: OutboundUpdateBroadcaster | null = null,
     origin: LocalOrigin = { kind: 'local', label, host: doc },
+    beforeRollback: (() => void) | null = null,
   ) {
     this.label = label;
     this.doc = doc;
     this.localOrigin = origin;
     this.networkBuffer = new NetworkUpdateBuffer(doc.ydoc, broadcaster, doc);
+    this.beforeRollback = beforeRollback;
     devTrace('atomic-context.created', () => ({
       contextId: this.debugId,
       label,
@@ -143,7 +146,6 @@ export class AtomicContext {
       }
     };
     step(() => this.releaseListener());
-    step(() => this.networkBuffer.commit());
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
     // Boundary AFTER the atomic too, not just before. Y.UndoManager
     // merges writes within `captureTimeout` (500ms) regardless of origin
@@ -158,6 +160,11 @@ export class AtomicContext {
       this.doc.undo.commitAtomicRedoScope(this.redoScope);
       this.redoScope = null;
     }
+    // Flush only after every reversible local commit step has succeeded.
+    // Until this point attachAtomic can still run rollback(), restore any
+    // action sidecars, and discard both forward and inverse Yjs updates
+    // without leaking a partial action to collaborators.
+    this.networkBuffer.commit();
     devTrace('atomic-context.commit.end', () => ({
       contextId: this.debugId,
       label: this.label,
@@ -165,7 +172,7 @@ export class AtomicContext {
     }));
   }
 
-  rollback(): void {
+  rollback(reconcileUntrackedMetadata?: () => void): void {
     devTrace('atomic-context.rollback.begin', () => ({
       contextId: this.debugId,
       label: this.label,
@@ -176,19 +183,25 @@ export class AtomicContext {
     // captured alongside the originals, then discarded together. Same
     // collect-errors pattern as commit() — every cleanup step runs even on
     // partial failure.
-    let firstError: unknown;
+    const errors: unknown[] = [];
     const step = (fn: () => void) => {
       try {
         fn();
       } catch (e) {
-        firstError ??= e;
+        errors.push(e);
       }
     };
+    if (this.beforeRollback) step(this.beforeRollback);
     step(() => {
       while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
         this.doc.undo.undoImmediately();
       }
     });
+    // Reconcile metadata that deliberately lives outside the UndoManager only
+    // after tracked writes are back at the baseline, but before their buffered
+    // network updates are discarded. `step` guarantees cleanup continues if a
+    // reconciler fails.
+    if (reconcileUntrackedMetadata) step(reconcileUntrackedMetadata);
     step(() => {
       if (!this.redoScope) return;
       this.doc.undo.rollbackAtomicRedoScope(this.redoScope);
@@ -205,7 +218,9 @@ export class AtomicContext {
     // action), garbling history. `stopCapturing()` resets `lastChange = 0`
     // so the next write opens its own stack item.
     step(() => this.doc.undo.stopCapturing());
-    if (firstError) throw firstError;
+    if (errors.length > 0) {
+      throw new AggregateError(errors, 'Atomic rollback cleanup failed');
+    }
     devTrace('atomic-context.rollback.end', () => ({
       contextId: this.debugId,
       label: this.label,

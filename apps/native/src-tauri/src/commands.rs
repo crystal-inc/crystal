@@ -1,12 +1,18 @@
 //! The render-core command surface over Tauri IPC.
 //!
-//! One `#[tauri::command]` per row of the COMMAND PROTOCOL table documented in
-//! `apps/native/src/host/tauriRenderCoreHost.ts`. The
+//! One `#[tauri::command]` per STANDALONE COMMAND row of the COMMAND PROTOCOL
+//! table documented in `apps/native/src/host/tauriRenderCoreHost.ts`. The
 //! TS host (`createTauriRenderCoreHost`) SENDS these; we receive them and forward
 //! into the render-core `RenderHost` living in [`crate::AppState`].
 //!
+//! There is deliberately NO command for a per-frame push. Camera, chrome,
+//! background, modifiers and the scene delta are records inside `frame_commit`,
+//! which is what makes one engine frame indivisible on this transport (see the
+//! command below). A second way to push them would be a second way to be
+//! observed half-applied, so the surface offers exactly one.
+//!
 //! ## Transport shapes (from the TS table)
-//! - Binary payloads (`apply_deltas`, `set_chrome`, `register_font` / `_asset` /
+//! - Binary payloads (`frame_commit`, `register_font` / `_asset` /
 //!   `_asset_rgba`) arrive as the raw invoke BODY — read via
 //!   `tauri::ipc::Request` / `InvokeBody::Raw`. The
 //!   scalar companions that must ride WITH a binary body are packed as a
@@ -15,8 +21,9 @@
 //!   [`parse_rgba_header`] functions below split them (unit-tested).
 //! - Scalar-only calls pass a plain JSON args object; Tauri's command macro
 //!   maps the TS camelCase keys onto our snake_case params (default
-//!   `rename_all = "camelCase"`), so `{ bgColor, dotColor }` → `bg_color,
-//!   dot_color`. Single-word keys (`x`, `w`, `dpr`, `id`, `r0`…) are unaffected.
+//!   `rename_all = "camelCase"`), so `{ viewportX, backgroundRgb }` →
+//!   `viewport_x, background_rgb`. Single-word keys (`id`, `on`, `x`, `scale`…)
+//!   are unaffected.
 //! - Buffer read-backs (`text_layout_snapshot`, `read_frame_metrics`,
 //!   `sample_pixels`) reply with `tauri::ipc::Response::new(bytes)`;
 //!   `text_extents` replies with a JSON `[w, h]` array.
@@ -26,12 +33,20 @@
 //! thread (`Err(HostDead)`) to `Err("host dead")`. On the TS side ANY rejection
 //! of a fire-and-forget void call latches the host DEAD once and surfaces a fatal
 //! renderer state — so a rejection is the designed failure signal, not an error
-//! to swallow. `apply_deltas` is the one value call whose rejection the TS maps to
+//! to swallow. `frame_commit` is the one value call whose rejection the TS maps to
 //! render-core's `-100` status (then idles); the void calls just latch.
+//!
+//! The exports and `sample_pixels` are the exception: a failed bake or pixel read
+//! resolves to null TS-side and never latches, because a one-shot user action
+//! failing is not a render fault.
 
 use std::sync::{Arc, Mutex};
 
-use render_core::native_api::{HostDead, RenderHost};
+use render_core::export::pdf::PdfTerminalStatus;
+use render_core::native_api::{ExportTicket, HostDead, PdfExportOutcome, RenderHost};
+use render_core::render::engine::{
+    ExportOutcome, NodeExportRequest, RasterExportStatus, RegionExportRequest,
+};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
@@ -65,20 +80,21 @@ fn read_u32_le(buf: &[u8], off: usize) -> u32 {
     u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
 }
 
-/// Split a `register_font` body: a 16-byte header of four LE `u32`s
-/// `[id, weight, style(italic?1:0), flags]` followed by the TTF bytes. `style`
+/// Split a `register_font` body: a 20-byte header of five LE `u32`s
+/// `[family_id, face_id, weight, style(italic?1:0), flags]` followed by the TTF bytes. `style`
 /// and `flags` are packed as full `u32`s by the TS side but are narrow values, so
 /// they are truncated to `u8` (`flags`: bit0 isFallback, bit1 isEmoji; `style`:
 /// 0 upright / 1 italic). Returns `None` for a buffer shorter than the header.
-fn parse_font_header(buf: &[u8]) -> Option<(u32, u32, u8, u8, &[u8])> {
-    if buf.len() < 16 {
+fn parse_font_header(buf: &[u8]) -> Option<(u32, u32, u32, u8, u8, &[u8])> {
+    if buf.len() < 20 {
         return None;
     }
-    let id = read_u32_le(buf, 0);
-    let weight = read_u32_le(buf, 4);
-    let style = read_u32_le(buf, 8) as u8;
-    let flags = read_u32_le(buf, 12) as u8;
-    Some((id, weight, style, flags, &buf[16..]))
+    let family_id = read_u32_le(buf, 0);
+    let face_id = read_u32_le(buf, 4);
+    let weight = read_u32_le(buf, 8);
+    let style = read_u32_le(buf, 12) as u8;
+    let flags = read_u32_le(buf, 16) as u8;
+    Some((family_id, face_id, weight, style, flags, &buf[20..]))
 }
 
 /// Split a `register_asset` body: a 4-byte LE `u32` `id` header followed by the
@@ -119,50 +135,26 @@ fn raw_body(request: &Request<'_>) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Lock the host `Arc`, run `f` against it, and normalise both "no host
-/// installed" (`None`) and "render thread gone" (`Err(HostDead)`) to
-/// `Err("host dead")` — the single rejection the TS host latches on. A poisoned
-/// lock is recovered (`into_inner`): a panic in one command must not brick the
-/// whole native path (the host itself is untouched by an unrelated panic).
-fn with_host_arc<T>(
-    host: &Arc<Mutex<Option<RenderHost>>>,
-    f: impl FnOnce(&RenderHost) -> Result<T, HostDead>,
-) -> Result<T, String> {
-    let guard = host.lock().unwrap_or_else(|e| e.into_inner());
-    let host = guard.as_ref().ok_or_else(|| "host dead".to_string())?;
-    f(host).map_err(|_| "host dead".to_string())
+/// Clone the current host out of install/teardown ownership. The AppState lock is
+/// released before any channel call or ticket wait, so a long export cannot hold
+/// back a frame commit or cancellation command.
+fn clone_host(state: &AppState) -> Result<Arc<RenderHost>, String> {
+    state
+        .host
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+        .ok_or_else(|| "host dead".to_string())
 }
 
-/// `with_host_arc` against the state's shared host handle — the sync path used by
-/// the fire-and-forget (channel-`send`-only) commands. The `send` itself never
-/// blocks, but acquiring the host mutex CAN wait briefly — up to ~a frame — when
-/// a blocking command (`apply_deltas` or a read-back) is mid-round-trip holding
-/// the lock (the mutex serialises all commands, one in-flight at a time in v1).
+/// Shared forwarding for short synchronous sends. It clones the current host
+/// before invoking the closure.
 fn with_host<T>(
     state: &AppState,
     f: impl FnOnce(&RenderHost) -> Result<T, HostDead>,
 ) -> Result<T, String> {
-    with_host_arc(&state.host, f)
-}
-
-// ── delta + chrome (raw body) ────────────────────────────────────────────────
-
-/// `apply_deltas` — the scene delta channel. Raw body in; returns render-core's
-/// i32 status as a JSON number (TS maps a rejection to `-100` + latch-dead).
-///
-/// BLOCKING: `apply_deltas` is a request/reply that blocks until the render
-/// thread answers (up to ~a frame of render-until-`Full`). Running it on Tauri's
-/// main thread would stall the UI, so the blocking round-trip is moved onto a
-/// blocking-pool thread via `spawn_blocking`. The host mutex still serialises
-/// commands (acceptable for v1 — one in-flight render command at a time).
-#[tauri::command]
-pub async fn apply_deltas(state: State<'_, AppState>, request: Request<'_>) -> Result<i32, String> {
-    log_first_command("apply_deltas");
-    let bytes = raw_body(&request)?;
-    let host = state.host.clone();
-    tauri::async_runtime::spawn_blocking(move || with_host_arc(&host, |h| h.apply_deltas(bytes)))
-        .await
-        .map_err(|_| "host dead".to_string())?
+    let host = clone_host(state)?;
+    f(&host).map_err(|_| "host dead".to_string())
 }
 
 /// `frame_commit` — ONE engine frame's whole command log, applied indivisibly.
@@ -177,48 +169,22 @@ pub async fn apply_deltas(state: State<'_, AppState>, request: Request<'_>) -> R
 /// `target + delta` for one frame and snapped back.
 ///
 /// BLOCKING: replies with the frame's delta status (the first rejecting code,
-/// else 0), so it runs on the blocking pool exactly like `apply_deltas`.
+/// else 0), so the blocking round-trip runs on the blocking pool rather than
+/// stalling Tauri's main thread.
 #[tauri::command]
-pub async fn frame_commit(
-    state: State<'_, AppState>,
-    request: Request<'_>,
-) -> Result<i32, String> {
+pub async fn frame_commit(state: State<'_, AppState>, request: Request<'_>) -> Result<i32, String> {
     log_first_command("frame_commit");
     let bytes = raw_body(&request)?;
-    let host = state.host.clone();
-    tauri::async_runtime::spawn_blocking(move || with_host_arc(&host, |h| h.frame_commit(bytes)))
-        .await
-        .map_err(|_| "host dead".to_string())?
-}
-
-/// `set_chrome` — screen-space chrome bytes (selection plan, labels). Raw body.
-/// Fire-and-forget (channel `send`), so it stays sync — no blocking round-trip.
-#[tauri::command]
-pub fn set_chrome(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
-    log_first_command("set_chrome");
-    let bytes = raw_body(&request)?;
-    with_host(state.inner(), |host| host.set_chrome(bytes))
-}
-
-// ── scalar fire-and-forget (JSON args; camelCase→snake_case by macro default) ─
-
-/// `set_viewport` — camera. `{ x, y, scale, w, h, dpr }` (world x/y + CSS scale;
-/// w/h device px; dpr device-pixel ratio). All single-word keys, no rename.
-#[tauri::command]
-pub fn set_viewport(
-    state: State<AppState>,
-    x: f32,
-    y: f32,
-    scale: f32,
-    w: f32,
-    h: f32,
-    dpr: f32,
-) -> Result<(), String> {
-    log_first_command("set_viewport");
-    with_host(state.inner(), |host| {
-        host.set_viewport(x, y, scale, w, h, dpr)
+    let host = clone_host(state.inner())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        host.frame_commit(bytes)
+            .map_err(|_| "host dead".to_string())
     })
+    .await
+    .map_err(|_| "host dead".to_string())?
 }
+
+// ── scalar out-of-band commands (JSON args; camelCase→snake_case by macro default) ─
 
 /// `resize_surface` — rebuild the drawable + screen surface at a new DEVICE-px
 /// size. `{ width, height }` are `Math.round`ed integers on the TS side.
@@ -232,76 +198,14 @@ pub async fn resize_surface(
     height: i32,
 ) -> Result<(), String> {
     log_first_command("resize_surface");
-    let host = state.host.clone();
+    let host = clone_host(state.inner())?;
     tauri::async_runtime::spawn_blocking(move || {
-        with_host_arc(&host, |h| h.resize_surface(width, height)).map(|_| ())
+        host.resize_surface(width, height)
+            .map(|_| ())
+            .map_err(|_| "host dead".to_string())
     })
     .await
     .map_err(|_| "host dead".to_string())?
-}
-
-/// `set_background` — pre/inter-scene canvas background. `{ bgColor, dotColor,
-/// pattern }` → `bg_color, dot_color, pattern` (0xRRGGBB colours; pattern 0 dots
-/// / 1 plain). The macro's default `rename_all = "camelCase"` maps the keys.
-#[tauri::command]
-pub fn set_background(
-    state: State<AppState>,
-    bg_color: u32,
-    dot_color: u32,
-    pattern: u32,
-) -> Result<(), String> {
-    log_first_command("set_background");
-    with_host(state.inner(), |host| {
-        host.set_background(bg_color, dot_color, pattern)
-    })
-}
-
-/// `set_modifier` — per-node drag translation overlay. `{ id, tx, ty }`.
-#[tauri::command]
-pub fn set_modifier(state: State<AppState>, id: u32, tx: f32, ty: f32) -> Result<(), String> {
-    log_first_command("set_modifier");
-    with_host(state.inner(), |host| host.set_modifier(id, tx, ty))
-}
-
-/// `set_modifier_box` — per-node box overlay. `{ id, x, y, w, h, rotation }`.
-#[tauri::command]
-pub fn set_modifier_box(
-    state: State<AppState>,
-    id: u32,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    rotation: f32,
-) -> Result<(), String> {
-    log_first_command("set_modifier_box");
-    with_host(state.inner(), |host| {
-        host.set_modifier_box(id, x, y, w, h, rotation)
-    })
-}
-
-/// `set_modifier_corner` — per-node corner-radius overlay. `{ id, r0, r1, r2,
-/// r3 }` (single-word keys) → the `[f32; 4]` the host takes.
-#[tauri::command]
-pub fn set_modifier_corner(
-    state: State<AppState>,
-    id: u32,
-    r0: f32,
-    r1: f32,
-    r2: f32,
-    r3: f32,
-) -> Result<(), String> {
-    log_first_command("set_modifier_corner");
-    with_host(state.inner(), |host| {
-        host.set_modifier_corner(id, [r0, r1, r2, r3])
-    })
-}
-
-/// `clean_modifiers` — drop every drag overlay (gesture end). No args.
-#[tauri::command]
-pub fn clean_modifiers(state: State<AppState>) -> Result<(), String> {
-    log_first_command("clean_modifiers");
-    with_host(state.inner(), |host| host.clean_modifiers())
 }
 
 /// `set_debug_tiles` — tile-boundary debug overlay toggle. `{ on }`.
@@ -331,18 +235,18 @@ pub fn set_phantom_check(state: State<AppState>, on: bool) -> Result<(), String>
 // problem, so `raw_body(&request)?` propagates `Err` and latches dead (loud +
 // correct). Only a short RAW buffer takes the benign warn-and-continue path.
 
-/// `register_font` — 16-byte header `[id, weight, style, flags]` ++ TTF bytes.
+/// `register_font` — 20-byte header `[family_id, face_id, weight, style, flags]` ++ TTF bytes.
 #[tauri::command]
 pub fn register_font(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
     log_first_command("register_font");
     let body = raw_body(&request)?;
-    let Some((id, weight, style, flags, rest)) = parse_font_header(&body) else {
-        eprintln!("[glaze-native] register_font: short buffer (< 16B header); ignored");
+    let Some((family_id, face_id, weight, style, flags, rest)) = parse_font_header(&body) else {
+        eprintln!("[glaze-native] register_font: short buffer (< 20B header); ignored");
         return Ok(());
     };
     let bytes = rest.to_vec();
     with_host(state.inner(), |host| {
-        host.register_font(id, bytes, weight, style, flags)
+        host.register_font(family_id, face_id, bytes, weight, style, flags)
     })
 }
 
@@ -384,19 +288,22 @@ pub fn register_asset_rgba(state: State<AppState>, request: Request<'_>) -> Resu
 #[tauri::command]
 pub async fn text_extents(state: State<'_, AppState>, id: u32) -> Result<[f32; 2], String> {
     log_first_command("text_extents");
-    let host = state.host.clone();
-    tauri::async_runtime::spawn_blocking(move || with_host_arc(&host, |h| h.text_extents(id)))
-        .await
-        .map_err(|_| "host dead".to_string())?
+    let host = clone_host(state.inner())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        host.text_extents(id).map_err(|_| "host dead".to_string())
+    })
+    .await
+    .map_err(|_| "host dead".to_string())?
 }
 
 /// `text_layout_snapshot` — `{ id }` → the layout snapshot buffer.
 #[tauri::command]
 pub async fn text_layout_snapshot(state: State<'_, AppState>, id: u32) -> Result<Response, String> {
     log_first_command("text_layout_snapshot");
-    let host = state.host.clone();
+    let host = clone_host(state.inner())?;
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        with_host_arc(&host, |h| h.text_layout_snapshot(id))
+        host.text_layout_snapshot(id)
+            .map_err(|_| "host dead".to_string())
     })
     .await
     .map_err(|_| "host dead".to_string())??;
@@ -407,9 +314,10 @@ pub async fn text_layout_snapshot(state: State<'_, AppState>, id: u32) -> Result
 #[tauri::command]
 pub async fn read_frame_metrics(state: State<'_, AppState>) -> Result<Response, String> {
     log_first_command("read_frame_metrics");
-    let host = state.host.clone();
+    let host = clone_host(state.inner())?;
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        with_host_arc(&host, |h| h.read_frame_metrics())
+        host.read_frame_metrics()
+            .map_err(|_| "host dead".to_string())
     })
     .await
     .map_err(|_| "host dead".to_string())??;
@@ -426,43 +334,210 @@ pub async fn sample_pixels(
     h: i32,
 ) -> Result<Response, String> {
     log_first_command("sample_pixels");
-    let host = state.host.clone();
+    let host = clone_host(state.inner())?;
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        with_host_arc(&host, |rh| rh.sample_pixels(x, y, w, h))
+        host.sample_pixels(x, y, w, h)
+            .map_err(|_| "host dead".to_string())
     })
     .await
     .map_err(|_| "host dead".to_string())??;
     Ok(Response::new(bytes))
 }
 
-/// `export_node` — `{ id, scale, format, quality }` → encoded PNG/JPEG bytes.
-/// Renders the node subtree offscreen (a read-back: renders-until-`Full` first)
-/// and returns the encoded image. The native twin of the wasm `export_node` FFI.
+fn store_export_ticket(state: &AppState, ticket: ExportTicket) -> u32 {
+    let id = ticket.id;
+    state
+        .export_tickets
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .insert(id, ticket);
+    id
+}
+
+trait StoredExportTicket {
+    fn await_outcome(self) -> Result<NativeExportOutcome, String>;
+}
+
+impl StoredExportTicket for ExportTicket {
+    fn await_outcome(self) -> Result<NativeExportOutcome, String> {
+        self.wait()
+            .map(NativeExportOutcome::from)
+            .map_err(|_| "host dead".to_string())
+    }
+}
+
+fn await_stored_export<T: StoredExportTicket>(
+    tickets: &Mutex<std::collections::HashMap<u32, T>>,
+    id: u32,
+) -> Result<NativeExportOutcome, String> {
+    let ticket = tickets
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .remove(&id)
+        .ok_or_else(|| format!("unknown export request {id}"))?;
+    ticket.await_outcome()
+}
+
+fn reclaim_stored_export<T>(tickets: &Mutex<std::collections::HashMap<u32, T>>, id: u32) -> bool {
+    tickets
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .remove(&id)
+        .is_some()
+}
+
+#[derive(serde::Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum NativeExportOutcome {
+    Completed {
+        bytes: Vec<u8>,
+    },
+    Rejected,
+    Cancelled,
+    Failed,
+    ResourceLimit {
+        limit: &'static str,
+        detail: &'static str,
+    },
+    SceneCycle {
+        detail: &'static str,
+    },
+}
+
+impl From<ExportOutcome> for NativeExportOutcome {
+    fn from(outcome: ExportOutcome) -> Self {
+        match RasterExportStatus::for_outcome(&outcome) {
+            RasterExportStatus::Completed => {
+                let ExportOutcome::Completed(bytes) = outcome else {
+                    unreachable!("completed raster status owns completed bytes")
+                };
+                Self::Completed { bytes }
+            }
+            RasterExportStatus::Rejected => Self::Rejected,
+            RasterExportStatus::Cancelled => Self::Cancelled,
+            RasterExportStatus::Failed => Self::Failed,
+            RasterExportStatus::SceneLimit => Self::ResourceLimit {
+                limit: "scene",
+                detail: "render-core scene walk exceeded its export limit",
+            },
+            RasterExportStatus::ByteLimit => Self::ResourceLimit {
+                limit: "bytes",
+                detail: "render-core raster export exceeded its byte budget",
+            },
+            RasterExportStatus::SceneCycle => Self::SceneCycle {
+                detail: "render-core export scene contains a cycle",
+            },
+            RasterExportStatus::Unknown
+            | RasterExportStatus::Queued
+            | RasterExportStatus::Active => {
+                unreachable!("an export outcome is always terminal")
+            }
+        }
+    }
+}
+
+/// Accept a node raster export and return its stable request id before the bake
+/// finishes. The short acceptance round-trip remains ordered with frame commits.
 #[tauri::command]
-pub async fn export_node(
+pub async fn begin_export_node(
     state: State<'_, AppState>,
     id: u32,
     scale: f32,
     format: u32,
     quality: u32,
     contents_only: bool,
-) -> Result<Response, String> {
-    log_first_command("export_node");
-    let host = state.host.clone();
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        with_host_arc(&host, |rh| {
-            rh.export_node(id, scale, format, quality, contents_only)
+) -> Result<u32, String> {
+    log_first_command("begin_export_node");
+    let host = clone_host(state.inner())?;
+    let ticket = tauri::async_runtime::spawn_blocking(move || {
+        host.begin_node_export(NodeExportRequest {
+            node_id: id,
+            scale,
+            format,
+            quality,
+            contents_only,
         })
+        .map_err(|_| "host dead".to_string())
     })
     .await
     .map_err(|_| "host dead".to_string())??;
-    Ok(Response::new(bytes))
+    Ok(store_export_ticket(state.inner(), ticket))
 }
 
-/// `export_node_pdf` — `{ id, contents_only }` → VECTOR PDF bytes. Emits the node
-/// subtree as a resolution-independent PDF (a read-back: renders-until-`Full`
-/// first) via the krilla emitter. The native twin of the wasm `export_node_pdf`
-/// FFI. An empty response = a hard `PdfExportError` (unknown / hidden / degenerate).
+/// Accept a region raster export using an explicit world-to-screen camera and
+/// return its stable request id before the bake finishes.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn begin_export_region(
+    state: State<'_, AppState>,
+    viewport_x: f32,
+    viewport_y: f32,
+    scale: f32,
+    width: f32,
+    height: f32,
+    dpr: f32,
+    background_rgb: u32,
+) -> Result<u32, String> {
+    log_first_command("begin_export_region");
+    let host = clone_host(state.inner())?;
+    let ticket = tauri::async_runtime::spawn_blocking(move || {
+        host.begin_region_export(RegionExportRequest {
+            viewport_x,
+            viewport_y,
+            scale,
+            width,
+            height,
+            dpr,
+            background_rgb,
+        })
+        .map_err(|_| "host dead".to_string())
+    })
+    .await
+    .map_err(|_| "host dead".to_string())??;
+    Ok(store_export_ticket(state.inner(), ticket))
+}
+
+/// Wait for one addressed export outside AppState locking and outside the
+/// frontend's ordered invoke queue.
+#[tauri::command]
+pub async fn await_export(
+    state: State<'_, AppState>,
+    id: u32,
+) -> Result<NativeExportOutcome, String> {
+    log_first_command("await_export");
+    let tickets = Arc::clone(&state.export_tickets);
+    tauri::async_runtime::spawn_blocking(move || await_stored_export(&tickets, id))
+        .await
+        .map_err(|_| "host dead".to_string())?
+}
+
+#[tauri::command]
+pub async fn cancel_export(state: State<'_, AppState>, id: u32) -> Result<bool, String> {
+    log_first_command("cancel_export");
+    let reclaimed = reclaim_stored_export(&state.export_tickets, id);
+    let host = clone_host(state.inner())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        host.cancel_export(id)
+            .map(|cancelled| cancelled || reclaimed)
+            .map_err(|_| "host dead".to_string())
+    })
+    .await
+    .map_err(|_| "host dead".to_string())?
+}
+
+/// `export_node_pdf` — `{ id, contents_only }` → the VECTOR PDF and what emitting
+/// it cost. Emits the node subtree as a resolution-independent PDF (a read-back:
+/// renders-until-`Full` first) via the krilla emitter. The native twin of the
+/// wasm `export_node_pdf` FFI.
+///
+/// FRAMED, because a Tauri `Response` is one byte run and this call has a typed
+/// terminal state plus two success values:
+/// `[status: u8][report_len: u32 LE][report JSON, utf-8][pdf bytes]`. The
+/// report travels WITH the export it describes — a degradation the emitter
+/// recorded and the caller never receives is a silent export, and the wasm side
+/// keeps the same promise by publishing its report beside the bytes for the same
+/// call. The first byte is the shared [`PdfTerminalStatus`] wire code, so no hard
+/// `PdfExportError` collapses to empty bytes.
 #[tauri::command]
 pub async fn export_node_pdf(
     state: State<'_, AppState>,
@@ -470,13 +545,36 @@ pub async fn export_node_pdf(
     contents_only: bool,
 ) -> Result<Response, String> {
     log_first_command("export_node_pdf");
-    let host = state.host.clone();
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        with_host_arc(&host, |rh| rh.export_node_pdf(id, contents_only))
+    let host = clone_host(state.inner())?;
+    let export = tauri::async_runtime::spawn_blocking(move || {
+        host.export_node_pdf(id, contents_only)
+            .map_err(|_| "host dead".to_string())
     })
     .await
     .map_err(|_| "host dead".to_string())??;
-    Ok(Response::new(bytes))
+
+    Ok(Response::new(frame_pdf_export(export)))
+}
+
+fn frame_pdf_export(outcome: PdfExportOutcome) -> Vec<u8> {
+    let (status, report, bytes) = match outcome {
+        PdfExportOutcome::Completed(export) => (
+            PdfTerminalStatus::Completed.code(),
+            export.report_json.into_bytes(),
+            export.bytes,
+        ),
+        PdfExportOutcome::Failed(failure) => (
+            PdfTerminalStatus::for_error(failure.error).code(),
+            failure.report.to_json().into_bytes(),
+            Vec::new(),
+        ),
+    };
+    let mut framed = Vec::with_capacity(5 + report.len() + bytes.len());
+    framed.push(status);
+    framed.extend_from_slice(&(report.len() as u32).to_le_bytes());
+    framed.extend_from_slice(&report);
+    framed.extend_from_slice(&bytes);
+    framed
 }
 
 // ── canvas geometry (layer frame only; main-thread hop) ──────────────────────
@@ -618,6 +716,141 @@ pub fn host_platform() -> &'static str {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[derive(Clone, Copy)]
+    enum RegistrationCase {
+        Font,
+        EncodedAsset,
+        Rgba,
+    }
+
+    #[cfg(target_os = "macos")]
+    fn spawn_gated_registration(
+        kind: RegistrationCase,
+        host: Arc<Mutex<Option<RenderHost>>>,
+        id: u32,
+    ) -> std::thread::JoinHandle<Result<(), String>> {
+        std::thread::spawn(move || {
+            tauri::async_runtime::block_on(async move {
+                match kind {
+                    RegistrationCase::Font => {
+                        register_font_on_host(
+                            host,
+                            id,
+                            include_bytes!(
+                                "../../../../packages/render-core/src/text/text_fonts/Inter-Regular.ttf"
+                            )
+                            .to_vec(),
+                            400,
+                            0,
+                            0,
+                        )
+                        .await
+                    }
+                    RegistrationCase::EncodedAsset => {
+                        register_asset_on_host(host, id, vec![137, 80, 78, 71]).await
+                    }
+                    RegistrationCase::Rgba => {
+                        register_asset_rgba_on_host(host, id, vec![255, 0, 0, 255], 1, 1).await
+                    }
+                }
+            })
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn finishes_within<T>(
+        handle: &std::thread::JoinHandle<T>,
+        timeout: std::time::Duration,
+    ) -> bool {
+        let deadline = std::time::Instant::now() + timeout;
+        while std::time::Instant::now() < deadline {
+            if handle.is_finished() {
+                return true;
+            }
+            std::thread::yield_now();
+        }
+        handle.is_finished()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn registration_command_waits_for_real_render_thread_ack_and_propagates_death(
+        kind: RegistrationCase,
+    ) {
+        use render_core::native_api::{
+            HostConfig, OffscreenTarget, RegistrationAckGate, RenderDrivePolicy,
+        };
+        use render_core::render::Viewport;
+        use std::time::Duration;
+
+        let gate = RegistrationAckGate::default();
+        let host = RenderHost::spawn_with_registration_ack_gate(
+            || OffscreenTarget::build_metal(1, 1),
+            HostConfig {
+                viewport: Viewport {
+                    scale: 1.0,
+                    dpr: 1.0,
+                    surface_w: 1.0,
+                    surface_h: 1.0,
+                    ..Viewport::default()
+                },
+                budget: None,
+                frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Explicit,
+            },
+            gate.clone(),
+        )
+        .expect("real Metal render host");
+        let host = Arc::new(Mutex::new(Some(host)));
+
+        let acknowledged = spawn_gated_registration(kind, Arc::clone(&host), 1);
+        assert!(gate.wait_until_entered(1, Duration::from_secs(5)));
+        let acknowledged_early = finishes_within(&acknowledged, Duration::from_millis(100));
+        gate.release_next();
+        let acknowledged_result = acknowledged.join().unwrap();
+        assert!(
+            !acknowledged_early,
+            "visible command returned before render-thread acknowledgement"
+        );
+        assert_eq!(acknowledged_result, Ok(()));
+
+        let dead = spawn_gated_registration(kind, Arc::clone(&host), 2);
+        assert!(gate.wait_until_entered(2, Duration::from_secs(5)));
+        let dead_early = finishes_within(&dead, Duration::from_millis(100));
+        gate.panic_next();
+        let dead_result = dead.join().unwrap();
+        assert!(!dead_early);
+        assert_eq!(dead_result, Err("host dead".to_owned()));
+
+        if let Some(mut host) = host.lock().unwrap_or_else(|error| error.into_inner()).take() {
+            host.shutdown();
+        };
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn register_font_waits_for_real_render_thread_ack_and_propagates_host_dead() {
+        registration_command_waits_for_real_render_thread_ack_and_propagates_death(
+            RegistrationCase::Font,
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn register_encoded_asset_waits_for_real_render_thread_ack_and_propagates_host_dead() {
+        registration_command_waits_for_real_render_thread_ack_and_propagates_death(
+            RegistrationCase::EncodedAsset,
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn register_rgba_waits_for_real_render_thread_ack_and_propagates_host_dead() {
+        registration_command_waits_for_real_render_thread_ack_and_propagates_death(
+            RegistrationCase::Rgba,
+        );
+    }
+
     fn toolbar_rect(role: ToolbarGlassRole, x: f64) -> ToolbarGlassRect {
         ToolbarGlassRect {
             role,
@@ -664,17 +897,20 @@ mod tests {
     }
 
     #[test]
-    fn parse_font_header_reads_four_u32s_then_body() {
-        // [id=7, weight=700, style=1, flags=0b11] LE ++ [0xAA, 0xBB]
+    fn parse_font_header_reads_five_u32s_then_body() {
+        // [family=7, face=99, weight=700, style=1, flags=0b11] LE ++ [0xAA, 0xBB]
         let mut buf = Vec::new();
         buf.extend_from_slice(&7u32.to_le_bytes());
+        buf.extend_from_slice(&99u32.to_le_bytes());
         buf.extend_from_slice(&700u32.to_le_bytes());
         buf.extend_from_slice(&1u32.to_le_bytes());
         buf.extend_from_slice(&0b11u32.to_le_bytes());
         buf.extend_from_slice(&[0xAA, 0xBB]);
 
-        let (id, weight, style, flags, rest) = parse_font_header(&buf).expect("valid 16B header");
-        assert_eq!(id, 7);
+        let (family_id, face_id, weight, style, flags, rest) =
+            parse_font_header(&buf).expect("valid 20B header");
+        assert_eq!(family_id, 7);
+        assert_eq!(face_id, 99);
         assert_eq!(weight, 700);
         assert_eq!(style, 1);
         assert_eq!(flags, 0b11);
@@ -689,10 +925,11 @@ mod tests {
         // truncation, so both slots carry non-zero upper bits here.
         let mut buf = Vec::new();
         buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&2u32.to_le_bytes());
         buf.extend_from_slice(&400u32.to_le_bytes());
         buf.extend_from_slice(&0x0000_0101u32.to_le_bytes());
         buf.extend_from_slice(&0x0000_FF02u32.to_le_bytes());
-        let (_, _, style, flags, rest) = parse_font_header(&buf).expect("valid header");
+        let (_, _, _, style, flags, rest) = parse_font_header(&buf).expect("valid header");
         assert_eq!(style, 1, "0x0000_0101 truncates to low byte 0x01");
         assert_eq!(flags, 2, "0x0000_FF02 truncates to low byte 0x02");
         assert!(rest.is_empty(), "exactly-header buffer has empty body");
@@ -700,7 +937,7 @@ mod tests {
 
     #[test]
     fn parse_font_header_rejects_short_buffer() {
-        assert!(parse_font_header(&[0u8; 15]).is_none());
+        assert!(parse_font_header(&[0u8; 19]).is_none());
         assert!(parse_font_header(&[]).is_none());
     }
 
@@ -736,5 +973,148 @@ mod tests {
     #[test]
     fn parse_rgba_header_rejects_short_buffer() {
         assert!(parse_rgba_header(&[0u8; 11]).is_none());
+    }
+
+    #[test]
+    fn native_export_outcome_preserves_scene_failures() {
+        let limited = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::ResourceLimit))
+            .expect("serialize resource limit");
+        assert_eq!(
+            limited,
+            serde_json::json!({
+                "kind": "resourceLimit",
+                "limit": "scene",
+                "detail": "render-core scene walk exceeded its export limit",
+            })
+        );
+
+        let bytes = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::ResourceBytes))
+            .expect("serialize raster byte limit");
+        assert_eq!(
+            bytes,
+            serde_json::json!({
+                "kind": "resourceLimit",
+                "limit": "bytes",
+                "detail": "render-core raster export exceeded its byte budget",
+            })
+        );
+
+        let cycle = serde_json::to_value(NativeExportOutcome::from(ExportOutcome::SceneCycle))
+            .expect("serialize scene cycle");
+        assert_eq!(
+            cycle,
+            serde_json::json!({
+                "kind": "sceneCycle",
+                "detail": "render-core export scene contains a cycle",
+            })
+        );
+    }
+
+    #[test]
+    fn native_pdf_frame_preserves_wasm_terminal_status_vocabulary() {
+        use render_core::export::pdf::{PdfExportError, PdfExportFailure};
+        use render_core::native_api::{PdfExport, PdfExportOutcome};
+
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Completed(PdfExport {
+                bytes: vec![1, 2],
+                report_json: "[]".to_string(),
+            })),
+            vec![3, 2, 0, 0, 0, b'[', b']', 1, 2],
+        );
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(
+                PdfExportError::SceneWalkLimit,
+            ))),
+            vec![7, 2, 0, 0, 0, b'[', b']'],
+        );
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(
+                PdfExportError::SceneCycle,
+            ))),
+            vec![8, 2, 0, 0, 0, b'[', b']'],
+        );
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(
+                PdfExportError::ResourceBytes,
+            ))),
+            vec![9, 2, 0, 0, 0, b'[', b']'],
+        );
+        for error in [
+            PdfExportError::UnknownNode,
+            PdfExportError::HiddenRoot,
+            PdfExportError::EmptyBounds,
+            PdfExportError::Unsupported("font-bytes-unavailable"),
+            PdfExportError::Serialization,
+        ] {
+            assert_eq!(
+                frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(error))),
+                vec![6, 2, 0, 0, 0, b'[', b']'],
+            );
+        }
+    }
+
+    struct BlockingTicket {
+        started: std::sync::mpsc::SyncSender<()>,
+        release: std::sync::mpsc::Receiver<()>,
+    }
+
+    impl StoredExportTicket for BlockingTicket {
+        fn await_outcome(self) -> Result<NativeExportOutcome, String> {
+            self.started.send(()).expect("test observes wait start");
+            self.release.recv().expect("test releases wait");
+            Ok(NativeExportOutcome::Cancelled)
+        }
+    }
+
+    #[test]
+    fn awaiting_an_export_does_not_hold_the_ticket_registry_lock() {
+        let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
+        let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
+        let id = 7;
+        let tickets = Arc::new(Mutex::new(std::collections::HashMap::from([(
+            id,
+            BlockingTicket {
+                started: started_tx,
+                release: release_rx,
+            },
+        )])));
+        let waiter_tickets = Arc::clone(&tickets);
+        let waiter = std::thread::spawn(move || await_stored_export(&waiter_tickets, id));
+
+        started_rx.recv().expect("wait started");
+        let lock_released = tickets.try_lock().is_ok();
+        release_tx.send(()).expect("release wait");
+        let _ = waiter
+            .join()
+            .expect("waiter exits")
+            .expect("terminal outcome");
+
+        assert!(
+            lock_released,
+            "the ticket registry stays unlocked while the export waits"
+        );
+    }
+
+    #[test]
+    fn reclaiming_an_export_removes_its_stored_ticket() {
+        let (started_tx, _started_rx) = std::sync::mpsc::sync_channel(1);
+        let (_release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
+        let id = 11;
+        let tickets = Mutex::new(std::collections::HashMap::from([(
+            id,
+            BlockingTicket {
+                started: started_tx,
+                release: release_rx,
+            },
+        )]));
+
+        assert!(reclaim_stored_export(&tickets, id));
+        assert!(!reclaim_stored_export(&tickets, id));
+        let error = match await_stored_export(&tickets, id) {
+            Ok(_) => panic!("a reclaimed ticket cannot be awaited"),
+            Err(error) => error,
+        };
+        assert!(error.contains("unknown export request"));
     }
 }

@@ -7,6 +7,7 @@ import { readFileAsDataURL } from '@repo/shared';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { IMAGE_ADJUSTMENT_ORDER, type ImageAdjustments } from '@repo/paint';
 import type { ImageFit } from '@repo/engine/nodes';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /** Fit options (matches the engine's `ImageFit` union). */
 const IMAGE_FIT_OPTIONS: { value: string; label: string }[] = [
@@ -28,7 +29,11 @@ const ADJUSTMENT_LABELS: Record<keyof ImageAdjustments, string> = {
   shadows: 'Shadows',
 };
 
-export function ImageInputs({ ids }: { ids: readonly string[] }) {
+export function ImageInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
   const {
     exists,
     src,
@@ -40,7 +45,7 @@ export function ImageInputs({ ids }: { ids: readonly string[] }) {
     setFit,
     setTileScale,
     setAdjustment,
-  } = useImage(ids);
+  } = useImage(selection.targets);
   const inputRef = useRef<HTMLInputElement>(null);
   if (!exists) return null;
   // For multi-selection the "Replace image" button always shows — even when
@@ -59,28 +64,28 @@ export function ImageInputs({ ids }: { ids: readonly string[] }) {
   }
 
   return (
-    <Properties.Section label="Image">
-      <Properties.Stack gap="2">
-        <div className="flex flex-col gap-2">
+    <Properties.Section label='Image'>
+      <Properties.Stack gap='2'>
+        <div className='flex flex-col gap-2'>
           <button
-            type="button"
+            type='button'
             onClick={() => inputRef.current?.click()}
-            className="w-full text-label py-1.5 px-3 rounded-md border border-dashed border-current text-foreground-secondary hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer text-center"
+            className='w-full text-label py-1.5 px-3 rounded-md border border-dashed border-current text-foreground-secondary hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer text-center'
           >
             {concreteSrc ? 'Replace image' : 'Upload image'}
           </button>
           <input
             ref={inputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
+            type='file'
+            accept='image/*'
+            className='hidden'
             onChange={handleFileChange}
           />
           {concreteSrc && (
             <button
-              type="button"
+              type='button'
               onClick={removeImage}
-              className="w-full text-label py-1 px-3 text-foreground-muted hover:text-foreground transition-colors cursor-pointer text-center"
+              className='w-full text-label py-1 px-3 text-foreground-muted hover:text-foreground transition-colors cursor-pointer text-center'
             >
               Remove image
             </button>
@@ -88,9 +93,9 @@ export function ImageInputs({ ids }: { ids: readonly string[] }) {
         </div>
 
         <Properties.Field>
-          <Properties.Row label="Fit">
+          <Properties.Row label='Fit'>
             <Select
-              aria-label="Image fit"
+              aria-label='Image fit'
               value={concreteFit}
               onChange={(v) => setFit(v as ImageFit)}
               options={IMAGE_FIT_OPTIONS}
@@ -100,9 +105,9 @@ export function ImageInputs({ ids }: { ids: readonly string[] }) {
 
         {concreteFit === 'tile' && (
           <Properties.Field>
-            <Properties.Row label="Tile scale">
+            <Properties.Row label='Tile scale'>
               <PropertyInput
-                ariaLabel="Tile scale"
+                ariaLabel='Tile scale'
                 value={valueOrFallback(tileScale, 1)}
                 onChange={(v) => setTileScale(v > 0 ? v : 1)}
                 min={0.1}
@@ -117,7 +122,7 @@ export function ImageInputs({ ids }: { ids: readonly string[] }) {
 
       {/* Tone adjustments — 7 controls, each -100..100 mapping the engine's
           -1..1 range. Applied to every fit mode. */}
-      <Properties.Stack gap="1">
+      <Properties.Stack gap='1'>
         {IMAGE_ADJUSTMENT_ORDER.map((field) => {
           const val = adjustment(field);
           return (

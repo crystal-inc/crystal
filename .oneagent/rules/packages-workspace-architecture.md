@@ -7,7 +7,7 @@ applyTo: "packages/workspace/**"
 
 # @repo/workspace
 
-Orchestration layer around `@repo/engine`. Composes the domain model into a concrete, openable workspace: a Y.Doc with pages, variables, undo history, IndexedDB persistence, cross-page indexes, and the workspace-picker's index of all workspaces.
+Orchestration layer around `@repo/engine`. Composes the domain model into concrete workspace documents and the product workspace catalog: Y.Docs with pages, variables, undo history, IndexedDB persistence, and cross-page indexes.
 
 **Dependencies:** `@repo/engine` (SceneGraph, VariableStore, CRDT plumbing), `@repo/shared` (ref-counted pool), `yjs`, `y-indexeddb`.
 
@@ -26,10 +26,9 @@ src/
 ├── testing.ts                — @repo/workspace/testing subpath export
 ├── types.ts                  — UserId
 │
-├── doc/                      — top-level composition (3 classes)
+├── doc/                      — top-level document composition
 │   ├── WorkspaceDoc.ts       — one open workspace (owns Y.Doc + everything below)
-│   ├── WorkspacePage.ts      — per-page wrapper (owns one SceneGraph)
-│   └── WorkspaceIndex.ts     — separate Y.Doc listing all workspaces
+│   └── WorkspacePage.ts      — per-page wrapper (owns one SceneGraph)
 │
 ├── indexes/                  — cross-page lookup indexes, kept in sync via NodeLifecycleHooks
 │   ├── ValueSourceIndex.ts   — referenced source path → BoundNodeRef[]
@@ -44,25 +43,22 @@ src/
 │   ├── types.ts              — Operation discriminated union, OperationResult<T>, 16 *Input shapes (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
 │   ├── applyOpToLocalScene.ts — preview interpreter (Operation → LocalScene ghosts), consumed by apps/web preview consumer
 │   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
-│   └── createImportedWorkspace.ts — createImportedWorkspace({ workspaceName }, populate): the shared "import → NEW workspace" orchestration. Owns the parts every bulk importer repeats — id generation, the pooled WorkspaceDoc.open, and the handle LIFECYCLE — and takes a `populate(doc)` callback for the feature-specific insert (web: one page; .fig: many pages, one outer atomic). Returns just `{ workspaceId }`. After populate it RELEASES the import's pool handle fire-and-forget (`void doc.destroy()`), so the editor's navigation re-open coalesces onto the warm instance (or reloads from IDB) instead of the import pinning the doc + its IDB provider for the session — NOT awaited, since awaiting would block on the teardown-defer and tear the doc down before the re-open could coalesce.
-│   └── candidate/            — the candidate-operation contract: a validated, replayable
-│                                batch a generator may apply to a page
-│       ├── candidateOperation.ts — the 16-member `CandidateOperation` union +
-│                                   `parseCandidateOperations` (a trust boundary: exact keys,
-│                                   byte/depth budgets, deep freeze; component payloads are
-│                                   validated by the engine snapshot codec, not re-implemented)
-│       ├── applyCandidateOperations.ts — validate → dry run on an isolated ephemeral clone →
-│                                   re-validate → commit through `WorkspaceActionRunner` as ONE
+│   ├── createImportedWorkspace.ts — createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
+│   └── candidate/            — validated, replayable candidate-operation batches
+│       ├── candidateOperation.ts — trust-boundary parsing, budgets, exact keys, and deep freeze
+│       ├── applyCandidateOperations.ts — validate → isolated dry run → re-validate →
+│                                   atomic execution through `WorkspaceActionRunner` as one
 │                                   labeled undo step; frozen resources are re-hashed before use
 │       ├── createCandidateInstance.ts / nodeForestToCandidateOperations.ts — producers
+│       ├── postInsertEditContract.ts / postInsertEditPrivacyProjection.ts — strict bounded,
+│                                   content-free edit-batch wire contract and privacy projection
+│       ├── postInsertEditCapture.ts — consented local tracked transaction attribution,
+│                                   deterministic batching, retry, and lifecycle cleanup
 │       └── index.ts
 │
 ├── snapshots/                — canonical native scene data ⇄ a workspace
-│   ├── createWorkspaceFromNativeSnapshot.ts — decode-before-write hydration into a fresh
-│                                ephemeral doc + `validateNativeSnapshotResourceClosure`
-│   └── variableSetResourceShape.ts — the ONE mapping between a portable, path-keyed variable
-│                                set (what a resource bundle hashes) and the store's
-│                                identity-keyed one
+│   ├── createWorkspaceFromNativeSnapshot.ts — validated hydration into an ephemeral document
+│   └── variableSetResourceShape.ts — portable path-keyed ⇄ canonical identity-keyed mapping
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
@@ -92,21 +88,55 @@ A cold doc gets a default `Page 1` plus a default lowercase `global` variable se
 Barrel exports from `./src/index.ts`:
 
 | Export | Purpose |
-|--------|---------|
-| `WorkspaceDoc`, `WorkspaceDocOptions` | top-level composition |
-| `workspaceDbName(id)` | canonical IDB database name — `designer-workspace-${id}` |
-| `WorkspacePage` | per-page wrapper |
-| `ValueSourceIndex`, `BoundNodeRef` | reverse index: referenced source path → nodes |
-| `ComponentRegistry` | componentSet nodes per page |
-| `Undo`, `UNDO_STACK_LIMIT`, `UndoEvent`, `UndoEventHandler`, `UndoEventType`, `UndoStackItem` | undo manager |
-| `AtomicError` | thrown by `doc.atomic` on rollback |
-| `atomicWithStackItemMeta(doc, label, patchMeta, fn)` | atomic + caller-controlled stack-item meta patch (see Undo §) |
-| `Persistence` | y-indexeddb wrapper |
-| `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
-| `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet` | native snapshot hydration + the portable ⇄ canonical variable-set mapping |
-| `parseCandidateOperations`, `applyCandidateOperations`, `createCandidateImmutableResourceContext`, `createCandidateInstance`, `nodeForestToCandidateOperations` | the candidate-operation contract |
+| --- | --- |
+| `WorkspaceDoc`, `WorkspaceDocOptions`, `workspaceDbName(id)`, `WorkspacePage` | document composition |
+| `ValueSourceIndex`, `BoundNodeRef`, `ComponentRegistry` | cross-page indexes |
+| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)` | labeled undo and atomic writes |
+| `Persistence` | IndexedDB persistence |
+| `createLocalWorkspaceCatalog`, `WorkspaceCatalog` | product workspace metadata and visits |
+| `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet` | native snapshot hydration and variable-set resource mapping |
+| candidate-operation parsers, applicators, placement binders, commit contracts, and producers | validated generator-to-workspace contract |
+| `createPostInsertEditCaptureSession`, `parsePostInsertEditBatch`, `POST_INSERT_EDIT_BATCH_CONTRACT_HASH` | consented, bounded post-insert edit summaries |
+
+`candidate-place` is the only authority mode that can execute the
+`placeCandidateRoot` operation. Placement is not a parallel mutation path: it
+stays inside the shared candidate executor's **validate → isolated dry run →
+re-validate → atomic execute** invariant. `candidate-create` and
+`candidate-patch` reject every placement operation, and placement cannot widen
+ordinary candidate operations to mutate an existing parent or sibling.
+`assertAndApplyCandidateRootPlacement` is deliberately internal: the public
+barrel exposes read-only target validation/derivation, while every public
+placement mutation route funnels through `applyCandidateOperations`.
+
+A successful `bindCandidatePlacement` handoff returns both the frozen cumulative
+artifact and `cumulativeOperationsHash`. That hash covers the complete creation
+and placement operation sequence and is equal across repeated independent binds.
+Its parser, deep-freeze, and hash all consume the same bounded canonical
+descriptor snapshot; no live proxy value is reread after validation.
+It is distinct from `placementBinding.placementOperationHash` (the placement
+suffix only), from the artifact's source/snapshot references, and from the
+placement-binding hash.
 
 `SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
+
+### Post-insert edit observation
+
+Post-insert capture is an observational workspace boundary, not a mutation or
+selection authority. A session starts only after independently re-hashing the
+current page snapshot against an exact `CandidateCommitReceiptV1`, confirming
+every unique created root, and receiving explicit telemetry consent. It listens
+at the Yjs transaction boundary and includes only local tracked direct, undo,
+and redo changes attributable to those roots. Remote, ephemeral, bootstrap,
+selection/viewport, and outside-subtree writes are excluded.
+
+Serialized batches contain closed category/source/node counts, elapsed counts,
+and hashes of a projection limited to node identity/type/parent relation,
+component-key presence, finite geometry, and text-length buckets. Raw text,
+names, paint/material/resource/variable/plugin values, snapshots, node payloads,
+prompts, presentation order, and pick labels are never serialized or hashed.
+Delivery runs after the editor transaction and cannot roll back or block it;
+failed bounded batches remain retryable, while close, abort, destroy, root
+deletion, and exact limits detach observation idempotently.
 
 ## Testing subpath
 
@@ -218,14 +248,15 @@ await atomicWithStackItemMeta(
   doc,
   'Wrap in frame',
   (meta) => {
-    meta.set(SKIP_GLOBAL_SELECTION_KEY, true);    // tell the sidecar to skip
-    meta.set(SELECTION_KEY, preWrapSelection);    // pre-write snapshot
+    meta.set(SKIP_GLOBAL_SELECTION_KEY, true); // tell the sidecar to skip
+    meta.set(SELECTION_KEY, preWrapSelection); // pre-write snapshot
   },
   () => sceneGraph.wrapInContainer(ids, 'frame'),
 );
 ```
 
 Contract:
+
 - `patchMeta` fires synchronously while the stack item is on top of the undo stack. It can `meta.set(...)` any keys.
 - If the atomic body produces NO tracked Yjs writes, no stack item is created — `patchMeta` is never invoked. The internal one-shot listener self-unsubscribes; a `finally { off() }` safety belt cleans up regardless so stale listeners never stamp the NEXT atomic.
 - Data-driven, not order-dependent. Whether the global subscriber's listener fires before or after this helper's, the final stack-item meta is consistent because callers stamp explicit opt-out flags (e.g. `SKIP_GLOBAL_SELECTION_KEY`) instead of racing to write the same key last.
@@ -251,11 +282,37 @@ Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from
 
 The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynced()` before handing the doc out — hooks and seeding run on a hydrated document, never a half-loaded one.
 
-## Ephemeral documents and the resource registries
+## Ephemeral documents and resource registries
 
-`WorkspaceDoc.createEphemeral(opts)` is the production factory for an isolated document with **no persistence and no pool membership**: two calls for the same `workspaceId` yield two independent instances, and `destroy()` tears the instance down immediately rather than handing it to the pool's deferred release. Candidate execution runs its dry run on one of these, and native-snapshot hydration builds one — neither may contend with the user's real document, and neither may attach IndexedDB. The caller owns the lifecycle.
+`WorkspaceDoc.createEphemeral(opts)` creates an isolated document with no persistence and no pool membership. Calls using the same `workspaceId` still produce independent instances, and `destroy()` tears each one down immediately. Candidate dry runs and native-snapshot hydration use this path so they never contend with the user's persisted document or attach IndexedDB.
 
-`doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont(id, bytes)` / `getFont(id)` are the two document resource registries. Both copy on write and on read — Yjs hands back the stored reference, so without the copy a caller could mutate the document's bytes behind the CRDT's back. Both roots stay **outside** the UndoManager scope: bytes are keyed by an immutable id, so undoing the fill (or text run) that referenced them leaves a harmless dedup-forever orphan instead of dropping bytes another node may still reference.
+`doc.addImage(hash, bytes)` / `getImage(hash)` and `doc.addFont({ id, family, weight, italic, bytes })` / `getFont(id)` / `getFonts()` are document resource registries. Font resources retain their exact text tuple, letting isolated renderers match cloned document bytes to serialized text runs without guessing from an opaque resource id. Both registries copy on write and read so callers cannot mutate CRDT-owned byte arrays through shared references. The registries stay outside UndoManager scope: immutable, content-addressed resources may outlive the node that currently references them.
+
+## Revisions and snapshots
+
+Two APIs answer two different questions, and mixing them up is expensive.
+
+| API | Cost | Use it for |
+| --- | --- | --- |
+| `doc.getRevision()` | flat in document size (~0.1–0.5ms) | "has the document moved, and is it the state a stored artifact was built from?" |
+| `doc.captureSnapshot()` | O(document size) | "give me bytes I can rebuild this document from" |
+
+`getRevision()` hashes an encoded Yjs snapshot — the state vector **plus** the delete set. That pair is a complete identity of document state (every item any client created, and which of them are deleted), it is stable across processes and tabs, and its encoding stays small no matter how much content the document holds. A plain state vector is not enough: a deletion would not move it.
+
+It deliberately does not reuse `computeImageHash` from `@repo/shared`. That digest is pinned byte-for-byte to the render agent's copy so identical image bytes collide to one registry key; a document identity must not inherit that compatibility contract.
+
+`captureSnapshot()` returns `{ workspaceId, update, revision }` — a full, self-contained serialization, so it belongs on deliberate capture paths (rendering a preview, handing a document to an isolated worker) and nowhere near a per-edit path. `WorkspaceDoc.createEphemeralFromSnapshot(snapshot)` rebuilds an unpersisted, fully initialized document from one.
+
+```ts
+// Cheap: fires once per committed Yjs transaction (every keystroke,
+// every layout frame, undo/redo, and applied remote updates).
+const stop = doc.subscribeRevision((revision) => scheduler.documentChanged(revision));
+
+// Expensive: only when something actually needs the bytes.
+const snapshot = doc.captureSnapshot();
+```
+
+`subscribeRevision` hands the listener a revision, never a snapshot — a subscription that materialized the document would make every keystroke cost the whole document. Yjs flattens nested transactions before emitting `afterTransaction`, so one outer transaction yields exactly one notification.
 
 ## Editing sessions
 

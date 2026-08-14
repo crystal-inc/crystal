@@ -9,7 +9,8 @@ use super::evict::run_priority_eviction_if_over_target;
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels, tile_content_hash};
-use super::text_nodes::{layout_override_text_nodes, layout_text_nodes};
+use super::text_nodes::layout_text_nodes;
+use super::text_overrides::layout_override_text_nodes;
 use super::tile_space::{bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
 use super::tiles::{drop_tile, start_settle_retile};
 
@@ -30,7 +31,12 @@ const DECODE_BUDGET_FRACTION: f64 = 0.5;
 /// `budget_ms`, so the passes share ONE deadline and stop STACKING (the measured
 /// reindex 233ms + decode 90ms + paint 16ms = ~one-frame 100–230ms block). Pure +
 /// `clock`-agnostic so it is unit-tested directly.
-fn remaining_budget_ms(budget_ms: f64, frame_start_ms: f64, now_ms: f64) -> f64 {
+///
+/// `pub(super)` so the OFFSCREEN EXPORT shares this one budget helper rather than
+/// growing a second: `export_step` divides its own budget with exactly the same
+/// "total minus elapsed, floored at 0" rule the frame passes use, so the two
+/// loops can never drift on what "remaining" means.
+pub(super) fn remaining_budget_ms(budget_ms: f64, frame_start_ms: f64, now_ms: f64) -> f64 {
     (budget_ms - (now_ms - frame_start_ms)).max(0.0)
 }
 
@@ -335,18 +341,6 @@ impl RenderState {
         // immutable `image_snapshot()` up front — `image_snapshot` needs `&mut`,
         // so it can't run inside the read-only paint provider. The extracted
         // `Image`s are cheap GPU-texture handles (ref-counted), not copies.
-        // Returns the extracted `variant_id → (Image, local_w, local_h)` map the
-        // paint walk blits per instance — each variant snapshot is baked ONCE here
-        // (shared across its instances) at the zoom-stepped resolution.
-        let instance_snapshot_start = crate::metrics::now();
-        // B.1a — the pre-pass returns the RESOLVED snapshots keyed
-        // `(variant_id, props_hash)` PLUS the per-instance `props_hash` map the
-        // walk reads back so its lookup key matches the bake key.
-        let (instance_images, instance_hashes) = snapshot_referenced_variants(state);
-        crate::metrics::with_metrics(|m| {
-            m.instance_snapshot_us = crate::metrics::elapsed_us(instance_snapshot_start)
-        });
-
         // B.1: lay out any missing/stale text node BEFORE the tile walk (the
         // SPEED MECHANISM — layout runs ONCE here, the per-tile paint only blits
         // the cached paragraphs). After this the paint closure takes a read-only
@@ -364,6 +358,18 @@ impl RenderState {
         layout_override_text_nodes(state);
         crate::metrics::with_metrics(|m| {
             m.text_layout_us = crate::metrics::elapsed_us(text_layout_start)
+        });
+
+        // Returns the extracted `variant_id → (Image, local_w, local_h)` map the
+        // paint walk blits per instance — each variant snapshot is baked ONCE here
+        // (shared across its instances) at the zoom-stepped resolution.
+        let instance_snapshot_start = crate::metrics::now();
+        // B.1a — the pre-pass returns the RESOLVED snapshots keyed
+        // `(variant_id, props_hash)` PLUS the per-instance `props_hash` map the
+        // walk reads back so its lookup key matches the bake key.
+        let (instance_images, instance_hashes) = snapshot_referenced_variants(state);
+        crate::metrics::with_metrics(|m| {
+            m.instance_snapshot_us = crate::metrics::elapsed_us(instance_snapshot_start)
         });
 
         // The schedule + paint operate in BAKE tile space (the stable scale the
@@ -656,7 +662,7 @@ impl RenderState {
         // baked world rect to the current device rect (current pan + continuous
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom. The helper times each compose
-        // pass (blit_visible / blit_backdrop / blit_chrome / flush_submit).
+        // pass (blit_visible / blit_chrome / flush_submit).
         time_compose_passes(state);
 
         // 8e.1 PLACEHOLDER-THEN-UPGRADE. The placeholder frame is now SUBMITTED, so

@@ -13,6 +13,7 @@ import {
 import { NODE_TYPE_DEFINITIONS } from './nodeDefinitions';
 import type {
   CreationPropertiesFor,
+  NodeCreationPropertySnapshot,
   NodeCreationContentByType,
   NodeDefaultsDefinition,
   WrappingDefinition,
@@ -25,11 +26,14 @@ import type {
   CreationDefinition,
   DisplayConfig,
   EditingConfig,
+  ExportConfig,
   GeometryConfig,
   HitTestConfig,
   ParentingConfig,
   SelectionConfig,
+  SelectionCapabilityVisibility,
   SelectionVisualState,
+  ValidatorFn,
 } from './types';
 
 // ── Node type definition accessors ──────────────────────────────
@@ -48,6 +52,10 @@ export function getParentingConfig(node: BaseNode): ParentingConfig {
 
 export function getGeometryConfig(node: BaseNode): GeometryConfig {
   return NODE_TYPE_DEFINITIONS[node.type].geometry;
+}
+
+export function getExportConfig(node: BaseNode): ExportConfig {
+  return NODE_TYPE_DEFINITIONS[node.type].exporting;
 }
 
 export function getGeometryConfigByType(type: NodeType): GeometryConfig {
@@ -106,6 +114,53 @@ export function resolveCreationPropertiesForType(
   return properties ?? propertyMemory.baseline;
 }
 
+export function snapshotCreationPropertiesForType<Type extends NodeType>(
+  type: Type,
+  properties: CreationPropertiesFor<Type>,
+): CreationPropertiesFor<Type>;
+export function snapshotCreationPropertiesForType(
+  type: NodeType,
+  properties: CreationPropertiesFor<NodeType>,
+): CreationPropertiesFor<NodeType> {
+  const propertyMemory = NODE_TYPE_DEFINITIONS[type].creation.propertyMemory;
+  if (propertyMemory === null) return null;
+  if (typeof properties !== 'object' || properties === null) {
+    throw new Error(`Invalid creation properties for node type "${type}"`);
+  }
+
+  const snapshot: Record<PropertyKey, unknown> = {};
+  const fields = Object.values(propertyMemory.fields) as Array<{
+    readonly key: PropertyKey;
+    parse(value: unknown): unknown;
+  }>;
+
+  for (const field of fields) {
+    const parsed = field.parse(Reflect.get(properties, field.key));
+    if (parsed === null) {
+      throw new Error(
+        `Invalid creation property "${String(field.key)}" for node type "${type}"`,
+      );
+    }
+    Reflect.set(snapshot, field.key, parsed);
+  }
+
+  return snapshot as unknown as CreationPropertiesFor<NodeType>;
+}
+
+export function snapshotCreationPropertiesForNode(
+  node: BaseNode,
+): NodeCreationPropertySnapshot | null {
+  const propertyMemory = NODE_TYPE_DEFINITIONS[node.type].creation.propertyMemory;
+  if (
+    propertyMemory === null ||
+    propertyMemory.capture.kind !== 'node-snapshot'
+  ) {
+    return null;
+  }
+  const properties = propertyMemory.capture.snapshot(node);
+  return { type: node.type, properties } as NodeCreationPropertySnapshot;
+}
+
 export function parseNodeCreationContent<Type extends NodeType>(
   type: Type,
   value: unknown,
@@ -150,10 +205,9 @@ export function getParentingConfigByType(type: NodeType): ParentingConfig {
  * component flags:
  *
  * - Component-anchored overrides (`COMPONENT_CONFIG[*].hoverBehaviorOverride`)
- *   force the result when present (e.g. `instance` → `'body'`,
- *   `component` → `'body'`). A sibling `suppressesHoverOverride` flag
- *   (carried by `componentSet`) carves out the componentSet root so it falls
- *   through to the type-config rule instead.
+ *   force the result when present (currently `instance` → `'body'`). A
+ *   sibling `suppressesHoverOverride` flag (carried by `componentSet`) carves
+ *   out the component-set root so it falls through to the type-config rule.
  * - Otherwise, use `getParentingConfig(node).hoverBehavior`:
  *     - `'body'`        → always body.
  *     - `'label-only'`  → always label (sections at any depth).
@@ -303,23 +357,15 @@ export function isTextEditable(node: BaseNode | null | undefined): boolean {
 }
 
 /**
- * High-level predicate: should the selection renderer SKIP drawing resize
- * handles for this node right now?
- *
- * Reads through `getSelectionConfig` and evaluates the optional
- * `hideHandles` callback against the supplied runtime state. Returns
- * `false` (show handles) when no callback is registered — so all node
- * types that don't set `hideHandles` keep their current behaviour with
- * no code changes in the renderer.
- *
- * Pattern mirrors `isTextEditable` — a thin adapter over the declarative
- * typeConfig so renderers never branch on `node.type` directly.
+ * Presentation-only capability visibility supplied by the node-type policy.
+ * Missing keys retain the renderer's default visibility and never change
+ * whether the underlying domain operation is enabled.
  */
-export function shouldHideSelectionHandles(
+export function getSelectionCapabilityVisibility(
   state: SelectionVisualState,
-): boolean {
+): SelectionCapabilityVisibility {
   const cfg = getSelectionConfig(state.node);
-  return cfg.hideHandles?.(state) ?? false;
+  return cfg.capabilityVisibility?.(state) ?? {};
 }
 
 /**
@@ -345,34 +391,55 @@ export function canAcceptChildInGraph(
   );
 }
 
+/**
+ * Whether a parent is capable of accepting any child at all. This is
+ * intentionally parent-only: child type and graph-relational constraints are
+ * evaluated by `canAcceptChild` once a concrete child exists.
+ */
+export function canParentAcceptAnyChild(parent: BaseNode): boolean {
+  if (!getParentingConfig(parent).acceptsChildren) return false;
+  for (const key of PARENT_RESTRICTING_COMPONENTS) {
+    if (hasComponent(parent, key)) return false;
+  }
+  return true;
+}
+
+function componentValidatorBlocks<Key extends keyof NodeComponents>(
+  key: Key,
+  parent: BaseNode,
+  child: BaseNode,
+  getAncestors?: () => BaseNode[],
+  getDescendants?: (id: string) => BaseNode[],
+): boolean {
+  const validate = COMPONENT_CONFIG[key].validate as ValidatorFn<Key> | null;
+  return (
+    validate?.({
+      component: key,
+      parent,
+      child,
+      getAncestors,
+      getDescendants,
+    }) ?? false
+  );
+}
+
 export function canAcceptChild(
   parent: BaseNode,
   child: BaseNode,
   getAncestors?: () => BaseNode[],
   getDescendants?: (id: string) => BaseNode[],
 ): boolean {
-  // 1. Type-static rules (NodeTypeDefinition)
-  const parentP = getParentingConfig(parent);
+  // 1. Type-static rules (NodeTypeConfig)
   const childP = getParentingConfig(child);
-  if (!parentP.acceptsChildren) return false;
+  if (!canParentAcceptAnyChild(parent)) return false;
   if (childP.rootOnly) return false;
   const allowed = childP.allowedParentTypes;
   if (allowed !== null && !allowed.includes(parent.type)) return false;
 
-  // 2. Parent-side component flags (acceptsChildren: 'none' = read-only)
-  for (const key of PARENT_RESTRICTING_COMPONENTS) {
-    if (hasComponent(parent, key)) return false;
-  }
-
-  // 3. Component-anchored validators (insertion rules + relational checks)
+  // 2. Component-anchored validators (insertion rules + relational checks)
   for (const key of COMPONENTS_WITH_VALIDATORS) {
     if (
-      COMPONENT_CONFIG[key].validate!({
-        parent,
-        child,
-        getAncestors,
-        getDescendants,
-      })
+      componentValidatorBlocks(key, parent, child, getAncestors, getDescendants)
     ) {
       return false;
     }

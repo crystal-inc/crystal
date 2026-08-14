@@ -15,7 +15,7 @@ export function ModeSwitcher() {
   if (collections.size === 0) return null;
 
   return (
-    <div className="flex items-center gap-3 px-3 py-1">
+    <div className="pointer-events-auto flex items-center gap-3 px-3 py-1">
       {[...collections.entries()].map(([collectionId, collection]) => {
         const activeModeId = activeModes.get(collectionId);
         const collectionModes = collection.modeIds

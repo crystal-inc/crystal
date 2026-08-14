@@ -16,10 +16,18 @@ import {
   DEFAULT_TEXT_CREATION_PROPERTIES,
   TEXT_CREATION_PROPERTY_FIELD_CONFIG,
 } from '../../../src/nodes/text/textCreationProperties';
+import {
+  DEFAULT_FRAME_CREATION_PROPERTIES,
+  FRAME_CREATION_PROPERTY_FIELD_CONFIG,
+} from '../../../src/nodes/frame/frameCreationProperties';
 import type {
   CreationPropertyFieldDefinitions,
   DirectCreationInteraction,
 } from '../../../src/nodes/typeConfig/types';
+import {
+  FRAME_CREATION_PROPERTY_VIEWPORT_BOX,
+  RESPONSIVE_VIEWPORT_BOX_100,
+} from './_creationInteractionFixtures';
 
 interface OptionalCreationPropertiesFixture {
   readonly optionalProperty?: string;
@@ -43,19 +51,13 @@ function assertDefinitionTypeContracts(): void {
 
 void assertDefinitionTypeContracts;
 
-const VIEWPORT_BOX_BEHAVIOR = {
-  kind: 'viewport-box',
-  click: {
-    maxSize: { width: 100, height: 100 },
-    anchor: 'center',
-  },
-  drag: { geometry: 'bounds' },
-} satisfies DirectCreationInteraction;
-
 const SECTION_VIEWPORT_BOX_BEHAVIOR = {
   kind: 'viewport-box',
   click: {
-    maxSize: { width: 500, height: 500 },
+    size: {
+      kind: 'responsive-max',
+      maxSize: { width: 500, height: 500 },
+    },
     anchor: 'center',
   },
   drag: { geometry: 'bounds' },
@@ -84,18 +86,18 @@ const TEXT_BEHAVIOR = {
 } satisfies DirectCreationInteraction;
 
 const EXPECTED_CREATION_BEHAVIOR = {
-  frame: VIEWPORT_BOX_BEHAVIOR,
+  frame: FRAME_CREATION_PROPERTY_VIEWPORT_BOX,
   group: null,
-  rect: VIEWPORT_BOX_BEHAVIOR,
-  ellipse: VIEWPORT_BOX_BEHAVIOR,
-  polygon: VIEWPORT_BOX_BEHAVIOR,
-  star: VIEWPORT_BOX_BEHAVIOR,
+  rect: RESPONSIVE_VIEWPORT_BOX_100,
+  ellipse: RESPONSIVE_VIEWPORT_BOX_100,
+  polygon: RESPONSIVE_VIEWPORT_BOX_100,
+  star: RESPONSIVE_VIEWPORT_BOX_100,
   text: TEXT_BEHAVIOR,
   line: LINEAR_SEGMENT_BEHAVIOR,
   arrow: LINEAR_SEGMENT_BEHAVIOR,
   image: { kind: 'asset-placement' },
   path: null,
-  slice: VIEWPORT_BOX_BEHAVIOR,
+  slice: RESPONSIVE_VIEWPORT_BOX_100,
   section: SECTION_VIEWPORT_BOX_BEHAVIOR,
 } satisfies Record<NodeType, DirectCreationInteraction>;
 
@@ -135,31 +137,34 @@ describe('NODE_TYPE_DEFINITIONS', () => {
     expect(NODE_TYPE_DEFINITIONS.text.geometry.primitive).toBe('none');
   });
 
-  it('rect, ellipse, polygon, star, frame, and slice use viewport-box creation', () => {
+  it('rect, ellipse, polygon, star, and slice use responsive viewport-box creation', () => {
     for (const type of [
       'rect',
       'ellipse',
       'polygon',
       'star',
-      'frame',
       'slice',
     ] as const) {
-      expect(NODE_TYPE_DEFINITIONS[type].creation.interaction).toEqual({
-        kind: 'viewport-box',
-        click: {
-          maxSize: { width: 100, height: 100 },
-          anchor: 'center',
-        },
-        drag: { geometry: 'bounds' },
-      });
+      expect(NODE_TYPE_DEFINITIONS[type].creation.interaction).toEqual(
+        RESPONSIVE_VIEWPORT_BOX_100,
+      );
     }
+  });
+
+  it('frame uses creation properties for viewport-box click size', () => {
+    expect(NODE_TYPE_DEFINITIONS.frame.creation.interaction).toEqual(
+      FRAME_CREATION_PROPERTY_VIEWPORT_BOX,
+    );
   });
 
   it('section uses viewport-box creation with a 500x500 click maximum', () => {
     expect(NODE_TYPE_DEFINITIONS.section.creation.interaction).toEqual({
       kind: 'viewport-box',
       click: {
-        maxSize: { width: 500, height: 500 },
+        size: {
+          kind: 'responsive-max',
+          maxSize: { width: 500, height: 500 },
+        },
         anchor: 'center',
       },
       drag: { geometry: 'bounds' },
@@ -232,7 +237,9 @@ describe('NODE_TYPE_DEFINITIONS', () => {
   });
 
   it('section uses label-only hover behavior', () => {
-    expect(NODE_TYPE_DEFINITIONS.section.parenting.hoverBehavior).toBe('label-only');
+    expect(NODE_TYPE_DEFINITIONS.section.parenting.hoverBehavior).toBe(
+      'label-only',
+    );
   });
 
   it('non-container types default to body hover behavior', () => {
@@ -257,7 +264,9 @@ describe('NODE_TYPE_DEFINITIONS', () => {
   });
 
   it('group hides its child container labels (like frame-in-frame)', () => {
-    expect(NODE_TYPE_DEFINITIONS.group.display.hidesChildContainerLabels).toBe(true);
+    expect(NODE_TYPE_DEFINITIONS.group.display.hidesChildContainerLabels).toBe(
+      true,
+    );
   });
 
   it('defines wrapping behavior independently from direct creation', () => {
@@ -272,10 +281,22 @@ describe('NODE_TYPE_DEFINITIONS', () => {
   });
 
   it('wires Text property memory to its canonical baseline and descriptors', () => {
-    const propertyMemory =
-      NODE_TYPE_DEFINITIONS.text.creation.propertyMemory;
+    const propertyMemory = NODE_TYPE_DEFINITIONS.text.creation.propertyMemory;
 
     expect(propertyMemory.baseline).toBe(DEFAULT_TEXT_CREATION_PROPERTIES);
     expect(propertyMemory.fields).toBe(TEXT_CREATION_PROPERTY_FIELD_CONFIG);
+    expect(propertyMemory.capture).toEqual({ kind: 'external' });
+  });
+
+  it('wires frame property memory to its canonical baseline and descriptors', () => {
+    const propertyMemory = NODE_TYPE_DEFINITIONS.frame.creation.propertyMemory;
+
+    expect(propertyMemory.baseline).toBe(DEFAULT_FRAME_CREATION_PROPERTIES);
+    expect(propertyMemory.fields).toBe(FRAME_CREATION_PROPERTY_FIELD_CONFIG);
+    expect(propertyMemory.capture.kind).toBe('node-snapshot');
+  });
+
+  it('keeps non-sticky node types without property memory', () => {
+    expect(NODE_TYPE_DEFINITIONS.rect.creation.propertyMemory).toBeNull();
   });
 });

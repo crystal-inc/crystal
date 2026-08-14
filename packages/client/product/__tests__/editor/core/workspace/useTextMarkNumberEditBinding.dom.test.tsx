@@ -1,5 +1,4 @@
 /** @jest-environment jsdom */
-import React from 'react';
 import {
   act,
   cleanup,
@@ -44,7 +43,10 @@ function fontSize(
   const doc = textFragmentToPmJson(fragment);
   const paragraph = doc.content?.[0];
   const run = paragraph?.content?.[0];
-  const mark = run?.marks?.find((candidate) => candidate.type === 'fontSize');
+  const mark = run?.marks?.find(
+    (candidate: { type: string; attrs?: Record<string, unknown> }) =>
+      candidate.type === 'fontSize',
+  );
   return mark?.attrs?.value as number | undefined;
 }
 

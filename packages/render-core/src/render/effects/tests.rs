@@ -650,7 +650,7 @@ use std::path::PathBuf;
         assert_eq!(painted_outset_per_side(&s), [0.0, 14.0, 44.0, 14.0]);
 
         // Inner shadow is SrcIn-clipped to the silhouette; backgroundBlur
-        // paints in the screen-space backdrop pass — neither reaches outward.
+        // draws only inside the silhouette — neither reaches outward.
         let mut s = filled_rect(0.0, 0.0, 10.0, 10.0, RED);
         s.effects = vec![inner_shadow(BLACK, (10.0, 10.0), 20.0, 5.0)];
         assert_eq!(painted_outset_per_side(&s), [0.0; 4]);
@@ -1141,7 +1141,7 @@ use std::path::PathBuf;
         assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    // ── (C.6) backgroundBlur: the screen-space backdrop pass ─────────────────
+    // ── backgroundBlur: a backdrop filter over the tile content beneath it ───
 
     fn background_blur(radius: f32) -> Effect {
         Effect {
@@ -1163,31 +1163,57 @@ use std::path::PathBuf;
         s
     }
 
-    /// Paint a 384² screen with a SHARP vertical color boundary (left half blue,
-    /// right half red) at world x = `seam`, then run the backdrop pass over
-    /// `pool`. Returns the surface for pixel probing. Identity viewport (factor 1,
-    /// no pan) so world == device.
+    /// Paint a 384² surface with a SHARP vertical color boundary (left half
+    /// blue, right half red) at world x = `seam`, then run the ORDINARY paint
+    /// walk over `pool` on top of it. That is the whole point of the design: a
+    /// backgroundBlur node frosts whatever is already on the surface when the
+    /// walk reaches it, so the seam here stands in for scene content painted
+    /// earlier in the same walk. Identity transform (factor 1) so world == device.
     fn backdrop_over_split(pool: &ShapesPool, seam: f32) -> Surface {
-        let mut surface = surfaces::raster_n32_premul((384, 384)).expect("raster surface");
-        let canvas = surface.canvas();
-        canvas.clear(Color::TRANSPARENT);
-        // Left half blue, right half red — the SHARP backdrop the blur must smear.
-        let mut blue = Paint::default();
-        blue.set_color(Color::BLUE);
-        canvas.draw_rect(Rect::new(0.0, 0.0, seam, 384.0), &blue);
-        let mut red = Paint::default();
-        red.set_color(Color::RED);
-        canvas.draw_rect(Rect::new(seam, 0.0, 384.0, 384.0), &red);
+        paint_over_split(pool, seam, &skia_safe::Matrix::new_identity(), 1.0, 384)
+    }
 
-        let ids: Vec<u32> = pool.effect_node_ids().collect();
-        draw_backdrop_pass(canvas, pool, &Modifiers::new(), &test_viewport(), &ids);
+    fn paint_over_split(
+        pool: &ShapesPool,
+        seam: f32,
+        base: &skia_safe::Matrix,
+        factor: f32,
+        size: i32,
+    ) -> Surface {
+        let mut surface = surfaces::raster_n32_premul((size, size)).expect("raster surface");
+        {
+            let canvas = surface.canvas();
+            canvas.clear(Color::TRANSPARENT);
+            let mut blue = Paint::default();
+            blue.set_color(Color::BLUE);
+            canvas.draw_rect(Rect::new(0.0, 0.0, seam, size as f32), &blue);
+            let mut red = Paint::default();
+            red.set_color(Color::RED);
+            canvas.draw_rect(Rect::new(seam, 0.0, size as f32, size as f32), &red);
+
+            let roots: Vec<u32> = pool
+                .children_of(crate::scene::shapes_pool::ROOT_PARENT)
+                .to_vec();
+            crate::render::paint::paint_export_root_slice(
+                canvas,
+                pool,
+                &Modifiers::new(),
+                &crate::render::EmptyImageProvider,
+                &crate::render::instances::EmptyInstanceProvider,
+                &crate::text::fonts::FontStore::new(),
+                &crate::render::text::EmptyTextLayoutProvider,
+                &roots,
+                base,
+                factor,
+            );
+        }
         surface
     }
 
     #[test]
-    fn backdrop_pass_blurs_the_screen_beneath_a_translucent_node() {
+    fn background_blur_frosts_the_content_already_painted_beneath_it() {
         // A translucent node (50% white fill) over a SHARP blue|red seam at x=192,
-        // backgroundBlur radius 40 → σ = 20. After the pass, the seam UNDER the
+        // backgroundBlur radius 40 → σ = 20. After the walk, the seam UNDER the
         // node must be a SMOOTH gradient (blue and red bleed across it) instead of
         // a hard edge — that is the whole observable effect.
         let mut pool = ShapesPool::new();
@@ -1195,32 +1221,25 @@ use std::path::PathBuf;
         pool.upsert(backdrop_node(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80, 40.0));
         let mut surface = backdrop_over_split(&pool, 192.0);
 
-        // ON the seam, deep inside the node (y=192): the blurred backdrop mixes
-        // blue + red → both channels are substantial (a sharp seam would be pure
-        // blue OR pure red here). The 50% white fill lifts both channels further.
-        let on_seam = read_px(&mut surface, 192, 192);
+        // Each probe is compared against a CONTROL on its own side, deep enough
+        // inside the node to sit beyond the blur's reach. An absolute threshold
+        // cannot work here: the node's own 50% white fill already puts both
+        // channels well above any fixed floor, so a test that only checked
+        // "R and B are both high" would pass with the frost switched off
+        // entirely. What only frosting can produce is a DIFFERENCE between a
+        // pixel near the seam and one far from it on the same side.
+        let near_left = read_px(&mut surface, 187, 192);
+        let far_left = read_px(&mut surface, 110, 192);
+        let near_right = read_px(&mut surface, 197, 192);
+        let far_right = read_px(&mut surface, 274, 192);
         assert!(
-            on_seam[0] > 60 && on_seam[2] > 60,
-            "seam under the node mixes red+blue (blurred): {on_seam:?}",
+            i16::from(near_left[0]) - i16::from(far_left[0]) > 30,
+            "red bleeds LEFT across the seam: near {near_left:?} vs far {far_left:?}",
         );
-
-        // 30 px LEFT of the seam (x=162), inside the node: a sharp backdrop would
-        // be pure blue (R≈0); the blur bleeds red in → R is clearly non-zero.
-        let left = read_px(&mut surface, 162, 192);
-        assert!(left[0] > 25, "blur bled red into the blue side under the node: {left:?}");
-
-        // 30 px RIGHT of the seam (x=222), inside the node: blur bleeds blue in.
-        let right = read_px(&mut surface, 222, 192);
-        assert!(right[2] > 25, "blur bled blue into the red side under the node: {right:?}");
-    }
-
-    #[test]
-    fn backdrop_pass_leaves_the_screen_outside_the_node_sharp() {
-        // The pass must ONLY affect the region under the node — outside its
-        // silhouette the seam stays a hard edge.
-        let mut pool = ShapesPool::new();
-        pool.upsert(backdrop_node(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80, 40.0));
-        let mut surface = backdrop_over_split(&pool, 192.0);
+        assert!(
+            i16::from(near_right[2]) - i16::from(far_right[2]) > 30,
+            "blue bleeds RIGHT across the seam: near {near_right:?} vs far {far_right:?}",
+        );
 
         // Far ABOVE the node (y=20, well outside [92,292] vertically), 5 px left
         // of the seam: untouched → pure blue.
@@ -1232,37 +1251,71 @@ use std::path::PathBuf;
     }
 
     #[test]
-    fn backdrop_pass_is_a_noop_without_a_backdrop_node() {
-        // A scene whose only effect node is a plain layer blur (not background)
-        // draws ZERO backdrops — the regression guard that the pass is selective.
-        let mut pool = ShapesPool::new();
-        let mut s = filled_rect(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80);
-        s.effects = vec![layer_blur(40.0)];
-        pool.upsert(s);
-
-        let mut surface = surfaces::raster_n32_premul((384, 384)).expect("raster surface");
-        surface.canvas().clear(Color::TRANSPARENT);
-        let ids: Vec<u32> = pool.effect_node_ids().collect();
-        let drawn = draw_backdrop_pass(
-            surface.canvas(),
-            &pool,
-            &Modifiers::new(),
-            &test_viewport(),
-            &ids,
+    fn a_frosted_node_never_takes_the_fused_blur_shortcut() {
+        // Fusion rides the layer-blur σ on the FILL paint instead of opening a
+        // layer. That is invisible for an ordinary blurred chip, but a frosted
+        // node ALSO opens a backdrop layer — fusing would blur the fills while
+        // leaving the frost sharp, whereas the layered route blurs both. One
+        // document must not render two ways depending on which route it takes.
+        let mut s = filled_rect(0.0, 0.0, 100.0, 100.0, 0xFFFFFFFF);
+        s.effects = vec![layer_blur(10.0)];
+        assert!(
+            fused_leaf_blur_sigma(&s, false, f32::INFINITY).is_some(),
+            "a plain blurred leaf still fuses",
         );
-        assert_eq!(drawn, 0, "a layer-blur-only scene has no backdrop nodes");
+
+        s.effects = vec![layer_blur(10.0), background_blur(10.0)];
+        assert_eq!(
+            fused_leaf_blur_sigma(&s, false, f32::INFINITY),
+            None,
+            "adding a backgroundBlur forces the layered route",
+        );
     }
 
     #[test]
-    fn backdrop_pass_ignores_a_node_hidden_by_an_invisible_ancestor() {
-        // P0 AUDIT FIX #5: the tile paint walk cascades ancestor `visible` for
-        // free — `paint_subtree` early-returns on an invisible node BEFORE
-        // recursing, so an invisible ancestor's whole subtree is never
-        // visited. The backdrop pass is a SEPARATE screen-space pass that
-        // iterates the flat backdrop-node bucket directly (not a top-down
-        // tree walk), so it must replicate that cascade explicitly. A
-        // backdrop node parented under an invisible ancestor must draw
-        // NOTHING — pixel-identical to a scene where the node doesn't exist.
+    fn only_a_background_blur_occupies_the_behind_body_scope() {
+        // The selectivity guard, asked through the seam the paint walk uses: a
+        // layer blur changes the node's OWN pixels and belongs to a different
+        // scope, so asking `BehindBody` for it must open nothing.
+        let mut layer_only = filled_rect(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80);
+        layer_only.effects = vec![layer_blur(40.0)];
+        let layer_eff = Modifiers::new().effective_local(&layer_only);
+        let mut surface = surfaces::raster_n32_premul((8, 8)).expect("raster surface");
+        assert_eq!(
+            push_effect_layers_at(
+                surface.canvas(),
+                &layer_only,
+                &layer_eff,
+                EffectScope::BehindBody,
+                f32::INFINITY,
+                None,
+            ),
+            0,
+            "a layer-blur-only node opens nothing behind its body",
+        );
+
+        let frosted = backdrop_node(92.0, 92.0, 200.0, 200.0, 0xFFFFFF80, 40.0);
+        let frosted_eff = Modifiers::new().effective_local(&frosted);
+        let pushed = push_effect_layers_at(
+            surface.canvas(),
+            &frosted,
+            &frosted_eff,
+            EffectScope::BehindBody,
+            f32::INFINITY,
+            None,
+        );
+        assert_eq!(pushed, 2, "a backgroundBlur node opens its clip + layer");
+        for _ in 0..pushed {
+            surface.canvas().restore();
+        }
+    }
+
+    #[test]
+    fn background_blur_under_an_invisible_ancestor_frosts_nothing() {
+        // The walk early-returns on an invisible node BEFORE recursing, so an
+        // invisible ancestor hides its whole subtree — including the frost. Under
+        // the old screen-space pass this cascade had to be re-implemented by hand;
+        // here it is structural, and this test pins that it stays so.
         let mut pool = ShapesPool::new();
         let mut hidden_parent = filled_rect(0.0, 0.0, 400.0, 400.0, 0);
         hidden_parent.id = 1;
@@ -1274,31 +1327,10 @@ use std::path::PathBuf;
         node.parent = 1;
         pool.upsert(node);
 
-        // Build the sharp blue|red split surface directly (NOT via
-        // `backdrop_over_split`, which already invokes `draw_backdrop_pass`
-        // once internally — this test needs exactly ONE call so the `drawn`
-        // count is a precise proof).
-        let mut surface = surfaces::raster_n32_premul((384, 384)).expect("raster surface");
-        let canvas = surface.canvas();
-        canvas.clear(Color::TRANSPARENT);
-        let mut blue = Paint::default();
-        blue.set_color(Color::BLUE);
-        canvas.draw_rect(Rect::new(0.0, 0.0, 192.0, 384.0), &blue);
-        let mut red = Paint::default();
-        red.set_color(Color::RED);
-        canvas.draw_rect(Rect::new(192.0, 0.0, 384.0, 384.0), &red);
+        let mut surface = backdrop_over_split(&pool, 192.0);
 
-        // Zero backdrop nodes actually drew — the precise, cheap proof (the
-        // `drawn` telemetry contract already documented on `draw_backdrop_pass`).
-        let ids: Vec<u32> = pool.effect_node_ids().collect();
-        let drawn = draw_backdrop_pass(canvas, &pool, &Modifiers::new(), &test_viewport(), &ids);
-        assert_eq!(drawn, 0, "a backdrop node under an invisible ancestor must not draw");
-
-        // Pixel proof: the seam stays SHARP everywhere the node would have
-        // frosted it — same probe points as
-        // `backdrop_pass_blurs_the_screen_beneath_a_translucent_node` (which
-        // proves the blur DOES bleed color across the seam for a VISIBLE
-        // node), but here — with the ancestor hidden — no frost/bleed at all.
+        // The seam stays SHARP everywhere the node would have frosted it — the
+        // same probe points the positive test uses.
         let left = read_px(&mut surface, 162, 192);
         assert_eq!(left, [0, 0, 255, 255], "no frost: 30px left of seam stays pure blue: {left:?}");
         let right = read_px(&mut surface, 222, 192);
@@ -1306,36 +1338,263 @@ use std::path::PathBuf;
     }
 
     #[test]
-    fn backdrop_pass_respects_pan_and_zoom() {
-        // Under a 2× zoom + a world pan, the frosted region must follow the node
-        // to its on-screen position (the device CTM lines it up with the blit).
+    fn background_blur_follows_the_node_transform() {
+        // The frost is painted inside the node's own matrix scope, so it lands
+        // wherever the walk places the node — no separate device CTM to keep in
+        // step with the blit.
         let mut pool = ShapesPool::new();
         // Small node at world (40,40) 40×40, radius 20.
         pool.upsert(backdrop_node(40.0, 40.0, 40.0, 40.0, 0xFFFFFF80, 20.0));
 
-        let mut surface = surfaces::raster_n32_premul((512, 512)).expect("raster surface");
-        let canvas = surface.canvas();
-        canvas.clear(Color::TRANSPARENT);
-        // Sharp blue|red seam at DEVICE x=180 (independent of the node's world pos).
-        let mut blue = Paint::default();
-        blue.set_color(Color::BLUE);
-        canvas.draw_rect(Rect::new(0.0, 0.0, 180.0, 512.0), &blue);
-        let mut red = Paint::default();
-        red.set_color(Color::RED);
-        canvas.draw_rect(Rect::new(180.0, 0.0, 512.0, 512.0), &red);
-
-        // factor 2 (scale 2, dpr 1), pan world (50, 50). Node world (40..80, 40..80)
+        // factor 2 (scale 2), pan world (50, 50). Node world (40..80, 40..80)
         // → device: x = (40+50)*2 = 180 .. (80+50)*2 = 260; y = 180 .. 260. So the
         // node's device box is [180,260]² — its LEFT edge sits ON the seam (180).
-        let vp = Viewport { tx: 50.0, ty: 50.0, scale: 2.0, dpr: 1.0, surface_w: 512.0, surface_h: 512.0 };
-        let ids: Vec<u32> = pool.effect_node_ids().collect();
-        let drawn = draw_backdrop_pass(canvas, &pool, &Modifiers::new(), &vp, &ids);
-        assert_eq!(drawn, 1, "the backdrop node drew at its panned/zoomed position");
+        let base = skia_safe::Matrix::scale((2.0, 2.0))
+            * skia_safe::Matrix::translate((50.0, 50.0));
+        let mut surface = paint_over_split(&pool, 180.0, &base, 2.0, 512);
 
-        // Inside the node, just RIGHT of the seam (device x=190, y=220): the node
-        // covers it (red backdrop) and the blur bleeds blue from the seam → B>0.
-        // Without the pan/zoom-aware CTM the node would be elsewhere and this
-        // pixel would stay pure red (B==0).
-        let inside = read_px(&mut surface, 190, 220);
-        assert!(inside[2] > 20, "frosted region tracks pan+zoom (blue bled in): {inside:?}");
+        // Inside the node, just right of the seam, against a control deeper in
+        // where the blur cannot reach. The node's own 50% white fill puts blue at
+        // 128 everywhere it covers, so an absolute floor here would hold with the
+        // frost switched off; only the near-vs-far DIFFERENCE is something the
+        // frost alone produces, and it appears only if the frost landed where the
+        // node's matrix put it.
+        let near_seam = read_px(&mut surface, 190, 220);
+        let deep_inside = read_px(&mut surface, 250, 220);
+        assert!(
+            i16::from(near_seam[2]) - i16::from(deep_inside[2]) > 20,
+            "the frost follows the node transform, so blue bleeds in only near the seam: \
+             near {near_seam:?} vs deep {deep_inside:?}",
+        );
+    }
+
+    // ── EFFECT POLICY MATRIX ─────────────────────────────────────────────────
+    //
+    // One row per effect kind, covering the decisions that are spread across the
+    // paint walk, the reach budget, the tile bleed budget, the blur-fusion fast
+    // path and the PDF emitter. Each of those sites answers for one kind in its
+    // own file, so nothing today shows them together and nothing forces a new
+    // kind to answer them all — a kind simply omitted from a site compiles and
+    // silently does nothing there.
+    //
+    // The table is built through an EXHAUSTIVE match, so a fifth kind cannot be
+    // added without stating its answers here, and the assertions read them back
+    // from the real functions rather than from a copy of their logic.
+
+    #[derive(Debug, PartialEq)]
+    struct EffectPolicy {
+        /// Widens the node's painted bounds, so tiles around it must schedule.
+        widens_painted_bounds: bool,
+        /// Reads or writes past the tile edge, so the bake needs a bleed margin.
+        claims_tile_bleed: bool,
+        /// Forces the layered blur route instead of the fused-fill shortcut.
+        blocks_blur_fusion: bool,
+        /// Still means the same thing when baked into an isolated offscreen
+        /// surface — the component-instance snapshot.
+        survives_isolation: bool,
+        /// What the vector PDF emitter does with a node carrying it.
+        pdf: PdfOutcome,
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum PdfOutcome {
+        Vector,
+        Rasterize,
+        /// Body emits as vector; the effect itself is lost and reported.
+        VectorWithoutEffect,
+    }
+
+    const ALL_EFFECT_KINDS: [EffectKind; 4] = [
+        EffectKind::DropShadow,
+        EffectKind::InnerShadow,
+        EffectKind::Blur,
+        EffectKind::BackgroundBlur,
+    ];
+
+    fn expected_policy(kind: EffectKind) -> EffectPolicy {
+        match kind {
+            // Casts outside the silhouette and is a geometric filter Skia
+            // evaluates from the path, so it needs bounds but no margin.
+            EffectKind::DropShadow => EffectPolicy {
+                widens_painted_bounds: true,
+                claims_tile_bleed: false,
+                blocks_blur_fusion: true,
+                survives_isolation: true,
+                pdf: PdfOutcome::Rasterize,
+            },
+            // SrcIn-clipped to the silhouette — never leaves the box.
+            EffectKind::InnerShadow => EffectPolicy {
+                widens_painted_bounds: false,
+                claims_tile_bleed: false,
+                blocks_blur_fusion: true,
+                survives_isolation: true,
+                pdf: PdfOutcome::Rasterize,
+            },
+            // Writes its 3σ tail outside the box AND samples the scratch.
+            EffectKind::Blur => EffectPolicy {
+                widens_painted_bounds: true,
+                claims_tile_bleed: true,
+                blocks_blur_fusion: false,
+                survives_isolation: true,
+                pdf: PdfOutcome::Rasterize,
+            },
+            // Draws only inside the silhouette, but READS the backdrop past it.
+            EffectKind::BackgroundBlur => EffectPolicy {
+                widens_painted_bounds: false,
+                claims_tile_bleed: true,
+                blocks_blur_fusion: true,
+                // Reads the page behind the node, which an isolated snapshot
+                // surface does not contain — such a variant is kept off the
+                // snapshot path and painted inline instead.
+                survives_isolation: false,
+                pdf: PdfOutcome::VectorWithoutEffect,
+            },
+        }
+    }
+
+    fn effect_of(kind: EffectKind, radius: f32) -> Effect {
+        match kind {
+            EffectKind::DropShadow => drop_shadow(0x000000FF, (0.0, 0.0), radius, 0.0),
+            EffectKind::InnerShadow => inner_shadow(0x000000FF, (0.0, 0.0), radius, 0.0),
+            EffectKind::Blur => layer_blur(radius),
+            EffectKind::BackgroundBlur => background_blur(radius),
+        }
+    }
+
+    fn actual_policy(kind: EffectKind) -> EffectPolicy {
+        let mut node = filled_rect(0.0, 0.0, 100.0, 100.0, 0xFFFFFFFF);
+        node.effects = vec![effect_of(kind, 40.0)];
+
+        let outset = painted_outset_per_side(&node);
+        let mut pool = ShapesPool::new();
+        pool.upsert(node.clone());
+        let bleed = crate::render::engine::tile_bleed_bucket(
+            &pool,
+            &std::collections::HashSet::from([node.id]),
+            1.0,
+        );
+
+        // Fusion is only ever offered to a leaf carrying ONE layer blur, so the
+        // question is whether adding this kind alongside it forces the layered
+        // route. The layer blur is the fusion SUBJECT, so it is not added twice
+        // — stacked blurs decline fusion on their own, which would otherwise
+        // report every kind as blocking.
+        let mut fusable = filled_rect(0.0, 0.0, 100.0, 100.0, 0xFFFFFFFF);
+        fusable.effects = if kind == EffectKind::Blur {
+            vec![layer_blur(10.0)]
+        } else {
+            vec![layer_blur(10.0), effect_of(kind, 10.0)]
+        };
+
+        EffectPolicy {
+            widens_painted_bounds: outset.iter().any(|side| *side > 0.0),
+            claims_tile_bleed: bleed > 0,
+            blocks_blur_fusion: fused_leaf_blur_sigma(&fusable, false, f32::INFINITY).is_none(),
+            survives_isolation: !node
+                .effects
+                .iter()
+                .any(crate::render::effects::requires_live_backdrop),
+            pdf: match crate::export::pdf::effect_disposition(&node) {
+                crate::export::pdf::EffectDisposition::Plain => PdfOutcome::Vector,
+                crate::export::pdf::EffectDisposition::Rasterize => PdfOutcome::Rasterize,
+                crate::export::pdf::EffectDisposition::VectorWithoutEffect => {
+                    PdfOutcome::VectorWithoutEffect
+                }
+            },
+        }
+    }
+
+    #[test]
+    fn every_effect_kind_answers_every_policy_question() {
+        for kind in ALL_EFFECT_KINDS {
+            assert_eq!(
+                actual_policy(kind),
+                expected_policy(kind),
+                "policy drift for {kind:?}",
+            );
+        }
+    }
+
+    // ── EFFECT CONTEXT MATRIX ────────────────────────────────────────────────
+    //
+    // The same node must render in every context that paints one: an ordinary
+    // tile, a variant snapshot (what every instance blits) and an offscreen
+    // export. An effect whose body is reachable in one context but not another
+    // is exactly how a frosted instance became an empty hole while its model,
+    // bounds and inspector all stayed correct.
+
+    const BODY: u32 = 0x3366CCFF;
+
+    fn body_pixel_in_tile(node: &Shape) -> [u8; 4] {
+        let mut pool = ShapesPool::new();
+        pool.upsert(node.clone());
+        let mut surface = tile_surface(&pool, (0, 0), &test_viewport());
+        read_px(&mut surface, 50, 50)
+    }
+
+    fn body_pixel_in_snapshot(node: &Shape) -> [u8; 4] {
+        let mut pool = ShapesPool::new();
+        pool.upsert(node.clone());
+        let mut surface = surfaces::raster_n32_premul((100, 100)).expect("snapshot surface");
+        crate::render::paint::snapshot_variant(
+            surface.canvas(),
+            &pool,
+            &Modifiers::new(),
+            &crate::render::EmptyImageProvider,
+            &crate::text::fonts::FontStore::new(),
+            node.id,
+            node.x,
+            node.y,
+            1.0,
+            None,
+            &crate::render::text::EmptyTextLayoutProvider,
+        );
+        read_px(&mut surface, 50, 50)
+    }
+
+    fn body_pixel_in_export(node: &Shape) -> [u8; 4] {
+        let mut pool = ShapesPool::new();
+        pool.upsert(node.clone());
+        let mut surface = surfaces::raster_n32_premul((100, 100)).expect("export surface");
+        crate::render::paint::paint_export_roots(
+            surface.canvas(),
+            &pool,
+            &Modifiers::new(),
+            &crate::render::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &crate::text::fonts::FontStore::new(),
+            &crate::render::text::EmptyTextLayoutProvider,
+            &[node.id],
+            &skia_safe::Matrix::new_identity(),
+            1.0,
+            Color::TRANSPARENT,
+        );
+        read_px(&mut surface, 50, 50)
+    }
+
+    #[test]
+    fn every_effect_kind_renders_its_body_in_every_context() {
+        for kind in ALL_EFFECT_KINDS {
+            let mut node = filled_rect(0.0, 0.0, 100.0, 100.0, BODY);
+            node.effects = vec![effect_of(kind, 8.0)];
+            for (context, pixel) in [
+                ("tile", body_pixel_in_tile(&node)),
+                ("snapshot", body_pixel_in_snapshot(&node)),
+                ("export", body_pixel_in_export(&node)),
+            ] {
+                assert!(
+                    pixel[3] > 200,
+                    "{kind:?} rendered no body in the {context} context: {pixel:?}",
+                );
+                let want = [0x33, 0x66, 0xCC, 255];
+                let drift = (0..4)
+                    .map(|c| (pixel[c] as i16 - want[c] as i16).abs())
+                    .max()
+                    .unwrap_or(0);
+                assert!(
+                    drift <= 24,
+                    "{kind:?} body colour in the {context} context: {pixel:?} vs {want:?}",
+                );
+            }
+        }
     }

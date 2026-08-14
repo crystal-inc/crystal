@@ -1,3 +1,4 @@
+import { actionFailure, recordAction } from "../actionTrace.ts";
 import {
   performAndReleaseInputActions,
   type InputProgramTransport,
@@ -451,6 +452,9 @@ export function createMac2InputTransport(
 ): InputProgramTransport {
   return {
     key: "macos-w3c",
+    validate(program: InputProgram): void {
+      routeMac2InputProgram(program);
+    },
     async perform(
       program: InputProgram,
       attempt?: InputReleaseFailureAttempt,
@@ -463,4 +467,46 @@ export function createMac2InputTransport(
       await performExtension(driver, route);
     },
   };
+}
+
+/**
+ * Click a control the driver can NAME, rather than a point.
+ *
+ * The command vocabulary lives here with the rest of the Mac2 transport, so the
+ * layers above stay free of driver strings.
+ *
+ * Recorded in the action trace like every other input, because a failure has to
+ * be readable from the evidence: a control activated by name has no coordinates,
+ * and stating that is the point — it says where the click went (to an element,
+ * not a point) instead of leaving the step missing entirely.
+ */
+export async function clickMac2ControlById(
+  driver: WebdriverIO.Browser,
+  elementId: string,
+): Promise<void> {
+  const trace = {
+    id: "click",
+    gesture: "click",
+    transport: "macos-w3c",
+    sources: [],
+    geometry: [],
+    durationMs: 0,
+    heldKeys: [],
+  } as const;
+  try {
+    await driver.execute("macos: click", { elementId });
+  } catch (error: unknown) {
+    recordAction({
+      ...trace,
+      outcome: "failed",
+      error: actionFailure(error),
+      nativeDispatchLog: [`macos: click ${elementId}`],
+    });
+    throw error;
+  }
+  recordAction({
+    ...trace,
+    outcome: "succeeded",
+    nativeDispatchLog: [`macos: click ${elementId}`],
+  });
 }

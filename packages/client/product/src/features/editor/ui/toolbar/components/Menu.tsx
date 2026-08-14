@@ -1,20 +1,28 @@
 import {
   useState,
   useCallback,
+  useId,
   createContext,
   use,
   Children,
   isValidElement,
   type ReactNode,
   type ReactElement,
-} from "react";
-import { FloatingPortal, useOverlay } from "@repo/ui-kit/overlays";
-import { ChevronDown } from "@repo/ui-kit/icons";
-import { Glass } from "@repo/ui-kit/containers/Glass";
-import { cn } from "@repo/ui-kit/utils/cn";
-import { useToolbarContext } from "../context/ToolbarContext";
-import { useLongPress } from "../hooks/useLongPress";
-import { SelectionBubble } from "./SelectionBubble";
+} from 'react';
+import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
+import { ChevronDown } from '@repo/ui-kit/icons';
+import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
+import { cn } from '@repo/ui-kit/utils/cn';
+import { useToolbarContext } from '../context/ToolbarContext';
+import { useLongPress } from '../hooks/useLongPress';
+import { SelectionBubble } from './SelectionBubble';
+import {
+  TOOLBAR_MENU_GAP,
+  TOOLBAR_SURFACE_PADDING_CLASS_NAME,
+  TOOLBAR_SURFACE_RADIUS,
+  TOOLBAR_SURFACE_VERTICAL_INSET,
+  toolbarControlGeometryClassName,
+} from '../metrics';
 
 // --- Menu Context (for children in dropdown mode) ---
 
@@ -84,14 +92,50 @@ function ToolbarMenuRoot({
   children,
   className,
 }: ToolbarMenuProps) {
-  const { state } = useToolbarContext();
-  const [open, setOpen] = useState(false);
+  const {
+    state,
+    actions: { setOpenMenuId },
+  } = useToolbarContext();
+  const menuId = useId();
   const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null);
+  const open = state.openMenuId === menuId;
+  const isCompact = state.variant === 'compact';
+  const isUnifiedHorizontal =
+    state.orientation === 'horizontal' && state.variant === 'default';
 
-  const closeMenu = useCallback(() => setOpen(false), []);
+  const toolbarSurface = isUnifiedHorizontal
+    ? (triggerEl?.closest<HTMLElement>('[data-floating-container]') ?? null)
+    : null;
+  const menuRoot = triggerEl?.parentElement ?? null;
+  const alignsToolbarStart =
+    toolbarSurface !== null && toolbarSurface.firstElementChild === menuRoot;
+  const alignsToolbarEnd =
+    toolbarSurface !== null && toolbarSurface.lastElementChild === menuRoot;
+  const alignsToolbarEdge = alignsToolbarStart || alignsToolbarEnd;
+  const overlayAnchor = alignsToolbarEdge ? toolbarSurface : triggerEl;
+  const overlayGap = isUnifiedHorizontal
+    ? TOOLBAR_MENU_GAP +
+      (alignsToolbarEdge ? 0 : TOOLBAR_SURFACE_VERTICAL_INSET)
+    : undefined;
+  const overlayPlacement =
+    state.orientation !== 'horizontal'
+      ? 'right-start'
+      : alignsToolbarEnd
+        ? 'top-end'
+        : 'top-start';
+  const overlayAlignment = alignsToolbarStart
+    ? 'surface-start'
+    : alignsToolbarEnd
+      ? 'surface-end'
+      : 'trigger-start';
+
+  const closeMenu = useCallback(() => setOpenMenuId(null), [setOpenMenuId]);
 
   const { handleMouseDown, handleMouseUp, didLongPress } = useLongPress(
-    useCallback(() => setOpen((prev) => !prev), []),
+    useCallback(
+      () => setOpenMenuId(open ? null : menuId),
+      [menuId, open, setOpenMenuId],
+    ),
   );
 
   // Horizontal toolbar opens the menu above its trigger; vertical opens to the
@@ -99,62 +143,61 @@ function ToolbarMenuRoot({
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open,
     onOpenChange: (o) => {
-      if (!o) setOpen(false);
+      if (!o) closeMenu();
     },
-    anchor: triggerEl,
-    placement: state.orientation === "horizontal" ? "top-start" : "right-start",
-    role: "menu",
+    anchor: overlayAnchor,
+    placement: overlayPlacement,
+    role: 'menu',
+    gap: overlayGap,
   });
 
-  const handleClick = useCallback(() => {
+  const handleClick = () => {
     if (didLongPress.current) return;
+    closeMenu();
     onPrimaryClick?.();
-  }, [onPrimaryClick, didLongPress]);
+  };
 
-  const handleChevronClick = useCallback((e: React.MouseEvent) => {
+  const handleChevronClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setOpen((prev) => !prev);
-  }, []);
+    setOpenMenuId(open ? null : menuId);
+  };
 
   const { trigger, items } = extractSlots(children);
-  const isCompact = state.variant === "compact";
-  const isUnifiedHorizontal =
-    state.orientation === "horizontal" && state.variant === "default";
   const ownsSelection =
-    isUnifiedHorizontal && active && state.selectionOwner === "tool";
+    isUnifiedHorizontal && active && state.selectionOwner === 'tool';
 
   return (
-    <div className="relative flex items-center">
+    <div className='relative flex items-center'>
       <div
         ref={setTriggerEl}
         className={cn(
-          "relative flex items-center",
-          isUnifiedHorizontal ? "rounded-[10px]" : "rounded-full",
+          'relative flex items-center',
+          isUnifiedHorizontal ? 'rounded-lg' : 'rounded-full',
         )}
       >
         {ownsSelection ? <SelectionBubble /> : null}
         <div
           className={cn(
-            "relative z-10 flex items-center transition-transform duration-200",
-            active && !isCompact && !isUnifiedHorizontal && "-translate-y-0.5",
+            'relative z-10 flex items-center transition-transform duration-200',
+            active && !isCompact && !isUnifiedHorizontal && '-translate-y-0.5',
           )}
         >
           <button
-            type="button"
+            type='button'
             aria-label={label}
             aria-pressed={label ? active : undefined}
             onMouseDown={handleMouseDown}
             onMouseUp={handleMouseUp}
             onClick={handleClick}
             className={cn(
-              "flex items-center justify-center transition-[width,height,color,background-color] duration-300 cursor-pointer",
-              isUnifiedHorizontal ? "rounded-[10px]" : "rounded-full",
-              isCompact ? "w-8 h-5 [&_svg]:!w-3.5 [&_svg]:!h-3.5" : "w-8 h-8",
+              'flex items-center justify-center transition-[width,height,color,background-color] duration-300 cursor-pointer',
+              isUnifiedHorizontal ? 'rounded-lg' : 'rounded-full',
+              toolbarControlGeometryClassName(isCompact, isUnifiedHorizontal),
               active
                 ? isUnifiedHorizontal
-                  ? "text-foreground"
-                  : "text-primary [&_svg]:fill-current"
-                : "text-foreground-secondary hover:bg-surface-hover hover:text-foreground",
+                  ? 'text-white'
+                  : 'text-primary [&_svg]:fill-current'
+                : 'text-foreground-secondary hover:bg-surface-hover hover:text-foreground',
               className,
             )}
           >
@@ -162,19 +205,23 @@ function ToolbarMenuRoot({
           </button>
 
           <button
-            type="button"
+            type='button'
             aria-label={label ? `${label} menu` : undefined}
-            aria-haspopup="menu"
+            aria-haspopup='menu'
             aria-expanded={open}
             onClick={handleChevronClick}
             className={cn(
-              "flex items-center justify-center -ml-1 mr-0.5 cursor-pointer transition-[width,height,color] duration-300",
-              isCompact ? "w-3.5 h-5" : "w-3.5 h-8",
+              'flex items-center justify-center -ml-1 mr-0.5 cursor-pointer transition-[width,height,color] duration-300',
+              isCompact
+                ? 'h-5 w-3.5'
+                : isUnifiedHorizontal
+                  ? 'h-10 w-[18px]'
+                  : 'h-8 w-3.5',
               active
                 ? isUnifiedHorizontal
-                  ? "text-foreground-muted"
-                  : "text-primary/60"
-                : "text-foreground-muted hover:text-foreground",
+                  ? 'text-white'
+                  : 'text-primary/60'
+                : 'text-foreground-muted hover:text-foreground',
             )}
           >
             <ChevronDown size={isCompact ? 9 : 10} />
@@ -182,27 +229,41 @@ function ToolbarMenuRoot({
         </div>
         {!isCompact && !isUnifiedHorizontal && (
           <span
-            className={`absolute left-1/2 -translate-x-1/2 top-[calc(50%+10px)] w-1 h-1 rounded-full bg-primary pointer-events-none transition-all duration-150 ${
-              active ? "opacity-100 scale-100" : "opacity-0 scale-50"
+            className={`absolute left-1/2 -translate-x-1/2 top-[calc(50%+10px)] w-1 h-1 rounded-full bg-primary pointer-events-none transition-[opacity,transform] duration-150 ${
+              active ? 'opacity-100 scale-100' : 'opacity-0 scale-50'
             }`}
           />
         )}
       </div>
 
-      {/* Dropdown — portaled to body so Glass backdrop-filter works against the canvas */}
+      {/* Dropdown — portaled to body and rendered on the shared opaque app surface. */}
       {open && (
         <FloatingPortal>
-          <Glass>
-            <div
-              ref={setFloating}
-              className="z-50 flex flex-col gap-0.5 rounded-3xl p-1.5"
-              style={floatingStyles}
-              {...getFloatingProps()}
-              aria-label={label ? `${label} options` : undefined}
+          <div
+            ref={setFloating}
+            className='z-50 outline-none'
+            style={{
+              ...floatingStyles,
+              borderRadius: TOOLBAR_SURFACE_RADIUS,
+              boxShadow: 'var(--floating-shadow)',
+            }}
+            {...getFloatingProps()}
+            aria-label={label ? `${label} options` : undefined}
+            data-toolbar-menu-align={overlayAlignment}
+            data-toolbar-menu-gap={overlayGap}
+          >
+            <FloatingContainer
+              elevated={false}
+              radius={TOOLBAR_SURFACE_RADIUS}
+              data-toolbar-menu-surface
+              className={cn(
+                'flex min-w-40 flex-col gap-0.5',
+                TOOLBAR_SURFACE_PADDING_CLASS_NAME,
+              )}
             >
               <MenuContext value={{ closeMenu }}>{items}</MenuContext>
-            </div>
-          </Glass>
+            </FloatingContainer>
+          </div>
         </FloatingPortal>
       )}
     </div>

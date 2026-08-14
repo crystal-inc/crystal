@@ -1,83 +1,98 @@
 import { create } from 'zustand';
-import { captureCanvasTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
+import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
+import { captureCurrentCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
+import {
+  createSceneSelection,
+  removeSceneSelectionTarget,
+  restoreSceneSelection,
+  sceneSelectionTargets,
+  toggleSceneSelectionTarget,
+  type SceneSelection,
+  type SceneSelectionSnapshot,
+} from '@/features/editor/core/selection/sceneSelection';
 
 interface SelectionState {
-  selectedIds: Set<string>;
-  hoveredId: string | null;
+  selection: SceneSelection;
+  hoveredTarget: SceneTarget | null;
   dropTargetFrameId: string | null;
   editingPathId: string | null;
 
-  /** Replace selection with a single node (e.g. click). */
-  select: (id: string) => void;
+  /** Replace selection with a single scene target (e.g. click). */
+  select: (target: SceneTarget) => void;
   /** Replace entire selection set (e.g. marquee continuous update). */
-  setSelection: (ids: Iterable<string>) => void;
+  setSelection: (targets: Iterable<SceneTarget>) => void;
   /** Restore history-owned UI context without choosing a new text source. */
-  restoreSelection: (ids: Iterable<string>) => void;
-  /** Remove one node from selection (e.g. shift-click deselect). */
-  deselect: (id: string) => void;
+  restoreSelection: (snapshot: SceneSelectionSnapshot) => void;
+  /** Remove one target from selection (e.g. shift-click deselect). */
+  deselect: (target: SceneTarget) => void;
   /** Clear all selection. */
   clearSelection: () => void;
-  /** Toggle one node in/out of selection (e.g. shift-click). */
-  toggleSelect: (id: string) => void;
-  setHovered: (id: string | null) => void;
+  /** Toggle one target in/out of selection (e.g. shift-click). */
+  toggleSelect: (target: SceneTarget) => void;
+  setHovered: (target: SceneTarget | null) => void;
   setDropTargetFrame: (id: string | null) => void;
   setEditingPathId: (id: string | null) => void;
 }
 
 export const useSelectionStore = create<SelectionState>((set, get) => ({
-  selectedIds: new Set(),
-  hoveredId: null,
+  selection: createSceneSelection(),
+  hoveredTarget: null,
   dropTargetFrameId: null,
   editingPathId: null,
 
-  select: (id) => {
+  select: (target) => {
     set((state) => {
-      if (state.selectedIds.size === 1 && state.selectedIds.has(id)) return state;
-      return { selectedIds: new Set([id]) };
+      const key = sceneTargetKey(target);
+      if (
+        state.selection.targets.size === 1 &&
+        state.selection.primaryKey === key
+      ) {
+        return state;
+      }
+      return { selection: createSceneSelection([target]) };
     });
-    captureCanvasTextCreationProperties(get().selectedIds);
+    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
-  setSelection: (ids) => {
-    const selectedIds = new Set(ids);
-    set({ selectedIds });
-    captureCanvasTextCreationProperties(selectedIds);
+  setSelection: (targets) => {
+    const selection = createSceneSelection(targets);
+    set({ selection });
+    captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
-  restoreSelection: (ids) => {
-    set({ selectedIds: new Set(ids) });
+  restoreSelection: (snapshot) => {
+    set({ selection: restoreSceneSelection(snapshot) });
   },
 
-  deselect: (id) => {
-    set((state) => {
-      const next = new Set(state.selectedIds);
-      next.delete(id);
-      return { selectedIds: next };
-    });
-    captureCanvasTextCreationProperties(get().selectedIds);
+  deselect: (target) => {
+    set((state) => ({
+      selection: removeSceneSelectionTarget(state.selection, target),
+    }));
+    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
 
   clearSelection: () => {
-    const selectedIds = new Set<string>();
-    set({ selectedIds });
-    captureCanvasTextCreationProperties(selectedIds);
+    const selection = createSceneSelection();
+    set({ selection });
+    captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
 
-  toggleSelect: (id) => {
+  toggleSelect: (target) => {
+    set((state) => ({
+      selection: toggleSceneSelectionTarget(state.selection, target),
+    }));
+    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
+  },
+
+  setHovered: (target) =>
     set((state) => {
-      const next = new Set(state.selectedIds);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
+      if (
+        (state.hoveredTarget === null && target === null) ||
+        (state.hoveredTarget !== null &&
+          target !== null &&
+          sceneTargetKey(state.hoveredTarget) === sceneTargetKey(target))
+      ) {
+        return state;
       }
-      return { selectedIds: next };
-    });
-    captureCanvasTextCreationProperties(get().selectedIds);
-  },
-
-  setHovered: (id) =>
-    set((state) => {
-      if (state.hoveredId === id) return state;
-      return { hoveredId: id };
+      return { hoveredTarget: target };
     }),
   setDropTargetFrame: (id) => set({ dropTargetFrameId: id }),
   setEditingPathId: (id) => set({ editingPathId: id }),

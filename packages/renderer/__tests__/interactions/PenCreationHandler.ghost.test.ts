@@ -3,6 +3,7 @@ import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
+import type { EscapeContext } from '../../src/interactions/InteractionLayer';
 import type { CanvasStateProvider } from '../../src/types';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
@@ -57,6 +58,13 @@ function click(handler: PenCreationHandler, canvas: HTMLCanvasElement, x: number
   handler.onPointerUp(new PointerEvent('pointerup', { clientX: x, clientY: y }), canvas);
 }
 
+function escapeContext(canvas: HTMLCanvasElement, x: number, y: number): EscapeContext {
+  return {
+    canvas,
+    pointerEvent: new PointerEvent('pointerup', { clientX: x, clientY: y }),
+  };
+}
+
 describe('PenCreationHandler — staged path creation', () => {
   let harness: ReturnType<typeof makeHarness>;
   let handler: PenCreationHandler;
@@ -69,7 +77,17 @@ describe('PenCreationHandler — staged path creation', () => {
     canvas = canvasWithRect();
   });
 
-  it('keeps a multi-click open path in LocalScene until Escape commits once', async () => {
+  it('declines Escape with no active Pen draft', async () => {
+    const resolution = handler.onEscape(escapeContext(canvas, 0, 0));
+    await resolution.task;
+
+    expect(resolution).toEqual({ handled: false, releasePointer: false });
+    expect(harness.graph.getAllNodes().size).toBe(0);
+    expect(harness.state.commit).not.toHaveBeenCalled();
+    expect(harness.state.setActiveTool).not.toHaveBeenCalled();
+  });
+
+  it('Escape commits a three-point open path once and leaves Pen active', async () => {
     click(handler, canvas, 10, 10);
     click(handler, canvas, 80, 30);
     click(handler, canvas, 120, 90);
@@ -78,14 +96,43 @@ describe('PenCreationHandler — staged path creation', () => {
     expect([...harness.localScene.ghostIds()]).toHaveLength(1);
     expect(harness.state.commit).not.toHaveBeenCalled();
 
-    harness.press('Escape');
-    await vi.waitFor(() => expect(harness.graph.getAllNodes().size).toBe(1));
+    const resolution = handler.onEscape(escapeContext(canvas, 120, 90));
+    await resolution.task;
 
     const node = [...harness.graph.getAllNodes().values()][0]!;
     expect(node.components.path?.subPaths[0]?.closed).toBe(false);
     expect(node.components.path?.subPaths[0]?.vertices).toHaveLength(3);
     expect(harness.state.commit).toHaveBeenCalledTimes(1);
     expect(harness.localScene.isEmpty()).toBe(true);
+    expect(harness.state.setActiveTool).not.toHaveBeenCalled();
+  });
+
+  it('Escape commits a two-point open path once and permits a fresh Pen draft', async () => {
+    click(handler, canvas, 10, 10);
+    click(handler, canvas, 80, 30);
+
+    const resolution = handler.onEscape(escapeContext(canvas, 80, 30));
+    await resolution.task;
+    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 120, clientY: 90 }), canvas);
+
+    expect(harness.graph.getAllNodes().size).toBe(1);
+    expect(harness.state.commit).toHaveBeenCalledTimes(1);
+    expect(harness.state.setActiveTool).not.toHaveBeenCalled();
+
+    click(handler, canvas, 140, 120);
+    expect([...harness.localScene.ghostIds()]).toHaveLength(1);
+  });
+
+  it('Escape drops a one-point Pen draft without a document write', async () => {
+    click(handler, canvas, 10, 10);
+
+    const resolution = handler.onEscape(escapeContext(canvas, 10, 10));
+    await resolution.task;
+
+    expect(harness.graph.getAllNodes().size).toBe(0);
+    expect(harness.state.commit).not.toHaveBeenCalled();
+    expect(harness.localScene.isEmpty()).toBe(true);
+    expect(harness.state.setActiveTool).not.toHaveBeenCalled();
   });
 
   it('clicking the first point closes and commits the path', async () => {
@@ -99,6 +146,18 @@ describe('PenCreationHandler — staged path creation', () => {
     expect(node.components.path?.subPaths[0]?.closed).toBe(true);
     expect(node.components.path?.subPaths[0]?.vertices).toHaveLength(3);
     expect(harness.state.commit).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(harness.state.setActiveTool).toHaveBeenCalledWith('move'));
+  });
+
+  it('Enter commits the open path and returns to Move', async () => {
+    click(handler, canvas, 10, 10);
+    click(handler, canvas, 80, 30);
+
+    harness.press('Enter');
+    await vi.waitFor(() => expect(harness.graph.getAllNodes().size).toBe(1));
+
+    expect(harness.state.commit).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(harness.state.setActiveTool).toHaveBeenCalledWith('move'));
   });
 
   it.each(['pointer-cancel', 'lost-capture', 'context-changed', 'destroy'] as const)(

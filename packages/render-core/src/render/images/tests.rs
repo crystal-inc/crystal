@@ -48,6 +48,8 @@ fn box_eff(w: f32, h: f32, corner_radius: [f32; 4]) -> EffectiveLocal {
         w,
         h,
         rotation: 0.0,
+        skew: 0.0,
+        flip_horizontal: false,
         corner_radius,
     }
 }

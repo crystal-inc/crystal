@@ -36,6 +36,7 @@ const W3C_KEY = {
   ArrowRight: "\uE014",
   ArrowUp: "\uE013",
   ArrowDown: "\uE015",
+  F2: "\uE032",
 } as const;
 
 function encode(
@@ -96,6 +97,7 @@ test("maps every supported physical named key and normalizes alphanumerics", () 
     "ArrowRight",
     "ArrowUp",
     "ArrowDown",
+    "F2",
     "A",
     "7",
   ] as const;
@@ -140,6 +142,8 @@ test("maps every supported physical named key and normalizes alphanumerics", () 
       W3C_KEY.ArrowUp,
       W3C_KEY.ArrowDown,
       W3C_KEY.ArrowDown,
+      W3C_KEY.F2,
+      W3C_KEY.F2,
       "a",
       "a",
       "7",

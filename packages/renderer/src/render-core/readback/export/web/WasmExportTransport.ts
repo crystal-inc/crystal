@@ -1,0 +1,324 @@
+import type {
+  ExportRequest,
+  ExportTicket,
+  ExportTransport,
+  TransportOutcome,
+} from '../ExportTransport';
+import { copyWasmExportBuffer } from '../result';
+import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
+import { decodeRasterExportStatus } from '../rasterExportStatus';
+import { ExportStepScheduler } from './ExportStepScheduler';
+
+export interface RenderCoreExportExports {
+  _export_node(
+    id: number,
+    scale: number,
+    format: number,
+    quality: number,
+    contentsOnly: number,
+  ): number;
+  _export_region(
+    viewportX: number,
+    viewportY: number,
+    scale: number,
+    width: number,
+    height: number,
+    dpr: number,
+    background: number,
+  ): number;
+  _export_step(): number;
+  _export_status(id: number): number;
+  _export_cancel(id: number): void;
+  _export_take(id: number): number;
+  _export_take_len(): number;
+  _export_node_pdf(id: number, contentsOnly: number): number;
+  _export_node_pdf_begin(id: number, contentsOnly: number): number;
+  _export_node_pdf_job_status(id: number): number;
+  _export_node_pdf_take(id: number): number;
+  _export_node_pdf_cancel(id: number): void;
+  _export_node_pdf_status(): number;
+  _export_node_pdf_len(): number;
+  _export_node_pdf_report(): number;
+  _export_node_pdf_report_len(): number;
+  HEAPU8: Uint8Array;
+}
+
+export interface ExportScheduler {
+  schedule(step: () => void): void;
+  dispose(): void;
+}
+
+interface PendingRequest {
+  readonly resolve: (outcome: TransportOutcome) => void;
+  readonly kind: 'raster' | 'pdf';
+  cancelSent: boolean;
+}
+
+function unsignedWasmRequestId(rawId: number): number | null {
+  if (
+    !Number.isInteger(rawId) ||
+    rawId < -0x80000000 ||
+    rawId > 0xffffffff
+  ) {
+    return null;
+  }
+  return rawId >>> 0;
+}
+
+export class WasmExportTransport implements ExportTransport {
+  private readonly pending = new Map<number, PendingRequest>();
+  private disposed = false;
+  private readonly mod: RenderCoreExportExports;
+  private readonly scheduler: ExportScheduler;
+
+  constructor(
+    mod: RenderCoreExportExports,
+    scheduler: ExportScheduler = new ExportStepScheduler(),
+  ) {
+    this.mod = mod;
+    this.scheduler = scheduler;
+  }
+
+  submit(request: ExportRequest): ExportTicket {
+    if (this.disposed) throw new Error('render-core export transport is disposed');
+    if (request.kind === 'pdf') return this.submitPdf(request);
+
+    if (request.kind === 'region' && typeof this.mod._export_region !== 'function') {
+      throw new Error('render-core region export is unavailable');
+    }
+    const id = request.kind === 'node'
+      ? this.mod._export_node(
+          request.nodeId,
+          request.scale,
+          request.format,
+          request.quality,
+          request.contentsOnly ? 1 : 0,
+        )
+      : this.mod._export_region(
+          request.viewportX,
+          request.viewportY,
+          request.scale,
+          request.width,
+          request.height,
+          request.dpr,
+          request.background,
+        );
+    if (!Number.isSafeInteger(id) || id < 0 || this.pending.has(id)) {
+      throw new Error(`render-core returned an invalid export request id (${id})`);
+    }
+
+    let resolve!: (outcome: TransportOutcome) => void;
+    const result = new Promise<TransportOutcome>((next) => {
+      resolve = next;
+    });
+    const pending: PendingRequest = { resolve, kind: 'raster', cancelSent: false };
+    this.pending.set(id, pending);
+    this.schedulePump();
+
+    return {
+      id,
+      result,
+      cancel: () => {
+        if (pending.cancelSent || !this.pending.has(id)) return;
+        try {
+          this.cancelAccepted(id, pending);
+          this.settleFromStatus(id, pending);
+        } catch (error) {
+          this.failAccepted(id, pending, 'cancellation', error);
+        }
+      },
+    };
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.scheduler.dispose();
+    for (const [id, pending] of [...this.pending]) {
+      try {
+        this.cancelAccepted(id, pending);
+        this.settleFromStatus(id, pending);
+      } catch {
+        try {
+          this.retire(id);
+        } catch {
+          // Disposal still settles every local ticket after both addressed
+          // cleanup operations were attempted against a disappearing host.
+        }
+      }
+      if (this.pending.has(id)) this.settle(id, pending, { kind: 'cancelled' });
+    }
+  }
+
+  /**
+   * The degradation report render-core published for the export just produced.
+   * Empty on any doubt — a report is a rider on the export, never a reason for
+   * one to fail.
+   */
+  private readReport(): string {
+    try {
+      const bytes = copyWasmExportBuffer(
+        this.mod,
+        this.mod._export_node_pdf_report(),
+        this.mod._export_node_pdf_report_len(),
+      );
+      return bytes ? new TextDecoder().decode(bytes) : '';
+    } catch {
+      return '';
+    }
+  }
+
+  private submitPdf(request: Extract<ExportRequest, { kind: 'pdf' }>): ExportTicket {
+    const rawId = this.mod._export_node_pdf_begin(
+      request.nodeId,
+      request.contentsOnly ? 1 : 0,
+    );
+    const id = unsignedWasmRequestId(rawId);
+    if (id === null || this.pending.has(id)) {
+      throw new Error(`render-core returned an invalid PDF export request id (${rawId})`);
+    }
+    let resolve!: (outcome: TransportOutcome) => void;
+    const result = new Promise<TransportOutcome>((next) => {
+      resolve = next;
+    });
+    const pending: PendingRequest = { resolve, kind: 'pdf', cancelSent: false };
+    this.pending.set(id, pending);
+    this.schedulePump();
+    return {
+      id,
+      result,
+      cancel: () => {
+        if (pending.cancelSent || !this.pending.has(id)) return;
+        this.cancelAccepted(id, pending);
+        this.settle(id, pending, { kind: 'cancelled' });
+      },
+    };
+  }
+
+  private schedulePump(): void {
+    if (!this.disposed && this.pending.size > 0) this.scheduler.schedule(this.pump);
+  }
+
+  private readonly pump = (): void => {
+    if (this.disposed || this.pending.size === 0) return;
+    try {
+      this.mod._export_step();
+      for (const [id, pending] of [...this.pending]) this.settleFromStatus(id, pending);
+      this.schedulePump();
+    } catch (error) {
+      for (const [id, pending] of [...this.pending]) {
+        this.failAccepted(id, pending, 'step', error);
+      }
+    }
+  };
+
+  private settleFromStatus(id: number, pending: PendingRequest): void {
+    if (pending.kind === 'pdf') {
+      this.settlePdfFromStatus(id, pending);
+      return;
+    }
+    const status = decodeRasterExportStatus(this.mod._export_status(id));
+    switch (status.kind) {
+      case 'pending':
+        return;
+      case 'completed': {
+        const ptr = this.mod._export_take(id);
+        const len = this.mod._export_take_len();
+        const bytes = copyWasmExportBuffer(this.mod, ptr, len);
+        this.settle(
+          id,
+          pending,
+          bytes
+            ? { kind: 'completed', bytes }
+            : { kind: 'failed', detail: 'render-core produced an empty buffer or invalid pointer' },
+        );
+        return;
+      }
+      case 'outcome':
+        this.retire(id);
+        this.settle(id, pending, status.outcome);
+        return;
+      case 'unknown':
+      default:
+        this.failAccepted(
+          id,
+          pending,
+          'status',
+          new Error('render-core lost the addressed export request'),
+        );
+    }
+  }
+
+  private settlePdfFromStatus(id: number, pending: PendingRequest): void {
+    const code = this.mod._export_node_pdf_job_status(id);
+    if (code === 1 || code === 2) return;
+    const terminal = decodePdfTerminalStatus(code);
+    if (terminal.kind === 'completed') {
+      const ptr = this.mod._export_node_pdf_take(id);
+      const bytes = copyWasmExportBuffer(this.mod, ptr, this.mod._export_node_pdf_len());
+      const reportJson = this.readReport();
+      this.settle(
+        id,
+        pending,
+        bytes
+          ? { kind: 'completed', bytes, reportJson }
+          : { kind: 'failed', detail: 'render-core produced an empty PDF buffer' },
+      );
+      return;
+    }
+    if (terminal.kind === 'error') {
+      this.mod._export_node_pdf_take(id);
+      this.settle(id, pending, { ...terminal.outcome, reportJson: this.readReport() });
+      return;
+    }
+    this.failAccepted(id, pending, 'PDF status', new Error('render-core lost the PDF export'));
+  }
+
+  private settle(id: number, pending: PendingRequest, outcome: TransportOutcome): void {
+    if (this.pending.get(id) !== pending) return;
+    this.pending.delete(id);
+    pending.resolve(outcome);
+  }
+
+  private cancelAccepted(id: number, pending: PendingRequest): void {
+    if (pending.cancelSent) return;
+    pending.cancelSent = true;
+    if (pending.kind === 'pdf') this.mod._export_node_pdf_cancel(id);
+    else this.mod._export_cancel(id);
+  }
+
+  private retire(id: number): void {
+    const pending = this.pending.get(id);
+    if (pending?.kind === 'pdf') {
+      this.mod._export_node_pdf_take(id);
+      this.mod._export_node_pdf_len();
+    } else {
+      this.mod._export_take(id);
+      this.mod._export_take_len();
+    }
+  }
+
+  private failAccepted(
+    id: number,
+    pending: PendingRequest,
+    operation: string,
+    error: unknown,
+  ): void {
+    try {
+      this.cancelAccepted(id, pending);
+    } catch {
+      // Reclamation below is still worth attempting when cancellation itself
+      // cannot reach a disappearing host.
+    }
+    try {
+      this.retire(id);
+    } catch {
+      // Local settlement must not strand the caller when the host is already
+      // unavailable; both addressed cleanup operations were attempted first.
+    }
+    this.settle(id, pending, {
+      kind: 'failed',
+      detail: `render-core export ${operation} failed: ${error instanceof Error ? error.message : String(error)}`,
+    });
+  }
+}

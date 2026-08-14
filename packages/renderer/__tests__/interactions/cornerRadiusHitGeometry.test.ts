@@ -1,11 +1,16 @@
 import { cornersFromTuple, perCornerValue, uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import {
+  mapAffinePoint,
+  transformAffine,
+  WorldTransformCache,
+} from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../src/core/PresenceProvider';
 import { buildCornerRadiusHitHandles } from '../../src/interactions/helpers/selectionHitGeometry';
 import { hitTestCornerHandles } from '../../src/interactions/helpers/chromeHitTest';
+import { collectCornerHandlesChrome } from '../../src/render-core/chrome/collectCornerHandlesChrome';
 
 function makeRect(
   id: string,
@@ -44,14 +49,26 @@ function makeEllipse(id: string): BaseNode {
 }
 
 function makeGraph(nodes: Record<string, BaseNode>): SceneGraphLike {
+  const getParent = (id: string): BaseNode | null => {
+    const parentId = nodes[id]?.parentId;
+    return parentId ? (nodes[parentId] ?? null) : null;
+  };
   return {
     getNode: (id: string) => nodes[id],
-    getParent: () => null,
+    getParent,
     getChildIds: () => [],
     getRootIds: () => Object.keys(nodes),
     getAllNodes: () => new Map(Object.entries(nodes)),
     getVersion: () => 1,
-    getAncestors: () => [],
+    getAncestors: (id: string) => {
+      const ancestors: BaseNode[] = [];
+      let parent = getParent(id);
+      while (parent) {
+        ancestors.push(parent);
+        parent = getParent(parent.id);
+      }
+      return ancestors;
+    },
   } as unknown as SceneGraphLike;
 }
 
@@ -107,5 +124,75 @@ describe('buildCornerRadiusHitHandles (render-agnostic corner handles)', () => {
   it('returns no handles for a multi-selection (corner radius is single-node only)', () => {
     const graph = makeGraph({ a: makeRect('a'), b: makeRect('b', { x: 300 }) });
     expect(buildCornerRadiusHitHandles(inputs(graph, new Set(['a', 'b'])))).toHaveLength(0);
+  });
+
+  it('places mirrored nested-skew hit targets on the asymmetric handles Rust draws', () => {
+    const parent = makeRect('parent', {
+      x: 100,
+      y: 60,
+      width: 300,
+      height: 200,
+      rotation: 25,
+      skew: 50,
+      flipHorizontal: true,
+    });
+    const child = {
+      ...makeRect(
+        'child',
+        {
+          x: 40,
+          y: 30,
+          width: 140,
+          height: 90,
+          rotation: -35,
+          skew: -30,
+        },
+        [4, 24, 32, 40],
+      ),
+      parentId: parent.id,
+    };
+    const graph = makeGraph({ parent, child });
+    const selectedIds = new Set([child.id]);
+    const worldTransformCache = new WorldTransformCache();
+    const wire = collectCornerHandlesChrome({
+      selectedIds,
+      transformActive: false,
+      scale: 1,
+      graph,
+      presence: noPresence,
+      worldTransformCache,
+    })!;
+    const hits = buildCornerRadiusHitHandles({
+      selectedIds,
+      graph,
+      presence: noPresence,
+      worldTransformCache,
+      viewport: vp,
+    });
+
+    const drawnBoxToWorld = transformAffine({
+      x: wire.x,
+      y: wire.y,
+      width: wire.w,
+      height: wire.h,
+      rotation: (wire.rotation * 180) / Math.PI,
+      skew: (wire.skew * 180) / Math.PI,
+    });
+    const maxRadius = Math.min(wire.w, wire.h) / 2;
+    const offsets = wire.radii.map((radius) =>
+      Math.max(Math.min(radius, maxRadius), 16),
+    );
+    const expected = [
+      { x: offsets[0]!, y: offsets[0]! },
+      { x: wire.w - offsets[1]!, y: offsets[1]! },
+      { x: wire.w - offsets[2]!, y: wire.h - offsets[2]! },
+      { x: offsets[3]!, y: wire.h - offsets[3]! },
+    ].map((point) => mapAffinePoint(drawnBoxToWorld, point));
+
+    expect(hits).toHaveLength(4);
+    for (const [index, hit] of hits.entries()) {
+      expect(hit.screenX, `corner ${index} x`).toBeCloseTo(expected[index]!.x, 9);
+      expect(hit.screenY, `corner ${index} y`).toBeCloseTo(expected[index]!.y, 9);
+    }
   });
 });

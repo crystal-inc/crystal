@@ -1,6 +1,7 @@
 import type { SelectionChangedEvent, SubscriptionOptions } from '@repo/workspace/surface';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { makeStream } from '../internal/asyncStream';
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 export function createSelectionEvents() {
   return {
@@ -10,8 +11,11 @@ export function createSelectionEvents() {
         return useSelectionStore.subscribe((state) => {
           push({
             kind: 'selectionChanged',
-            selectedIds: [...state.selectedIds],
-            hoveredId: state.hoveredId,
+            selectedIds: [...sceneSelectionNodeIds(state.selection)],
+            hoveredId:
+              state.hoveredTarget?.kind === 'node'
+                ? state.hoveredTarget.nodeId
+                : null,
           });
         });
       });

@@ -2,6 +2,7 @@ import { browser } from "@wdio/globals";
 
 import {
   findAllByAccessibleName,
+  findAllElements,
   findUniqueByAccessibleName,
   waitForUniqueByAccessibleName,
 } from "../core/accessibility/element.ts";
@@ -60,6 +61,51 @@ export interface CreationActions {
   setPanels(state: "open" | "closed"): Promise<void>;
   clickCanvas(point: Point): Promise<void>;
   dragCanvas(from: Point, to: Point): Promise<void>;
+}
+
+export interface FramePresetChoice {
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+function normalizedVisibleText(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+/** Select one rendered frame-preset row through its user-visible label. */
+export async function selectFramePreset(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  input: PointerInput,
+  preset: FramePresetChoice,
+): Promise<void> {
+  await waitForUniqueByAccessibleName(
+    target,
+    automationProfile,
+    "Create Frame",
+  );
+
+  const expected = `${preset.name} ${preset.width} × ${preset.height}`;
+  const buttons = await findAllElements<WebdriverIO.Element>(browser, "button");
+  const labels = await Promise.all(
+    buttons.map(async (button) =>
+      normalizedVisibleText(await button.getText()),
+    ),
+  );
+  const matches = buttons.filter((_, index) => labels[index] === expected);
+  if (matches.length !== 1) {
+    throw new Error(
+      `Expected one visible frame preset ${JSON.stringify(expected)}, found ${matches.length}`,
+    );
+  }
+  const match = matches[0];
+  if (match === undefined) {
+    throw new Error(
+      `Visible frame-preset lookup lost its sole match for ${JSON.stringify(expected)}`,
+    );
+  }
+  await input.clickControl(match);
 }
 
 async function setNamedToggleState(
@@ -187,7 +233,9 @@ async function selectMenuTool(
       `Actionable menu item query lost its sole match for ${JSON.stringify(selection.item)}`,
     );
   }
-  await input.clickControl(control);
+  // A menu item is not activated by name on Mac2 — the menu stays open and
+  // nothing fires — so this one is aimed at.
+  await input.clickControl(control, { mustBeAimed: 'menu-item' });
 }
 
 export function createCreationActions(

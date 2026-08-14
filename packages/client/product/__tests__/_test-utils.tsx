@@ -10,7 +10,7 @@
  * which is reserved for elements with no semantic alternative.
  */
 
-import React, { type ReactElement, type ReactNode } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 import { render, type RenderOptions } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useMountEffect } from '@repo/shared/react';

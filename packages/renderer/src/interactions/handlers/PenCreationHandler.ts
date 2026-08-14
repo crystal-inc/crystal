@@ -1,12 +1,30 @@
-import { getParentWorldOffset, screenDistanceToWorld, screenToWorld } from '@repo/engine/geometry';
-import { createNode, type BaseNode, type PathVertex } from '@repo/engine/nodes';
+import {
+  getParentWorldOffset,
+  screenDistanceToWorld,
+  screenToWorld,
+} from '@repo/engine/geometry';
+import {
+  cloneNode,
+  createNode,
+  type BaseNode,
+  type PathVertex,
+} from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import type { InteractionMode } from '../../types';
-import { CONNECT_DIST, type PenPreviewState } from '../../render-core/chrome/penChromeTypes';
+import {
+  CONNECT_DIST,
+  type PenPreviewState,
+} from '../../render-core/chrome/penChromeTypes';
 import { isKey } from '../../shortcuts/matching';
-import { BaseInputHandler, type InteractionCancelReason } from '../InteractionLayer';
+import {
+  BaseInputHandler,
+  type EscapeContext,
+  type EscapeResolution,
+  type InteractionCancelReason,
+} from '../InteractionLayer';
 import { StagedPathCreation } from '../StagedPathCreation';
+import { nodeSceneTarget } from '@repo/engine/scene';
 
 interface SubPath {
   readonly vertices: PathVertex[];
@@ -71,10 +89,13 @@ export class PenCreationHandler extends BaseInputHandler {
     const localX = worldPoint.x - this.parentOffset.x;
     const localY = worldPoint.y - this.parentOffset.y;
     if (this.shouldCloseAt(localX, localY)) {
-      this.completedSubPaths.push({ vertices: [...this.currentVertices], closed: true });
+      this.completedSubPaths.push({
+        vertices: [...this.currentVertices],
+        closed: true,
+      });
       this.currentVertices = [];
       this.projectPath();
-      return this.finishPath();
+      return this.finishPath(true);
     }
 
     this.currentVertices.push(straightVertex(localX, localY));
@@ -131,7 +152,10 @@ export class PenCreationHandler extends BaseInputHandler {
   private shouldCloseAt(x: number, y: number): boolean {
     if (this.currentVertices.length < 2) return false;
     const first = this.currentVertices[0]!;
-    const distance = screenDistanceToWorld(CONNECT_DIST, this.context.state.getViewport());
+    const distance = screenDistanceToWorld(
+      CONNECT_DIST,
+      this.context.state.getViewport(),
+    );
     return Math.hypot(x - first.x, y - first.y) < distance;
   }
 
@@ -144,6 +168,8 @@ export class PenCreationHandler extends BaseInputHandler {
     this.parentOffset = this.parentFrameId
       ? getParentWorldOffset(graph, this.parentFrameId)
       : { x: 0, y: 0 };
+    // TODO(pen-resume-open-path): hit-test committed open-path endpoints and append
+    // to the existing path node instead of always allocating a fresh draft node.
     this.draftNode = createNode('path', {
       transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
     });
@@ -156,14 +182,17 @@ export class PenCreationHandler extends BaseInputHandler {
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
-    if (isKey(event, ['escape', 'enter'])) {
+    if (isKey(event, 'enter')) {
       event.stopPropagation();
       void this.context.interactionTasks
-        .track(this.finishPath())
+        .track(this.finishPath(true))
         .catch((error: unknown) => {
           console.error('[PenCreationHandler] finishPath failed', error);
         });
-    } else if (isKey(event, 'backspace') || (isKey(event, 'z') && isKey(event, 'ctrl'))) {
+    } else if (
+      isKey(event, 'backspace') ||
+      (isKey(event, 'z') && isKey(event, 'ctrl'))
+    ) {
       event.preventDefault();
       this.removeLastVertex();
     }
@@ -176,7 +205,10 @@ export class PenCreationHandler extends BaseInputHandler {
       const last = this.completedSubPaths.pop()!;
       this.currentVertices = [...last.vertices];
     }
-    if (this.currentVertices.length === 0 && this.completedSubPaths.length === 0) {
+    if (
+      this.currentVertices.length === 0 &&
+      this.completedSubPaths.length === 0
+    ) {
       this.cancelDrawing();
       return;
     }
@@ -198,7 +230,7 @@ export class PenCreationHandler extends BaseInputHandler {
     const allVertices = subPaths.flatMap((subPath) => subPath.vertices);
     if (allVertices.length === 0) return null;
     const bounds = computeVertexBounds(allVertices);
-    const node = structuredClone(this.draftNode);
+    const node = cloneNode(this.draftNode, 'variant');
     node.components.transform = {
       x: bounds.minX,
       y: bounds.minY,
@@ -216,10 +248,22 @@ export class PenCreationHandler extends BaseInputHandler {
     return node;
   }
 
-  private async finishPath(): Promise<void> {
+  onEscape(_context: EscapeContext): EscapeResolution {
+    if (!this.drawing) return { handled: false, releasePointer: false };
+    return {
+      handled: true,
+      releasePointer: true,
+      task: this.finishPath(false),
+    };
+  }
+
+  private async finishPath(returnToMove: boolean): Promise<void> {
     if (!this.drawing) return;
     if (this.currentVertices.length >= 2) {
-      this.completedSubPaths.push({ vertices: [...this.currentVertices], closed: false });
+      this.completedSubPaths.push({
+        vertices: [...this.currentVertices],
+        closed: false,
+      });
       this.currentVertices = [];
       this.projectPath();
     }
@@ -231,8 +275,8 @@ export class PenCreationHandler extends BaseInputHandler {
     this.reset();
     const node = await creation?.commit('Create path');
     if (!node) return;
-    this.context.state.select([node.id]);
-    this.context.state.setActiveTool('move');
+    this.context.state.select([nodeSceneTarget(node.id)]);
+    if (returnToMove) this.context.state.setActiveTool('move');
   }
 
   private cancelDrawing(): void {
@@ -258,7 +302,11 @@ export class PenCreationHandler extends BaseInputHandler {
   private toWorld(event: PointerEvent, canvas: HTMLCanvasElement) {
     const rect = canvas.getBoundingClientRect();
     const viewport = this.context.state.getViewport();
-    return screenToWorld(event.clientX - rect.left, event.clientY - rect.top, viewport);
+    return screenToWorld(
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+      viewport,
+    );
   }
 
   destroy(): void {

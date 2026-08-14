@@ -8,7 +8,6 @@
  *  - When the selection is collapsed, `selectionStart` / `selectionEnd` stay
  *    null. When it's a range, both numbers are populated.
  */
-import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { cleanup, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';

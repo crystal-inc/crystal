@@ -1,4 +1,4 @@
-import type { BaseNode } from '@repo/engine/nodes';
+import { cloneNode, type BaseNode } from '@repo/engine/nodes';
 import type { LocalSceneView, OverlayOwner, OwnedLocalScene } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../types';
 
@@ -40,7 +40,7 @@ export class StagedPathCreation {
 
   preview(node: BaseNode, parentId: string | null): void {
     if (this.terminal) throw new Error('StagedPathCreation is already terminal');
-    const snapshot = structuredClone(node);
+    const snapshot = cloneNode(node, 'variant');
     const previous = this.staged;
     if (previous && previous.node.id !== snapshot.id) {
       throw new Error('StagedPathCreation cannot change node identity');
@@ -66,7 +66,7 @@ export class StagedPathCreation {
     }
     try {
       await this.state.commit(label, (scene) => {
-        scene.addNode(structuredClone(staged.node), staged.parentId ?? undefined);
+        scene.addNode(staged.node, staged.parentId ?? undefined);
       });
       return staged.node;
     } finally {

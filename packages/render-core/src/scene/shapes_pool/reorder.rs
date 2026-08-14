@@ -59,6 +59,8 @@ impl ShapesPool {
             .filter(|(i, _)| !kept.contains(i))
             .map(|(_, id)| *id)
             .collect();
+        let change_revision = self.begin_change();
+        self.capture_children_before(change_revision, parent);
         if !ids.is_empty() {
             self.by_parent.insert(parent, ids.to_vec());
         }

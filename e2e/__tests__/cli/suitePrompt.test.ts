@@ -46,6 +46,7 @@ test("the prompt selects a parent directly and renders available children as inc
 
   assert.deepEqual(await selection, ["editor"]);
   assert.match(streams.text(), /\[x\] editor/);
+  assert.match(streams.text(), /\[x\] components.*included by editor/);
   assert.match(streams.text(), /\[x\] creation.*included by editor/);
   assert.match(streams.text(), /\[x\] smoke.*included by editor/);
   assert.equal(streams.input.rawMode, false);
@@ -59,6 +60,7 @@ test("selecting full includes the complete current suite subtree", async () => {
 
   assert.deepEqual(await selection, ["full"]);
   assert.match(streams.text(), /\[x\] editor.*included by full/);
+  assert.match(streams.text(), /\[x\] components.*included by full/);
   assert.match(streams.text(), /\[x\] creation.*included by full/);
   assert.match(streams.text(), /\[x\] smoke.*included by full/);
 });
@@ -67,7 +69,7 @@ test("selecting creation includes the smoke leaf", async () => {
   const streams = interactiveStreams();
   const selection = selectSuitesInteractively("web", streams);
 
-  streams.input.write("\u001b[B\u001b[B \r");
+  streams.input.write("\u001b[B\u001b[B\u001b[B \r");
 
   assert.deepEqual(await selection, ["creation"]);
   assert.match(streams.text(), /\[x\] smoke.*included by creation/);

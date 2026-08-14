@@ -7,11 +7,10 @@
  */
 
 import * as Y from 'yjs';
-import { indexAfter } from '@repo/engine/scene';
 import {
   COMPONENT_SET_DEFAULT_VARIANT_ID,
-  INSTANCE_ACTIVE_VARIANT_ID,
-  INSTANCE_MAIN_COMPONENT_ID,
+  INSTANCE_VARIANT_ID,
+  INSTANCE_COMPONENT_SET_ID,
   NODES,
   SYS_ID,
   SYS_INDEX,
@@ -19,13 +18,15 @@ import {
   SYS_PARENT_ID,
   SYS_VERSION,
 } from '@repo/engine/scene';
+import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
 
 export interface ClonePageIntoParams {
   yPages: Y.Map<Y.Map<unknown>>;
   sourceId: string;
   newPageId: string;
   newName: string | undefined;
-  lastPageIndex: string | null;
+  index: string;
+  groupId: string | null;
 }
 
 /**
@@ -35,11 +36,11 @@ export interface ClonePageIntoParams {
  *
  * Node ids are regenerated via `crypto.randomUUID()` and `SYS_PARENT_ID` plus
  * any cross-node references (`componentSet.defaultVariantId`,
- * `instance.mainComponentId` / `activeVariantId`) are remapped through the
+ * `instance.componentSetId` / `variantId`) are remapped through the
  * `oldId → newId` map so the new page's hierarchy is self-contained.
  */
 export function clonePageInto(params: ClonePageIntoParams): void {
-  const { yPages, sourceId, newPageId, newName, lastPageIndex } = params;
+  const { yPages, sourceId, newPageId, newName, index, groupId } = params;
   const source = yPages.get(sourceId);
   if (!source) return;
 
@@ -58,7 +59,8 @@ export function clonePageInto(params: ClonePageIntoParams): void {
   const yPage = new Y.Map<unknown>();
   yPage.set(SYS_ID, newPageId);
   yPage.set(SYS_NAME, newName ?? `${sourceName} copy`);
-  yPage.set(SYS_INDEX, indexAfter(lastPageIndex));
+  yPage.set(SYS_INDEX, index);
+  yPage.set(SYS_PARENT_ID, groupId);
   yPage.set(SYS_VERSION, 1);
   yPage.set(NODES, newYNodes);
   // Attach to the doc first so subsequent nested sets have a live parent.
@@ -71,28 +73,50 @@ export function clonePageInto(params: ClonePageIntoParams): void {
       // Y.Map must be attached to its parent before any reads/writes on it, so
       // we gather the remap inputs from the source first.
       const oldParent = yNode.get(SYS_PARENT_ID) as string | null | undefined;
-      const oldDefaultVariant = yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as string | undefined;
-      const oldMainComponent = yNode.get(INSTANCE_MAIN_COMPONENT_ID) as string | undefined;
-      const oldActiveVariant = yNode.get(INSTANCE_ACTIVE_VARIANT_ID) as string | undefined;
+      const oldDefaultVariant = yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as
+        | string
+        | undefined;
+      const oldMainComponent = yNode.get(INSTANCE_COMPONENT_SET_ID) as
+        | string
+        | undefined;
+      const oldActiveVariant = yNode.get(INSTANCE_VARIANT_ID) as
+        | string
+        | undefined;
 
       const cloned = deepCloneYMap(yNode);
       // Attach before mutating to ensure Y-internal state is valid.
       newYNodes.set(newId, cloned);
 
       cloned.set(SYS_ID, newId);
-      cloned.set(SYS_PARENT_ID, oldParent ? idMap.get(oldParent) ?? oldParent : null);
+      cloned.set(
+        SYS_PARENT_ID,
+        oldParent ? (idMap.get(oldParent) ?? oldParent) : null,
+      );
       if (oldDefaultVariant !== undefined) {
-        cloned.set(COMPONENT_SET_DEFAULT_VARIANT_ID, idMap.get(oldDefaultVariant) ?? oldDefaultVariant);
+        cloned.set(
+          COMPONENT_SET_DEFAULT_VARIANT_ID,
+          idMap.get(oldDefaultVariant) ?? oldDefaultVariant,
+        );
       }
       if (oldMainComponent !== undefined) {
         // Instances may point at a component in another page — only remap when
         // the target was inside the duplicated page.
-        cloned.set(INSTANCE_MAIN_COMPONENT_ID, idMap.get(oldMainComponent) ?? oldMainComponent);
+        cloned.set(
+          INSTANCE_COMPONENT_SET_ID,
+          idMap.get(oldMainComponent) ?? oldMainComponent,
+        );
       }
       if (oldActiveVariant !== undefined) {
-        cloned.set(INSTANCE_ACTIVE_VARIANT_ID, idMap.get(oldActiveVariant) ?? oldActiveVariant);
+        cloned.set(
+          INSTANCE_VARIANT_ID,
+          idMap.get(oldActiveVariant) ?? oldActiveVariant,
+        );
       }
     });
+  }
+
+  if (newYNodes.size === 0) {
+    yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
   }
 }
 

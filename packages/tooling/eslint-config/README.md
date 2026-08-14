@@ -44,6 +44,41 @@ The server variant classifies `domain`, `application`, `adapters`, `platform`,
 against the documented dependency direction. Tests are excluded so integration
 fixtures can compose a complete slice.
 
+## `transform-guard` — a repo-wide rule with a per-package file list
+
+`./transform-guard` is not a variant; it is one rule composed on top of one.
+`canonicalTransformGuard(files)` returns a flat-config block that forbids, in the
+files it is given, both hand-rolled trigonometry (`Math.sin`/`cos`/`PI`/…, plus
+aliasing `Math`) and SVG/CSS named shear operations (`skewX(…)` / `skewY(…)`,
+matched in strings and template literals as well as as calls).
+
+```js
+// packages/<name>/eslint.config.js
+import { config as base } from "@repo/eslint-config/base";
+import { canonicalTransformGuard } from "@repo/eslint-config/transform-guard";
+
+export default [...base, canonicalTransformGuard(["src/geometry/bounds.ts"])];
+```
+
+It exists because "`transformAffine` is the only place a node transform becomes a
+matrix" is a claim about the SHAPE of the code, which no test over inputs and
+outputs can hold: a second hand-rolled converter agrees with the canonical one on
+every rectangle and diverges only once a node is sheared, silently. The rule is
+repo-wide but the file LIST is the package's, because only the package knows
+which of its files handle node transforms — and "does trigonometry" is not the
+same claim as "builds a node's basis" (a gradient axis and a star's vertices are
+angle math that belongs where it is).
+
+The lists live in `@repo/engine` and `@repo/renderer` (and, for the CSS
+accessibility mirror, `@repo/product`), each with its own note on what is absent
+and why. Consumers of this package's `lint` script get the guard as a warning
+like every other rule; the packages that run `--max-warnings 0` get it as a
+build failure.
+
+The one thing the rule cannot express is ARITY: it can ban a default value on a
+`skew` parameter but cannot assert the parameter still exists. That half is a
+two-line `*.types.test.ts` per entry point, checked by the compiler.
+
 ## Conventions baked into `base`
 
 - **`@typescript-eslint/no-unused-vars`** ignores `^_`-prefixed args / vars /
@@ -63,3 +98,8 @@ Per-package `eslint.config.js` should stay a one-line re-export. If a rule
 genuinely needs to differ for a package, add an override block locally — but
 prefer pushing the change into `@repo/eslint-config/base` so every package
 gets it.
+
+A rule whose SUBSTANCE is repo-wide but whose SCOPE is per-package is the third
+case, and `transform-guard` is its shape: the rule and its message text are
+defined once here, and the package supplies only the list of files it applies
+to. Reach for that before writing a second copy of a rule in a sibling package.

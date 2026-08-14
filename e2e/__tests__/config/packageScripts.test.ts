@@ -22,9 +22,10 @@ test("root package exposes only the supported E2E responsibilities", () => {
 
   assert.deepEqual(e2eScripts, {
     "e2e:check": "pnpm --filter=e2e check",
-    "e2e:build:web": "pnpm --filter=web build:e2e",
+    "e2e:build:web":
+      "pnpm --filter @repo/render-core build:font-oracle && pnpm --filter=web build:e2e",
     "e2e:build:macos":
-      "pnpm --filter=native build:e2e && cd apps/native/src-tauri && cargo tauri build --debug --features e2e-runtime --config tauri.e2e.conf.json",
+      "pnpm --filter @repo/render-core build:font-oracle && pnpm --filter=native build:e2e && cd apps/native/src-tauri && cargo tauri build --debug --features e2e-runtime --config tauri.e2e.conf.json",
     "e2e:web": "pnpm --filter=e2e e2e:web",
     "e2e:web:suite": "pnpm --filter=e2e e2e:web:suite",
     "e2e:macos": "pnpm --filter=e2e e2e:macos",
@@ -45,4 +46,14 @@ test("E2E package owns the public CLI and low-level target runners", () => {
     "run:macos:embedded": "wdio run config/targets/macosEmbedded.ts",
     "run:macos:mac2": "wdio run config/targets/macos.ts",
   });
+});
+
+test("native builds are invalidated when the embedded frontend changes", () => {
+  const buildScript = readFileSync(
+    resolve(repoRoot, "apps/native/src-tauri/build.rs"),
+    "utf8",
+  );
+
+  assert.match(buildScript, /manifest_dir\(\)\.join\("\.\.\/dist"\)/);
+  assert.match(buildScript, /cargo:rerun-if-changed=/);
 });

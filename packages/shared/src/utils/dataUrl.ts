@@ -17,6 +17,30 @@ export type DataUrlDecodeResult =
   | { readonly ok: true; readonly bytes: Uint8Array }
   | { readonly ok: false; readonly reason: string };
 
+export function encodeImageDataUrl(bytes: Uint8Array): string {
+  const chunks: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
+  }
+  return `data:${detectImageMime(bytes)};base64,${btoa(chunks.join(''))}`;
+}
+
+function detectImageMime(bytes: Uint8Array): string {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50) return 'image/png';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
+  if (bytes[0] === 0x47 && bytes[1] === 0x49) return 'image/gif';
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45
+  )
+    return 'image/webp';
+  if (new TextDecoder().decode(bytes.subarray(0, 256)).includes('<svg'))
+    return 'image/svg+xml';
+  return 'image/png';
+}
+
 export function decodeDataUrl(src: string): DataUrlDecodeResult {
   if (!src.startsWith('data:')) {
     return { ok: false, reason: 'not a data: URL' };
@@ -33,7 +57,10 @@ export function decodeDataUrl(src: string): DataUrlDecodeResult {
     try {
       binary = atob(body);
     } catch {
-      return { ok: false, reason: 'malformed data URL (invalid base64 payload)' };
+      return {
+        ok: false,
+        reason: 'malformed data URL (invalid base64 payload)',
+      };
     }
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
@@ -44,7 +71,10 @@ export function decodeDataUrl(src: string): DataUrlDecodeResult {
   try {
     decoded = decodeURIComponent(body);
   } catch {
-    return { ok: false, reason: 'malformed data URL (invalid percent-encoding)' };
+    return {
+      ok: false,
+      reason: 'malformed data URL (invalid percent-encoding)',
+    };
   }
   const bytes = new Uint8Array(decoded.length);
   for (let i = 0; i < decoded.length; i += 1) bytes[i] = decoded.charCodeAt(i);

@@ -1,12 +1,20 @@
 import { browser } from '@wdio/globals';
+import { inspectorScrollContainer } from './inspector.ts';
 
 import {
   findAllByAccessibleName,
+  findAllElements,
   isRetryableElementLookupError,
+  readElementEnabled,
+  readElementFocused,
+  waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { Input } from '../core/input/input.ts';
+import { KEYBOARD_SEQUENCE_INTERVAL_MS } from '../core/input/motionProfile.ts';
+import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
+import { inputAdapterKey, type InputAdapterKey } from '../core/runtime/adapters.ts';
 import {
   observedValue,
   retryableObservation,
@@ -23,10 +31,17 @@ import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtim
 export interface PropertyControl {
   /** The current visible value of the control. */
   value(): Promise<string>;
+  /** Whether the accessible control currently accepts user input. */
+  enabled(): Promise<boolean>;
   /** Wait until the visible value equals `expected` (stale-retry tolerant). */
   waitForValue(expected: string): Promise<void>;
   /** Activate a button-like property control as a user. */
   click(): Promise<void>;
+  /** Open a choice control and activate one visible option by name. */
+  chooseOption(
+    value: string,
+    options?: Readonly<{ filter?: boolean }>,
+  ): Promise<void>;
   /** Replace an editable value while preserving units and other syntax. */
   setValue(value: string): Promise<void>;
   /** Replace the numeric value using the same focus/edit/commit flow as a user. */
@@ -54,6 +69,43 @@ const WEB_PROPERTY_CONTROL_ROLES = new Set([
   'textbox',
 ]);
 
+const WEB_PROPERTY_OPTION_TAGS = new Set(['button']);
+
+const WEB_PROPERTY_OPTION_ROLES = new Set([
+  'menuitem',
+  'menuitemradio',
+  'option',
+  'radio',
+]);
+
+const WEB_PROPERTY_OPTION_SELECTOR =
+  '[role="menuitem"], [role="menuitemradio"], [role="option"], [role="radio"]';
+
+const PROPERTY_VALUE_REPLACEMENT = {
+  'web-bidi': 'selection',
+  'macos-native-pointer': 'explicit-clear',
+  'macos-w3c': 'explicit-clear',
+  'appium-touch': 'explicit-clear',
+} as const satisfies Record<
+  InputAdapterKey,
+  'selection' | 'explicit-clear'
+>;
+
+async function filterWebInteractiveElements(
+  elements: readonly WebdriverIO.Element[],
+  tags: ReadonlySet<string>,
+  roles: ReadonlySet<string>,
+): Promise<readonly WebdriverIO.Element[]> {
+  const interactive = await Promise.all(
+    elements.map(async (element) => {
+      const role = await element.getAttribute('role');
+      if (typeof role === 'string') return roles.has(role);
+      return tags.has((await element.getTagName()).toLowerCase());
+    }),
+  );
+  return elements.filter((_, index) => interactive[index] === true);
+}
+
 async function findPropertyControls(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -65,18 +117,16 @@ async function findPropertyControls(
     name,
     browser,
   );
-  if (target.os !== 'web') return matches;
+  if (accessibilityAdapterKey(target, automationProfile) !== 'web-aria') {
+    return matches;
+  }
   if (matches.length <= 1) return matches;
 
-  const isControl = await Promise.all(
-    matches.map(async (element) => {
-      const tagName = (await element.getTagName()).toLowerCase();
-      if (WEB_PROPERTY_CONTROL_TAGS.has(tagName)) return true;
-      const role = await element.getAttribute('role');
-      return typeof role === 'string' && WEB_PROPERTY_CONTROL_ROLES.has(role);
-    }),
+  return filterWebInteractiveElements(
+    matches,
+    WEB_PROPERTY_CONTROL_TAGS,
+    WEB_PROPERTY_CONTROL_ROLES,
   );
-  return matches.filter((_, index) => isControl[index] === true);
 }
 
 async function observeValue(
@@ -86,11 +136,7 @@ async function observeValue(
 ): Promise<WaitObservation<string>> {
   let matches: readonly WebdriverIO.Element[];
   try {
-    matches = await findPropertyControls(
-      target,
-      automationProfile,
-      name,
-    );
+    matches = await findPropertyControls(target, automationProfile, name);
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
       return retryableObservation(error);
@@ -111,10 +157,7 @@ async function observeValue(
 
   try {
     if (automationProfile.id === 'macos-mac2') {
-      requireNativeRuntimeCommand(
-        browser,
-        'glazeReadAccessibleControlValue',
-      );
+      requireNativeRuntimeCommand(browser, 'glazeReadAccessibleControlValue');
       const result = await browser.glazeReadAccessibleControlValue(name);
       return observedValue(result.value);
     }
@@ -132,8 +175,12 @@ async function readValue(
   name: string,
 ): Promise<string> {
   const observation = await observeValue(target, automationProfile, name);
-  if (observation.kind === 'retryable') throw observation.error;
-  return observation.value;
+  if (observation.kind === 'value') return observation.value;
+  return waitUntilValue(
+    () => observeValue(target, automationProfile, name),
+    () => true,
+    { description: `property control ${JSON.stringify(name)} to materialize` },
+  );
 }
 
 async function requireUniqueControl(
@@ -141,17 +188,155 @@ async function requireUniqueControl(
   automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<WebdriverIO.Element> {
-  const controls = await findPropertyControls(
-    target,
-    automationProfile,
-    name,
-  );
+  const controls = await findPropertyControls(target, automationProfile, name);
   if (controls.length !== 1 || controls[0] === undefined) {
     throw new Error(
       `Expected one property control ${JSON.stringify(name)}, found ${controls.length}`,
     );
   }
   return controls[0];
+}
+
+async function waitForUniquePropertyOption(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<WebdriverIO.Element> {
+  if (accessibilityAdapterKey(target, automationProfile) !== 'web-aria') {
+    return waitForUniqueByAccessibleName(target, automationProfile, name);
+  }
+  return waitUntilValue(
+    async () => {
+      try {
+        const named = await findAllByAccessibleName(
+          target,
+          automationProfile,
+          name,
+          browser,
+        );
+        const matches = await filterWebInteractiveElements(
+          named,
+          WEB_PROPERTY_OPTION_TAGS,
+          WEB_PROPERTY_OPTION_ROLES,
+        );
+        if (matches.length === 0) {
+          const roleOptions = await findAllElements(
+            browser,
+            WEB_PROPERTY_OPTION_SELECTOR,
+          );
+          const visibleLabels = await Promise.all(
+            roleOptions.map(async (option) => (await option.getText()).trim()),
+          );
+          const exact = roleOptions.filter(
+            (_, index) => visibleLabels[index] === name,
+          );
+          if (exact.length > 1) {
+            throw new Error(
+              `Expected one property option ${JSON.stringify(name)}, found ${exact.length}`,
+            );
+          }
+          const option = exact[0];
+          return option === undefined
+            ? retryableObservation(
+                new Error(
+                  `Property option ${JSON.stringify(name)} is not materialized`,
+                ),
+              )
+            : observedValue(option);
+        }
+        if (matches.length > 1) {
+          throw new Error(
+            `Expected one property option ${JSON.stringify(name)}, found ${matches.length}`,
+          );
+        }
+        const option = matches[0];
+        return option === undefined
+          ? retryableObservation(
+              new Error(
+                `Property option ${JSON.stringify(name)} is not materialized`,
+              ),
+            )
+          : observedValue(option);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    () => true,
+    { description: `one property option ${JSON.stringify(name)}` },
+  );
+}
+
+async function readEnabled(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<boolean> {
+  return readElementEnabled(
+    target,
+    automationProfile,
+    await requireUniqueControl(target, automationProfile, name),
+  );
+}
+
+/**
+ * How a property control is clicked when the click must leave it HOLDING
+ * KEYBOARD FOCUS, because typing follows it.
+ */
+async function propertyActivationOptions(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Parameters<PropertyControlInput['clickControl']>[1]> {
+  return {
+    ...(await inspectorScrollContainer(target, automationProfile)),
+    mustBeAimed: 'takes-focus',
+  };
+}
+
+/** How a property control is clicked when it is only being activated. */
+async function propertyPressOptions(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Parameters<PropertyControlInput['clickControl']>[1]> {
+  return inspectorScrollContainer(target, automationProfile);
+}
+
+async function waitForControlFocused(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  reactivate: () => Promise<void>,
+): Promise<void> {
+  let remainedUnfocused = false;
+  await waitUntilValue(
+    async () => {
+      try {
+        const focused = await readElementFocused(
+          target,
+          automationProfile,
+          await requireUniqueControl(target, automationProfile, name),
+        );
+        if (!focused && remainedUnfocused) {
+          await reactivate();
+          remainedUnfocused = false;
+        } else {
+          remainedUnfocused = !focused;
+        }
+        return observedValue(focused);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    (focused) => focused,
+    {
+      description: `property control ${JSON.stringify(name)} to own keyboard focus`,
+    },
+  );
 }
 
 export async function createPropertyControl(
@@ -165,20 +350,72 @@ export async function createPropertyControl(
   }
   await readValue(target, automationProfile, name);
 
+  const activateControl = async (
+    options: () => Promise<
+      Parameters<PropertyControlInput['clickControl']>[1]
+    >,
+  ): Promise<void> => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await input.clickControl(
+          await requireUniqueControl(target, automationProfile, name),
+          await options(),
+        );
+        return;
+      } catch (error: unknown) {
+        if (attempt === 1 || !isRetryableElementLookupError(error)) throw error;
+      }
+    }
+  };
+
   const setValue = async (value: string): Promise<void> => {
     if (value.length === 0) {
       throw new Error('Property value cannot be empty');
     }
-    await input.clickControl(
-      await requireUniqueControl(target, automationProfile, name),
+    const activateForEditing = () =>
+      activateControl(() =>
+        propertyActivationOptions(target, automationProfile),
+      );
+    await activateForEditing();
+    await waitForControlFocused(
+      target,
+      automationProfile,
+      name,
+      activateForEditing,
     );
     await input.keyboard.press('Meta+a');
+    const replacement =
+      PROPERTY_VALUE_REPLACEMENT[
+        inputAdapterKey(target, automationProfile, 'pointer')
+      ];
+    if (replacement === 'explicit-clear') {
+      await input.keyboard.press('Backspace');
+      const remainder = await readValue(target, automationProfile, name);
+      if (remainder.length > 0) {
+        const characterCount = [...remainder].length;
+        await input.keyboard.pressSequence(
+          [
+            ...Array.from({ length: characterCount }, () => 'ArrowRight'),
+            ...Array.from({ length: characterCount }, () => 'Backspace'),
+          ],
+          { intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS },
+        );
+        await waitUntilValue(
+          () => observeValue(target, automationProfile, name),
+          (visible) => visible.length === 0,
+          {
+            description: `property ${JSON.stringify(name)} to clear before replacement`,
+          },
+        );
+      }
+    }
     await input.keyboard.type(value);
     await input.keyboard.press('Enter');
   };
 
   return Object.freeze({
     value: () => readValue(target, automationProfile, name),
+    enabled: () => readEnabled(target, automationProfile, name),
     async waitForValue(expected: string): Promise<void> {
       await waitUntilValue(
         () => observeValue(target, automationProfile, name),
@@ -189,8 +426,37 @@ export async function createPropertyControl(
       );
     },
     async click(): Promise<void> {
+      // Activation only — a button-like property control, with no typing after
+      // it. Asking for focus here would claim something this does not need.
+      await activateControl(
+        () => propertyPressOptions(target, automationProfile),
+      );
+    },
+    async chooseOption(
+      value: string,
+      options: Readonly<{ filter?: boolean }> = {},
+    ): Promise<void> {
+      if (value.trim().length === 0) {
+        throw new Error('Property option name cannot be empty');
+      }
+      // Opening a chooser only activates it. The trigger is a button, and a
+      // click never leaves a button holding focus on either route — what
+      // receives the filter text is the popup's own search field, which focuses
+      // itself on mount. Claiming otherwise would also make this click aim at a
+      // rect it does not need, and fail when that rect cannot be brought into
+      // view.
+      await activateControl(
+        () => propertyPressOptions(target, automationProfile),
+      );
+      if (options.filter === true) {
+        await input.keyboard.press('Meta+a');
+        await input.keyboard.type(value);
+      }
+      // The option list is portalled to the document body, so the Inspector is
+      // not its scroll container and naming it would fire wheels into a panel
+      // under an open popup — moving the anchor the popup is positioned against.
       await input.clickControl(
-        await requireUniqueControl(target, automationProfile, name),
+        await waitForUniquePropertyOption(target, automationProfile, value),
       );
     },
     setValue,

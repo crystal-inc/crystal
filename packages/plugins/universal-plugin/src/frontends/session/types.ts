@@ -103,12 +103,9 @@ export interface PluginFonts {
 }
 
 /**
- * The neutral export formats the SDK can PRODUCE. Deliberately NARROW: a host
- * `PDF` (figma / penpot both offer it) has no neutral member here, so the per-host
- * settings mapper turns a PDF request into a never-silent `Unavailable` rather than
- * inventing a format the glaze export pipeline can't back (v1 gap).
+ * The neutral export formats the SDK can produce across both host façades.
  */
-export type NeutralExportFormat = 'png' | 'jpg' | 'svg';
+export type NeutralExportFormat = 'png' | 'jpg' | 'svg' | 'pdf';
 
 /**
  * The neutral export request — the SHARED axis figma `ExportSettings` and penpot
@@ -118,18 +115,18 @@ export type NeutralExportFormat = 'png' | 'jpg' | 'svg';
  */
 export interface ExportNodeOptions {
   format: NeutralExportFormat;
-  /** Raster scale multiplier (png/jpg). Ignored for svg. */
+  /** Raster scale multiplier (png/jpg). Ignored for svg/pdf. */
   scale?: number;
   /** Clip to the node box (`true`, the host defaults) vs the subtree's union bounds (`false`). */
   contentsOnly?: boolean;
-  /** JPG quality 0..1 (png/svg ignore it). Neither host surfaces it — reserved for the host X2 caller. */
+  /** JPG quality 0..1 (png/svg/pdf ignore it). Neither host surfaces it — reserved for the host X2 caller. */
   quality?: number;
 }
 
 /**
  * The plugin-facing EXPORT capability (figma `node.exportAsync` / penpot
- * `shape.export`). `svg` resolves to a STRING (X1's serializer); `png`/`jpg`
- * resolve to BYTES (X2's render-core raster). Host-injected: the host builds it
+ * `shape.export`). `svg` resolves to a STRING (X1's serializer); encoded formats
+ * resolve to BYTES from render-core. Host-injected: the host builds it
  * with `createExport(port)` over the render-core/serializer bridge (R5-style).
  */
 export interface PluginExport {

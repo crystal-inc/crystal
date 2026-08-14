@@ -19,16 +19,30 @@ import {
 } from "./suitePatterns.ts";
 
 const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
+const COMPONENT_SPECS_DIR = "specs/editor/components";
 const CREATION_SPECS_DIR = "specs/editor/creation";
 const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
+const EMBEDDED_SHAPE_CREATION_SPECS = [
+  "specs/editor/creation/create-ellipse.e2e.ts",
+  "specs/editor/creation/create-frame.e2e.ts",
+  "specs/editor/creation/create-polygon.e2e.ts",
+  "specs/editor/creation/create-rectangle.e2e.ts",
+  "specs/editor/creation/create-section.e2e.ts",
+  "specs/editor/creation/create-slice.e2e.ts",
+  "specs/editor/creation/create-star.e2e.ts",
+] as const;
+const WEB_OR_EMBEDDED_PROFILES = [
+  "web-chromium",
+  "macos-embedded",
+] as const satisfies readonly AutomationProfileId[];
 
 export function e2eSpec(relativePath: string): string {
   return resolve(e2eRoot, relativePath);
 }
 
 export type PrimarySuiteName = "editor";
-export type ComposedSuiteName = "full" | "creation" | "smoke";
+export type ComposedSuiteName = "full" | "components" | "creation" | "smoke";
 export type SuiteName = PrimarySuiteName | ComposedSuiteName;
 export type SuiteCost = "cheap" | "expensive";
 
@@ -60,14 +74,16 @@ export const PRIMARY_SUITE_NAMES = [
 
 export const COMPOSED_SUITE_NAMES = [
   "full",
+  "components",
   "creation",
   "smoke",
 ] as const satisfies readonly ComposedSuiteName[];
 
-/** Stable CLI order follows the public `full -> editor -> creation -> smoke` tree. */
+/** Stable CLI order follows the public `full -> editor -> components, creation -> smoke` tree. */
 export const SUITE_NAMES = [
   "full",
   "editor",
+  "components",
   "creation",
   "smoke",
 ] as const satisfies readonly SuiteName[];
@@ -95,12 +111,25 @@ interface SpecProfileDomain {
  */
 export const SPEC_PROFILE_DOMAINS = [
   {
+    dir: COMPONENT_SPECS_DIR,
+    automationProfiles: ["web-chromium", "macos-mac2"],
+  },
+  {
     dir: "specs/editor/creation/text",
     automationProfiles: ["web-chromium", "macos-mac2"],
   },
 ] as const satisfies readonly SpecProfileDomain[];
 
 export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
+  "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts": {
+    automationProfiles: ["web-chromium", "macos-embedded"],
+  },
+  ...Object.fromEntries(
+    EMBEDDED_SHAPE_CREATION_SPECS.map((spec) => [
+      spec,
+      { automationProfiles: WEB_OR_EMBEDDED_PROFILES },
+    ]),
+  ),
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts": {
     automationProfiles: ["macos-embedded"],
     explicitOnly: true,
@@ -111,6 +140,9 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   },
   'specs/editor/creation/text/text-properties.session-parallel.e2e.ts': {
     platforms: ["web"],
+  },
+  'specs/editor/transforms/selection-transforms.e2e.ts': {
+    platforms: ['web'],
   },
 };
 
@@ -203,6 +235,11 @@ export function resolveSuiteCandidates(name: string): readonly string[] {
   if (name === "creation") {
     return discovered.filter((spec) =>
       spec.startsWith(`${CREATION_SPECS_DIR}/`),
+    );
+  }
+  if (name === "components") {
+    return discovered.filter((spec) =>
+      spec.startsWith(`${COMPONENT_SPECS_DIR}/`),
     );
   }
   return discovered.filter((spec) => {
@@ -423,6 +460,34 @@ function creationSuitePatterns(
   });
 }
 
+function componentsSuitePatterns(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): WdioSuiteSpecs {
+  const candidates = discoverSpecs().filter((spec) =>
+    spec.startsWith(`${COMPONENT_SPECS_DIR}/`),
+  );
+  const excludedSpecs = new Set(
+    candidates.filter(
+      (spec) =>
+        EXPLICIT_ONLY_SPECS.includes(spec) ||
+        !isSpecProfileEligible(target, automationProfile, spec),
+    ),
+  );
+  const isolatedSpecs = ISOLATED_SPECS.filter(
+    (spec) =>
+      candidates.includes(spec) &&
+      isSpecProfileEligible(target, automationProfile, spec),
+  );
+  return buildPrimarySuitePatterns({
+    suiteGlob: e2eSpec(`${COMPONENT_SPECS_DIR}/${SPEC_GLOB_SUFFIX}`),
+    execution: "resettable",
+    excludedSpecs,
+    isolatedSpecs,
+    resolveSpec: e2eSpec,
+  });
+}
+
 export function wdioSuitesForTarget(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -432,6 +497,7 @@ export function wdioSuitesForTarget(
   return {
     full: editor,
     editor,
+    components: componentsSuitePatterns(target, automationProfile),
     creation: creationSuitePatterns(target, automationProfile),
     smoke: [[e2eSpec(FRAME_CREATION_SPEC)]],
   };

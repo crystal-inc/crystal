@@ -1,7 +1,14 @@
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
-import { createTestNode,
-  createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  componentLayerId,
+  type ComponentIndexReader,
+  type SceneGraph,
+} from '@repo/engine/scene';
+import {
+  createTestNode,
+  createStandaloneSceneGraph,
+} from '@repo/engine/testing';
 import type { ViewportState } from '@repo/engine/geometry';
 import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
 import { projectSelectionHandleControls } from '@repo/renderer/accessibility';
@@ -10,6 +17,15 @@ import { describe, expect, it } from 'vitest';
 import type { AccessibilityStateProvider } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import { projectContextualControls } from '@/features/editor/core/accessibility/projectContextualControls';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+
+const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
+  getComponentSet: () => undefined,
+  getVariant: () => undefined,
+  getVariantLayer: () => undefined,
+  getInstances: () => [],
+};
 
 function makeProvider(
   graph: SceneGraph,
@@ -17,12 +33,16 @@ function makeProvider(
   viewport: ViewportState = { x: 0, y: 0, scale: 1 },
   editingPathId: string | null = null,
 ): AccessibilityStateProvider {
+  const selection = createSceneSelection(nodeSceneTargets(selectedIds));
   return {
     getGraph: () => graph,
+    getActivePageId: () => 'page',
+    getComponentIndex: () => EMPTY_COMPONENT_INDEX,
     getViewport: () => viewport,
     getSelection: () => ({
-      selectedIds: new Set(selectedIds),
-      hoveredId: null,
+      targets: selection.targets,
+      primaryKey: selection.primaryKey,
+      hoveredTarget: null,
       dropTargetFrameId: null,
     }),
     getEditingState: () => ({
@@ -31,7 +51,6 @@ function makeProvider(
       selectionStart: null,
       selectionEnd: null,
     }),
-    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getEditingPathId: () => editingPathId,
     subscribe: () => () => {},
   };
@@ -39,7 +58,13 @@ function makeProvider(
 
 /** A straight path vertex at a local point (no bezier handles). */
 function straightVertex(x: number, y: number) {
-  return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' as const };
+  return {
+    x,
+    y,
+    handleIn: null,
+    handleOut: null,
+    vertexType: 'straight' as const,
+  };
 }
 
 /** A curved path vertex with local handle offsets. */
@@ -55,15 +80,21 @@ function curvedVertex(
 describe('projectContextualControls', () => {
   it('projects 8 resize + 4 rotation handles for a selected rectangle at the rendered handle size', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 100, y: 100, width: 120, height: 80, rotation: 0 },
+    });
     rect.name = 'Card';
     graph.addNode(rect);
 
     const controls = projectContextualControls(makeProvider(graph, [rect.id]));
 
     expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(8);
-    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(4);
-    expect(controls.filter((c) => c.kind === 'connector-endpoint')).toHaveLength(0);
+    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(
+      4,
+    );
+    expect(
+      controls.filter((c) => c.kind === 'connector-endpoint'),
+    ).toHaveLength(0);
     for (const control of controls) {
       expect(control.ownerId).toBe(rect.id);
       expect(control.screenBounds.width).toBe(SELECTION_HANDLE_SIZE);
@@ -74,8 +105,13 @@ describe('projectContextualControls', () => {
   it('adds connector endpoints for a selected arrow (points component) without a node.type branch', () => {
     const graph = createStandaloneSceneGraph();
     const arrow = createNode('arrow', {
-      transform: { x: 0, y: 0, width: 100, height: 60 , rotation: 0 },
-      points: { points: [[0, 0], [100, 60]] },
+      transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 },
+      points: {
+        points: [
+          [0, 0],
+          [100, 60],
+        ],
+      },
     });
     arrow.name = 'Arrow';
     graph.addNode(arrow);
@@ -83,7 +119,10 @@ describe('projectContextualControls', () => {
     const controls = projectContextualControls(makeProvider(graph, [arrow.id]));
 
     const endpoints = controls.filter((c) => c.kind === 'connector-endpoint');
-    expect(endpoints.map((c) => c.name)).toEqual(['Arrow — start point', 'Arrow — end point']);
+    expect(endpoints.map((c) => c.name)).toEqual([
+      'Arrow — start point',
+      'Arrow — end point',
+    ]);
     // A non-degenerate box also exposes the 12 selection handles alongside the endpoints.
     expect(controls).toHaveLength(14);
   });
@@ -91,28 +130,42 @@ describe('projectContextualControls', () => {
   it('exposes only endpoints for a zero-height connector (degenerate box → no handles)', () => {
     const graph = createStandaloneSceneGraph();
     const line = createNode('line', {
-      transform: { x: 0, y: 0, width: 100, height: 0 , rotation: 0 },
-      points: { points: [[0, 0], [100, 0]] },
+      transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
+      points: {
+        points: [
+          [0, 0],
+          [100, 0],
+        ],
+      },
     });
     line.name = 'Flat line';
     graph.addNode(line);
 
     const controls = projectContextualControls(makeProvider(graph, [line.id]));
 
-    expect(controls.filter((c) => c.kind !== 'connector-endpoint')).toHaveLength(0);
+    expect(
+      controls.filter((c) => c.kind !== 'connector-endpoint'),
+    ).toHaveLength(0);
     expect(controls.map((c) => c.name)).toEqual([
       'Flat line — start point',
       'Flat line — end point',
     ]);
   });
 
-  it('projects combined-bounds handles for a multi-selection, keeping per-node controls', () => {
+  it('projects one scope box of handles for a multi-selection, keeping per-node controls', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 , rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     rect.name = 'Rect';
     const line = createNode('line', {
-      transform: { x: 200, y: 0, width: 100, height: 20 , rotation: 0 },
-      points: { points: [[0, 0], [100, 20]] },
+      transform: { x: 200, y: 0, width: 100, height: 20, rotation: 0 },
+      points: {
+        points: [
+          [0, 0],
+          [100, 20],
+        ],
+      },
     });
     line.name = 'Line';
     graph.addNode(rect);
@@ -122,38 +175,43 @@ describe('projectContextualControls', () => {
       makeProvider(graph, [rect.id, line.id, 'ghost']),
     );
 
-    // Multi-selection → ONE combined resize/rotation set on the synthetic owner,
-    // NOT per-node handles.
+    // Multi-selection → one resize/rotation set per TRANSFORM SCOPE on an
+    // indexed synthetic owner, NOT per-node handles. Both nodes are at the
+    // document root, so they are one scope and there is one box. (`ghost` is
+    // absent from the graph and contributes nothing.)
     const resize = controls.filter((c) => c.kind === 'resize-handle');
     const rotation = controls.filter((c) => c.kind === 'rotation-handle');
     expect(resize).toHaveLength(8);
     expect(rotation).toHaveLength(4);
     for (const control of [...resize, ...rotation]) {
-      expect(control.ownerId).toBe('selection');
+      expect(control.ownerId).toBe('selection:0');
       expect(control.name.startsWith('Selection — ')).toBe(true);
     }
 
     // Corner-radius handles are SINGLE-selection only (mirrors the collector's
     // `selectedIds.size === 1` gate) — a multi-selection shows none, even though the
     // rect carries a cornerRadius component.
-    expect(controls.filter((c) => c.kind === 'corner-radius-handle')).toEqual([]);
+    expect(controls.filter((c) => c.kind === 'corner-radius-handle')).toEqual(
+      [],
+    );
     // Connector endpoints stay per-node (affordance locators, not size-gated). 'ghost' is skipped.
-    expect(controls.filter((c) => c.kind === 'connector-endpoint').map((c) => c.name)).toEqual([
-      'Line — start point',
-      'Line — end point',
-    ]);
+    expect(
+      controls
+        .filter((c) => c.kind === 'connector-endpoint')
+        .map((c) => c.name),
+    ).toEqual(['Line — start point', 'Line — end point']);
 
     const owners = new Set(controls.map((c) => c.ownerId));
     // The rect contributes nothing in a multi-selection (no per-node box, no corner-radius).
-    expect(owners).toEqual(new Set(['selection', line.id]));
-    // 12 combined handles + 0 corner-radius (multi-select) + 2 line endpoints = 14.
+    expect(owners).toEqual(new Set(['selection:0', line.id]));
+    // 12 scope-box handles + 0 corner-radius (multi-select) + 2 line endpoints = 14.
     expect(controls).toHaveLength(14);
   });
 
   it('adds all four corner-radius handles for a single node carrying the component', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
-      transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 },
+      transform: { x: 100, y: 100, width: 120, height: 80, rotation: 0 },
       cornerRadius: { cornerRadius: uniformValue(20) },
     });
     rect.name = 'Card';
@@ -163,7 +221,9 @@ describe('projectContextualControls', () => {
 
     // Render-core draws one handle per corner and each is independently draggable,
     // so the mirror exposes all four.
-    const cornerRadius = controls.filter((c) => c.kind === 'corner-radius-handle');
+    const cornerRadius = controls.filter(
+      (c) => c.kind === 'corner-radius-handle',
+    );
     expect(cornerRadius).toHaveLength(4);
     expect(cornerRadius.map((c) => c.name)).toEqual([
       'Card — top left corner radius handle',
@@ -176,37 +236,142 @@ describe('projectContextualControls', () => {
     expect(controls).toHaveLength(16);
   });
 
+  it('exposes only the supported corner controls for an instance layer', () => {
+    const graph = createStandaloneSceneGraph();
+    const layerId = componentLayerId('card');
+    const set = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 240, height: 240, rotation: 0 },
+      }),
+      id: 'set',
+    };
+    set.components.componentSet = {
+      defaultVariantId: 'variant',
+      variantAxes: [],
+    };
+    const variant = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      }),
+      id: 'variant',
+    };
+    variant.components.componentVariant = { coordinates: {} };
+    const source = {
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 120, height: 80, rotation: 0 },
+        cornerRadius: { cornerRadius: uniformValue(20) },
+      }),
+      id: 'source',
+      name: 'Card',
+    };
+    source.components.componentLayer = { id: layerId };
+    const instance = {
+      ...createNode('frame', {
+        transform: { x: 300, y: 100, width: 200, height: 200, rotation: 0 },
+      }),
+      id: 'instance',
+    };
+    instance.components.instance = {
+      componentSetId: set.id,
+      variantId: variant.id,
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(source, variant.id);
+    graph.addNode(instance);
+
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: graph }
+          : undefined,
+      getComponentSet: ({ nodeId }) => (nodeId === set.id ? set : undefined),
+      getVariant: ({ variantId }) =>
+        variantId === variant.id ? variant : undefined,
+      getVariantLayer: ({ layerPath }) =>
+        layerPath.length === 1 && layerPath[0] === layerId ? source : undefined,
+      getInstances: () => [],
+    };
+    const target = {
+      kind: 'instance-layer',
+      instanceId: instance.id,
+      layerPath: [layerId],
+    } as const;
+    const selection = createSceneSelection([target]);
+    const provider = {
+      ...makeProvider(graph, []),
+      getComponentIndex: () => components,
+      getSelection: () => ({
+        targets: selection.targets,
+        primaryKey: selection.primaryKey,
+        hoveredTarget: null,
+        dropTargetFrameId: null,
+      }),
+    } satisfies AccessibilityStateProvider;
+
+    const controls = projectContextualControls(provider);
+
+    expect(controls.filter(({ kind }) => kind === 'resize-handle')).toEqual([]);
+    expect(controls.filter(({ kind }) => kind === 'rotation-handle')).toEqual(
+      [],
+    );
+    expect(
+      controls.filter(({ kind }) => kind === 'corner-radius-handle'),
+    ).toHaveLength(4);
+  });
+
   it('omits a corner-radius handle for a node without the component', () => {
     const graph = createStandaloneSceneGraph();
-    const ellipse = createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80 , rotation: 0 } });
+    const ellipse = createNode('ellipse', {
+      transform: { x: 0, y: 0, width: 80, height: 80, rotation: 0 },
+    });
     ellipse.name = 'Ellipse';
     graph.addNode(ellipse);
 
-    const controls = projectContextualControls(makeProvider(graph, [ellipse.id]));
-    expect(controls.filter((c) => c.kind === 'corner-radius-handle')).toHaveLength(0);
+    const controls = projectContextualControls(
+      makeProvider(graph, [ellipse.id]),
+    );
+    expect(
+      controls.filter((c) => c.kind === 'corner-radius-handle'),
+    ).toHaveLength(0);
     expect(controls).toHaveLength(12);
   });
 
   it('passes through the masked resize-handle set for a single text selection', () => {
     const graph = createStandaloneSceneGraph();
-    const text = createNode('text', { transform: { x: 100, y: 100, width: 160, height: 80 , rotation: 0 } });
+    const text = createNode('text', {
+      transform: { x: 100, y: 100, width: 160, height: 80, rotation: 0 },
+    });
     text.name = 'Label';
     graph.addNode(text);
 
     const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
-    const controls = projectContextualControls(makeProvider(graph, [text.id], viewport));
+    const controls = projectContextualControls(
+      makeProvider(graph, [text.id], viewport),
+    );
 
     // The dispatcher routes a single selection straight to the projector, so its
     // output IS the projector's faithful (masked) handle set — no extra controls
     // (text has no points / cornerRadius component).
-    const expected = projectSelectionHandleControls(graph, text.id, viewport, SELECTION_HANDLE_SIZE);
+    const expected = projectSelectionHandleControls(
+      graph,
+      text.id,
+      viewport,
+      SELECTION_HANDLE_SIZE,
+    );
     expect(controls).toEqual(expected);
 
     // A text node is masked → fewer than the full 8 resize handles are reported…
-    expect(controls.filter((c) => c.kind === 'resize-handle').length).toBeLessThan(8);
+    expect(
+      controls.filter((c) => c.kind === 'resize-handle').length,
+    ).toBeLessThan(8);
     // …but all 4 rotation locators remain, and there is no corner-radius handle.
-    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(4);
-    expect(controls.filter((c) => c.kind === 'corner-radius-handle')).toHaveLength(0);
+    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(
+      4,
+    );
+    expect(
+      controls.filter((c) => c.kind === 'corner-radius-handle'),
+    ).toHaveLength(0);
   });
 
   it('returns nothing when nothing is selected', () => {
@@ -219,9 +384,14 @@ describe('projectContextualControls', () => {
   it('exposes vertex controls for the path node in path-edit mode', () => {
     const graph = createStandaloneSceneGraph();
     const path = createNode('path', {
-      transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 },
+      transform: { x: 100, y: 100, width: 120, height: 80, rotation: 0 },
       path: {
-        subPaths: [{ vertices: [straightVertex(0, 0), straightVertex(120, 80)], closed: false }],
+        subPaths: [
+          {
+            vertices: [straightVertex(0, 0), straightVertex(120, 80)],
+            closed: false,
+          },
+        ],
         fillRule: 'nonzero',
       },
     });
@@ -234,14 +404,17 @@ describe('projectContextualControls', () => {
     );
 
     const vertices = controls.filter((c) => c.kind === 'path-vertex');
-    expect(vertices.map((c) => c.name)).toEqual(['Curve — vertex 1', 'Curve — vertex 2']);
+    expect(vertices.map((c) => c.name)).toEqual([
+      'Curve — vertex 1',
+      'Curve — vertex 2',
+    ]);
     expect(controls).toHaveLength(2);
   });
 
   it('exposes bezier handle controls for a curved vertex in path-edit mode', () => {
     const graph = createStandaloneSceneGraph();
     const path = createNode('path', {
-      transform: { x: 0, y: 0, width: 120, height: 80 , rotation: 0 },
+      transform: { x: 0, y: 0, width: 120, height: 80, rotation: 0 },
       path: {
         subPaths: [
           {
@@ -275,22 +448,31 @@ describe('projectContextualControls', () => {
   it('omits vertex controls when no node is in path-edit mode', () => {
     const graph = createStandaloneSceneGraph();
     const path = createNode('path', {
-      transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 },
+      transform: { x: 100, y: 100, width: 120, height: 80, rotation: 0 },
       path: {
-        subPaths: [{ vertices: [straightVertex(0, 0), straightVertex(120, 80)], closed: false }],
+        subPaths: [
+          {
+            vertices: [straightVertex(0, 0), straightVertex(120, 80)],
+            closed: false,
+          },
+        ],
         fillRule: 'nonzero',
       },
     });
     path.name = 'Curve';
     graph.addNode(path);
 
-    const controls = projectContextualControls(makeProvider(graph, [], { x: 0, y: 0, scale: 1 }, null));
+    const controls = projectContextualControls(
+      makeProvider(graph, [], { x: 0, y: 0, scale: 1 }, null),
+    );
     expect(controls.filter((c) => c.kind === 'path-vertex')).toHaveLength(0);
   });
 
   it('reconciles the projected controls into the mirror contextual layer by role + name', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 100, y: 100, width: 120, height: 80 , rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 100, y: 100, width: 120, height: 80, rotation: 0 },
+    });
     rect.name = 'Card';
     graph.addNode(rect);
     const host = document.createElement('div');
@@ -299,10 +481,14 @@ describe('projectContextualControls', () => {
     const controls = projectContextualControls(makeProvider(graph, [rect.id]));
     mirror.setContextualControls(controls);
 
-    const layer = host.querySelector<HTMLElement>('[data-canvas-accessibility-contextual]');
+    const layer = host.querySelector<HTMLElement>(
+      '[data-canvas-accessibility-contextual]',
+    );
     expect(layer).not.toBeNull();
     // Screen-space layer is a sibling of the scene, NOT nested under it.
-    const scene = host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]');
+    const scene = host.querySelector<HTMLElement>(
+      '[data-canvas-accessibility-scene]',
+    );
     expect(layer!.parentElement).toBe(scene!.parentElement);
     // 12 selection handles + 4 corner-radius handles (the rect carries the component).
     expect(layer!.querySelectorAll('[role="button"]')).toHaveLength(16);
@@ -312,7 +498,9 @@ describe('projectContextualControls', () => {
     expect(bottomRight).not.toBeNull();
     // Positioned by screen bounds (viewport is identity → world == screen).
     // bottom-right corner = (220, 180); box centered → left/top = corner - 4.
-    expect(bottomRight!.style.left).toBe(`${220 - SELECTION_HANDLE_SIZE / 2}px`);
+    expect(bottomRight!.style.left).toBe(
+      `${220 - SELECTION_HANDLE_SIZE / 2}px`,
+    );
     expect(bottomRight!.style.top).toBe(`${180 - SELECTION_HANDLE_SIZE / 2}px`);
 
     // Reconcile to empty removes every contextual control.

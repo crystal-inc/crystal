@@ -1,0 +1,949 @@
+import { createNode, textSchema } from "@repo/engine/nodes";
+import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
+import { createStandaloneSceneGraph } from "@repo/engine/testing";
+import { prosemirrorJSONToYXmlFragment } from "y-prosemirror";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createDefaultGeometryStages,
+  projectSceneGeometry,
+  type GeometryProjectionEnvironment,
+  type GeometryStage,
+  type TextMeasureContext,
+} from "../../src/geometry-projection";
+import * as fontRegistry from "../../src/shapes/text/harfbuzzjs/fontRegistry";
+import * as coverageCheck from "../../src/shapes/text/harfbuzzjs/coverageCheck";
+import * as activeTextLayout from "../../src/render-core/readback/activeTextLayoutSource";
+import type { UnwrappedRun } from "../../src/shapes/text/wrap";
+
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function codePointBoundaries(text: string): readonly number[] {
+  const result: number[] = [];
+  let offset = 0;
+  for (const value of text) {
+    result.push(offset);
+    offset += value.length;
+  }
+  return result;
+}
+
+function forbiddenAmbientRead(): never {
+  throw new Error("ambient facility reached");
+}
+
+const ambientPerturbations: readonly {
+  readonly name: string;
+  readonly perturb: () => void;
+}[] = [
+  {
+    name: "OffscreenCanvas",
+    perturb: () => {
+      vi.stubGlobal("OffscreenCanvas", class {
+        constructor() {
+          forbiddenAmbientRead();
+        }
+      });
+    },
+  },
+  {
+    name: "DOM canvas discovery",
+    perturb: () => {
+      vi.stubGlobal("OffscreenCanvas", undefined);
+      vi.stubGlobal("document", { createElement: forbiddenAmbientRead });
+    },
+  },
+  {
+    name: "Canvas measurement",
+    perturb: () => {
+      vi.stubGlobal("OffscreenCanvas", undefined);
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+        .mockImplementation(forbiddenAmbientRead);
+    },
+  },
+  {
+    name: "Intl segmentation",
+    perturb: () => {
+      vi.stubGlobal("Intl", {
+        Segmenter: class {
+          constructor() {
+            forbiddenAmbientRead();
+          }
+        },
+      });
+    },
+  },
+  {
+    name: "font registry",
+    perturb: () => {
+      vi.spyOn(fontRegistry, "getRegistered")
+        .mockImplementation(forbiddenAmbientRead as never);
+      vi.spyOn(fontRegistry, "getRegisteredAllSubsets")
+        .mockImplementation(forbiddenAmbientRead as never);
+    },
+  },
+  {
+    name: "HarfBuzz coverage",
+    perturb: () => {
+      const face = { font: { injected: true } };
+      vi.spyOn(fontRegistry, "getRegistered").mockReturnValue(face as never);
+      vi.spyOn(fontRegistry, "getRegisteredAllSubsets")
+        .mockReturnValue([face] as never);
+      vi.spyOn(coverageCheck, "checkCodepointsCovered")
+        .mockImplementation(forbiddenAmbientRead as never);
+    },
+  },
+  {
+    name: "active text layout source",
+    perturb: () => {
+      vi.spyOn(activeTextLayout, "getActiveTextLayoutSource")
+        .mockImplementation(forbiddenAmbientRead);
+    },
+  },
+  {
+    name: "locale collation",
+    perturb: () => {
+      vi.spyOn(String.prototype, "localeCompare")
+        .mockImplementation(forbiddenAmbientRead);
+    },
+  },
+];
+
+function makeEnvironment(
+  overrides: Partial<GeometryProjectionEnvironment> = {},
+): GeometryProjectionEnvironment {
+  return Object.freeze({
+    createMeasureContext: (): TextMeasureContext => ({
+      font: "",
+      measureText: (text) => ({ width: text.length * 10 }),
+    }),
+    resolveFontCoverageFallback: (runs: readonly UnwrappedRun[]) => [...runs],
+    segmentGraphemes: codePointBoundaries,
+    resolveAutoLayoutBaseline: () => undefined,
+    compareCodeUnits,
+    createStages: createDefaultGeometryStages,
+    ...overrides,
+  });
+}
+
+function writeText(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  id: string,
+  value: string,
+  marks: readonly { readonly type: string; readonly attrs: object }[] = [],
+): void {
+  const node = graph.getNode(id);
+  if (!node?.components.text) throw new Error(`Expected text node ${id}`);
+  const fragment = node.components.text.doc;
+  while (fragment.length > 0) fragment.delete(0);
+  const text = value.length === 0 ? [] : [
+    textSchema.text(
+      value,
+      marks.map((mark) => textSchema.marks[mark.type]!.create(mark.attrs)),
+    ),
+  ];
+  const doc = textSchema.nodes.doc!.create(null, [
+    textSchema.nodes.paragraph!.create(null, text),
+  ]);
+  prosemirrorJSONToYXmlFragment(textSchema, doc.toJSON(), fragment);
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("projectSceneGeometry", () => {
+  it("uses the explicit metric, coverage, segmentation, baseline, ordering, and exact stage environment", () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 80, height: 40 },
+      children: {
+        layout: {
+          ...DEFAULT_LAYOUT_CONFIG,
+          mode: "horizontal",
+          crossAxisAlign: "baseline",
+          widthSizing: "fixed",
+          heightSizing: "fixed",
+        },
+      },
+    });
+    frame.id = "frame";
+    const first = createNode("text", {
+      transform: { x: 0, y: 0, width: 1, height: 1 },
+    });
+    first.id = "z-text";
+    const second = createNode("text", {
+      transform: { x: 0, y: 0, width: 1, height: 1 },
+    });
+    second.id = "a-text";
+    graph.addNode(frame);
+    graph.addNode(first, frame.id);
+    graph.addNode(second, frame.id);
+    writeText(graph, first.id, "AB", [
+      { type: "letterSpacing", attrs: { value: { unit: "px", value: 7 } } },
+    ]);
+    writeText(graph, second.id, "C");
+
+    const calls: string[] = [];
+    const environment = makeEnvironment({
+      createMeasureContext: () => {
+        calls.push("measure");
+        return {
+          font: "",
+          measureText(text) {
+            return {
+              width: text.length * (this.font.includes("Injected") ? 13 : 101),
+            };
+          },
+        };
+      },
+      resolveFontCoverageFallback: (runs) => {
+        calls.push("coverage");
+        return runs.map((run) => ({ ...run, fontFamily: "Injected" }));
+      },
+      segmentGraphemes: (text) => {
+        calls.push(`segment:${text}`);
+        return text.length === 0 ? [] : [0];
+      },
+      resolveAutoLayoutBaseline: (node) => {
+        calls.push(`baseline:${node.id}`);
+        return node.id === first.id ? 3 : 9;
+      },
+      compareCodeUnits: (left, right) => {
+        calls.push(`compare:${left}:${right}`);
+        return compareCodeUnits(right, left);
+      },
+      createStages: (explicitEnvironment) => {
+        calls.push("stages");
+        return createDefaultGeometryStages(explicitEnvironment);
+      },
+    });
+
+    const result = projectSceneGeometry(graph, {
+      environment,
+      allowedNodeIds: [frame.id, first.id, second.id],
+      maxPasses: 8,
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(calls).toContain("stages");
+    expect(calls).toContain("coverage");
+    expect(calls).toContain("baseline:z-text");
+    expect(calls).toContain("baseline:a-text");
+    expect(calls.some((call) => call.startsWith("segment:AB"))).toBe(true);
+    expect(calls.some((call) => call.startsWith("compare:"))).toBe(true);
+    expect(result.patches.map((patch) => patch.nodeId)).toEqual([
+      "z-text",
+      "a-text",
+    ]);
+    expect(result.patches.find((patch) => patch.nodeId === first.id)?.transform)
+      .toMatchObject({ width: 26 });
+  });
+
+  it("presents a closed generated-only view with foreign parents and children absent", () => {
+    const graph = createStandaloneSceneGraph();
+    const host = createNode("frame", {
+      transform: { x: 0, y: 0, width: 500, height: 500 },
+    });
+    host.id = "host";
+    const candidate = createNode("frame", {
+      transform: { x: 5, y: 6, width: 100, height: 100 },
+    });
+    candidate.id = "candidate";
+    const generatedChild = createNode("rect", {
+      transform: { x: 1, y: 2, width: 10, height: 10 },
+    });
+    generatedChild.id = "generated-child";
+    const foreignChild = createNode("rect", {
+      transform: { x: 3, y: 4, width: 20, height: 20 },
+    });
+    foreignChild.id = "foreign-child";
+    graph.addNode(host);
+    graph.addNode(candidate, host.id);
+    graph.addNode(generatedChild, candidate.id);
+    graph.addNode(foreignChild, candidate.id);
+    const observations: unknown[] = [];
+    const inspectingStage: GeometryStage = {
+      name: "inspect-closed-view",
+      project({ read }) {
+        observations.push({
+          host: read.getNode(host.id),
+          candidateParent: read.getNode(candidate.id)?.parentId,
+          candidateChildren: read.getChildIds(candidate.id),
+          roots: read.getRootIds(),
+        });
+        const transform = read.getNode(generatedChild.id)!.components.transform;
+        return new Map([
+          [generatedChild.id, { transform: { ...transform, width: 25 } }],
+        ]);
+      },
+    };
+
+    const result = projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: () => [inspectingStage] }),
+      allowedNodeIds: [candidate.id, generatedChild.id],
+      maxPasses: 3,
+    });
+
+    expect(observations[0]).toEqual({
+      host: undefined,
+      candidateParent: null,
+      candidateChildren: [generatedChild.id],
+      roots: [candidate.id],
+    });
+    expect(result.patches).toEqual([
+      {
+        nodeId: generatedChild.id,
+        transform: { x: 1, y: 2, width: 25, height: 10, rotation: 0 },
+      },
+    ]);
+    expect(graph.getNode(generatedChild.id)?.components.transform.width).toBe(10);
+  });
+
+  it("normalizes complete patches in explicit code-unit order and freezes the entire result", () => {
+    const graph = createStandaloneSceneGraph();
+    for (const id of ["b", "a"]) {
+      const node = createNode("rect", {
+        transform: { x: 0, y: 0, width: 10, height: 10 },
+      });
+      node.id = id;
+      graph.addNode(node);
+    }
+    const stage: GeometryStage = {
+      name: "unordered",
+      project({ baseRead }) {
+        return new Map(
+          ["b", "a"].map((id) => {
+            const transform = baseRead.getNode(id)!.components.transform;
+            return [id, { transform: { ...transform, width: 20 } }] as const;
+          }),
+        );
+      },
+    };
+
+    const result = projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: () => [stage] }),
+      allowedNodeIds: ["b", "a"],
+      maxPasses: 2,
+    });
+
+    expect(result.patches.map((patch) => patch.nodeId)).toEqual(["a", "b"]);
+    expect(Object.isFrozen(result)).toBe(true);
+    expect(Object.isFrozen(result.patches)).toBe(true);
+    expect(result.patches.every((patch) => Object.isFrozen(patch))).toBe(true);
+    expect(result.patches.every((patch) => Object.isFrozen(patch.transform)))
+      .toBe(true);
+    expect(Object.isFrozen(result.diagnostics)).toBe(true);
+  });
+
+  it("uses the exact five-stage factory order", () => {
+    const environment = makeEnvironment();
+
+    expect(createDefaultGeometryStages(environment).map((stage) => stage.name))
+      .toEqual([
+        "text-intrinsic",
+        "auto-layout",
+        "group-resize",
+        "constraints",
+        "auto-fit",
+      ]);
+  });
+
+  it.each([
+    {
+      name: "foreign node",
+      patch: new Map([
+        [
+          "foreign",
+          { transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 } },
+        ],
+      ]),
+    },
+    {
+      name: "non-transform component",
+      patch: new Map([["root", { appearance: { opacity: 0.5 } }]]),
+    },
+    {
+      name: "partial transform",
+      patch: new Map([["root", { transform: { width: 20 } }]]),
+    },
+    {
+      name: "non-finite transform",
+      patch: new Map([
+        [
+          "root",
+          {
+            transform: {
+              x: 0,
+              y: 0,
+              width: Number.NaN,
+              height: 10,
+              rotation: 0,
+            },
+          },
+        ],
+      ]),
+    },
+  ])("fails closed for an invalid $name patch", ({ patch }) => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect", {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    root.id = "root";
+    graph.addNode(root);
+    const stage: GeometryStage = {
+      name: "invalid-patch-source",
+      project() {
+        return patch as never;
+      },
+    };
+
+    const result = projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: () => [stage] }),
+      allowedNodeIds: [root.id],
+      maxPasses: 2,
+    });
+
+    expect(result.patches).toEqual([]);
+    expect(result.diagnostics).toEqual([
+      {
+        kind: "invalid-patch",
+        passes: 1,
+        stages: [],
+        affectedNodeIds: [patch.keys().next().value],
+      },
+    ]);
+    expect(graph.getNode(root.id)?.components.transform.width).toBe(10);
+  });
+
+  it("fails closed at the pass ceiling with bounded diagnostics and no returned or written patch", () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect", {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    root.id = "root";
+    graph.addNode(root);
+    const update = vi.spyOn(graph, "updateComponent");
+    const stage: GeometryStage = {
+      name: "oscillating-stage-with-an-unbounded-host-suffix-that-must-not-leak",
+      project({ read }) {
+        const transform = read.getNode(root.id)!.components.transform;
+        return new Map([
+          [
+            root.id,
+            {
+              transform: {
+                ...transform,
+                width: transform.width === 10 ? 20 : 10,
+              },
+            },
+          ],
+        ]);
+      },
+    };
+
+    const result = projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: () => [stage] }),
+      allowedNodeIds: [root.id],
+      maxPasses: 3,
+    });
+
+    expect(result).toEqual({
+      patches: [],
+      passes: 3,
+      diagnostics: [
+        {
+          kind: "non-convergence",
+          passes: 3,
+          stages: ["oscillating-stage-with-an-unbounded-host-suffix-that-must-not-leak"],
+          affectedNodeIds: [root.id],
+        },
+      ],
+    });
+    expect(update).not.toHaveBeenCalled();
+    expect(graph.getNode(root.id)?.components.transform.width).toBe(10);
+  });
+
+  it.each(ambientPerturbations)(
+    "is unchanged when forbidden ambient $name is perturbed",
+    ({ perturb }) => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 200, height: 50 },
+      children: {
+        layout: {
+          ...DEFAULT_LAYOUT_CONFIG,
+          mode: "horizontal",
+          crossAxisAlign: "baseline",
+          widthSizing: "fixed",
+          heightSizing: "fixed",
+        },
+      },
+    });
+    frame.id = "frame";
+    const text = createNode("text", {
+      transform: { x: 0, y: 0, width: 1, height: 1 },
+    });
+    text.id = "text";
+    const sibling = createNode("text", {
+      transform: { x: 0, y: 0, width: 1, height: 1 },
+    });
+    sibling.id = "sibling";
+    graph.addNode(frame);
+    graph.addNode(text, frame.id);
+    graph.addNode(sibling, frame.id);
+    writeText(graph, text.id, "A😀B", [
+      { type: "letterSpacing", attrs: { value: { unit: "px", value: 7 } } },
+    ]);
+    writeText(graph, sibling.id, "S");
+    const environment = makeEnvironment({
+      segmentGraphemes: (value) => value.length === 0 ? [] : [0],
+      resolveAutoLayoutBaseline: () => 8,
+    });
+    const request = {
+      environment,
+      allowedNodeIds: [frame.id, text.id, sibling.id],
+      maxPasses: 8,
+    } as const;
+    const before = projectSceneGeometry(graph, request);
+    perturb();
+
+    const after = projectSceneGeometry(graph, request);
+
+    expect(after).toEqual(before);
+    },
+  );
+
+  it("rejects an allowed-id set containing a missing or duplicate node before projection", () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect");
+    root.id = "root";
+    graph.addNode(root);
+    const createStages = vi.fn(() => []);
+    const environment = makeEnvironment({ createStages });
+
+    expect(() => projectSceneGeometry(graph, {
+      environment,
+      allowedNodeIds: [root.id, root.id],
+      maxPasses: 2,
+    })).toThrow("unique");
+    expect(() => projectSceneGeometry(graph, {
+      environment,
+      allowedNodeIds: [root.id, "missing"],
+      maxPasses: 2,
+    })).toThrow("missing");
+    expect(createStages).not.toHaveBeenCalled();
+  });
+
+  it("snapshots caller-owned environment stage arrays before executing them", () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect");
+    root.id = "root";
+    graph.addNode(root);
+    const calls: string[] = [];
+    const injectedStages: GeometryStage[] = [];
+    const first: GeometryStage = {
+      name: "first",
+      project() {
+        calls.push("first");
+        injectedStages.push({
+          name: "late",
+          project() {
+            calls.push("late");
+            return new Map();
+          },
+        });
+        return new Map();
+      },
+    };
+    injectedStages.push(first);
+    const environment = makeEnvironment({ createStages: () => injectedStages });
+    const projection = projectSceneGeometry(graph, {
+      environment,
+      allowedNodeIds: [root.id],
+      maxPasses: 2,
+    });
+
+    expect(projection.diagnostics).toEqual([]);
+    expect(calls).toEqual(["first"]);
+  });
+
+  it.each([
+    { name: "null", value: null, affectedNodeIds: ["<invalid-stage-plan>"] },
+    {
+      name: "non-string id",
+      value: new Map([[42, {
+        transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+      }]]),
+      affectedNodeIds: ["<invalid-node-id>"],
+    },
+    {
+      name: "plain non-Map iterable authority",
+      value: {
+        [Symbol.iterator]: () => [
+          ["root", {
+            transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+          }],
+        ][Symbol.iterator](),
+      },
+      affectedNodeIds: ["<invalid-stage-plan>"],
+    },
+    {
+      name: "proxied Map authority",
+      value: new Proxy(new Map(), {}),
+      affectedNodeIds: ["<invalid-stage-plan>"],
+    },
+    {
+      name: "plan larger than the allowed authority",
+      value: new Map([
+        ["root", {
+          transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+        }],
+        ["foreign", {
+          transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+        }],
+      ]),
+      affectedNodeIds: ["<invalid-stage-plan>"],
+    },
+    {
+      name: "non-plain patch",
+      value: new Map([["root", Object.assign(Object.create({ inherited: true }), {
+        transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+      })]]),
+      affectedNodeIds: ["root"],
+    },
+  ])("fails closed for a malformed raw $name", ({ value, affectedNodeIds }) => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect", {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    root.id = "root";
+    graph.addNode(root);
+    const stage: GeometryStage = {
+      name: "malformed-plan",
+      project: () => value as never,
+    };
+
+    const result = projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: () => [stage] }),
+      allowedNodeIds: [root.id],
+      maxPasses: 2,
+    });
+
+    expect(result).toEqual({
+      patches: [],
+      passes: 1,
+      diagnostics: [{
+        kind: "invalid-patch",
+        passes: 1,
+        stages: [],
+        affectedNodeIds,
+      }],
+    });
+    expect(graph.getNode(root.id)?.components.transform.width).toBe(10);
+  });
+
+  it("rejects a guarded infinite iterable without consulting its iterator", () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect");
+    root.id = "root";
+    graph.addNode(root);
+    const iteratorConsulted = new Error("untrusted iterator consulted");
+    const infinite = {
+      [Symbol.iterator]() {
+        let calls = 0;
+        return {
+          next() {
+            calls += 1;
+            if (calls > 4) throw iteratorConsulted;
+            return {
+              done: false,
+              value: [root.id, {
+                transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+              }],
+            };
+          },
+        };
+      },
+    };
+    const stage: GeometryStage = {
+      name: "infinite-iterable",
+      project: () => infinite as never,
+    };
+
+    expect(projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: () => [stage] }),
+      allowedNodeIds: [root.id],
+      maxPasses: 2,
+    })).toEqual({
+      patches: [],
+      passes: 1,
+      diagnostics: [{
+        kind: "invalid-patch",
+        passes: 1,
+        stages: [],
+        affectedNodeIds: ["<invalid-stage-plan>"],
+      }],
+    });
+  });
+
+  it("uses intrinsic Map entries instead of caller-overridden iteration", () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect", {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    root.id = "root";
+    graph.addNode(root);
+    const plan = new Map([[root.id, {
+      transform: { x: 0, y: 0, width: 20, height: 10, rotation: 0 },
+    }]]);
+    Object.defineProperties(plan, {
+      entries: { value: () => { throw new Error("entries override used"); } },
+      [Symbol.iterator]: {
+        value() {
+          let calls = 0;
+          return {
+            next() {
+              calls += 1;
+              if (calls > 4) throw new Error("iterator override used");
+              return { done: false, value: [...plan.values()][0] };
+            },
+          };
+        },
+      },
+    });
+    const stage: GeometryStage = {
+      name: "trusted-map-intrinsics",
+      project: () => plan,
+    };
+
+    const result = projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: () => [stage] }),
+      allowedNodeIds: [root.id],
+      maxPasses: 2,
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(result.patches[0]?.transform.width).toBe(20);
+  });
+
+  it("propagates a trusted stage exception unchanged without writing the graph", () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect", {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    root.id = "root";
+    graph.addNode(root);
+    const failure = new Error("trusted stage failed");
+    const stage: GeometryStage = {
+      name: "trusted-throw",
+      project() {
+        throw failure;
+      },
+    };
+
+    let observed: unknown;
+    try {
+      projectSceneGeometry(graph, {
+        environment: makeEnvironment({ createStages: () => [stage] }),
+        allowedNodeIds: [root.id],
+        maxPasses: 2,
+      });
+    } catch (error) {
+      observed = error;
+    }
+    expect(observed).toBe(failure);
+    expect(graph.getNode(root.id)?.components.transform.width).toBe(10);
+  });
+
+  it("snapshots cloned parent and child topology before caller stages mutate the source graph", () => {
+    const graph = createStandaloneSceneGraph();
+    const firstParent = createNode("frame");
+    firstParent.id = "first-parent";
+    const secondParent = createNode("frame");
+    secondParent.id = "second-parent";
+    const child = createNode("rect");
+    child.id = "child";
+    const removed = createNode("rect");
+    removed.id = "removed";
+    graph.addNode(firstParent);
+    graph.addNode(secondParent);
+    graph.addNode(child, firstParent.id);
+    graph.addNode(removed, firstParent.id);
+    const observations: unknown[] = [];
+    const mutateSource: GeometryStage = {
+      name: "caller-source-mutation",
+      project() {
+        graph.moveNode(child.id, secondParent.id);
+        const late = createNode("rect");
+        late.id = "late";
+        graph.addNode(late, firstParent.id);
+        graph.removeNode(removed.id);
+        return new Map();
+      },
+    };
+    const inspectSnapshot: GeometryStage = {
+      name: "inspect-snapshot",
+      project({ read }) {
+        const firstChildren = read.getChildIds(firstParent.id);
+        observations.push({
+          childParent: read.getNode(child.id)?.parentId,
+          removedParent: read.getNode(removed.id)?.parentId,
+          firstChildren,
+          firstChildrenFrozen: Object.isFrozen(firstChildren),
+          secondChildren: read.getChildIds(secondParent.id),
+          late: read.getNode("late"),
+        });
+        return new Map();
+      },
+    };
+
+    const result = projectSceneGeometry(graph, {
+      environment: makeEnvironment({
+        createStages: () => [mutateSource, inspectSnapshot],
+      }),
+      allowedNodeIds: [firstParent.id, secondParent.id, child.id, removed.id],
+      maxPasses: 2,
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(observations).toEqual([{
+      childParent: firstParent.id,
+      removedParent: firstParent.id,
+      firstChildren: [child.id, removed.id],
+      firstChildrenFrozen: true,
+      secondChildren: [],
+      late: undefined,
+    }]);
+    // These changes are deliberately made by the caller-owned test stage,
+    // not by projectSceneGeometry itself; existing purity tests cover the API.
+    expect(graph.getNode(child.id)?.parentId).toBe(secondParent.id);
+    expect(graph.getNode(removed.id)).toBeUndefined();
+  });
+
+  it("passes the exact explicit environment on the canonical stage context", () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect");
+    root.id = "root";
+    graph.addNode(root);
+    let observed: unknown;
+    const stage: GeometryStage = {
+      name: "observe-environment",
+      project(context) {
+        observed = Reflect.get(context, "environment");
+        return new Map();
+      },
+    };
+    const environment = makeEnvironment({ createStages: () => [stage] });
+
+    projectSceneGeometry(graph, {
+      environment,
+      allowedNodeIds: [root.id],
+      maxPasses: 2,
+    });
+
+    expect(observed).toBe(environment);
+  });
+
+  it("accepts exactly 64 valid stages and rejects the 65th", () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect");
+    root.id = "root";
+    graph.addNode(root);
+    const stages = Array.from({ length: 64 }, (_, index): GeometryStage => ({
+      name: `stage-${index}`,
+      project: () => new Map(),
+    }));
+
+    expect(() => projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: () => stages }),
+      allowedNodeIds: [root.id],
+      maxPasses: 2,
+    })).not.toThrow();
+    expect(() => projectSceneGeometry(graph, {
+      environment: makeEnvironment({
+        createStages: () => [...stages, {
+          name: "stage-64",
+          project: () => new Map(),
+        }],
+      }),
+      allowedNodeIds: [root.id],
+      maxPasses: 2,
+    })).toThrow("at most 64 stages");
+  });
+
+  it.each([
+    { name: "non-array factory result", stages: null, message: "must return an array" },
+    { name: "empty stage name", stages: [{ name: "", project: () => new Map() }], message: "stage name" },
+    { name: "overlong stage name", stages: [{ name: "s".repeat(257), project: () => new Map() }], message: "stage name" },
+    { name: "duplicate stage name", stages: [{ name: "same", project: () => new Map() }, { name: "same", project: () => new Map() }], message: "unique" },
+    { name: "non-callable project", stages: [{ name: "bad-project", project: null }], message: "callable" },
+  ])("rejects an invalid $name with a bounded operational error", ({ stages, message }) => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect");
+    root.id = "root";
+    graph.addNode(root);
+
+    expect(() => projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: () => stages as never }),
+      allowedNodeIds: [root.id],
+      maxPasses: 2,
+    })).toThrow(message);
+  });
+
+  it("accepts maxPasses 64 and rejects 65 before invoking the stage factory", () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect");
+    root.id = "root";
+    graph.addNode(root);
+    const acceptedFactory = vi.fn(() => []);
+
+    expect(() => projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: acceptedFactory }),
+      allowedNodeIds: [root.id],
+      maxPasses: 64,
+    })).not.toThrow();
+    expect(acceptedFactory).toHaveBeenCalledOnce();
+    const rejectedFactory = vi.fn(() => []);
+    expect(() => projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: rejectedFactory }),
+      allowedNodeIds: [root.id],
+      maxPasses: 65,
+    })).toThrow("maxPasses must be at most 64");
+    expect(rejectedFactory).not.toHaveBeenCalled();
+  });
+
+  it("accepts 10,000 allowed ids and rejects 10,001 before reading the graph", () => {
+    const source = createNode("rect");
+    source.id = "shared-source";
+    const acceptedIds = Array.from({ length: 10_000 }, (_, index) =>
+      `node-${index}`);
+    const acceptedGraph = {
+      getNode: () => source,
+      getChildIds: () => [],
+    } as unknown as Parameters<typeof projectSceneGeometry>[0];
+    expect(() => projectSceneGeometry(acceptedGraph, {
+      environment: makeEnvironment({ createStages: () => [] }),
+      allowedNodeIds: acceptedIds,
+      maxPasses: 1,
+    })).not.toThrow();
+
+    const graphRead = vi.fn(() => {
+      throw new Error("graph read before authority bound");
+    });
+    const rejectedFactory = vi.fn(() => []);
+    const rejectedGraph = {
+      getNode: graphRead,
+      getChildIds: () => [],
+    } as unknown as Parameters<typeof projectSceneGeometry>[0];
+    expect(() => projectSceneGeometry(rejectedGraph, {
+      environment: makeEnvironment({ createStages: rejectedFactory }),
+      allowedNodeIds: [...acceptedIds, "node-10000"],
+      maxPasses: 1,
+    })).toThrow("allowedNodeIds must contain at most 10000 ids");
+    expect(graphRead).not.toHaveBeenCalled();
+    expect(rejectedFactory).not.toHaveBeenCalled();
+  });
+});

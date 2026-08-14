@@ -1,5 +1,6 @@
 // packages/renderer/src/core/DirtyTracker.ts
 import type { NodeComponents } from '@repo/engine/nodes';
+import { sceneTargetKey, type SceneTargetKey } from '@repo/engine/scene';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import {
   CANVAS_BACKGROUND_GESTURE_SLOT,
@@ -46,8 +47,9 @@ export class DirtyTracker {
   private lastViewportX = 0;
   private lastViewportY = 0;
   private lastViewportScale = 1;
-  private lastSelectedIds: Set<string> = new Set();
-  private lastHoveredId: string | null = null;
+  private lastSelectedTargetKeys: Set<SceneTargetKey> = new Set();
+  private lastPrimaryTargetKey: SceneTargetKey | null = null;
+  private lastHoveredTargetKey: SceneTargetKey | null = null;
   private lastDropTargetId: string | null = null;
   private lastTool = '';
   private lastSubTool = '';
@@ -128,12 +130,18 @@ export class DirtyTracker {
     }
 
     const sel = this.state.getSelection();
-    if (!setsEqual(sel.selectedIds, this.lastSelectedIds) ||
-        sel.hoveredId !== this.lastHoveredId ||
+    const selectedTargetKeys = new Set(sel.targets.keys());
+    const hoveredTargetKey = sel.hoveredTarget
+      ? sceneTargetKey(sel.hoveredTarget)
+      : null;
+    if (!setsEqual(selectedTargetKeys, this.lastSelectedTargetKeys) ||
+        sel.primaryKey !== this.lastPrimaryTargetKey ||
+        hoveredTargetKey !== this.lastHoveredTargetKey ||
         sel.dropTargetFrameId !== this.lastDropTargetId) {
       this._selection = true;
-      this.lastSelectedIds = new Set(sel.selectedIds);
-      this.lastHoveredId = sel.hoveredId;
+      this.lastSelectedTargetKeys = selectedTargetKeys;
+      this.lastPrimaryTargetKey = sel.primaryKey;
+      this.lastHoveredTargetKey = hoveredTargetKey;
       this.lastDropTargetId = sel.dropTargetFrameId;
     }
 
@@ -291,8 +299,11 @@ export class DirtyTracker {
     this.lastViewportY = vp.y;
     this.lastViewportScale = vp.scale;
     const sel = this.state.getSelection();
-    this.lastSelectedIds = new Set(sel.selectedIds);
-    this.lastHoveredId = sel.hoveredId;
+    this.lastSelectedTargetKeys = new Set(sel.targets.keys());
+    this.lastPrimaryTargetKey = sel.primaryKey;
+    this.lastHoveredTargetKey = sel.hoveredTarget
+      ? sceneTargetKey(sel.hoveredTarget)
+      : null;
     this.lastDropTargetId = sel.dropTargetFrameId;
     const theme = this.state.getTheme();
     this.lastTheme = theme.theme;

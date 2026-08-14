@@ -19,6 +19,11 @@ resolver = "2"
 name = "glaze_native_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Tauri dev runs this unbundled; macOS uses its filename as the Dock label.
+[[bin]]
+name = "Crystal"
+path = "src/main.rs"
+
 [features]
 default = []
 e2e-webdriver = [
@@ -57,12 +62,12 @@ render-core = { path = "../../../packages/render-core", features = ["metal"] }
 
 objc2 = { version = "0.6.3", default-features = false }
 objc2-core-foundation = { version = "0.3.2", default-features = false }
-objc2-foundation = { version = "0.3.2", default-features = false }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSProcessInfo"] }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-metal", "CAMetalLayer", "CATransaction"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSColor", "NSGlassEffectView", "NSGraphics", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "NSApplication", "NSColor", "NSGlassEffectView", "NSGraphics", "NSImage", "NSView", "NSVisualEffectView", "NSResponder", "NSWindow"] }
 # The plugin platform crate: the sandbox launcher + XPC host embedding (`macos-host`)
 # and the plugin network broker (`native-host`). The app consumes the reusable host
 # runtime; it is NOT re-implemented here.
@@ -80,3 +85,12 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["objc2
 # The plugin network broker (`native-host`) — `plugin_network` is available on iOS too;
 # the sandbox `macos-host` embedding is macOS-only, so iOS enables only the broker.
 glaze-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["native-host"] }
+
+[dev-dependencies]
+render-core = { path = "../../../packages/render-core", features = ["metal", "test-seams"] }
+
+# Cargo ignores `[patch]` sections declared by dependencies. Repeat render-core's
+# audited Krilla patch at this native workspace root so native and WASM use the
+# same bounded serializer and image-stream fixes.
+[patch.crates-io]
+krilla = { path = "../../../packages/render-core/vendor/krilla" }

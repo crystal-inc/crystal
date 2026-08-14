@@ -4,6 +4,10 @@ import {
   DEFAULT_TEXT_CREATION_PROPERTIES,
   TEXT_CREATION_PROPERTY_FIELD_CONFIG,
 } from '../text/textCreationProperties';
+import {
+  DEFAULT_FRAME_CREATION_PROPERTIES,
+  FRAME_CREATION_PROPERTY_FIELD_CONFIG,
+} from '../frame/frameCreationProperties';
 import type { NodeType } from '../types';
 import {
   defineNodeTypeWithCreationProperties,
@@ -32,18 +36,21 @@ import type {
 
 function viewportBoxCreation(
   maxSize: CreationSize = { width: 100, height: 100 },
-): DirectCreationInteraction {
+) {
   return {
     kind: 'viewport-box',
     click: {
-      maxSize,
+      size: {
+        kind: 'responsive-max',
+        maxSize,
+      },
       anchor: 'center',
     },
     drag: { geometry: 'bounds' },
-  };
+  } as const;
 }
 
-function linearSegmentCreation(): DirectCreationInteraction {
+function linearSegmentCreation() {
   return {
     kind: 'linear-segment',
     click: {
@@ -52,7 +59,7 @@ function linearSegmentCreation(): DirectCreationInteraction {
       anchor: 'center',
     },
     drag: { geometry: 'endpoints' },
-  };
+  } as const;
 }
 
 const textBoxCreation: DirectCreationInteraction = {
@@ -68,9 +75,30 @@ const textBoxCreation: DirectCreationInteraction = {
 };
 
 export const NODE_TYPE_DEFINITIONS = {
-  frame: defineNodeTypeWithoutCreationProperties(
+  frame: defineNodeTypeWithCreationProperties(
     FRAME_DEFAULTS,
-    viewportBoxCreation(),
+    {
+      interaction: {
+        kind: 'viewport-box',
+        click: {
+          size: { kind: 'creation-properties' },
+          anchor: 'center',
+        },
+        drag: { geometry: 'bounds' },
+      },
+      propertyMemory: {
+        kind: 'session-sticky',
+        baseline: DEFAULT_FRAME_CREATION_PROPERTIES,
+        fields: FRAME_CREATION_PROPERTY_FIELD_CONFIG,
+        capture: {
+          kind: 'node-snapshot',
+          snapshot: (node) => ({
+            width: node.components.transform.width,
+            height: node.components.transform.height,
+          }),
+        },
+      },
+    },
     {
       accessibility: { role: 'group' },
       parenting: {
@@ -133,13 +161,15 @@ export const NODE_TYPE_DEFINITIONS = {
         kind: 'session-sticky',
         baseline: DEFAULT_TEXT_CREATION_PROPERTIES,
         fields: TEXT_CREATION_PROPERTY_FIELD_CONFIG,
+        capture: { kind: 'external' },
       },
     },
     {
       geometry: { primitive: 'none' },
       editing: { textEditable: true },
       selection: {
-        hideHandles: (state) => state.isEditing,
+        capabilityVisibility: (state) =>
+          state.isEditing ? { resize: false } : {},
       },
       cleanup: {
         shouldRemove: (node) =>
@@ -181,6 +211,7 @@ export const NODE_TYPE_DEFINITIONS = {
       hitTest: { outlineOnly: true },
       parenting: { rootOnly: true },
       geometry: { primitive: 'none' },
+      exporting: { framing: 'document-region' },
       autoLayout: { participates: false },
     },
   ),

@@ -4,9 +4,11 @@ import { actionFailure, recordAction } from "./actionTrace.ts";
 import { inputAdapterKey, type InputAdapterKey } from "../runtime/adapters.ts";
 import {
   createControlActivation,
+  type ControlActivationOptions,
   type ControlElement,
 } from "./controlActivation.ts";
 import {
+  beginDragByGesture,
   dragAndCancelGesture,
   dragByGesture,
   dragGesture,
@@ -38,6 +40,7 @@ import {
   type InputProgram,
 } from "./program.ts";
 import {
+  beginInputProgram,
   createInputProgramTransport,
   performInputProgram,
 } from "./transport/transport.ts";
@@ -144,7 +147,10 @@ async function performPinchWithTrace(
 }
 
 export interface PointerInput {
-  clickControl(element: ControlElement): Promise<void>;
+  clickControl(
+    element: ControlElement,
+    options?: ControlActivationOptions,
+  ): Promise<void>;
   movePointerTo(bounds: Rect, at?: RelativePoint): Promise<void>;
   clickBounds(bounds: Rect, options?: ClickOptions): Promise<void>;
   doubleClick(bounds: Rect, options?: ClickOptions): Promise<void>;
@@ -156,6 +162,11 @@ export interface PointerInput {
     delta: Point,
     options?: GestureOptions,
   ): Promise<void>;
+  beginDragBoundsBy(
+    bounds: Rect,
+    delta: Point,
+    options?: GestureOptions,
+  ): Promise<HeldPointerGesture>;
   dragBoundsThrough(
     bounds: Rect,
     points: readonly RelativePoint[],
@@ -171,6 +182,10 @@ export interface PointerInput {
   sequence(): InputComposer;
 }
 
+export interface HeldPointerGesture {
+  release(): Promise<void>;
+}
+
 export interface Input extends PointerInput {
   readonly keyboard: Keyboard;
   releaseAll(): Promise<void>;
@@ -181,6 +196,8 @@ type NamedExecutorFactory = (options: {
   readonly executeProgram: InputProgramExecutor;
   readonly binding?: InputBinding;
 }) => InputProgramExecutor;
+
+const MACOS_BUNDLE_ID = "com.glaze.editor";
 
 const NAMED_EXECUTOR_POLICIES = Object.freeze({
   "web-bidi": ({ executeProgram }) => executeProgram,
@@ -243,7 +260,42 @@ export function createInput(
     } catch (error: unknown) {
       throw new InputUnavailableError(pointerAdapterKey, program.id, error);
     }
+
+    // Validate the route before touching the driver. Unsupported mixed-input
+    // programs must keep failing without foregrounding or dispatching anything.
+    transport.validate?.(program);
+
+    const capabilities = requiredCapabilities(program);
+    if (
+      automationProfile.id === "macos-mac2" &&
+      (capabilities.includes("pointer") ||
+        capabilities.includes("scrollWheel"))
+    ) {
+      await browser.execute("macos: activateApp", {
+        bundleId: MACOS_BUNDLE_ID,
+      });
+    }
+
     await performInputProgram(transport, program);
+  };
+
+  const beginHeldProgram = async (
+    program: InputProgram,
+  ): Promise<HeldPointerGesture> => {
+    try {
+      const transport = createInputProgramTransport(
+        target,
+        automationProfile,
+        program,
+        browser,
+      );
+      // `beginInputProgram` performs only the synchronous support check here.
+      // Return its promise without awaiting so driver perform/cleanup failures
+      // retain their protocol identity instead of becoming "unavailable".
+      return beginInputProgram(transport, program);
+    } catch (error: unknown) {
+      throw new InputUnavailableError(pointerAdapterKey, program.id, error);
+    }
   };
 
   const executeNamed = NAMED_EXECUTOR_POLICIES[pointerAdapterKey]({
@@ -262,8 +314,11 @@ export function createInput(
     async releaseAll(): Promise<void> {
       await releaseAllInputActions(automationProfile, browser);
     },
-    async clickControl(element: ControlElement): Promise<void> {
-      const activation = await controlActivation.prepare(element);
+    async clickControl(
+      element: ControlElement,
+      options: ControlActivationOptions = {},
+    ): Promise<void> {
+      const activation = await controlActivation.prepare(element, options);
       await activation.activate();
     },
     async movePointerTo(
@@ -301,6 +356,14 @@ export function createInput(
       const start = pointInBounds(bounds);
       const sequence = dragByGesture(start, delta, options);
       await executeNamed(sequence);
+    },
+    async beginDragBoundsBy(
+      bounds: Rect,
+      delta: Point,
+      options: GestureOptions = {},
+    ): Promise<HeldPointerGesture> {
+      const start = pointInBounds(bounds);
+      return beginHeldProgram(beginDragByGesture(start, delta, options));
     },
     async dragBoundsThrough(
       bounds: Rect,

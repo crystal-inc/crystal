@@ -37,9 +37,11 @@ export function candidateNode(
   const node = createNode(type);
   const {
     text: _text,
-    component: _component,
     componentSet: _componentSet,
+    componentVariant: _componentVariant,
+    componentLayer: _componentLayer,
     instance: _instance,
+    instanceOverrides: _instanceOverrides,
     componentPropertyDefs: _componentPropertyDefs,
     componentPropertyRefs: _componentPropertyRefs,
     componentProperties: _componentProperties,
@@ -165,6 +167,13 @@ export function candidateOperationExamples(): CandidateOperation[] {
       collectionId: "collection-1",
       modeId: "mode-1",
     },
+    {
+      kind: "placeCandidateRoot",
+      nodeId: "node-1",
+      parentId: null,
+      index: 0,
+      position: { x: 10, y: -20 },
+    },
   ];
 }
 
@@ -179,6 +188,6 @@ export const EMPTY_RESOURCE_BUNDLE = createNativeSceneResourceBundle({
 });
 
 export const EMPTY_CONTEXT = createCandidateImmutableResourceContext({
-  snapshot: { schemaVersion: 1, nodes: [], rootIds: [] },
+  snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
   resources: EMPTY_RESOURCE_BUNDLE,
 });

@@ -161,13 +161,13 @@ test("packagedAppPath derives the deterministic build-output path per mode", () 
     packagedAppPath(MACOS_TARGET, { mode: "debug" }),
     resolve(
       repoRoot,
-      "apps/native/src-tauri/target/debug/bundle/macos/glaze.app",
+      "apps/native/src-tauri/target/debug/bundle/macos/Crystal.app",
     ),
   );
   // Mode flows straight into the path.
   assert.match(
     packagedAppPath(MACOS_TARGET, { mode: "release" }),
-    /target\/release\/bundle\/macos\/glaze\.app$/,
+    /target\/release\/bundle\/macos\/Crystal\.app$/,
   );
   // iOS / android (UNVERIFIED placeholders) still resolve deterministically.
   assert.equal(
@@ -210,7 +210,7 @@ test("requirePackagedApp fails fast naming the path and the build script when th
       }),
     (error: unknown) => {
       assert.ok(error instanceof Error);
-      assert.match(error.message, /glaze\.app/);
+      assert.match(error.message, /Crystal\.app/);
       assert.match(error.message, /e2e:build:macos/);
       return true;
     },
@@ -350,13 +350,14 @@ test("a touch target resolves only shared specs whose capabilities it supports",
   assert.deepEqual(Object.keys(suites), [
     "full",
     "editor",
+    "components",
     "creation",
     "smoke",
   ]);
 
   assert.deepEqual(
     Object.keys(wdioSuitesForTarget(ANDROID_TARGET, ANDROID_APPIUM_PROFILE)),
-    ["full", "editor", "creation", "smoke"],
+    ["full", "editor", "components", "creation", "smoke"],
   );
 });
 
@@ -550,6 +551,18 @@ test("the existing web/macOS targets share the current product taxonomy", () => 
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
   const macos = wdioSuitesForTarget(MACOS_TARGET, MACOS_MAC2_PROFILE);
-  assert.deepEqual(Object.keys(web), ["full", "editor", "creation", "smoke"]);
-  assert.deepEqual(Object.keys(macos), ["full", "editor", "creation", "smoke"]);
+  assert.deepEqual(Object.keys(web), [
+    "full",
+    "editor",
+    "components",
+    "creation",
+    "smoke",
+  ]);
+  assert.deepEqual(Object.keys(macos), [
+    "full",
+    "editor",
+    "components",
+    "creation",
+    "smoke",
+  ]);
 });

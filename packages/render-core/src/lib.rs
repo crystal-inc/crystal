@@ -36,7 +36,7 @@ pub mod budget;
 pub mod platform;
 
 // Native driver: the render thread owning `RenderState` behind an
-// export-mirroring channel (the native analog of `wasm_api.rs`). Gated to the
+// export-mirroring channel (the native analog of `wasm_api`). Gated to the
 // native Metal build — it must NOT leak into the featureless or emscripten
 // builds: it drives render OFF the input thread via std threads (the native
 // model), which the single-threaded emscripten target neither has nor wants.
@@ -51,6 +51,11 @@ pub mod native_api;
 // Plain `pub mod` (not cfg(test)) so it also compiles for
 // wasm32-unknown-emscripten — the emscripten check keeps krilla building there.
 pub mod export;
+
+/// Deterministic identity of the compiled render-core artifact.
+pub fn renderer_build_id() -> &'static str {
+    env!("RENDER_CORE_COMPILED_BUILD_ID")
+}
 
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};

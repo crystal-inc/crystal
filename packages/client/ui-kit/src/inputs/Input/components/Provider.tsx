@@ -1,4 +1,9 @@
-import { useState, useCallback, type ReactNode } from 'react';
+import {
+  useState,
+  useCallback,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 import { InputContext, type InputContextValue } from '../context';
 import { useScrub } from '../hooks/useScrub';
 
@@ -57,9 +62,11 @@ export function Provider({
     [min, max, precision],
   );
 
-  const displayValue = precision > 0 ? value.toFixed(precision) : String(Math.round(value));
-
-  const { scrubbing, startScrub } = useScrub({
+  const {
+    scrubbing,
+    displayValue: scrubDisplayValue,
+    startScrub: beginScrub,
+  } = useScrub({
     value,
     onChange,
     clamp,
@@ -68,6 +75,18 @@ export function Provider({
     onScrubEnd,
     onScrubCancel,
   });
+  const displayValue =
+    precision > 0
+      ? scrubDisplayValue.toFixed(precision)
+      : String(Math.round(scrubDisplayValue));
+
+  const startScrub = useCallback(
+    (event: PointerEvent) => {
+      if (mixed) return;
+      beginScrub(event);
+    },
+    [mixed, beginScrub],
+  );
 
   const commitEdit = useCallback(
     (raw: string) => {

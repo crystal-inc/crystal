@@ -37,7 +37,9 @@ function figKiwiArchive(chunks: Uint8Array[]): Uint8Array {
 }
 
 function fileOf(bytes: Uint8Array, name = 'input.fig'): File {
-  return new File([bytes], name);
+  // Copy into an ArrayBuffer-backed view: BlobPart excludes SharedArrayBuffer-
+  // backed arrays, which is what the wide Uint8Array type admits.
+  return new File([new Uint8Array(bytes)], name);
 }
 
 describe('parseFigFile — adversarial inputs', () => {

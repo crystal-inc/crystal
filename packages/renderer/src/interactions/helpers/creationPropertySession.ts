@@ -1,9 +1,10 @@
-import type {
-  BaseNode,
-  CreateNodeInit,
-  CreationPropertiesFor,
-  NodeType,
-  createNode,
+import {
+  snapshotCreationPropertiesForType,
+  type BaseNode,
+  type CreateNodeInit,
+  type CreationPropertiesFor,
+  type NodeType,
+  type createNode,
 } from '@repo/engine/nodes';
 
 type CreationPropertiesReader = <Type extends NodeType>(
@@ -25,12 +26,13 @@ export function createCreationPropertySession<Type extends NodeType>(
   properties: CreationPropertiesFor<Type>,
   createNodeFromDefinition: typeof createNode,
 ): CreationPropertySessionFor<Type> {
+  const snapshot = snapshotCreationPropertiesForType(type, properties);
   return {
     type,
-    properties,
+    properties: snapshot,
     createNode: (init) =>
       createNodeFromDefinition(type, init, {
-        creationProperties: properties,
+        creationProperties: snapshot,
       }),
   };
 }

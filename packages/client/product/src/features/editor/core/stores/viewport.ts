@@ -35,7 +35,7 @@ export const useViewportStore = create<ViewportStore>((set, get) => ({
     // the first frame; the reads above are O(1) ref lookups, no allocation.
     if (next.x !== prev.x || next.y !== prev.y || next.scale !== prev.scale) {
       const selection = useSelectionStore.getState();
-      if (selection.hoveredId !== null) selection.setHovered(null);
+      if (selection.hoveredTarget !== null) selection.setHovered(null);
     }
   },
   resetViewport: () => {

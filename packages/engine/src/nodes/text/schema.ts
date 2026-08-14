@@ -62,11 +62,13 @@ const baseNodes: Record<string, NodeSpec> = {
   bullet_list: {
     ...bulletList,
     group: 'block',
+    content: 'list_item+',
     attrs: { bulletStyle: { default: 'dot' } },
   },
   ordered_list: {
     ...orderedList,
     group: 'block',
+    content: 'list_item+',
     attrs: { order: { default: 1 } },
   },
   list_item: {

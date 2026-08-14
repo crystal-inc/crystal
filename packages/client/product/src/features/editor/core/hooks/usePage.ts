@@ -21,10 +21,15 @@ import { useActivePageStore } from '../stores/activePage';
 interface PageInfo {
   id: string;
   name: string;
+  emptyCanvasIntroPending: boolean;
 }
 
 function pageInfo(p: WorkspacePage): PageInfo {
-  return { id: p.id, name: p.name };
+  return {
+    id: p.id,
+    name: p.name,
+    emptyCanvasIntroPending: p.emptyCanvasIntroPending,
+  };
 }
 
 /** Actions only — stable refs, no re-renders on page changes. */
@@ -34,7 +39,9 @@ export function usePageActions() {
 
   const addPage = useCallback(
     async (name?: string): Promise<string> => {
-      const id = await runWorkspaceAction(doc, 'Add page', () => doc.addPage(name ?? 'Untitled'));
+      const id = await runWorkspaceAction(doc, 'Add page', () =>
+        doc.addPage(name ?? 'Untitled'),
+      );
       setActivePageId(id);
       return id;
     },
@@ -46,41 +53,59 @@ export function usePageActions() {
       const activeId = useActivePageStore.getState().activePageId;
       // Post-action logic runs inside the atomic fn so we stay fire-and-forget.
       runWorkspaceAction(doc, 'Remove page', () => {
+        const nextId =
+          doc.getPages().find((page) => page.id !== id)?.id ?? null;
         doc.removePage(id);
         // If we just deleted the active page, fall back to the first
         // remaining page. The structuralVersion bump from removal triggers
         // consumer re-renders; this keeps the scene shim pointed at a
         // live page.
         if (activeId === id) {
-          const next = doc.getPages()[0];
-          setActivePageId(next?.id ?? null);
+          setActivePageId(nextId);
         }
       }).catch((e) => console.error('Remove page failed:', e));
     },
     [doc, setActivePageId],
   );
 
+  const removePages = useCallback(
+    (ids: readonly string[]) => {
+      const removing = new Set(ids);
+      const activeId = useActivePageStore.getState().activePageId;
+      runWorkspaceAction(doc, 'Delete pages', () => {
+        const nextId =
+          doc.getPages().find((page) => !removing.has(page.id))?.id ?? null;
+        doc.removePages(ids);
+        if (activeId !== null && removing.has(activeId))
+          setActivePageId(nextId);
+      }).catch((e) => console.error('Delete pages failed:', e));
+    },
+    [doc, setActivePageId],
+  );
+
   const renamePage = useCallback(
     (id: string, name: string) => {
-      runWorkspaceAction(doc, 'Rename page', () => doc.renamePage(id, name)).catch((e) =>
-        console.error('Rename page failed:', e),
-      );
+      runWorkspaceAction(doc, 'Rename page', () =>
+        doc.renamePage(id, name),
+      ).catch((e) => console.error('Rename page failed:', e));
     },
     [doc],
   );
 
   const reorderPages = useCallback(
     (newOrder: readonly string[]) => {
-      runWorkspaceAction(doc, 'Reorder pages', () => doc.reorderPages(newOrder)).catch((e) =>
-        console.error('Reorder pages failed:', e),
-      );
+      runWorkspaceAction(doc, 'Reorder pages', () =>
+        doc.reorderPages(newOrder),
+      ).catch((e) => console.error('Reorder pages failed:', e));
     },
     [doc],
   );
 
   const duplicatePage = useCallback(
     async (id: string): Promise<string> => {
-      const newId = await runWorkspaceAction(doc, 'Duplicate page', () => doc.duplicatePage(id));
+      const newId = await runWorkspaceAction(doc, 'Duplicate page', () =>
+        doc.duplicatePage(id),
+      );
       setActivePageId(newId);
       return newId;
     },
@@ -105,6 +130,7 @@ export function usePageActions() {
   return {
     addPage,
     removePage,
+    removePages,
     renamePage,
     reorderPages,
     duplicatePage,

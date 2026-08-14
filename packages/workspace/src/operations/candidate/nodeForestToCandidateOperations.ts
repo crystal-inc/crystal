@@ -81,9 +81,11 @@ export function nodeForestToCandidateOperations(
   const emit = (node: BaseNode): void => {
     const {
       text,
-      component,
       componentSet,
+      componentVariant,
+      componentLayer,
       instance,
+      instanceOverrides,
       componentPropertyDefs,
       componentPropertyRefs,
       componentProperties,
@@ -92,9 +94,11 @@ export function nodeForestToCandidateOperations(
       ...candidateComponents
     } = node.components;
     if (
-      component !== undefined ||
       componentSet !== undefined ||
+      componentVariant !== undefined ||
+      componentLayer !== undefined ||
       instance !== undefined ||
+      instanceOverrides !== undefined ||
       componentPropertyDefs !== undefined ||
       componentPropertyRefs !== undefined ||
       componentProperties !== undefined ||

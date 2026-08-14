@@ -8,8 +8,10 @@ pub mod dump;
 pub mod modifiers;
 pub mod paint_data;
 pub mod path_simplify;
+pub(crate) mod resource_accounting;
 pub mod shape;
 pub mod shapes_pool;
+pub mod versioned;
 
 pub use apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
 pub use chrome_state::{
@@ -19,4 +21,5 @@ pub use chrome_state::{
 };
 pub use dump::dump_json_v2;
 pub use shape::{Kind, PropValue, Shape};
-pub use shapes_pool::{ShapesPool, ROOT_PARENT};
+pub use shapes_pool::{PinnedShapes, ShapesPool, ROOT_PARENT};
+pub use versioned::{PinRegistry, ScenePin, VersionHistory};

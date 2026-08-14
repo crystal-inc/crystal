@@ -6,15 +6,17 @@ import {
   SpatialIndex,
   type Point,
 } from '@repo/engine/geometry';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
+  DEFAULT_FRAME_CREATION_PROPERTIES,
   DEFAULT_TEXT_CREATION_PROPERTIES,
   createNode,
   hasComponent,
   textFragmentToPmJson,
   type BaseNode,
   type CreationPropertiesFor,
+  type FrameCreationProperties,
   type NodeType,
   type TextCreationProperties,
 } from '@repo/engine/nodes';
@@ -23,6 +25,8 @@ import { CreationHandler } from '../../../src/interactions/handlers/CreationHand
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
 import type { CanvasStateProvider } from '../../../src/types';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
+import type { EscapeContext } from '../../../src/interactions/InteractionLayer';
+import { nodeIdsFromTargets, nodeSelection } from '../../_sceneSelection';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
 type TestGraph = ReturnType<typeof createStandaloneSceneGraph>;
@@ -69,24 +73,33 @@ function makeHarness(options: HarnessOptions = {}) {
       action(graph);
     },
   );
-  const select = vi.fn();
+  const select = vi.fn(
+    (targets: Parameters<CanvasStateProvider['select']>[0]) => {
+      selectedIds.clear();
+      nodeIdsFromTargets(targets).forEach((id) => selectedIds.add(id));
+    },
+  );
   const setActiveTool = vi.fn();
   let active: ActiveTool = { activeTool: 'shapes', activeSubTool: 'rect' };
   let viewport = { x: 0, y: 0, scale: 1 };
   let textCreationProperties: TextCreationProperties =
     DEFAULT_TEXT_CREATION_PROPERTIES;
+  let frameCreationProperties: FrameCreationProperties =
+    DEFAULT_FRAME_CREATION_PROPERTIES;
   const getCreationProperties = vi.fn(
     <Type extends NodeType>(type: Type): CreationPropertiesFor<Type> =>
       (type === 'text'
         ? textCreationProperties
-        : null) as CreationPropertiesFor<Type>,
+        : type === 'frame'
+          ? frameCreationProperties
+          : null) as CreationPropertiesFor<Type>,
   );
 
   const state = {
     getActiveTool: () => active,
     getViewport: () => viewport,
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds }),
+    getSelection: () => nodeSelection(selectedIds),
     getCreationProperties,
     commit,
     select,
@@ -100,26 +113,12 @@ function makeHarness(options: HarnessOptions = {}) {
   const enterEditing = vi.fn();
   const textEditing = { enterEditing, exitEditing: vi.fn() };
 
-  let keydownCb: ((e: KeyboardEvent) => void) | null = null;
-  const keydownUnsubscribes: ReturnType<typeof vi.fn>[] = [];
-  const keyboard = {
-    onKeydown: vi.fn((cb: (e: KeyboardEvent) => void) => {
-      keydownCb = cb;
-      const unsubscribe = vi.fn(() => {
-        if (keydownCb === cb) keydownCb = null;
-      });
-      keydownUnsubscribes.push(unsubscribe);
-      return unsubscribe;
-    }),
-  };
-
   const ctx = {
     canvas: document.createElement('canvas'),
     state,
     presence,
     localScene,
     spatialIndex,
-    keyboard,
     textEditing,
   };
   const handler = new CreationHandler(options.nodeFactory);
@@ -134,7 +133,6 @@ function makeHarness(options: HarnessOptions = {}) {
     setActiveTool,
     enterEditing,
     getCreationProperties,
-    keydownUnsubscribes,
     setTool: (t: string, sub?: string) => {
       active = { activeTool: t, activeSubTool: sub ?? '' };
     },
@@ -143,6 +141,9 @@ function makeHarness(options: HarnessOptions = {}) {
     },
     setTextCreationProperties: (next: TextCreationProperties) => {
       textCreationProperties = next;
+    },
+    setFrameCreationProperties: (next: FrameCreationProperties) => {
+      frameCreationProperties = next;
     },
     seedText: () => {
       const node = {
@@ -161,8 +162,6 @@ function makeHarness(options: HarnessOptions = {}) {
       reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
       return node;
     },
-    fireEscape: () =>
-      keydownCb?.(new KeyboardEvent('keydown', { key: 'Escape' })),
   };
 }
 
@@ -218,6 +217,14 @@ const up = (x: number, y: number) =>
   new PointerEvent('pointerup', { clientX: x, clientY: y });
 const cancel = (x: number, y: number) =>
   new PointerEvent('pointercancel', { clientX: x, clientY: y });
+
+function escapeContext(
+  canvas: HTMLCanvasElement,
+  x: number,
+  y: number,
+): EscapeContext {
+  return { canvas, pointerEvent: up(x, y) };
+}
 
 describe('CreationHandler — ghost preview, real node on release (drag)', () => {
   let h: ReturnType<typeof makeHarness>;
@@ -295,7 +302,7 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
 
     // Ghost gone; post-create UX ran.
     expect(h.localScene.isEmpty()).toBe(true);
-    expect(h.select).toHaveBeenCalledWith([nodes[0]!.id]);
+    expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(nodes[0]!.id)]);
     expect(h.setActiveTool).toHaveBeenCalledWith('move');
   });
 
@@ -321,16 +328,118 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
     expect(h.graph.getAllNodes().size).toBe(1);
   });
 
-  it('Escape mid-draw removes the ghost and creates no node', () => {
+  it('Escape mid-draw commits the visible shape once and keeps its tool active', async () => {
     h.handler.onPointerDown(down(10, 10), canvas);
     h.handler.onPointerMove(move(60, 80), canvas);
-    expect([...h.localScene.ghostIds()]).toHaveLength(1);
-
-    h.fireEscape();
+    const resolution = h.handler.onEscape(escapeContext(canvas, 60, 80));
+    await resolution.task;
 
     expect(h.localScene.isEmpty()).toBe(true);
+    expect(h.graph.getAllNodes().size).toBe(1);
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.select).toHaveBeenCalledWith([
+      nodeSceneTarget([...h.graph.getAllNodes().values()][0]!.id),
+    ]);
+    expect(h.setActiveTool).not.toHaveBeenCalled();
+    expect(resolution.releasePointer).toBe(true);
+  });
+
+  it.each([
+    ['frame', undefined, 'frame'],
+    ['frame', 'slice', 'slice'],
+    ['frame', 'section', 'section'],
+    ['shapes', 'rect', 'rect'],
+    ['shapes', 'ellipse', 'ellipse'],
+    ['shapes', 'polygon', 'polygon'],
+    ['shapes', 'star', 'star'],
+    ['shapes', 'line', 'line'],
+    ['shapes', 'arrow', 'arrow'],
+    ['text', undefined, 'text'],
+  ] as const)(
+    'Escape finishes a $expectedType drag without resetting the active tool',
+    async (tool, subTool, expectedType) => {
+      h.setTool(tool, subTool);
+      h.handler.onPointerDown(down(10, 10), canvas);
+      h.handler.onPointerMove(move(60, 80), canvas);
+
+      const resolution = h.handler.onEscape(escapeContext(canvas, 60, 80));
+      await resolution.task;
+
+      const node = [...h.graph.getAllNodes().values()][0]!;
+      expect(h.graph.getAllNodes().size).toBe(1);
+      expect(node.type).toBe(expectedType);
+      expect(h.commit).toHaveBeenCalledTimes(1);
+      expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(node.id)]);
+      expect(h.setActiveTool).not.toHaveBeenCalled();
+      expect(h.localScene.isEmpty()).toBe(true);
+      expect(resolution.releasePointer).toBe(true);
+      if (expectedType === 'text') {
+        expect(h.enterEditing).toHaveBeenCalledWith(
+          node.id,
+          DEFAULT_TEXT_CREATION_PROPERTIES,
+        );
+      }
+    },
+  );
+
+  it('Escape below the drag threshold uses the same click placement without resetting the tool', async () => {
+    h.handler.onPointerDown(down(10, 10), canvas);
+    const resolution = h.handler.onEscape(escapeContext(canvas, 10, 10));
+    await resolution.task;
+
+    const node = [...h.graph.getAllNodes().values()][0]!;
+    expect(node.components.transform).toMatchObject({
+      x: -40,
+      y: -40,
+      width: 100,
+      height: 100,
+    });
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.setActiveTool).not.toHaveBeenCalled();
+    expect(resolution.releasePointer).toBe(true);
+  });
+
+  it('late pointerup after Escape cannot duplicate a delayed commit', async () => {
+    const pending = deferred();
+    h = makeHarness({
+      commitImplementation: async (_label, action, graph) => {
+        await pending.promise;
+        action(graph);
+      },
+    });
+    h.setTool('shapes', 'rect');
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+
+    const resolution = h.handler.onEscape(escapeContext(canvas, 60, 80));
+    const latePointerUp = h.handler.onPointerUp(up(60, 80), canvas);
+    expect(h.commit).toHaveBeenCalledTimes(1);
+
+    pending.resolve();
+    await Promise.all([resolution.task, latePointerUp]);
+
+    expect(h.graph.getAllNodes().size).toBe(1);
+    expect(h.localScene.isEmpty()).toBe(true);
+  });
+
+  it('a rejected Escape commit cleans the ghost and cannot be duplicated by pointerup', async () => {
+    const failure = new Error('creation commit rejected');
+    h = makeHarness({
+      commitImplementation: async () => {
+        throw failure;
+      },
+    });
+    h.setTool('shapes', 'rect');
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+
+    const resolution = h.handler.onEscape(escapeContext(canvas, 60, 80));
+    await expect(resolution.task).rejects.toBe(failure);
+    await h.handler.onPointerUp(up(60, 80), canvas);
+
+    expect(h.commit).toHaveBeenCalledTimes(1);
     expect(h.graph.getAllNodes().size).toBe(0);
-    expect(h.commit).not.toHaveBeenCalled();
+    expect(h.localScene.isEmpty()).toBe(true);
   });
 
   it('pointercancel mid-draw removes the ghost and creates no node', async () => {
@@ -358,7 +467,7 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
       width: 100,
       height: 100,
     });
-    expect(h.select).toHaveBeenCalledWith([nodes[0]!.id]);
+    expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(nodes[0]!.id)]);
   });
 });
 
@@ -409,7 +518,7 @@ describe('CreationHandler — point-to-point (line)', () => {
       );
 
       expect(h.select).toHaveBeenCalledTimes(1);
-      expect(h.select).toHaveBeenCalledWith([node.id]);
+      expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(node.id)]);
       expect(h.setActiveTool).toHaveBeenCalledTimes(1);
       expect(h.setActiveTool).toHaveBeenCalledWith('move');
       expect(h.localScene.isEmpty()).toBe(true);
@@ -471,7 +580,7 @@ describe('CreationHandler — point-to-point (line)', () => {
           endArrowhead: 'arrow',
         });
       }
-      expect(h.select).toHaveBeenCalledWith([node.id]);
+      expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(node.id)]);
       expect(h.setActiveTool).toHaveBeenCalledWith('move');
       expect(h.localScene.isEmpty()).toBe(true);
     },
@@ -492,7 +601,7 @@ describe('CreationHandler — text tool', () => {
 
     expect(nodeFactory).toHaveBeenCalledTimes(1);
     expect(nodeFactory.mock.calls[0]?.[0]).toBe('text');
-    expect(nodeFactory.mock.calls[0]?.[2]?.creationProperties).toBe(
+    expect(nodeFactory.mock.calls[0]?.[2]?.creationProperties).toEqual(
       DEFAULT_TEXT_CREATION_PROPERTIES,
     );
   });
@@ -508,7 +617,7 @@ describe('CreationHandler — text tool', () => {
 
     expect(h.graph.getAllNodes().size).toBe(1);
     expect(h.commit).not.toHaveBeenCalled();
-    expect(h.select).toHaveBeenCalledWith([existing.id]);
+    expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(existing.id)]);
     expect(h.setActiveTool).toHaveBeenCalledWith('move');
     expect(h.enterEditing).toHaveBeenCalledWith(existing.id, undefined, {
       kind: 'screen-point',
@@ -680,13 +789,10 @@ describe('CreationHandler — text tool', () => {
     h.handler.onPointerMove(move(110, 60), canvas);
     expect([...h.localScene.ghostIds()]).toHaveLength(1);
     const newerNodeId = [...h.localScene.ghostIds()][0]!;
-    expect(h.keydownUnsubscribes).toHaveLength(2);
 
     firstCommit.resolve();
     await firstRelease;
 
-    expect(h.keydownUnsubscribes[1]).not.toHaveBeenCalled();
-    expect(h.keydownUnsubscribes[0]).toHaveBeenCalledTimes(1);
     expect(h.select).not.toHaveBeenCalled();
     expect(h.setActiveTool).not.toHaveBeenCalled();
     expect(h.enterEditing).not.toHaveBeenCalled();
@@ -704,9 +810,8 @@ describe('CreationHandler — text tool', () => {
     expect(h.commit).toHaveBeenCalledTimes(2);
     expect(h.graph.getAllNodes().size).toBe(2);
     expect(h.localScene.isEmpty()).toBe(true);
-    expect(h.keydownUnsubscribes[1]).toHaveBeenCalledTimes(1);
     expect(h.select).toHaveBeenCalledTimes(1);
-    expect(h.select).toHaveBeenCalledWith([newerNodeId]);
+    expect(h.select).toHaveBeenCalledWith([nodeSceneTarget(newerNodeId)]);
     expect(h.setActiveTool).toHaveBeenCalledTimes(1);
     expect(h.setActiveTool).toHaveBeenCalledWith('move');
     expect(h.enterEditing).toHaveBeenCalledTimes(1);
@@ -716,7 +821,7 @@ describe('CreationHandler — text tool', () => {
     );
   });
 
-  it('a rejected click commit cleans tracker and keyboard state before the next gesture', async () => {
+  it('a rejected click commit cleans tracker state before the next gesture', async () => {
     const failure = new Error('text commit rejected');
     let commitCount = 0;
     const h = makeHarness({
@@ -735,7 +840,6 @@ describe('CreationHandler — text tool', () => {
     );
 
     expect(h.commit).toHaveBeenCalledTimes(1);
-    expect(h.keydownUnsubscribes[0]).toHaveBeenCalledTimes(1);
     h.handler.onPointerMove(move(100, 100), canvas);
     expect(h.localScene.isEmpty()).toBe(true);
 
@@ -746,11 +850,98 @@ describe('CreationHandler — text tool', () => {
     expect(h.commit).toHaveBeenCalledTimes(2);
     expect(h.graph.getAllNodes().size).toBe(1);
     expect(h.localScene.isEmpty()).toBe(true);
-    expect(h.keydownUnsubscribes[1]).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('CreationHandler — shape click creation', () => {
+  it('click-creates a frame at the exact sampled remembered size', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    h.setViewport({ x: 0, y: 0, scale: 8 });
+    h.setFrameCreationProperties({ width: 240, height: 160 });
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(3200, 2400), canvas);
+    await h.handler.onPointerUp(up(3200, 2400), canvas);
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 280,
+      y: 220,
+      width: 240,
+      height: 160,
+    });
+  });
+
+  it('canonicalizes fractional remembered size before centering the persisted frame', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    h.setFrameCreationProperties({ width: 240.5, height: 160.25 });
+    const canvas = canvasWithRect();
+    const clickedWorldPoint = { x: 400, y: 300 };
+
+    h.handler.onPointerDown(
+      down(clickedWorldPoint.x, clickedWorldPoint.y),
+      canvas,
+    );
+    await h.handler.onPointerUp(
+      up(clickedWorldPoint.x, clickedWorldPoint.y),
+      canvas,
+    );
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 279.5,
+      y: 220,
+      width: 241,
+      height: 160,
+    });
+    expect({
+      x: frame.components.transform.x + frame.components.transform.width / 2,
+      y: frame.components.transform.y + frame.components.transform.height / 2,
+    }).toEqual(clickedWorldPoint);
+  });
+
+  it('owns the frame property snapshot captured at pointer-down', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    const source = { width: 240, height: 160 };
+    h.setFrameCreationProperties(source);
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(400, 300), canvas);
+    source.width = 320;
+    source.height = 180;
+    await h.handler.onPointerUp(up(400, 300), canvas);
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 280,
+      y: 220,
+      width: 240,
+      height: 160,
+    });
+  });
+
+  it('drag-creates a frame at the pointer-sized bounds despite remembered size', async () => {
+    const h = makeHarness();
+    h.setTool('frame');
+    h.setFrameCreationProperties({ width: 240, height: 160 });
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(90, 70), canvas);
+    await h.handler.onPointerUp(up(90, 70), canvas);
+
+    const frame = [...h.graph.getAllNodes().values()][0]!;
+    expect(frame.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 80,
+      height: 60,
+    });
+  });
+
   it('clamps a section click to its configured 500x500 maximum and centers it', async () => {
     const widthSpy = vi
       .spyOn(window, 'innerWidth', 'get')
@@ -760,7 +951,7 @@ describe('CreationHandler — shape click creation', () => {
       .mockReturnValue(1000);
     try {
       const h = makeHarness();
-      h.setTool('section');
+      h.setTool('frame', 'section');
       h.setViewport({ x: 0, y: 0, scale: 1 });
       const canvas = canvasWithRect();
       const clickedWorldPoint = { x: 400, y: 300 };

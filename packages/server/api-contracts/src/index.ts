@@ -1,8 +1,10 @@
 import { captureContract } from './capture/contract'
+import { frontierDevContract } from './frontier-dev/contract'
 
 export * from './web-import/layer-tree'
 export * from './capture/diagnostics'
 export * from './capture/contract'
+export * from './frontier-dev/contract'
 export * from './plugin-network/contract'
 
 /**
@@ -12,4 +14,7 @@ export * from './plugin-network/contract'
  *
  *   export const apiContract = { capture: captureContract, ai: aiContract, documents: documentsContract }
  */
-export const apiContract = { capture: captureContract }
+export const apiContract = {
+  capture: captureContract,
+  frontierDev: frontierDevContract,
+}

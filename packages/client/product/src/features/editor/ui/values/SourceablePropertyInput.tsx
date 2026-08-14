@@ -1,14 +1,22 @@
-import { useId, useState, type ReactNode } from 'react';
-import { Input } from '@repo/ui-kit/inputs/Input';
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
 import {
   asPureReference,
   bindingTargetKey,
+  formatNumberLiteral,
   type BindingTarget,
   type VariableType,
   expectedTypeForTarget,
 } from '@repo/engine/variables';
-import type { NodeComponents } from '@repo/engine/nodes';
-import { setValueSource } from '@/features/editor/core/operations/values';
+import type {
+  ClearBindingIntent,
+  SetBindingSourceIntent,
+} from '@repo/engine/operations';
+import type { SceneTarget } from '@repo/engine/scene';
+import {
+  resolveNumericValueSource,
+  setValueSource,
+} from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
@@ -17,6 +25,8 @@ import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/N
 
 interface SourceablePropertyInputProps {
   nodeId: string;
+  /** Exact semantic owner. Instance roots/layers must not write source nodes. */
+  sceneTarget?: SceneTarget;
   target: BindingTarget;
   /** The resolved px value to display when idle (blurred). */
   value: number;
@@ -24,9 +34,10 @@ interface SourceablePropertyInputProps {
    * Plain-number write path used by the scrub live-drag — the SAME setter the
    * plain numeric field uses (e.g. `useTransform().setWidth`), so a drag lands
    * as one undo entry on release (it routes through `useLiveEditSession().write`,
-   * previewing during the gesture). Source commits (Enter/blur) route through
-   * `setValueSource` instead. The source-entry detach rides the SAME gesture as
-   * a `valueSources` preview patch (see `handleScrub`), so commit persists it in
+   * previewing during the gesture). Numeric commits with an exact scene target
+   * use this same semantic path; advanced source strings route through
+   * `setValueSource`. The source-entry detach rides the SAME gesture as a
+   * `valueSources` preview patch (see `handleScrub`), so commit persists it in
    * the one entry and Escape reverts it for free.
    */
   onChange: (n: number) => void;
@@ -59,6 +70,7 @@ interface SourceablePropertyInputProps {
   affordance?: ReactNode;
   /** Domain-owned lifecycle for semantic previews such as text marks. */
   editBinding?: NumberEditBinding;
+  /** Presence gesture used for this field's owned scrub session. */
 }
 
 /** Round/format a px number the same way `Input.Provider` displays it. */
@@ -66,6 +78,26 @@ function formatPx(value: number, precision: number): string {
   return precision > 0
     ? String(Number(value.toFixed(precision)))
     : String(Math.round(value));
+}
+
+type ScrubAwareValueSourceInputProps = Omit<
+  ComponentProps<typeof ValueSourceInput>,
+  'text'
+> & {
+  focused: boolean;
+  draft: string;
+  precision: number;
+};
+
+function ScrubAwareValueSourceInput({
+  focused,
+  draft,
+  precision,
+  ...props
+}: ScrubAwareValueSourceInputProps) {
+  const { state } = useInputContext();
+  const displayText = formatPx(Number(state.displayValue), precision);
+  return <ValueSourceInput {...props} text={focused ? draft : displayText} />;
 }
 
 /**
@@ -80,9 +112,10 @@ function formatPx(value: number, precision: number): string {
  *   formatted px when there's no entry). Typing `{` opens variable
  *   autocomplete and a `= <resolved>` hint shows live (reusing
  *   `ValueSourceInput`).
- * - **Commit (Enter/blur):** routes through the `setValueSource` op. On an
- *   invalid value it **fails closed** — the field reverts to the prior value
- *   and a brief inline error is shown; the bad text is never left behind.
+ * - **Commit (Enter/blur):** a plain number with an exact scene target uses the
+ *   semantic setter so instance ownership is preserved; advanced source text
+ *   routes through `setValueSource`. Invalid text **fails closed** — the field
+ *   reverts to the prior value and shows a brief inline error.
  * - **Scrub (drag the label):** collapses the field to a plain px number. Each
  *   tick the `onChange` setter previews the dragged px AND a `valueSources`
  *   detach patch (the target's source entry removed) rides the SAME gesture, so
@@ -106,6 +139,7 @@ function formatPx(value: number, precision: number): string {
  */
 export function SourceablePropertyInput({
   nodeId,
+  sceneTarget,
   target,
   value,
   onChange,
@@ -126,9 +160,10 @@ export function SourceablePropertyInput({
   const generatedInputId = useId();
   const inputId = suppliedInputId ?? generatedInputId;
   const stringLabel = typeof label === 'string' ? label : undefined;
-  const inputAriaLabel = ariaLabel !== undefined && ariaLabel !== stringLabel
-    ? ariaLabel
-    : undefined;
+  const inputAriaLabel =
+    ariaLabel !== undefined && ariaLabel !== stringLabel
+      ? ariaLabel
+      : undefined;
   const { begin, preview, end, cancel } = useOwnedLiveEditSession();
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
@@ -157,13 +192,10 @@ export function SourceablePropertyInput({
   // A non-trivial source entry (unit literal / expression) gets the quiet `=`
   // glyph. A pure reference belongs to the binding pill (parent), and a plain
   // number leaves no entry at all.
-  const hasNonTrivialSource = entrySource !== null && asPureReference(entrySource) === null;
+  const hasNonTrivialSource =
+    entrySource !== null && asPureReference(entrySource) === null;
 
   const pxText = formatPx(value, precision);
-
-  // When focused, the editor shows the editable draft; when idle, the resolved
-  // px. The same `<input>` stays mounted across the swap.
-  const text = focused ? draft : pxText;
 
   function seedDraftOnFocus() {
     // Seed the editable draft from the stored source string, or the formatted
@@ -174,15 +206,15 @@ export function SourceablePropertyInput({
   }
 
   async function commit(committed: string) {
+    // A scrub (or target switch) can leave the native input focused while this
+    // component has already exited source-edit mode. Ignore its later debounced
+    // blur; otherwise numeric scrub presentation would be committed as source.
+    if (!focused) return;
     setFocused(false);
     setDraft('');
     const trimmed = committed.trim();
     const numericValue = Number(trimmed);
-    if (
-      editBinding &&
-      trimmed.length > 0 &&
-      Number.isFinite(numericValue)
-    ) {
+    if (editBinding && trimmed.length > 0 && Number.isFinite(numericValue)) {
       // A domain-owned binding must also own direct keyboard commits, not
       // only label scrubs. This matters for semantic values such as a text
       // cursor's stored font size: writing the node's generic value source
@@ -199,7 +231,52 @@ export function SourceablePropertyInput({
       setError(false);
       return;
     }
-    const result = await setValueSource({ nodeId, target, text: committed });
+    // A percent field DISPLAYS a fraction scaled by 100, so a bare number typed
+    // here is a percent and the stored value is a hundredth of it. Committing
+    // the text as written would put 40 in a 0..1 field and the row would read
+    // back 4000%.
+    //
+    // Scaled here rather than routed through `onChange`, because that would take
+    // TWO workspace actions — the source entry has to be dropped as well, and
+    // the runner rejects nesting, so a token-bound field would split one edit
+    // into two undo entries. One `setValueSource` clears the entry and writes
+    // the value together, and a bare fraction is still a trivial literal, so a
+    // plain percent edit leaves no source entry behind, exactly as before.
+    //
+    // An explicit `40%` or `{token}` is untouched: the generic writer converts
+    // the unit itself.
+    const isBarePercent =
+      suffix === '%' && trimmed.length > 0 && Number.isFinite(numericValue);
+    const authoredSource = isBarePercent
+      ? formatNumberLiteral(numericValue / 100)
+      : committed;
+    if (sceneTarget) {
+      const resolved = resolveNumericValueSource(target, authoredSource);
+      if (!resolved) {
+        setError(true);
+        return;
+      }
+      begin();
+      onChange(resolved.value);
+      const intent: ClearBindingIntent | SetBindingSourceIntent | null =
+        resolved.source === null
+          ? detachIntent()
+          : {
+              kind: 'set-binding-source',
+              target: sceneTarget,
+              binding: target,
+              source: { source: resolved.source },
+            };
+      if (intent) preview([intent]);
+      end();
+      setError(false);
+      return;
+    }
+    const result = await setValueSource({
+      nodeId,
+      target,
+      text: authoredSource,
+    });
     if (!result.ok) {
       // Fail closed — the field reverts to the prior px (text falls back to
       // pxText now that focused is false) and a brief inline error is shown.
@@ -209,18 +286,14 @@ export function SourceablePropertyInput({
     setError(false);
   }
 
-  /**
-   * The `valueSources` component with this target's entry removed — the detach
-   * expressed as a component override, so it can ride the gesture and be reverted
-   * on cancel. `null` when there's no entry to drop (a plain-number field needs
-   * no detach). Reads the COMMITTED `sources` (untouched during the gesture), so
-   * it stays deterministic every tick.
-   */
-  function detachPatch(): Partial<NodeComponents> | null {
+  /** Semantic binding detach that rides the same gesture as the new value. */
+  function detachIntent(): ClearBindingIntent | null {
     if (!entry) return null;
-    const rest = { ...sources };
-    delete rest[bindingTargetKey(target)];
-    return { valueSources: { sources: rest } };
+    return {
+      kind: 'clear-binding',
+      target: sceneTarget ?? { kind: 'node', nodeId },
+      binding: target,
+    };
   }
 
   function handleScrub(n: number) {
@@ -234,16 +307,34 @@ export function SourceablePropertyInput({
     // touches the committed graph — on release both land as ONE atomic; on Escape
     // both revert. Idempotent per tick (the patch is deterministic).
     onChange(n);
-    const patch = detachPatch();
-    if (patch) preview({ kind: 'node', id: nodeId, patch });
+    const intent = detachIntent();
+    if (intent) preview([intent]);
+  }
+
+  function handleScrubStart() {
+    // Pointer-lock scrubbing can start while this input still owns DOM focus.
+    // Leave source-edit presentation without blurring (blur would commit the
+    // abandoned text after its debounce) so the numeric draft wins immediately.
+    setFocused(false);
+    setDraft('');
+    setError(false);
+    if (editBinding) editBinding.begin();
+    else begin();
+  }
+
+  function handleDraftChange(next: string) {
+    // The label's pointerdown deliberately preserves DOM focus. If the user
+    // types again after scrubbing, re-enter source editing on that first input.
+    setFocused(true);
+    setDraft(next);
   }
 
   return (
-    <div className="relative">
+    <div className='relative'>
       <Input.Provider
         value={value}
         onChange={handleScrub}
-        onScrubStart={editBinding?.begin ?? begin}
+        onScrubStart={handleScrubStart}
         onScrubEnd={editBinding?.end ?? end}
         onScrubCancel={editBinding?.cancel ?? cancel}
         min={min}
@@ -254,15 +345,19 @@ export function SourceablePropertyInput({
       >
         <Input.Root variant={variant} className={className}>
           {label && (
-            <Input.DragLabel htmlFor={stringLabel === undefined ? undefined : inputId}>
+            <Input.DragLabel
+              htmlFor={stringLabel === undefined ? undefined : inputId}
+            >
               {label}
             </Input.DragLabel>
           )}
 
-          <ValueSourceInput
+          <ScrubAwareValueSourceInput
             id={inputId}
-            text={text}
-            onTextChange={setDraft}
+            focused={focused}
+            draft={draft}
+            precision={precision}
+            onTextChange={handleDraftChange}
             onCommit={commit}
             onFocus={seedDraftOnFocus}
             variableType={variableType}
@@ -274,14 +369,14 @@ export function SourceablePropertyInput({
             // (`w-full min-w-0`). Putting `flex-1` on the input instead is inert
             // (its parent is the block `relative` wrapper) and the input overflows
             // the cell to the right.
-            containerClassName="flex-1 min-w-0"
-            className="w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums"
+            containerClassName='flex-1 min-w-0'
+            className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums'
           />
 
           {hasNonTrivialSource && !focused && (
             <span
               aria-hidden
-              className="shrink-0 text-[var(--foreground-muted)]/40 text-caption select-none"
+              className='shrink-0 text-[var(--foreground-muted)]/40 text-caption select-none'
             >
               =
             </span>
@@ -295,8 +390,8 @@ export function SourceablePropertyInput({
 
       {error && (
         <div
-          role="alert"
-          className="absolute -bottom-4 left-0 text-caption truncate max-w-full text-red-400/70"
+          role='alert'
+          className='absolute -bottom-4 left-0 text-caption truncate max-w-full text-red-400/70'
         >
           Invalid value
         </div>

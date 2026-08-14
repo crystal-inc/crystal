@@ -3,8 +3,12 @@
  * runtime-independent, so the two narrow unions are intentionally maintained
  * at their lifecycle boundary.
  */
-export type E2EScenarioId = "empty" | 'text-properties';
-export type E2ESessionStorageMode = "clear" | "preserve";
+export type E2EScenarioId =
+  | 'empty'
+  | 'text-properties'
+  | 'component-instance-property-overrides'
+  | 'selection-transforms';
+export type E2ESessionStorageMode = 'clear' | 'preserve';
 
 export interface E2EViewportPrecondition {
   readonly x: number;
@@ -23,13 +27,13 @@ export const DEFAULT_E2E_VIEWPORT: E2EViewportPrecondition = {
   scale: 1,
 };
 
-export const E2E_WORKSPACE_LAUNCHER_NAME = "Open E2E workspace";
+export const E2E_WORKSPACE_LAUNCHER_NAME = 'Open E2E workspace';
 
 export function prepareScenarioLabel(
   id: E2EScenarioId,
-  sessionStorage: E2ESessionStorageMode = "clear",
+  sessionStorage: E2ESessionStorageMode = 'clear',
 ): string {
-  return sessionStorage === "preserve"
+  return sessionStorage === 'preserve'
     ? `Prepare E2E scenario preserving session storage: ${id}`
     : `Prepare E2E scenario: ${id}`;
 }

@@ -11,6 +11,7 @@ describe('product build-kind gates', () => {
     'features/text-editor/selectionDecoration.ts',
     'features/plugin-host/core/bridge.ts',
     'features/editor/core/workspace/useBootstrapWorkspace.ts',
+    'features/editor/ui/editor/components/CanvasRoot.tsx',
   ];
 
   it.each(gatedFiles)(
@@ -52,6 +53,18 @@ describe('product build-kind gates', () => {
     );
 
     expect(canvas).not.toContain('useAiPreviewStore');
+  });
+
+  it('keeps the blinded evaluator route behind direct development-only gates', () => {
+    const app = readProductSource('ProductApp.tsx');
+
+    expect(app).toMatch(
+      /import\.meta\.env\.DEV\s*\?\s*lazy\(\s*\(\)\s*=>\s*import\(\s*['"]@\/features\/frontier-evaluator\/FrontierEvaluatorRoute['"]\s*\)/s,
+    );
+    expect(app).toMatch(
+      /import\.meta\.env\.DEV\s*\?\s*['"]\/dev\/frontier-evaluator['"]\s*:\s*null/s,
+    );
+    expect(app).not.toMatch(/^import\s+.*frontier-evaluator.*from/m);
   });
 
   it('keeps development AI behavior reachable in development builds', () => {

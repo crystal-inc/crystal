@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
+import type { RasterExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 
 /**
  * Wiring coverage for `useCanvasEngine`. We mock the render-core engine factory
@@ -13,12 +14,13 @@ import { createRef } from 'react';
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
 const forkInit = vi.fn();
+const getExportChannel = vi.fn<() => RasterExportChannel | null>(() => null);
 const forkEngine = {
   init: forkInit,
   destroy: vi.fn(),
   markDirty: vi.fn(),
   getLocalScene: vi.fn(() => null),
-  getExportChannel: vi.fn(() => null),
+  getExportChannel,
   reapplyAfterRestore: vi.fn(),
   // The fork mirrors the real RenderCoreCanvasEngine's DEV-path surface, exercised
   // by mountRenderCore's `if (import.meta.env.DEV)` block (DEV is true under vitest).
@@ -30,7 +32,7 @@ const forkEngine = {
   setDebugTiles: vi.fn(),
   setPhantomCheck: vi.fn(),
 };
-const createRenderCoreEngine = vi.fn(() => forkEngine);
+const createRenderCoreEngine = vi.fn((_core: unknown, _canvas: unknown) => forkEngine);
 
 vi.mock('@/features/editor/core/engine/setupEngine', () => ({
   createRenderCoreEngine: (core: unknown, canvas: unknown) =>
@@ -38,10 +40,15 @@ vi.mock('@/features/editor/core/engine/setupEngine', () => ({
 }));
 
 const loadedCore = { teardown: vi.fn(), samplePixel: vi.fn(() => null) };
-const loadRenderCore = vi.fn(() => Promise.resolve(loadedCore));
+// `(canvas, callbacks)` mirrors the real `loadRenderCore` signature so the
+// context-restore spec can read the callbacks back off `mock.calls`.
+const loadRenderCore = vi.fn((_canvas: unknown, _callbacks?: unknown) =>
+  Promise.resolve(loadedCore),
+);
 
-vi.mock('@/features/editor/core/engine/renderCore/loadRenderCore', () => ({
-  loadRenderCore: (...args: unknown[]) => loadRenderCore(...args),
+vi.mock('@/features/editor/core/render-core/loadRenderCore', () => ({
+  loadRenderCore: (canvas: unknown, callbacks?: unknown) =>
+    loadRenderCore(canvas, callbacks),
 }));
 
 // The state provider is the REAL one — that's the point of the assertion. But
@@ -59,14 +66,22 @@ vi.mock('@/features/editor/core/preview/installPreviewConsumer', () => ({
 }));
 
 const detachAccessibility = vi.fn();
-const attachCanvasAccessibility = vi.fn(() => detachAccessibility);
+const attachCanvasAccessibility = vi.fn(
+  (_container: HTMLElement, _provider: unknown) => detachAccessibility,
+);
 vi.mock('@/features/editor/core/accessibility', () => ({
   attachCanvasAccessibility: (container: HTMLElement, provider: unknown) =>
     attachCanvasAccessibility(container, provider),
 }));
 
+const clientHost = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock('@/platform', () => ({
+  getClientHost: () => clientHost.get(),
+}));
+
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 
 function mountWithContainer() {
@@ -81,6 +96,8 @@ function mountWithContainer() {
 describe('useCanvasEngine — one render-core backend', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clientHost.get.mockReturnValue({ renderer: { kind: 'wasm' } });
+    getExportChannel.mockReturnValue(null);
     loadRenderCore.mockImplementation(() => Promise.resolve(loadedCore));
     useRendererStatusStore.getState().setRendererStatus({ kind: 'pending' });
     window.history.replaceState({}, '', '/');
@@ -126,6 +143,60 @@ describe('useCanvasEngine — one render-core backend', () => {
 
     result.unmount();
     expect(detachAccessibility).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the browser export channel available only for its engine lifetime', async () => {
+    const channel = { exportNode: vi.fn() };
+    getExportChannel.mockReturnValue(channel);
+
+    const { result } = mountWithContainer();
+    await waitFor(() => expect(readEditorExportChannel()).toBe(channel));
+
+    result.unmount();
+    expect(readEditorExportChannel()).toBeNull();
+  });
+
+  it('republishes a fresh browser export channel after context restore', async () => {
+    const beforeRestore = { exportNode: vi.fn() };
+    const afterRestore = { exportNode: vi.fn() };
+    getExportChannel
+      .mockReturnValueOnce(beforeRestore)
+      .mockReturnValueOnce(afterRestore);
+
+    const { result } = mountWithContainer();
+    await waitFor(() => expect(readEditorExportChannel()).toBe(beforeRestore));
+
+    const callbacks = loadRenderCore.mock.calls[0]?.[1] as
+      | { onContextRestored?: (ok: boolean) => void }
+      | undefined;
+    callbacks?.onContextRestored?.(true);
+
+    expect(forkEngine.reapplyAfterRestore).toHaveBeenCalledOnce();
+    expect(readEditorExportChannel()).toBe(afterRestore);
+
+    result.unmount();
+    expect(readEditorExportChannel()).toBeNull();
+  });
+
+  it('keeps the native export channel available only for its engine lifetime', () => {
+    const channel = { exportNode: vi.fn() };
+    const nativeHost = {
+      setCanvasActive: vi.fn(),
+      teardown: vi.fn(),
+    };
+    getExportChannel.mockReturnValue(channel);
+    clientHost.get.mockReturnValue({
+      renderer: {
+        kind: 'native',
+        createHost: vi.fn(() => nativeHost),
+      },
+    });
+
+    const { result } = mountWithContainer();
+    expect(readEditorExportChannel()).toBe(channel);
+
+    result.unmount();
+    expect(readEditorExportChannel()).toBeNull();
   });
 
   it('surfaces a typed FATAL status when loadRenderCore rejects — no fallback backend', async () => {

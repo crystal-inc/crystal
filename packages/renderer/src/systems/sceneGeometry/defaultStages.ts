@@ -1,9 +1,7 @@
 import {
-  getAutoFitPadding,
   getAutoLayoutConfig,
   getParentingConfig,
   hasComponent,
-  isAutoFittingContainer,
   type TextComponent,
   type TransformComponent,
 } from '@repo/engine/nodes';
@@ -26,11 +24,14 @@ import {
   orderedGeometryIds,
   patchedGeometryRead,
 } from './readPlan';
+import { projectAutoFitContainer } from '../../rendering/helpers/autoFit';
 import type {
+  GeometryStageContext,
   GeometryReadView,
   GeometryStage,
   SceneGeometryPlan,
 } from './types';
+import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
 
 function setDesiredTransform(
   plan: Map<string, NodeComponentOverride>,
@@ -47,6 +48,7 @@ function physicalTextSize(
     readonly fontSize: number;
     readonly lineHeight: LineHeightValue;
   },
+  environment?: GeometryProjectionEnvironment,
 ): { width: number; height: number; singleLineHeight: number } {
   const layout = layoutTextDoc(text.doc, {
     boxWidth: transform.width,
@@ -56,7 +58,7 @@ function physicalTextSize(
     textTruncation: text.textTruncation,
     maxLines: text.maxLines,
     emptyDocumentStyle,
-  });
+  }, environment);
   const toPhysical = (
     inlineSize: number,
     blockSize: number,
@@ -88,9 +90,15 @@ function physicalTextSize(
 
 const textIntrinsicStage: GeometryStage = {
   name: 'text-intrinsic',
-  project({ read, affectedIds, activeTextCreationProperties }) {
+  project(context) {
+    const { read, affectedIds, activeTextCreationProperties, environment } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(read, affectedIds, 'bottom-up')) {
+    for (const id of orderedGeometryIds(
+      read,
+      affectedIds,
+      'bottom-up',
+      environment?.compareCodeUnits,
+    )) {
       const node = read.getNode(id);
       if (
         !node ||
@@ -112,6 +120,7 @@ const textIntrinsicStage: GeometryStage = {
               lineHeight: activeProperties.lineHeight,
             }
           : undefined,
+        environment,
       );
       let width = transform.width;
       let height = transform.height;
@@ -148,13 +157,15 @@ const textIntrinsicStage: GeometryStage = {
 export function projectAutoLayout(
   read: GeometryReadView,
   frameIds: readonly string[],
+  environment?: GeometryProjectionEnvironment,
 ): SceneGeometryPlan {
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
   const frames = [...new Set(frameIds)].sort(
     (left, right) =>
       geometryDepth(read, right) - geometryDepth(read, left) ||
-      left.localeCompare(right),
+      (environment?.compareCodeUnits ?? ((leftId, rightId) =>
+        leftId.localeCompare(rightId)))(left, right),
   );
 
   for (const frameId of frames) {
@@ -173,7 +184,7 @@ export function projectAutoLayout(
         layoutChild: child.components.layoutChild,
       };
       if (wantsBaseline) {
-        const baseline = resolveAutoLayoutBaselineOffset(child);
+        const baseline = resolveAutoLayoutBaselineOffset(child, environment);
         if (baseline !== null && baseline !== undefined)
           input.baselineOffset = baseline;
       }
@@ -205,19 +216,32 @@ export function projectAutoLayout(
 
 const autoLayoutStage: GeometryStage = {
   name: 'auto-layout',
-  project({ read, affectedIds }) {
+  project(context) {
+    const { read, affectedIds, environment } = context;
     return projectAutoLayout(
       read,
-      orderedGeometryIds(read, affectedIds, 'bottom-up'),
+      orderedGeometryIds(
+        read,
+        affectedIds,
+        'bottom-up',
+        environment?.compareCodeUnits,
+      ),
+      environment,
     );
   },
 };
 
 const groupResizeStage: GeometryStage = {
   name: 'group-resize',
-  project({ baseRead, read, affectedIds }) {
+  project(context) {
+    const { baseRead, read, affectedIds, environment } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(read, affectedIds, 'top-down')) {
+    for (const id of orderedGeometryIds(
+      read,
+      affectedIds,
+      'top-down',
+      environment?.compareCodeUnits,
+    )) {
       const group = read.getNode(id);
       const baseGroup = baseRead.getNode(id);
       if (!group || !baseGroup || !getParentingConfig(group).boxless) continue;
@@ -266,9 +290,21 @@ const groupResizeStage: GeometryStage = {
 
 const constraintsStage: GeometryStage = {
   name: 'constraints',
-  project({ baseRead, read, affectedIds, previousContainerSizes }) {
+  project(context) {
+    const {
+      baseRead,
+      read,
+      affectedIds,
+      previousContainerSizes,
+      environment,
+    } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(read, affectedIds, 'top-down')) {
+    for (const id of orderedGeometryIds(
+      read,
+      affectedIds,
+      'top-down',
+      environment?.compareCodeUnits,
+    )) {
       const frame = read.getNode(id);
       if (
         !frame ||
@@ -322,51 +358,34 @@ const constraintsStage: GeometryStage = {
 
 const autoFitStage: GeometryStage = {
   name: 'auto-fit',
-  project({ read, affectedIds }) {
+  project(context) {
+    const { read, affectedIds, environment } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    for (const id of orderedGeometryIds(read, affectedIds, 'bottom-up')) {
+    for (const id of orderedGeometryIds(
+      read,
+      affectedIds,
+      'bottom-up',
+      environment?.compareCodeUnits,
+    )) {
       const node = read.getNode(id);
-      if (
-        !node ||
-        !isAutoFittingContainer(node) ||
-        !hasComponent(node, 'children')
-      )
-        continue;
+      if (!node) continue;
       const childIds = read.getChildIds(id);
-      if (childIds.length === 0) continue;
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      for (const childId of childIds) {
+      const children = childIds.flatMap((childId) => {
         const child = read.getNode(childId);
-        if (!child) continue;
-        const transform = child.components.transform;
-        minX = Math.min(minX, transform.x);
-        minY = Math.min(minY, transform.y);
-        maxX = Math.max(maxX, transform.x + transform.width);
-        maxY = Math.max(maxY, transform.y + transform.height);
-      }
-      if (!Number.isFinite(minX)) continue;
-      const padding = getAutoFitPadding(node);
-      const offsetX = minX - padding;
-      const offsetY = minY - padding;
+        return child ? [child] : [];
+      });
+      const projection = projectAutoFitContainer(node, children);
+      if (!projection) continue;
+      const { x: offsetX, y: offsetY } = projection.childOffset;
       const transform = node.components.transform;
-      const width = maxX - minX + padding * 2;
-      const height = maxY - minY + padding * 2;
+      const { width, height } = projection.transform;
       if (
         offsetX !== 0 ||
         offsetY !== 0 ||
         transform.width !== width ||
         transform.height !== height
       ) {
-        setDesiredTransform(plan, id, {
-          ...transform,
-          x: transform.x + offsetX,
-          y: transform.y + offsetY,
-          width,
-          height,
-        });
+        setDesiredTransform(plan, id, projection.transform);
       }
       if (offsetX !== 0 || offsetY !== 0) {
         for (const childId of childIds) {
@@ -392,3 +411,17 @@ export const DEFAULT_GEOMETRY_STAGES: readonly GeometryStage[] = [
   constraintsStage,
   autoFitStage,
 ];
+
+/** Creates the exact five-stage projection sequence for an explicit runtime. */
+export function createDefaultGeometryStages(
+  environment: GeometryProjectionEnvironment,
+): readonly GeometryStage[] {
+  return Object.freeze(
+    DEFAULT_GEOMETRY_STAGES.map((stage) => Object.freeze({
+      name: stage.name,
+      project(context: GeometryStageContext): SceneGeometryPlan {
+        return stage.project({ ...context, environment });
+      },
+    })),
+  );
+}

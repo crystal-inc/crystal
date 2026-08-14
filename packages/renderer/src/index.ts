@@ -9,7 +9,16 @@ export type {
   TextEditingEntrySelection,
 } from './types';
 export { createCreationPropertiesResolver } from './types';
-export type { Disposable, EnginePlugin, SharedEngineContext } from './core/EnginePlugin';
+export {
+  hoveredNodeId,
+  selectedNodeIds,
+  type RendererSceneSelection,
+} from './selection/projectSceneSelection';
+export type {
+  Disposable,
+  EnginePlugin,
+  SharedEngineContext,
+} from './core/EnginePlugin';
 export type {
   PresenceProvider,
   GesturePresence,
@@ -18,10 +27,12 @@ export type {
   KeyedPresence,
 } from './core/PresenceProvider';
 // Local canvas-preference preview slot.
-export {
-  CANVAS_BACKGROUND_GESTURE_SLOT,
-} from './core/PresenceProvider';
-export type { InputHandler, InteractionCancelReason } from './interactions/InteractionLayer';
+export { CANVAS_BACKGROUND_GESTURE_SLOT } from './core/PresenceProvider';
+export { getEffectiveWorldCorners } from './core/effectiveTransform';
+export type {
+  InputHandler,
+  InteractionCancelReason,
+} from './interactions/InteractionLayer';
 export type { EngineSystem } from './systems/SystemLayer';
 
 // Core
@@ -46,23 +57,98 @@ export {
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
 export type { RenderCoreHost } from './render-core/RenderCoreHost';
+export {
+  createFrozenSceneResourceSource,
+  type FrozenSceneFontResourceV1,
+  type FrozenSceneImageResourceV1,
+  type FrozenSceneResourceSourceV1,
+  type SceneFontKeyV1,
+} from './render-core/SceneResourceSource';
+export {
+  collectSceneResources,
+  type CollectedSceneResourcesV1,
+  type SceneResourceCollectionDiagnosticV1,
+  type SceneResourceReferenceV1,
+} from './render-core/collectSceneResources';
+export type {
+  CandidateRasterizerFailureV1,
+  CandidateRenderDegradationV1,
+  CandidateRenderDiagnosticV1,
+  CandidateRendererIdentityV1,
+  CandidateRenderReadinessFailureV1,
+  CandidateRenderRequiredResourceV1,
+  CandidateRenderResourceAcknowledgementV1,
+  CandidateRenderRootSelectionV1,
+  CandidateRenderSettleBudgetV1,
+  CandidateRenderSettleEvidenceV1,
+  CanonicalMaterializationForRenderV1,
+} from './render-core/candidateRenderContracts';
+export {
+  preflightSceneRasterizerRequest,
+  type PreparedSceneRasterizerRequestV1,
+  type PreflightSceneRasterizerResultV1,
+  type SceneRasterizerArtifactV1,
+  type SceneRasterizerBackgroundV1,
+  type SceneRasterizerBoundaryFailureV1,
+  type SceneRasterizerRequestV1,
+  type SceneRasterizerResultV1,
+  type SceneRasterizerViewportV1,
+} from './render-core/SceneRasterizer';
+export {
+  createSceneRasterizer,
+  type SceneRasterizerV1,
+} from './render-core/createSceneRasterizer';
+export type {
+  SceneRasterizerApplySnapshotInputV1,
+  SceneRasterizerApplySnapshotResultV1,
+  SceneRasterizerCaptureV1,
+  SceneRasterizerComposeResultV1,
+  SceneRasterizerHostFactoryV1,
+  SceneRasterizerHostReadinessV1,
+  SceneRasterizerHostSessionV1,
+  SceneRasterizerOrderedRootExportV1,
+  SceneRasterizerRegisterResourcesInputV1,
+  SceneRasterizerRootBoundsV1,
+  SceneRasterizerSettleRenderInputV1,
+} from './render-core/candidateRenderHost';
+export {
+  CANDIDATE_RENDER_LIMITS,
+  isCandidateDimensionWithinLimits,
+  isCandidateOutputBytesWithinLimits,
+  isCandidatePixelCountWithinLimits,
+  isCandidateRootCountWithinLimits,
+  isCandidateResourceBudgetWithinLimits,
+  isCandidateScaleWithinLimits,
+  isCandidateScaledDimensionWithinLimits,
+  isCandidateScaledPixelCountWithinLimits,
+  isCandidateWallTimeWithinLimits,
+} from './render-core/candidateRenderLimits';
 // Raster-export channel (X2 → Phase-7 export layer E). `RenderCoreCanvasEngine
 // .getExportChannel()` returns an `ExportChannel`; the host registers it into its
 // export seam. `RenderCoreExportExports` is the wasm-export shape the host injects
 // via `RenderCoreHandle.rasterExport`.
 export {
   createRenderCoreExportChannel,
-  createAsyncRenderCoreExportChannel,
   createStubExportChannel,
+  NativeExportTransport,
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
   type ExportChannel,
-  type SyncExportChannel,
+  ExportStepScheduler,
   type ExportFormat,
   type ExportNodeOptions,
+  type PdfExportNodeOptions,
+  type PdfExportResourceLimits,
+  type RasterExportNodeOptions,
+  type ExportRegionOptions,
   type ExportNodeIdResolver,
+  type ResolvedExportNode,
+  type ExportTransport,
+  type ExportTicket,
+  type ExportRequest,
   type RenderCoreExportExports,
-  type RenderCoreAsyncExport,
+  type NativeExportInvoke,
+  type NativeExportTransportOptions,
 } from './render-core/readback/ExportChannel';
 export {
   parseFrameMetrics,
@@ -72,12 +158,16 @@ export {
   type PaintBreakdown,
 } from './render-core/readback/FrameMetricsSnapshot';
 export { ChromeProducer } from './render-core/chrome/ChromeProducer';
+export { setAssetByteResolver } from './render-core/channels/assetRegistry';
 export { SnapGuideStore } from './render-core/chrome/SnapGuideStore';
 export type { ViewportSink } from './systems/ViewportManager';
 
 // Layers
 export { SystemLayer } from './systems/SystemLayer';
-export { InteractionLayer, BaseInputHandler } from './interactions/InteractionLayer';
+export {
+  InteractionLayer,
+  BaseInputHandler,
+} from './interactions/InteractionLayer';
 
 // Systems
 export { ViewportManager } from './systems/ViewportManager';
@@ -93,10 +183,12 @@ export {
   type GeometrySize,
   type GeometryStage,
   type GeometryStageContext,
-  type LayoutLiveEditUpdate,
   type SceneGeometryPlan,
 } from './systems/SceneGeometryProjection';
-export { SpatialIndexSystem, reconcileSpatialIndex } from './systems/SpatialIndexSystem';
+export {
+  SpatialIndexSystem,
+  reconcileSpatialIndex,
+} from './systems/SpatialIndexSystem';
 export { LodSystem } from './systems/LodSystem';
 
 // Handlers
@@ -117,23 +209,23 @@ export {
   type LiveEditProjection,
   type LiveEditSessionOptions,
 } from './interactions/LiveEditSession';
-export { NodeLiveEditSession } from './interactions/NodeLiveEditSession';
-export { StagedPathCreation, type StagedPathCreationOptions } from './interactions/StagedPathCreation';
-export type {
-  NodeLiveEditFinalize,
-  NodeLiveEditIntent,
-  OverlayBackend,
-} from './interactions/NodeLiveEditSession';
-// The gesture's commit write path — a WORLD-space override map → committed graph
-// (transform x/y world→local, collections item-wise). Reused by the product's
-// `useLiveEditSession` for the discrete typed-edit path so preview and typed edits
-// share ONE write model.
+export { SceneLiveEditSession } from './interactions/SceneLiveEditSession';
 export {
-  writeOverridesToGraph,
-} from './interactions/writeOverrides';
+  StagedPathCreation,
+  type StagedPathCreationOptions,
+} from './interactions/StagedPathCreation';
+export {
+  publishedSelectionFlipPatches,
+  type PublishedSelectionFlipInput,
+} from './interactions/gestures/publishedSelectionFlipPatches';
 
 export { calculateActiveFontCap } from './shapes/text/harfbuzzjs/calculateActiveFontCap';
-export { onFontRegistered, getAllRegistered } from './shapes/text/harfbuzzjs/fontRegistry';
+export {
+  onFontRegistered,
+  getAllRegistered,
+  isBundledFont,
+  isCodepointCovered,
+} from './shapes/text/harfbuzzjs/fontRegistry';
 export type { RegisteredFont } from './shapes/text/harfbuzzjs/fontRegistry';
 // CSS font-family string helper — quotes the family + appends the same
 // Inter / sans-serif fallback chain `buildCanvasFontString` uses. Surface

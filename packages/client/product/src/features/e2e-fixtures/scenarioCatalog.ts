@@ -1,5 +1,6 @@
 import {
   buildTextDocFragment,
+  createInstanceNode,
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
   type BaseNode,
@@ -8,7 +9,13 @@ import {
   type TextDocRun,
 } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  setInstancePropertyOverride,
+  variantAxisId,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
+import type { Effect, Fill, Stroke } from '@repo/paint';
 import {
   parseVariableId,
   type Variable,
@@ -32,8 +39,87 @@ export const TEXT_PROPERTIES_PROBE_REGION = {
   height: 90,
 } as const;
 
-export type E2EScenarioId = 'empty' | 'text-properties';
+export type E2EScenarioId =
+  | 'empty'
+  | 'text-properties'
+  | 'component-instance-property-overrides'
+  | 'selection-transforms';
 export type E2ESessionStorageMode = 'clear' | 'preserve';
+
+/**
+ * Stable case-name reservations for the resolved transform rows represented by
+ * the selection-transforms fixture. A derived reservation here is intentionally
+ * not protected-manifest provenance or authorization for a later executable
+ * E2E spec; those gates are evaluated separately when that spec is implemented.
+ */
+export const SELECTION_TRANSFORM_E2E_CASES = [
+  {
+    id: 'TRN-SCALE-001',
+    title: 'diagonal modifier scale uses the strongest axis',
+    classification: 'measured',
+  },
+  {
+    id: 'TRN-SCALE-002',
+    title:
+      'rotated group scale keeps the opposite published-frame handle fixed',
+    classification: 'measured',
+  },
+  {
+    id: 'TRN-RESIZE-001',
+    title:
+      'Shift and Alt resize recompute uniformity and anchor at the stationary pointer',
+    classification: 'owner-decided',
+  },
+  {
+    id: 'TRN-FLIP-002B',
+    title:
+      'panel flip keeps single selection in place and reflects multi-selection by scope',
+    classification: 'owner-decided',
+  },
+  {
+    id: 'TRN-CARRY-001',
+    title: 'a selected descendant is transformed exactly once by its own scope',
+    classification: 'derived',
+  },
+  {
+    id: 'TRN-SCALE-003',
+    title: 'a rotated-frame drag uses the published local axes',
+    classification: 'derived',
+  },
+] as const;
+
+function assertUniqueE2EPublicNodeNames(
+  nodes: Iterable<Pick<BaseNode, 'name'>>,
+): void {
+  const publicNames = new Set<string>();
+  for (const node of nodes) {
+    if (publicNames.has(node.name)) {
+      throw new Error(
+        `E2E scenarios require a unique public node name; duplicate ${JSON.stringify(node.name)}`,
+      );
+    }
+    publicNames.add(node.name);
+  }
+}
+
+function withInstanceNameOverride(instance: BaseNode, name: string): BaseNode {
+  const properties = setInstancePropertyOverride(
+    instance.components.instanceOverrides?.properties ?? [],
+    {
+      layerPath: [],
+      property: { kind: 'node-field', field: 'name' },
+      value: { kind: 'value', value: name },
+    },
+  );
+  return {
+    ...instance,
+    name,
+    components: {
+      ...instance.components,
+      instanceOverrides: { properties },
+    },
+  };
+}
 
 export interface E2EViewportPrecondition {
   readonly x: number;
@@ -69,6 +155,7 @@ type TextMark = TextDocRun['marks'][number];
 
 interface TextFixture {
   readonly name: string;
+  readonly componentLayer?: BaseNode['components']['componentLayer'];
   readonly properties?: TextCreationProperties;
   readonly paragraphs?: readonly TextDocParagraph[];
   readonly variableSources?: Readonly<Record<string, string>>;
@@ -95,6 +182,84 @@ const FONT_SIZE_50_A = 'e2e.font-size-50-a';
 const FONT_SIZE_50_B = 'e2e.font-size-50-b';
 const TYPOGRAPHY = 'e2e.typography';
 const DANGLING_FONT_SIZE = 'e2e.missing-font-size';
+const COMPONENT_OVERRIDE_SET_ID = 'e2e-component-override-set';
+const COMPONENT_OVERRIDE_VARIANT_ID = 'e2e-component-override-variant';
+const COMPONENT_OVERRIDE_COMPACT_VARIANT_ID =
+  'e2e-component-override-compact-variant';
+const COMPONENT_OVERRIDE_CONTENT_ID = 'e2e-component-override-content';
+const COMPONENT_OVERRIDE_CAPTION_ID = 'e2e-component-override-caption';
+const COMPONENT_OVERRIDE_CONTENT_LAYER_ID = componentLayerId(
+  'e2e-component-layer-content',
+);
+const COMPONENT_OVERRIDE_CAPTION_LAYER_ID = componentLayerId(
+  'e2e-component-layer-caption',
+);
+const COMPONENT_OVERRIDE_DENSITY_AXIS_ID = variantAxisId(
+  'e2e-component-axis-density',
+);
+const COMPONENT_OVERRIDE_GRAY = 128 / 255; // #808080
+
+const COMPONENT_OVERRIDE_CONTENT_LAYOUT = {
+  mode: 'horizontal',
+  gap: 8,
+  paddingTop: 10,
+  paddingRight: 12,
+  paddingBottom: 10,
+  paddingLeft: 12,
+  primaryAxisAlign: 'min',
+  crossAxisAlign: 'min',
+  itemReverseZIndex: false,
+  widthSizing: 'fixed',
+  heightSizing: 'fixed',
+} as const;
+
+const COMPONENT_OVERRIDE_BASE_FILLS: readonly Fill[] = [
+  {
+    paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+    opacity: 1,
+    visible: true,
+  },
+  {
+    paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+    opacity: 0.2,
+    visible: true,
+  },
+];
+const COMPONENT_OVERRIDE_BASE_STROKES: readonly Stroke[] = [
+  {
+    paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+    weight: { kind: 'uniform', value: 1 },
+    opacity: 1,
+    position: 'center',
+    visible: true,
+  },
+  {
+    paint: {
+      type: 'solid',
+      color: {
+        r: COMPONENT_OVERRIDE_GRAY,
+        g: COMPONENT_OVERRIDE_GRAY,
+        b: COMPONENT_OVERRIDE_GRAY,
+        a: 1,
+      },
+    },
+    weight: { kind: 'uniform', value: 2 },
+    opacity: 1,
+    position: 'center',
+    visible: true,
+  },
+];
+const COMPONENT_OVERRIDE_BASE_EFFECTS: readonly Effect[] = [
+  {
+    type: 'dropShadow',
+    visible: true,
+    color: { r: 0, g: 0, b: 0, a: 1 },
+    offset: { x: 0, y: 4 },
+    radius: 4,
+    spread: 0,
+  },
+  { type: 'blur', visible: true, radius: 4 },
+];
 
 function requirePage(
   context: E2EScenarioBuildContext,
@@ -257,6 +422,9 @@ function addTextFixture(
           fixture.paragraphs ?? [paragraph(fixture.name, properties)],
         ),
       },
+      ...(fixture.componentLayer
+        ? { componentLayer: fixture.componentLayer }
+        : {}),
       ...(fixture.variableSources
         ? {
             valueSources: {
@@ -447,12 +615,10 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   const componentVariantId = 'e2e-text-component-variant';
   const componentSet = {
     ...createNode('frame', {
-      // Component sets continuously fit their variants with 20 world units of
-      // padding. Seed the already-canonical geometry so fixture validation
-      // observes the same scene before and after renderer settlement.
-      transform: { x: 60, y: 800, width: 260, height: 140, rotation: 0 },
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: componentVariantId },
+      // A one-variant set hugs its variant without set-level wrapper padding.
+      // Seed canonical geometry so renderer settlement is a no-op.
+      transform: { x: 80, y: 820, width: 220, height: 100, rotation: 0 },
+      componentSet: { defaultVariantId: componentVariantId, variantAxes: [] },
     }),
     id: componentSetId,
     name: 'E2E text component set',
@@ -460,8 +626,8 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   graph.addNode(componentSet);
   const componentVariant = {
     ...createNode('frame', {
-      transform: { x: 20, y: 20, width: 220, height: 100, rotation: 0 },
-      component: { isComponent: true },
+      transform: { x: 0, y: 0, width: 220, height: 100, rotation: 0 },
+      componentVariant: { coordinates: {} },
     }),
     id: componentVariantId,
     name: 'E2E text component variant',
@@ -473,20 +639,21 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
       name: 'T-IN-INSTANCE',
       properties: size27,
       parentId: componentVariantId,
+      componentLayer: { id: componentLayerId('e2e-text-component-layer') },
     },
     index++,
   );
-  const instance = {
-    ...createNode('frame', {
-      transform: { x: 360, y: 820, width: 220, height: 100, rotation: 0 },
-      instance: {
-        mainComponentId: componentSetId,
-        activeVariantId: componentVariantId,
-      },
-    }),
-    id: 'e2e-text-component-instance',
-    name: 'E2E text component instance',
-  };
+  const instance = withInstanceNameOverride(
+    {
+      ...createInstanceNode({
+        transform: { x: 360, y: 820, width: 220, height: 100, rotation: 0 },
+        componentSetId: componentSetId,
+        variantId: componentVariantId,
+      }),
+      id: 'e2e-text-component-instance',
+    },
+    'E2E text component instance',
+  );
   graph.addNode(instance);
 
   addTextFixture(
@@ -647,6 +814,269 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   graph.addNode(rectangle);
 }
 
+function buildComponentInstancePropertyOverridesScenario(
+  context: E2EScenarioBuildContext,
+): void {
+  const graph = requirePage(context, 'main');
+  addGlobalSet(context.variables);
+  const set = {
+    ...createNode('frame', {
+      transform: { x: 60, y: 60, width: 280, height: 320, rotation: 0 },
+      children: { clipContent: false, layout: null },
+      componentSet: {
+        defaultVariantId: COMPONENT_OVERRIDE_VARIANT_ID,
+        variantAxes: [
+          {
+            id: COMPONENT_OVERRIDE_DENSITY_AXIS_ID,
+            name: 'Density',
+            values: ['Default', 'Compact'],
+            defaultValue: 'Default',
+          },
+        ],
+      },
+    }),
+    id: COMPONENT_OVERRIDE_SET_ID,
+    name: 'Main Component',
+  };
+  graph.addNode(set);
+
+  const addVariant = (definition: {
+    readonly id: string;
+    readonly name: string;
+    readonly contentId: string;
+    readonly contentName: string;
+    readonly captionId: string;
+    readonly captionName: string;
+    readonly density: 'Default' | 'Compact';
+    readonly transform: {
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+      readonly rotation: number;
+    };
+  }): void => {
+    const variant = {
+      ...createNode('frame', {
+        transform: definition.transform,
+        componentVariant: {
+          coordinates: {
+            [COMPONENT_OVERRIDE_DENSITY_AXIS_ID]: definition.density,
+          },
+        },
+        fills: { fills: [...COMPONENT_OVERRIDE_BASE_FILLS] },
+        strokes: { strokes: [...COMPONENT_OVERRIDE_BASE_STROKES] },
+        effects: { effects: [...COMPONENT_OVERRIDE_BASE_EFFECTS] },
+      }),
+      id: definition.id,
+      name: definition.name,
+    };
+    graph.addNode(variant, set.id);
+
+    const content = {
+      ...createNode('frame', {
+        transform: {
+          x: 0,
+          y: 0,
+          width: definition.transform.width,
+          height: definition.transform.height,
+          rotation: 0,
+        },
+        children: {
+          clipContent: false,
+          layout: COMPONENT_OVERRIDE_CONTENT_LAYOUT,
+        },
+        fills: { fills: [] },
+        componentLayer: { id: COMPONENT_OVERRIDE_CONTENT_LAYER_ID },
+      }),
+      id: definition.contentId,
+      name: definition.contentName,
+    };
+    graph.addNode(content, variant.id);
+
+    // A caption INSIDE the component. Text is the one thing an instance can
+    // only show if the path that paints it carries the frame's text layout, and
+    // which path an instance takes depends on how many instances there are —
+    // so a component with a label is the shape that tells the two apart.
+    const captionProperties = { ...BASELINE, fontSize: 32 };
+    const captionBase = createNode(
+      'text',
+      {
+        transform: {
+          x: 12,
+          y: 10,
+          width: Math.min(200, definition.transform.width - 24),
+          height: 44,
+          rotation: 0,
+        },
+        componentLayer: { id: COMPONENT_OVERRIDE_CAPTION_LAYER_ID },
+      },
+      { creationProperties: captionProperties },
+    );
+    const captionText = captionBase.components.text;
+    if (!captionText) throw new Error('Text factory omitted text data');
+    graph.addNode(
+      {
+        ...captionBase,
+        id: definition.captionId,
+        name: definition.captionName,
+        components: {
+          ...captionBase.components,
+          text: {
+            ...captionText,
+            autoResize: 'fixed',
+            verticalAlign: captionProperties.verticalAlignment,
+            doc: buildTextDocFragment([paragraph('Label', captionProperties)]),
+          },
+        },
+      },
+      content.id,
+    );
+  };
+
+  addVariant({
+    id: COMPONENT_OVERRIDE_VARIANT_ID,
+    name: 'Default',
+    contentId: COMPONENT_OVERRIDE_CONTENT_ID,
+    contentName: 'Content',
+    captionId: COMPONENT_OVERRIDE_CAPTION_ID,
+    captionName: 'Caption',
+    density: 'Default',
+    transform: { x: 20, y: 20, width: 240, height: 140, rotation: 0 },
+  });
+  addVariant({
+    id: COMPONENT_OVERRIDE_COMPACT_VARIANT_ID,
+    name: 'Compact',
+    contentId: 'e2e-component-override-compact-content',
+    contentName: 'Compact Content',
+    captionId: 'e2e-component-override-compact-caption',
+    captionName: 'Compact Caption',
+    density: 'Compact',
+    transform: { x: 20, y: 200, width: 180, height: 100, rotation: 0 },
+  });
+
+  const addInstance = (
+    id: string,
+    name: string,
+    transform: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      rotation: number;
+    },
+  ): void => {
+    const base = createInstanceNode({
+      transform,
+      componentSetId: COMPONENT_OVERRIDE_SET_ID,
+      variantId: COMPONENT_OVERRIDE_VARIANT_ID,
+    });
+    graph.addNode(withInstanceNameOverride({ ...base, id }, name));
+  };
+  addInstance('e2e-component-override-instance-a', 'Instance A', {
+    x: 380,
+    y: 40,
+    width: 240,
+    height: 140,
+    rotation: 0,
+  });
+  addInstance('e2e-component-override-instance-b', 'Instance B', {
+    x: 680,
+    y: 40,
+    width: 240,
+    height: 140,
+    rotation: 0,
+  });
+  addInstance('e2e-component-override-instance-c', 'Instance C', {
+    x: 380,
+    y: 240,
+    width: 240,
+    height: 140,
+    rotation: 0,
+  });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 60, y: 420, width: 120, height: 80, rotation: 0 },
+    }),
+    id: 'e2e-component-override-history-sentinel',
+    name: 'History Sentinel',
+  });
+}
+
+const SELECTION_TRANSFORM_FIXTURES = [
+  {
+    type: 'rect',
+    id: 'e2e-transform-modifier-rect',
+    name: 'Modifier Resize Rect',
+    transform: { x: 300, y: 120, width: 300, height: 80, rotation: 0 },
+  },
+  {
+    type: 'frame',
+    id: 'e2e-transform-flip-parent-a',
+    name: 'Scoped Flip Parent A',
+    transform: { x: 500, y: 350, width: 180, height: 190, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-flip-a-small',
+    name: 'Scoped Flip A Small',
+    parentId: 'e2e-transform-flip-parent-a',
+    transform: { x: 10, y: 20, width: 20, height: 30, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-flip-a-large',
+    name: 'Scoped Flip A Large',
+    parentId: 'e2e-transform-flip-parent-a',
+    transform: { x: 90, y: 110, width: 40, height: 50, rotation: 0 },
+  },
+  {
+    type: 'frame',
+    id: 'e2e-transform-flip-parent-b',
+    name: 'Scoped Flip Parent B',
+    transform: { x: 800, y: 350, width: 220, height: 190, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-flip-b-small',
+    name: 'Scoped Flip B Small',
+    parentId: 'e2e-transform-flip-parent-b',
+    transform: { x: 20, y: 40, width: 30, height: 20, rotation: 0 },
+  },
+  {
+    type: 'rect',
+    id: 'e2e-transform-flip-b-large',
+    name: 'Scoped Flip B Large',
+    parentId: 'e2e-transform-flip-parent-b',
+    transform: { x: 120, y: 80, width: 50, height: 60, rotation: 0 },
+  },
+] as const;
+
+// Validate the public selector surface at module load, before a workspace can
+// be mutated by this fixture builder.
+assertUniqueE2EPublicNodeNames(SELECTION_TRANSFORM_FIXTURES);
+
+function buildSelectionTransformsScenario(
+  context: E2EScenarioBuildContext,
+): void {
+  const graph = requirePage(context, MAIN_PAGE.key);
+  addGlobalSet(context.variables);
+  for (const fixture of SELECTION_TRANSFORM_FIXTURES) {
+    const base = (() => {
+      switch (fixture.type) {
+        case 'frame':
+          return createNode('frame', { transform: fixture.transform });
+        case 'rect':
+          return createNode('rect', { transform: fixture.transform });
+      }
+    })();
+    graph.addNode(
+      { ...base, id: fixture.id, name: fixture.name },
+      'parentId' in fixture ? fixture.parentId : undefined,
+    );
+  }
+}
+
 export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
   empty: {
     id: 'empty',
@@ -661,6 +1091,20 @@ export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 0, y: 0, scale: 1 },
     build: buildTextPropertiesScenario,
+  },
+  'component-instance-property-overrides': {
+    id: 'component-instance-property-overrides',
+    pages: [MAIN_PAGE],
+    activePageKey: MAIN_PAGE.key,
+    viewport: { x: 0, y: 0, scale: 1 },
+    build: buildComponentInstancePropertyOverridesScenario,
+  },
+  'selection-transforms': {
+    id: 'selection-transforms',
+    pages: [MAIN_PAGE],
+    activePageKey: MAIN_PAGE.key,
+    viewport: { x: 20, y: 20, scale: 0.6 },
+    build: buildSelectionTransformsScenario,
   },
 };
 

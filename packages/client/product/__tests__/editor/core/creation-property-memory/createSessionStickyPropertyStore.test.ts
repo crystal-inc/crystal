@@ -397,6 +397,29 @@ describe('creationPropertyMemory', () => {
     expect(memory.removes()).toEqual(['creationPropertyMemory:text']);
   });
 
+  it('stores fractional frame sizes as canonical whole-pixel extents', () => {
+    const memory = createMemoryStorage();
+    const store = createCreationPropertyMemory(memory.port);
+
+    expect(store.capture('frame', { width: 240.5, height: 160.25 })).toBe(true);
+    expect(store.get('frame')).toEqual({ width: 241, height: 160 });
+    expect(memory.raw()).toEqual({
+      version: 1,
+      value: { width: 241, height: 160 },
+    });
+  });
+
+  it('resets frame memory without touching non-sticky types', () => {
+    const memory = createMemoryStorage();
+    const creationPropertyMemory = createCreationPropertyMemory(memory.port);
+
+    creationPropertyMemory.capture('frame', { width: 200, height: 300 });
+    creationPropertyMemory.reset('frame');
+    creationPropertyMemory.reset('rect');
+
+    expect(memory.removes()).toEqual(['creationPropertyMemory:frame']);
+  });
+
   it('resets every sticky type without touching non-sticky node types', () => {
     const memory = createMemoryStorage();
     const creationPropertyMemory = createCreationPropertyMemory(memory.port);
@@ -404,7 +427,10 @@ describe('creationPropertyMemory', () => {
     creationPropertyMemory.resetAll();
 
     expect(memory.reads()).toBe(0);
-    expect(memory.removes()).toEqual(['creationPropertyMemory:text']);
+    expect(memory.removes()).toEqual([
+      'creationPropertyMemory:frame',
+      'creationPropertyMemory:text',
+    ]);
   });
 
   it('activates a second sticky type from definitions without facade wiring', () => {
@@ -426,11 +452,13 @@ describe('creationPropertyMemory', () => {
             kind: 'session-sticky',
             baseline: BASELINE,
             fields: FIELDS,
+            capture: { kind: 'external' },
           },
           secondary: {
             kind: 'session-sticky',
             baseline: secondaryBaseline,
             fields: FIELDS,
+            capture: { kind: 'external' },
           },
           none: null,
         },
@@ -465,11 +493,13 @@ describe('creationPropertyMemory', () => {
             kind: 'session-sticky',
             baseline: BASELINE,
             fields: FIELDS,
+            capture: { kind: 'external' },
           },
           secondary: {
             kind: 'session-sticky',
             baseline: { label: 'secondary', scale: 2 },
             fields: FIELDS,
+            capture: { kind: 'external' },
           },
         },
         memory.port,

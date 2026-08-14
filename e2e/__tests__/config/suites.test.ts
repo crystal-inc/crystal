@@ -26,45 +26,32 @@ import {
   WEB_CHROMIUM_PROFILE,
 } from "../../harness/core/runtime/automationProfile.ts";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
-
-const ORDINARY_SPECS = [
-  "specs/editor/creation/create-arrow.e2e.ts",
-  "specs/editor/creation/create-ellipse.e2e.ts",
-  "specs/editor/creation/create-frame.e2e.ts",
-  "specs/editor/creation/create-line.e2e.ts",
-  "specs/editor/creation/create-polygon.e2e.ts",
-  "specs/editor/creation/create-rectangle.e2e.ts",
-  "specs/editor/creation/create-section.e2e.ts",
-  "specs/editor/creation/create-slice.e2e.ts",
-  "specs/editor/creation/create-star.e2e.ts",
-  "specs/editor/creation/text/text-creation.e2e.ts",
-  'specs/editor/creation/text/text-properties.bindings.e2e.ts',
-  'specs/editor/creation/text/text-properties.capture.e2e.ts',
-  'specs/editor/creation/text/text-properties.contexts.e2e.ts',
-  'specs/editor/creation/text/text-properties.lifecycle.e2e.ts',
-  'specs/editor/creation/text/text-properties.selection.e2e.ts',
-  'specs/editor/creation/text/text-properties.session-fresh.e2e.ts',
-  'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
-  'specs/editor/creation/text/text-properties.session-reload.e2e.ts',
-  'specs/editor/creation/text/text-properties.session-storage.e2e.ts',
-  'specs/editor/creation/text/text-properties.transfer.e2e.ts',
-  'specs/editor/creation/text/text-properties.values.e2e.ts',
-] as const;
-const FRAME_SPEC = "specs/editor/creation/create-frame.e2e.ts";
-const NATIVE_GATES = [
-  "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",
-  "specs/editor/creation/native-pointer.gate.e2e.ts",
-] as const;
-const ALL_PRODUCT_SPECS = [...ORDINARY_SPECS, ...NATIVE_GATES].toSorted();
+import {
+  ALL_PRODUCT_SPECS,
+  FRAME_SPEC,
+  NATIVE_GATES,
+  TRANSFORM_SPECS,
+} from './_expectedProductSpecs.ts';
 
 function flattenEntries(entries: readonly (string | string[])[]): string[] {
   return entries.flatMap((entry) => (Array.isArray(entry) ? entry : [entry]));
 }
 
-test("the public taxonomy is exactly full -> editor -> creation -> smoke", () => {
+test("the public taxonomy is exactly full -> editor -> components and creation -> smoke", () => {
   assert.deepEqual(PRIMARY_SUITE_NAMES, ["editor"]);
-  assert.deepEqual(COMPOSED_SUITE_NAMES, ["full", "creation", "smoke"]);
-  assert.deepEqual(SUITE_NAMES, ["full", "editor", "creation", "smoke"]);
+  assert.deepEqual(COMPOSED_SUITE_NAMES, [
+    "full",
+    "components",
+    "creation",
+    "smoke",
+  ]);
+  assert.deepEqual(SUITE_NAMES, [
+    "full",
+    "editor",
+    "components",
+    "creation",
+    "smoke",
+  ]);
   assert.deepEqual(FULL_SUITE_MEMBERS, ["editor"]);
   assert.deepEqual(PRIMARY_SUITES.editor, {
     dir: "specs/editor",
@@ -84,11 +71,20 @@ test("every discovered spec belongs to exactly one real primary suite", () => {
   }
 });
 
-test("ordinary creation is shared while native gates are explicit-only", () => {
+test("creation profile metadata and explicit native gates are registered", () => {
   assert.deepEqual(EXPLICIT_ONLY_SPECS, NATIVE_GATES);
   assert.deepEqual(Object.keys(SPEC_ELIGIBILITY), [
+    'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',
+    "specs/editor/creation/create-ellipse.e2e.ts",
+    "specs/editor/creation/create-frame.e2e.ts",
+    "specs/editor/creation/create-polygon.e2e.ts",
+    "specs/editor/creation/create-rectangle.e2e.ts",
+    "specs/editor/creation/create-section.e2e.ts",
+    "specs/editor/creation/create-slice.e2e.ts",
+    "specs/editor/creation/create-star.e2e.ts",
     ...NATIVE_GATES,
     'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
+    ...TRANSFORM_SPECS,
   ]);
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
@@ -99,6 +95,9 @@ test("ordinary creation is shared while native gates are explicit-only", () => {
       assert.ok(patterns.includes(`!${e2eSpec(gate)}`), `${name}: ${gate}`);
     }
   }
+  assert.deepEqual(web.components, [
+    [e2eSpec("specs/editor/components/**/*.e2e.ts")],
+  ]);
   assert.deepEqual(web.smoke, [[e2eSpec(FRAME_SPEC)]]);
 });
 

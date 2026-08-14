@@ -41,7 +41,7 @@ export function PageRow({
     <div
       className={cn(
         'group relative flex items-center w-full text-left h-7 rounded-md text-label text-foreground cursor-default transition-colors',
-        isActive ? 'bg-editor-control-hover' : 'hover:bg-editor-control',
+        isActive ? 'bg-app-control-hover' : 'hover:bg-app-control',
       )}
     >
       <button
@@ -97,7 +97,7 @@ function RenameInput({
       autoFocus
       onFocus={(e) => e.currentTarget.select()}
       {...bindings}
-      className="h-7 w-full rounded-md bg-editor-control-hover pl-3 text-label text-foreground outline-none"
+      className="h-7 w-full rounded-md bg-app-control-hover pl-3 text-label text-foreground outline-none"
     />
   );
 }

@@ -11,19 +11,35 @@ export type CanonicalJsonValue =
   | readonly CanonicalJsonValue[]
   | { readonly [key: string]: CanonicalJsonValue };
 
+export interface CloneCanonicalJsonOptions {
+  readonly maxBytes?: number;
+  readonly label?: string;
+  readonly beforeArrayAllocation?: (shape: {
+    readonly path: string;
+    readonly length: number;
+  }) => void;
+  readonly beforeObjectAllocation?: (shape: {
+    readonly path: string;
+    readonly keyCount: number;
+  }) => void;
+}
+
 /** Rejects values whose observable own-property shape cannot round-trip through JSON. */
 export function assertCanonicalJsonValue(
   value: unknown,
   label = 'value',
 ): asserts value is CanonicalJsonValue {
-  inspectCanonicalJsonValue(value, label, Number.POSITIVE_INFINITY);
+  inspectCanonicalJsonValue(value, label, Number.POSITIVE_INFINITY, false);
 }
 
 function inspectCanonicalJsonValue(
   value: unknown,
   label: string,
   maxBytes: number,
-): number {
+  clone: boolean,
+  beforeArrayAllocation?: CloneCanonicalJsonOptions['beforeArrayAllocation'],
+  beforeObjectAllocation?: CloneCanonicalJsonOptions['beforeObjectAllocation'],
+): { readonly byteLength: number; readonly value: CanonicalJsonValue } {
   if (
     maxBytes !== Number.POSITIVE_INFINITY &&
     (!Number.isSafeInteger(maxBytes) || maxBytes < 0)
@@ -41,44 +57,53 @@ function inspectCanonicalJsonValue(
       );
   };
 
+  const requireByteCapacity = (count: number): void => {
+    if (byteLength + count > maxBytes)
+      throw new Error(
+        `${label} canonical JSON byte bound exceeds limit ${maxBytes}`,
+      );
+  };
+
   const addJsonString = (value: string): void => {
     addBytes(UTF8_ENCODER.encode(JSON.stringify(value)).length);
   };
 
-  const visitDataProperty = (
-    owner: object,
-    key: PropertyKey,
+  const visitDataDescriptor = (
+    descriptor: PropertyDescriptor | undefined,
     path: string,
     depth: number,
-  ): void => {
-    const descriptor = Object.getOwnPropertyDescriptor(owner, key);
+  ): CanonicalJsonValue => {
     if (!descriptor || !('value' in descriptor) || !descriptor.enumerable)
       throw new Error(`${path} is not an enumerable JSON data property`);
-    visit(descriptor.value, path, depth);
+    return visit(descriptor.value, path, depth);
   };
 
-  const visit = (current: unknown, path: string, depth: number): void => {
+  const visit = (
+    current: unknown,
+    path: string,
+    depth: number,
+  ): CanonicalJsonValue => {
     if (depth > CANONICAL_JSON_LIMITS.maxDepth)
       throw new Error(`${path} exceeds maximum depth`);
     if (current === null) {
       addBytes(4);
-      return;
+      return null;
     }
     if (typeof current === 'boolean') {
       addBytes(current ? 4 : 5);
-      return;
+      return current;
     }
     if (typeof current === 'string') {
       if (current.length > CANONICAL_JSON_LIMITS.maxStringLength)
         throw new Error(`${path} is too long`);
       addJsonString(current);
-      return;
+      return current;
     }
     if (typeof current === 'number') {
       if (!Number.isFinite(current))
         throw new Error(`${path} contains a non-finite number`);
       addBytes(JSON.stringify(current).length);
-      return;
+      return current;
     }
     if (typeof current !== 'object')
       throw new Error(`${path} is not JSON-compatible`);
@@ -90,71 +115,105 @@ function inspectCanonicalJsonValue(
         throw new Error(`${path} has a non-JSON prototype`);
       stack.add(current);
       addBytes(1);
+      const lengthDescriptor = Object.getOwnPropertyDescriptor(
+        current,
+        'length',
+      );
+      if (
+        !lengthDescriptor ||
+        !('value' in lengthDescriptor) ||
+        !Number.isSafeInteger(lengthDescriptor.value) ||
+        lengthDescriptor.value < 0
+      ) {
+        throw new Error(`${path}.length is not a valid array data property`);
+      }
+      const length = lengthDescriptor.value as number;
+      const minimumRemainingBytes = length === 0 ? 1 : length * 2;
+      requireByteCapacity(minimumRemainingBytes);
+      if (clone) beforeArrayAllocation?.({ path, length });
       const keys = Reflect.ownKeys(current);
       for (const key of keys) {
         if (key === 'length') continue;
         if (
           typeof key !== 'string' ||
           !/^(0|[1-9]\d*)$/.test(key) ||
-          Number(key) >= current.length
+          Number(key) >= length
         )
           throw new Error(`${path} has a non-JSON array property`);
       }
-      for (let index = 0; index < current.length; index++) {
-        if (!Object.prototype.hasOwnProperty.call(current, index))
-          throw new Error(`${path} is a sparse array`);
+      if (keys.length !== length + 1)
+        throw new Error(`${path} is a sparse array`);
+      const output: CanonicalJsonValue[] | undefined = clone
+        ? new Array(length)
+        : undefined;
+      for (let index = 0; index < length; index++) {
         if (index > 0) addBytes(1);
-        visitDataProperty(
-          current,
-          String(index),
+        const item = visitDataDescriptor(
+          Object.getOwnPropertyDescriptor(current, String(index)),
           `${path}[${index}]`,
           depth + 1,
         );
+        if (output) output[index] = item;
       }
       addBytes(1);
       stack.delete(current);
-      return;
+      return output ?? (current as CanonicalJsonValue);
     }
 
     if (prototype !== Object.prototype && prototype !== null)
       throw new Error(`${path} has a non-JSON prototype`);
     stack.add(current);
     addBytes(1);
-    let keyIndex = 0;
-    for (const key of Reflect.ownKeys(current)) {
+    const keys = Reflect.ownKeys(current);
+    if (clone) beforeObjectAllocation?.({ path, keyCount: keys.length });
+    for (const [keyIndex, key] of keys.entries()) {
       if (typeof key !== 'string')
         throw new Error(`${path} has a symbol property`);
       if (keyIndex > 0) addBytes(1);
       addJsonString(key);
       addBytes(1);
-      visitDataProperty(current, key, `${path}.${key}`, depth + 1);
-      keyIndex++;
+    }
+    const output: Record<string, CanonicalJsonValue> | undefined = clone
+      ? {}
+      : undefined;
+    for (const key of keys as string[]) {
+      const item = visitDataDescriptor(
+        Object.getOwnPropertyDescriptor(current, key),
+        `${path}.${key}`,
+        depth + 1,
+      );
+      if (output) {
+        Object.defineProperty(output, key, {
+          value: item,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+      }
     }
     addBytes(1);
     stack.delete(current);
+    return output ?? (current as CanonicalJsonValue);
   };
 
-  visit(value, label, 0);
-  return byteLength;
+  const inspected = visit(value, label, 0);
+  return { byteLength, value: inspected };
 }
 
-export function cloneCanonicalJson<T>(value: T): T {
-  assertCanonicalJsonValue(value);
-  const clone = (current: CanonicalJsonValue): CanonicalJsonValue => {
-    if (current === null || typeof current !== 'object') return current;
-    if (Array.isArray(current)) return current.map(clone);
-    const out: Record<string, CanonicalJsonValue> = {};
-    for (const [key, item] of Object.entries(current)) {
-      Object.defineProperty(out, key, {
-        value: clone(item),
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-    }
-    return out;
-  };
-  return clone(value as CanonicalJsonValue) as T;
+export function cloneCanonicalJson<T>(
+  value: T,
+  options: CloneCanonicalJsonOptions = {},
+): T {
+  const label = options.label ?? 'value';
+  const maxBytes = options.maxBytes ?? Number.POSITIVE_INFINITY;
+  return inspectCanonicalJsonValue(
+    value,
+    label,
+    maxBytes,
+    true,
+    options.beforeArrayAllocation,
+    options.beforeObjectAllocation,
+  ).value as T;
 }
 
 export function canonicalJsonStringify(value: unknown): string {
@@ -177,15 +236,25 @@ export function canonicalJsonByteLength(
   maxBytes = Number.POSITIVE_INFINITY,
   label = 'value',
 ): number {
-  return inspectCanonicalJsonValue(value, label, maxBytes);
+  return inspectCanonicalJsonValue(value, label, maxBytes, false).byteLength;
 }
 
 export function hashCanonicalJsonValue(input: unknown): string {
   return `sha256:${sha256(canonicalJsonStringify(input))}`;
 }
 
-export function sha256(value: string): string {
-  const bytes = new TextEncoder().encode(value);
+/**
+ * SHA-256 over UTF-8 text or raw bytes.
+ *
+ * The byte overload exists so binary content identities (a CRDT state
+ * snapshot, an encoded resource) share the monorepo's one hashing primitive
+ * instead of reaching for a digest that carries an unrelated compatibility
+ * contract. Sync by design — Web Crypto's `subtle.digest` is async and cannot
+ * back a synchronous content address.
+ */
+export function sha256(value: string | Uint8Array): string {
+  const bytes =
+    typeof value === 'string' ? UTF8_ENCODER.encode(value) : value;
   const bitLength = bytes.length * 8;
   const paddedLength = Math.ceil((bytes.length + 9) / 64) * 64;
   const data = new Uint8Array(paddedLength);
@@ -253,4 +322,9 @@ export function sha256(value: string): string {
     h[7] = (h[7]! + hh!) >>> 0;
   }
   return [...h].map((part) => part.toString(16).padStart(8, '0')).join('');
+}
+
+/** Compatibility name for call sites that explicitly hash binary content. */
+export function sha256Bytes(bytes: Uint8Array): string {
+  return sha256(bytes);
 }

@@ -1,10 +1,10 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { LayoutChildInputs } from '@/features/editor/ui/properties/sections/LayoutChildInputs';
-import  type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
+import type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
 
 import { createTestNode } from '@repo/engine/testing';
 
@@ -23,27 +23,39 @@ const baseLayout: LayoutConfig = {
 };
 
 async function renderChild(initial?: Partial<LayoutChildConfig>) {
-  const utils = await renderWithDoc(<LayoutChildInputs ids={['child']} />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0];
-      attachSceneGraph(page.sceneGraph);
-      page.sceneGraph.addNode({
-        ...createTestNode('frame', { children: { clipContent: true, layout: baseLayout } }),
-        id: 'parent',
-      });
-      page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'child' }, 'parent');
-      if (initial) {
-        page.sceneGraph.updateComponent('child', 'layoutChild', {
-          sizingAlongPrimary: 'fixed',
-          sizingAlongCross: 'fixed',
-          isAbsolute: false,
-          ...initial,
+  const utils = await renderWithDoc(
+    <PropertyPanelSelectionHarness
+      ids={['child']}
+      component={LayoutChildInputs}
+    />,
+    {
+      setup: (doc) => {
+        const page = doc.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        page.sceneGraph.addNode({
+          ...createTestNode('frame', {
+            children: { clipContent: true, layout: baseLayout },
+          }),
+          id: 'parent',
         });
-      }
+        page.sceneGraph.addNode(
+          { ...createTestNode('rect'), id: 'child' },
+          'parent',
+        );
+        if (initial) {
+          page.sceneGraph.updateComponent('child', 'layoutChild', {
+            sizingAlongPrimary: 'fixed',
+            sizingAlongCross: 'fixed',
+            isAbsolute: false,
+            ...initial,
+          });
+        }
+      },
     },
-  });
+  );
   const page = utils.doc.getPages()[0];
-  const readChild = () => page.sceneGraph.getNode('child')?.components.layoutChild;
+  const readChild = () =>
+    page.sceneGraph.getNode('child')?.components.layoutChild;
   return { ...utils, readChild };
 }
 
@@ -55,7 +67,9 @@ describe('LayoutChildInputs — min/max size limits', () => {
     // Collapsed by default (no clamp set).
     expect(screen.queryByLabelText('Max width')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Toggle size limits' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Toggle size limits' }),
+    );
     expect(screen.getByLabelText('Max width')).toBeTruthy();
     expect(screen.getByLabelText('Min width')).toBeTruthy();
     expect(screen.getByLabelText('Max height')).toBeTruthy();
@@ -64,7 +78,9 @@ describe('LayoutChildInputs — min/max size limits', () => {
 
   it('writes a typed maxWidth to the child layoutChild', async () => {
     const { user, readChild } = await renderChild();
-    await user.click(screen.getByRole('button', { name: 'Toggle size limits' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Toggle size limits' }),
+    );
 
     const input = screen.getByLabelText('Max width') as HTMLInputElement;
     await user.click(input);

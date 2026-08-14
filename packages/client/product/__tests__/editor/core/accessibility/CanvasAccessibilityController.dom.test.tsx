@@ -1,11 +1,22 @@
 import type { BaseNode, NodeType } from '@repo/engine/nodes';
-import { createNode } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createInstanceNode, createNode } from '@repo/engine/nodes';
+import {
+  nodeSceneTarget,
+  nodeSceneTargets,
+  type ComponentIndexChange,
+  type ComponentIndexReader,
+  type SceneGraph,
+  type SceneTarget,
+} from '@repo/engine/scene';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+} from '@repo/engine/testing';
 import type { CanvasStateProvider } from '@repo/renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 
 type Provider = Pick<
   CanvasStateProvider,
@@ -14,6 +25,8 @@ type Provider = Pick<
   | 'getEditingState'
   | 'getActiveTool'
   | 'getEditingPathId'
+  | 'getComponentIndex'
+  | 'getActivePageId'
   | 'subscribe'
 > & {
   // The controller needs an OBSERVABLE graph (`subscribeAll`); the standalone
@@ -21,6 +34,35 @@ type Provider = Pick<
   // renderer contract's `SceneGraphLike`.
   getGraph(): SceneGraph;
 };
+
+const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
+  getComponentSet: () => undefined,
+  getVariant: () => undefined,
+  getVariantLayer: () => undefined,
+  getInstances: () => [],
+};
+
+function createLiveTestComponentIndex(graph: SceneGraph) {
+  const base = createTestComponentIndex(graph, 'page');
+  let listener: ((change: ComponentIndexChange) => void) | null = null;
+  const unsubscribe = vi.fn(() => {
+    listener = null;
+  });
+  return {
+    reader: {
+      ...base,
+      subscribeComponentIndex(next: (change: ComponentIndexChange) => void) {
+        listener = next;
+        return unsubscribe;
+      },
+    },
+    notify(change: ComponentIndexChange) {
+      listener?.(change);
+    },
+    unsubscribe,
+  };
+}
 
 function sceneNode(
   id: string,
@@ -43,10 +85,46 @@ function sceneNode(
   };
 }
 
-function makeProvider(initialGraph: SceneGraph) {
+function componentInstanceScene() {
+  const graph = createStandaloneSceneGraph();
+  const setBase = sceneNode('set', 'frame', { name: 'Button' });
+  const set = {
+    ...setBase,
+    components: {
+      ...setBase.components,
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    },
+  };
+  const variantBase = sceneNode('variant', 'frame');
+  const variant = {
+    ...variantBase,
+    components: {
+      ...variantBase.components,
+      componentVariant: { coordinates: {} },
+    },
+  };
+  const instance = {
+    ...createInstanceNode({
+      componentSetId: set.id,
+      variantId: variant.id,
+      transform: { x: 200, y: 100, width: 100, height: 80, rotation: 0 },
+    }),
+    id: 'instance',
+  };
+  graph.addNode(set);
+  graph.addNode(variant, set.id);
+  graph.addNode(instance);
+  return { graph, set, instance };
+}
+
+function makeProvider(
+  initialGraph: SceneGraph,
+  componentIndex: ComponentIndexReader = EMPTY_COMPONENT_INDEX,
+) {
   let graph = initialGraph;
   let viewport = { x: 0, y: 0, scale: 1 };
-  let selectedIds = new Set<string>();
+  let selection = createSceneSelection();
+  let hoveredTarget: SceneTarget | null = null;
   let editingId: string | null = null;
   let editingPathId: string | null = null;
   let listener: (() => void) | null = null;
@@ -59,10 +137,13 @@ function makeProvider(initialGraph: SceneGraph) {
   });
   const provider: Provider = {
     getGraph: () => graph,
+    getActivePageId: () => 'page',
+    getComponentIndex: () => componentIndex,
     getViewport: () => viewport,
     getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
+      targets: selection.targets,
+      primaryKey: selection.primaryKey,
+      hoveredTarget,
       dropTargetFrameId: null,
     }),
     getEditingState: () => ({
@@ -88,7 +169,10 @@ function makeProvider(initialGraph: SceneGraph) {
       viewport = next;
     },
     setSelection: (next: ReadonlySet<string>) => {
-      selectedIds = new Set(next);
+      selection = createSceneSelection(nodeSceneTargets(next));
+    },
+    setHovered: (nodeId: string | null) => {
+      hoveredTarget = nodeId === null ? null : nodeSceneTarget(nodeId);
     },
     setEditing: (next: string | null) => {
       editingId = next;
@@ -128,6 +212,9 @@ describe('CanvasAccessibilityController', () => {
   beforeEach(() => {
     frameCallbacks = new Map();
     nextFrameId = 1;
+    // Ordinary controller cases exercise eager materialization, independently
+    // of host load. Tests for chunking replace this with a stepping clock.
+    vi.spyOn(performance, 'now').mockReturnValue(0);
     vi.stubGlobal(
       'requestAnimationFrame',
       vi.fn((callback: FrameRequestCallback) => {
@@ -170,7 +257,7 @@ describe('CanvasAccessibilityController', () => {
    */
   function installSteppingClock(stepMs = 6): void {
     let t = 0;
-    vi.spyOn(performance, 'now').mockImplementation(() => (t += stepMs));
+    vi.mocked(performance.now).mockImplementation(() => (t += stepMs));
   }
 
   function canvasRoot(host: ParentNode): HTMLElement {
@@ -223,6 +310,7 @@ describe('CanvasAccessibilityController', () => {
   }
 
   it('materializes the initial graph parent-first in child order and suppresses hidden branches', () => {
+    installSteppingClock();
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('frame', 'frame'));
     graph.addNode(sceneNode('first'), 'frame');
@@ -233,6 +321,7 @@ describe('CanvasAccessibilityController', () => {
     const { provider } = makeProvider(graph);
 
     new CanvasAccessibilityController(host, provider).start();
+    flushAllFrames();
 
     const frame = host.querySelector<HTMLElement>('[data-node-id="frame"]');
     expect(frame).not.toBeNull();
@@ -269,8 +358,11 @@ describe('CanvasAccessibilityController', () => {
     upsert.mockClear();
     graph.updateComponent('rect-1', 'transform', { x: 320, y: 280 });
     flushFrame();
-    expect((original as HTMLElement).style.transform).toContain(
-      'translate(320px, 280px)',
+    // The whole matrix, not a substring of it: an unrotated node's placement is
+    // the identity basis plus its position, so this says the move landed AND
+    // that nothing else did.
+    expect((original as HTMLElement).style.transform).toBe(
+      'matrix(1, 0, 0, 1, 320, 280)',
     );
     expect(host.querySelector('[data-node-id="child"]')).toBe(child);
     expect(upsert).toHaveBeenCalledTimes(1);
@@ -281,6 +373,63 @@ describe('CanvasAccessibilityController', () => {
     expect(host.querySelector('[data-node-id="rect-1"]')).toBeNull();
     expect(host.querySelector('[data-node-id="child"]')).toBeNull();
     expect(host.querySelector('[data-node-id="stable"]')).toBe(stable);
+  });
+
+  it('projects the canonical effective name of an instance root', () => {
+    const { graph, instance } = componentInstanceScene();
+    const host = document.createElement('div');
+    const { provider } = makeProvider(
+      graph,
+      createTestComponentIndex(graph, 'page'),
+    );
+
+    new CanvasAccessibilityController(host, provider).start();
+    expect(
+      host
+        .querySelector('[data-node-id="instance"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Button');
+
+    graph.updateComponent(instance.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [],
+          property: { kind: 'node-field', field: 'name' },
+          value: { kind: 'value', value: 'Instance D' },
+        },
+      ],
+    });
+    flushFrame();
+    expect(
+      host
+        .querySelector('[data-node-id="instance"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Instance D');
+  });
+
+  it('refreshes dependent instance roots when their component source changes', () => {
+    const { graph, set } = componentInstanceScene();
+    const components = createLiveTestComponentIndex(graph);
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph, components.reader);
+    const controller = new CanvasAccessibilityController(host, provider);
+    controller.start();
+
+    graph.updateNode(set.id, { name: 'Primary Button' });
+    components.notify({
+      pageId: 'page',
+      nodeIds: new Set([set.id]),
+      componentSetIds: new Set([set.id]),
+    });
+    flushFrame();
+    expect(
+      host
+        .querySelector('[data-node-id="instance"]')
+        ?.getAttribute('aria-label'),
+    ).toBe('Primary Button');
+
+    controller.destroy();
+    expect(components.unsubscribe).toHaveBeenCalledOnce();
   });
 
   it('reconciles dirty reparent, add, reveal, and remove branches while retaining live handles', () => {
@@ -546,6 +695,25 @@ describe('CanvasAccessibilityController', () => {
     expect(requestAnimationFrame).not.toHaveBeenCalled();
   });
 
+  it('reprojects contextual controls when only hover presentation changes', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('selected'));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    new CanvasAccessibilityController(host, state.provider).start();
+    state.setSelection(new Set(['selected']));
+    state.notify();
+    const setControls = vi.spyOn(
+      SpatialMirrorDom.prototype,
+      'setContextualControls',
+    );
+
+    state.setHovered('selected');
+    state.notify();
+
+    expect(setControls).toHaveBeenCalledTimes(1);
+  });
+
   it('reprojects only selection and editing diagnostics whose runtime state changed', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('selected'));
@@ -579,6 +747,28 @@ describe('CanvasAccessibilityController', () => {
     expect(
       upsert.mock.calls.some(([descriptor]) => descriptor.id === 'unaffected'),
     ).toBe(false);
+  });
+
+  it('reprojects selection controls when text editing visibility changes', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('text', 'text'));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    new CanvasAccessibilityController(host, state.provider).start();
+
+    state.setSelection(new Set(['text']));
+    state.notify();
+    expect(
+      host.querySelectorAll('[aria-label$="resize handle"]'),
+    ).not.toHaveLength(0);
+
+    state.setEditing('text');
+    state.notify();
+
+    expect(host.querySelectorAll('[aria-label$="resize handle"]')).toHaveLength(
+      0,
+    );
+    expect(host.querySelectorAll('[aria-label$="rotation"]')).toHaveLength(4);
   });
 
   it('carries live selection state to aria-selected across the reconcile path', () => {
@@ -860,7 +1050,7 @@ describe('CanvasAccessibilityController', () => {
     expect(upsert).toHaveBeenCalledTimes(1);
     expect(upsert.mock.calls[0]![0].id).toBe('child');
     const settledTransform = child.style.transform;
-    expect(settledTransform).toContain('translate(42px, 7px)');
+    expect(settledTransform).toBe('matrix(1, 0, 0, 1, 42, 7)');
 
     // A viewport change writes zero node styles — the node transform is untouched.
     upsert.mockClear();

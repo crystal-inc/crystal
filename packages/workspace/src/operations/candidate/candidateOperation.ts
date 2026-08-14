@@ -26,6 +26,11 @@ import {
   hashNativeSceneResourceEntry,
   parseNativeSceneSnapshot,
 } from "@repo/engine/serialization";
+import {
+  COLLECTION_KEYS,
+  type CollectionItem,
+  type CollectionKey,
+} from "@repo/engine/scene";
 import { CORNER_KEYS, SIDE_KEYS } from "@repo/shared";
 import type { LayoutChildConfig } from "@repo/engine/layout";
 import type {
@@ -33,9 +38,10 @@ import type {
   Variable,
   VariableMode,
 } from "@repo/engine/variables";
-type Fill = NonNullable<NodeComponents["fills"]>["fills"][number];
-type Stroke = NonNullable<NodeComponents["strokes"]>["strokes"][number];
-type Effect = NonNullable<NodeComponents["effects"]>["effects"][number];
+import type { PlaceCandidateRootOperation } from "./candidatePlacementContracts";
+type Fill = CollectionItem<"fills">;
+type Stroke = CollectionItem<"strokes">;
+type Effect = CollectionItem<"effects">;
 type Rgba = NonNullable<Effect["color"]>;
 
 const MAX_STRING_LENGTH = 16_384;
@@ -121,23 +127,18 @@ export type CandidateComponentPatch =
   | FullComponentPatch<"exportSettings", ExportSettingsComponent>
   | FullComponentPatch<"text", CandidateTextSettings>;
 
-export type CandidateCollectionItem =
-  | { readonly id: string; readonly collection: "fills"; readonly value: Fill }
-  | {
-      readonly id: string;
-      readonly collection: "strokes";
-      readonly value: Stroke;
-    }
-  | {
-      readonly id: string;
-      readonly collection: "effects";
-      readonly value: Effect;
-    };
+type CandidateCollectionValue<K extends CollectionKey> = {
+  readonly collection: K;
+  readonly value: CollectionItem<K>;
+};
 
-export type CandidateCollectionItemPatch =
-  | { readonly collection: "fills"; readonly value: Fill }
-  | { readonly collection: "strokes"; readonly value: Stroke }
-  | { readonly collection: "effects"; readonly value: Effect };
+export type CandidateCollectionItem = {
+  [K in CollectionKey]: CandidateCollectionValue<K> & { readonly id: string };
+}[CollectionKey];
+
+export type CandidateCollectionItemPatch = {
+  [K in CollectionKey]: CandidateCollectionValue<K>;
+}[CollectionKey];
 
 export interface CandidateTextParagraph {
   readonly id: string;
@@ -234,6 +235,7 @@ export type CandidateVariableModeInput = VariableMode;
 
 export type CandidateOperation =
   | { readonly kind: "insertNode"; readonly node: CandidateNodeInput }
+  | PlaceCandidateRootOperation
   | {
       readonly kind: "updateComponent";
       readonly nodeId: string;
@@ -325,6 +327,7 @@ export const CANDIDATE_OPERATION_KINDS = Object.freeze([
   "createVariableCollection",
   "addVariableMode",
   "setActiveVariableMode",
+  "placeCandidateRoot",
 ] as const);
 
 const CANDIDATE_KIND_SET = new Set<string>(CANDIDATE_OPERATION_KINDS);
@@ -432,6 +435,12 @@ function readEnvelope(
         parentNodeId: optionalId(node?.parentId),
       };
     }
+    case "placeCandidateRoot":
+      return {
+        ...base,
+        targetNodeId: optionalId(value.nodeId),
+        parentNodeId: optionalId(value.parentId),
+      };
     case "createInstance":
       return { ...base, declaresNodeId: optionalId(value.nodeId) };
     case "updateComponent":
@@ -570,6 +579,23 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
     case "insertNode":
       exact(value, ["kind", "node"], label);
       return { kind: value.kind, node: parseNode(value.node, `${label}.node`) };
+    case "placeCandidateRoot":
+      exact(value, ["kind", "nodeId", "parentId", "index", "position"], label);
+      return {
+        kind: value.kind,
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
+        parentId:
+          value.parentId === null
+            ? null
+            : declaredId(value.parentId, `${label}.parentId`),
+        index: integer(
+          value.index,
+          `${label}.index`,
+          0,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        position: parsePlacementPosition(value.position, `${label}.position`),
+      };
     case "updateComponent":
       exact(value, ["kind", "nodeId", "patch"], label);
       return {
@@ -686,6 +712,19 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
   }
 }
 
+function parsePlacementPosition(
+  input: unknown,
+  label: string,
+): PlaceCandidateRootOperation["position"] {
+  if (input === null) return null;
+  const value = object(input, label);
+  exact(value, ["x", "y"], label);
+  return {
+    x: bounded(value.x, `${label}.x`, -MAX_GEOMETRY_VALUE, MAX_GEOMETRY_VALUE),
+    y: bounded(value.y, `${label}.y`, -MAX_GEOMETRY_VALUE, MAX_GEOMETRY_VALUE),
+  };
+}
+
 function parseNode(input: unknown, label: string): CandidateNodeInput {
   const value = object(input, label);
   exact(value, ["id", "type", "name", "parentId", "components"], label);
@@ -705,7 +744,7 @@ function parseNode(input: unknown, label: string): CandidateNodeInput {
     throw new Error(`${label}.components requires transform and appearance`);
   }
   const parsed = parseNativeSceneSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 3,
     nodes: [{ id, type: value.type, name, parentId: null, components }],
     rootIds: [id],
   });
@@ -757,7 +796,7 @@ function parseComponentPatch(
   }
   const defaults = createValidationNodeComponents("frame");
   const parsed = parseNativeSceneSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 3,
     nodes: [
       {
         id: "candidate-component-validation",
@@ -842,14 +881,36 @@ function parseCollectionItem(
   const id = declaredId(value.id, `${label}.id`);
   const collection = enumeration(
     value.collection,
-    ["fills", "strokes", "effects"],
+    COLLECTION_KEYS,
     `${label}.collection`,
   );
-  const parsedValue = validateCollectionValue(collection, value.value, label);
-  if ((parsedValue as { referenceId?: string }).referenceId !== id) {
+  switch (collection) {
+    case "fills":
+      return parseCollectionItemFor(id, collection, value.value, label);
+    case "strokes":
+      return parseCollectionItemFor(id, collection, value.value, label);
+    case "effects":
+      return parseCollectionItemFor(id, collection, value.value, label);
+    default:
+      return assertNeverCollection(collection);
+  }
+}
+
+function parseCollectionItemFor<K extends CollectionKey>(
+  id: string,
+  collection: K,
+  input: unknown,
+  label: string,
+): {
+  readonly id: string;
+  readonly collection: K;
+  readonly value: CollectionItem<K>;
+} {
+  const parsedValue = validateCollectionValue(collection, input, label);
+  if (parsedValue.referenceId !== id) {
     throw new Error(`${label}.value.referenceId must equal item id`);
   }
-  return { id, collection, value: parsedValue } as CandidateCollectionItem;
+  return { id, collection, value: parsedValue };
 }
 
 function parseCollectionPatch(
@@ -860,23 +921,44 @@ function parseCollectionPatch(
   exact(value, ["collection", "value"], label);
   const collection = enumeration(
     value.collection,
-    ["fills", "strokes", "effects"],
+    COLLECTION_KEYS,
     `${label}.collection`,
   );
-  return {
-    collection,
-    value: validateCollectionValue(collection, value.value, label),
-  } as CandidateCollectionItemPatch;
+  switch (collection) {
+    case "fills":
+      return parseCollectionPatchFor(collection, value.value, label);
+    case "strokes":
+      return parseCollectionPatchFor(collection, value.value, label);
+    case "effects":
+      return parseCollectionPatchFor(collection, value.value, label);
+    default:
+      return assertNeverCollection(collection);
+  }
 }
 
-function validateCollectionValue(
-  collection: "fills" | "strokes" | "effects",
+function parseCollectionPatchFor<K extends CollectionKey>(
+  collection: K,
   input: unknown,
   label: string,
-): Fill | Stroke | Effect {
+): CandidateCollectionValue<K> {
+  return {
+    collection,
+    value: validateCollectionValue(collection, input, label),
+  };
+}
+
+function assertNeverCollection(collection: never): never {
+  throw new Error(`Unhandled collection: ${String(collection)}`);
+}
+
+function validateCollectionValue<K extends CollectionKey>(
+  collection: K,
+  input: unknown,
+  label: string,
+): CollectionItem<K> {
   const defaults = createValidationNodeComponents("frame");
   const parsed = parseNativeSceneSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 3,
     nodes: [
       {
         id: "candidate-collection-validation",
@@ -892,13 +974,10 @@ function validateCollectionValue(
     ],
     rootIds: ["candidate-collection-validation"],
   });
-  const component = parsed.nodes[0]!.components[collection] as
-    | { fills: readonly Fill[] }
-    | { strokes: readonly Stroke[] }
-    | { effects: readonly Effect[] };
+  const component = parsed.nodes[0]!.components[collection];
   const parsedValue = (
-    component as { [key: string]: readonly (Fill | Stroke | Effect)[] }
-  )[collection]![0]!;
+    component as unknown as Record<K, readonly CollectionItem<K>[]>
+  )[collection][0]!;
   validateCollectionBounds(collection, parsedValue, `${label}.value`);
   return parsedValue;
 }
@@ -1013,7 +1092,7 @@ function validateMarkViaNativeText(
     throw new Error(`${label}.value is invalid for ${type}`, { cause });
   }
   parseNativeSceneSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 3,
     nodes: [
       {
         id: "candidate-mark-validation",
@@ -1492,50 +1571,65 @@ function validateCandidateComponentBounds(
   });
 }
 
-function validateCollectionBounds(
-  collection: "fills" | "strokes" | "effects",
-  value: Fill | Stroke | Effect,
+type CollectionBoundsValidators = {
+  [K in CollectionKey]: (value: CollectionItem<K>, label: string) => void;
+};
+
+const COLLECTION_BOUNDS_VALIDATORS = {
+  fills: validateFillBounds,
+  strokes: validateStrokeBounds,
+  effects: validateEffectBounds,
+} satisfies CollectionBoundsValidators;
+
+function validateCollectionBounds<K extends CollectionKey>(
+  collection: K,
+  value: CollectionItem<K>,
   label: string,
 ): void {
-  if (collection === "fills") {
-    const fill = value as Fill;
-    bounded(fill.opacity, `${label}.opacity`, 0, 1);
-    validatePaintBounds(fill.paint, `${label}.paint`);
-    return;
-  }
-  if (collection === "strokes") {
-    const stroke = value as Stroke;
-    bounded(stroke.opacity, `${label}.opacity`, 0, 1);
-    // A stroke weight is uniform or per-side; bound every side it carries
-    // rather than a single scalar width.
-    const weight = stroke.weight;
-    if (weight.kind === "uniform") {
-      bounded(weight.value, `${label}.weight.value`, 0, MAX_GEOMETRY_VALUE);
-    } else {
-      for (const side of SIDE_KEYS) {
-        bounded(
-          weight.values[side],
-          `${label}.weight.values.${side}`,
-          0,
-          MAX_GEOMETRY_VALUE,
-        );
-      }
-    }
-    stroke.dashPattern?.forEach((entry, index) =>
-      bounded(entry, `${label}.dashPattern[${index}]`, 0, MAX_GEOMETRY_VALUE),
-    );
-    if (stroke.dashOffset !== undefined) {
+  const validate = COLLECTION_BOUNDS_VALIDATORS[collection] as (
+    value: CollectionItem<K>,
+    label: string,
+  ) => void;
+  validate(value, label);
+}
+
+function validateFillBounds(fill: Fill, label: string): void {
+  bounded(fill.opacity, `${label}.opacity`, 0, 1);
+  validatePaintBounds(fill.paint, `${label}.paint`);
+}
+
+function validateStrokeBounds(stroke: Stroke, label: string): void {
+  bounded(stroke.opacity, `${label}.opacity`, 0, 1);
+  // A stroke weight is uniform or per-side; bound every side it carries
+  // rather than a single scalar width.
+  const weight = stroke.weight;
+  if (weight.kind === "uniform") {
+    bounded(weight.value, `${label}.weight.value`, 0, MAX_GEOMETRY_VALUE);
+  } else {
+    for (const side of SIDE_KEYS) {
       bounded(
-        stroke.dashOffset,
-        `${label}.dashOffset`,
-        -MAX_GEOMETRY_VALUE,
+        weight.values[side],
+        `${label}.weight.values.${side}`,
+        0,
         MAX_GEOMETRY_VALUE,
       );
     }
-    validatePaintBounds(stroke.paint, `${label}.paint`);
-    return;
   }
-  const effect = value as Effect;
+  stroke.dashPattern?.forEach((entry, index) =>
+    bounded(entry, `${label}.dashPattern[${index}]`, 0, MAX_GEOMETRY_VALUE),
+  );
+  if (stroke.dashOffset !== undefined) {
+    bounded(
+      stroke.dashOffset,
+      `${label}.dashOffset`,
+      -MAX_GEOMETRY_VALUE,
+      MAX_GEOMETRY_VALUE,
+    );
+  }
+  validatePaintBounds(stroke.paint, `${label}.paint`);
+}
+
+function validateEffectBounds(effect: Effect, label: string): void {
   bounded(effect.radius, `${label}.radius`, 0, MAX_GEOMETRY_VALUE);
   if (effect.spread !== undefined) {
     bounded(

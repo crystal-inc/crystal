@@ -8,7 +8,6 @@
  * typing was silently NOT undoable. doc.undo.undo() would have either
  * no-op'd or popped an unrelated app-level atomic.
  */
-import React from 'react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';

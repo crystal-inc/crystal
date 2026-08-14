@@ -1,11 +1,20 @@
 import {
+  accessibleElementBounds,
   findAllByAccessibleName,
   isRetryableElementLookupError,
   readElementSelected,
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
 import type { Input } from '../core/input/input.ts';
-import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
+import {
+  accessibilityAdapterKey,
+  inputAdapterKey,
+  type InputAdapterKey,
+} from '../core/runtime/adapters.ts';
+import {
+  inspectorScrollContainer,
+  sidebarScrollContainer,
+} from './inspector.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import {
@@ -13,8 +22,20 @@ import {
   retryableObservation,
   waitUntilValue,
 } from '../core/wait.ts';
+import { createPropertyControl } from './properties.ts';
+import { waitForSelectedNames } from './selection.ts';
 
 export type LayerPath = readonly [string, ...string[]];
+
+const LAYER_EXPANSION_ACTIVATION = {
+  'web-bidi': 'focused-keyboard',
+  'macos-native-pointer': 'visible-chevron',
+  'macos-w3c': 'visible-chevron',
+  'appium-touch': 'visible-chevron',
+} as const satisfies Record<
+  InputAdapterKey,
+  'focused-keyboard' | 'visible-chevron'
+>;
 
 async function actionableLayerRows(
   target: Readonly<E2ETarget>,
@@ -31,7 +52,11 @@ async function actionableLayerRows(
     root,
   );
   const adapter = accessibilityAdapterKey(target, automationProfile);
-  if (adapter === 'macos-xctest' && matches.length > 1 && parentRow !== undefined) {
+  if (
+    adapter === 'macos-xctest' &&
+    matches.length > 1 &&
+    parentRow !== undefined
+  ) {
     const parentY = await parentRow.getLocation('y');
     const positions = await Promise.all(
       matches.map(async (match) => ({
@@ -43,10 +68,7 @@ async function actionableLayerRows(
       .filter(({ y }) => y > parentY)
       .sort((left, right) => left.y - right.y);
     const closest = following[0];
-    if (
-      closest !== undefined &&
-      following[1]?.y !== closest.y
-    ) {
+    if (closest !== undefined && following[1]?.y !== closest.y) {
       return [closest.match];
     }
     return [];
@@ -150,12 +172,127 @@ async function waitForSelectedLayer(
   );
 }
 
+export async function waitForSelectedLayerName(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  expected: string,
+): Promise<void> {
+  if (accessibilityAdapterKey(target, automationProfile) === 'macos-xctest') {
+    await waitForSelectedNames(target, automationProfile, [expected]);
+    return;
+  }
+  await waitUntilValue(
+    async () => {
+      try {
+        const rename = await waitForUniqueByAccessibleName(
+          target,
+          automationProfile,
+          'Rename selected layer',
+        );
+        return observedValue((await rename.getText()).trim());
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    (actual) => actual === expected,
+    { description: `selected layer name ${JSON.stringify(expected)}` },
+  );
+}
+
+async function isActionableLayerMaterialized(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  level: number,
+  parentRow: WebdriverIO.Element,
+): Promise<boolean> {
+  const layers = await waitForUniqueByAccessibleName(
+    target,
+    automationProfile,
+    'Layer tree',
+  );
+  const rows = await actionableLayerRows(
+    target,
+    automationProfile,
+    layers,
+    name,
+    level,
+    parentRow,
+  );
+  if (rows.length > 1) {
+    throw new Error(
+      `Expected at most one actionable layer ${JSON.stringify(name)}, found ${rows.length}`,
+    );
+  }
+  return rows.length === 1;
+}
+
+async function expandLayerRow(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  input: Input,
+  row: WebdriverIO.Element,
+  childName: string,
+  childLevel: number,
+  parentLevel: number,
+): Promise<void> {
+  const activation =
+    LAYER_EXPANSION_ACTIVATION[
+      inputAdapterKey(target, automationProfile, 'pointer')
+    ];
+  if (
+    await isActionableLayerMaterialized(
+      target,
+      automationProfile,
+      childName,
+      childLevel,
+      row,
+    )
+  ) {
+    return;
+  }
+  if (activation === 'focused-keyboard') {
+    await input.keyboard.press('ArrowRight');
+    await waitForUniqueActionableLayerRow(
+      target,
+      automationProfile,
+      childName,
+      childLevel,
+      row,
+    );
+    return;
+  }
+  const bounds = await accessibleElementBounds(
+    target,
+    automationProfile,
+    row,
+  );
+  const chevronCenter = Math.min(
+    ((parentLevel - 1) * 16 + 11) / bounds.width,
+    0.5,
+  );
+  await input.clickBounds(bounds, {
+    at: { x: chevronCenter, y: 0.5 },
+  });
+  await waitForUniqueActionableLayerRow(
+    target,
+    automationProfile,
+    childName,
+    childLevel,
+    row,
+  );
+}
+
 export function createLayerActions(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   input: Input,
 ): {
   selectLayerPath(path: LayerPath): Promise<void>;
+  renameSelectedLayer(name: string): Promise<void>;
 } {
   return {
     async selectLayerPath(path: LayerPath): Promise<void> {
@@ -164,14 +301,35 @@ export function createLayerActions(
         if (name.trim().length === 0) {
           throw new Error('Layer accessible name cannot be empty');
         }
-        const row = await waitForUniqueActionableLayerRow(
+        let row = await waitForUniqueActionableLayerRow(
           target,
           automationProfile,
           name,
           index + 1,
           parentRow,
         );
-        await input.clickControl(row);
+        // A row below the fold has to be brought into the panel before it can
+        // be reached, and the panel is the only thing that may be scrolled.
+        await input.clickControl(
+          row,
+          await sidebarScrollContainer(target, automationProfile),
+        );
+        if (
+          automationProfile.id === 'macos-mac2' &&
+          !(await readElementSelected(target, automationProfile, row))
+        ) {
+          row = await waitForUniqueActionableLayerRow(
+            target,
+            automationProfile,
+            name,
+            index + 1,
+            parentRow,
+          );
+          await input.clickControl(
+            row,
+            await sidebarScrollContainer(target, automationProfile),
+          );
+        }
         await waitForSelectedLayer(
           target,
           automationProfile,
@@ -180,10 +338,46 @@ export function createLayerActions(
           parentRow,
         );
         if (index < path.length - 1) {
-          await input.keyboard.press('ArrowRight');
+          await expandLayerRow(
+            target,
+            automationProfile,
+            input,
+            row,
+            path[index + 1]!,
+            index + 2,
+            index + 1,
+          );
         }
         parentRow = row;
       }
+    },
+    async renameSelectedLayer(name: string): Promise<void> {
+      if (name.trim().length === 0) {
+        throw new Error('Layer name cannot be empty');
+      }
+      const rename = await waitForUniqueByAccessibleName(
+        target,
+        automationProfile,
+        'Rename selected layer',
+      );
+      await input.clickControl(
+        rename,
+        await inspectorScrollContainer(target, automationProfile),
+      );
+      const controlName = 'Node name';
+      await waitForUniqueByAccessibleName(
+        target,
+        automationProfile,
+        controlName,
+      );
+      const layerName = await createPropertyControl(
+        target,
+        automationProfile,
+        input,
+        controlName,
+      );
+      await layerName.setValue(name);
+      await waitForSelectedLayerName(target, automationProfile, name);
     },
   };
 }

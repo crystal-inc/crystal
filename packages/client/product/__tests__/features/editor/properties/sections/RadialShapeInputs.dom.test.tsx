@@ -1,3 +1,4 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 /**
  * The radial-shape inspector section (Count + Star ratio) for `polygon` / `star`
  * nodes. Drives the REAL section the way a user does (click → type → Enter) and
@@ -11,14 +12,13 @@
  *  - Mixed multi-selection surfaces the "Mixed" placeholder.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { renderWithDoc } from '../../../../_test-utils';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { RadialShapeInputs } from '@/features/editor/ui/properties/sections/RadialShapeInputs';
-import  type { BaseNode, NodeComponents } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 import { createTestNode } from '@repo/engine/testing';
@@ -30,7 +30,12 @@ async function setup(...nodes: BaseNode[]) {
   const page = doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
   for (const n of nodes) page.sceneGraph.addNode(n);
-  rendered.rerender(<RadialShapeInputs ids={nodes.map((n) => n.id)} />);
+  rendered.rerender(
+    <PropertyPanelSelectionHarness
+      ids={nodes.map((n) => n.id)}
+      component={RadialShapeInputs}
+    />,
+  );
   return { doc, user, ids: nodes.map((n) => n.id) };
 }
 
@@ -41,7 +46,8 @@ function nodeType(doc: WorkspaceDoc, id: string): string | undefined {
   return doc.getPages()[0]!.sceneGraph.getNode(id)?.type;
 }
 
-const polygon = (pointCount = 3) => createTestNode('polygon', { radialShape: { pointCount } });
+const polygon = (pointCount = 3) =>
+  createTestNode('polygon', { radialShape: { pointCount } });
 const star = (pointCount = 5, innerRatio = 0.382) =>
   createTestNode('star', { radialShape: { pointCount, innerRatio } });
 
@@ -114,7 +120,9 @@ describe('RadialShapeInputs — Star ratio', () => {
     const { doc, user, ids } = await setup(star(5, 0.382));
     const input = screen.getByLabelText('Star ratio') as HTMLInputElement;
     await commit(user, input, '50');
-    await waitFor(() => expect(radial(doc, ids[0]!)?.innerRatio).toBeCloseTo(0.5, 5));
+    await waitFor(() =>
+      expect(radial(doc, ids[0]!)?.innerRatio).toBeCloseTo(0.5, 5),
+    );
     // Editing the ratio keeps it a star.
     expect(nodeType(doc, ids[0]!)).toBe('star');
   });
@@ -123,14 +131,18 @@ describe('RadialShapeInputs — Star ratio', () => {
     const { doc, user, ids } = await setup(star(5, 0.382));
     const input = screen.getByLabelText('Star ratio') as HTMLInputElement;
     await commit(user, input, '200');
-    await waitFor(() => expect(radial(doc, ids[0]!)?.innerRatio).toBeCloseTo(1, 5));
+    await waitFor(() =>
+      expect(radial(doc, ids[0]!)?.innerRatio).toBeCloseTo(1, 5),
+    );
   });
 
   it('clamps the ratio to the 0.1% floor — typing "0" lands 0.001', async () => {
     const { doc, user, ids } = await setup(star(5, 0.382));
     const input = screen.getByLabelText('Star ratio') as HTMLInputElement;
     await commit(user, input, '0');
-    await waitFor(() => expect(radial(doc, ids[0]!)?.innerRatio).toBeCloseTo(0.001, 6));
+    await waitFor(() =>
+      expect(radial(doc, ids[0]!)?.innerRatio).toBeCloseTo(0.001, 6),
+    );
   });
 });
 

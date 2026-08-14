@@ -1,10 +1,10 @@
+import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { LayoutChildInputs } from '@/features/editor/ui/properties/sections/LayoutChildInputs';
-import  type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
+import type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
 
 import { createTestNode } from '@repo/engine/testing';
 
@@ -23,22 +23,33 @@ const baseLayout: LayoutConfig = {
 };
 
 async function renderChild(primary: LayoutChildConfig['sizingAlongPrimary']) {
-  const utils = await renderWithDoc(<LayoutChildInputs ids={['child']} />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0];
-      attachSceneGraph(page.sceneGraph);
-      page.sceneGraph.addNode({
-        ...createTestNode('frame', { children: { clipContent: true, layout: baseLayout } }),
-        id: 'parent',
-      });
-      page.sceneGraph.addNode({ ...createTestNode('rect'), id: 'child' }, 'parent');
-      page.sceneGraph.updateComponent('child', 'layoutChild', {
-        sizingAlongPrimary: primary,
-        sizingAlongCross: 'fixed',
-        isAbsolute: false,
-      });
+  const utils = await renderWithDoc(
+    <PropertyPanelSelectionHarness
+      ids={['child']}
+      component={LayoutChildInputs}
+    />,
+    {
+      setup: (doc) => {
+        const page = doc.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        page.sceneGraph.addNode({
+          ...createTestNode('frame', {
+            children: { clipContent: true, layout: baseLayout },
+          }),
+          id: 'parent',
+        });
+        page.sceneGraph.addNode(
+          { ...createTestNode('rect'), id: 'child' },
+          'parent',
+        );
+        page.sceneGraph.updateComponent('child', 'layoutChild', {
+          sizingAlongPrimary: primary,
+          sizingAlongCross: 'fixed',
+          isAbsolute: false,
+        });
+      },
     },
-  });
+  );
   const page = utils.doc.getPages()[0];
   const readGrow = () =>
     page.sceneGraph.getNode('child')?.components.layoutChild?.primaryGrow;

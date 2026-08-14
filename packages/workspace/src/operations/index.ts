@@ -22,7 +22,6 @@ export type {
   ReorderChildrenInput,
   UpdateComponentInput,
   UpdateNodeInput,
-  CollectionKind,
   InsertCollectionItemInput,
   UpdateCollectionItemInput,
   RemoveCollectionItemInput,
@@ -51,8 +50,24 @@ export type {
   AddVariableModeInput,
   SetActiveVariableModeInput,
 } from './types';
-export { applyOpToLocalScene } from './applyOpToLocalScene';
+export {
+  applyOpToLocalScene,
+  type LocalSceneOperationContext,
+} from './applyOpToLocalScene';
 export { insertNodeForest } from './insertNodeForest';
+export {
+  planResetInstanceTargets,
+  resetInstanceTargets,
+  type PlanResetInstanceTargetsInput,
+  type ResetInstanceTargetRequest,
+  type ResetInstanceTargetUpdate,
+  type ResetInstanceTargetsPlan,
+} from './resetInstanceTargets';
+export { resolveSetInstancePropertyIntent } from './resolveSetInstancePropertyIntent';
+export {
+  removeNodesPreservingComponentInstances,
+  type RemoveNodesPreservingComponentInstancesInput,
+} from './removeNodesPreservingComponentInstances';
 export {
   finalizeSourceImport,
   SourceImportValidationError,

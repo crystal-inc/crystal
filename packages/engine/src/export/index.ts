@@ -41,3 +41,12 @@ export {
   type ExportMatrix,
   type ExportMatrixOutcome,
 } from './exportMatrix';
+
+export {
+  resolveExportChannelTarget,
+  resolveExportTarget,
+  type ResolvedExportChannelTarget,
+  type NodeSubtreeExportTarget,
+  type ResolvedExportTarget,
+  type SliceRegionExportTarget,
+} from './resolveExportTarget';

@@ -23,9 +23,19 @@ skia-safe = { version = "0.97", features = ["gl", "textlayout"] }
 # Non-optional so `cargo check --target wasm32-unknown-emscripten` keeps krilla +
 # its whole dep tree compiling on the web target alongside the native build.
 krilla = { version = "=0.8.2", default-features = false, features = ["raster-images"] }
+# Header-only dimensions probe used to reject oversized encoded PDF assets
+# before Skia performs a full pixel decode.
+imagesize = "0.14.0"
+
+[patch.crates-io]
+krilla = { path = "vendor/krilla" }
+
+[build-dependencies]
+sha2 = "=0.10.9"
 
 [features]
 default = []
+test-seams = []
 # The published rust-skia prebuilt binaries for aarch64-apple-darwin always
 # bundle `textlayout` alongside `metal` (the `…-metal-pdf` set without textlayout
 # is NOT published, so requesting metal alone 404s and falls back to a from-source
@@ -77,6 +87,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc
 # used by render/geometry.rs to cross-verify our squircle (corner smoothing)
 # path against an independent implementation. Never a runtime dependency.
 [dev-dependencies]
+sha2 = "=0.10.9"
 figma_squircle = "0.1.0"
 # TEST-ONLY: property-based / fuzz-style testing (mirrors fast-check on the TS
 # side — see .oneagent/rules/testing-conventions.md at the repo root). Backs

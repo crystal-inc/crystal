@@ -6,6 +6,7 @@
   "exports": {
     "./ProductApp": "./src/ProductApp.tsx",
     "./composition": "./src/composition.ts",
+    "./createLocalProductServices": "./src/createLocalProductServices.ts",
     "./platform": "./src/platform/index.ts",
     "./styles.css": "./src/styles/index.css"
   },
@@ -26,7 +27,6 @@
     "@repo/api-contracts": "workspace:*",
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
-    "@repo/render-core": "workspace:*",
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
     "@repo/ui-kit": "workspace:*",

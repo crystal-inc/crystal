@@ -25,6 +25,7 @@ import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import {
@@ -153,8 +154,8 @@ async function resetTransientState(
 
 function resetSelectionState(): void {
   useSelectionStore.setState({
-    selectedIds: new Set(),
-    hoveredId: null,
+    selection: createSceneSelection(),
+    hoveredTarget: null,
     dropTargetFrameId: null,
     editingPathId: null,
   });
@@ -263,12 +264,28 @@ function validateBaseline(
   }
   const selection = useSelectionStore.getState();
   if (
-    selection.selectedIds.size !== 0 ||
-    selection.hoveredId !== null ||
+    selection.selection.targets.size !== 0 ||
     selection.dropTargetFrameId !== null ||
     selection.editingPathId !== null
   ) {
     throw new Error('E2E reset left selection or pointer state');
+  }
+  // Hover is not state the reset carries — it is what the pointer is over RIGHT
+  // NOW. The pointer does not move when a scenario is rebuilt (it is wherever
+  // the last gesture left it, which for the reset control is the corner of the
+  // canvas), so the renderer legitimately re-derives a hover on the fresh scene
+  // and the reset cannot make it null. What WOULD be leftover is a hover naming
+  // a node the rebuilt scenario does not contain.
+  const hovered = selection.hoveredTarget;
+  const hoveredRootId =
+    hovered?.kind === 'node' ? hovered.nodeId : hovered?.instanceId;
+  if (
+    hoveredRootId !== undefined &&
+    !pages.some((page) => page.sceneGraph.getNode(hoveredRootId))
+  ) {
+    throw new Error(
+      `E2E reset left a hover on ${JSON.stringify(hoveredRootId)}, which the rebuilt scenario does not contain`,
+    );
   }
   const tool = useToolStore.getState();
   if (

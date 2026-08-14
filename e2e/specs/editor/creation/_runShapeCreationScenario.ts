@@ -57,7 +57,7 @@ function accessibleNodeName(contract: ShapeOrContainerToolContract): string {
 
 async function numericProperty(
   harness: ReturnType<typeof createHarness>,
-  name: "W" | "H",
+  name: "Width" | "Height",
 ): Promise<number> {
   const value = Number(await (await harness.editor.property(name)).value());
   if (!Number.isFinite(value)) {
@@ -131,8 +131,8 @@ export async function runShapeCreationScenario(
         // Keeping these observations sequential also prevents an early locator
         // failure from leaving unobserved commands running into the next case.
         const position = await harness.editor.position();
-        const width = await numericProperty(harness, "W");
-        const height = await numericProperty(harness, "H");
+        const width = await numericProperty(harness, "Width");
+        const height = await numericProperty(harness, "Height");
         expect(Number.isFinite(position.x)).toBe(true);
         expect(Number.isFinite(position.y)).toBe(true);
         expect(width).toBe(expectedSize.width);

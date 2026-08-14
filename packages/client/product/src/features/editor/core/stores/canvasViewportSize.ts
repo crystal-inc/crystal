@@ -16,7 +16,8 @@ export interface CanvasVisibleRect {
  * - `width` / `height` — the surface, which spans the whole window (the renderer
  *   is one full-window layer under the shell). Fed by `CanvasRoot`.
  * - `visible` — the gap the opaque chrome leaves, surface-relative. Measured off
- *   `CanvasShellFrame` rather than hardcoded, since panels are resizable.
+ *   the shared work-surface frame rather than hardcoded, since panels are
+ *   resizable.
  *
  * Anything that centres on screen — fit-to-bounds, zoom-to-point, the plugin
  * viewport port — must use `visible`, or it centres content behind a panel.

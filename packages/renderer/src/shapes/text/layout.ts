@@ -16,6 +16,7 @@ import { collectParagraphs, type Block } from './layoutInternals/collectParagrap
 import { computeListInfo } from './layoutInternals/computeListInfo';
 import { extractRuns } from './layoutInternals/extractRuns';
 import { splitRunsByCoverage } from './layoutInternals/coverageSplit';
+import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
 
 export type { LayoutOptions, LayoutResult, LayoutLine, LayoutRun } from './types';
 
@@ -24,7 +25,11 @@ export type { LayoutOptions, LayoutResult, LayoutLine, LayoutRun } from './types
  * list nesting, and the autoResize mode's wrapping rules. Returns measured
  * lines with absolute y positions ready for rendering.
  */
-export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): LayoutResult {
+export function layoutTextDoc(
+  fragment: Y.XmlFragment,
+  options: LayoutOptions,
+  environment?: GeometryProjectionEnvironment,
+): LayoutResult {
   const json = yXmlFragmentToProsemirrorJSON(fragment) as Block;
 
   // The autoResize mode decides whether we wrap and against what width.
@@ -60,7 +65,10 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
     // selectors stay together). Cold-start (harfbuzzjs not loaded yet)
     // passes runs through unchanged; FOUT mitigation in TextShape handles
     // render.
-    const unwrappedRuns = splitRunsByCoverage(extractRuns(block, pmContentStart));
+    const unwrappedRuns = splitRunsByCoverage(
+      extractRuns(block, pmContentStart),
+      environment,
+    );
 
     const listInfo = computeListInfo(ancestors);
     const paragraphSpacing = Number(block.attrs?.paragraphSpacing ?? 0);
@@ -84,7 +92,11 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
     // we approximate: when paragraphIndent > 0 AND wrapping AND it would
     // cause a first-line break, the algorithm naturally moves overflow to
     // line 2 which has full width — acceptable approximation for v1.
-    const wrapped = wrapRunsIntoLines(unwrappedRuns, availableWidth);
+    const wrapped = wrapRunsIntoLines(
+      unwrappedRuns,
+      availableWidth,
+      environment,
+    );
 
     for (let lineIdx = 0; lineIdx < wrapped.length; lineIdx++) {
       const wrappedLine = wrapped[lineIdx]!;
@@ -187,7 +199,12 @@ export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): 
     return Math.max(0, widthFromBox - line.listIndent - line.paragraphIndent);
   };
 
-  const truncationResult = applyTruncation(lines, options, lineAvailWidth);
+  const truncationResult = applyTruncation(
+    lines,
+    options,
+    lineAvailWidth,
+    environment,
+  );
   lines = truncationResult.lines;
   lines = applyVerticalAlign(lines, options);
 

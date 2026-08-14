@@ -1,19 +1,24 @@
 // packages/renderer/src/types.ts
-import type {
-  BaseNode,
-  CreationPropertiesByNodeType,
-  CreationPropertiesFor,
-  NodeComponents,
-  NodeType,
-  OptionalComponentKey,
-  TextCreationProperties,
+import {
+  resolveCreationPropertiesForType,
+  type BaseNode,
+  type CreationPropertiesFor,
+  type NodeComponents,
+  type NodeType,
+  type OptionalComponentKey,
+  type TextCreationProperties,
 } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
+import type { EditIntent } from '@repo/engine/operations';
 import type {
+  ComponentIndexReader,
   SceneGraphLike,
+  SceneGraphsByPage,
   CollectionKey,
   CollectionItem,
+  SceneTarget,
 } from '@repo/engine/scene';
+import type { RendererSceneSelection } from './selection/projectSceneSelection';
 
 type StickyCreationPropertySources = {
   [Type in NodeType as CreationPropertiesFor<Type> extends null
@@ -21,40 +26,19 @@ type StickyCreationPropertySources = {
     : Type]: () => CreationPropertiesFor<Type>;
 };
 
-type CreationPropertyResolvers = {
-  [Type in NodeType]: () => CreationPropertiesFor<Type>;
-};
-
 /**
- * Build the generic renderer-facing creation-property lookup from the
- * product-owned sticky sources.
- *
- * Both mapped types are intentionally exhaustive. Adding a node type or making
- * an existing type sticky fails compilation here and at every composition root
- * until its source is wired deliberately.
+ * Build the generic renderer-facing creation-property lookup from optional
+ * product-owned sticky sources, falling back to engine-configured baselines.
  */
 export function createCreationPropertiesResolver(
-  sources: StickyCreationPropertySources,
+  sources: Partial<StickyCreationPropertySources> = {},
 ): <Type extends NodeType>(type: Type) => CreationPropertiesFor<Type> {
-  const resolvers: CreationPropertyResolvers = {
-    text: sources.text,
-    frame: () => null,
-    group: () => null,
-    rect: () => null,
-    ellipse: () => null,
-    polygon: () => null,
-    star: () => null,
-    line: () => null,
-    arrow: () => null,
-    image: () => null,
-    path: () => null,
-    slice: () => null,
-    section: () => null,
+  return <Type extends NodeType>(type: Type) => {
+    const source = sources[type as keyof StickyCreationPropertySources] as
+      | (() => CreationPropertiesFor<Type>)
+      | undefined;
+    return source?.() ?? resolveCreationPropertiesForType(type, undefined);
   };
-
-  return <Type extends NodeType>(
-    type: Type,
-  ): CreationPropertiesByNodeType[Type] => resolvers[type]();
 }
 
 export type InteractionMode =
@@ -97,11 +81,8 @@ export interface CanvasStateProvider {
   getGraph(): SceneGraphLike;
 
   // Selection reads
-  getSelection(): {
-    selectedIds: Set<string>;
-    hoveredId: string | null;
-    dropTargetFrameId: string | null;
-  };
+  getSelection(): RendererSceneSelection;
+  getComponentIndex(): ComponentIndexReader;
 
   // Other reads
   getViewport(): ViewportState;
@@ -109,14 +90,16 @@ export interface CanvasStateProvider {
   getCreationProperties<Type extends NodeType>(
     type: Type,
   ): CreationPropertiesFor<Type>;
+  /** Optional host capability for persisting post-transform creation defaults. */
+  createCreationPropertyCapture?():
+    | ((targets: readonly SceneTarget[]) => void)
+    | null;
   getTheme(): {
     theme: 'light' | 'dark';
     /** Dot-grid color, 0xRRGGBB (the background pass is opaque). */
     dotColor: number;
     /** Canvas background fill, 0xRRGGBB. */
     background: number;
-    /** Primary accent, 0xRRGGBBAA straight — the chrome-wire format (carries alpha). */
-    primaryColor: number;
     /** Selection accent, 0xRRGGBBAA straight — the chrome-wire format (carries alpha). */
     selectionColor: number;
     backgroundPattern: 'dots' | 'plain';
@@ -179,7 +162,16 @@ export interface CanvasStateProvider {
    */
   commit(
     label: string,
-    fn: (scene: SceneGraphLike) => void | Promise<void>,
+    fn: (
+      scene: SceneGraphLike,
+      scenes: SceneGraphsByPage,
+    ) => void | Promise<void>,
+  ): Promise<void>;
+
+  /** Commit exact semantic edits as one undoable workspace action. */
+  commitEditIntents(
+    label: string,
+    intents: readonly EditIntent[],
   ): Promise<void>;
 
   /**
@@ -192,11 +184,11 @@ export interface CanvasStateProvider {
   commitEphemeral(fn: () => void): void;
 
   // Selection mutations
-  select(ids: string[]): void;
-  deselect(id: string): void;
-  toggleSelect(id: string): void;
+  select(targets: readonly SceneTarget[]): void;
+  deselect(target: SceneTarget): void;
+  toggleSelect(target: SceneTarget): void;
   clearSelection(): void;
-  setHovered(id: string | null): void;
+  setHovered(target: SceneTarget | null): void;
   setDropTargetFrame(id: string | null): void;
 
   // Other mutations

@@ -7,10 +7,15 @@ import type { Bounds } from "../../src/geometry";
 import {
   IDENTITY_AFFINE,
   invertAffine,
+  isFiniteAffine,
   mapAffineVector,
   mapAffinePoint,
   nodeLocalAffine,
   nodeWorldAffine,
+  rotationAffine,
+  transformAffine,
+  translateAffine,
+  wrapSignedDegrees,
   type Affine2D,
 } from "../../src/geometry/affine";
 
@@ -51,6 +56,31 @@ function graphWithNodes(nodes: readonly BaseNode[]): SceneGraphLike {
 }
 
 describe("canonical affine geometry", () => {
+  it.each([
+    "a",
+    "b",
+    "c",
+    "d",
+    "tx",
+    "ty",
+  ] as const)("rejects an affine whose %s cell is non-finite", (field) => {
+    expect(isFiniteAffine({
+      ...IDENTITY_AFFINE,
+      [field]: Number.NEGATIVE_INFINITY,
+    })).toBe(false);
+  });
+
+  it("accepts every finite affine cell", () => {
+    expect(isFiniteAffine({
+      a: Number.MAX_VALUE,
+      b: -Number.MAX_VALUE,
+      c: 0,
+      d: -0,
+      tx: Number.MIN_VALUE,
+      ty: -Number.MIN_VALUE,
+    })).toBe(true);
+  });
+
   it("matches render-core D10 local affine order", () => {
     const node = createNode("rect", {
       transform: {
@@ -176,6 +206,10 @@ describe("canonical affine geometry", () => {
     });
   });
 
+  it("builds a translation with no linear part", () => {
+    expect(translateAffine(7, -3)).toEqual({ ...IDENTITY_AFFINE, tx: 7, ty: -3 });
+  });
+
   it("maps a world translation vector back through a rotated parent affine", () => {
     const parent = createNode("frame", {
       transform: {
@@ -203,5 +237,56 @@ describe("canonical affine geometry", () => {
       worldDelta.y,
       12,
     );
+  });
+});
+
+describe("rotationAffine", () => {
+  it("is the identity at zero", () => {
+    expect(rotationAffine(0)).toEqual(IDENTITY_AFFINE);
+  });
+
+  it("turns positive CLOCKWISE on a y-down canvas", () => {
+    // A quarter turn sends the X axis onto the Y axis.
+    expect(mapAffinePoint(rotationAffine(90), { x: 1, y: 0 })).toEqual({
+      x: 0,
+      y: 1,
+    });
+  });
+
+  it("never carries a translation", () => {
+    for (const degrees of [-180, -37, 0, 30, 90, 137.5, 360]) {
+      expect(rotationAffine(degrees).tx, `${degrees}°`).toBe(0);
+      expect(rotationAffine(degrees).ty, `${degrees}°`).toBe(0);
+    }
+  });
+
+  it.each([0, 15, 30, 37, 45, 90, 180, -30, -90, 137.5, 359.5])(
+    "agrees with transformAffine bit for bit at %s degrees",
+    (degrees) => {
+      // `transformAffine` states the engine's rotation convention for every
+      // node, mesh and serializer. A rotation built here that drifted from it
+      // would put selection chrome and the renderer in different frames, so the
+      // two are pinned to the same bits rather than to a tolerance. A zero-sized
+      // box has its centre at its origin, which is what makes its matrix a pure
+      // rotation.
+      expect(rotationAffine(degrees)).toEqual(
+        transformAffine({ x: 0, y: 0, width: 0, height: 0, rotation: degrees }),
+      );
+    },
+  );
+});
+
+describe('wrapSignedDegrees', () => {
+  it.each([
+    [180, -180],
+    [540, -180],
+    [-180, -180],
+    [-540, -180],
+    [330, -30],
+    [-30, -30],
+    [360, 0],
+    [-0, 0],
+  ])('maps %s to the canonical representative %s', (input, expected) => {
+    expect(wrapSignedDegrees(input)).toBe(expected);
   });
 });

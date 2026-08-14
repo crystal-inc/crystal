@@ -11,6 +11,7 @@ import { e2eSpec, resolveSpecSelection } from "../../config/suites.ts";
 import { createTargetExecutionPlan } from "../../config/executionPlan.ts";
 import {
   MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
 } from "../../harness/core/runtime/automationProfile.ts";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
@@ -134,4 +135,24 @@ test("an explicit spec also travels only through the internal plan channel", () 
     }).flat().length,
     1,
   );
+});
+
+test("a forced Mac2 suite plan contains only profile-eligible specs", () => {
+  const options: E2ECliOptions = {
+    target: "macos",
+    selection: { kind: "suites", names: ["full"] },
+    build: false,
+    profile: { mode: "forced", id: "macos-mac2" },
+  };
+  const runner = compileE2EOrchestrationPlan(options, runtime).runners[0];
+  assert.ok(runner);
+  const serialized = runner.env?.[WDIO_SPEC_PLAN_ENV];
+  assert.ok(serialized);
+  const specs = parseWdioSpecPlan(serialized, {
+    target: MACOS_TARGET,
+    automationProfile: MACOS_MAC2_PROFILE,
+  }).flat();
+
+  assert.ok(specs.includes(e2eSpec("specs/editor/creation/create-arrow.e2e.ts")));
+  assert.ok(!specs.includes(e2eSpec("specs/editor/creation/create-frame.e2e.ts")));
 });

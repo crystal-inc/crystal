@@ -1,6 +1,8 @@
-import type { BaseNode, NodeType } from '../types';
+import type { BaseNode, NodeComponents, NodeType } from '../types';
+import type { EditCapability } from '../propertySchema/types';
 import type {
   CreationPropertyMemoryFor,
+  CreationPropertiesFor,
   NodeDefaultsDefinition,
   WrappingDefinition,
 } from './creationPropertyTypes';
@@ -135,6 +137,13 @@ export interface GeometryConfig {
   transformWritePrecision: 'rounded' | 'exact';
 }
 
+export interface ExportConfig {
+  /** What selecting this node means at an export boundary. A document region
+   * composes the complete scene and uses this node's transformed box only as
+   * the final crop; it never selects this node's subtree. */
+  framing: 'node-subtree' | 'document-region';
+}
+
 export interface AutoLayoutConfig {
   /** Participates in flex-style auto-layout flow when nested in a flow frame. */
   participates: boolean;
@@ -150,11 +159,27 @@ export interface CreationSize {
   height: number;
 }
 
-export type DirectCreationInteraction =
+export type ResponsiveViewportBoxClickSize = {
+  readonly kind: 'responsive-max';
+  readonly maxSize: CreationSize;
+};
+
+export type CreationPropertyViewportBoxClickSize<Type extends NodeType> =
+  Type extends NodeType
+    ? CreationPropertiesFor<Type> extends CreationSize
+      ? { readonly kind: 'creation-properties' }
+      : never
+    : never;
+
+export type ViewportBoxClickSize<Type extends NodeType = NodeType> =
+  | ResponsiveViewportBoxClickSize
+  | CreationPropertyViewportBoxClickSize<Type>;
+
+export type DirectCreationInteraction<Type extends NodeType = NodeType> =
   | {
       kind: 'viewport-box';
       click: {
-        maxSize: CreationSize;
+        size: ViewportBoxClickSize<Type>;
         anchor: 'center';
       };
       drag: {
@@ -189,7 +214,7 @@ export type DirectCreationInteraction =
   | null;
 
 export interface CreationDefinition<Type extends NodeType> {
-  interaction: DirectCreationInteraction;
+  interaction: DirectCreationInteraction<Type>;
   propertyMemory: CreationPropertyMemoryFor<Type>;
 }
 
@@ -208,7 +233,7 @@ export interface ComponentSystemConfig {
   componentable: boolean;
 }
 
-/** Runtime state passed to `SelectionConfig.hideHandles`. */
+/** Runtime state passed to `SelectionConfig.capabilityVisibility`. */
 export interface SelectionVisualState {
   /** The node being evaluated. */
   node: BaseNode;
@@ -220,22 +245,22 @@ export interface SelectionVisualState {
   isEditing: boolean;
 }
 
+export type SelectionCapabilityVisibility = Partial<
+  Readonly<Record<EditCapability, boolean>>
+>;
+
 export interface SelectionConfig {
   /**
-   * Predicate: when this returns true for a node in the given runtime state,
-   * the resize handles (8 corner/edge squares) are not drawn. The selection
-   * outline (boundary stroke) is always drawn — only handles toggle.
+   * Presentation-only visibility overrides keyed by domain capability. The
+   * renderer maps controls to capabilities and intersects this profile with
+   * domain editability; this callback never grants or revokes an operation.
    *
-   * Default: `undefined` (handles always shown). Override per type for
-   * context-sensitive UX:
-   *   - text: hide while editing — caret + DOM editable already convey
-   *     interactive surface; handles would compete for clicks with text
-   *     selection.
-   *   - frame (future): hide on hover — distinguishes "hover preview" from
-   *     "selected for manipulation".
-   *   - path (future): hide when path-edit mode — vertex handles take over.
+   * Missing capabilities keep their default presentation. Text currently hides
+   * resize while editing because the caret and DOM editor own that surface.
    */
-  hideHandles?: (state: SelectionVisualState) => boolean;
+  capabilityVisibility?: (
+    state: SelectionVisualState,
+  ) => SelectionCapabilityVisibility;
 }
 
 export interface CleanupConfig {
@@ -278,6 +303,7 @@ export interface NodeTypeDefinition<Type extends NodeType> {
   hitTest: HitTestConfig;
   parenting: ParentingConfig;
   geometry: GeometryConfig;
+  exporting: ExportConfig;
   autoLayout: AutoLayoutConfig;
   creation: CreationDefinition<Type>;
   editing: EditingConfig;
@@ -306,16 +332,23 @@ export type CreationPropertyFieldDefinitions<Value extends object> = {
 
 // ── Per-component config ────────────────────────────────────────
 
-export interface ValidatorContext {
+export interface ValidatorContext<
+  Key extends keyof NodeComponents = keyof NodeComponents,
+> {
+  component: Key;
   parent: BaseNode;
   child: BaseNode;
   getAncestors?: () => BaseNode[];
   getDescendants?: (id: string) => BaseNode[];
 }
 
-export type ValidatorFn = (ctx: ValidatorContext) => boolean;
+export type ValidatorFn<Key extends keyof NodeComponents> = (
+  ctx: ValidatorContext<Key>,
+) => boolean;
 
-export interface ComponentConfig {
+export interface ComponentConfig<
+  Key extends keyof NodeComponents = keyof NodeComponents,
+> {
   /** When this component is on a node, the node is "inert" — skipped by snap
    *  targeting, hit-testing bubbles through, drop-target detection excludes it. */
   inertContainer: boolean;
@@ -340,7 +373,7 @@ export interface ComponentConfig {
   acceptsChildren: 'any' | 'none';
   /** Custom validator for canAcceptChild rules this component imposes.
    *  Return true to block insertion. */
-  validate: ValidatorFn | null;
+  validate: ValidatorFn<Key> | null;
   /** If non-null, only nodes of these types may CARRY this component. The
    *  component-anchored twin of `ParentingConfig.allowedParentTypes`: it
    *  answers "does a node of type T support this component at all?", which is
@@ -366,3 +399,7 @@ export interface ComponentConfig {
    *  `'body-when-empty'`. */
   suppressesHoverOverride: boolean;
 }
+
+export type ComponentConfigMap = {
+  readonly [Key in keyof NodeComponents]-?: ComponentConfig<Key>;
+};

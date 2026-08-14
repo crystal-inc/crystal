@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+
+import { E2E_TEST_TIMEOUT_MS } from "../../../../config/createWdioConfig.ts";
+
 import { resolve } from "node:path";
 import test from "node:test";
 
@@ -38,6 +41,7 @@ import {
   testExecution,
 } from "../../../support/executionTestUtils.ts";
 import { GlazeNativeRuntimeService } from "../../../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
+import { FontFixtureService } from '../../../../services/fontFixture/FontFixtureServer.ts';
 import {
   MAC2_NATIVE_RUNTIME_PORT,
   mac2NativeRuntimeBaseUrl,
@@ -232,13 +236,14 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
   assert.equal(config.waitforTimeout, 10_000);
   // Web inherits a per-test timeout floor above every harness wait
   // (READINESS_TIMEOUT_MS = 30s); native configs replace it with a higher one.
-  assert.deepEqual(config.mochaOpts, { timeout: 60_000 });
+  assert.deepEqual(config.mochaOpts, { timeout: E2E_TEST_TIMEOUT_MS });
   assert.equal(
     config.outputDir,
     resolve(e2eRoot, "artifacts", execution.profile.key, execution.runId),
   );
   assert.deepEqual(config.reporters, ["spec"]);
   assert.deepEqual(config.services, [
+    [FontFixtureService, {}],
     [
       "visual",
       {
@@ -345,7 +350,7 @@ test("owned WDIO creation belongs to one resettable Embedded group", () => {
   )?.specs;
 
   assert.deepEqual(config.suites?.creation, expectedSpecs);
-  assert.equal(creationSpecs.length, 20);
+  assert.equal(creationSpecs.length, 21);
 });
 
 test("owned WDIO smoke runs only Frame on Embedded", () => {
@@ -533,6 +538,7 @@ test("web WDIO config enables baseline writes only for the explicit update flag"
       execution,
     );
     assert.deepEqual(config.services, [
+      [FontFixtureService, {}],
       [
         "visual",
         {
@@ -556,21 +562,21 @@ test("web WDIO config enables baseline writes only for the explicit update flag"
   }
 });
 
-test("native base WDIO config does not initialize the web visual service", () => {
+test('native base WDIO config initializes the shared font fixture without the web visual service', () => {
   const config = createWdioConfig(
     MACOS_TARGET,
     testAutomationProfile(MACOS_TARGET),
     testExecution(MACOS_TARGET),
   );
 
-  assert.deepEqual(config.services, []);
+  assert.deepEqual(config.services, [[FontFixtureService, {}]]);
 });
 
 test("web WDIO config binds the built app to a fixed Chromium window", async () => {
   const { config } = await import("../../../../config/targets/web.ts");
 
   assert.equal(config.baseUrl, "http://127.0.0.1:4173");
-  assert.deepEqual(config.services?.at(1), [
+  assert.deepEqual(config.services?.at(2), [
     "static-server",
     {
       folders: [
@@ -597,8 +603,9 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
   const { config, execution } =
     await import("../../../../config/targets/macos.ts");
 
-  assert.deepEqual(config.mochaOpts, { timeout: 120_000 });
+  assert.deepEqual(config.mochaOpts, { timeout: E2E_TEST_TIMEOUT_MS });
   assert.deepEqual(config.services, [
+    [FontFixtureService, {}],
     [
       "appium",
       {
@@ -624,7 +631,7 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
       "appium:bundleId": "com.glaze.editor",
       "appium:appPath": resolve(
         repoRoot,
-        "apps/native/src-tauri/target/debug/bundle/macos/glaze.app",
+        "apps/native/src-tauri/target/debug/bundle/macos/Crystal.app",
       ),
       "appium:noReset": false,
       "appium:showServerLogs": true,

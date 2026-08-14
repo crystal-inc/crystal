@@ -2020,8 +2020,6 @@ dependencies = [
 [[package]]
 name = "krilla"
 version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27da593198b20eeba65caeb73c2bbeec3e53ab08fa549898312ce81c4fce5e33"
 dependencies = [
  "base64 0.22.1",
  "bumpalo",
@@ -3128,11 +3126,13 @@ dependencies = [
 name = "render-core"
 version = "0.1.0"
 dependencies = [
+ "imagesize",
  "krilla",
  "objc2",
  "objc2-core-foundation",
  "objc2-metal",
  "objc2-quartz-core",
+ "sha2",
  "skia-safe",
 ]
 

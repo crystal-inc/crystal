@@ -10,7 +10,10 @@ import {
   configureAutomationProfile,
   MACOS_EMBEDDED_PROFILE,
 } from "../../harness/core/runtime/automationProfile.ts";
-import { createWdioConfig } from "../createWdioConfig.ts";
+import {
+  createWdioConfig,
+  E2E_TEST_TIMEOUT_MS,
+} from "../createWdioConfig.ts";
 import {
   createExecutionContext,
   createTargetExecutionProfile,
@@ -62,9 +65,15 @@ export const config: WebdriverIO.Config = {
   // reported `it`. Native WebKit commands are slower than Chromium, so keep the
   // test-level ceiling above that matrix while individual harness waits retain
   // the shared 10s failure budget.
-  mochaOpts: { timeout: 120_000, retries: 0 },
+  mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS, retries: 0 },
   services: [
-    ["tauri", { driverProvider: "embedded" }],
+    [
+      "tauri",
+      {
+        appArgs: ["-ApplePersistenceIgnoreState", "YES"],
+        driverProvider: "embedded",
+      },
+    ],
     [GlazeNativeRuntimeService, { applicationPath: applicationBundle }],
   ],
   capabilities: [capabilities],

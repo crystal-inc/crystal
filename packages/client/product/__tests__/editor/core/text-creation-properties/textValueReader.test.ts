@@ -46,7 +46,7 @@ describe('textValueReader', () => {
               },
             ],
           },
-          { text: 'regular' },
+          { text: 'regular', marks: [] },
         ],
       },
     ]);
@@ -62,8 +62,8 @@ describe('textValueReader', () => {
 
   it('resolves the paragraph containing a cursor', () => {
     const node = textNode([
-      { attrs: { textAlign: 'left' }, runs: [{ text: 'first' }] },
-      { attrs: { textAlign: 'right' }, runs: [{ text: 'second' }] },
+      { attrs: { textAlign: 'left' }, runs: [{ text: 'first', marks: [] }] },
+      { attrs: { textAlign: 'right' }, runs: [{ text: 'second', marks: [] }] },
     ]);
     const text = node.components.text;
     if (!text) throw new Error('text component missing');
@@ -107,7 +107,7 @@ describe('textValueReader', () => {
     const node = textNode([
       {
         runs: [
-          { text: 'plain' },
+          { text: 'plain', marks: [] },
           {
             text: 'explicit',
             marks: [

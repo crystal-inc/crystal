@@ -21,7 +21,7 @@ import { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import type { FrameMetricsSnapshot } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
 import { FrameSampler, summarizeFrames, type BenchResult, type FrameSummary } from '../bench/metrics';
 import { BENCH_SCENES, buildBenchScene, type BenchSceneId } from '../bench/buildBenchScene';
 import { panPosition, zoomScale } from '../bench/scenarios';
@@ -674,7 +674,7 @@ export function TilingSpikeScreen({ sceneId }: { sceneId: string }) {
             {`evict:    ${metrics.evictions}  decodes: ${metrics.imageDecodes}  uploads: ${metrics.imageUploads}  reindex: ${metrics.reindexActive}\n`}
             {`timing µs: total ${metrics.totalFrameUs}  delta ${metrics.deltaApplyUs}  reindex ${metrics.reindexUs}  decode ${metrics.decodeUs}\n`}
             {`  inst ${metrics.instanceSnapshotUs}  text ${metrics.textLayoutUs}  tile_paint ${metrics.tilePaintUs}\n`}
-            {`  blit ${metrics.blitVisibleUs}  backdrop ${metrics.blitBackdropUs}  chrome ${metrics.blitChromeUs}  flush ${metrics.flushSubmitUs}\n`}
+            {`  blit ${metrics.blitVisibleUs}  chrome ${metrics.blitChromeUs}  flush ${metrics.flushSubmitUs}\n`}
             {`vram:     ${(metrics.vramResourceBytes / 1_048_576).toFixed(1)} MiB (${metrics.vramResourceCount} res, ${(metrics.vramPurgeableBytes / 1_048_576).toFixed(1)} MiB purgeable)\n`}
             {`  tile:   ${(metrics.vramTileEst / 1_048_576).toFixed(1)} MiB  inst: ${(metrics.vramInstanceEst / 1_048_576).toFixed(1)} MiB  img: ${(metrics.vramImageEst / 1_048_576).toFixed(1)} MiB`}
           </pre>

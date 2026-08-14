@@ -1,0 +1,42 @@
+import type { WorkspaceId } from '@repo/workspace';
+import { useMountEffect } from '@repo/shared/react';
+import { useWorkspaceCatalog } from '../context/WorkspaceCatalogContext';
+
+/**
+ * Records one visit to the workspace that is open, for as long as it is open.
+ *
+ * It is rendered under `RequireWorkspaceCatalog` rather than reading an
+ * optional catalog itself, so the catalog arriving is what mounts it. On a cold
+ * deep link to the editor — or a refresh inside it — the catalog lands well
+ * after the document is open, and an editor that had captured the catalog at
+ * its own mount would have captured nothing and never recorded the visit.
+ *
+ * Recording is best-effort and deliberately off the document's critical path:
+ * an unreachable catalog cannot stop a workspace from opening, and a workspace
+ * that failed to open is never rendered here, so an unknown deep link still
+ * creates no catalog metadata as a side effect.
+ */
+export function WorkspaceVisitRecorder({
+  workspaceId,
+}: {
+  workspaceId: string;
+}) {
+  const { catalog, identity } = useWorkspaceCatalog();
+
+  useMountEffect(() => {
+    const controller = new AbortController();
+
+    void catalog
+      .recordVisit(workspaceId as WorkspaceId, identity.userId, Date.now(), {
+        signal: controller.signal,
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        console.warn('[WorkspaceVisitRecorder] visit recording failed', error);
+      });
+
+    return () => controller.abort();
+  });
+
+  return null;
+}

@@ -1,6 +1,7 @@
 // packages/renderer/__tests__/core/DirtyTracker.test.ts
 import { describe, it, expect, vi } from 'vitest';
 import { DEFAULT_TEXT_CREATION_PROPERTIES } from '@repo/engine/nodes';
+import { componentLayerId, type SceneTarget } from '@repo/engine/scene';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import type { CanvasStateProvider } from '../../src/types';
 import type {
@@ -8,6 +9,11 @@ import type {
   KeyedPresence,
   PresenceProvider,
 } from '../../src/core/PresenceProvider';
+import {
+  emptyComponentIndex,
+  nodeSelection,
+  targetSelection,
+} from '../_sceneSelection';
 
 /** Minimal presence whose keyed slots the test drives directly. */
 function makeKeyedPresence(): PresenceProvider & {
@@ -42,11 +48,8 @@ function mockProvider(
         getRecentChangedNodeIds: () => new Set<string>(),
         getRecentTouchedComponents: () => new Map(),
       }) as any,
-    getSelection: () => ({
-      selectedIds: new Set(),
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getComponentIndex: () => emptyComponentIndex,
+    getSelection: () => nodeSelection(),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () =>
       ({ activeTool: 'move', activeSubTool: 'move' }) satisfies ReturnType<
@@ -56,7 +59,6 @@ function mockProvider(
       theme: 'light' as const,
       dotColor: 0xcccccc,
       background: 0xf5f5f5,
-      primaryColor: 0x4f6ef7,
       selectionColor: 0x4f6ef7,
       backgroundPattern: 'dots' as const,
       canvasColor: '#f5f5f5',
@@ -79,6 +81,7 @@ function mockProvider(
     removeCollectionItem: vi.fn(),
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: async () => undefined,
+    commitEditIntents: async () => undefined,
     commitEphemeral: (fn: () => void) => fn(),
     select: vi.fn(),
     deselect: vi.fn(),
@@ -221,6 +224,44 @@ describe('DirtyTracker', () => {
     dt.poll();
     const flags = dt.flush();
     expect(flags.viewport).toBe(true);
+  });
+
+  it('detects selection and hover changes between virtual layers of one instance', () => {
+    const first: SceneTarget = {
+      kind: 'instance-layer',
+      instanceId: 'instance',
+      layerPath: [componentLayerId('first')],
+    };
+    const second: SceneTarget = {
+      kind: 'instance-layer',
+      instanceId: 'instance',
+      layerPath: [componentLayerId('second')],
+    };
+    let selection = targetSelection([first], first);
+    const dt = new DirtyTracker(
+      mockProvider({ getSelection: () => selection }),
+    );
+    dt.flush();
+
+    selection = targetSelection([second], second);
+    dt.poll();
+
+    expect(dt.flush().selection).toBe(true);
+  });
+
+  it('detects a primary-target change when the selected target set is unchanged', () => {
+    const first: SceneTarget = { kind: 'node', nodeId: 'first' };
+    const second: SceneTarget = { kind: 'node', nodeId: 'second' };
+    let selection = targetSelection([first, second]);
+    const dt = new DirtyTracker(
+      mockProvider({ getSelection: () => selection }),
+    );
+    dt.flush();
+
+    selection = targetSelection([second, first]);
+    dt.poll();
+
+    expect(dt.flush().selection).toBe(true);
   });
 
   it('detects editing cursor change via poll', () => {

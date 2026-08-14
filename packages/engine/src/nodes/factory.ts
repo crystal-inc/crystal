@@ -21,13 +21,19 @@ import { parseTransformGeometry } from './parseTransformGeometry';
 export type CreateNodeInit = Partial<
   Omit<NodeComponents, 'transform' | 'appearance'>
 > & {
-  transform: TransformComponent;
+  transform?: Partial<TransformComponent>;
   appearance?: Partial<AppearanceComponent>;
 };
 
 export interface CreateNodeOptions<Type extends NodeType> {
   readonly creationProperties?: CreationPropertiesFor<Type>;
   readonly content?: NodeCreationContentByType[Type];
+}
+
+export interface CreateInstanceNodeInit {
+  readonly transform: TransformComponent;
+  readonly componentSetId: string;
+  readonly variantId: string;
 }
 
 const DEFAULT_APPEARANCE: AppearanceComponent = {
@@ -39,10 +45,20 @@ const DEFAULT_APPEARANCE: AppearanceComponent = {
 
 export function createNode<Type extends NodeType>(
   type: Type,
-  init: CreateNodeInit,
+  init: CreateNodeInit = {},
   options: CreateNodeOptions<NoInfer<Type>> = {},
 ): BaseNode {
-  const parsedTransform = parseTransformGeometry(init?.transform, 'complete');
+  const parsedTransform = parseTransformGeometry(
+    {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      rotation: 0,
+      ...init.transform,
+    },
+    'complete',
+  );
   if (!parsedTransform.ok) throw new Error(parsedTransform.error.message);
   const completeTransform = parsedTransform.value;
   const normalizedTransform = normalizeTransformForWrite(
@@ -77,6 +93,31 @@ export function createNode<Type extends NodeType>(
       transform: normalizedTransform,
     },
   };
+}
+
+/**
+ * Create an inheriting component instance.
+ *
+ * A frame's normal appearance collections are creation defaults for a new
+ * standalone frame. They must not be copied onto an instance: collection
+ * presence on an instance is reserved for explicit whole-collection overrides.
+ */
+export function createInstanceNode(init: CreateInstanceNodeInit): BaseNode {
+  const base = createNode('frame', {
+    transform: init.transform,
+    instance: {
+      componentSetId: init.componentSetId,
+      variantId: init.variantId,
+    },
+    instanceOverrides: { properties: [] },
+  });
+  const {
+    fills: _fills,
+    strokes: _strokes,
+    effects: _effects,
+    ...components
+  } = base.components;
+  return { ...base, components };
 }
 
 export function createImageNode(

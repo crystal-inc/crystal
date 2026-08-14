@@ -37,23 +37,24 @@
 
   --color-danger: var(--danger);
 
-  --color-canvas-bg: var(--canvas-bg);
   --color-canvas-dot: var(--canvas-dot);
   --color-white: var(--white);
 
-  /* Editor chrome — the flat, OPAQUE surfaces the docked desktop shell is
+  /* App chrome — the flat, OPAQUE surfaces the docked desktop shell is
      built from (shell frame, panel cards, control tiles, the inverted zoom
      module). Deliberately a separate family from `--surface-*`, which is the
      translucent glass stack: this chrome never frosts. */
-  --color-editor-shell: var(--editor-shell-bg);
-  --color-editor-surface: var(--editor-surface-bg);
-  --color-editor-control: var(--editor-control-bg);
-  --color-editor-control-hover: var(--editor-control-hover-bg);
-  --color-editor-row-hover: var(--editor-row-hover-bg);
-  --color-editor-inverted: var(--editor-inverted-bg);
-  --color-editor-inverted-foreground: var(--editor-inverted-fg);
-  --color-editor-ink: var(--editor-ink);
-  --color-editor-label-muted: var(--editor-label-muted);
+  --color-app-shell: var(--app-shell-bg);
+  --color-app-surface: var(--app-surface-bg);
+  --color-app-control: var(--app-control-bg);
+  --color-app-control-hover: var(--app-control-hover-bg);
+  --color-app-menu: var(--app-menu-fg);
+  --color-app-menu-selected: var(--app-menu-selected-bg);
+  --color-app-row-hover: var(--app-row-hover-bg);
+  --color-app-inverted: var(--app-inverted-bg);
+  --color-app-inverted-foreground: var(--app-inverted-foreground);
+  --color-app-ink: var(--app-ink);
+  --color-app-label-muted: var(--app-label-muted);
 
   --color-shadow-glow: var(--shadow-glow);
   --shadow-shadow-elevated: var(--shadow-elevated);
@@ -68,12 +69,13 @@
     ui-sans-serif, system-ui, 'Helvetica Neue', sans-serif;
   --font-display: 'Gabarito', 'Inter', ui-sans-serif, sans-serif;
 
-  /* UI text scale — 4 consolidated tiers, the SINGLE source for chrome font
+  /* UI text scale — 5 consolidated tiers, the SINGLE source for chrome font
      sizes. Tailwind v4 turns each `--text-*` into a `text-<name>` utility, so
      labels stay equal by using the token, NEVER a bespoke `text-[11px]`.
        caption       (10) ← 8, 9, 10          secondary / meta
        label         (11) ← 11                 field labels + body (default)
        section-label (12) ← 12, text-xs        section headers
+       menu-item     (13) ← navigation rows
        title         (14) ← 13, 14 (text-sm), 16   titles / buttons / emphasis
      Display tiers for the rare big text — also tokenised so no loose value ever
      leaks back in:
@@ -82,6 +84,7 @@
   --text-caption: 10px;
   --text-label: 11px;
   --text-section-label: 12px;
+  --text-menu-item: 14px;
   --text-title: 14px;
   --text-display: 24px;
   --text-display-lg: 64px;
@@ -129,8 +132,36 @@
   }
 }
 
-.native-macos {
-  --macos-titlebar-panel-inset: 42px;
+@keyframes app-shell-panel-enter {
+  from {
+    width: var(--app-shell-panel-entry-width);
+  }
+}
+
+.app-shell-panel-enter {
+  animation: app-shell-panel-enter 160ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes agent-context-bar-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.agent-context-bar-enter {
+  animation: agent-context-bar-enter 160ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell-panel-enter,
+  .agent-context-bar-enter {
+    animation: none;
+  }
 }
 
 .macos-titlebar-drag-region {
@@ -200,7 +231,6 @@
   --danger: #ef4444;
 
   /* Canvas */
-  --canvas-bg: #e8e9ee;
   --canvas-dot: #d3d3d3;
   --selection: #4f6ef7;
 
@@ -211,29 +241,56 @@
   --shadow-glow: rgba(99, 165, 255, 0.1);
   --shadow-elevated:
     0 8px 32px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(99, 165, 255, 0.08);
-  --editor-surface-shadow:
+  --app-surface-shadow:
     0 0 2px rgba(0, 0, 0, 0.05), 0 0 16px rgba(0, 0, 0, 0.045);
-  --editor-toolbar-active-bg: #f1f1f1;
+  --app-work-surface-shadow-tight: rgba(0, 0, 0, 0.05);
+  --app-work-surface-shadow-ambient: rgba(0, 0, 0, 0.045);
+  --app-work-surface-inset-shadow:
+    inset 0 0 2px var(--app-work-surface-shadow-tight),
+    inset 0 0 16px var(--app-work-surface-shadow-ambient);
+  --app-toolbar-active-bg: #f1f1f1;
+  --page-group-bg: var(--panel-input-bg);
+  --page-tab-hover-bg: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --page-tab-active-bg: var(--panel-bg);
+  --page-tab-active-edge: var(--panel-border);
+  --page-tab-selected-bg: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --page-tab-selected-edge: color-mix(
+    in srgb,
+    var(--foreground) 18%,
+    transparent
+  );
+  --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
+
+  /* Stored page-group palette for document/menu choices. The page strip stays
+     neutral and intentionally does not render these hues. */
+  --page-group-gray: #8a8a8e;
+  --page-group-blue: #3b82f6;
+  --page-group-green: #22a06b;
+  --page-group-yellow: #d4a017;
+  --page-group-orange: #e2703a;
+  --page-group-purple: #7c5bf5;
 
   /* Floating containers (`@repo/ui-kit/containers/FloatingContainer`) — the
      opaque cards that sit above the canvas. `inverted` is a contrast tone, not
      a theme: it stays dark here and light under `.dark`. */
-  --floating-bg: var(--editor-surface-bg);
+  --floating-bg: var(--app-surface-bg);
   --floating-fg: var(--foreground);
-  --floating-inverted-bg: var(--editor-inverted-bg);
-  --floating-inverted-fg: var(--editor-inverted-fg);
-  --floating-shadow: var(--editor-surface-shadow);
+  --floating-inverted-bg: var(--app-inverted-bg);
+  --floating-inverted-fg: var(--app-inverted-foreground);
+  --floating-shadow: var(--app-surface-shadow);
 
-  /* Editor chrome (light) — see the `--color-editor-*` block in @theme. */
-  --editor-shell-bg: #f8f8f8;
-  --editor-surface-bg: #ffffff;
-  --editor-control-bg: #f3f3f3;
-  --editor-control-hover-bg: #ededed;
-  --editor-row-hover-bg: #f0f0f0;
-  --editor-inverted-bg: #1f1f1f;
-  --editor-inverted-fg: #ffffff;
-  --editor-ink: #1f1f1f;
-  --editor-label-muted: #737373;
+  /* App chrome (light) — see the `--color-app-*` block in @theme. */
+  --app-shell-bg: #f2f2f2;
+  --app-surface-bg: #ffffff;
+  --app-control-bg: #f3f3f3;
+  --app-control-hover-bg: #ededed;
+  --app-menu-fg: #626262;
+  --app-menu-selected-bg: #e3e3e3;
+  --app-row-hover-bg: #f0f0f0;
+  --app-inverted-bg: #1f1f1f;
+  --app-inverted-foreground: #ffffff;
+  --app-ink: #1f1f1f;
+  --app-label-muted: #737373;
 
   /* Glass */
   --glass-bg: rgba(255, 255, 255, 0.55);
@@ -394,7 +451,6 @@
   --danger: #f87171;
 
   /* Canvas */
-  --canvas-bg: #0f0f14;
   --canvas-dot: rgba(255, 255, 255, 0.22);
   --selection: #6b8aff;
 
@@ -402,20 +458,45 @@
   --shadow-glow: rgba(99, 165, 255, 0.08);
   --shadow-elevated:
     0 8px 32px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(99, 165, 255, 0.06);
-  --editor-surface-shadow:
+  --app-surface-shadow:
     0 0 2px rgba(0, 0, 0, 0.3), 0 0 16px rgba(0, 0, 0, 0.22);
-  --editor-toolbar-active-bg: rgba(255, 255, 255, 0.08);
+  --app-work-surface-shadow-tight: rgba(0, 0, 0, 0.3);
+  --app-work-surface-shadow-ambient: rgba(0, 0, 0, 0.22);
+  --app-work-surface-inset-shadow:
+    inset 0 0 2px var(--app-work-surface-shadow-tight),
+    inset 0 0 16px var(--app-work-surface-shadow-ambient);
+  --app-toolbar-active-bg: rgba(255, 255, 255, 0.08);
+  --page-group-bg: var(--panel-input-bg);
+  --page-tab-hover-bg: color-mix(in srgb, var(--foreground) 4%, transparent);
+  --page-tab-active-bg: var(--panel-bg);
+  --page-tab-active-edge: var(--panel-border);
+  --page-tab-selected-bg: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --page-tab-selected-edge: color-mix(
+    in srgb,
+    var(--foreground) 18%,
+    transparent
+  );
+  --page-strip-feedback: color-mix(in srgb, var(--foreground) 55%, transparent);
 
-  /* Editor chrome (dark) — same roles, inverted ramp. */
-  --editor-shell-bg: #17171b;
-  --editor-surface-bg: #1f1f26;
-  --editor-control-bg: rgba(255, 255, 255, 0.06);
-  --editor-control-hover-bg: rgba(255, 255, 255, 0.1);
-  --editor-row-hover-bg: rgba(255, 255, 255, 0.08);
-  --editor-inverted-bg: #2b2b31;
-  --editor-inverted-fg: #ffffff;
-  --editor-ink: #eaedf3;
-  --editor-label-muted: rgba(234, 237, 243, 0.55);
+  --page-group-gray: #a1a1a6;
+  --page-group-blue: #6ba5ff;
+  --page-group-green: #4ac08a;
+  --page-group-yellow: #e5bb4a;
+  --page-group-orange: #f08a5c;
+  --page-group-purple: #9b7fff;
+
+  /* App chrome (dark) — same roles, inverted ramp. */
+  --app-shell-bg: #17171b;
+  --app-surface-bg: #1f1f26;
+  --app-control-bg: rgba(255, 255, 255, 0.06);
+  --app-control-hover-bg: rgba(255, 255, 255, 0.1);
+  --app-menu-fg: rgba(234, 237, 243, 0.68);
+  --app-menu-selected-bg: rgba(255, 255, 255, 0.18);
+  --app-row-hover-bg: rgba(255, 255, 255, 0.08);
+  --app-inverted-bg: #2b2b31;
+  --app-inverted-foreground: #ffffff;
+  --app-ink: #eaedf3;
+  --app-label-muted: rgba(234, 237, 243, 0.55);
 
   /* Glass */
   --glass-bg: rgba(255, 255, 255, 0.14);

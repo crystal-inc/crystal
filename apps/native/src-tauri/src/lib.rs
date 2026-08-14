@@ -10,15 +10,17 @@
 //! scene behind the transparent canvas hole.
 
 mod commands;
+mod detached_renderer;
 mod platform;
 mod plugin_artifact_store;
 mod plugin_network;
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
 
-use render_core::native_api::RenderHost;
+use render_core::native_api::{ExportTicket, RenderHost};
 use render_core::platform::metal::SendLayer;
 use render_core::render::Viewport;
 
@@ -29,12 +31,67 @@ pub(crate) struct AppState {
     /// the blocking read-back/`apply_deltas` commands can clone the handle into a
     /// `spawn_blocking` closure (off Tauri's main thread) without moving the
     /// non-`'static` `State` borrow.
-    pub(crate) host: Arc<Mutex<Option<RenderHost>>>,
+    pub(crate) host: Mutex<Option<Arc<RenderHost>>>,
+    pub(crate) detached_sessions: Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>>,
+    /// Tickets accepted by the render thread and awaiting an explicit
+    /// `await_export` call from the webview.
+    pub(crate) export_tickets: Arc<Mutex<HashMap<u32, ExportTicket>>>,
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
     pub(crate) main_layer: Mutex<Option<SendLayer>>,
     #[cfg(target_os = "macos")]
     pub(crate) toolbar_glass: Mutex<platform::macos::toolbar_glass::ToolbarGlassState>,
+}
+
+pub(crate) trait DetachedRegistryState<H: detached_renderer::registry::DetachedHost> {
+    fn detached_sessions(&self) -> &Arc<detached_renderer::DetachedRenderSessionRegistry<H>>;
+}
+
+impl DetachedRegistryState<RenderHost> for AppState {
+    fn detached_sessions(
+        &self,
+    ) -> &Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>> {
+        &self.detached_sessions
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn detached_sessions_for_boundary<H, S>(
+    state: &S,
+) -> Arc<detached_renderer::DetachedRenderSessionRegistry<H>>
+where
+    H: detached_renderer::registry::DetachedHost,
+    S: DetachedRegistryState<H>,
+{
+    Arc::clone(state.detached_sessions())
+}
+
+pub(crate) fn production_detached_sessions(
+) -> Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>> {
+    Arc::new(detached_renderer::DetachedRenderSessionRegistry::new(|| {
+        platform::apple::host::spawn_offscreen_render_host()
+            .map_err(|_| "detached-renderer: host-dead".to_owned())
+    }))
+}
+
+pub(crate) fn detached_sessions_for_app_state(
+    state: &AppState,
+) -> Arc<detached_renderer::DetachedRenderSessionRegistry<RenderHost>> {
+    Arc::clone(&state.detached_sessions)
+}
+
+fn should_shutdown_detached_sessions(label: &str, event: &tauri::WindowEvent) -> bool {
+    label == "main" && matches!(event, tauri::WindowEvent::Destroyed)
+}
+
+pub(crate) fn handle_detached_window_event<H, S>(state: &S, label: &str, event: &tauri::WindowEvent)
+where
+    H: detached_renderer::registry::DetachedHost,
+    S: DetachedRegistryState<H>,
+{
+    if should_shutdown_detached_sessions(label, event) {
+        state.detached_sessions().shutdown_all();
+    }
 }
 
 /// Rebuild the render-core surface to the canvas layer's current size.
@@ -69,8 +126,8 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
     };
     let Some((width, height)) = size else { return };
 
-    let host = state.host.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(host) = host.as_ref() {
+    let host = state.host.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(host) = host {
         let _ = host.resize_surface(width, height);
     }
 }
@@ -97,6 +154,17 @@ fn sync_canvas_surface(app: &tauri::AppHandle, scale: Option<f64>) {
 /// `RunEvent` — recorded as a follow-up, not built for the simulator-verified v1.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    #[cfg(feature = "e2e-runtime")]
+    for window in &mut context.config_mut().app.windows {
+        // A packaged E2E build changes frequently while keeping the production
+        // bundle identifier. A non-persistent store makes each launched test
+        // process read the assets embedded in that exact binary instead of a
+        // prior WKWebView network cache. Product builds retain their normal
+        // persistent store and application data.
+        window.incognito = true;
+    }
+
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e-webdriver")]
     let builder = builder
@@ -110,7 +178,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(AppState {
-            host: Arc::new(Mutex::new(None)),
+            host: Mutex::new(None),
+            detached_sessions: production_detached_sessions(),
+            export_tickets: Arc::new(Mutex::new(HashMap::new())),
             main_layer: Mutex::new(None),
             #[cfg(target_os = "macos")]
             toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
@@ -156,7 +226,8 @@ pub fn run() {
                 {
                     Ok(host) => {
                         let state = app.state::<AppState>();
-                        *state.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
+                        *state.host.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(Arc::new(host));
                         *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
                             Some(main_layer);
 
@@ -184,6 +255,20 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|_window, _event| {
+            handle_detached_window_event(
+                _window.app_handle().state::<AppState>().inner(),
+                _window.label(),
+                _event,
+            );
+
+            // Development and pre-macOS 26 releases use flattened fallbacks.
+            // macOS 26+ release bundles leave the layered asset untouched.
+            #[cfg(target_os = "macos")]
+            if let Some(theme) = platform::macos::app_icon::theme_change(_event) {
+                if let Err(error) = platform::macos::app_icon::apply(theme) {
+                    eprintln!("[glaze-native] application icon update failed: {error}");
+                }
+            }
             // Drive the surface from the OS resize, not the webview: WKWebView
             // withholds `resize` from page JS until the gesture ends, so a
             // JS-driven rebuild leaves the whole drag on a stale drawable.
@@ -201,16 +286,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            commands::apply_deltas,
             commands::frame_commit,
-            commands::set_chrome,
-            commands::set_viewport,
             commands::resize_surface,
-            commands::set_background,
-            commands::set_modifier,
-            commands::set_modifier_box,
-            commands::set_modifier_corner,
-            commands::clean_modifiers,
             commands::set_debug_tiles,
             commands::set_phantom_check,
             commands::register_font,
@@ -220,7 +297,10 @@ pub fn run() {
             commands::text_layout_snapshot,
             commands::read_frame_metrics,
             commands::sample_pixels,
-            commands::export_node,
+            commands::begin_export_node,
+            commands::begin_export_region,
+            commands::await_export,
+            commands::cancel_export,
             commands::export_node_pdf,
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
@@ -233,24 +313,87 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             platform::macos::sandbox::plugin_sandbox_execute,
             plugin_network::plugin_network_request,
+            detached_renderer::detached_renderer_create_session,
+            detached_renderer::detached_renderer_destroy_session,
+            detached_renderer::detached_renderer_register_font,
+            detached_renderer::detached_renderer_register_asset_rgba,
+            detached_renderer::detached_renderer_seal_resources,
+            detached_renderer::detached_renderer_resize_surface,
+            detached_renderer::detached_renderer_set_viewport,
+            detached_renderer::detached_renderer_set_background,
+            detached_renderer::detached_renderer_apply_deltas,
+            detached_renderer::detached_renderer_node_export_geometry,
+            detached_renderer::detached_renderer_wait_until_full,
+            detached_renderer::detached_renderer_export_node,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app_handle, event| {
+            // Tauri applies its configured development icon during its own
+            // Ready handling. Reapply the appearance-aware fallback afterward
+            // in development and pre-macOS 26 releases. Newer release bundles
+            // use Assets.car and are left untouched.
+            #[cfg(target_os = "macos")]
+            if platform::macos::app_icon::initial_update(&event) {
+                if let Some(window) = app_handle.get_webview_window("main") {
+                    match window.theme() {
+                        Ok(theme) => {
+                            if let Err(error) = platform::macos::app_icon::apply(theme) {
+                                eprintln!(
+                                    "[glaze-native] application icon update failed: {error}"
+                                );
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("[glaze-native] failed to read system theme: {error}");
+                        }
+                    }
+                } else {
+                    eprintln!("[glaze-native] main window missing during icon setup");
+                }
+            }
+
             // Explicit shutdown on process exit: take the host out of state and
             // stop + join its render thread. `shutdown()` is idempotent and Drop
             // remains the backstop, but draining here guarantees the render thread
             // is joined before the event loop tears the process down.
             if let tauri::RunEvent::Exit = event {
                 let state = app_handle.state::<AppState>();
+                state.detached_sessions.shutdown_all();
                 let host = state
                     .host
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .take();
-                if let Some(mut host) = host {
+                if let Some(host) = host {
                     host.shutdown();
                 }
+                state
+                    .export_tickets
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .clear();
             }
         });
+}
+
+#[cfg(test)]
+mod detached_window_lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn only_destroying_the_main_window_requests_detached_shutdown() {
+        assert!(should_shutdown_detached_sessions(
+            "main",
+            &tauri::WindowEvent::Destroyed,
+        ));
+        assert!(!should_shutdown_detached_sessions(
+            "preferences",
+            &tauri::WindowEvent::Destroyed,
+        ));
+        assert!(!should_shutdown_detached_sessions(
+            "main",
+            &tauri::WindowEvent::Focused(false),
+        ));
+    }
 }

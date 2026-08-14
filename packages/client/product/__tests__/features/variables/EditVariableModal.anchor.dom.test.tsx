@@ -9,7 +9,6 @@
  * and with the no-anchor fallback.
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, cleanup } from '@testing-library/react';
 import { EditVariableModal } from '@/features/variables/shared/components/EditVariableModal';
 import { renderWithDoc } from '../../_test-utils';

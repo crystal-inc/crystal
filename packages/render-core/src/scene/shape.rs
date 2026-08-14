@@ -7,8 +7,10 @@ use crate::delta::generated_layout_v2::{
     KIND_PATH, KIND_POLYGON, KIND_RECT, KIND_SECTION, KIND_SLICE, KIND_STAR, KIND_TEXT,
 };
 
-use super::paint_data::{BlendMode, Effect, Fill, ImageRef, PathData, PointsData, Stroke};
+use super::paint_data::{BlendMode, Effect, Fill, ImageRef, Paint, PathData, PointsData, Stroke};
 use crate::text::doc::TextData;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
 /// Supported node kinds. Maps from the `KIND_*` byte constants in the
 /// generated layout. An unknown kind value is a hard error upstream
@@ -40,15 +42,11 @@ pub enum Kind {
     /// children paint THROUGH — the container decisions are structure-driven
     /// (`children_of`), so no per-kind body work runs for it.
     Group,
-    /// A parametric regular polygon (task 4.3). Its contour is DERIVED by the
-    /// engine (`buildRadialContour`) and transported through the path section —
-    /// render-core never re-derives the vertices/radii/smoothing. It renders
-    /// exactly like `Path` (its `Shape::path` carries the closed contour); the
-    /// distinct kind is kept only so the wire round-trips its identity.
+    /// A parametric regular polygon. Its validated parameters live in
+    /// `Shape::radial`; render-core derives the contour from the effective box.
     Polygon,
-    /// A parametric star (task 4.3). Same as `Polygon` — a derived contour in
-    /// the path section — but with interleaved inner vertices. Renders through
-    /// the path silhouette; the kind is preserved for round-trip fidelity.
+    /// A parametric star. Same as `Polygon`, with an inner-radius ratio that
+    /// interleaves one inner anchor between each outer anchor.
     Star,
 }
 
@@ -75,6 +73,18 @@ impl Kind {
     }
 }
 
+/// Validated parametric inputs for a polygon or star silhouette.
+///
+/// `inner_ratio == None` selects a regular polygon. `Some(ratio)` interleaves
+/// one inner anchor between each pair of outer anchors. The delta reader
+/// attaches this scene-owned model to `Shape`, and the radial geometry kernel
+/// consumes the same type so no render-local duplicate can drift from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RadialShapeData {
+    pub point_count: u16,
+    pub inner_ratio: Option<f32>,
+}
+
 /// One instance component-property VALUE (B.1a — CP component-properties). The
 /// wire carries the value's kind byte so the reader round-trips all three
 /// property flavors even though only `Bool` is READ by the paint walk today:
@@ -95,6 +105,88 @@ pub enum PropValue {
     Ref(u32),
 }
 
+/// Canonical per-instance values projected onto source nodes while painting an
+/// instance's active variant. The source tree remains immutable; records are a
+/// compact read lens keyed by the source node's interned id.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InstanceOverrides {
+    pub hash: u64,
+    pub records: Vec<InstanceNodeOverride>,
+}
+
+pub fn scoped_instance_override_hash(hash: u64, scope: &[u32]) -> u64 {
+    if scope.is_empty() {
+        return hash;
+    }
+    let mut hasher = DefaultHasher::new();
+    "instance-override-scope".hash(&mut hasher);
+    hash.hash(&mut hasher);
+    scope.hash(&mut hasher);
+    let scoped = hasher.finish();
+    if scoped == 0 {
+        1
+    } else {
+        scoped
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct InstanceNodeOverride {
+    pub source_id: u32,
+    pub scope: Vec<u32>,
+    pub core_mask: u16,
+    pub section_mask: u16,
+    pub opacity: f32,
+    pub visible: bool,
+    pub clip_content: bool,
+    pub blend_mode: BlendMode,
+    pub instance_variant: Option<u32>,
+    pub corner_radius: [f32; 4],
+    pub corner_smoothing: f32,
+    pub width: f32,
+    pub height: f32,
+    pub fills: Vec<Fill>,
+    pub strokes: Vec<Stroke>,
+    pub effects: Vec<Effect>,
+    pub points: Option<PointsData>,
+    pub path: Option<PathData>,
+    pub radial: Option<RadialShapeData>,
+    pub image: Option<ImageRef>,
+    pub text: Option<TextData>,
+    pub component_prop_refs: Option<[Option<u32>; 3]>,
+    pub component_props: Option<Vec<(u32, PropValue)>>,
+}
+
+impl Default for InstanceNodeOverride {
+    fn default() -> Self {
+        Self {
+            source_id: 0,
+            scope: Vec::new(),
+            core_mask: 0,
+            section_mask: 0,
+            opacity: 1.0,
+            visible: true,
+            clip_content: false,
+            blend_mode: BlendMode::Normal,
+            instance_variant: None,
+            corner_radius: [0.0; 4],
+            corner_smoothing: 0.0,
+            width: 0.0,
+            height: 0.0,
+            fills: Vec::new(),
+            strokes: Vec::new(),
+            effects: Vec::new(),
+            points: None,
+            path: None,
+            radial: None,
+            image: None,
+            text: None,
+            component_prop_refs: None,
+            component_props: None,
+        }
+    }
+}
+
 /// A single mirrored shape. `parent == 0` means root (no parent).
 ///
 /// Paint sections (`fills` / `strokes` / `effects` / `points` / `path` /
@@ -110,6 +202,14 @@ pub struct Shape {
     pub w: f32,
     pub h: f32,
     pub rotation: f32,
+    /// Deviation of the Y axis from perpendicular, in DEGREES (0 = a rectangle).
+    /// The X axis is `(cos θ, sin θ)` and the Y axis is
+    /// `(cos(θ + 90° − skew), sin(θ + 90° − skew))` — both UNIT vectors, so
+    /// `w`/`h` are the parallelogram's SIDE LENGTHS. The engine rejects
+    /// `|skew| >= 90°` at every persistence boundary, so this side may assume
+    /// the local matrix is invertible. Consumed ONLY through
+    /// `render::transform::local_matrix` / `scene::shapes_pool::local_affine`.
+    pub skew: f32,
     pub opacity: f32,
     pub visible: bool,
     pub clip_content: bool,
@@ -121,9 +221,18 @@ pub struct Shape {
     pub fills: Vec<Fill>,
     pub strokes: Vec<Stroke>,
     pub effects: Vec<Effect>,
+    /// Presence mask for appearance sections carried by an INSTANCE. Unlike an
+    /// ordinary shape, an instance uses these vectors as a read-only override
+    /// payload for its active variant root. Presence matters independently of
+    /// item count: an emitted zero-count section is an explicit empty override.
+    /// Only the fills/strokes/effects section bits may be set here.
+    pub instance_appearance_overrides: u16,
     /// Polyline data — line/arrow kinds only.
     pub points: Option<PointsData>,
     pub path: Option<PathData>,
+    /// Validated polygon/star parameters. Present only for those two kinds;
+    /// authored paths remain exclusively in `path`.
+    pub radial: Option<RadialShapeData>,
     pub image: Option<ImageRef>,
     /// Decoded text container — `text` kind only; `None` for every other kind.
     pub text: Option<TextData>,
@@ -149,6 +258,25 @@ pub struct Shape {
     /// `visible` ref against these; `props_hash` (the snapshot cache key) is a
     /// stable digest of the REFERENCED subset (see `snapshot_variants`).
     pub component_props: Option<Vec<(u32, PropValue)>>,
+    /// Descendant-aware canonical override lens for this instance. The hash is
+    /// the deterministic digest authored by Engine and participates in the
+    /// snapshot cache identity; records carry effective values for exactly the
+    /// source nodes and fields named by their masks.
+    pub instance_overrides: Option<InstanceOverrides>,
+}
+
+impl Shape {
+    pub fn visible_image_refs(&self) -> impl Iterator<Item = &ImageRef> {
+        self.image.iter().chain(self.fills.iter().filter_map(|fill| {
+            if !fill.visible {
+                return None;
+            }
+            match &fill.paint {
+                Paint::Image { image } => Some(image),
+                _ => None,
+            }
+        }))
+    }
 }
 
 #[cfg(test)]
@@ -159,8 +287,8 @@ mod tests {
     #[test]
     fn polygon_and_star_kind_bytes_map_to_their_variants() {
         // Task 4.3 — the wire carries polygon=13 / star=14; the reader must map
-        // them (never fail-fast as UnknownKind) so their transported contour is
-        // decoded and rendered like a path.
+        // them (never fail-fast as UnknownKind) so their radial parameters can
+        // be decoded and rendered by the radial builder.
         assert_eq!(Kind::from_byte(KIND_POLYGON), Some(Kind::Polygon));
         assert_eq!(Kind::from_byte(KIND_STAR), Some(Kind::Star));
         // Sanity: the existing path kind is unchanged.
@@ -182,6 +310,7 @@ impl Default for Shape {
             w: 0.0,
             h: 0.0,
             rotation: 0.0,
+            skew: 0.0,
             opacity: 1.0,
             visible: true,
             clip_content: false,
@@ -192,13 +321,16 @@ impl Default for Shape {
             fills: Vec::new(),
             strokes: Vec::new(),
             effects: Vec::new(),
+            instance_appearance_overrides: 0,
             points: None,
             path: None,
+            radial: None,
             image: None,
             text: None,
             instance_variant: None,
             component_prop_refs: None,
             component_props: None,
+            instance_overrides: None,
         }
     }
 }

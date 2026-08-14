@@ -1,12 +1,13 @@
 import { useMemo } from 'react';
 import type { ExportSetting } from '@repo/engine/nodes';
-import { useSceneNode } from '@/features/editor/core/stores/scene';
-import { setExportSettings } from '@/features/editor/core/operations/exportSettings';
 import { runExport } from '@/features/editor/core/operations/runExport';
-import { reportOpFailure } from '@/features/editor/core/operations/reportOpFailure';
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import { useEditSelection } from './useEditSelection';
+import { PROPERTY_TARGET } from '../propertyTargets';
 
 /** A fresh export row — PNG @1× with no suffix (the common design-tool default). */
-function makeDefaultExportSetting(): ExportSetting {
+export function makeDefaultExportSetting(): ExportSetting {
   return { format: 'png', scale: 1, suffix: '', contentsOnly: true };
 }
 
@@ -19,9 +20,10 @@ function makeDefaultExportSetting(): ExportSetting {
  * then write the whole thing. `runExport(setting)` resolves the format to the
  * SVG serializer (X1) or the render-core raster channel (X2) and downloads.
  */
-export function useExportSettings(ids: readonly string[]) {
-  const nodeId = ids[0] ?? '';
-  const node = useSceneNode(nodeId);
+export function useExportSettings(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const primary = targets[0];
+  const node = primary?.node;
 
   const settings = useMemo(
     () => node?.components.exportSettings?.settings ?? [],
@@ -29,18 +31,25 @@ export function useExportSettings(ids: readonly string[]) {
   );
 
   const write = (next: ExportSetting[]) => {
-    if (!nodeId) return;
-    reportOpFailure(setExportSettings({ nodeId, settings: next }), 'Update export settings');
+    edit('Update export settings', ({ target }) =>
+      createSetPropertyIntent(target, PROPERTY_TARGET.exportSettings, next),
+    );
   };
 
   return {
     settings,
     addExport: () => write([...settings, makeDefaultExportSetting()]),
-    updateExport: (index: number, patch: Partial<ExportSetting>) =>
-      write(settings.map((s, i) => (i === index ? { ...s, ...patch } : s))),
-    removeExport: (index: number) => write(settings.filter((_, i) => i !== index)),
+    updateExport: (index: number, patch: Partial<ExportSetting>) => {
+      const current =
+        settings.length > 0 ? settings : [makeDefaultExportSetting()];
+      write(current.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+    },
+    removeExport: (index: number) =>
+      write(settings.filter((_, i) => i !== index)),
     runExport: (setting: ExportSetting) => {
-      if (nodeId) void runExport({ nodeId, setting });
+      if (primary?.target.kind === 'node') {
+        void runExport({ nodeId: primary.target.nodeId, setting });
+      }
     },
   };
 }

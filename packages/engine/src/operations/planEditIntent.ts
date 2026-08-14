@@ -1,0 +1,785 @@
+import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
+import {
+  getPropertyDefinition,
+  materializePropertyOverrideOnNode,
+  materializePropertyValueOnNode,
+  propertyOverrideValuesEqual,
+  resolveEditDecision,
+  serializePropertyOverrideValue,
+} from '../nodes/propertySchema/accessors';
+import { NODE_PROPERTY_SCHEMA } from '../nodes/propertySchema/schema';
+import type {
+  EditDecision,
+  PropertyTarget,
+} from '../nodes/propertySchema/types';
+import type { BaseNode, NodeComponents, ValueSource } from '../nodes/types';
+import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
+import type {
+  InstancePropertyOverride,
+  SerializedPropertyValue,
+} from '../scene/componentIdentity';
+import {
+  getInstancePropertyOverride,
+  setInstancePropertyOverride,
+} from '../scene/instanceOverrideStorage';
+import { resolveInstanceCollectionItemsFromSource } from '../scene/instanceAppearance';
+import { isInstanceRootOverrideProperty } from '../scene/instanceOverrideGroups';
+import {
+  resolveSceneTarget,
+  type ResolvedSceneTarget,
+  type ResolveSceneTargetInput,
+} from '../scene/resolveSceneTarget';
+import type { CollectionItem, CollectionKey } from '../scene/SceneGraphLike';
+import type {
+  CollectionEditIntent,
+  BindingEditIntent,
+  EditIntent,
+  SetPropertyIntent,
+  SetStructureIntent,
+} from './editIntents';
+import {
+  planInstanceSourceSwitch,
+  planVariantSwitch,
+  type PlannedInstanceSourceSwitchWrite,
+} from './planVariantSwitch';
+import { sceneTargetKey } from '../scene/targets';
+import {
+  bindingTargetKey,
+  bindingTargetToPropertyTarget,
+} from '../variables/binding/targets';
+
+export interface EditIntentPlanningContext extends Omit<
+  ResolveSceneTargetInput,
+  'target'
+> {
+  readonly readOnly?: boolean;
+}
+
+export type PlannedPropertyWrite =
+  | {
+      readonly kind: 'node-property';
+      readonly nodeId: string;
+      readonly property: PropertyTarget;
+      readonly value: SerializedPropertyValue;
+    }
+  | {
+      readonly kind: 'node-structure';
+      readonly nodeId: string;
+    }
+  | {
+      readonly kind: 'instance-property-override';
+      readonly instanceId: string;
+      readonly override: InstancePropertyOverride;
+      readonly properties: readonly InstancePropertyOverride[];
+    }
+  | {
+      readonly kind: 'node-binding';
+      readonly nodeId: string;
+      readonly bindingKey: string;
+      readonly sources: NonNullable<NodeComponents['valueSources']>['sources'];
+    }
+  | PlannedInstanceSourceSwitchWrite;
+
+export interface PlannedEditIntent {
+  readonly intent: EditIntent;
+  readonly property: PropertyTarget;
+  readonly effectiveNode: BaseNode;
+  readonly write: PlannedPropertyWrite;
+}
+
+export type PlanEditIntentResult =
+  | {
+      readonly ok: true;
+      readonly decision: { readonly enabled: true };
+      readonly plan: PlannedEditIntent | null;
+    }
+  | {
+      readonly ok: false;
+      readonly decision: Extract<EditDecision, { readonly enabled: false }>;
+    };
+
+export class EditIntentRejectedError extends Error {
+  readonly decision: Extract<EditDecision, { readonly enabled: false }>;
+  readonly intent: EditIntent;
+
+  constructor(
+    intent: EditIntent,
+    decision: Extract<EditDecision, { readonly enabled: false }>,
+  ) {
+    super(`Edit intent rejected: ${decision.reason}`);
+    this.name = 'EditIntentRejectedError';
+    this.intent = intent;
+    this.decision = decision;
+  }
+}
+
+export type PlanEditIntentsResult =
+  | {
+      readonly ok: true;
+      readonly plans: readonly PlannedEditIntent[];
+    }
+  | {
+      readonly ok: false;
+      readonly intent: EditIntent;
+      readonly decision: Extract<EditDecision, { readonly enabled: false }>;
+    };
+
+const COLLECTION_PROPERTIES = {
+  fills: {
+    kind: 'component-field',
+    component: 'fills',
+    path: ['fills'],
+  },
+  strokes: {
+    kind: 'component-field',
+    component: 'strokes',
+    path: ['strokes'],
+  },
+  effects: {
+    kind: 'component-field',
+    component: 'effects',
+    path: ['effects'],
+  },
+} as const satisfies Record<CollectionKey, PropertyTarget>;
+
+/** Resolve policy and turn one semantic intent into its canonical pure write. */
+export function planEditIntent(
+  context: EditIntentPlanningContext,
+  intent: EditIntent,
+): PlanEditIntentResult {
+  const resolved = resolveSceneTarget({
+    pageId: context.pageId,
+    graph: context.graph,
+    components: context.components,
+    target: intent.target,
+  });
+  if (resolved === undefined) return unsupported();
+  return planResolvedIntent(context, intent, resolved);
+}
+
+function planResolvedIntent(
+  context: EditIntentPlanningContext,
+  intent: EditIntent,
+  resolved: ResolvedSceneTarget,
+  effectiveNode = resolved.node,
+): PlanEditIntentResult {
+  if (intent.kind === 'switch-component') {
+    return planInstanceSourceSwitch({
+      pageId: context.pageId,
+      graph: context.graph,
+      components: context.components,
+      ...(context.readOnly === undefined ? {} : { readOnly: context.readOnly }),
+      intent,
+      resolved,
+      effectiveNode,
+    });
+  }
+  if (intent.kind === 'switch-variant') {
+    return planVariantSwitch({
+      pageId: context.pageId,
+      graph: context.graph,
+      components: context.components,
+      ...(context.readOnly === undefined ? {} : { readOnly: context.readOnly }),
+      intent,
+      resolved,
+      effectiveNode,
+    });
+  }
+  if (intent.kind === 'set-property') {
+    return planSetPropertyIntent(context, intent, resolved, effectiveNode);
+  }
+  if (intent.kind === 'set-structure') {
+    return planSetStructureIntent(context, intent, effectiveNode);
+  }
+  if (intent.kind === 'clear-binding' || intent.kind === 'set-binding-source') {
+    return planBindingIntent(context, intent, resolved, effectiveNode);
+  }
+  return planCollectionIntent(context, intent, resolved, effectiveNode);
+}
+
+function planSetStructureIntent(
+  context: EditIntentPlanningContext,
+  intent: SetStructureIntent,
+  effectiveNode: BaseNode,
+): PlanEditIntentResult {
+  const definition = getPropertyDefinition(intent.property);
+  if (definition.kind !== 'structural') return unsupported();
+  const decision = resolveEditDecision({
+    property: intent.property,
+    targets: [
+      {
+        target: intent.target,
+        node: effectiveNode,
+        ...(context.readOnly === undefined
+          ? {}
+          : { readOnly: context.readOnly }),
+      },
+    ],
+  });
+  if (!decision.enabled) return { ok: false, decision };
+  if (intent.target.kind !== 'node') return unsupported();
+  const value = cloneCanonicalJson(intent.value);
+  const current = readPropertyValue(effectiveNode, intent.property);
+  if (canonicalJsonStringify(current) === canonicalJsonStringify(value)) {
+    return { ok: true, decision, plan: null };
+  }
+  return {
+    ok: true,
+    decision,
+    plan: {
+      intent,
+      property: intent.property,
+      effectiveNode: materializePropertyValueOnNode(
+        effectiveNode,
+        intent.property,
+        value,
+      ),
+      write: {
+        kind: 'node-structure',
+        nodeId: intent.target.nodeId,
+      },
+    },
+  };
+}
+
+function planBindingIntent(
+  context: EditIntentPlanningContext,
+  intent: BindingEditIntent,
+  resolved: ResolvedSceneTarget,
+  effectiveNode: BaseNode,
+): PlanEditIntentResult {
+  const property = bindingTargetToPropertyTarget(intent.binding);
+  const decision = resolveEditDecision({
+    property,
+    targets: [
+      {
+        target: intent.target,
+        node: effectiveNode,
+        ...(context.readOnly === undefined
+          ? {}
+          : { readOnly: context.readOnly }),
+      },
+    ],
+  });
+  if (!decision.enabled) return { ok: false, decision };
+
+  const bindingKey = bindingTargetKey(intent.binding);
+  const writesInstanceOverride =
+    resolved.rootInstance !== undefined &&
+    isInstanceRootOverrideProperty(property);
+  if (intent.target.kind === 'node' && !writesInstanceOverride) {
+    const current = effectiveNode.components.valueSources?.sources ?? {};
+    const nextSource =
+      intent.kind === 'clear-binding' ? undefined : intent.source;
+    const currentSource = current[bindingKey];
+    const unchanged =
+      nextSource === undefined
+        ? currentSource === undefined
+        : currentSource !== undefined &&
+          canonicalJsonStringify(currentSource) ===
+            canonicalJsonStringify(nextSource);
+    if (unchanged) {
+      return { ok: true, decision, plan: null };
+    }
+    const sources = { ...current };
+    if (nextSource === undefined) delete sources[bindingKey];
+    else sources[bindingKey] = nextSource;
+    return {
+      ok: true,
+      decision,
+      plan: {
+        intent,
+        property,
+        effectiveNode: {
+          ...effectiveNode,
+          components: {
+            ...effectiveNode.components,
+            valueSources: { sources },
+          },
+        },
+        write: {
+          kind: 'node-binding',
+          nodeId: intent.target.nodeId,
+          bindingKey,
+          sources,
+        },
+      },
+    };
+  }
+
+  const rootInstance = resolved.rootInstance;
+  if (rootInstance === undefined) return unsupported();
+  const overrides = rootInstance.components.instanceOverrides?.properties ?? [];
+  const existing = getInstancePropertyOverride(
+    overrides,
+    resolved.layerPath,
+    property,
+  );
+  const inheritedBinding =
+    resolved.sourceNode.components.valueSources?.sources[bindingKey];
+  if (
+    intent.kind === 'clear-binding' &&
+    inheritedBinding === undefined &&
+    (existing?.value.kind !== 'value' ||
+      existing.value.valueSource === undefined)
+  ) {
+    return { ok: true, decision, plan: null };
+  }
+  const value = readPropertyValue(effectiveNode, property);
+  return planPropertyValue(
+    context,
+    intent,
+    property,
+    value,
+    resolved,
+    effectiveNode,
+    intent.kind === 'set-binding-source' ? intent.source : undefined,
+    false,
+  );
+}
+
+function planSetPropertyIntent(
+  context: EditIntentPlanningContext,
+  intent: SetPropertyIntent,
+  resolved: ResolvedSceneTarget,
+  effectiveNode: BaseNode,
+): PlanEditIntentResult {
+  const definition = getPropertyDefinition(intent.property);
+  if (
+    definition.kind !== 'property' &&
+    definition.kind !== 'dynamic-record' &&
+    definition.kind !== 'text-document'
+  ) {
+    return unsupported();
+  }
+  return planPropertyValue(
+    context,
+    intent,
+    intent.property,
+    intent.value,
+    resolved,
+    effectiveNode,
+  );
+}
+
+function planCollectionIntent(
+  context: EditIntentPlanningContext,
+  intent: CollectionEditIntent,
+  resolved: ResolvedSceneTarget,
+  effectiveNode: BaseNode,
+): PlanEditIntentResult {
+  const base = withEffectiveCollectionSource(
+    context,
+    resolved,
+    effectiveNode,
+    intent.collection,
+  );
+  const current = collectionItems(
+    base.components[intent.collection],
+    intent.collection,
+  );
+  if (base.components[intent.collection] === undefined) return unsupported();
+
+  const next = applyCollectionIntent(current, intent);
+  if (next === null || collectionValuesEqual(current, next)) {
+    const decision = collectionDecision(context, intent, base);
+    return decision.enabled
+      ? { ok: true, decision, plan: null }
+      : { ok: false, decision };
+  }
+  const property = COLLECTION_PROPERTIES[intent.collection];
+  return planPropertyValue(context, intent, property, next, resolved, base);
+}
+
+function collectionDecision(
+  context: EditIntentPlanningContext,
+  intent: CollectionEditIntent,
+  node: BaseNode,
+): EditDecision {
+  return resolveEditDecision({
+    property: COLLECTION_PROPERTIES[intent.collection],
+    targets: [
+      {
+        target: intent.target,
+        node,
+        ...(context.readOnly === undefined
+          ? {}
+          : { readOnly: context.readOnly }),
+      },
+    ],
+  });
+}
+
+function planPropertyValue(
+  context: EditIntentPlanningContext,
+  intent: EditIntent,
+  property: PropertyTarget,
+  value: unknown,
+  resolved: ResolvedSceneTarget,
+  baseNode: BaseNode,
+  valueSource?: ValueSource,
+  skipWhenValueMatches = true,
+): PlanEditIntentResult {
+  const decision = resolveEditDecision({
+    property,
+    targets: [
+      {
+        target: intent.target,
+        node: baseNode,
+        ...(context.readOnly === undefined
+          ? {}
+          : { readOnly: context.readOnly }),
+      },
+    ],
+  });
+  if (!decision.enabled) return { ok: false, decision };
+
+  const serialized = serializePropertyOverrideValue(
+    property,
+    value as never,
+    valueSource,
+  ) as SerializedPropertyValue;
+  const materializedNode = materializePropertyOverrideOnNode(
+    baseNode,
+    property,
+    serialized,
+  );
+  if (skipWhenValueMatches) {
+    const unchanged =
+      property.kind === 'text-field'
+        ? textDocumentsEqual(baseNode, materializedNode)
+        : propertyOverrideValuesEqual(
+            property,
+            serializePropertyOverrideValue(
+              property,
+              readPropertyValue(baseNode, property) as never,
+            ) as SerializedPropertyValue,
+            serialized,
+          );
+    if (unchanged) {
+      return { ok: true, decision, plan: null };
+    }
+  }
+
+  const writesInstanceOverride =
+    resolved.rootInstance !== undefined &&
+    isInstanceRootOverrideProperty(property);
+  // A direct node property write and its binding metadata are two independent
+  // storage mutations. Keep the binding in the provisional view until an
+  // explicit binding intent changes it; otherwise a following clear-binding
+  // intent is incorrectly optimized away even though the property write does
+  // not persist the materializer's valueSources side effect.
+  const effectiveNode =
+    intent.target.kind === 'node' && !writesInstanceOverride
+      ? withPreservedValueSources(materializedNode, baseNode)
+      : materializedNode;
+  if (intent.target.kind === 'node' && !writesInstanceOverride) {
+    return {
+      ok: true,
+      decision,
+      plan: {
+        intent,
+        property,
+        effectiveNode,
+        write: {
+          kind: 'node-property',
+          nodeId: intent.target.nodeId,
+          property,
+          value: serialized,
+        },
+      },
+    };
+  }
+
+  const rootInstance = resolved.rootInstance;
+  if (rootInstance === undefined) return unsupported();
+  const override = {
+    layerPath: resolved.layerPath,
+    property,
+    value: serialized,
+  } as InstancePropertyOverride;
+  const properties = setInstancePropertyOverride(
+    rootInstance.components.instanceOverrides?.properties ?? [],
+    override,
+  );
+
+  return {
+    ok: true,
+    decision,
+    plan: {
+      intent,
+      property,
+      effectiveNode,
+      write: {
+        kind: 'instance-property-override',
+        instanceId: rootInstance.id,
+        override,
+        properties,
+      },
+    },
+  };
+}
+
+function textDocumentsEqual(left: BaseNode, right: BaseNode): boolean {
+  const leftDoc = left.components.text?.doc;
+  const rightDoc = right.components.text?.doc;
+  if (leftDoc === undefined || rightDoc === undefined) return false;
+  return (
+    canonicalJsonStringify(textFragmentToPmJson(leftDoc)) ===
+    canonicalJsonStringify(textFragmentToPmJson(rightDoc))
+  );
+}
+
+function withPreservedValueSources(node: BaseNode, source: BaseNode): BaseNode {
+  const components = { ...node.components };
+  const valueSources = source.components.valueSources;
+  if (valueSources === undefined) delete components.valueSources;
+  else components.valueSources = valueSources;
+  return { ...node, components };
+}
+
+function withEffectiveCollectionSource(
+  context: EditIntentPlanningContext,
+  resolved: ResolvedSceneTarget,
+  node: BaseNode,
+  collection: CollectionKey,
+): BaseNode {
+  if (node.components[collection] !== undefined) return node;
+  const inheritedItems =
+    resolved.target.kind === 'node'
+      ? resolveInstanceCollectionItemsFromSource(
+          context,
+          resolved.sourceNode,
+          collection,
+        )
+      : undefined;
+  const inherited =
+    inheritedItems === undefined
+      ? undefined
+      : collectionComponent(collection, inheritedItems);
+  const component = inherited ?? NODE_PROPERTY_SCHEMA[collection].create?.();
+  return component === undefined
+    ? node
+    : {
+        ...node,
+        components: { ...node.components, [collection]: component },
+      };
+}
+
+function collectionComponent<Key extends CollectionKey>(
+  key: Key,
+  items: readonly CollectionItem<Key>[],
+): NonNullable<NodeComponents[Key]> {
+  return { [key]: items } as unknown as NonNullable<NodeComponents[Key]>;
+}
+
+function applyCollectionIntent<Key extends CollectionKey>(
+  current: readonly CollectionItem<Key>[],
+  intent: Extract<CollectionEditIntent, { readonly collection: Key }>,
+): readonly CollectionItem<Key>[] | null {
+  switch (intent.kind) {
+    case 'update-collection-item': {
+      const index = collectionItemIndex(
+        current,
+        intent.itemId,
+        intent.itemIndex,
+      );
+      if (index < 0) return null;
+      const existing = current[index]!;
+      const updated = { ...existing, ...intent.changes } as CollectionItem<Key>;
+      if (collectionItemValuesEqual(existing, updated)) return null;
+      const next = [...current];
+      next[index] = {
+        ...updated,
+        referenceId: existing.referenceId ?? intent.itemId,
+      };
+      return next;
+    }
+    case 'insert-collection-item': {
+      const index = Math.max(
+        0,
+        Math.min(intent.index ?? current.length, current.length),
+      );
+      const next = [...current];
+      next.splice(index, 0, {
+        ...intent.item,
+        referenceId: intent.itemId,
+      } as CollectionItem<Key>);
+      return next;
+    }
+    case 'remove-collection-item': {
+      const index = collectionItemIndex(
+        current,
+        intent.itemId,
+        intent.itemIndex,
+      );
+      if (index < 0) return null;
+      return current.filter((_, itemIndex) => itemIndex !== index);
+    }
+    case 'replace-collection':
+      return cloneCanonicalJson(intent.items) as readonly CollectionItem<Key>[];
+  }
+}
+
+function collectionItemIndex<Key extends CollectionKey>(
+  items: readonly CollectionItem<Key>[],
+  itemId: string,
+  itemIndex: number | undefined,
+): number {
+  const stableIndex = items.findIndex((item) => item.referenceId === itemId);
+  if (stableIndex >= 0) return stableIndex;
+  if (itemIndex === undefined) return -1;
+  const hinted = items[itemIndex];
+  return hinted !== undefined && hinted.referenceId === undefined
+    ? itemIndex
+    : -1;
+}
+
+function collectionValuesEqual<Key extends CollectionKey>(
+  left: readonly CollectionItem<Key>[],
+  right: readonly CollectionItem<Key>[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => collectionItemValuesEqual(item, right[index]!))
+  );
+}
+
+function collectionItemValuesEqual<Key extends CollectionKey>(
+  left: CollectionItem<Key>,
+  right: CollectionItem<Key>,
+): boolean {
+  const { referenceId: _leftId, ...leftValue } = left;
+  const { referenceId: _rightId, ...rightValue } = right;
+  return (
+    canonicalJsonStringify(leftValue) === canonicalJsonStringify(rightValue)
+  );
+}
+
+function collectionItems<Key extends CollectionKey>(
+  component: NodeComponents[Key],
+  key: Key,
+): readonly CollectionItem<Key>[] {
+  const value = (component as Record<string, unknown> | undefined)?.[key];
+  return Array.isArray(value) ? (value as readonly CollectionItem<Key>[]) : [];
+}
+
+function readPropertyValue(node: BaseNode, property: PropertyTarget): unknown {
+  switch (property.kind) {
+    case 'node-field':
+      return node.name;
+    case 'component-field': {
+      const component = node.components[property.component];
+      if (component === undefined) return undefined;
+      const [field, nestedField] = property.path;
+      const value = Reflect.get(component, field);
+      return nestedField === undefined || value === undefined || value === null
+        ? value
+        : Reflect.get(value, nestedField);
+    }
+    case 'collection-item-field': {
+      const items = collectionItems(
+        node.components[property.component],
+        property.component,
+      );
+      const item = items.find(
+        (candidate) => candidate.referenceId === property.itemId,
+      );
+      if (item === undefined) return undefined;
+      const value = Reflect.get(item, property.field);
+      return 'subField' in property && value !== undefined && value !== null
+        ? Reflect.get(value, property.subField)
+        : value;
+    }
+    case 'text-field':
+      return undefined;
+  }
+}
+
+function unsupported(): PlanEditIntentResult {
+  return {
+    ok: false,
+    decision: { enabled: false, reason: 'unsupported' },
+  };
+}
+
+/**
+ * Plan one atomic edit batch and compose repeated writes to the same logical
+ * target or root instance. No partial plan escapes when any intent is rejected.
+ */
+export function planEditIntents(
+  context: EditIntentPlanningContext,
+  intents: readonly EditIntent[],
+): PlanEditIntentsResult {
+  const provisional: PlannedEditIntent[] = [];
+  const effectiveByTarget = new Map<string, BaseNode>();
+  const projectionByInstance = new Map<
+    string,
+    NonNullable<ResolveSceneTargetInput['projection']>
+  >();
+  for (const intent of intents) {
+    const instanceId =
+      intent.target.kind === 'instance-layer'
+        ? intent.target.instanceId
+        : intent.target.nodeId;
+    const projection = projectionByInstance.get(instanceId);
+    const resolved = resolveSceneTarget({
+      pageId: context.pageId,
+      graph: context.graph,
+      components: context.components,
+      target: intent.target,
+      ...(projection === undefined ? {} : { projection }),
+    });
+    if (resolved === undefined) {
+      return {
+        ok: false,
+        intent,
+        decision: { enabled: false, reason: 'unsupported' },
+      };
+    }
+    const key = sceneTargetKey(intent.target);
+    const result = planResolvedIntent(
+      context,
+      intent,
+      resolved,
+      effectiveByTarget.get(key) ?? resolved.node,
+    );
+    if (!result.ok) {
+      return { ok: false, intent, decision: result.decision };
+    }
+    if (result.plan === null) continue;
+    provisional.push(result.plan);
+    effectiveByTarget.set(key, result.plan.effectiveNode);
+    if (result.plan.write.kind === 'instance-source-switch') {
+      const previous =
+        projectionByInstance.get(result.plan.write.rootInstanceId) ?? {};
+      projectionByInstance.set(result.plan.write.rootInstanceId, {
+        ...(result.plan.write.rootComponentSetId === undefined
+          ? previous.rootComponentSetId === undefined
+            ? {}
+            : { rootComponentSetId: previous.rootComponentSetId }
+          : { rootComponentSetId: result.plan.write.rootComponentSetId }),
+        ...(result.plan.write.rootVariantId === undefined
+          ? previous.rootVariantId === undefined
+            ? {}
+            : { rootVariantId: previous.rootVariantId }
+          : { rootVariantId: result.plan.write.rootVariantId }),
+        overrides: result.plan.write.overrides,
+      });
+    } else if (result.plan.write.kind === 'instance-property-override') {
+      const previous =
+        projectionByInstance.get(result.plan.write.instanceId) ?? {};
+      projectionByInstance.set(result.plan.write.instanceId, {
+        ...(previous.rootComponentSetId === undefined
+          ? {}
+          : { rootComponentSetId: previous.rootComponentSetId }),
+        ...(previous.rootVariantId === undefined
+          ? {}
+          : { rootVariantId: previous.rootVariantId }),
+        overrides: result.plan.write.properties,
+      });
+    }
+  }
+
+  return { ok: true, plans: provisional };
+}
