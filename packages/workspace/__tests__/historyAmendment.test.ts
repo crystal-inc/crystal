@@ -22,6 +22,29 @@ function rect(id: string): BaseNode {
 }
 
 describe('history amendment receipts', () => {
+  it('reuses one receipt capability for an exact history item', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'receipt-reused' });
+    const page = doc.getPages()[0]!;
+    const action = await new WorkspaceActionRunner(doc).run(
+      'Create node',
+      (mutation) => mutation.scene(page.id).addNode(rect('created')),
+    );
+    if (!action.ok) throw new Error('action failed');
+    const first = doc.createHistoryReceipt(action.origin);
+    const second = doc.createHistoryReceipt(action.origin);
+    const firstRevert = vi.fn();
+    const secondRevert = vi.fn();
+
+    first.amend({ apply: () => {}, revert: firstRevert });
+    second.amend({ apply: () => {}, revert: secondRevert });
+    await doc.undo.undoAsync();
+
+    expect(second).toBe(first);
+    expect(firstRevert).toHaveBeenCalledOnce();
+    expect(secondRevert).toHaveBeenCalledOnce();
+    await doc.destroy();
+  });
+
   it('routes an amendment to its owning document capability', async () => {
     const owner = await WorkspaceTesting.open({ workspaceId: 'receipt-owner' });
     const other = await WorkspaceTesting.open({ workspaceId: 'receipt-other' });

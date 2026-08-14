@@ -121,6 +121,10 @@ export class Undo {
     NativeUndoStackItem,
     HistoryReceiptState
   >();
+  private readonly receiptsByItem = new WeakMap<
+    NativeUndoStackItem,
+    HistoryReceipt
+  >();
   private scheduleHistoryAction: HistoryActionScheduler = (action) => {
     action();
     return Promise.resolve();
@@ -149,6 +153,8 @@ export class Undo {
         const nextItem = event.stackItem as NativeUndoStackItem;
         sidecar.currentItem = nextItem;
         this.sidecars.set(nextItem, sidecar);
+        const receipt = this.receiptsByItem.get(popped!);
+        if (receipt) this.receiptsByItem.set(nextItem, receipt);
       }
       // Trim undoStack to prevent unbounded growth (§7.5). Splice is O(n)
       // vs `while shift()` which is O(n²) amortized across a burst.
@@ -191,6 +197,8 @@ export class Undo {
       );
     }
     const item = matches[0]!;
+    const existing = this.receiptsByItem.get(item);
+    if (existing) return existing;
     const receipt: HistoryReceipt = Object.freeze({
       id: Symbol('history'),
       amend: (amendment: HistoryAmendment) =>
@@ -205,6 +213,7 @@ export class Undo {
     };
     this.receiptStates.set(receipt, state);
     this.sidecars.set(item, state);
+    this.receiptsByItem.set(item, receipt);
     return receipt;
   }
 
