@@ -144,7 +144,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
       kind: 'color',
       functions: ['reference', 'color-modifier'],
     },
-    appliesTo: ['fill.paint', 'stroke.paint', 'effect.color', 'border.color'],
+    appliesTo: ['fill.paint', 'stroke.paint', 'effect.color'],
     defaultValue: { type: 'color', source: '#000000ff' },
     standard: { dtcgType: 'color' },
   },
