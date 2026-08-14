@@ -7,22 +7,61 @@
 import * as Y from 'yjs';
 import type { NodeLifecycleHooks } from '@repo/engine/scene';
 import { SceneGraph } from '@repo/engine/scene';
-import { NODES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_PARENT_ID } from '@repo/engine/scene';
+import {
+  NODES,
+  SYS_ID,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_PARENT_ID,
+  transact,
+} from '@repo/engine/scene';
+import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
+
+export const EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN = Symbol(
+  'empty-canvas-intro-reconcile',
+);
 
 export class WorkspacePage {
   readonly id: string;
   readonly sceneGraph: SceneGraph;
   private readonly yPage: Y.Map<unknown>;
+  private readonly yNodesMap: Y.Map<Y.Map<unknown>>;
+  private readonly ydoc: Y.Doc;
+  private readonly registerAtomicRollback: (callback: () => void) => void;
+  private readonly restoreEmptyCanvasIntro = () => {
+    if (this.emptyCanvasIntroPending || this.yNodes.size > 0) return;
+    transact(this.ydoc, EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN, () => {
+      this.yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
+    });
+  };
+  private readonly consumeEmptyCanvasIntro = () => {
+    if (!this.emptyCanvasIntroPending || this.yNodes.size === 0) return;
+    this.registerAtomicRollback(this.restoreEmptyCanvasIntro);
+    transact(this.ydoc, EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN, () => {
+      this.yPage.delete(PAGE_EMPTY_CANVAS_INTRO_PENDING);
+    });
+  };
 
-  constructor(ydoc: Y.Doc, yPage: Y.Map<unknown>, origin: unknown) {
+  constructor(
+    ydoc: Y.Doc,
+    yPage: Y.Map<unknown>,
+    origin: unknown,
+    registerAtomicRollback: (callback: () => void) => void,
+  ) {
+    this.ydoc = ydoc;
     this.yPage = yPage;
+    this.registerAtomicRollback = registerAtomicRollback;
     this.id = yPage.get(SYS_ID) as string;
     let yNodes = yPage.get(NODES) as Y.Map<Y.Map<unknown>> | undefined;
     if (!yNodes) {
       yNodes = new Y.Map<Y.Map<unknown>>();
       yPage.set(NODES, yNodes);
     }
+    this.yNodesMap = yNodes;
     this.sceneGraph = new SceneGraph(ydoc, yNodes, origin);
+    // Fallback for hydrated or remote data that bypassed SceneGraph.addNode.
+    yNodes.observe(this.consumeEmptyCanvasIntro);
+    this.consumeEmptyCanvasIntro();
   }
 
   get name(): string {
@@ -38,9 +77,14 @@ export class WorkspacePage {
     return (this.yPage.get(SYS_PARENT_ID) as string | undefined) ?? null;
   }
 
+  /** True only until this newly-created page receives its first node. */
+  get emptyCanvasIntroPending(): boolean {
+    return this.yPage.get(PAGE_EMPTY_CANVAS_INTRO_PENDING) === true;
+  }
+
   /** Backing Y.Map of nodes — used by WorkspaceDoc to add to UndoManager scope. */
   get yNodes(): Y.Map<Y.Map<unknown>> {
-    return this.yPage.get(NODES) as Y.Map<Y.Map<unknown>>;
+    return this.yNodesMap;
   }
 
   setHooks(hooks: NodeLifecycleHooks): void {
@@ -50,6 +94,7 @@ export class WorkspacePage {
   /** Tear down SceneGraph observers + listeners. Called from `WorkspaceDoc`
    *  when the page is removed or the doc itself is destroyed. */
   destroy(): void {
+    this.yNodesMap.unobserve(this.consumeEmptyCanvasIntro);
     this.sceneGraph.destroy();
   }
 }
