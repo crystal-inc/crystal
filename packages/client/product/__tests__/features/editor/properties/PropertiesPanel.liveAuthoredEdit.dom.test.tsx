@@ -3,7 +3,12 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { WorldTransformCache, type Point } from '@repo/engine/geometry';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
-import { SelectionHandler } from '@repo/renderer';
+import {
+  createAuthoredEditProjectionPublisher,
+  SelectionHandler,
+  type AuthoredEditProjectionPublisher,
+  type GesturePresence,
+} from '@repo/renderer';
 import { uniformValue } from '@repo/shared';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
@@ -27,10 +32,13 @@ import {
 import { renderWithDoc } from '../../../_test-utils';
 
 let activeHandler: SelectionHandler | null = null;
+let activePublisher: AuthoredEditProjectionPublisher | null = null;
 
 afterEach(() => {
   activeHandler?.destroy();
   activeHandler = null;
+  activePublisher?.clear();
+  activePublisher = null;
   cleanup();
   clearLocalPresence();
   useActivePageStore.setState({ activePageId: null });
@@ -41,6 +49,15 @@ afterEach(() => {
 
 function inputValue(name: string): string {
   return (screen.getByLabelText(name) as HTMLInputElement).value;
+}
+
+function publishAuthoredEdit(snapshot: GesturePresence): void {
+  activePublisher?.clear();
+  activePublisher = createAuthoredEditProjectionPublisher(
+    presenceProvider,
+    snapshot.gestureId,
+  );
+  activePublisher.publish(snapshot);
 }
 
 describe('PropertiesPanel — live authored edits', () => {
@@ -63,7 +80,7 @@ describe('PropertiesPanel — live authored edits', () => {
     const committed = graph.getNode('target')!.components.transform;
 
     act(() => {
-      presenceProvider.setLocalPresence({
+      publishAuthoredEdit({
         gestureId: 'held-move',
         kind: 'drag',
         nodeIds: ['target'],
@@ -145,7 +162,7 @@ describe('PropertiesPanel — live authored edits', () => {
       });
 
       act(() => {
-        presenceProvider.setLocalPresence({
+        publishAuthoredEdit({
           gestureId: `held-${kind}`,
           kind,
           nodeIds: ['target'],
@@ -179,7 +196,7 @@ describe('PropertiesPanel — live authored edits', () => {
     const graph = rendered.doc.getPages()[0]!.sceneGraph;
 
     act(() => {
-      presenceProvider.setLocalPresence({
+      publishAuthoredEdit({
         gestureId: 'held-corner-radius',
         kind: 'corner-radius',
         nodeIds: ['target'],
@@ -225,7 +242,7 @@ describe('PropertiesPanel — live authored edits', () => {
     };
 
     act(() => {
-      presenceProvider.setLocalPresence({
+      publishAuthoredEdit({
         gestureId: 'held-multi-mixed',
         kind: 'drag',
         nodeIds: ['first', 'second'],
@@ -242,7 +259,7 @@ describe('PropertiesPanel — live authored edits', () => {
     });
 
     act(() => {
-      presenceProvider.setLocalPresence({
+      publishAuthoredEdit({
         gestureId: 'held-multi-concrete',
         kind: 'drag',
         nodeIds: ['first', 'second'],

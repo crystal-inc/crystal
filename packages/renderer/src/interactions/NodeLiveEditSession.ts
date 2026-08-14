@@ -15,8 +15,8 @@ import type {
   GestureKind,
 } from '../core/PresenceProvider';
 import {
-  getActiveAuthoredEditProjection,
-  setActiveAuthoredEditProjection,
+  createAuthoredEditProjectionPublisher,
+  type AuthoredEditProjectionPublisher,
 } from '../core/AuthoredEditProjection';
 import type { CanvasStateProvider } from '../types';
 import { LiveEditSession, type LiveEditProjection } from './LiveEditSession';
@@ -51,7 +51,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
   private readonly overlay: OverlayBackend | undefined;
   private readonly gestureId: string;
   private readonly kind: GestureKind;
-  private readonly publishAuthoredEdit: boolean;
+  private readonly authoredEditPublisher: AuthoredEditProjectionPublisher | null;
   private overrides = new Map<string, NodeComponentOverride>();
   private transformSpaces = new Map<string, 'world' | 'local'>();
   private usedPresence = false;
@@ -72,8 +72,11 @@ class NodeLiveEditProjection implements LiveEditProjection<
     this.overlay = options.overlay;
     this.gestureId = options.gestureId ?? generateId();
     this.kind = options.kind ?? 'drag';
-    this.publishAuthoredEdit =
+    const publishAuthoredEdit =
       options.publishAuthoredEdit ?? options.overlay === 'presence';
+    this.authoredEditPublisher = publishAuthoredEdit
+      ? createAuthoredEditProjectionPublisher(this.presence, this.gestureId)
+      : null;
     devTrace('node-projection.created', () => ({
       projectionId: this.debugId,
       overlay: this.overlay ?? 'routed',
@@ -121,11 +124,9 @@ class NodeLiveEditProjection implements LiveEditProjection<
         overrides: new Map(),
       };
       this.presence.setLocalPresence(snapshot);
-      if (this.publishAuthoredEdit) {
-        setActiveAuthoredEditProjection(this.presence, snapshot);
-      }
-    } else if (this.seedNodeIds !== undefined && this.publishAuthoredEdit) {
-      setActiveAuthoredEditProjection(this.presence, {
+      this.authoredEditPublisher?.publish(snapshot);
+    } else if (this.seedNodeIds !== undefined && this.authoredEditPublisher) {
+      this.authoredEditPublisher.publish({
         gestureId: this.gestureId,
         kind: this.kind,
         nodeIds: this.seedNodeIds,
@@ -153,9 +154,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
       nodeIds: [...this.overrides.keys()],
       overrides: new Map(this.overrides),
     };
-    if (this.publishAuthoredEdit) {
-      setActiveAuthoredEditProjection(this.presence, snapshot);
-    }
+    this.authoredEditPublisher?.publish(snapshot);
     if (this.backendFor(intent.patch) === 'presence') {
       this.usedPresence = true;
       this.presence.setLocalPresence(snapshot);
@@ -202,13 +201,7 @@ class NodeLiveEditProjection implements LiveEditProjection<
     ) {
       this.presence.setLocalPresence(null);
     }
-    if (
-      this.publishAuthoredEdit &&
-      getActiveAuthoredEditProjection(this.presence)?.gestureId ===
-        this.gestureId
-    ) {
-      setActiveAuthoredEditProjection(this.presence, null);
-    }
+    this.authoredEditPublisher?.clear();
     this.localScene.clear();
     this.overrides.clear();
     this.transformSpaces.clear();

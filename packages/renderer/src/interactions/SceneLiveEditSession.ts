@@ -15,8 +15,8 @@ import { generateId } from '@repo/shared';
 import type { CanvasStateProvider } from '../types';
 import type { GestureKind, PresenceProvider } from '../core/PresenceProvider';
 import {
-  getActiveAuthoredEditProjection,
-  setActiveAuthoredEditProjection,
+  createAuthoredEditProjectionPublisher,
+  type AuthoredEditProjectionPublisher,
 } from '../core/AuthoredEditProjection';
 import { LiveEditSession, type LiveEditProjection } from './LiveEditSession';
 import { projectPlannedEditIntents } from './projectPlannedEditIntents';
@@ -59,6 +59,7 @@ class SceneLiveEditProjection implements LiveEditProjection<
   private readonly readLatest: () => SceneEditRead;
   private readonly previewTarget: SceneLiveEditPreview;
   private readonly gestureId: string | undefined;
+  private readonly authoredEditPublisher: AuthoredEditProjectionPublisher | null;
   private projectedNodeIds = new Set<string>();
 
   constructor(options: {
@@ -71,6 +72,13 @@ class SceneLiveEditProjection implements LiveEditProjection<
       options.preview.kind === 'presence'
         ? (options.preview.gestureId ?? generateId())
         : undefined;
+    this.authoredEditPublisher =
+      options.preview.kind === 'presence'
+        ? createAuthoredEditProjectionPublisher(
+            options.preview.presence,
+            this.gestureId!,
+          )
+        : null;
   }
 
   capture(): undefined {
@@ -86,7 +94,7 @@ class SceneLiveEditProjection implements LiveEditProjection<
       overrides: new Map(),
     };
     this.previewTarget.presence.setLocalPresence(snapshot);
-    setActiveAuthoredEditProjection(this.previewTarget.presence, snapshot);
+    this.authoredEditPublisher!.publish(snapshot);
   }
 
   preview(_owner: symbol | string, intents: readonly EditIntent[]): void {
@@ -103,7 +111,7 @@ class SceneLiveEditProjection implements LiveEditProjection<
         overrides: projections,
       };
       this.previewTarget.presence.setLocalPresence(snapshot);
-      setActiveAuthoredEditProjection(this.previewTarget.presence, snapshot);
+      this.authoredEditPublisher!.publish(snapshot);
       this.projectedNodeIds = new Set(projections.keys());
       return;
     }
@@ -151,13 +159,7 @@ class SceneLiveEditProjection implements LiveEditProjection<
     ) {
       this.previewTarget.presence.setLocalPresence(null);
     }
-    if (
-      this.previewTarget.kind === 'presence' &&
-      getActiveAuthoredEditProjection(this.previewTarget.presence)
-        ?.gestureId === this.gestureId
-    ) {
-      setActiveAuthoredEditProjection(this.previewTarget.presence, null);
-    }
+    this.authoredEditPublisher?.clear();
     this.projectedNodeIds.clear();
   }
 
