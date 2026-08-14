@@ -2,6 +2,11 @@ import { type ReactNode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  clearAllToasts,
+  getToastsSnapshot,
+} from '@repo/ui-kit/feedback/notify';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { propagateValueSources, WorkspaceActionRunner } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -9,16 +14,160 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { setValueSource } from '@/features/editor/core/operations/values';
 import { useVariablePicker } from '@/features/editor/core/values/hooks/useVariablePicker';
+import { useApplyVariable } from '@/features/variables/shared/hooks/useApplyVariable';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { addTestSet } from '../../../_variableTestUtils';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 afterEach(() => {
   cleanup();
+  clearAllToasts();
+  useSelectionStore.getState().clearSelection();
   useActivePageStore.getState().setActivePageId(null);
 });
 
 describe('Sizing Property-source public lifecycle', () => {
+  it('picker returns and surfaces a canonical policy rejection without writing', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `numeric-picker-error-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.variableStore, {
+      id: 'tokens',
+      name: 'Tokens',
+      variables: {
+        'rotation.invalid': {
+          name: 'rotation.invalid',
+          type: 'number',
+          value: { type: 'number', source: '2rem' },
+        },
+      },
+    });
+    const page = doc.getPages()[0]!;
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const card = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 15 },
+    });
+    await doc.atomic('Add card', () => page.sceneGraph.addNode(card));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const picker = renderHook(
+      () =>
+        useVariablePicker(card.id, {
+          kind: 'transform',
+          field: 'rotation',
+        }),
+      { wrapper },
+    );
+
+    let result: Awaited<ReturnType<typeof picker.result.current.bind>>;
+    await act(async () => {
+      result = await picker.result.current.bind({
+        name: 'rotation.invalid',
+        type: 'number',
+      });
+    });
+
+    expect(result!).toMatchObject({
+      ok: false,
+      error: { code: 'unsupported-unit' },
+    });
+    expect(
+      page.sceneGraph.getNode(card.id)?.components.transform.rotation,
+    ).toBe(15);
+    expect(getToastsSnapshot()).toEqual([
+      expect.objectContaining({ error: true }),
+    ]);
+
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
+  it('apply menu counts and toasts only successful canonical writes', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `numeric-apply-error-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.variableStore, {
+      id: 'tokens',
+      name: 'Tokens',
+      variables: {
+        'rotation.invalid': {
+          name: 'rotation.invalid',
+          type: 'number',
+          value: { type: 'number', source: '2rem' },
+        },
+      },
+    });
+    const page = doc.getPages()[0]!;
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const card = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 15 },
+    });
+    await doc.atomic('Add card', () => page.sceneGraph.addNode(card));
+    useSelectionStore.getState().setSelection([nodeSceneTarget(card.id)]);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const apply = renderHook(() => useApplyVariable(), { wrapper });
+
+    let result: Awaited<ReturnType<typeof apply.result.current>>;
+    await act(async () => {
+      result = await apply.result.current(
+        { name: 'rotation.invalid', type: 'number' },
+        { target: () => ({ kind: 'transform', field: 'rotation' }) },
+      );
+    });
+
+    expect(result!).toEqual({
+      applied: 0,
+      skipped: 1,
+      total: 1,
+      toggledOff: false,
+    });
+    expect(
+      page.sceneGraph.getNode(card.id)?.components.transform.rotation,
+    ).toBe(15);
+    expect(getToastsSnapshot()).toEqual([
+      expect.objectContaining({ error: true }),
+    ]);
+
+    clearAllToasts();
+    await act(async () => {
+      result = await apply.result.current(
+        { name: 'rotation.invalid', type: 'number' },
+        {
+          targets: [
+            { kind: 'transform', field: 'width' },
+            { kind: 'transform', field: 'rotation' },
+          ],
+        },
+      );
+    });
+    expect(result!).toEqual({
+      applied: 1,
+      skipped: 0,
+      total: 1,
+      toggledOff: false,
+    });
+    expect(
+      page.sceneGraph.getNode(card.id)?.components.transform,
+    ).toMatchObject({ width: 32, rotation: 15 });
+    expect(getToastsSnapshot()).toEqual([
+      expect.objectContaining({ error: true }),
+      expect.objectContaining({ message: expect.stringContaining('Applied') }),
+    ]);
+
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
   it('binds Number and Dimension to Width/Height through the picker hook', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `numeric-picker-width-${crypto.randomUUID()}`,

@@ -23,6 +23,7 @@ import {
   setInstancePropertyOverride,
 } from '../scene/instanceOverrideStorage';
 import { resolveInstanceCollectionItemsFromSource } from '../scene/instanceAppearance';
+import { collectionItemIndexByIdentity } from '../scene/collectionItemIdentity';
 import { isInstanceRootOverrideProperty } from '../scene/instanceOverrideGroups';
 import {
   resolveSceneTarget,
@@ -579,7 +580,7 @@ function applyCollectionIntent<Key extends CollectionKey>(
 ): readonly CollectionItem<Key>[] | null {
   switch (intent.kind) {
     case 'update-collection-item': {
-      const index = collectionItemIndex(
+      const index = collectionItemIndexByIdentity(
         current,
         intent.itemId,
         intent.itemIndex,
@@ -608,7 +609,7 @@ function applyCollectionIntent<Key extends CollectionKey>(
       return next;
     }
     case 'remove-collection-item': {
-      const index = collectionItemIndex(
+      const index = collectionItemIndexByIdentity(
         current,
         intent.itemId,
         intent.itemIndex,
@@ -619,25 +620,6 @@ function applyCollectionIntent<Key extends CollectionKey>(
     case 'replace-collection':
       return cloneCanonicalJson(intent.items) as readonly CollectionItem<Key>[];
   }
-}
-
-function collectionItemIndex<Key extends CollectionKey>(
-  items: readonly CollectionItem<Key>[],
-  itemId: string,
-  itemIndex: number | undefined,
-): number {
-  const stableIndex = items.findIndex((item) => item.referenceId === itemId);
-  if (stableIndex >= 0) return stableIndex;
-  if (itemIndex === undefined) {
-    const unstamped = items
-      .map((item, index) => ({ item, index }))
-      .filter(({ item }) => item.referenceId === undefined);
-    return unstamped.length === 1 ? unstamped[0]!.index : -1;
-  }
-  const hinted = items[itemIndex];
-  return hinted !== undefined && hinted.referenceId === undefined
-    ? itemIndex
-    : -1;
 }
 
 function collectionValuesEqual<Key extends CollectionKey>(

@@ -50,7 +50,7 @@ import {
 import { requireGraph } from '../../stores/scene';
 import { useActivePageStore } from '../../stores/activePage';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { findScenePage } from '@/features/editor/core/engine/scenePage';
+import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 export interface SetValueSourceInput {
@@ -236,10 +236,11 @@ export async function setValueSource(
     isNumericPropertySourceTarget(input.target) &&
     ownsNumericTargetCollection(graph, input.nodeId, input.target)
   ) {
-    const selectedPageId = useActivePageStore.getState().activePageId;
-    const pageId =
-      (selectedPageId && doc.getPage(selectedPageId)?.id) ??
-      findScenePage(doc, graph)?.id;
+    const pageId = resolveScenePageId(
+      doc,
+      graph,
+      useActivePageStore.getState().activePageId,
+    );
     if (!pageId) {
       return {
         ok: false,
