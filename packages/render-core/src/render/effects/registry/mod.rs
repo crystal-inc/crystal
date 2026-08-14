@@ -10,7 +10,7 @@ mod types;
 pub use accessors::{
     blocks_blur_fusion, claims_bleed_margin, definition_for_kind, degrades_in_pdf,
     hidden_without_shadows, reach_contribution,
-    requires_live_backdrop, requires_pdf_raster, shadows_text_glyphs,
+    requires_live_backdrop, requires_pdf_raster, shadows_text_glyphs, wraps_subtree,
 };
 pub use types::{
     BleedContribution, EffectApplication, EffectDefinition, EffectScope, LodGate, PdfEmission,

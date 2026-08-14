@@ -6,19 +6,17 @@ use skia_safe::{Color, Image, Matrix};
 use super::{export_bounds, parent_world_matrix, slice_region_base};
 use crate::export::framing::{export_paintability, ExportFraming, ExportPaintability};
 use crate::export::pdf::{
-    effect_disposition, effect_island_geometry, emit_pdf, emit_slice_region_pdf,
+    effect_disposition, effect_subtree_island_geometry, emit_pdf, emit_slice_region_pdf,
     EffectDisposition, ExportReport, PdfExportError, PdfImageResolver, RasterIsland,
     SkiaTypefaceEmbedder,
 };
-use crate::render::instances::resolved_painted_outset_per_side;
-use crate::scene::shape::Kind;
 use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
 use crate::render::engine::raster::ensure_cpu_source;
 use crate::render::engine::text_nodes::text_layout_job;
 use crate::render::engine::{alloc_render_target, RenderState};
 use crate::render::paint::paint_export_subtree;
 use crate::render::text::{layout_text, CachedText};
-use crate::render::transform::local_matrix;
+use crate::scene::shape::Kind;
 
 impl RenderState {
     /// Export node `id`'s subtree as a resolution-independent **vector PDF** (Task
@@ -238,13 +236,8 @@ impl RenderState {
         let text = TextLayouts(subtree_text, text_override_layout);
 
         for id in targets {
-            let Some(shape) = pool.get(id) else { continue };
-            let eff = modifiers.effective_local(shape);
-            // Resolved through an instance to its variant, so the island covers
-            // what the component actually paints rather than an empty box.
-            let reach = resolved_painted_outset_per_side(pool, shape);
-            let local = local_matrix(&eff);
-            let Some(geo) = effect_island_geometry(eff.w, eff.h, reach, &local, EFFECT_ISLAND_SCALE)
+            let Some(geo) =
+                effect_subtree_island_geometry(pool, modifiers, id, &text, EFFECT_ISLAND_SCALE)
             else {
                 continue; // degenerate / over-cap — the emitter still records the effect
             };

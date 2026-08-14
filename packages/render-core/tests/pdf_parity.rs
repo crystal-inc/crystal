@@ -38,11 +38,10 @@ use skia_safe::{
 };
 
 use render_core::export::pdf::{
-    effect_island_geometry, emit_pdf, emit_slice_region_pdf, DegradationCode, ExportReport,
+    effect_subtree_island_geometry, emit_pdf, emit_slice_region_pdf, DegradationCode, ExportReport,
     NoEffects, NoImages, PdfEffectRasterizer, PdfExportError, PdfImageResolver, RasterIsland,
     SkiaTypefaceEmbedder,
 };
-use render_core::render::effects::painted_outset_per_side;
 use render_core::render::images::{EmptyImageProvider, ImageProvider};
 use render_core::render::instances::EmptyInstanceProvider;
 use render_core::render::paint::{paint_export_roots, paint_export_subtree};
@@ -660,6 +659,76 @@ fn slice_region_pdf_keeps_a_clipping_frames_own_centered_stroke() {
     );
 }
 
+#[test]
+fn slice_region_pdf_keeps_overflowing_children_of_an_effect_island() {
+    let mut pool = ShapesPool::new();
+    let mut frame = base_shape(1, Kind::Frame, 10.0, 10.0, 20.0, 80.0);
+    frame.effects = vec![layer_blur_effect()];
+    pool.upsert(frame);
+    let mut child = base_shape(2, Kind::Rect, 10.0, 0.0, 70.0, 80.0);
+    child.parent = 1;
+    child.fills = vec![solid_fill(BLUE)];
+    pool.upsert(child);
+    pool.upsert(base_shape(3, Kind::Slice, 0.0, 0.0, 100.0, 100.0));
+
+    let modifiers = Modifiers::new();
+    let effects = RasterizeEffects { pool: &pool, scale: 3.0 };
+    let (bytes, report) = emit_slice_region_pdf(
+        &pool,
+        &modifiers,
+        3,
+        &Matrix::default(),
+        &NoImages,
+        &effects,
+        &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit open effect-container Slice PDF");
+    assert!(report.has(DegradationCode::EffectRasterized));
+
+    let pdf = Pdf::new(Arc::new(bytes)).expect("parse open effect-container Slice PDF");
+    let pages = pdf.pages();
+    let rendered = render(
+        &pages[0],
+        &RenderCache::new(),
+        &InterpreterSettings::default(),
+        &RenderSettings {
+            x_scale: 3.0,
+            y_scale: 3.0,
+            width: None,
+            height: None,
+            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+        },
+    );
+    let pdf_png = rendered.into_png().expect("open effect-container PDF png");
+
+    let mut surface = surfaces::raster_n32_premul((300, 300)).expect("reference surface");
+    paint_export_roots(
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        pool.roots(),
+        &Matrix::scale((3.0, 3.0)),
+        3.0,
+        Color::WHITE,
+    );
+    let reference_png = surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("reference png")
+        .as_bytes()
+        .to_vec();
+
+    assert_parity(
+        "slice_region_open_effect_container_overflow",
+        ssim(&pdf_png, &reference_png),
+    );
+}
+
 /// A uniform-green image node. Reference side holds a matching 2×2 green Skia
 /// raster; the emit side resolves the same bytes into a PDF image XObject.
 #[test]
@@ -784,9 +853,8 @@ fn layer_blur_effect() -> Effect {
 
 /// The Task 5.5 effect rasterizer: bakes a node's subtree (fill + effect) into an
 /// island through `paint_export_subtree` (the same effects math the reference runs),
-/// canceling the node's own local matrix so the island is axis-aligned. Parity scenes
-/// are non-rotated, so the node's local matrix is a pure translate (no need for the
-/// crate-internal `local_matrix`).
+/// using the production island geometry. The independent oracle still paints the
+/// complete scene directly and does not consume island bounds.
 struct RasterizeEffects<'a> {
     pool: &'a ShapesPool,
     scale: f32,
@@ -794,11 +862,15 @@ struct RasterizeEffects<'a> {
 
 impl PdfEffectRasterizer for RasterizeEffects<'_> {
     fn rasterize(&self, id: u32) -> Option<RasterIsland> {
-        let shape = self.pool.get(id)?;
-        let local = Matrix::translate((shape.x, shape.y));
-        let reach = painted_outset_per_side(shape);
-        let geo = effect_island_geometry(shape.w, shape.h, reach, &local, self.scale)?;
         let modifiers = Modifiers::new();
+        let text = EmptyTextLayoutProvider;
+        let geo = effect_subtree_island_geometry(
+            self.pool,
+            &modifiers,
+            id,
+            &text,
+            self.scale,
+        )?;
         let mut surface = surfaces::raster_n32_premul((geo.dev_w, geo.dev_h))?;
         paint_export_subtree(
             surface.canvas(),
@@ -1052,6 +1124,64 @@ fn text_scene_and_layout(s: &str, w: f32, h: f32) -> (Scene, HashMap<u32, render
     let mut pool = ShapesPool::new();
     pool.upsert(shape);
     (Scene { pool, root: 1, page_w: w, page_h: h }, layout)
+}
+
+#[test]
+fn effect_island_geometry_covers_fixed_height_text_overflow() {
+    let (mut scene, layout) = text_scene_and_layout(
+        "A long line that wraps below its authored fixed height",
+        120.0,
+        10.0,
+    );
+    let mut text = scene.pool.get(1).expect("text shape").clone();
+    text.effects = vec![layer_blur_effect()];
+    scene.pool.upsert(text);
+    let provider = MapTextLayout(layout);
+    let total_height = provider.0.get(&1).expect("text layout").total_height;
+
+    let geometry = effect_subtree_island_geometry(
+        &scene.pool,
+        &Modifiers::new(),
+        1,
+        &provider,
+        2.0,
+    )
+    .expect("text effect island geometry");
+    let (_, y, _, height) = geometry.local_rect;
+    assert!(
+        y + height > total_height,
+        "the blurred island must extend beyond the complete glyph layout"
+    );
+}
+
+#[test]
+fn effect_island_geometry_applies_an_instances_resolved_reach_once() {
+    let mut pool = ShapesPool::new();
+    let mut variant = base_shape(10, Kind::Frame, 500.0, 500.0, 40.0, 40.0);
+    variant.effects = vec![layer_blur_effect()];
+    pool.upsert(variant);
+    let mut instance = base_shape(1, Kind::Instance, 0.0, 0.0, 40.0, 40.0);
+    instance.instance_variant = Some(10);
+    pool.upsert(instance);
+    let text = EmptyTextLayoutProvider;
+
+    let geometry = effect_subtree_island_geometry(
+        &pool,
+        &Modifiers::new(),
+        1,
+        &text,
+        2.0,
+    )
+    .expect("instance effect island geometry");
+    let reach = render_core::render::instances::resolved_painted_outset_per_side(
+        &pool,
+        pool.get(1).expect("instance"),
+    );
+    assert_eq!(
+        geometry.local_rect.2,
+        40.0 + reach[0] + reach[2],
+        "resolved variant reach is not added a second time"
+    );
 }
 
 /// hayro raster of the embedded-font text PDF at `scale`× → PNG (+ dims).

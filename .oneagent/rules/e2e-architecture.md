@@ -1,8 +1,8 @@
 ---
 name: 'e2e architecture'
 description: 'Architecture and API docs for e2e'
-globs: 'e2e/**'
-applyTo: 'e2e/**'
+globs: 'e2e/**, apps/web/e2e/slice-region-export.spec.ts'
+applyTo: 'e2e/**, apps/web/e2e/slice-region-export.spec.ts'
 ---
 
 # Glaze E2E
@@ -214,9 +214,12 @@ Playwright at the app boundary, but the cross-platform harness has no download
 observation interface. This spec therefore uses the same accessible E2E
 workspace/scenario controls directly, then verifies the real browser download
 and calls the renderer debug readback only to prove the WASM renderer survived.
-Do not use this exception for editor actions or observations the shared harness
-already supports, and do not widen the harness solely for a browser-only file
-download capability.
+Direct scenario setup and the minimum editor actions needed to select the Slice,
+open Export, and trigger the browser download are allowed here solely as
+preconditions for observing the downloaded file and renderer survival. Do not
+assert those editor actions through this exception: reusable editor behavior
+remains owned by the shared harness. Do not widen the harness solely for a
+browser-only file download capability.
 
 ### Opening a scenario by hand
 
