@@ -268,6 +268,7 @@ mod encoded;
 mod job;
 mod pdf;
 pub(super) mod queue;
+mod region_resources;
 mod request;
 
 pub(super) use job::ExportJob;

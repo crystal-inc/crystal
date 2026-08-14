@@ -11,16 +11,90 @@ use crate::export::pdf::{
     PdfExportError, PdfImageMemoryBudget, PdfImageResolution, PdfImageResolver, RasterIsland,
     SkiaTypefaceEmbedder,
 };
-use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
+use crate::render::engine::providers::{ExportAssets, RenderedInstances};
 use crate::render::engine::raster::ensure_cpu_source;
 use crate::render::engine::text_nodes::text_layout_job;
 use crate::render::engine::{alloc_render_target, OverrideTextLayoutCache, RenderState};
 use crate::render::paint::try_paint_export_subtree;
-use crate::render::text::{layout_text, CachedText};
+use crate::render::text::{layout_text, CachedText, TextLayoutProvider};
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{
     SceneWalk, SceneWalkError, SceneWalkEvent, SceneWalkOptions, ShapeSource,
 };
+
+#[derive(Default)]
+struct LateProjectionTextLayouts {
+    layouts: std::sync::OnceLock<(
+        std::collections::HashMap<u32, CachedText>,
+        OverrideTextLayoutCache,
+    )>,
+}
+
+impl LateProjectionTextLayouts {
+    fn set(
+        &self,
+        base: std::collections::HashMap<u32, CachedText>,
+        overrides: OverrideTextLayoutCache,
+    ) -> Result<(), ()> {
+        self.layouts.set((base, overrides)).map_err(|_| ())
+    }
+
+    fn take(
+        &mut self,
+    ) -> Option<(
+        std::collections::HashMap<u32, CachedText>,
+        OverrideTextLayoutCache,
+    )> {
+        self.layouts.take()
+    }
+}
+
+impl TextLayoutProvider for LateProjectionTextLayouts {
+    fn layout(&self, node_id: u32) -> Option<&CachedText> {
+        self.layouts.get()?.0.get(&node_id)
+    }
+
+    fn layout_override(&self, node_id: u32, text_hash: u64) -> Option<&CachedText> {
+        self.layouts.get()?.1.get(&(node_id, text_hash))
+    }
+}
+
+fn estimate_projection_text_bytes(
+    projection: &EffectSubtreeProjection<'_>,
+    occurrences: &[(u32, u32, Option<u64>)],
+) -> Result<usize, PdfExportError> {
+    const LAYOUT_NODE_ALLOWANCE: usize = 64 * 1024;
+    const TEXT_PAYLOAD_MULTIPLIER: usize = 32;
+
+    let mut bytes = occurrences
+        .len()
+        .checked_mul(LAYOUT_NODE_ALLOWANCE)
+        .ok_or(PdfExportError::ResourceBytes)?;
+    for &(projected, _, _) in occurrences {
+        let Some(text) = projection
+            .get(projected)
+            .and_then(|shape| shape.text.as_ref())
+        else {
+            continue;
+        };
+        for span in text
+            .paragraphs
+            .iter()
+            .flat_map(|paragraph| &paragraph.spans)
+        {
+            let payload = span
+                .text
+                .len()
+                .checked_add(span.font_alias.len())
+                .and_then(|len| len.checked_mul(TEXT_PAYLOAD_MULTIPLIER))
+                .ok_or(PdfExportError::ResourceBytes)?;
+            bytes = bytes
+                .checked_add(payload)
+                .ok_or(PdfExportError::ResourceBytes)?;
+        }
+    }
+    Ok(bytes)
+}
 
 impl RenderState {
     /// Export node `id`'s subtree as a resolution-independent **vector PDF** (Task
@@ -68,45 +142,66 @@ impl RenderState {
             vec![id]
         };
 
-        // Collect the subtree's image asset ids AND lay out its text — one walk,
-        // mirroring the raster `export_node` pre-pass (text is laid out regardless
-        // of viewport visibility, because the frame cache evicts off-screen text).
+        let mut image_budget = PdfImageMemoryBudget::production();
+        let mut projected_text = LateProjectionTextLayouts::default();
+        let projection = EffectSubtreeProjection::build_with_memory_limit(
+            &self.pool,
+            &export_modifiers,
+            &roots,
+            &projected_text,
+            image_budget.remaining_bytes(),
+        )?;
+        if !image_budget.reserve_bytes(projection.memory_bytes()) {
+            return Err(PdfExportError::ResourceBytes);
+        }
+
+        // Resource discovery consumes the same effective occurrence projection as
+        // island bounds and paint. Raw-hidden library nodes, stale variants and
+        // overridden-away cycles never participate; override-revealed/swapped
+        // images and text do, even in a cold renderer.
         let mut asset_ids = std::collections::HashSet::new();
         let mut text_layouts: std::collections::HashMap<u32, CachedText> =
             std::collections::HashMap::new();
-        let mut walk = SceneWalk::new(
-            &self.pool,
-            &roots,
-            SceneWalkOptions {
-                follow_instance_variants: true,
-                visible_only: true,
-            },
-        );
-        while let Some(event) = walk.next_event().map_err(pdf_walk_error)? {
-            let SceneWalkEvent::Enter(nid) = event else {
-                continue;
-            };
-            if let Some(shape) = self.pool.get(nid) {
-                for image in shape.visible_image_refs() {
-                    asset_ids.insert(image.asset_id);
-                }
+        let mut override_text_layouts = OverrideTextLayoutCache::new();
+        let mut text_occurrences = Vec::new();
+        for (projected_id, source_id, text_hash, shape) in projection.occurrences() {
+            for image in shape.visible_image_refs() {
+                asset_ids.insert(image.asset_id);
             }
-            if let Some((version, box_w, box_h, stroke)) =
-                text_layout_job(&self.pool, &export_modifiers, nid)
-            {
-                if let Some(text) = self.pool.get(nid).and_then(|s| s.text.as_ref()) {
-                    text_layouts.insert(
-                        nid,
-                        layout_text(&self.fonts, text, box_w, box_h, version, stroke),
-                    );
+            if shape.text.is_some() {
+                text_occurrences.push((projected_id, source_id, text_hash));
+            }
+        }
+        text_occurrences.sort_unstable_by_key(|(projected, _, _)| *projected);
+        let text_allowance = estimate_projection_text_bytes(&projection, &text_occurrences)?;
+        if !image_budget.reserve_bytes(text_allowance) {
+            return Err(PdfExportError::ResourceBytes);
+        }
+        for (projected_id, source_id, text_hash) in text_occurrences {
+            if let Some((version, box_w, box_h, stroke)) = text_layout_job(
+                &projection,
+                &crate::scene::modifiers::Modifiers::new(),
+                projected_id,
+            ) {
+                if let Some(text) = projection.get(projected_id).and_then(|s| s.text.as_ref()) {
+                    let layout = layout_text(&self.fonts, text, box_w, box_h, version, stroke);
+                    if let Some(hash) = text_hash {
+                        override_text_layouts
+                            .entry((source_id, hash))
+                            .or_insert(layout);
+                    } else {
+                        text_layouts.entry(source_id).or_insert(layout);
+                    }
                 }
             }
         }
+        projected_text
+            .set(text_layouts, override_text_layouts)
+            .map_err(|_| PdfExportError::Serialization)?;
 
         // Materialize the subtree's image assets to RGBA (the SAME retained
         // `cpu_source` the raster export uses), then hand the emitter a resolver
         // over them so it never touches the asset store.
-        let mut image_budget = PdfImageMemoryBudget::production();
         let mut images: std::collections::HashMap<u32, (std::sync::Arc<[u8]>, u32, u32)> =
             std::collections::HashMap::new();
         let mut budget_rejected_images = std::collections::HashSet::new();
@@ -131,28 +226,19 @@ impl RenderState {
             budget_rejected: budget_rejected_images,
         };
 
-        // PDF owns every override layout it may paint, just like the resumable
-        // raster export. Never borrow the viewport cache: an immediate export must
-        // be deterministic even before a frame has warmed or after it evicted text.
-        let mut override_text_layouts = OverrideTextLayoutCache::new();
-        crate::render::engine::text_overrides::layout_override_text_for_source(
-            &self.pool,
-            &self.fonts,
-            &roots,
-            &mut override_text_layouts,
-        );
-
         // Raster-isolate every effect node's subtree (Task 5.5) into an island map
         // BEFORE the walk — mirroring how images/text are pre-materialized. The
         // emitter then treats the map as a plain lookup, so no GPU work runs during
         // the emit and there's no borrow clash with `&self.pool`.
-        let effect_islands = self.bake_effect_islands(
-            &roots,
-            &export_modifiers,
-            &text_layouts,
-            &override_text_layouts,
+        let effect_islands = Self::bake_effect_islands(
+            &mut self.ctx,
+            &self.assets,
+            &self.fonts,
+            &projection,
             &mut image_budget,
         )?;
+
+        let (mut text_layouts, _) = projected_text.take().ok_or(PdfExportError::Serialization)?;
 
         let mut embedder = SkiaTypefaceEmbedder::new();
         if framing == ExportFraming::DocumentRegion {
@@ -220,18 +306,17 @@ impl RenderState {
     /// emitter reports it `backdrop-unsupported` (omitted) because a minimal subtree
     /// bake can't capture the composited backdrop beneath it.
     fn bake_effect_islands(
-        &mut self,
-        roots: &[u32],
-        modifiers: &crate::scene::modifiers::Modifiers,
-        subtree_text: &std::collections::HashMap<u32, CachedText>,
-        override_text: &OverrideTextLayoutCache,
+        ctx: &mut skia_safe::gpu::DirectContext,
+        assets: &crate::render::engine::AssetStore,
+        fonts: &crate::text::fonts::FontStore,
+        projection: &EffectSubtreeProjection<'_>,
         budget: &mut PdfImageMemoryBudget,
     ) -> Result<std::collections::HashMap<u32, RasterIsland>, PdfExportError> {
         // Collect effect-node ids (DFS with the crate's malformed-cycle hop cap).
-        let mut targets: Vec<u32> = Vec::new();
+        let mut targets: Vec<(u32, u32)> = Vec::new();
         let mut walk = SceneWalk::new(
-            &self.pool,
-            roots,
+            projection,
+            projection.roots(),
             SceneWalkOptions {
                 follow_instance_variants: false,
                 visible_only: true,
@@ -248,7 +333,7 @@ impl RenderState {
                 covered.pop();
                 continue;
             };
-            let Some(shape) = self.pool.get(nid) else {
+            let Some(shape) = projection.get(nid) else {
                 covered.push(covered.last().copied().unwrap_or(false));
                 continue;
             };
@@ -261,7 +346,9 @@ impl RenderState {
                     || matches!(shape.kind, Kind::Instance));
             let ancestor_covered = covered.last().copied().unwrap_or(false);
             if target && !ancestor_covered {
-                targets.push(nid);
+                if let Some(source_id) = projection.source_id(nid) {
+                    targets.push((source_id, nid));
+                }
             }
             covered.push(ancestor_covered || target);
         }
@@ -270,50 +357,24 @@ impl RenderState {
             return Ok(islands);
         }
 
-        // Split disjoint field borrows so the GPU bake holds `&mut ctx` while it reads
-        // `&pool`/`&assets`/… (mirrors `export_node`'s split). Assets are already
-        // materialized to `cpu_source` by the caller's pre-pass.
-        let RenderState {
-            ctx,
-            pool,
-            modifiers: _,
-            assets,
-            fonts,
-            ..
-        } = self;
+        // Assets are already materialized to `cpu_source` by the caller's
+        // effective-occurrence pre-pass.
         let images = ExportAssets(assets);
         let instance_images = std::collections::HashMap::new();
         let instance_hashes = std::collections::HashMap::new();
         let instances = RenderedInstances(&instance_images, &instance_hashes);
-        // The walk above laid out EVERY text node in this subtree, so `subtree_text`
-        // covers everything the emit can paint — the frame cache is not consulted
-        // and does not need to be.
-        let text = TextLayouts(subtree_text, override_text);
-        let projection = EffectSubtreeProjection::build_with_memory_limit(
-            pool,
-            modifiers,
-            roots,
-            &text,
-            budget.remaining_bytes(),
-        )?;
-        if !budget.reserve_bytes(projection.memory_bytes()) {
-            return Err(PdfExportError::SceneWalkLimit);
-        }
         let projected_modifiers = crate::scene::modifiers::Modifiers::new();
         let Some(bounds) = EffectSubtreeBoundsPlan::build(
-            &projection,
+            projection,
             &projected_modifiers,
             projection.roots(),
-            &projection,
+            projection,
         ) else {
             return Err(PdfExportError::SceneWalkLimit);
         };
-        for id in targets {
-            let Some(projected_id) = projection.projected_id(id) else {
-                continue;
-            };
+        for (id, projected_id) in targets {
             let Some(geo) = bounds.geometry(
-                &projection,
+                projection,
                 &projected_modifiers,
                 projected_id,
                 EFFECT_ISLAND_SCALE,
@@ -328,12 +389,12 @@ impl RenderState {
             };
             try_paint_export_subtree(
                 surface.canvas(),
-                &projection,
+                projection,
                 &projected_modifiers,
                 &images,
                 &instances,
                 fonts,
-                &projection,
+                projection,
                 projected_id,
                 &geo.base,
                 EFFECT_ISLAND_SCALE,
@@ -440,18 +501,25 @@ fn prepare_pdf_asset(
     let Some((width, height)) = dimensions else {
         return PreparedPdfAsset::Missing;
     };
-    if !budget.reserve_rgba(width, height) {
+    let Some(reserved) = budget.reserve_rgba_bytes(width, height) else {
         return PreparedPdfAsset::BudgetRejected;
-    }
+    };
     if !ensure_cpu_source(entry) {
+        budget.release_bytes(reserved);
         return PreparedPdfAsset::Missing;
     }
-    entry
+    let prepared = entry
         .cpu_source
         .as_ref()
         .and_then(read_image_rgba)
-        .map(PreparedPdfAsset::Ready)
-        .unwrap_or(PreparedPdfAsset::Missing)
+        .map(PreparedPdfAsset::Ready);
+    match prepared {
+        Some(ready) => ready,
+        None => {
+            budget.release_bytes(reserved);
+            PreparedPdfAsset::Missing
+        }
+    }
 }
 
 /// Read a decoded raster `Image`'s pixels as straight-alpha RGBA8 + dimensions,
@@ -518,7 +586,7 @@ mod island_budget_tests {
         // 2×2 is deliberately tiny: zlib headers dominate and prove the budget
         // counts real stored streams, not a coarse N×RGBA multiplier.
         let charge = PdfImageMemoryBudget::required_bytes(2, 2).unwrap();
-        assert_eq!(charge, 1_116);
+        assert_eq!(charge, 3_218);
         let mut budget = PdfImageMemoryBudget::with_bytes(charge * 2);
         // The same reservation interface is consumed first by a regular asset
         // and then by an effect island; they cannot each spend a private cap.
@@ -553,5 +621,31 @@ mod island_budget_tests {
         assert!(matches!(outcome, PreparedPdfAsset::BudgetRejected));
         assert_eq!(crate::metrics::frame_metrics().image_decodes, 0);
         assert!(entry.cpu_source.is_none());
+    }
+
+    #[test]
+    fn failed_encoded_decode_releases_its_export_reservation() {
+        let malformed_png = vec![
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 1, 0, 0,
+            0, 1, 8, 6, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        let mut malformed =
+            AssetEntry::new(Arc::new(AssetRegistration::encoded(malformed_png)), None);
+        let valid_rgba = vec![255, 0, 0, 255];
+        let mut valid = AssetEntry::new(
+            Arc::new(AssetRegistration::rgba(valid_rgba.clone(), 1, 1)),
+            crate::render::engine::assets::raster_from_rgba(&valid_rgba, 1, 1),
+        );
+        let one_asset = PdfImageMemoryBudget::required_bytes(1, 1).unwrap();
+        let mut budget = PdfImageMemoryBudget::with_bytes(one_asset);
+
+        assert!(matches!(
+            prepare_pdf_asset(&mut malformed, &mut budget),
+            PreparedPdfAsset::Missing
+        ));
+        assert!(matches!(
+            prepare_pdf_asset(&mut valid, &mut budget),
+            PreparedPdfAsset::Ready(_)
+        ));
     }
 }

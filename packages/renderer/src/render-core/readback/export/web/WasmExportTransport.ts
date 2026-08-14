@@ -5,6 +5,7 @@ import type {
   TransportOutcome,
 } from '../ExportTransport';
 import { copyWasmExportBuffer } from '../result';
+import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
 import { ExportStepScheduler } from './ExportStepScheduler';
 
 export interface RenderCoreExportExports {
@@ -166,8 +167,9 @@ export class WasmExportTransport implements ExportTransport {
     let outcome: TransportOutcome;
     try {
       const ptr = this.mod._export_node_pdf(request.nodeId, request.contentsOnly ? 1 : 0);
-      switch (this.mod._export_node_pdf_status()) {
-        case STATUS_COMPLETED: {
+      const terminal = decodePdfTerminalStatus(this.mod._export_node_pdf_status());
+      switch (terminal.kind) {
+        case 'completed': {
           const len = this.mod._export_node_pdf_len();
           const bytes = copyWasmExportBuffer(this.mod, ptr, len);
           // Read in the same call: the buffer holds the report for the export just
@@ -178,23 +180,10 @@ export class WasmExportTransport implements ExportTransport {
             : { kind: 'failed', detail: 'render-core produced an empty PDF buffer' };
           break;
         }
-        case STATUS_RESOURCE_LIMIT:
-          outcome = {
-            kind: 'resource-limit',
-            limit: 'scene',
-            detail: 'render-core PDF scene walk exceeded its export limit',
-          };
+        case 'error':
+          outcome = terminal.outcome;
           break;
-        case STATUS_SCENE_CYCLE:
-          outcome = {
-            kind: 'failed',
-            detail: 'render-core PDF export scene contains a cycle',
-          };
-          break;
-        case STATUS_FAILED:
-          outcome = { kind: 'failed', detail: 'render-core PDF export failed' };
-          break;
-        default:
+        case 'unknown':
           outcome = {
             kind: 'failed',
             detail: 'render-core PDF export returned an unknown terminal status',

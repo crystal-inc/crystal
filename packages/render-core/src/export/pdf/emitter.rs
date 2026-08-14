@@ -41,7 +41,7 @@ use krilla::{Document, SerializeSettings};
 
 use skia_safe::Matrix;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::export::framing::ExportFraming;
 use crate::export::pdf::font_embed::PdfFontEmbedder;
@@ -57,6 +57,13 @@ use super::image::{PdfImageResolver, MAX_PDF_IMAGE_WORKING_BYTES};
 use super::report::{ExportReport, PdfExportError};
 use super::walk::{emit_nodes, MAX_SCENE_WALK_VISITS};
 use super::EmitCtx;
+
+const PDF_DOCUMENT_FIXED_BOUND: usize = 256 * 1024;
+const PDF_NODE_FIXED_BOUND: usize = 64 * 1024;
+const PDF_NODE_PAYLOAD_BOUND: usize = 64;
+const PDF_TEXT_RUN_FIXED_BOUND: usize = 8 * 1024;
+const PDF_GLYPH_PIPELINE_BOUND: usize = 1024;
+const FONT_PIPELINE_COPY_BOUND: usize = 12;
 
 #[allow(clippy::too_many_arguments)]
 fn emit_roots_pdf(
@@ -75,9 +82,9 @@ fn emit_roots_pdf(
     max_memory_bytes: usize,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
     let size = Size::from_wh(page_w, page_h).ok_or(PdfExportError::EmptyBounds)?;
-    let estimated = estimate_vector_pdf_working_bytes(pool, roots)?;
+    let estimated = estimate_vector_pdf_working_bytes(pool, roots, text_layouts)?;
     if estimated > max_memory_bytes {
-        return Err(PdfExportError::SceneWalkLimit);
+        return Err(PdfExportError::ResourceBytes);
     }
 
     let mut report = ExportReport::default();
@@ -112,19 +119,25 @@ fn emit_roots_pdf(
     let bytes = document
         .finish()
         .map_err(|_| PdfExportError::Serialization)?;
-    Ok((bytes, report))
+    Ok((
+        ensure_serialized_output_fits_budget(bytes, max_memory_bytes)?,
+        report,
+    ))
 }
 
 fn estimate_vector_pdf_working_bytes(
     pool: &ShapesPool,
     roots: &[u32],
+    text_layouts: &mut HashMap<u32, CachedText>,
 ) -> Result<usize, PdfExportError> {
-    const PER_NODE_OVERHEAD: usize = 4 * 1024;
-    const SERIALIZED_PAYLOAD_MULTIPLIER: usize = 8;
-    const FONT_PROGRAM_ALLOWANCE: usize = 16 * 1024 * 1024;
-
-    let mut bytes = 0usize;
-    let mut font_aliases = std::collections::HashSet::new();
+    // This deliberately bounds the serializer from its retained input rather
+    // than guessing an average PDF size. One shape payload byte can participate
+    // in at most a fixed set of PDF operands/dictionaries; 64 bytes covers the
+    // longest decimal token plus separators/object bookkeeping. The fixed node
+    // allowance covers krilla's page/resource/xref objects. Text and fonts are
+    // charged from the actual positioned glyph runs and actual sfnt table sizes
+    // below, so aliases and fallback faces cannot evade the preflight.
+    let mut bytes = PDF_DOCUMENT_FIXED_BOUND;
     let mut walk = SceneWalk::new(
         pool,
         roots,
@@ -144,26 +157,74 @@ fn estimate_vector_pdf_working_bytes(
             continue;
         };
         bytes = bytes
-            .checked_add(PER_NODE_OVERHEAD)
+            .checked_add(PDF_NODE_FIXED_BOUND)
             .and_then(|total| {
-                total.checked_add(
-                    shape_payload_bytes(shape)?.checked_mul(SERIALIZED_PAYLOAD_MULTIPLIER)?,
-                )
+                total.checked_add(shape_payload_bytes(shape)?.checked_mul(PDF_NODE_PAYLOAD_BOUND)?)
             })
-            .ok_or(PdfExportError::SceneWalkLimit)?;
-        if let Some(text) = shape.text.as_ref() {
-            for alias in text
-                .paragraphs
-                .iter()
-                .flat_map(|paragraph| paragraph.spans.iter().map(|span| span.font_alias.as_str()))
-            {
-                if font_aliases.insert(alias) {
+            .ok_or(PdfExportError::ResourceBytes)?;
+    }
+    bytes = bytes
+        .checked_add(estimate_text_and_font_working_bytes(text_layouts)?)
+        .ok_or(PdfExportError::ResourceBytes)?;
+    Ok(bytes)
+}
+
+fn estimate_text_and_font_working_bytes(
+    text_layouts: &mut HashMap<u32, CachedText>,
+) -> Result<usize, PdfExportError> {
+    let mut bytes = 0usize;
+    let mut typefaces = HashSet::new();
+    for cached in text_layouts.values_mut() {
+        for paragraph in &mut cached.paragraphs {
+            paragraph.visit(|_line, info| {
+                let Some(info) = info else {
+                    return;
+                };
+                let count = info.count();
+                bytes = bytes
+                    .checked_add(PDF_TEXT_RUN_FIXED_BOUND)
+                    .and_then(|total| {
+                        total.checked_add(count.checked_mul(PDF_GLYPH_PIPELINE_BOUND)?)
+                    })
+                    .unwrap_or(usize::MAX);
+                let typeface = info.font().typeface();
+                if typefaces.insert(typeface.unique_id()) {
+                    let table_sizes: Vec<_> = typeface
+                        .read_table_tags()
+                        .unwrap_or_default()
+                        .iter()
+                        .filter_map(|&tag| typeface.get_table_size(tag))
+                        .collect();
                     bytes = bytes
-                        .checked_add(FONT_PROGRAM_ALLOWANCE)
-                        .ok_or(PdfExportError::SceneWalkLimit)?;
+                        .saturating_add(sfnt_pdf_working_bytes(&table_sizes).unwrap_or(usize::MAX));
                 }
+            });
+            if bytes == usize::MAX {
+                return Err(PdfExportError::ResourceBytes);
             }
         }
+    }
+    Ok(bytes)
+}
+
+fn sfnt_serialized_size(table_sizes: &[usize]) -> Option<usize> {
+    let directory = 12usize.checked_add(table_sizes.len().checked_mul(16)?)?;
+    table_sizes.iter().try_fold(directory, |total, size| {
+        let aligned = size.checked_add(3)? & !3;
+        total.checked_add(aligned)
+    })
+}
+
+fn sfnt_pdf_working_bytes(table_sizes: &[usize]) -> Option<usize> {
+    sfnt_serialized_size(table_sizes)?.checked_mul(FONT_PIPELINE_COPY_BOUND)
+}
+
+fn ensure_serialized_output_fits_budget(
+    bytes: Vec<u8>,
+    remaining_budget: usize,
+) -> Result<Vec<u8>, PdfExportError> {
+    if bytes.len() > remaining_budget {
+        return Err(PdfExportError::ResourceBytes);
     }
     Ok(bytes)
 }
@@ -387,4 +448,32 @@ pub(crate) fn emit_slice_region_pdf_with_resource_limits(
         max_visits,
         max_memory_bytes,
     )
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+
+    #[test]
+    fn final_pdf_copy_is_rejected_when_it_exceeds_the_remaining_export_budget() {
+        assert_eq!(
+            ensure_serialized_output_fits_budget(vec![0; 65], 64),
+            Err(PdfExportError::ResourceBytes)
+        );
+        assert_eq!(
+            ensure_serialized_output_fits_budget(vec![0; 64], 64),
+            Ok(vec![0; 64])
+        );
+    }
+
+    #[test]
+    fn sfnt_bound_counts_directory_alignment_and_all_transient_copies() {
+        let table_sizes = [1usize, 4, 7];
+        let serialized = sfnt_serialized_size(&table_sizes).expect("bounded sfnt size");
+        assert_eq!(serialized, 12 + 16 * 3 + 4 + 4 + 8);
+        assert_eq!(
+            sfnt_pdf_working_bytes(&table_sizes),
+            Some(serialized * FONT_PIPELINE_COPY_BOUND)
+        );
+    }
 }

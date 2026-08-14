@@ -9,6 +9,7 @@ use super::job::{
     ExportJob, ExportJobFailure, ExportPhase, EXPORT_PAINT_ROOTS_PER_SLICE,
     EXPORT_TEXT_LAYOUTS_PER_STEP, EXPORT_WALK_POPS_PER_CHUNK,
 };
+use super::region_resources::{DocumentRegionResourceWalk, ExportResourceWalk};
 use super::request::AcceptedExport;
 use super::{
     export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
@@ -334,14 +335,18 @@ impl RenderState {
             // This prepares text into an id-keyed map before paint, so traversal
             // order cannot move a pixel. The persistent iterator also lets the
             // job enforce cycle and resource limits before encoding any bytes.
-            resource_walk: SceneWalkState::with_limits(
-                SceneWalkOptions {
-                    follow_instance_variants: true,
-                    visible_only: true,
-                },
-                crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT,
-                Some(crate::render::paint::MAX_PAINT_DEPTH),
-            ),
+            resource_walk: if paint_clip.is_some() {
+                ExportResourceWalk::DocumentRegion(DocumentRegionResourceWalk::new())
+            } else {
+                ExportResourceWalk::Node(SceneWalkState::with_limits(
+                    SceneWalkOptions {
+                        follow_instance_variants: true,
+                        visible_only: true,
+                    },
+                    crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT,
+                    Some(crate::render::paint::MAX_PAINT_DEPTH),
+                ))
+            },
             roots,
             painted_roots: 0,
             cleared: false,
@@ -350,6 +355,8 @@ impl RenderState {
             laid_out_text: 0,
             subtree_text: TextLayoutCache::new(),
             override_text: crate::render::engine::OverrideTextLayoutCache::new(),
+            effective_override_text: Vec::new(),
+            effective_override_text_keys: std::collections::HashSet::new(),
             asset_ids: Vec::new(),
             bytes: None,
             failure: None,
@@ -478,13 +485,23 @@ impl RenderState {
         // ── The walk ─────────────────────────────────────────────────────────
         let mut popped = 0usize;
         loop {
-            let event = match job.resource_walk.next_event_with_visibility(
-                pool,
-                &job.roots,
-                |id, shape, scope| effectively_visible_for_export(pool, id, shape, scope),
-            ) {
-                Ok(Some(event)) => event,
-                Ok(None) => break,
+            let next = match &mut job.resource_walk {
+                ExportResourceWalk::Node(walk) => {
+                    match walk.next_event_with_visibility(pool, &job.roots, |id, shape, scope| {
+                        effectively_visible_for_export(pool, id, shape, scope)
+                    }) {
+                        Ok(Some(SceneWalkEvent::Enter(id))) => Ok(Some((id, None))),
+                        Ok(Some(SceneWalkEvent::Exit(_))) => continue,
+                        Ok(None) => Ok(None),
+                        Err(error) => Err(error),
+                    }
+                }
+                ExportResourceWalk::DocumentRegion(walk) => walk
+                    .next(pool, &job.roots)
+                    .map(|node| node.map(|node| (node.source_id, Some(node.occurrence)))),
+            };
+            let Some((nid, occurrence)) = (match next {
+                Ok(node) => node,
                 Err(error) => {
                     job.failure = Some(match error {
                         SceneWalkError::Cycle => ExportJobFailure::SceneCycle,
@@ -496,12 +513,16 @@ impl RenderState {
                     job.phase = ExportPhase::Done;
                     return;
                 }
+            }) else {
+                break;
             };
-            let SceneWalkEvent::Enter(nid) = event else {
-                continue;
-            };
-            if let Some(shape) = pool.get(nid) {
-                if matches!(shape.kind, crate::scene::shape::Kind::Instance) {
+            if let Some(source) = pool.get(nid) {
+                let shape = occurrence
+                    .as_ref()
+                    .map(|occurrence| occurrence.shape.as_ref())
+                    .unwrap_or(source);
+                if occurrence.is_none() && matches!(shape.kind, crate::scene::shape::Kind::Instance)
+                {
                     job.visible_instances.push(nid);
                 }
                 for image in shape.visible_image_refs() {
@@ -519,6 +540,22 @@ impl RenderState {
                 // batch below never sees an id it would only skip.
                 if shape.text.is_some() {
                     job.pending_text.push(nid);
+                    if let Some(occurrence) = occurrence.as_ref() {
+                        if let Some(text_job) =
+                            crate::render::engine::text_overrides::effective_override_text_job(
+                                pool,
+                                nid,
+                                shape,
+                                occurrence.normalized_text_hash,
+                                occurrence.component_text.as_deref(),
+                            )
+                        {
+                            let key = (text_job.node, text_job.hash);
+                            if job.effective_override_text_keys.insert(key) {
+                                job.effective_override_text.push(text_job);
+                            }
+                        }
+                    }
                 }
             }
             popped += 1;
@@ -603,12 +640,23 @@ impl RenderState {
         job.subtree_text.extend(fresh);
         job.laid_out_text += result.consumed;
         if job.laid_out_text >= job.pending_text.len() {
-            crate::render::engine::text_overrides::layout_override_text_for_instances(
-                pool,
-                fonts,
-                &job.visible_instances,
-                &mut job.override_text,
-            );
+            match &job.resource_walk {
+                ExportResourceWalk::DocumentRegion(_) => {
+                    crate::render::engine::text_overrides::layout_effective_override_text_jobs(
+                        fonts,
+                        &job.effective_override_text,
+                        &mut job.override_text,
+                    );
+                }
+                ExportResourceWalk::Node(_) => {
+                    crate::render::engine::text_overrides::layout_override_text_for_instances(
+                        pool,
+                        fonts,
+                        &job.visible_instances,
+                        &mut job.override_text,
+                    );
+                }
+            }
             job.phase = ExportPhase::Paint;
         }
     }

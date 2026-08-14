@@ -8,6 +8,7 @@ fn native_pdf_outcome_preserves_every_typed_terminal_failure() {
     for error in [
         PdfExportError::SceneWalkLimit,
         PdfExportError::SceneCycle,
+        PdfExportError::ResourceBytes,
         PdfExportError::UnknownNode,
         PdfExportError::HiddenRoot,
         PdfExportError::EmptyBounds,

@@ -134,6 +134,6 @@ fn large_vector_pdf_is_rejected_before_exceeding_export_memory_budget() {
             100,
             512,
         ),
-        Err(PdfExportError::SceneWalkLimit),
+        Err(PdfExportError::ResourceBytes),
     );
 }

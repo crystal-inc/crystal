@@ -121,6 +121,7 @@ mod cull;
 mod entry;
 mod fills;
 mod group;
+mod occurrence;
 mod slice;
 mod telemetry;
 mod walk;
@@ -134,6 +135,7 @@ pub use entry::{
     snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
     try_paint_export_subtree,
 };
+pub(crate) use occurrence::{EffectiveOccurrence, InstanceOverridePath};
 pub use telemetry::{reset_save_layer_count, save_layer_count};
 pub use walk::PaintWalkError;
 pub(crate) use walk::MAX_PAINT_DEPTH;

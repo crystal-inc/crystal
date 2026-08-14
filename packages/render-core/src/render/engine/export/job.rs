@@ -73,8 +73,9 @@ use skia_safe::{Color, Matrix, Surface};
 
 use super::super::resources::pinned_assets::AssetStore;
 use super::super::{OverrideTextLayoutCache, TextLayoutCache};
+use super::region_resources::ExportResourceWalk;
+use crate::render::engine::text_overrides::ExportOverrideTextJob;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::SceneWalkState;
 use crate::scene::versioned::ScenePin;
 use crate::text::fonts::FontStore;
 
@@ -182,7 +183,7 @@ pub(crate) struct ExportJob {
     // ── Continuation ─────────────────────────────────────────────────────────
     pub phase: ExportPhase,
     /// Bounded, cycle-aware resource-walk continuation.
-    pub resource_walk: SceneWalkState,
+    pub resource_walk: ExportResourceWalk,
     /// The ordered root list captured from the request's retained scene revision.
     pub roots: Vec<u32>,
     /// How much of `roots` has been painted.
@@ -209,6 +210,10 @@ pub(crate) struct ExportJob {
     /// every layout makes that impossible rather than unlikely.
     pub subtree_text: TextLayoutCache,
     pub override_text: OverrideTextLayoutCache,
+    /// Effective Slice text occurrences whose override-specific layout is
+    /// required by paint. Collected only by the DocumentRegion resource walk.
+    pub effective_override_text: Vec<ExportOverrideTextJob>,
+    pub effective_override_text_keys: std::collections::HashSet<(u32, u64)>,
     /// Referenced image asset ids, SORTED AND UNIQUE — the walk maintains that on
     /// insertion so the sweeps that read the list on every step re-establish
     /// nothing. KEPT (not drained) for the job's life: `Paint` re-materializes

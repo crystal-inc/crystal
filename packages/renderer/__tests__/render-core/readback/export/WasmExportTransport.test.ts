@@ -173,6 +173,14 @@ describe('WasmExportTransport', () => {
         detail: 'render-core PDF export scene contains a cycle',
       },
     ],
+    [
+      9,
+      {
+        kind: 'resource-limit',
+        limit: 'bytes',
+        detail: 'render-core PDF export exceeded its byte budget',
+      },
+    ],
   ])('preserves synchronous PDF terminal status %i', async (status, expected) => {
     const host = wasmModule();
     host.setPdfStatus(status);

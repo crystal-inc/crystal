@@ -168,6 +168,14 @@ describe('NativeExportTransport', () => {
         detail: 'render-core PDF export scene contains a cycle',
       },
     ],
+    [
+      9,
+      {
+        kind: 'resource-limit',
+        limit: 'bytes',
+        detail: 'render-core PDF export exceeded its byte budget',
+      },
+    ],
     [6, { kind: 'failed', detail: 'render-core PDF export failed' }],
   ])(
     'preserves native synchronous PDF terminal status %i',
