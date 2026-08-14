@@ -1,4 +1,4 @@
-import type { TokenType } from './types';
+import type { TokenPropertyTarget, TokenType } from './types';
 import {
   compileTokenTypeRegistry,
   type TokenRegistryDefinitionFor,
@@ -6,6 +6,20 @@ import {
 
 const ALL_NUMBER_UNITS = ['unitless', 'px', 'rem', 'em', '%'] as const;
 const NUMBER_FUNCTIONS = ['reference', 'arithmetic'] as const;
+const REFERENCE_FUNCTION = ['reference'] as const;
+const TEXT_CASE_OPTIONS = [
+  'none',
+  'upper',
+  'lower',
+  'title',
+  'small-caps',
+] as const;
+const TEXT_DECORATION_OPTIONS = [
+  'none',
+  'underline',
+  'strike',
+  'underline-strike',
+] as const;
 const dimensionStandard = {
   dtcgType: 'dimension',
   disambiguation: 'crystal-type',
@@ -14,7 +28,7 @@ const dimensionStandard = {
 const numeric = <Type extends TokenType>(
   type: Type,
   label: string,
-  appliesTo: readonly string[],
+  appliesTo: readonly TokenPropertyTarget[],
   options: {
     readonly units?: readonly ('unitless' | 'px' | 'rem' | 'em' | '%')[];
     readonly standard?: {
@@ -44,7 +58,7 @@ const numeric = <Type extends TokenType>(
 const text = <Type extends TokenType>(
   type: Type,
   label: string,
-  appliesTo: readonly string[],
+  appliesTo: readonly TokenPropertyTarget[],
   options: {
     readonly source?: string;
     readonly standard?: {
@@ -58,7 +72,10 @@ const text = <Type extends TokenType>(
   label,
   iconKey: type,
   value: { kind: 'atomic', resolvedKind: 'string' },
-  authoring: options.authoring ?? { kind: 'text' },
+  authoring: options.authoring ?? {
+    kind: 'text',
+    functions: REFERENCE_FUNCTION,
+  },
   appliesTo,
   ...(options.source === undefined
     ? {}
@@ -123,7 +140,10 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
     label: 'Color',
     iconKey: 'color',
     value: { kind: 'atomic', resolvedKind: 'color' },
-    authoring: { kind: 'color' },
+    authoring: {
+      kind: 'color',
+      functions: ['reference', 'color-modifier'],
+    },
     appliesTo: ['fill.paint', 'stroke.paint', 'effect.color', 'border.color'],
     defaultValue: { type: 'color', source: '#000000ff' },
     standard: { dtcgType: 'color' },
@@ -136,7 +156,7 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
     label: 'Boolean',
     iconKey: 'boolean',
     value: { kind: 'atomic', resolvedKind: 'boolean' },
-    authoring: { kind: 'toggle' },
+    authoring: { kind: 'toggle', functions: REFERENCE_FUNCTION },
     appliesTo: ['appearance.visible'],
     defaultValue: { type: 'boolean', source: 'false' },
     standard: { dtcgType: 'boolean' },
@@ -192,14 +212,16 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
     source: 'none',
     authoring: {
       kind: 'select',
-      options: ['none', 'upper', 'lower', 'title', 'small-caps'],
+      options: TEXT_CASE_OPTIONS,
+      functions: REFERENCE_FUNCTION,
     },
   }),
   text('textDecoration', 'Text decoration', ['text.textDecoration'], {
     source: 'none',
     authoring: {
       kind: 'select',
-      options: ['none', 'underline', 'strike', 'underline-strike'],
+      options: TEXT_DECORATION_OPTIONS,
+      functions: REFERENCE_FUNCTION,
     },
   }),
   text('asset', 'Asset', [], { source: '', standard: { dtcgType: 'asset' } }),
@@ -224,17 +246,21 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
           key: 'textCase',
           type: 'textCase',
           required: false,
-          options: ['none', 'upper', 'lower', 'title', 'small-caps'],
+          options: TEXT_CASE_OPTIONS,
         },
         {
           key: 'textDecoration',
           type: 'textDecoration',
           required: false,
-          options: ['none', 'underline', 'strike', 'underline-strike'],
+          options: TEXT_DECORATION_OPTIONS,
         },
       ],
     },
-    authoring: { kind: 'fields', cardinality: 'one' },
+    authoring: {
+      kind: 'fields',
+      cardinality: 'one',
+      functions: REFERENCE_FUNCTION,
+    },
     appliesTo: ['text.typography'],
     defaultValue: {
       type: 'typography',
@@ -271,7 +297,11 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
         { key: 'blendMode', type: 'string', required: false },
       ],
     },
-    authoring: { kind: 'fields', cardinality: 'one-or-many' },
+    authoring: {
+      kind: 'fields',
+      cardinality: 'one-or-many',
+      functions: REFERENCE_FUNCTION,
+    },
     appliesTo: ['effect.boxShadow'],
     defaultValue: {
       type: 'boxShadow',
@@ -305,7 +335,11 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
         },
       ],
     },
-    authoring: { kind: 'fields', cardinality: 'one' },
+    authoring: {
+      kind: 'fields',
+      cardinality: 'one',
+      functions: REFERENCE_FUNCTION,
+    },
     appliesTo: ['border.all'],
     defaultValue: {
       type: 'border',
