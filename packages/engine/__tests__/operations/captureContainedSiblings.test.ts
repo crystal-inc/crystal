@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { uniformValue } from '@repo/shared';
 import { getWorldTransform } from '../../src/geometry';
 import { createNode } from '../../src/nodes/factory';
+import type { NodeType } from '../../src/nodes/types';
 import {
   prepareContainedSiblingCapture,
   resolveContainedSiblingCaptureActivation,
@@ -34,6 +35,9 @@ describe('reversible contained-sibling capture', () => {
     expect(
       resolveContainedSiblingCaptureActivation(graph, 'frame', freeform.id),
     ).toEqual({ siblingParentId: freeform.id });
+    expect(
+      resolveContainedSiblingCaptureActivation(graph, 'section', null),
+    ).toEqual({ siblingParentId: null });
     expect(
       resolveContainedSiblingCaptureActivation(graph, 'frame', autoLayout.id),
     ).toBeNull();
@@ -112,18 +116,51 @@ describe('reversible contained-sibling capture', () => {
     ).not.toBeNull();
   });
 
-  it('does nothing when the container type has not opted into drag capture', () => {
+  it('section captures another section and every other legal child type', () => {
     const graph = createStandaloneSceneGraph();
-    const child = createNode('rect', {
-      transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
-    });
-    const ordinaryShape = createNode('section', {
+    const legalChildTypes = [
+      'frame',
+      'group',
+      'rect',
+      'ellipse',
+      'polygon',
+      'star',
+      'text',
+      'line',
+      'arrow',
+      'image',
+      'path',
+      'section',
+    ] as const satisfies readonly NodeType[];
+    const children = legalChildTypes.map((type, index) =>
+      createNode(type, {
+        transform: {
+          x: 2 + index * 5,
+          y: 2 + index * 5,
+          width: 2,
+          height: 2,
+          rotation: 0,
+        },
+      }),
+    );
+    const section = createNode('section', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
     });
-    graph.addNode(child);
-    graph.addNode(ordinaryShape);
+    for (const child of children) graph.addNode(child);
+    graph.addNode(section);
 
-    expect(prepareContainedSiblingCapture(graph, ordinaryShape.id)).toBeNull();
+    const prepared = prepareContainedSiblingCapture(graph, section.id)!;
+    expect(prepared.targetParentId).toBe(section.id);
+    expect(prepared.children.map(({ id }) => id)).toEqual(
+      children.map(({ id }) => id),
+    );
+    applyReversibleSiblingReparent(
+      graph,
+      prepareReversibleSiblingReparent(graph, prepared),
+    );
+    for (const child of children) {
+      expect(graph.getNode(child.id)?.parentId).toBe(section.id);
+    }
   });
 
   it('captures boundary-contained hidden siblings below the frame and excludes ineligible peers', () => {

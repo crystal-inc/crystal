@@ -22,6 +22,8 @@ const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 const COMPONENT_SPECS_DIR = "specs/editor/components";
 const CREATION_SPECS_DIR = "specs/editor/creation";
 const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
+const HELD_FRAME_CAPTURE_SPEC =
+  "specs/editor/creation/frame-held-capture.web.e2e.ts";
 const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
 const EMBEDDED_SHAPE_CREATION_SPECS = [
   "specs/editor/creation/create-ellipse.e2e.ts",
@@ -130,6 +132,10 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
       { automationProfiles: WEB_OR_EMBEDDED_PROFILES },
     ]),
   ),
+  [HELD_FRAME_CAPTURE_SPEC]: {
+    platforms: ["web"],
+    automationProfiles: ["web-chromium"],
+  },
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts": {
     automationProfiles: ["macos-embedded"],
     explicitOnly: true,

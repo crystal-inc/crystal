@@ -21,6 +21,7 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
+import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
 import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
@@ -68,10 +69,8 @@ function makeHarness(options: HarnessOptions = {}) {
   const spatialIndex = new SpatialIndex();
   const selectedIds = new Set<string>();
   const amendHistory = vi.fn(
-    (amendment: {
-      readonly apply: () => void;
-      readonly revert: () => void;
-    }) => amendment.apply(),
+    (amendment: { readonly apply: () => void; readonly revert: () => void }) =>
+      amendment.apply(),
   );
   const historyReceipt = { amend: amendHistory };
 
@@ -726,6 +725,106 @@ describe('CreationHandler — authored viewport-box creation', () => {
     });
     expect(h.amendHistory).toHaveBeenCalledTimes(1);
     expect(h.presence.getLocalPresence()).toBeNull();
+  });
+
+  it.each([
+    'pointer release',
+    'Escape',
+    'pointer-cancel',
+    'lost-capture',
+    'window-blur',
+    'page-hidden',
+    'context-changed',
+    'reset',
+    'destroy',
+  ] as const)(
+    'settles final frame capture and reveals its fill on %s',
+    async (terminal) => {
+      h.graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 70, y: 70, width: 20, height: 20, rotation: 0 },
+        }),
+        id: 'contained-at-final-geometry',
+      });
+      h.setTool('frame');
+      h.handler.onPointerDown(down(0, 0), canvas);
+      h.handler.onPointerMove(move(50, 50), canvas);
+      h.handler.onPointerMove(move(100, 100), canvas);
+
+      const frame = [...h.graph.getAllNodes().values()].find(
+        (node) => node.type === 'frame',
+      )!;
+      expect(
+        h.graph.getNode('contained-at-final-geometry')?.parentId,
+      ).toBeNull();
+      expect(
+        h.localScene.getEffectiveNode(frame.id)?.components.fills?.fills,
+      ).toEqual([]);
+
+      if (terminal === 'pointer release') {
+        await h.handler.onPointerUp(up(100, 100), canvas);
+      } else if (terminal === 'Escape') {
+        await h.handler.onEscape(escapeContext(canvas, 100, 100)).task;
+      } else if (terminal === 'destroy') {
+        h.handler.destroy();
+        await vi.waitFor(() => expect(h.amendHistory).toHaveBeenCalledTimes(1));
+      } else {
+        await h.handler.onCancel(terminal, cancel(100, 100), canvas);
+      }
+
+      expect(h.graph.getNode(frame.id)?.components.transform).toMatchObject({
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+      });
+      expect(h.graph.getNode('contained-at-final-geometry')?.parentId).toBe(
+        frame.id,
+      );
+      expect(
+        h.localScene.getEffectiveNode(frame.id)?.components.fills?.fills,
+      ).toHaveLength(1);
+      expect(h.localScene.isEmpty()).toBe(true);
+    },
+  );
+
+  it('uses normal auto-layout insertion without fill suppression or sibling capture', async () => {
+    const autoLayout = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+        children: { clipContent: true, layout: DEFAULT_LAYOUT_CONFIG },
+      }),
+      id: 'auto-layout-parent',
+    };
+    const sibling = {
+      ...createNode('rect', {
+        transform: { x: 20, y: 20, width: 40, height: 40, rotation: 0 },
+      }),
+      id: 'flow-sibling',
+    };
+    h.graph.addNode(autoLayout);
+    h.graph.addNode(sibling, autoLayout.id);
+    h.setTool('frame');
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(100, 100), canvas);
+
+    const created = h.graph
+      .getChildren(autoLayout.id)
+      .find((node) => node.id !== sibling.id)!;
+    expect(created.type).toBe('frame');
+    expect(
+      h.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
+    ).toHaveLength(1);
+
+    await h.handler.onPointerUp(up(100, 100), canvas);
+
+    expect(h.graph.getChildIds(autoLayout.id)).toEqual([
+      sibling.id,
+      created.id,
+    ]);
+    expect(h.graph.getNode(sibling.id)?.parentId).toBe(autoLayout.id);
+    expect(h.graph.getChildren(created.id)).toEqual([]);
   });
 
   it('settles into the graph captured at threshold when active context changes', async () => {

@@ -755,6 +755,96 @@ describe('PropertiesPanel — live authored edits', () => {
     expect(graph.getNode('contained')?.parentId).toBe(created.id);
   });
 
+  it('keeps held section surfaces authored and captures a legal nested section in one history step', async () => {
+    const rendered = await renderWithDoc(<CreationSurfaces />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0]!;
+        page.sceneGraph.addNode({
+          ...createTestNode('section', {
+            transform: { x: 20, y: 20, width: 20, height: 20 },
+          }),
+          id: 'nested-section',
+          name: 'Contained section',
+        });
+        attachSceneGraph(page.sceneGraph);
+        useActivePageStore.setState({ activePageId: page.id });
+        useViewportStore.setState({ x: 0, y: 0, scale: 1 });
+        useToolStore.getState().setSubTool('frame', 'section');
+      },
+    });
+    const graph = rendered.doc.getPages()[0]!.sceneGraph;
+    const context = interactionContext(
+      createStateProvider(),
+      graph,
+      new WorldTransformCache(),
+      presenceProvider,
+    );
+    setCurrentLocalScene(context.localScene);
+    const canvas = mountCanvasInput(
+      new CreationHandler(),
+      context,
+      rendered.container,
+    );
+
+    await rendered.user.pointer([
+      {
+        keys: '[MouseLeft>]',
+        target: canvas,
+        coords: { clientX: 0, clientY: 0 },
+      },
+      { target: canvas, coords: { clientX: 50, clientY: 50 } },
+      { target: canvas, coords: { clientX: 100, clientY: 100 } },
+    ]);
+
+    await waitFor(() => expect(graph.getAllNodes().size).toBe(2));
+    const created = [...graph.getAllNodes().values()].find(
+      (node) => node.id !== 'nested-section',
+    )!;
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole('treeitem', { name: created.name })
+          .getAttribute('aria-selected'),
+      ).toBe('true');
+      expect(inputValue('Width')).toBe('100');
+      expect(inputValue('Height')).toBe('100');
+      expect(screen.getByText('#AAAAAA')).toBeTruthy();
+    });
+    expect(graph.getNode('nested-section')?.parentId).toBeNull();
+    expect(graph.getNode(created.id)?.components.fills?.fills).toHaveLength(1);
+    expect(
+      context.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
+    ).toEqual([]);
+    expect(
+      screen
+        .getByRole('treeitem', { name: 'Contained section' })
+        .getAttribute('aria-level'),
+    ).toBe('1');
+
+    await rendered.user.pointer({
+      keys: '[/MouseLeft]',
+      target: canvas,
+      coords: { clientX: 100, clientY: 100 },
+    });
+    await context.interactionTasks.beginReset();
+    expect(graph.getNode('nested-section')?.parentId).toBe(created.id);
+    expect(
+      context.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
+    ).toHaveLength(1);
+    expect(
+      screen
+        .getByRole('treeitem', { name: 'Contained section' })
+        .getAttribute('aria-level'),
+    ).toBe('2');
+
+    await act(async () => rendered.doc.undo.undoAsync());
+    expect(graph.getNode(created.id)).toBeUndefined();
+    expect(graph.getNode('nested-section')?.parentId).toBeNull();
+    await act(async () => rendered.doc.undo.redoAsync());
+    expect(graph.getNode(created.id)).toBeDefined();
+    expect(graph.getNode('nested-section')?.parentId).toBe(created.id);
+  });
+
   it.each([
     ['line', 'release'],
     ['arrow', 'Escape'],
