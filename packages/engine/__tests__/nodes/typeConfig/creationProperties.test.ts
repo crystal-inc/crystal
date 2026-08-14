@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
+  snapshotCreationPropertiesForNode,
   snapshotCreationPropertiesForType,
   type TextCreationProperties,
 } from '../../../src/nodes';
@@ -37,5 +39,25 @@ describe('snapshotCreationPropertiesForType', () => {
 
   it('preserves null for node types without property memory', () => {
     expect(snapshotCreationPropertiesForType('rect', null)).toBeNull();
+  });
+});
+
+describe('snapshotCreationPropertiesForNode', () => {
+  it('projects configured node snapshots without exposing node-type dispatch', () => {
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 240, height: 160, rotation: 0 },
+    });
+
+    expect(snapshotCreationPropertiesForNode(frame)).toEqual({
+      type: 'frame',
+      properties: { width: 240, height: 160 },
+    });
+    expect(
+      snapshotCreationPropertiesForNode(
+        createNode('text', {
+          transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
+        }),
+      ),
+    ).toBeNull();
   });
 });

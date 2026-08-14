@@ -43,6 +43,15 @@ export interface CreationPropertiesByNodeType {
 export type CreationPropertiesFor<Type extends NodeType> =
   CreationPropertiesByNodeType[Type];
 
+export type NodeCreationPropertySnapshot = {
+  readonly [Type in NodeType]: CreationPropertiesFor<Type> extends object
+    ? {
+        readonly type: Type;
+        readonly properties: CreationPropertiesFor<Type> | null;
+      }
+    : never;
+}[NodeType];
+
 export type CreationPropertyMemoryByNodeType = {
   readonly [Type in keyof CreationPropertiesByNodeType]: CreationPropertiesByNodeType[Type] extends object
     ? SessionStickyPropertyMemory<CreationPropertiesByNodeType[Type]>

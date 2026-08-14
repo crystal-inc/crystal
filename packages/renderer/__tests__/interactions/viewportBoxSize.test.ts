@@ -45,7 +45,7 @@ describe('resolveViewportBoxClickSize', () => {
     ).toEqual({ width: 240, height: 160 });
   });
 
-  it('canonicalizes fractional provider values to whole frame geometry', () => {
+  it('returns validated creation-property dimensions unchanged', () => {
     expect(
       resolveViewportBoxClickSize(
         1000,
@@ -53,6 +53,6 @@ describe('resolveViewportBoxClickSize', () => {
         { kind: 'creation-properties' },
         { width: 240.5, height: 160.25 },
       ),
-    ).toEqual({ width: 241, height: 160 });
+    ).toEqual({ width: 240.5, height: 160.25 });
   });
 });

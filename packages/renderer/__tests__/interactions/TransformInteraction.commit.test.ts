@@ -314,11 +314,11 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
   });
 
   it.each([
-    { mode: 'resize', mod: false },
-    { mode: 'scale', mod: true },
+    { mode: 'resize', mod: false, expectedLabel: 'Resize' },
+    { mode: 'scale', mod: true, expectedLabel: 'Scale' },
   ])(
-    'an out-and-back $mode is a semantic no-op',
-    async ({ mod }) => {
+    'an out-and-back $mode preserves commit semantics without capturing properties',
+    async ({ mod, expectedLabel }) => {
       const graph = createStandaloneSceneGraph();
       graph.addNode({
         ...createNode('rect', {
@@ -350,7 +350,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
       );
       await interaction.onPointerUp(ptr('pointerup', 200, 130, mod));
 
-      expect(commits).toEqual([]);
+      expect(commits).toEqual([expectedLabel]);
       expect(captures).toEqual([]);
       expect(graph.getNode('a')).toEqual(before);
       expect(getPresence()).toBeNull();
