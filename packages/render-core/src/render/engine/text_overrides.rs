@@ -4,9 +4,13 @@ use crate::delta::generated_layout_v2::SECTION_BIT_STROKES;
 use crate::render::text::{
     effective_layout_box, layout_text, override_text_data, override_text_hash, TextStroke,
 };
+use crate::render::OverrideContext;
 use crate::scene::paint_data::Paint as PaintData;
 use crate::scene::shape::{scoped_instance_override_hash, Kind, PropValue};
-use crate::scene::shapes_pool::{SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource};
+use crate::scene::shapes_pool::{
+    SceneWalk, SceneWalkEvent, SceneWalkOptions, SceneWalkState, ShapeSource,
+    SCENE_WALK_VISIT_LIMIT,
+};
 use crate::text::doc::TextData;
 use crate::text::fonts::FontStore;
 
@@ -49,15 +53,42 @@ pub(super) fn layout_override_text_for_source(
         }
     }
 
+    layout_override_text_for_instances(pool, fonts, &instances, destination);
+}
+
+/// Lay out character-property values for a caller-provided effective-visible
+/// instance set. Raster export obtains this set from its bounded preparation
+/// walk, avoiding a second traversal through branches that were already pruned.
+pub(super) fn layout_override_text_for_instances(
+    pool: &dyn ShapeSource,
+    fonts: &FontStore,
+    instances: &[u32],
+    destination: &mut OverrideTextLayoutCache,
+) {
     let mut jobs = Vec::new();
     let mut seen = HashSet::new();
-    for iid in instances {
+    for &iid in instances {
         let Some(instance) = pool.get(iid) else {
             continue;
         };
         let Some(variant) = instance.instance_variant else {
             continue;
         };
+        let Some(variant_source) = pool.get(variant) else {
+            continue;
+        };
+        let overrides = OverrideContext::for_instance(instance, variant);
+        let effective_variant = overrides
+            .as_ref()
+            .and_then(|context| context.apply_shape(variant, variant_source));
+        let effective_variant = effective_variant.as_ref().unwrap_or(variant_source);
+        if !overrides
+            .as_ref()
+            .map(|context| context.resolve_shape_visible(effective_variant))
+            .unwrap_or(effective_variant.visible)
+        {
+            continue;
+        }
         if let Some(overrides) = instance.instance_overrides.as_ref() {
             for record in &overrides.records {
                 let Some(data) = record.text.as_ref() else {
@@ -114,15 +145,26 @@ pub(super) fn layout_override_text_for_source(
             continue;
         }
         let variant_roots = [variant];
-        let mut variant_walk = SceneWalk::new(
-            pool,
-            &variant_roots,
+        let mut variant_walk = SceneWalkState::with_limits(
             SceneWalkOptions {
                 follow_instance_variants: false,
-                visible_only: false,
+                visible_only: true,
             },
+            SCENE_WALK_VISIT_LIMIT,
+            None,
         );
-        while let Ok(Some(event)) = variant_walk.next_event() {
+        while let Ok(Some(event)) =
+            variant_walk.next_event_with_visibility(pool, &variant_roots, |id, node, _| {
+                let overridden = overrides
+                    .as_ref()
+                    .and_then(|context| context.apply_shape(id, node));
+                let effective = overridden.as_ref().unwrap_or(node);
+                overrides
+                    .as_ref()
+                    .map(|context| context.resolve_shape_visible(effective))
+                    .unwrap_or(effective.visible)
+            })
+        {
             let SceneWalkEvent::Enter(id) = event else {
                 continue;
             };

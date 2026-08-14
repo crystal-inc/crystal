@@ -19,7 +19,7 @@ use crate::scene::shape::{Kind, Shape};
 
 use super::convert::{matrix_to_krilla, norm, path_to_krilla};
 use super::effects::{effect_disposition, EffectDisposition, EffectSubtreeLimitations};
-use super::image::image_from_rgba8;
+use super::image::{image_from_rgba8, PdfImageMaterialization};
 use super::paint::{build_fill, build_stroke, shape_fill_rule};
 use super::report::{DegradationCode, PdfExportError};
 use super::text::emit_text;
@@ -366,16 +366,21 @@ fn emit_body(
     // Image body — resolve the asset to RGBA and draw it into the node's local
     // box (0,0,w,h); the current CTM already places the box in page space.
     if let Some(image) = shape.image.as_ref() {
-        match ctx.images.resolve(image.asset_id) {
-            Some((rgba, w, h)) if w > 0 && h > 0 => match image_from_rgba8(rgba, w, h) {
-                Some(image) => {
-                    if let Some(box_size) = Size::from_wh(eff.w, eff.h) {
-                        surface.draw_image(image, box_size);
-                    }
+        let materialized = ctx.image_cache.entry(image.asset_id).or_insert_with(|| {
+            PdfImageMaterialization::from_resolution(ctx.images.resolve(image.asset_id))
+        });
+        match materialized {
+            PdfImageMaterialization::Image(image) => {
+                if let Some(box_size) = Size::from_wh(eff.w, eff.h) {
+                    surface.draw_image(image.clone(), box_size);
                 }
-                None => ctx.report.note(DegradationCode::ImageAssetMissing, id),
-            },
-            _ => ctx.report.note(DegradationCode::ImageAssetMissing, id),
+            }
+            PdfImageMaterialization::Missing => {
+                ctx.report.note(DegradationCode::ImageAssetMissing, id)
+            }
+            PdfImageMaterialization::BudgetRejected => {
+                ctx.report.note(DegradationCode::ImageBudgetRejected, id)
+            }
         }
     }
 

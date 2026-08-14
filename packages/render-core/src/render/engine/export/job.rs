@@ -191,6 +191,10 @@ pub(crate) struct ExportJob {
     pub cleared: bool,
     /// Text node candidates the walk found, in walk order.
     pub pending_text: Vec<u32>,
+    /// Effective-visible instances discovered by the resource walk. Override
+    /// text preparation consumes this list instead of independently rewalking
+    /// hidden or malformed scene branches.
+    pub visible_instances: Vec<u32>,
     /// How much of `pending_text` the layout batches have consumed. The resume
     /// point is `pending_text[laid_out_text..]` — the queue is SLICED rather than
     /// re-handed whole, because each batch walks its entire candidate slice to

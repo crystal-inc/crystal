@@ -33,6 +33,7 @@ use crate::scene::shapes_pool::{
 /// failed island is reported honestly and the emitter preserves vector content
 /// without the unsupported effect.
 pub const MAX_EFFECT_ISLAND_PX: i32 = 4096;
+const MAX_PDF_PROJECTION_BYTES: usize = 192 * 1024 * 1024;
 
 /// Export-owned, override-applied scene projection used by both island bounds and
 /// island paint. Every occurrence in an instance tree receives a distinct id, so
@@ -51,6 +52,7 @@ pub struct EffectSubtreeProjection<'a> {
     text: &'a dyn TextLayoutProvider,
     visits: usize,
     work_units: usize,
+    memory_bytes: usize,
 }
 
 struct ProjectionPending {
@@ -64,6 +66,132 @@ struct ProjectionPending {
 enum ProjectionFrame {
     Enter(ProjectionPending),
     Exit(u32),
+}
+
+fn vec_storage<T>(len: usize) -> Option<usize> {
+    len.checked_mul(std::mem::size_of::<T>())
+}
+
+fn paint_payload_bytes(paint: &crate::scene::paint_data::Paint) -> Option<usize> {
+    use crate::scene::paint_data::Paint;
+    let stops = match paint {
+        Paint::Linear { stops, .. }
+        | Paint::Radial { stops, .. }
+        | Paint::Angular { stops, .. }
+        | Paint::Diamond { stops, .. } => stops.len(),
+        Paint::Solid { .. } | Paint::Image { .. } => 0,
+    };
+    vec_storage::<crate::scene::paint_data::GradientStop>(stops)
+}
+
+fn path_payload_bytes(path: &crate::scene::paint_data::PathData) -> Option<usize> {
+    let mut bytes = vec_storage::<crate::scene::paint_data::SubPath>(path.sub_paths.len())?;
+    for sub_path in &path.sub_paths {
+        bytes = bytes
+            .checked_add(vec_storage::<crate::scene::paint_data::PathVertex>(
+                sub_path.vertices.len(),
+            )?)?
+            .checked_add(vec_storage::<f32>(sub_path.effective_areas.len())?)?;
+    }
+    Some(bytes)
+}
+
+fn fills_payload_bytes(fills: &[crate::scene::paint_data::Fill]) -> Option<usize> {
+    let mut bytes = vec_storage::<crate::scene::paint_data::Fill>(fills.len())?;
+    for fill in fills {
+        bytes = bytes.checked_add(paint_payload_bytes(&fill.paint)?)?;
+    }
+    Some(bytes)
+}
+
+fn strokes_payload_bytes(strokes: &[crate::scene::paint_data::Stroke]) -> Option<usize> {
+    let mut bytes = vec_storage::<crate::scene::paint_data::Stroke>(strokes.len())?;
+    for stroke in strokes {
+        bytes = bytes
+            .checked_add(vec_storage::<f32>(stroke.dash.len())?)?
+            .checked_add(paint_payload_bytes(&stroke.paint)?)?;
+        if let Some(path) = stroke.border_contour.as_ref() {
+            bytes = bytes.checked_add(path_payload_bytes(path)?)?;
+        }
+    }
+    Some(bytes)
+}
+
+fn text_payload_bytes(text: &crate::text::doc::TextData) -> Option<usize> {
+    let mut bytes = vec_storage::<crate::text::doc::TextParagraph>(text.paragraphs.len())?;
+    for paragraph in &text.paragraphs {
+        bytes = bytes.checked_add(vec_storage::<crate::text::doc::TextSpan>(
+            paragraph.spans.len(),
+        )?)?;
+        for span in &paragraph.spans {
+            bytes = bytes
+                .checked_add(span.font_alias.len())?
+                .checked_add(span.text.len())?;
+        }
+    }
+    Some(bytes)
+}
+
+fn prop_values_payload_bytes(values: &[(u32, PropValue)]) -> Option<usize> {
+    let mut bytes = vec_storage::<(u32, PropValue)>(values.len())?;
+    for (_, value) in values {
+        if let PropValue::Text(text) = value {
+            bytes = bytes.checked_add(text.len())?;
+        }
+    }
+    Some(bytes)
+}
+
+fn override_record_payload_bytes(record: &InstanceNodeOverride) -> Option<usize> {
+    let mut bytes = vec_storage::<u32>(record.scope.len())?
+        .checked_add(fills_payload_bytes(&record.fills)?)?
+        .checked_add(strokes_payload_bytes(&record.strokes)?)?
+        .checked_add(vec_storage::<crate::scene::paint_data::Effect>(
+            record.effects.len(),
+        )?)?;
+    if let Some(points) = record.points.as_ref() {
+        bytes = bytes.checked_add(vec_storage::<(f32, f32)>(points.points.len())?)?;
+    }
+    if let Some(path) = record.path.as_ref() {
+        bytes = bytes.checked_add(path_payload_bytes(path)?)?;
+    }
+    if let Some(text) = record.text.as_ref() {
+        bytes = bytes.checked_add(text_payload_bytes(text)?)?;
+    }
+    if let Some(values) = record.component_props.as_deref() {
+        bytes = bytes.checked_add(prop_values_payload_bytes(values)?)?;
+    }
+    Some(bytes)
+}
+
+pub(super) fn shape_payload_bytes(shape: &Shape) -> Option<usize> {
+    let mut bytes = std::mem::size_of::<Shape>()
+        .checked_add(fills_payload_bytes(&shape.fills)?)?
+        .checked_add(strokes_payload_bytes(&shape.strokes)?)?
+        .checked_add(vec_storage::<crate::scene::paint_data::Effect>(
+            shape.effects.len(),
+        )?)?;
+    if let Some(points) = shape.points.as_ref() {
+        bytes = bytes.checked_add(vec_storage::<(f32, f32)>(points.points.len())?)?;
+    }
+    if let Some(path) = shape.path.as_ref() {
+        bytes = bytes.checked_add(path_payload_bytes(path)?)?;
+    }
+    if let Some(text) = shape.text.as_ref() {
+        bytes = bytes.checked_add(text_payload_bytes(text)?)?;
+    }
+    if let Some(values) = shape.component_props.as_deref() {
+        bytes = bytes.checked_add(prop_values_payload_bytes(values)?)?;
+    }
+    if let Some(overrides) = shape.instance_overrides.as_ref() {
+        bytes = bytes.checked_add(vec_storage::<InstanceNodeOverride>(
+            overrides.records.len(),
+        )?)?;
+        for record in &overrides.records {
+            bytes = bytes.checked_add(override_record_payload_bytes(record)?)?;
+        }
+    }
+    Some(bytes)
 }
 
 type ScopeId = u32;
@@ -88,17 +216,32 @@ struct ProjectionOverridePlan {
     records: HashMap<(ScopeId, u32), Vec<IndexedOverrideRecord>>,
     work_units: usize,
     work_limit: usize,
+    memory_remaining: usize,
 }
 
 impl ProjectionOverridePlan {
-    fn production() -> Self {
+    fn with_memory_limit(memory_remaining: usize) -> Self {
         Self {
             scope_edges: HashMap::new(),
             next_scope: 1,
             records: HashMap::new(),
             work_units: 0,
             work_limit: SCENE_WALK_VISIT_LIMIT,
+            memory_remaining,
         }
+    }
+
+    #[cfg(test)]
+    fn production() -> Self {
+        Self::with_memory_limit(MAX_PDF_PROJECTION_BYTES)
+    }
+
+    fn reserve_memory(&mut self, bytes: usize) -> Result<(), PdfExportError> {
+        self.memory_remaining = self
+            .memory_remaining
+            .checked_sub(bytes)
+            .ok_or(PdfExportError::SceneWalkLimit)?;
+        Ok(())
     }
 
     fn spend(&mut self, units: usize) -> Result<(), PdfExportError> {
@@ -148,6 +291,18 @@ impl ProjectionOverridePlan {
             return Ok(());
         }
         self.spend(records.len())?;
+        let mut bytes = records
+            .len()
+            .checked_mul(std::mem::size_of::<InstanceNodeOverride>())
+            .ok_or(PdfExportError::SceneWalkLimit)?;
+        for record in records {
+            bytes = bytes
+                .checked_add(
+                    override_record_payload_bytes(record).ok_or(PdfExportError::SceneWalkLimit)?,
+                )
+                .ok_or(PdfExportError::SceneWalkLimit)?;
+        }
+        self.reserve_memory(bytes)?;
         let records: Arc<[InstanceNodeOverride]> = records.into();
         for (index, record) in records.iter().enumerate() {
             let scope = self.extend_scope(base_scope, &record.scope)?;
@@ -295,6 +450,14 @@ impl ProjectionOverrides {
             .map(|context| context.depth.saturating_add(1))
             .unwrap_or(1);
         plan.register_records(scope, depth, normalized_hash, normalized)?;
+        plan.reserve_memory(
+            prop_values_payload_bytes(values).ok_or(PdfExportError::SceneWalkLimit)?,
+        )?;
+        if mask != 0 {
+            plan.reserve_memory(
+                shape_payload_bytes(appearance_source).ok_or(PdfExportError::SceneWalkLimit)?,
+            )?;
+        }
         Ok(Some(Self {
             values: values.into(),
             appearance: (mask != 0).then(|| (root_id, mask, Arc::new(appearance_source.clone()))),
@@ -331,6 +494,26 @@ impl<'a> EffectSubtreeProjection<'a> {
         roots: &[u32],
         text: &'a dyn TextLayoutProvider,
     ) -> Result<Self, PdfExportError> {
+        Self::build_inner(pool, modifiers, roots, text, MAX_PDF_PROJECTION_BYTES)
+    }
+
+    pub(crate) fn build_with_memory_limit(
+        pool: &'a dyn ShapeSource,
+        modifiers: &Modifiers,
+        roots: &[u32],
+        text: &'a dyn TextLayoutProvider,
+        memory_limit: usize,
+    ) -> Result<Self, PdfExportError> {
+        Self::build_inner(pool, modifiers, roots, text, memory_limit)
+    }
+
+    fn build_inner(
+        pool: &'a dyn ShapeSource,
+        modifiers: &Modifiers,
+        roots: &[u32],
+        text: &'a dyn TextLayoutProvider,
+        memory_limit: usize,
+    ) -> Result<Self, PdfExportError> {
         let mut budget = SceneWalkBudget::production();
         budget
             .preflight(roots.len())
@@ -360,7 +543,7 @@ impl<'a> EffectSubtreeProjection<'a> {
         let mut children = HashMap::new();
         let mut source_roots = HashMap::new();
         let mut text_keys = HashMap::new();
-        let mut override_plan = ProjectionOverridePlan::production();
+        let mut override_plan = ProjectionOverridePlan::with_memory_limit(memory_limit);
         let mut active = std::collections::HashSet::new();
         let mut pending_enters = roots.len();
         while let Some(frame) = pending.pop() {
@@ -380,6 +563,9 @@ impl<'a> EffectSubtreeProjection<'a> {
             let Some(source) = pool.get(job.source_id) else {
                 continue;
             };
+            override_plan.reserve_memory(
+                shape_payload_bytes(source).ok_or(PdfExportError::SceneWalkLimit)?,
+            )?;
             let mut effective = match job.overrides.as_ref() {
                 Some(lens) => override_plan.apply_shape(lens, job.source_id, source)?,
                 None => source.clone(),
@@ -407,6 +593,13 @@ impl<'a> EffectSubtreeProjection<'a> {
                         .and_then(|definition| lens.resolve_visible(definition))
                 })
                 .unwrap_or(effective.visible);
+
+            // Visibility is resolved before any structural or virtual edge is
+            // scheduled. A hidden occurrence paints nothing, so malformed or
+            // budget-heavy content below it must not influence the export plan.
+            if !effective.visible {
+                continue;
+            }
 
             let text_hash = if let Some(lens) = job.overrides.as_ref() {
                 override_plan
@@ -528,6 +721,7 @@ impl<'a> EffectSubtreeProjection<'a> {
             text,
             visits: budget.visits(),
             work_units: budget.visits().saturating_add(override_plan.work_units),
+            memory_bytes: memory_limit.saturating_sub(override_plan.memory_remaining),
         })
     }
 
@@ -544,6 +738,10 @@ impl<'a> EffectSubtreeProjection<'a> {
     /// projection stayed inside its documented linear work envelope.
     pub fn work_units(&self) -> usize {
         self.work_units
+    }
+
+    pub(crate) fn memory_bytes(&self) -> usize {
+        self.memory_bytes
     }
 
     pub fn source_id(&self, projected_id: u32) -> Option<u32> {
@@ -1015,6 +1213,35 @@ mod bounded_walk_tests {
         get_calls: Cell<usize>,
     }
 
+    struct HiddenCycleSource {
+        root: Shape,
+        hidden: Shape,
+        root_children: [u32; 1],
+        hidden_children: [u32; 1],
+    }
+
+    impl ShapeSource for HiddenCycleSource {
+        fn get(&self, id: u32) -> Option<&Shape> {
+            match id {
+                1 => Some(&self.root),
+                2 => Some(&self.hidden),
+                _ => None,
+            }
+        }
+
+        fn children_of(&self, parent: u32) -> &[u32] {
+            match parent {
+                1 => &self.root_children,
+                2 => &self.hidden_children,
+                _ => &[],
+            }
+        }
+
+        fn text_version(&self, _id: u32) -> u64 {
+            0
+        }
+    }
+
     impl ShapeSource for WideSource {
         fn get(&self, id: u32) -> Option<&Shape> {
             self.get_calls.set(self.get_calls.get() + 1);
@@ -1084,6 +1311,75 @@ mod bounded_walk_tests {
         )
         .is_err());
         assert_eq!(source.get_calls.get(), 0);
+    }
+
+    #[test]
+    fn projection_prunes_hidden_subtree_before_cycle_and_budget_work() {
+        let source = HiddenCycleSource {
+            root: Shape {
+                id: 1,
+                kind: Kind::Frame,
+                visible: true,
+                ..Shape::default()
+            },
+            hidden: Shape {
+                id: 2,
+                parent: 1,
+                kind: Kind::Frame,
+                visible: false,
+                ..Shape::default()
+            },
+            root_children: [2],
+            hidden_children: [2],
+        };
+
+        let projection = EffectSubtreeProjection::build(
+            &source,
+            &Modifiers::new(),
+            &[1],
+            &EmptyTextLayoutProvider,
+        )
+        .expect("hidden malformed content does not participate in export");
+
+        assert!(projection.projected_id(2).is_none());
+        assert!(projection.work_units() <= 4);
+    }
+
+    #[test]
+    fn projection_rejects_cloned_shape_payload_before_exceeding_memory_budget() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 1,
+            kind: Kind::Path,
+            visible: true,
+            path: Some(crate::scene::paint_data::PathData {
+                fill_rule: crate::scene::paint_data::FillRule::NonZero,
+                sub_paths: vec![crate::scene::paint_data::SubPath::new(
+                    true,
+                    (0..128)
+                        .map(|index| crate::scene::paint_data::PathVertex {
+                            x: index as f32,
+                            y: 0.0,
+                            handle_in: None,
+                            handle_out: None,
+                            vertex_type: crate::scene::paint_data::VertexType::Straight,
+                        })
+                        .collect(),
+                )],
+            }),
+            ..Shape::default()
+        });
+
+        assert!(matches!(
+            EffectSubtreeProjection::build_with_memory_limit(
+                &pool,
+                &Modifiers::new(),
+                &[1],
+                &EmptyTextLayoutProvider,
+                512,
+            ),
+            Err(PdfExportError::SceneWalkLimit)
+        ));
     }
 
     #[test]

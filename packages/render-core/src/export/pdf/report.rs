@@ -50,6 +50,9 @@ pub enum DegradationCode {
     StrokeGradientFlattened,
     /// An image node's asset bytes could not be resolved — the image was skipped.
     ImageAssetMissing,
+    /// The asset exists, but its checked PDF working-set reservation was rejected.
+    /// The image is omitted without falsely claiming that its bytes were missing.
+    ImageBudgetRejected,
     /// A component instance was not vectorized (instance/variant expansion is a
     /// follow-up); its body was skipped.
     InstanceNotVectorized,
@@ -124,6 +127,7 @@ impl DegradationCode {
             DegradationCode::StrokeAlignmentApproximated => "stroke-alignment-approximated",
             DegradationCode::StrokeGradientFlattened => "stroke-gradient-flattened",
             DegradationCode::ImageAssetMissing => "image-asset-missing",
+            DegradationCode::ImageBudgetRejected => "image-budget-rejected",
             DegradationCode::InstanceNotVectorized => "instance-not-vectorized",
             DegradationCode::InstanceRasterized => "instance-rasterized",
             DegradationCode::TextOutlinesDeferred => "text-outlines-deferred",
@@ -150,6 +154,7 @@ impl DegradationCode {
             | DegradationCode::StrokeGradientFlattened => DegradationStatus::Approximated,
             DegradationCode::BlendModeUnsupported => DegradationStatus::Approximated,
             DegradationCode::ImageAssetMissing
+            | DegradationCode::ImageBudgetRejected
             | DegradationCode::EffectRasterizationFailed
             | DegradationCode::InstanceNotVectorized
             | DegradationCode::TextOutlinesDeferred

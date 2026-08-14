@@ -116,11 +116,7 @@ pub(super) fn paint_subtree(
     // PAINT resolution is CP-D / CP-E — decoded now, not acted on here.)
     let effective_visible = pass
         .overrides
-        .and_then(|ov| {
-            s.component_prop_refs
-                .and_then(|refs| refs[0])
-                .and_then(|visible_def| ov.resolve_visible(visible_def))
-        })
+        .map(|overrides| overrides.resolve_shape_visible(s))
         .unwrap_or(s.visible);
     if !effective_visible {
         return Ok(());

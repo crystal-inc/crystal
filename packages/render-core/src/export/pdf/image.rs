@@ -63,6 +63,21 @@ impl PdfImageMemoryBudget {
         self.remaining -= required;
         true
     }
+
+    pub(crate) fn reserve_bytes(&mut self, bytes: usize) -> bool {
+        let Ok(bytes) = u64::try_from(bytes) else {
+            return false;
+        };
+        if bytes > self.remaining {
+            return false;
+        }
+        self.remaining -= bytes;
+        true
+    }
+
+    pub(crate) fn remaining_bytes(&self) -> usize {
+        usize::try_from(self.remaining).unwrap_or(usize::MAX)
+    }
 }
 
 fn stored_stream_upper_bound(raw_bytes: u64) -> Option<u64> {
@@ -162,16 +177,48 @@ pub(super) fn image_from_rgba8(rgba: Arc<[u8]>, width: u32, height: u32) -> Opti
 /// retained CPU raster the raster export already materializes; tests pass a
 /// static resolver. Keeps the emitter free of the asset-store type (the same
 /// inversion as `ImageProvider` on the raster side).
+pub enum PdfImageResolution {
+    Rgba {
+        pixels: Arc<[u8]>,
+        width: u32,
+        height: u32,
+    },
+    Missing,
+    BudgetRejected,
+}
+
+pub(super) enum PdfImageMaterialization {
+    Image(Image),
+    Missing,
+    BudgetRejected,
+}
+
+impl PdfImageMaterialization {
+    pub(super) fn from_resolution(resolution: PdfImageResolution) -> Self {
+        match resolution {
+            PdfImageResolution::Rgba {
+                pixels,
+                width,
+                height,
+            } if width > 0 && height > 0 => image_from_rgba8(pixels, width, height)
+                .map(Self::Image)
+                .unwrap_or(Self::Missing),
+            PdfImageResolution::Rgba { .. } | PdfImageResolution::Missing => Self::Missing,
+            PdfImageResolution::BudgetRejected => Self::BudgetRejected,
+        }
+    }
+}
+
 pub trait PdfImageResolver {
-    fn resolve(&self, asset_id: u32) -> Option<(Arc<[u8]>, u32, u32)>;
+    fn resolve(&self, asset_id: u32) -> PdfImageResolution;
 }
 
 /// A resolver that never resolves — the default when a subtree has no images.
 pub struct NoImages;
 
 impl PdfImageResolver for NoImages {
-    fn resolve(&self, _asset_id: u32) -> Option<(Arc<[u8]>, u32, u32)> {
-        None
+    fn resolve(&self, _asset_id: u32) -> PdfImageResolution {
+        PdfImageResolution::Missing
     }
 }
 

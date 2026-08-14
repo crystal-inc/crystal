@@ -42,7 +42,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use render_core::native_api::{ExportTicket, HostDead, RenderHost};
+use render_core::export::pdf::PdfExportError;
+use render_core::native_api::{ExportTicket, HostDead, PdfExportOutcome, RenderHost};
 use render_core::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
@@ -511,13 +512,14 @@ pub async fn cancel_export(state: State<'_, AppState>, id: u32) -> Result<bool, 
 /// renders-until-`Full` first) via the krilla emitter. The native twin of the
 /// wasm `export_node_pdf` FFI.
 ///
-/// FRAMED, because a Tauri `Response` is one byte run and this call has two
-/// things to say: `[report_len: u32 LE][report JSON, utf-8][pdf bytes]`. The
+/// FRAMED, because a Tauri `Response` is one byte run and this call has a typed
+/// terminal state plus two success values:
+/// `[status: u8][report_len: u32 LE][report JSON, utf-8][pdf bytes]`. The
 /// report travels WITH the export it describes — a degradation the emitter
 /// recorded and the caller never receives is a silent export, and the wasm side
 /// keeps the same promise by publishing its report beside the bytes for the same
-/// call. An empty frame (no report, no bytes) = a hard `PdfExportError` (unknown
-/// / hidden / degenerate root).
+/// call. Status values mirror wasm (`3` completed, `6` failed, `7` scene limit,
+/// `8` scene cycle), so no hard `PdfExportError` collapses to empty bytes.
 #[tauri::command]
 pub async fn export_node_pdf(
     state: State<'_, AppState>,
@@ -533,12 +535,33 @@ pub async fn export_node_pdf(
     .await
     .map_err(|_| "host dead".to_string())??;
 
-    let report = export.report_json.into_bytes();
-    let mut framed = Vec::with_capacity(4 + report.len() + export.bytes.len());
+    Ok(Response::new(frame_pdf_export(export)))
+}
+
+fn frame_pdf_export(outcome: PdfExportOutcome) -> Vec<u8> {
+    const COMPLETED: u8 = 3;
+    const FAILED: u8 = 6;
+    const RESOURCE_LIMIT: u8 = 7;
+    const SCENE_CYCLE: u8 = 8;
+
+    let (status, report, bytes) = match outcome {
+        PdfExportOutcome::Completed(export) => {
+            (COMPLETED, export.report_json.into_bytes(), export.bytes)
+        }
+        PdfExportOutcome::Failed(PdfExportError::SceneWalkLimit) => {
+            (RESOURCE_LIMIT, Vec::new(), Vec::new())
+        }
+        PdfExportOutcome::Failed(PdfExportError::SceneCycle) => {
+            (SCENE_CYCLE, Vec::new(), Vec::new())
+        }
+        PdfExportOutcome::Failed(_) => (FAILED, Vec::new(), Vec::new()),
+    };
+    let mut framed = Vec::with_capacity(5 + report.len() + bytes.len());
+    framed.push(status);
     framed.extend_from_slice(&(report.len() as u32).to_le_bytes());
     framed.extend_from_slice(&report);
-    framed.extend_from_slice(&export.bytes);
-    Ok(Response::new(framed))
+    framed.extend_from_slice(&bytes);
+    framed
 }
 
 // ── canvas geometry (layer frame only; main-thread hop) ──────────────────────
@@ -826,6 +849,40 @@ mod tests {
                 "detail": "render-core export scene contains a cycle",
             })
         );
+    }
+
+    #[test]
+    fn native_pdf_frame_preserves_wasm_terminal_status_vocabulary() {
+        use render_core::export::pdf::PdfExportError;
+        use render_core::native_api::{PdfExport, PdfExportOutcome};
+
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Completed(PdfExport {
+                bytes: vec![1, 2],
+                report_json: "[]".to_string(),
+            })),
+            vec![3, 2, 0, 0, 0, b'[', b']', 1, 2],
+        );
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportError::SceneWalkLimit)),
+            vec![7, 0, 0, 0, 0],
+        );
+        assert_eq!(
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportError::SceneCycle)),
+            vec![8, 0, 0, 0, 0],
+        );
+        for error in [
+            PdfExportError::UnknownNode,
+            PdfExportError::HiddenRoot,
+            PdfExportError::EmptyBounds,
+            PdfExportError::Unsupported("font-bytes-unavailable"),
+            PdfExportError::Serialization,
+        ] {
+            assert_eq!(
+                frame_pdf_export(PdfExportOutcome::Failed(error)),
+                vec![6, 0, 0, 0, 0],
+            );
+        }
     }
 
     struct BlockingTicket {

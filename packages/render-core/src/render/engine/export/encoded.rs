@@ -24,10 +24,37 @@ use crate::render::engine::text_nodes::{layout_text_batch, TextLayoutBatch};
 use crate::render::engine::{
     alloc_render_target, AssetStore, RenderState, TextLayoutCache, MAX_TEXT_LAYOUTS_PER_FRAME,
 };
-use crate::render::paint::try_paint_export_root_slice;
+use crate::render::paint::{try_paint_export_root_slice, OverrideContext};
 use crate::render::{Clock, FrameType};
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::{SceneWalkError, SceneWalkEvent, SceneWalkOptions, SceneWalkState};
+use crate::scene::shape::Shape;
+use crate::scene::shapes_pool::{
+    SceneWalkError, SceneWalkEvent, SceneWalkInstanceScope, SceneWalkOptions, SceneWalkState,
+    ShapeSource,
+};
+
+fn effectively_visible_for_export(
+    pool: &dyn ShapeSource,
+    id: u32,
+    source: &Shape,
+    scope: Option<SceneWalkInstanceScope>,
+) -> bool {
+    let Some(scope) = scope else {
+        return source.visible;
+    };
+    let Some(instance) = pool.get(scope.instance_id) else {
+        return source.visible;
+    };
+    let overrides = OverrideContext::for_instance(instance, scope.variant_root);
+    let overridden = overrides
+        .as_ref()
+        .and_then(|context| context.apply_shape(id, source));
+    let effective = overridden.as_ref().unwrap_or(source);
+    overrides
+        .as_ref()
+        .map(|context| context.resolve_shape_visible(effective))
+        .unwrap_or(effective.visible)
+}
 
 /// Encode a rendered surface `image` to `format` bytes (PNG or JPEG @ `quality`,
 /// clamped to a sane 1..=100). `ctx` is the GPU context (`Some` for a GPU image
@@ -310,7 +337,7 @@ impl RenderState {
             resource_walk: SceneWalkState::with_limits(
                 SceneWalkOptions {
                     follow_instance_variants: true,
-                    visible_only: false,
+                    visible_only: true,
                 },
                 crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT,
                 Some(crate::render::paint::MAX_PAINT_DEPTH),
@@ -319,6 +346,7 @@ impl RenderState {
             painted_roots: 0,
             cleared: false,
             pending_text: Vec::new(),
+            visible_instances: Vec::new(),
             laid_out_text: 0,
             subtree_text: TextLayoutCache::new(),
             override_text: crate::render::engine::OverrideTextLayoutCache::new(),
@@ -450,7 +478,11 @@ impl RenderState {
         // ── The walk ─────────────────────────────────────────────────────────
         let mut popped = 0usize;
         loop {
-            let event = match job.resource_walk.next_event(pool, &job.roots) {
+            let event = match job.resource_walk.next_event_with_visibility(
+                pool,
+                &job.roots,
+                |id, shape, scope| effectively_visible_for_export(pool, id, shape, scope),
+            ) {
                 Ok(Some(event)) => event,
                 Ok(None) => break,
                 Err(error) => {
@@ -469,6 +501,9 @@ impl RenderState {
                 continue;
             };
             if let Some(shape) = pool.get(nid) {
+                if matches!(shape.kind, crate::scene::shape::Kind::Instance) {
+                    job.visible_instances.push(nid);
+                }
                 for image in shape.visible_image_refs() {
                     // SORTED + UNIQUE ON THE WAY IN, so the sweeps that read this
                     // list every step re-establish nothing. A miss costs one
@@ -568,10 +603,10 @@ impl RenderState {
         job.subtree_text.extend(fresh);
         job.laid_out_text += result.consumed;
         if job.laid_out_text >= job.pending_text.len() {
-            crate::render::engine::text_overrides::layout_override_text_for_source(
+            crate::render::engine::text_overrides::layout_override_text_for_instances(
                 pool,
                 fonts,
-                &job.roots,
+                &job.visible_instances,
                 &mut job.override_text,
             );
             job.phase = ExportPhase::Paint;

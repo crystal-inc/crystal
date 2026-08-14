@@ -81,9 +81,19 @@ impl SceneWalkBudget {
 
 struct Frame {
     id: u32,
+    instance_scope: Option<SceneWalkInstanceScope>,
     entered: bool,
     next_child: usize,
     variant_scheduled: bool,
+}
+
+/// The instance whose virtual variant subtree contains the current walk frame.
+/// Physical children inherit the scope; entering another instance's variant
+/// replaces it with that nested instance's own effective-visibility policy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SceneWalkInstanceScope {
+    pub instance_id: u32,
+    pub variant_root: u32,
 }
 
 /// Owned continuation for a bounded scene walk. The source and roots are
@@ -125,13 +135,30 @@ impl SceneWalkState {
         source: &dyn ShapeSource,
         roots: &[u32],
     ) -> Result<Option<SceneWalkEvent>, SceneWalkError> {
+        self.next_event_with_visibility(source, roots, |_, shape, _| shape.visible)
+    }
+
+    /// Advance the walk while allowing a caller to resolve effective visibility
+    /// for nodes in a virtual instance subtree. The predicate runs before visit,
+    /// fanout, depth, and cycle accounting, so a hidden subtree is genuinely
+    /// absent from the walk rather than merely omitted from its output.
+    pub fn next_event_with_visibility(
+        &mut self,
+        source: &dyn ShapeSource,
+        roots: &[u32],
+        mut is_visible: impl FnMut(
+            u32,
+            &crate::scene::shape::Shape,
+            Option<SceneWalkInstanceScope>,
+        ) -> bool,
+    ) -> Result<Option<SceneWalkEvent>, SceneWalkError> {
         loop {
             if self.stack.is_empty() {
                 let Some(&root) = roots.get(self.next_root) else {
                     return Ok(None);
                 };
                 self.next_root += 1;
-                self.push(root)?;
+                self.push(root, None)?;
             }
 
             let frame_index = self.stack.len() - 1;
@@ -141,7 +168,9 @@ impl SceneWalkState {
                     self.stack.pop();
                     continue;
                 };
-                if self.options.visible_only && !shape.visible {
+                if self.options.visible_only
+                    && !is_visible(id, shape, self.stack[frame_index].instance_scope)
+                {
                     self.stack.pop();
                     continue;
                 }
@@ -168,7 +197,8 @@ impl SceneWalkState {
             if self.stack[frame_index].next_child < children.len() {
                 let child = children[self.stack[frame_index].next_child];
                 self.stack[frame_index].next_child += 1;
-                self.push(child)?;
+                let scope = self.stack[frame_index].instance_scope;
+                self.push(child, scope)?;
                 continue;
             }
 
@@ -180,7 +210,13 @@ impl SceneWalkState {
                         .flatten()
                 });
                 if let Some(variant) = variant {
-                    self.push(variant)?;
+                    self.push(
+                        variant,
+                        Some(SceneWalkInstanceScope {
+                            instance_id: id,
+                            variant_root: variant,
+                        }),
+                    )?;
                     continue;
                 }
             }
@@ -192,7 +228,11 @@ impl SceneWalkState {
         }
     }
 
-    fn push(&mut self, id: u32) -> Result<(), SceneWalkError> {
+    fn push(
+        &mut self,
+        id: u32,
+        instance_scope: Option<SceneWalkInstanceScope>,
+    ) -> Result<(), SceneWalkError> {
         if self
             .max_depth
             .is_some_and(|limit| self.stack.len() >= limit)
@@ -201,6 +241,7 @@ impl SceneWalkState {
         }
         self.stack.push(Frame {
             id,
+            instance_scope,
             entered: false,
             next_child: 0,
             variant_scheduled: false,
@@ -249,7 +290,8 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
-    use crate::scene::shape::Shape;
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 
     struct WideSource {
         root: Shape,
@@ -309,5 +351,71 @@ mod tests {
             1,
             "rejected work is never charged or enqueued"
         );
+    }
+
+    #[test]
+    fn effective_hidden_variant_is_pruned_before_cycle_fanout_and_visit_accounting() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 10,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            visible: true,
+            ..Shape::default()
+        });
+        for id in 100..=120 {
+            pool.upsert(Shape {
+                id,
+                parent: 10,
+                kind: Kind::Rect,
+                visible: true,
+                ..Shape::default()
+            });
+        }
+        pool.upsert(Shape {
+            id: 11,
+            parent: 10,
+            kind: Kind::Instance,
+            visible: true,
+            instance_variant: Some(10),
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 20,
+            parent: ROOT_PARENT,
+            kind: Kind::Instance,
+            visible: true,
+            instance_variant: Some(10),
+            ..Shape::default()
+        });
+        let mut walk = SceneWalkState::with_limits(
+            SceneWalkOptions {
+                follow_instance_variants: true,
+                visible_only: true,
+            },
+            10,
+            None,
+        );
+        let roots = [20];
+
+        assert_eq!(
+            walk.next_event_with_visibility(&pool, &roots, |_, shape, scope| {
+                scope.is_none() && shape.visible
+            }),
+            Ok(Some(SceneWalkEvent::Enter(20)))
+        );
+        assert_eq!(
+            walk.next_event_with_visibility(&pool, &roots, |_, shape, scope| {
+                scope.is_none() && shape.visible
+            }),
+            Ok(Some(SceneWalkEvent::Exit(20)))
+        );
+        assert_eq!(
+            walk.next_event_with_visibility(&pool, &roots, |_, shape, scope| {
+                scope.is_none() && shape.visible
+            }),
+            Ok(None)
+        );
+        assert_eq!(walk.visits(), 1);
     }
 }

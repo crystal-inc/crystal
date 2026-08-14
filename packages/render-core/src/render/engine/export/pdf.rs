@@ -6,9 +6,10 @@ use skia_safe::{Color, Image, Matrix};
 use super::{export_bounds, parent_world_matrix, slice_region_base};
 use crate::export::framing::{export_paintability, ExportFraming, ExportPaintability};
 use crate::export::pdf::{
-    effect_disposition, emit_pdf, emit_slice_region_pdf, EffectDisposition,
-    EffectSubtreeBoundsPlan, EffectSubtreeProjection, ExportReport, PdfExportError,
-    PdfImageMemoryBudget, PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
+    effect_disposition, emit_pdf_with_resource_limits, emit_slice_region_pdf_with_resource_limits,
+    EffectDisposition, EffectSubtreeBoundsPlan, EffectSubtreeProjection, ExportReport,
+    PdfExportError, PdfImageMemoryBudget, PdfImageResolution, PdfImageResolver, RasterIsland,
+    SkiaTypefaceEmbedder,
 };
 use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
 use crate::render::engine::raster::ensure_cpu_source;
@@ -78,7 +79,7 @@ impl RenderState {
             &roots,
             SceneWalkOptions {
                 follow_instance_variants: true,
-                visible_only: false,
+                visible_only: true,
             },
         );
         while let Some(event) = walk.next_event().map_err(pdf_walk_error)? {
@@ -108,22 +109,27 @@ impl RenderState {
         let mut image_budget = PdfImageMemoryBudget::production();
         let mut images: std::collections::HashMap<u32, (std::sync::Arc<[u8]>, u32, u32)> =
             std::collections::HashMap::new();
+        let mut budget_rejected_images = std::collections::HashSet::new();
         let mut asset_ids: Vec<_> = asset_ids.into_iter().collect();
         asset_ids.sort_unstable();
         for asset_id in asset_ids {
-            if let Some(entry) = self.assets.get_mut(&asset_id) {
-                ensure_cpu_source(entry);
-                if let Some(image) = entry.cpu_source.as_ref() {
-                    if !image_budget.reserve_rgba(image.width(), image.height()) {
-                        continue;
-                    }
-                    if let Some(rgba) = read_image_rgba(image) {
-                        images.insert(asset_id, rgba);
-                    }
+            let Some(entry) = self.assets.get_mut(&asset_id) else {
+                continue;
+            };
+            match prepare_pdf_asset(entry, &mut image_budget) {
+                PreparedPdfAsset::Ready(rgba) => {
+                    images.insert(asset_id, rgba);
                 }
+                PreparedPdfAsset::BudgetRejected => {
+                    budget_rejected_images.insert(asset_id);
+                }
+                PreparedPdfAsset::Missing => {}
             }
         }
-        let resolver = MapImageResolver(images);
+        let resolver = MapImageResolver {
+            images,
+            budget_rejected: budget_rejected_images,
+        };
 
         // PDF owns every override layout it may paint, just like the resumable
         // raster export. Never borrow the viewport cache: an immediate export must
@@ -154,7 +160,7 @@ impl RenderState {
                 .ok_or(PdfExportError::EmptyBounds)?;
             // TODO(CRY-89): document masks join this full-scene composition
             // before the final Slice page crop.
-            return emit_slice_region_pdf(
+            return emit_slice_region_pdf_with_resource_limits(
                 &self.pool,
                 &export_modifiers,
                 id,
@@ -163,6 +169,8 @@ impl RenderState {
                 &effect_islands,
                 &mut text_layouts,
                 &mut embedder,
+                crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT,
+                image_budget.remaining_bytes(),
             );
         }
 
@@ -183,7 +191,7 @@ impl RenderState {
         let base = Matrix::translate((-origin_x, -origin_y)) * parent_world;
         // The face bytes ride on each laid-out run's own Skia typeface, so the
         // embedder needs no external state beyond its per-export dedup cache.
-        emit_pdf(
+        emit_pdf_with_resource_limits(
             &self.pool,
             &export_modifiers,
             id,
@@ -194,6 +202,8 @@ impl RenderState {
             &effect_islands,
             &mut text_layouts,
             &mut embedder,
+            crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT,
+            image_budget.remaining_bytes(),
         )
     }
 
@@ -224,7 +234,7 @@ impl RenderState {
             roots,
             SceneWalkOptions {
                 follow_instance_variants: false,
-                visible_only: false,
+                visible_only: true,
             },
         );
         let mut covered = Vec::new();
@@ -279,7 +289,16 @@ impl RenderState {
         // covers everything the emit can paint — the frame cache is not consulted
         // and does not need to be.
         let text = TextLayouts(subtree_text, override_text);
-        let projection = EffectSubtreeProjection::build(pool, modifiers, roots, &text)?;
+        let projection = EffectSubtreeProjection::build_with_memory_limit(
+            pool,
+            modifiers,
+            roots,
+            &text,
+            budget.remaining_bytes(),
+        )?;
+        if !budget.reserve_bytes(projection.memory_bytes()) {
+            return Err(PdfExportError::SceneWalkLimit);
+        }
         let projected_modifiers = crate::scene::modifiers::Modifiers::new();
         let Some(bounds) = EffectSubtreeBoundsPlan::build(
             &projection,
@@ -386,30 +405,53 @@ fn read_surface_rgba(
         .then_some((buf, w as u32, h as u32))
 }
 
-#[cfg(test)]
-mod island_budget_tests {
-    use crate::export::pdf::PdfImageMemoryBudget;
+enum PreparedPdfAsset {
+    Ready((std::sync::Arc<[u8]>, u32, u32)),
+    Missing,
+    BudgetRejected,
+}
 
-    #[test]
-    fn shared_budget_charges_retained_split_stream_chunk_and_output_copies() {
-        // 2×2 is deliberately tiny: zlib headers dominate and prove the budget
-        // counts real stored streams, not a coarse N×RGBA multiplier.
-        let charge = PdfImageMemoryBudget::required_bytes(2, 2).unwrap();
-        assert_eq!(charge, 1_116);
-        let mut budget = PdfImageMemoryBudget::with_bytes(charge * 2);
-        // The same reservation interface is consumed first by a regular asset
-        // and then by an effect island; they cannot each spend a private cap.
-        assert!(budget.reserve_rgba(2, 2));
-        assert!(budget.reserve_rgba(2, 2));
-        assert!(!budget.reserve_rgba(1, 1));
+/// Reserve from cheap metadata before the only potentially expensive encoded
+/// decode. This ordering is part of the PDF memory interface: rejected assets
+/// cannot allocate their decoded raster merely to discover that it does not fit.
+fn prepare_pdf_asset(
+    entry: &mut crate::render::engine::assets::AssetEntry,
+    budget: &mut PdfImageMemoryBudget,
+) -> PreparedPdfAsset {
+    let dimensions = entry
+        .cpu_source
+        .as_ref()
+        .map(|image| (image.width(), image.height()))
+        .or_else(|| {
+            entry
+                .registration
+                .rgba_source()
+                .and_then(|(_, width, height)| {
+                    Some((i32::try_from(width).ok()?, i32::try_from(height).ok()?))
+                })
+        })
+        .or_else(|| {
+            let size = imagesize::blob_size(entry.encoded_bytes()?).ok()?;
+            Some((
+                i32::try_from(size.width).ok()?,
+                i32::try_from(size.height).ok()?,
+            ))
+        });
+    let Some((width, height)) = dimensions else {
+        return PreparedPdfAsset::Missing;
+    };
+    if !budget.reserve_rgba(width, height) {
+        return PreparedPdfAsset::BudgetRejected;
     }
-
-    #[test]
-    fn shared_budget_rejects_invalid_or_overflowing_dimensions() {
-        let mut budget = PdfImageMemoryBudget::with_bytes(u64::MAX);
-        assert!(!budget.reserve_rgba(-1, 10));
-        assert!(!budget.reserve_rgba(i32::MAX, i32::MAX));
+    if !ensure_cpu_source(entry) {
+        return PreparedPdfAsset::Missing;
     }
+    entry
+        .cpu_source
+        .as_ref()
+        .and_then(read_image_rgba)
+        .map(PreparedPdfAsset::Ready)
+        .unwrap_or(PreparedPdfAsset::Missing)
 }
 
 /// Read a decoded raster `Image`'s pixels as straight-alpha RGBA8 + dimensions,
@@ -439,10 +481,77 @@ fn read_image_rgba(img: &Image) -> Option<(std::sync::Arc<[u8]>, u32, u32)> {
 
 /// Resolves image-node asset ids against a pre-materialized RGBA map (built once
 /// per export from the retained `cpu_source` rasters).
-struct MapImageResolver(std::collections::HashMap<u32, (std::sync::Arc<[u8]>, u32, u32)>);
+struct MapImageResolver {
+    images: std::collections::HashMap<u32, (std::sync::Arc<[u8]>, u32, u32)>,
+    budget_rejected: std::collections::HashSet<u32>,
+}
 
 impl PdfImageResolver for MapImageResolver {
-    fn resolve(&self, asset_id: u32) -> Option<(std::sync::Arc<[u8]>, u32, u32)> {
-        self.0.get(&asset_id).cloned()
+    fn resolve(&self, asset_id: u32) -> PdfImageResolution {
+        if let Some((pixels, width, height)) = self.images.get(&asset_id) {
+            return PdfImageResolution::Rgba {
+                pixels: std::sync::Arc::clone(pixels),
+                width: *width,
+                height: *height,
+            };
+        }
+        if self.budget_rejected.contains(&asset_id) {
+            PdfImageResolution::BudgetRejected
+        } else {
+            PdfImageResolution::Missing
+        }
+    }
+}
+
+#[cfg(test)]
+mod island_budget_tests {
+    use std::sync::Arc;
+
+    use crate::export::pdf::PdfImageMemoryBudget;
+    use crate::render::engine::assets::AssetEntry;
+    use crate::render::engine::resources::pinned_assets::AssetRegistration;
+
+    use super::{prepare_pdf_asset, PreparedPdfAsset};
+
+    #[test]
+    fn shared_budget_charges_retained_split_stream_chunk_and_output_copies() {
+        // 2×2 is deliberately tiny: zlib headers dominate and prove the budget
+        // counts real stored streams, not a coarse N×RGBA multiplier.
+        let charge = PdfImageMemoryBudget::required_bytes(2, 2).unwrap();
+        assert_eq!(charge, 1_116);
+        let mut budget = PdfImageMemoryBudget::with_bytes(charge * 2);
+        // The same reservation interface is consumed first by a regular asset
+        // and then by an effect island; they cannot each spend a private cap.
+        assert!(budget.reserve_rgba(2, 2));
+        assert!(budget.reserve_rgba(2, 2));
+        assert!(!budget.reserve_rgba(1, 1));
+    }
+
+    #[test]
+    fn shared_budget_rejects_invalid_or_overflowing_dimensions() {
+        let mut budget = PdfImageMemoryBudget::with_bytes(u64::MAX);
+        assert!(!budget.reserve_rgba(-1, 10));
+        assert!(!budget.reserve_rgba(i32::MAX, i32::MAX));
+    }
+
+    #[test]
+    fn oversized_encoded_asset_is_rejected_before_decode() {
+        // A PNG signature + IHDR declaring 65,536² pixels. The metadata is
+        // sufficient for a dimensions probe; no pixel payload should ever be
+        // decoded because its reservation cannot fit the injected budget.
+        let bytes = vec![
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 1, 0, 0, 0, 1,
+            0, 0, 8, 6, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        let registration = Arc::new(AssetRegistration::encoded(bytes));
+        let mut entry = AssetEntry::new(registration, None);
+        let mut budget = PdfImageMemoryBudget::with_bytes(1);
+        crate::metrics::reset_frame_metrics();
+
+        let outcome = prepare_pdf_asset(&mut entry, &mut budget);
+
+        assert!(matches!(outcome, PreparedPdfAsset::BudgetRejected));
+        assert_eq!(crate::metrics::frame_metrics().image_decodes, 0);
+        assert!(entry.cpu_source.is_none());
     }
 }

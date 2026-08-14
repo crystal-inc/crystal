@@ -32,8 +32,11 @@ pub use effects::{
     EffectSubtreeProjection, NoEffects, PdfEffectRasterizer, RasterIsland, MAX_EFFECT_ISLAND_PX,
 };
 pub use emitter::{emit_pdf, emit_slice_region_pdf};
-pub use image::{NoImages, PdfImageResolver};
+pub(crate) use emitter::{
+    emit_pdf_with_resource_limits, emit_slice_region_pdf_with_resource_limits,
+};
 pub(crate) use image::PdfImageMemoryBudget;
+pub use image::{NoImages, PdfImageResolution, PdfImageResolver};
 pub use report::{Degradation, DegradationCode, DegradationStatus, ExportReport, PdfExportError};
 
 pub use font_embed::{
@@ -51,6 +54,10 @@ struct EmitCtx<'a> {
     pool: &'a ShapesPool,
     modifiers: &'a Modifiers,
     images: &'a dyn PdfImageResolver,
+    /// Per-export materialization cache. A document may draw the same registered
+    /// asset thousands of times; splitting, hashing and compressing its RGBA is
+    /// asset work, not node work.
+    image_cache: HashMap<u32, image::PdfImageMaterialization>,
     effects: &'a dyn PdfEffectRasterizer,
     text_layouts: &'a mut HashMap<u32, CachedText>,
     embedder: &'a mut dyn PdfFontEmbedder,

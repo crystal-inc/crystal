@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ExportError, ExportResult } from '@repo/engine/export';
 import { createExportChannel } from '../../../../src/render-core/readback/export/createExportChannel';
+import { NativeExportTransport } from '../../../../src/render-core/readback/export/native/NativeExportTransport';
 import type {
   ExportRequest,
   ExportTicket,
@@ -200,6 +201,45 @@ describe('createExportChannel', () => {
 
     expect(errorOf(result)).toEqual(expected);
   });
+
+  it.each([
+    [
+      7,
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core PDF scene walk exceeded its export limit',
+      },
+    ],
+    [
+      8,
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export scene contains a cycle',
+      },
+    ],
+  ])(
+    'publishes native PDF terminal status %i through ExportResult',
+    async (status, expected) => {
+      const transport = new NativeExportTransport({
+        orderedInvoke: vi
+          .fn()
+          .mockResolvedValue(Uint8Array.from([status, 0, 0, 0, 0])),
+        invoke: vi.fn(),
+      });
+      const channel = createExportChannel(transport, () => ({
+        id: 7,
+        generation: 'doc-a',
+      }));
+
+      const result = await channel.exportNode('node-a', {
+        scale: 1,
+        format: 'pdf',
+      });
+
+      expect(errorOf(result)).toEqual(expected);
+    },
+  );
 
   it('rejects an unknown source before transport submission', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });

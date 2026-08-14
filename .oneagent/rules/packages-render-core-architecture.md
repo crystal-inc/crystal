@@ -120,12 +120,14 @@ The core handles all engine node kinds and the shared paint model, including:
 PDF effect/instance islands are planned once from an export-owned effective
 instance projection. Bounds and island paint consume that same projection. One
 island remains capped at 4096×4096 pixels. A shared 192 MiB checked image budget
-covers regular assets and islands together, charging each image for the largest
-overlapping bake/readback/retention, RGBA split/compression, and PDF stream/output
-phase plus object overhead. Pixel ownership is shared after readback so resolver
-lookups do not copy full images. Rejected assets/islands preserve export atomicity
-and fall back with an honest degradation instead of exceeding the browser/WASM
-working-set ceiling.
+covers the complete PDF export: regular assets and islands, effective-instance
+projection payload, vector/chunk/final-output allowance, and embedded-font
+allowance. Encoded dimensions are probed and reserved before pixel decode; image
+materialization is cached once per asset. Effectively hidden physical and virtual
+subtrees are pruned before their children, assets, or targets consume work. Rejected
+assets preserve artwork/report honesty through a distinct budget degradation;
+hard scene/projection/output limits fail atomically instead of returning partial
+bytes.
 
 ## Browser host
 

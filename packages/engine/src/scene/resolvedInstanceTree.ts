@@ -708,20 +708,8 @@ function walkComponentScopes(
       stack.pop();
       const scope = frame.scope;
       const variantKey = `${scope.source.address.pageId}:${scope.source.address.nodeId}:${scope.variantId}`;
-      if (activeVariants.has(variantKey)) {
-        control?.cycle();
-        continue;
-      }
       const variant = variantNode(context, scope);
       if (!variant) continue;
-      control?.visit();
-      const physicalKey = physicalSourceKey(scope, variant.id);
-      if (activePhysical.has(physicalKey)) {
-        control?.cycle();
-        continue;
-      }
-      activeVariants.add(variantKey);
-      activePhysical.add(physicalKey);
       const world = variantWorld(scope.instanceWorld, variant);
       const effectiveVariant = effectiveNode(
         context,
@@ -731,6 +719,19 @@ function walkComponentScopes(
         scope.visible && variant.components.appearance.visible,
       );
       const visible = effectiveVariant.components.appearance.visible;
+      if (control && !visible) continue;
+      if (activeVariants.has(variantKey)) {
+        control?.cycle();
+        continue;
+      }
+      const physicalKey = physicalSourceKey(scope, variant.id);
+      if (activePhysical.has(physicalKey)) {
+        control?.cycle();
+        continue;
+      }
+      control?.visit();
+      activeVariants.add(variantKey);
+      activePhysical.add(physicalKey);
       const clips = appendPersistentClip(
         scope.clipChain,
         effectiveVariant,
@@ -758,17 +759,10 @@ function walkComponentScopes(
     }
     const sourceId = frame.childIds[frame.nextChild]!;
     frame.nextChild += 1;
-    control?.visit();
     const source = frame.scope.source.scene.getNode(sourceId);
     if (!source) continue;
     const logicalId = source.components.componentLayer?.id;
     if (logicalId === undefined) continue;
-    const sourceKey = physicalSourceKey(frame.scope, source.id);
-    if (activePhysical.has(sourceKey)) {
-      control?.cycle();
-      continue;
-    }
-
     const definitions = componentDefinitions(frame.scope);
     const layerPath = appendPersistentPath(
       frame.parentPath,
@@ -794,9 +788,15 @@ function walkComponentScopes(
       worldAffine: world,
       clipChain: frame.parentClips,
     };
-    layers.push(resolved);
-
     const effectiveVisible = resolved.node.components.appearance.visible;
+    if (control && !effectiveVisible) continue;
+    const sourceKey = physicalSourceKey(frame.scope, source.id);
+    if (activePhysical.has(sourceKey)) {
+      control?.cycle();
+      continue;
+    }
+    control?.visit();
+    layers.push(resolved);
     const childClips = appendPersistentClip(
       frame.parentClips,
       resolved.node,

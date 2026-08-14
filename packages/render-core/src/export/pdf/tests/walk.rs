@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use skia_safe::Matrix;
 
 use crate::export::pdf::emitter::{
-    emit_pdf_with_walk_limit, emit_slice_region_pdf_with_walk_limit,
+    emit_pdf_with_resource_limits, emit_pdf_with_walk_limit, emit_slice_region_pdf_with_walk_limit,
 };
 use crate::export::pdf::{ExportReport, NoEffects, NoImages, PdfExportError, SkiaTypefaceEmbedder};
 use crate::scene::modifiers::Modifiers;
@@ -94,6 +94,46 @@ fn slice_region_walk_budget_is_cumulative_across_independent_roots() {
 
     assert_eq!(
         emit_region_with_walk_limit(&pool, 3, 2),
+        Err(PdfExportError::SceneWalkLimit),
+    );
+}
+
+#[test]
+fn large_vector_pdf_is_rejected_before_exceeding_export_memory_budget() {
+    let mut pool = ShapesPool::new();
+    let mut path = base_shape(1, Kind::Path, 0.0, 0.0, 32.0, 32.0);
+    path.path = Some(crate::scene::paint_data::PathData {
+        fill_rule: crate::scene::paint_data::FillRule::NonZero,
+        sub_paths: vec![crate::scene::paint_data::SubPath::new(
+            true,
+            (0..128)
+                .map(|index| crate::scene::paint_data::PathVertex {
+                    x: index as f32,
+                    y: (index % 2) as f32,
+                    handle_in: None,
+                    handle_out: None,
+                    vertex_type: crate::scene::paint_data::VertexType::Straight,
+                })
+                .collect(),
+        )],
+    });
+    pool.upsert(path);
+
+    assert_eq!(
+        emit_pdf_with_resource_limits(
+            &pool,
+            &Modifiers::new(),
+            1,
+            32.0,
+            32.0,
+            &Matrix::default(),
+            &NoImages,
+            &NoEffects,
+            &mut HashMap::new(),
+            &mut SkiaTypefaceEmbedder::new(),
+            100,
+            512,
+        ),
         Err(PdfExportError::SceneWalkLimit),
     );
 }
