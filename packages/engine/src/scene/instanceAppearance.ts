@@ -7,6 +7,34 @@ import type {
 import type { ComponentIndexReader } from './ComponentIndexReader';
 
 /**
+ * Resolve the visual body of an instance root from its active variant.
+ * Placement and effective visibility/opacity remain instance-owned; container
+ * silhouette and absent appearance collections remain source-owned. Explicit
+ * instance collections, including empty ones, override the source collection.
+ */
+export function resolveEffectiveInstanceBody(
+  resolved: BaseNode,
+  variant: BaseNode | undefined,
+): BaseNode {
+  if (variant === undefined) return resolved;
+  const components = {
+    ...variant.components,
+    ...resolved.components,
+    transform: resolved.components.transform,
+    appearance: resolved.components.appearance,
+    children: variant.components.children,
+    cornerRadius: variant.components.cornerRadius,
+    cornerSmoothing: variant.components.cornerSmoothing,
+  };
+  for (const key of ['fills', 'strokes', 'effects'] as const) {
+    if (resolved.components[key] === undefined) {
+      components[key] = variant.components[key] as never;
+    }
+  }
+  return { ...resolved, components };
+}
+
+/**
  * Resolve one appearance collection as it is presented by a node.
  *
  * An instance's own collection component is an explicit whole-collection

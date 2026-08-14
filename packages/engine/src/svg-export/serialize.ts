@@ -27,7 +27,7 @@ import {
   type SerializeContext,
 } from './context';
 import { nodeTransformAttr } from './svgTransform';
-import { emitShapeBody } from './emitShape';
+import { emitShapeBody, emitShapeSilhouette } from './emitShape';
 import { emitEffectsFilter } from './emitEffects';
 import { coef, fmt } from './format';
 import { emitMarkupTree, type MarkupTreeNode } from './emitMarkupTree';
@@ -151,8 +151,7 @@ export function serializeNodeToSvg(
       options,
       ctx,
       recordOutcome,
-      (node, overrides) =>
-        emitOneNodeParts(graph, node, false, ctx, overrides),
+      (node, overrides) => emitOneNodeParts(graph, node, false, ctx, overrides),
     );
     const documentToSlice = affineTransformAttr(
       invertAffine(nodeWorldAffine(graph, root.id)),
@@ -257,9 +256,10 @@ function emitOneNodeParts(
   if (hasComponent(node, 'children') && node.components.children.clipContent) {
     const clipId = ctx.nextId('clip');
     const t = node.components.transform;
-    ctx.defs.push(
-      `<clipPath id="${clipId}"><rect x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}"/></clipPath>`,
-    );
+    const silhouette = overrides.clipDescendantsOnly
+      ? emitShapeSilhouette(node, ctx)
+      : `<rect x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}"/>`;
+    ctx.defs.push(`<clipPath id="${clipId}">${silhouette}</clipPath>`);
     const clip = `clip-path="url(#${clipId})"`;
     if (overrides.clipDescendantsOnly) descendantClip = clip;
     else attrs.push(clip);

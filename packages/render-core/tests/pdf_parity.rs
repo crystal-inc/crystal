@@ -589,6 +589,77 @@ fn slice_region_pdf_matches_full_scene_raster_with_exact_crop_and_order() {
     assert_parity("slice_region", ssim(&pdf_png, &reference_png));
 }
 
+#[test]
+fn slice_region_pdf_keeps_a_clipping_frames_own_centered_stroke() {
+    let mut pool = ShapesPool::new();
+    let mut frame = base_shape(1, Kind::Frame, 20.0, 20.0, 40.0, 40.0);
+    frame.clip_content = true;
+    frame.strokes = vec![centered_stroke(BLUE, 12.0)];
+    pool.upsert(frame);
+    let mut child = base_shape(2, Kind::Rect, -10.0, -10.0, 60.0, 60.0);
+    child.parent = 1;
+    child.fills = vec![solid_fill(RED)];
+    pool.upsert(child);
+    pool.upsert(base_shape(3, Kind::Slice, 0.0, 0.0, 80.0, 80.0));
+
+    let modifiers = Modifiers::new();
+    let (bytes, report) = emit_slice_region_pdf(
+        &pool,
+        &modifiers,
+        3,
+        &Matrix::default(),
+        &NoImages,
+        &NoEffects,
+        &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit clipping-frame Slice PDF");
+    assert!(report.degradations.is_empty());
+
+    let pdf = Pdf::new(Arc::new(bytes)).expect("parse clipping-frame Slice PDF");
+    let pages = pdf.pages();
+    let cache = RenderCache::new();
+    let rendered = render(
+        &pages[0],
+        &cache,
+        &InterpreterSettings::default(),
+        &RenderSettings {
+            x_scale: 3.0,
+            y_scale: 3.0,
+            width: None,
+            height: None,
+            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+        },
+    );
+    let pdf_png = rendered.into_png().expect("clipping-frame PDF png");
+
+    let mut surface = surfaces::raster_n32_premul((240, 240)).expect("reference surface");
+    paint_export_roots(
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        pool.roots(),
+        &Matrix::scale((3.0, 3.0)),
+        3.0,
+        Color::WHITE,
+    );
+    let reference_png = surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("reference png")
+        .as_bytes()
+        .to_vec();
+
+    assert_parity(
+        "slice_region_clipping_frame_stroke",
+        ssim(&pdf_png, &reference_png),
+    );
+}
+
 /// A uniform-green image node. Reference side holds a matching 2×2 green Skia
 /// raster; the emit side resolves the same bytes into a PDF image XObject.
 #[test]

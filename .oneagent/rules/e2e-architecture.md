@@ -1,8 +1,8 @@
 ---
-name: "e2e architecture"
-description: "Architecture and API docs for e2e"
-globs: "e2e/**"
-applyTo: "e2e/**"
+name: 'e2e architecture'
+description: 'Architecture and API docs for e2e'
+globs: 'e2e/**'
+applyTo: 'e2e/**'
 ---
 
 # Glaze E2E
@@ -92,11 +92,11 @@ sequentially against the same built application.
 The two are not two ways of doing the same thing. They differ in **what they can
 see** and in **what they can reach**, and those two facts decide everything:
 
-| | `macos-embedded` | `macos-mac2` |
-|---|---|---|
-| what it observes | the **DOM**, exactly as the web target does | the **native accessibility tree** |
-| how it points | the native pointer plugin — real events into the WebView | Appium `macos:` commands against the app |
-| can also do | — | native menus, window management, native dialogs, the system clipboard, deep links, permission prompts, file import, image comparison |
+|                  | `macos-embedded`                                         | `macos-mac2`                                                                                                                         |
+| ---------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| what it observes | the **DOM**, exactly as the web target does              | the **native accessibility tree**                                                                                                    |
+| how it points    | the native pointer plugin — real events into the WebView | Appium `macos:` commands against the app                                                                                             |
+| can also do      | —                                                        | native menus, window management, native dialogs, the system clipboard, deep links, permission prompts, file import, image comparison |
 
 So, in order:
 
@@ -182,6 +182,7 @@ empty
 text-properties
 component-instance-property-overrides
 selection-transforms
+slice-region-export
 ```
 
 `component-instance-property-overrides` prepares a main component and three
@@ -204,6 +205,18 @@ To add a prepared scene:
 4. cover the positive catalog and reset behavior in framework/product tests.
 
 Builders add only scene data. The reset coordinator owns shared cleanup.
+
+### App-specific browser export gate
+
+`apps/web/e2e/slice-region-export.spec.ts` is the narrow exception to shared
+harness ownership. Browser download events and downloaded bytes are exposed by
+Playwright at the app boundary, but the cross-platform harness has no download
+observation interface. This spec therefore uses the same accessible E2E
+workspace/scenario controls directly, then verifies the real browser download
+and calls the renderer debug readback only to prove the WASM renderer survived.
+Do not use this exception for editor actions or observations the shared harness
+already supports, and do not widen the harness solely for a browser-only file
+download capability.
 
 ### Opening a scenario by hand
 

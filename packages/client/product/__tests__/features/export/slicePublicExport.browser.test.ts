@@ -8,6 +8,7 @@ vi.mock('@/features/editor/core/operations/textGeometryProvider', () => ({
 
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
+import { uniformValue } from '@repo/shared';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   createRenderCoreExportChannel,
@@ -390,5 +391,59 @@ describe('Slice public raster exports', () => {
     const outsideFrame = (20 * image.width + 35) * 4;
     expect(image.data[outsideFrame + 3]).toBeGreaterThan(0);
     expect(image.data[outsideFrame + 2]).toBeLessThan(20);
+  });
+
+  it('editor SVG renders descendants through a rounded frame silhouette', async () => {
+    const { doc, graph, slice } = await setup(PNG_RED_BLUE, {
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 40,
+      rotation: 0,
+    });
+    await doc.atomic('add rounded clipping frame', () => {
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
+          cornerRadius: { cornerRadius: uniformValue(8) },
+          children: { clipContent: true },
+        }),
+        id: 'rounded-frame',
+      });
+      graph.addNode(
+        {
+          ...createNode('rect', {
+            transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+            fills: {
+              fills: [
+                {
+                  paint: {
+                    type: 'solid',
+                    color: { r: 0, g: 0, b: 1, a: 1 },
+                  },
+                  opacity: 1,
+                  visible: true,
+                },
+              ],
+            },
+          }),
+          id: 'rounded-child',
+        },
+        'rounded-frame',
+      );
+    });
+
+    const result = await runExport({
+      nodeId: slice.id,
+      setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+    });
+
+    expect(result.ok).toBe(true);
+    const image = await decodeSvg(result.data!.svg!);
+    const corner = (10 * image.width + 10) * 4;
+    const center = (20 * image.width + 20) * 4;
+    expect(image.data[corner + 3]).toBeLessThan(32);
+    expect(image.data[center + 2]).toBeGreaterThan(220);
+    expect(image.data[center + 3]).toBeGreaterThan(220);
   });
 });
