@@ -179,16 +179,41 @@ describe('PrimaryToolbar', () => {
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
     await user.click(screen.getByRole('menuitemradio', { name: /Hand/ }));
+
     expect(useToolStore.getState().activeSubTools.move).toBe('hand');
-
-    await user.click(screen.getByRole('button', { name: 'Frame menu' }));
-    await user.click(screen.getByRole('menuitemradio', { name: /Section/ }));
-
-    expect(useToolStore.getState().activeTool).toBe('section');
     expect(selectionBubbles(container)).toHaveLength(1);
     expect(
-      menuGroup('Frame')?.querySelector('[data-toolbar-selection-bubble]'),
+      menuGroup('Move')?.querySelector('[data-toolbar-selection-bubble]'),
     ).not.toBeNull();
+  });
+
+  it('shows the selected Frame-family tool icon on its menu trigger', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<PrimaryToolbar />);
+
+    const frameTrigger = screen.getByRole('button', { name: 'Frame' });
+    for (const [label, subTool] of [
+      ['Frame', 'frame'],
+      ['Slice', 'slice'],
+      ['Section', 'section'],
+    ] as const) {
+      await user.click(screen.getByRole('button', { name: 'Frame menu' }));
+      const option = screen.getByRole('menuitemradio', {
+        name: new RegExp(label),
+      });
+      const expectedIcon = option.querySelector('svg')?.innerHTML ?? '';
+
+      expect(expectedIcon).not.toBe('');
+      await user.click(option);
+
+      expect(useToolStore.getState().activeTool).toBe('frame');
+      expect(useToolStore.getState().activeSubTools.frame).toBe(subTool);
+      expect(frameTrigger.querySelector('svg')?.innerHTML).toBe(expectedIcon);
+      expect(selectionBubbles(container)).toHaveLength(1);
+      expect(
+        menuGroup('Frame')?.querySelector('[data-toolbar-selection-bubble]'),
+      ).not.toBeNull();
+    }
   });
 
   it('aligns the edge menu on shared toolbar geometry with padded neutral rows', async () => {

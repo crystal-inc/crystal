@@ -347,7 +347,7 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
   it.each([
     ['frame', undefined, 'frame'],
     ['frame', 'slice', 'slice'],
-    ['section', undefined, 'section'],
+    ['frame', 'section', 'section'],
     ['shapes', 'rect', 'rect'],
     ['shapes', 'ellipse', 'ellipse'],
     ['shapes', 'polygon', 'polygon'],
@@ -951,7 +951,7 @@ describe('CreationHandler — shape click creation', () => {
       .mockReturnValue(1000);
     try {
       const h = makeHarness();
-      h.setTool('section');
+      h.setTool('frame', 'section');
       h.setViewport({ x: 0, y: 0, scale: 1 });
       const canvas = canvasWithRect();
       const clickedWorldPoint = { x: 400, y: 300 };
