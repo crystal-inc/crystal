@@ -1,6 +1,13 @@
 export { TOKEN_DOMAIN } from './TokenDomain';
 export {
-  isSizingPropertySource,
+  propertyContractForBindingTarget,
+  propertyTargetForBindingTarget,
+  type ExecutableTokenPropertyContract,
+  type NumericPropertySourceDefinition,
+  type NumericPropertyUnit,
+} from './propertyContracts';
+export {
+  isNumericPropertySourceTarget,
   preparePropertySource,
   type PreparePropertySourceInput,
   type PreparedPropertySource,
@@ -8,8 +15,8 @@ export {
   type PropertySourceError,
   type PropertySourceResult,
   type PropertySourceTokenSnapshot,
-  type SizingPropertySceneTarget,
-  type SizingPropertySourceTarget,
+  type MaterializedNumericPropertyValue,
+  type PropertySourceSceneTarget,
 } from './preparePropertySource';
 export type {
   AtomicTokenType,

@@ -34,11 +34,11 @@ function addText(graph: ReturnType<typeof freshGraph>): BaseNode {
 }
 
 describe('planCompositeBindings — typography', () => {
-  it('returns 8 text-field legs for a text node', () => {
+  it('returns every bindable typography text-field leg for a text node', () => {
     const node = addText(freshGraph());
     const plan = planCompositeBindings(node, 'typography');
 
-    expect(plan).toHaveLength(8);
+    expect(plan).toHaveLength(9);
     const fields = plan.map((leg) => leg.subField).sort();
     expect(fields).toEqual(
       [
@@ -47,6 +47,7 @@ describe('planCompositeBindings — typography', () => {
         'fontWeight',
         'letterSpacing',
         'lineHeight',
+        'paragraphIndent',
         'paragraphSpacing',
         'textCase',
         'textDecoration',

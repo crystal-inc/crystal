@@ -17,7 +17,11 @@ export type EvalLookupResult =
       readonly path: string;
       readonly conflictingIds: readonly VariableId[];
     }
-  | { readonly kind: 'Invalid'; readonly path: string; readonly reason: string };
+  | {
+      readonly kind: 'Invalid';
+      readonly path: string;
+      readonly reason: string;
+    };
 
 export type EvalContext = {
   lookup: (path: string) => EvalLookupResult;
@@ -27,6 +31,8 @@ export type EvalContext = {
    * unchanged once `evalSource` returns. Must not be frozen.
    */
   visited: Set<string>;
+  /** Document base font size used when expressions substitute rem/em refs. */
+  baseFontSize?: number;
   /**
    * Optional per-pass cache lookup. Returns the literal a reference hop to
    * `path` (requested at `type`) would have produced, or `undefined` to fall
@@ -37,12 +43,19 @@ export type EvalContext = {
    * value reconstructed from the resolved result — so a memo hit and a real hop
    * are structurally indistinguishable, unit tag included.
    */
-  resolveMemoized?: (path: string, type: VariableType) => ParsedLiteral | undefined;
+  resolveMemoized?: (
+    path: string,
+    type: VariableType,
+  ) => ParsedLiteral | undefined;
 };
 
 export type EvalResult = ResolutionResult<ParsedLiteral>;
 
-export function evalSource(ast: ParsedSource, type: VariableType, ctx: EvalContext): EvalResult {
+export function evalSource(
+  ast: ParsedSource,
+  type: VariableType,
+  ctx: EvalContext,
+): EvalResult {
   // `visited` is a mutable backtracking set: a path is added before descending
   // into it and removed once this frame returns. Copying it per hop (the old
   // `new Set([...ctx.visited, path])`) made one resolution O(depth²).
@@ -50,7 +63,8 @@ export function evalSource(ast: ParsedSource, type: VariableType, ctx: EvalConte
   try {
     return evalSourceInner(ast, type, ctx, descended);
   } finally {
-    for (let i = descended.length - 1; i >= 0; i -= 1) ctx.visited.delete(descended[i]!);
+    for (let i = descended.length - 1; i >= 0; i -= 1)
+      ctx.visited.delete(descended[i]!);
   }
 }
 
@@ -113,7 +127,11 @@ function evalSourceInner(
               if (target.kind !== 'Found') return target;
               ctx.visited.add(path);
               try {
-                sub = evalSource(parseSource(target.source, 'number'), 'number', ctx);
+                sub = evalSource(
+                  parseSource(target.source, 'number'),
+                  'number',
+                  ctx,
+                );
               } finally {
                 ctx.visited.delete(path);
               }
@@ -123,9 +141,15 @@ function evalSourceInner(
               throw new Error(`expected number, got ${sub.value.type}`);
             // Apply unit (rem/em → ×base, % → ÷100) before substituting into
             // the expression so arithmetic works in px space.
-            substitutions.set(path, String(narrowDimension(sub.value)));
+            substitutions.set(
+              path,
+              String(narrowDimension(sub.value, ctx.baseFontSize ?? 16)),
+            );
           }
-          const substituted = substituteReferences(expr, (path) => substitutions.get(path)!);
+          const substituted = substituteReferences(
+            expr,
+            (path) => substitutions.get(path)!,
+          );
           // Hardened parser rejects non-whitelisted built-ins (`sqrt`, `random`,
           // trig, etc.) at parse time. Belt-and-braces: walk the AST after
           // parse and reject any identifier outside the whitelist that isn't
@@ -134,19 +158,28 @@ function evalSourceInner(
           const parsed = hardenedParser.parse(substituted);
           for (const sym of parsed.symbols({ withMembers: false })) {
             if (!EXPRESSION_WHITELIST.has(sym)) {
-              return { kind: 'Invalid', reason: `Unknown identifier in expression: ${sym}` };
+              return {
+                kind: 'Invalid',
+                reason: `Unknown identifier in expression: ${sym}`,
+              };
             }
           }
           const result = parsed.evaluate({}) as unknown;
           if (typeof result !== 'number' || !Number.isFinite(result)) {
-            return { kind: 'Invalid', reason: 'Expression did not evaluate to a finite number' };
+            return {
+              kind: 'Invalid',
+              reason: 'Expression did not evaluate to a finite number',
+            };
           }
           return {
             kind: 'Resolved',
             value: { type: 'dimension', value: result, unit: null },
           };
         } catch (e) {
-          return { kind: 'Invalid', reason: e instanceof Error ? e.message : String(e) };
+          return {
+            kind: 'Invalid',
+            reason: e instanceof Error ? e.message : String(e),
+          };
         }
       }
     }

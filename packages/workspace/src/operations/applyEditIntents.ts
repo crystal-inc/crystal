@@ -259,7 +259,18 @@ function resolveCollectionItemIndex(
   itemIndex: number | undefined,
 ): number {
   const stableIndex = graph.findCollectionItemIndex(nodeId, collection, itemId);
-  if (stableIndex >= 0 || itemIndex === undefined) return stableIndex;
+  if (stableIndex >= 0) return stableIndex;
+  if (itemIndex === undefined) {
+    const node = graph.getNode(nodeId);
+    const component = node?.components[collection] as
+      | Record<string, readonly { readonly referenceId?: string }[]>
+      | undefined;
+    const items = component?.[collection] ?? [];
+    const unstamped = items
+      .map((item, index) => ({ item, index }))
+      .filter(({ item }) => item.referenceId === undefined);
+    return unstamped.length === 1 ? unstamped[0]!.index : -1;
+  }
   return graph.getCollectionItem(nodeId, collection, itemIndex)?.referenceId ===
     undefined
     ? itemIndex

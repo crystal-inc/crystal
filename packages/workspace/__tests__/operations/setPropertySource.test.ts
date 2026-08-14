@@ -33,13 +33,13 @@ describe('setPropertySource', () => {
         const width = setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId: card.id },
-          propertyTarget: 'geometry.width',
+          bindingTarget: { kind: 'transform', field: 'width' },
           authoredSource: '{card.size}',
         });
         const height = setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId: card.id },
-          propertyTarget: 'geometry.height',
+          bindingTarget: { kind: 'transform', field: 'height' },
           authoredSource: '{card.size}',
         });
         return { width, height };
@@ -95,7 +95,7 @@ describe('setPropertySource', () => {
         setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId: card.id },
-          propertyTarget: 'geometry.width',
+          bindingTarget: { kind: 'transform', field: 'width' },
           authoredSource: '50%',
         }),
     );
@@ -135,14 +135,14 @@ describe('setPropertySource', () => {
     writeToken('4rem');
     await doc.atomic('Add card', () => graph.addNode(card));
     await runner.run('Bind card size', (mutation) => {
-      for (const propertyTarget of [
-        'geometry.width',
-        'geometry.height',
+      for (const bindingTarget of [
+        { kind: 'transform', field: 'width' },
+        { kind: 'transform', field: 'height' },
       ] as const) {
         setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId: card.id },
-          propertyTarget,
+          bindingTarget,
           authoredSource: '{card.size}',
         });
       }
@@ -152,7 +152,7 @@ describe('setPropertySource', () => {
       setPropertySource(doc, mutation, {
         pageId: page.id,
         sceneTarget: { kind: 'node', nodeId: card.id },
-        propertyTarget: 'geometry.height',
+        bindingTarget: { kind: 'transform', field: 'height' },
         authoredSource: null,
       }),
     );
@@ -234,7 +234,7 @@ describe('setPropertySource', () => {
       setPropertySource(doc, mutation, {
         pageId: page.id,
         sceneTarget: { kind: 'node', nodeId: card.id },
-        propertyTarget: 'geometry.width',
+        bindingTarget: { kind: 'transform', field: 'width' },
         authoredSource: '{card.size}',
       }),
     );
@@ -261,6 +261,93 @@ describe('setPropertySource', () => {
         'transform:width'
       ],
     ).toEqual({ source: '{card.size}' });
+    await doc.destroy();
+  });
+
+  it.each([
+    ['number', '2rem'],
+    ['dimension', '2em'],
+  ] as const)(
+    'binds %s to Width through the canonical Workspace operation',
+    async (type, source) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: `numeric-width-${type}`,
+      });
+      const page = doc.getPages()[0]!;
+      const card = createTestNode('rect');
+      card.id = 'card';
+      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      const tokenId = parseVariableId(`card-${type}`);
+      doc.variableStore.setVariable('tokens', tokenId, {
+        id: tokenId,
+        setId: 'tokens',
+        path: `card.${type}`,
+        name: `card.${type}`,
+        type,
+        value: { type, source },
+      });
+      await doc.atomic('Add card', () => page.sceneGraph.addNode(card));
+
+      const result = await new WorkspaceActionRunner(doc).run(
+        'Bind numeric width',
+        (mutation) =>
+          setPropertySource(doc, mutation, {
+            pageId: page.id,
+            sceneTarget: { kind: 'node', nodeId: card.id },
+            bindingTarget: { kind: 'transform', field: 'width' },
+            authoredSource: `{card.${type}}`,
+          }),
+      );
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw result.error.cause;
+      expect(result.value.ok).toBe(true);
+      expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(
+        32,
+      );
+      await doc.destroy();
+    },
+  );
+
+  it('applies target ranges and percent semantics before any Workspace write', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'numeric-target-policy',
+    });
+    const page = doc.getPages()[0]!;
+    const card = createTestNode('rect');
+    card.id = 'card';
+    const initialCornerRadius = card.components.cornerRadius;
+    await doc.atomic('Add card', () => page.sceneGraph.addNode(card));
+    const runner = new WorkspaceActionRunner(doc);
+
+    const opacity = await runner.run('Set opacity', (mutation) =>
+      setPropertySource(doc, mutation, {
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: card.id },
+        bindingTarget: { kind: 'appearance', field: 'opacity' },
+        authoredSource: '40%',
+      }),
+    );
+    const invalidRadius = await runner.run('Reject radius', (mutation) =>
+      setPropertySource(doc, mutation, {
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: card.id },
+        bindingTarget: { kind: 'cornerRadius', field: 'all' },
+        authoredSource: '-2px',
+      }),
+    );
+
+    expect(opacity.ok).toBe(true);
+    expect(
+      page.sceneGraph.getNode(card.id)?.components.appearance.opacity,
+    ).toBe(0.4);
+    expect(invalidRadius.ok && invalidRadius.value).toMatchObject({
+      ok: false,
+      error: { code: 'out-of-range' },
+    });
+    expect(page.sceneGraph.getNode(card.id)?.components.cornerRadius).toEqual(
+      initialCornerRadius,
+    );
     await doc.destroy();
   });
 });

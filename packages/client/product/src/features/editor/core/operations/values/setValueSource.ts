@@ -43,9 +43,9 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import type { OperationResult } from '@repo/workspace/operations';
 import { setPropertySource as setWorkspacePropertySource } from '@repo/workspace';
 import {
-  isSizingPropertySource,
+  isNumericPropertySourceTarget,
   type PreparedPropertySource,
-  type SizingPropertySceneTarget,
+  type PropertySourceSceneTarget,
 } from '@repo/engine/tokens';
 import { requireGraph } from '../../stores/scene';
 import { useActivePageStore } from '../../stores/activePage';
@@ -63,25 +63,24 @@ interface ResolveEnv {
   baseFontSize: number;
 }
 
-export interface SetSizingPropertySourceInput {
+export interface SetNumericPropertySourceInput {
   readonly doc: WorkspaceDoc;
   readonly pageId: string;
-  readonly sceneTarget: SizingPropertySceneTarget;
+  readonly sceneTarget: PropertySourceSceneTarget;
   readonly target: BindingTarget;
   readonly text: string | null;
 }
 
-/** Route the Sizing Width/Height tracer through the workspace-owned edit. */
-export async function setSizingPropertySource(
-  input: SetSizingPropertySourceInput,
+/** Route every numeric Property through the workspace-owned edit. */
+export async function setNumericPropertySource(
+  input: SetNumericPropertySourceInput,
 ): Promise<OperationResult<PreparedPropertySource>> {
-  const propertyTarget = sizingPropertyTarget(input.target);
-  if (!propertyTarget) {
+  if (!isNumericPropertySourceTarget(input.target)) {
     return {
       ok: false,
       error: {
         code: 'unsupported-property-source',
-        message: 'Only Sizing Width/Height uses this property-source edit',
+        message: 'This Property has no numeric source contract',
       },
     };
   }
@@ -103,7 +102,7 @@ export async function setSizingPropertySource(
       setWorkspacePropertySource(input.doc, mutation, {
         pageId: input.pageId,
         sceneTarget: input.sceneTarget,
-        propertyTarget,
+        bindingTarget: input.target,
         authoredSource: input.text,
       }),
   );
@@ -116,15 +115,6 @@ export async function setSizingPropertySource(
           message: prepared.error.message,
         },
       };
-}
-
-function sizingPropertyTarget(
-  target: BindingTarget,
-): 'geometry.width' | 'geometry.height' | null {
-  if (target.kind !== 'transform') return null;
-  if (target.field === 'width') return 'geometry.width';
-  if (target.field === 'height') return 'geometry.height';
-  return null;
 }
 
 /** Resolve a numeric field source against the active document without writing. */
@@ -241,11 +231,11 @@ export async function setValueSource(
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
+  const graph = requireGraph();
   if (
-    sizingPropertyTarget(input.target) &&
-    isSizingPropertySource(input.text, doc.variableStore.getFlatContext())
+    isNumericPropertySourceTarget(input.target) &&
+    ownsNumericTargetCollection(graph, input.nodeId, input.target)
   ) {
-    const graph = requireGraph();
     const selectedPageId = useActivePageStore.getState().activePageId;
     const pageId =
       (selectedPageId && doc.getPage(selectedPageId)?.id) ??
@@ -259,7 +249,7 @@ export async function setValueSource(
         },
       };
     }
-    return setSizingPropertySource({
+    return setNumericPropertySource({
       doc,
       pageId,
       sceneTarget: { kind: 'node', nodeId: input.nodeId },
@@ -274,4 +264,23 @@ export async function setValueSource(
   return runWorkspaceAction(doc, 'Edit value', () =>
     _setValueSource(input, env),
   );
+}
+
+/**
+ * Instance-owned collection materialization remains on the established
+ * inherited-appearance operation until the scene-target API can address a
+ * virtual instance layer. Direct nodes (and all scalar Properties) use the
+ * canonical Property contract immediately.
+ */
+function ownsNumericTargetCollection(
+  graph: ReturnType<typeof requireGraph>,
+  nodeId: string,
+  target: BindingTarget,
+): boolean {
+  const node = graph.getNode(nodeId);
+  if (!node) return true;
+  if (target.kind === 'fill') return node.components.fills !== undefined;
+  if (target.kind === 'stroke') return node.components.strokes !== undefined;
+  if (target.kind === 'effect') return node.components.effects !== undefined;
+  return true;
 }

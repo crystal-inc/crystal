@@ -374,6 +374,16 @@ export function compileTokenTypeRegistry(
           `Property contract '${property}' requires '${contract.resolvedKind}', received '${resolvedKind}'`,
         );
       }
+      if (
+        resolvedKind === 'number' &&
+        (definition.authoring.kind !== 'number-source' ||
+          contract.source?.kind !== 'numeric')
+      ) {
+        fail(
+          definition.type,
+          `Property contract '${property}' has no executable numeric source policy`,
+        );
+      }
     }
 
     if (definition.standard) {

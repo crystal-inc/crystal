@@ -4,6 +4,7 @@ import type { BaseNode } from '../nodes/types';
 import type { BindingTarget } from './binding/targets';
 import { TEXT_FIELD_FOR_VARIABLE_TYPE } from './binding/textFields';
 import { hasComponent } from '../nodes/guards';
+import { canBindVariable } from './binding/scoping';
 
 /**
  * Returns the targets that a click-without-explicit-target apply should
@@ -30,9 +31,25 @@ export function defaultTargetsForVariable(
     ];
   }
   if (variableType === 'borderWidth') {
-    return compatibleTargetsForVariable(node, variableType);
+    return compatibleTargetsForVariable(node, variableType).filter(
+      (target) => target.kind === 'stroke' && target.field === 'width',
+    );
   }
-  const first = compatibleTargetsForVariable(node, variableType)[0];
+  const compatible = compatibleTargetsForVariable(node, variableType);
+  const preferred =
+    variableType === 'opacity'
+      ? compatible.find((target) => target.kind === 'appearance')
+      : variableType === 'spacing'
+        ? compatible.find(
+            (target) => target.kind === 'layout' && target.field === 'gap',
+          )
+        : variableType === 'borderRadius'
+          ? compatible.find(
+              (target) =>
+                target.kind === 'cornerRadius' && target.field === 'all',
+            )
+          : undefined;
+  const first = preferred ?? compatible[0];
   return first ? [first] : [];
 }
 
@@ -42,8 +59,43 @@ export function defaultTargetsForVariable(
  * `transform.rotation`). Co-located with `compatibleTargetsForVariable` so
  * the umbrella categories share a single source of truth.
  */
-function collectDimensionTargets(node: BaseNode): BindingTarget[] {
+function collectAvailableTargets(node: BaseNode): BindingTarget[] {
   const targets: BindingTarget[] = [];
+
+  const fills = node.components.fills?.fills;
+  fills?.forEach((fill, itemIndex) => {
+    const fillKey = fill.referenceId ?? generateId();
+    targets.push(
+      { kind: 'fill', fillKey, field: 'paint', itemIndex },
+      { kind: 'fill', fillKey, field: 'opacity', itemIndex },
+    );
+  });
+
+  const strokes = node.components.strokes?.strokes;
+  strokes?.forEach((stroke, itemIndex) => {
+    const strokeKey = stroke.referenceId ?? generateId();
+    targets.push(
+      { kind: 'stroke', strokeKey, field: 'paint', itemIndex },
+      { kind: 'stroke', strokeKey, field: 'opacity', itemIndex },
+    );
+  });
+
+  const effects = node.components.effects?.effects;
+  effects?.forEach((effect, itemIndex) => {
+    const effectKey = effect.referenceId ?? generateId();
+    targets.push(
+      { kind: 'effect', effectKey, field: 'color', itemIndex },
+      { kind: 'effect', effectKey, field: 'radius', itemIndex },
+      { kind: 'effect', effectKey, field: 'spread', itemIndex },
+      { kind: 'effect', effectKey, field: 'offsetX', itemIndex },
+      { kind: 'effect', effectKey, field: 'offsetY', itemIndex },
+    );
+  });
+
+  targets.push(
+    { kind: 'appearance', field: 'opacity' },
+    { kind: 'appearance-visibility' },
+  );
 
   // Spacing — auto-layout padding + gap when the frame has layout.
   if (hasComponent(node, 'children') && node.components.children.layout) {
@@ -62,6 +114,15 @@ function collectDimensionTargets(node: BaseNode): BindingTarget[] {
     { kind: 'transform', field: 'height' },
   );
 
+  if (node.components.layoutChild) {
+    targets.push(
+      { kind: 'transform', field: 'minWidth' },
+      { kind: 'transform', field: 'maxWidth' },
+      { kind: 'transform', field: 'minHeight' },
+      { kind: 'transform', field: 'maxHeight' },
+    );
+  }
+
   // Border radius — all + 4 corners when the node supports cornerRadius.
   if (node.components.cornerRadius) {
     targets.push(
@@ -76,7 +137,6 @@ function collectDimensionTargets(node: BaseNode): BindingTarget[] {
   // Border width — one entry per stroke. `itemIndex` pins each target to its
   // exact stroke so a fan-out over several UNSTAMPED strokes stamps each item
   // correctly (see `ensureCollectionReferenceId`).
-  const strokes = node.components.strokes?.strokes;
   if (strokes) {
     strokes.forEach((s, i) => {
       targets.push({
@@ -88,24 +148,20 @@ function collectDimensionTargets(node: BaseNode): BindingTarget[] {
     });
   }
 
-  // Background blur — first 'backgroundBlur' effect's radius (if it has a
-  // referenceId — without one we can't address it stably).
-  const effects = node.components.effects?.effects;
-  const bgBlurIndex = effects ? effects.findIndex((e) => e.type === 'backgroundBlur') : -1;
-  if (effects && bgBlurIndex >= 0 && effects[bgBlurIndex]!.referenceId) {
-    targets.push({
-      kind: 'effect',
-      effectKey: effects[bgBlurIndex]!.referenceId!,
-      field: 'radius',
-      itemIndex: bgBlurIndex,
-    });
-  }
-
   // Position.
   targets.push(
     { kind: 'transform', field: 'x' },
     { kind: 'transform', field: 'y' },
+    { kind: 'transform', field: 'rotation' },
   );
+
+  if (hasComponent(node, 'text')) {
+    for (const field of Object.keys(TEXT_FIELD_FOR_VARIABLE_TYPE)) {
+      const textField = TEXT_FIELD_FOR_VARIABLE_TYPE[field as VariableType];
+      if (textField) targets.push({ kind: 'text', field: textField });
+    }
+    targets.push({ kind: 'text', field: 'content' });
+  }
 
   return targets;
 }
@@ -122,73 +178,10 @@ export function compatibleTargetsForVariable(
   node: BaseNode,
   variableType: VariableType,
 ): BindingTarget[] {
-  const results: BindingTarget[] = [];
-
-  switch (variableType) {
-    case 'color': {
-      const fills = node.components.fills?.fills;
-      if (fills) {
-        fills.forEach((f, i) => {
-          results.push({ kind: 'fill', fillKey: f.referenceId ?? generateId(), field: 'paint', itemIndex: i });
-        });
-      }
-      const strokes = node.components.strokes?.strokes;
-      if (strokes) {
-        strokes.forEach((s, i) => {
-          results.push({ kind: 'stroke', strokeKey: s.referenceId ?? generateId(), field: 'paint', itemIndex: i });
-        });
-      }
-      return results;
-    }
-    case 'opacity':
-      return [{ kind: 'appearance', field: 'opacity' }];
-    case 'boolean':
-      return [{ kind: 'appearance-visibility' }];
-    case 'borderRadius':
-      if (!node.components.cornerRadius) return [];
-      return [
-        { kind: 'cornerRadius', field: 'all' },
-        { kind: 'cornerRadius', field: 'topLeft' },
-        { kind: 'cornerRadius', field: 'topRight' },
-        { kind: 'cornerRadius', field: 'bottomRight' },
-        { kind: 'cornerRadius', field: 'bottomLeft' },
-      ];
-    case 'borderWidth': {
-      const strokes = node.components.strokes?.strokes;
-      if (!strokes) return [];
-      return strokes.map((s, i) => ({
-        kind: 'stroke' as const,
-        strokeKey: s.referenceId ?? generateId(),
-        field: 'width' as const,
-        itemIndex: i,
-      }));
-    }
-    case 'sizing':
-      return [
-        { kind: 'transform', field: 'width' },
-        { kind: 'transform', field: 'height' },
-      ];
-    case 'spacing': {
-      if (!hasComponent(node, 'children') || !node.components.children.layout) return [];
-      return [
-        { kind: 'layout', field: 'gap' },
-        { kind: 'layout', field: 'paddingTop' },
-        { kind: 'layout', field: 'paddingRight' },
-        { kind: 'layout', field: 'paddingBottom' },
-        { kind: 'layout', field: 'paddingLeft' },
-      ];
-    }
-    case 'string':
-      if (!hasComponent(node, 'text')) return [];
-      return [{ kind: 'text', field: 'content' }];
-    case 'dimension':
-      return collectDimensionTargets(node);
-    case 'number':
-      return [...collectDimensionTargets(node), { kind: 'transform', field: 'rotation' }];
-    default: {
-      const textField = TEXT_FIELD_FOR_VARIABLE_TYPE[variableType];
-      if (textField && hasComponent(node, 'text')) return [{ kind: 'text', field: textField }];
-      return [];
-    }
-  }
+  return collectAvailableTargets(node).filter((target) =>
+    canBindVariable(
+      { name: '', type: variableType, value: {} as never },
+      target,
+    ),
+  );
 }

@@ -3,11 +3,14 @@ import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import {
   applyVariable,
   clearBindingAt,
-  setSizingPropertySource,
+  setNumericPropertySource,
 } from '@/features/editor/core/operations/values';
+import { isNumericPropertySourceTarget } from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { useNodeValueSources } from './useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 
@@ -30,7 +33,7 @@ export function useVariablePicker(
   const bindings = useNodeValueSources(nodeId ?? '');
   const doc = useWorkspaceDoc();
   const activePageId = useActivePageStore((state) => state.activePageId);
-  const pageId = activePageId ?? doc.getPages()[0]?.id;
+  const pageId = activePageId ?? findScenePage(doc, requireGraph())?.id;
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
   const binding =
@@ -45,13 +48,9 @@ export function useVariablePicker(
   const bind = useCallback(
     (variable: { name: string; type: VariableType }) => {
       if (nodeId && target) {
-        if (
-          variable.type === 'sizing' &&
-          target.kind === 'transform' &&
-          (target.field === 'width' || target.field === 'height')
-        ) {
+        if (isNumericPropertySourceTarget(target)) {
           if (!pageId) return;
-          setSizingPropertySource({
+          setNumericPropertySource({
             doc,
             pageId,
             sceneTarget: { kind: 'node', nodeId },
@@ -77,12 +76,9 @@ export function useVariablePicker(
 
   const detach = useCallback(() => {
     if (nodeId && target) {
-      if (
-        target.kind === 'transform' &&
-        (target.field === 'width' || target.field === 'height')
-      ) {
+      if (isNumericPropertySourceTarget(target)) {
         if (!pageId) return;
-        setSizingPropertySource({
+        setNumericPropertySource({
           doc,
           pageId,
           sceneTarget: { kind: 'node', nodeId },

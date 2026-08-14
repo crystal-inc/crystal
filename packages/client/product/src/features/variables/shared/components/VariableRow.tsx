@@ -7,8 +7,13 @@ import {
   type Variable,
   type VariableType,
 } from '@repo/engine/variables';
+import { isNumericPropertySourceTarget } from '@repo/engine/tokens';
+import { setPropertySource } from '@repo/workspace';
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneStore,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
 import {
   applyVariable as applyVariableOp,
@@ -22,6 +27,8 @@ import { variableValueToSourceText } from '@/features/editor/core/values/resolve
 import { getLeafName } from '../domain/pathUtils';
 import { ValuePreview } from '@/features/editor/ui/values/ValuePreview';
 import { buildApplyMenu, type ApplyMenuNode } from './buildApplyMenu';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
 
 interface VariableRowProps {
   path: string;
@@ -47,7 +54,10 @@ interface VariableRowProps {
 }
 
 /** Builds the row's tooltip text + unresolved flag from the shared resolver. */
-function useRowTooltip(path: string, variable: Variable): { tooltip: string; unresolved: boolean } {
+function useRowTooltip(
+  path: string,
+  variable: Variable,
+): { tooltip: string; unresolved: boolean } {
   const resolved = useResolvedValue(variable.value);
   return useMemo(() => {
     const stored = variableValueToSourceText(variable.value);
@@ -56,7 +66,9 @@ function useRowTooltip(path: string, variable: Variable): { tooltip: string; unr
       lines.push(`Value: ${stored}`);
     }
     if (resolved) {
-      lines.push(resolved.error ? 'Resolved: unresolved' : `Resolved: ${resolved.text}`);
+      lines.push(
+        resolved.error ? 'Resolved: unresolved' : `Resolved: ${resolved.text}`,
+      );
     }
     return { tooltip: lines.join('\n'), unresolved: resolved?.error ?? false };
   }, [path, variable, resolved]);
@@ -121,6 +133,7 @@ export function VariableRow({
   const selectedIds = useSelectedIds();
   const applyVariable = useApplyVariable();
   const doc = useWorkspaceDoc();
+  const activePageId = useActivePageStore((state) => state.activePageId);
   // Inline fanout for "All paddings", "Horizontal", "Sizing All" etc. — apply
   // a variable to several explicit targets in ONE labeled transaction. Each
   // target is checked for compatibility per node; incompatible legs are
@@ -134,12 +147,27 @@ export function VariableRow({
     const ids = Array.from(selectedIds);
     const graph = requireGraph();
     if (!graph) return;
-    runWorkspaceAction(doc, `Apply ${v.name} (multi)`, () => {
+    const pageId = activePageId ?? findScenePage(doc, graph)?.id;
+    runWorkspaceAction(doc, `Apply ${v.name} (multi)`, (mutation) => {
       for (const target of targets) {
         for (const nodeId of ids) {
           if (!graph.getNode(nodeId)) continue;
           if (canApplyVariable(nodeId, v, { target })) {
-            applyVariableOp(nodeId, v, { variableStore: doc.variableStore }, { target });
+            if (isNumericPropertySourceTarget(target) && pageId) {
+              setPropertySource(doc, mutation, {
+                pageId,
+                sceneTarget: { kind: 'node', nodeId },
+                bindingTarget: target,
+                authoredSource: `{${v.name}}`,
+              });
+            } else {
+              applyVariableOp(
+                nodeId,
+                v,
+                { variableStore: doc.variableStore },
+                { target },
+              );
+            }
           }
         }
       }
@@ -179,7 +207,7 @@ export function VariableRow({
     if (variant === 'row') {
       return (
         <button
-          type="button"
+          type='button'
           title={tooltip}
           style={paddingLeft !== undefined ? { paddingLeft } : undefined}
           className={`flex items-center justify-between w-full px-3 py-1.5 text-left hover:bg-[var(--surface-hover)] transition-colors ${
@@ -187,12 +215,14 @@ export function VariableRow({
           }`}
           onClick={handleClick}
         >
-          <span className="flex items-center gap-1.5 text-label text-[var(--foreground)] truncate mr-2">
+          <span className='flex items-center gap-1.5 text-label text-[var(--foreground)] truncate mr-2'>
             {icon}
             {leafName}
-            {unresolved && <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" />}
+            {unresolved && (
+              <span className='w-1.5 h-1.5 rounded-full bg-red-400 shrink-0' />
+            )}
           </span>
-          <span className="flex items-center gap-1.5">
+          <span className='flex items-center gap-1.5'>
             <ValuePreview variable={variable} />
           </span>
         </button>
@@ -202,13 +232,15 @@ export function VariableRow({
     // Color pills render as compact round swatches (no name visible) — name
     // is shown on hover via the title attribute + in the tooltip.
     const colorLiteralRgba =
-      variable.type === 'color' && hasSource(variable.value) && variable.value.source
+      variable.type === 'color' &&
+      hasSource(variable.value) &&
+      variable.value.source
         ? cssToRgba(variable.value.source)
         : null;
     if (colorLiteralRgba) {
       return (
         <button
-          type="button"
+          type='button'
           title={`${leafName}\n${tooltip}`}
           className={`relative w-6 h-6 rounded-full border hover:ring-2 hover:ring-[var(--foreground-muted)] transition-all shrink-0 ${
             unresolved ? 'border-red-400/60' : 'border-[var(--panel-separator)]'
@@ -217,7 +249,7 @@ export function VariableRow({
           onClick={handleClick}
         >
           {unresolved && (
-            <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400" />
+            <span className='absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400' />
           )}
         </button>
       );
@@ -225,7 +257,7 @@ export function VariableRow({
 
     return (
       <button
-        type="button"
+        type='button'
         title={tooltip}
         className={`relative px-2.5 py-1 rounded-md text-label font-medium text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors truncate max-w-[140px] flex items-center gap-1 ${
           unresolved ? 'border-l-2 border-red-400/60 pl-2' : ''
@@ -235,7 +267,7 @@ export function VariableRow({
         {icon}
         {leafName}
         {unresolved && (
-          <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400" />
+          <span className='absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-400' />
         )}
       </button>
     );
@@ -252,7 +284,11 @@ export function VariableRow({
             {applyMenu.map((n) =>
               renderMenuNode(
                 n,
-                (legs) => applyVariableFanout({ name: path, type: variable.type }, legs),
+                (legs) =>
+                  applyVariableFanout(
+                    { name: path, type: variable.type },
+                    legs,
+                  ),
                 applyVariable,
                 { name: path, type: variable.type },
                 'apply',
@@ -261,7 +297,11 @@ export function VariableRow({
             <ContextMenu.Separator />
           </>
         )}
-        {onEdit && <ContextMenu.Item onSelect={() => onEdit()}>Edit&hellip;</ContextMenu.Item>}
+        {onEdit && (
+          <ContextMenu.Item onSelect={() => onEdit()}>
+            Edit&hellip;
+          </ContextMenu.Item>
+        )}
         {onDelete && (
           <>
             {onEdit && <ContextMenu.Separator />}

@@ -19,6 +19,69 @@ afterEach(() => {
 });
 
 describe('Sizing Property-source public lifecycle', () => {
+  it('binds Number and Dimension to Width/Height through the picker hook', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `numeric-picker-width-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.variableStore, {
+      id: 'tokens',
+      name: 'Tokens',
+      variables: {
+        'card.number': {
+          name: 'card.number',
+          type: 'number',
+          value: { type: 'number', source: '2rem' },
+        },
+        'card.dimension': {
+          name: 'card.dimension',
+          type: 'dimension',
+          value: { type: 'dimension', source: '3rem' },
+        },
+      },
+    });
+    const page = doc.getPages()[0]!;
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const card = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+    });
+    await doc.atomic('Add card', () => page.sceneGraph.addNode(card));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const widthPicker = renderHook(
+      () => useVariablePicker(card.id, { kind: 'transform', field: 'width' }),
+      { wrapper },
+    );
+    const heightPicker = renderHook(
+      () => useVariablePicker(card.id, { kind: 'transform', field: 'height' }),
+      { wrapper },
+    );
+
+    act(() => {
+      widthPicker.result.current.bind({ name: 'card.number', type: 'number' });
+    });
+    await act(async () => awaitWorkspaceActionsIdle(doc));
+    act(() => {
+      heightPicker.result.current.bind({
+        name: 'card.dimension',
+        type: 'dimension',
+      });
+    });
+    await act(async () => awaitWorkspaceActionsIdle(doc));
+
+    expect(
+      page.sceneGraph.getNode(card.id)?.components.transform,
+    ).toMatchObject({
+      width: 32,
+      height: 48,
+    });
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
   it('routes picker edits to the active page when node ids repeat', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `property-source-page-routing-${crypto.randomUUID()}`,
@@ -49,6 +112,61 @@ describe('Sizing Property-source public lifecycle', () => {
 
     const detachGraph = attachSceneGraph(secondPage.sceneGraph);
     useActivePageStore.getState().setActivePageId(secondPage.id);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const picker = renderHook(
+      () =>
+        useVariablePicker(card.id, {
+          kind: 'transform',
+          field: 'width',
+        }),
+      { wrapper },
+    );
+
+    act(() => {
+      picker.result.current.bind({ name: 'card.size', type: 'sizing' });
+    });
+    await act(async () => awaitWorkspaceActionsIdle(doc));
+
+    expect(
+      firstPage.sceneGraph.getNode(card.id)?.components.transform.width,
+    ).toBe(100);
+    expect(
+      secondPage.sceneGraph.getNode(card.id)?.components.transform.width,
+    ).toBe(64);
+
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
+  it('falls back to the attached scene instead of the first page when no active page is selected', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `property-source-attached-routing-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.variableStore, {
+      id: 'tokens',
+      name: 'Tokens',
+      variables: {
+        'card.size': {
+          name: 'card.size',
+          type: 'sizing',
+          value: { type: 'sizing', source: '4rem' },
+        },
+      },
+    });
+    const firstPage = doc.getPages()[0]!;
+    const secondPage = doc.getPage(doc.addPage('Second page'))!;
+    const card = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+    });
+    await doc.atomic('Add cards', () => {
+      firstPage.sceneGraph.addNode(card);
+      secondPage.sceneGraph.addNode(card);
+    });
+    const detachGraph = attachSceneGraph(secondPage.sceneGraph);
     const wrapper = ({ children }: { children: ReactNode }) => (
       <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
     );

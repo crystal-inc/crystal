@@ -32,6 +32,7 @@ export function makeEvalContext(
   input: VariableResolutionContextInput,
   visited: Set<string>,
   memo?: VariableResolutionMemo,
+  baseFontSize = 16,
 ): EvalContext {
   const context = asVariableResolutionContext(input);
   return {
@@ -40,10 +41,16 @@ export function makeEvalContext(
       if (found.kind !== 'Found') return found;
       return hasSource(found.variable.value)
         ? { kind: 'Found', source: found.variable.value.source }
-        : { kind: 'Invalid', path, reason: 'Referenced variable has no scalar source' };
+        : {
+            kind: 'Invalid',
+            path,
+            reason: 'Referenced variable has no scalar source',
+          };
     },
     visited,
-    resolveMemoized: memo && ((path, type) => memoizedLiteral(memo, path, type)),
+    baseFontSize,
+    resolveMemoized:
+      memo && ((path, type) => memoizedLiteral(memo, path, type)),
   };
 }
 

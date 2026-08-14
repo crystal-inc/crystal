@@ -9,9 +9,9 @@ export {
 export { planCompositeBindings, type CompositeBindingLeg } from './composite';
 export {
   resolveNumericValueSource,
-  setSizingPropertySource,
+  setNumericPropertySource,
   setValueSource,
-  type SetSizingPropertySourceInput,
+  type SetNumericPropertySourceInput,
   type SetValueSourceInput,
 } from './setValueSource';
 export {
