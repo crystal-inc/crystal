@@ -46,7 +46,7 @@ function viewportBoxCreation(
       },
       anchor: 'center',
     },
-    drag: { geometry: 'bounds' },
+    drag: { geometry: 'bounds', captureContainedSiblings: false },
   } as const;
 }
 
@@ -58,7 +58,7 @@ function linearSegmentCreation() {
       direction: 'horizontal',
       anchor: 'center',
     },
-    drag: { geometry: 'endpoints' },
+    drag: { geometry: 'endpoints', captureContainedSiblings: false },
   } as const;
 }
 
@@ -71,6 +71,7 @@ const textBoxCreation: DirectCreationInteraction = {
   drag: {
     geometry: 'bounds',
     autoResize: 'fixed',
+    captureContainedSiblings: false,
   },
 };
 
@@ -78,14 +79,13 @@ export const NODE_TYPE_DEFINITIONS = {
   frame: defineNodeTypeWithCreationProperties(
     FRAME_DEFAULTS,
     {
-      drag: { captureContainedSiblings: true },
       interaction: {
         kind: 'viewport-box',
         click: {
           size: { kind: 'creation-properties' },
           anchor: 'center',
         },
-        drag: { geometry: 'bounds' },
+        drag: { geometry: 'bounds', captureContainedSiblings: true },
       },
       propertyMemory: {
         kind: 'session-sticky',

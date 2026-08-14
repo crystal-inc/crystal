@@ -402,7 +402,7 @@ export class CreationHandler extends BaseInputHandler {
     const parentId = this.parentFrameId;
     const parent = parentId ? graph.getNode(parentId) : null;
     const captureContainedSiblings =
-      getCreationDefinitionByType(config.type).drag.captureContainedSiblings &&
+      config.interaction.drag.captureContainedSiblings &&
       (parent === null ||
         parent === undefined ||
         getNodeAutoLayout(parent) === null);

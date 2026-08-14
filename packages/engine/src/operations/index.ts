@@ -8,6 +8,7 @@ export {
   applyReversibleSiblingAbsorption,
   maybeAbsorbAfterPlace,
   prepareReversibleSiblingAbsorption,
+  prepareReversibleSiblingAbsorptionFromPlan,
   prepareSiblingAbsorption,
   revertReversibleSiblingAbsorption,
   type PreparedSiblingAbsorption,

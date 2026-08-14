@@ -14,7 +14,7 @@ describe('CreationHandler click-create config plumbing', () => {
         },
         anchor: 'center',
       },
-      drag: { geometry: 'bounds' },
+      drag: { geometry: 'bounds', captureContainedSiblings: false },
     });
   });
 
@@ -28,6 +28,7 @@ describe('CreationHandler click-create config plumbing', () => {
       drag: {
         geometry: 'bounds',
         autoResize: 'fixed',
+        captureContainedSiblings: false,
       },
     });
   });
