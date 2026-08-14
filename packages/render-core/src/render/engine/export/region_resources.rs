@@ -1,8 +1,9 @@
 use std::collections::HashSet;
 
 use crate::render::paint::{
-    EffectiveOccurrence, NestedOccurrenceScope, OccurrenceResolver, OccurrenceScope,
-    MAX_PAINT_DEPTH,
+    ComponentValuesSource, EffectiveOccurrence, NestedOccurrenceScope, NestedScopeCursor,
+    NestedScopeStep, OccurrenceResolveCursor, OccurrenceResolveStep, OccurrenceResolver,
+    OccurrenceScope, MAX_PAINT_DEPTH,
 };
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{SceneWalkBudget, SceneWalkError, ShapeSource};
@@ -10,10 +11,14 @@ use crate::scene::shapes_pool::{SceneWalkBudget, SceneWalkError, ShapeSource};
 struct Frame {
     id: u32,
     scope: Option<OccurrenceScope>,
+    resolve: Option<OccurrenceResolveCursor>,
     entered: bool,
     next_child: usize,
     variant: Option<u32>,
+    variant_values: Option<ComponentValuesSource>,
     variant_scope: Option<OccurrenceScope>,
+    nested_scope: Option<NestedScopeCursor>,
+    variant_scope_ready: bool,
     variant_scheduled: bool,
 }
 
@@ -28,6 +33,12 @@ pub(in crate::render::engine) struct EffectiveOccurrenceResourceWalk {
 pub(super) struct EffectiveOccurrenceResourceNode<'a> {
     pub source_id: u32,
     pub occurrence: EffectiveOccurrence<'a>,
+}
+
+pub(super) enum EffectiveOccurrenceResourceStep<'a> {
+    Inspected,
+    Node(Box<EffectiveOccurrenceResourceNode<'a>>),
+    Complete,
 }
 
 impl EffectiveOccurrenceResourceWalk {
@@ -60,15 +71,30 @@ impl EffectiveOccurrenceResourceWalk {
         self.budget.visits()
     }
 
+    #[cfg(test)]
     pub(super) fn next<'a>(
         &mut self,
         source: &'a dyn ShapeSource,
         roots: &[u32],
     ) -> Result<Option<EffectiveOccurrenceResourceNode<'a>>, SceneWalkError> {
         loop {
+            match self.advance(source, roots)? {
+                EffectiveOccurrenceResourceStep::Inspected => {}
+                EffectiveOccurrenceResourceStep::Node(node) => return Ok(Some(*node)),
+                EffectiveOccurrenceResourceStep::Complete => return Ok(None),
+            }
+        }
+    }
+
+    pub(super) fn advance<'a>(
+        &mut self,
+        source: &'a dyn ShapeSource,
+        roots: &[u32],
+    ) -> Result<EffectiveOccurrenceResourceStep<'a>, SceneWalkError> {
+        loop {
             if self.stack.is_empty() {
                 let Some(&root) = roots.get(self.next_root) else {
-                    return Ok(None);
+                    return Ok(EffectiveOccurrenceResourceStep::Complete);
                 };
                 self.next_root += 1;
                 self.push(root, None)?;
@@ -77,16 +103,29 @@ impl EffectiveOccurrenceResourceWalk {
             let frame_index = self.stack.len() - 1;
             let id = self.stack[frame_index].id;
             if !self.stack[frame_index].entered {
-                let Some(shape) = source.get(id) else {
+                if source.get(id).is_none() {
                     self.stack.pop();
                     continue;
-                };
-                let occurrence = self.resolver.resolve(
+                }
+                if self.stack[frame_index].resolve.is_none() {
+                    self.stack[frame_index].resolve = Some(self.resolver.begin_resolve(
+                        id,
+                        self.stack[frame_index].scope.clone(),
+                    ));
+                }
+                let occurrence = match self.resolver.advance_resolve(
                     source,
-                    id,
-                    shape,
-                    self.stack[frame_index].scope.as_ref(),
-                )?;
+                    self.stack[frame_index]
+                        .resolve
+                        .as_mut()
+                        .ok_or(SceneWalkError::Limit)?,
+                )? {
+                    OccurrenceResolveStep::Inspected => {
+                        return Ok(EffectiveOccurrenceResourceStep::Inspected);
+                    }
+                    OccurrenceResolveStep::Complete(occurrence) => *occurrence,
+                };
+                self.stack[frame_index].resolve = None;
                 if !occurrence.visible {
                     self.stack.pop();
                     continue;
@@ -105,28 +144,13 @@ impl EffectiveOccurrenceResourceWalk {
                 }
                 self.stack[frame_index].entered = true;
                 self.stack[frame_index].variant = variant;
-                self.stack[frame_index].variant_scope = if matches!(shape.kind, Kind::Instance) {
-                    match variant {
-                        Some(variant) => self.resolver.nested_scope(
-                            source,
-                            NestedOccurrenceScope {
-                                instance: occurrence.shape.as_ref(),
-                                appearance_source: shape,
-                                source_id: id,
-                                root_id: variant,
-                                parent: self.stack[frame_index].scope.as_ref(),
-                                values: occurrence.values,
-                            },
-                        )?,
-                        None => None,
-                    }
-                } else {
-                    None
-                };
-                return Ok(Some(EffectiveOccurrenceResourceNode {
-                    source_id: id,
-                    occurrence,
-                }));
+                self.stack[frame_index].variant_values = Some(occurrence.values);
+                return Ok(EffectiveOccurrenceResourceStep::Node(Box::new(
+                    EffectiveOccurrenceResourceNode {
+                        source_id: id,
+                        occurrence,
+                    },
+                )));
             }
 
             let children = source.children_of(id);
@@ -139,17 +163,53 @@ impl EffectiveOccurrenceResourceWalk {
             }
 
             if !self.stack[frame_index].variant_scheduled {
-                self.stack[frame_index].variant_scheduled = true;
                 if matches!(
                     source.get(id).map(|shape| &shape.kind),
                     Some(Kind::Instance)
                 ) {
                     if let Some(variant) = self.stack[frame_index].variant {
+                        if !self.stack[frame_index].variant_scope_ready {
+                            if self.stack[frame_index].nested_scope.is_none() {
+                                let shape = source.get(id).ok_or(SceneWalkError::Limit)?;
+                                let values = self.stack[frame_index]
+                                    .variant_values
+                                    .ok_or(SceneWalkError::Limit)?;
+                                self.stack[frame_index].nested_scope =
+                                    self.resolver.begin_nested_scope(
+                                        source,
+                                        NestedOccurrenceScope {
+                                            instance: shape,
+                                            appearance_source: shape,
+                                            source_id: id,
+                                            root_id: variant,
+                                            parent: self.stack[frame_index].scope.as_ref(),
+                                            values,
+                                        },
+                                    )?;
+                                if self.stack[frame_index].nested_scope.is_none() {
+                                    self.stack[frame_index].variant_scope_ready = true;
+                                }
+                            }
+                            if let Some(cursor) = self.stack[frame_index].nested_scope.as_mut() {
+                                match self.resolver.advance_nested_scope(source, cursor)? {
+                                    NestedScopeStep::Inspected => {
+                                        return Ok(EffectiveOccurrenceResourceStep::Inspected);
+                                    }
+                                    NestedScopeStep::Complete(scope) => {
+                                        self.stack[frame_index].variant_scope = scope;
+                                        self.stack[frame_index].nested_scope = None;
+                                        self.stack[frame_index].variant_scope_ready = true;
+                                    }
+                                }
+                            }
+                        }
+                        self.stack[frame_index].variant_scheduled = true;
                         let scope = self.stack[frame_index].variant_scope.clone();
                         self.push(variant, scope)?;
                         continue;
                     }
                 }
+                self.stack[frame_index].variant_scheduled = true;
             }
 
             self.stack.pop();
@@ -164,10 +224,14 @@ impl EffectiveOccurrenceResourceWalk {
         self.stack.push(Frame {
             id,
             scope,
+            resolve: None,
             entered: false,
             next_child: 0,
             variant: None,
+            variant_values: None,
             variant_scope: None,
+            nested_scope: None,
+            variant_scope_ready: false,
             variant_scheduled: false,
         });
         Ok(())
@@ -251,6 +315,45 @@ mod tests {
     }
 
     #[test]
+    fn override_indexing_advance_charges_one_record_or_scope_entry() {
+        const RECORDS: usize = 1_024;
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(10, ROOT_PARENT, Kind::Frame));
+        let mut instance = shape(20, ROOT_PARENT, Kind::Instance);
+        instance.instance_variant = Some(10);
+        instance.instance_overrides = Some(InstanceOverrides {
+            hash: 1,
+            records: (0..RECORDS)
+                .map(|index| InstanceNodeOverride {
+                    source_id: 10_000 + u32::try_from(index).expect("test id"),
+                    scope: vec![u32::try_from(index).expect("test scope")],
+                    ..InstanceNodeOverride::default()
+                })
+                .collect(),
+        });
+        pool.upsert(instance);
+
+        let mut walk = EffectiveOccurrenceResourceWalk::new();
+        let mut previous = 0usize;
+        let mut inspected = 0usize;
+        loop {
+            match walk.advance(&pool, &[20]).expect("bounded override walk") {
+                EffectiveOccurrenceResourceStep::Inspected => inspected += 1,
+                EffectiveOccurrenceResourceStep::Node(_) => {}
+                EffectiveOccurrenceResourceStep::Complete => break,
+            }
+            let work = walk.resolution_work_units();
+            assert!(
+                work - previous <= 12,
+                "advance performed {} override units",
+                work - previous
+            );
+            previous = work;
+        }
+        assert!(inspected >= RECORDS * 2, "records and paths must both resume");
+    }
+
+    #[test]
     fn deep_instance_resolution_is_iterative_and_charged_linearly() {
         const DEPTH: u32 = 500;
         const FIRST_VARIANT: u32 = 10_000;
@@ -284,6 +387,66 @@ mod tests {
             walk.resolution_work_units() <= visited * 12,
             "override scope resolution must remain linear"
         );
+    }
+
+    #[test]
+    fn inherited_override_reduction_advances_one_admitted_layer_at_a_time() {
+        use crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_OPACITY;
+
+        const DEPTH: u32 = 256;
+        const FIRST_VARIANT: u32 = 10_000;
+        const FIRST_INSTANCE: u32 = 20_000;
+        const LEAF: u32 = 30_000;
+        let mut pool = ShapesPool::new();
+        for level in 0..DEPTH {
+            let variant = FIRST_VARIANT + level;
+            pool.upsert(shape(variant, ROOT_PARENT, Kind::Frame));
+            if level + 1 == DEPTH {
+                pool.upsert(shape(LEAF, variant, Kind::Frame));
+            }
+        }
+        for level in 0..DEPTH {
+            let id = if level == 0 { 1 } else { FIRST_INSTANCE + level - 1 };
+            let parent = if level == 0 {
+                ROOT_PARENT
+            } else {
+                FIRST_VARIANT + level - 1
+            };
+            let mut instance = shape(id, parent, Kind::Instance);
+            instance.instance_variant = Some(FIRST_VARIANT + level);
+            instance.instance_overrides = Some(InstanceOverrides {
+                hash: u64::from(level + 1),
+                records: vec![InstanceNodeOverride {
+                    source_id: LEAF,
+                    scope: (level..DEPTH - 1)
+                        .map(|nested| FIRST_INSTANCE + nested)
+                        .collect(),
+                    core_mask: INSTANCE_OVERRIDE_CORE_FLAG_OPACITY,
+                    opacity: 0.5,
+                    ..InstanceNodeOverride::default()
+                }],
+            });
+            pool.upsert(instance);
+        }
+
+        let mut walk = EffectiveOccurrenceResourceWalk::new();
+        let mut previous = 0usize;
+        let mut leaf_seen = false;
+        loop {
+            match walk.advance(&pool, &[1]).expect("bounded inherited reduction") {
+                EffectiveOccurrenceResourceStep::Inspected => {}
+                EffectiveOccurrenceResourceStep::Node(node) => leaf_seen |= node.source_id == LEAF,
+                EffectiveOccurrenceResourceStep::Complete => break,
+            }
+            let work = walk.resolution_work_units();
+            assert!(
+                work - previous <= 12,
+                "one advance reduced {} inherited override units",
+                work - previous
+            );
+            previous = work;
+        }
+        assert!(leaf_seen, "the deeply overridden leaf must remain exportable");
     }
 
     #[test]
@@ -379,18 +542,17 @@ mod tests {
                 section_mask: SECTION_BIT_PATH,
                 path: Some(PathData {
                     fill_rule: crate::scene::paint_data::FillRule::NonZero,
-                    sub_paths: vec![SubPath::new(
-                        true,
-                        (0..2_000)
-                            .map(|index| PathVertex {
+                    sub_paths: (0..2_000)
+                        .map(|index| {
+                            SubPath::new(true, vec![PathVertex {
                                 x: index as f32,
                                 y: 0.0,
                                 handle_in: None,
                                 handle_out: None,
                                 vertex_type: VertexType::Straight,
-                            })
-                            .collect(),
-                    )],
+                            }])
+                        })
+                        .collect(),
                 }),
                 ..InstanceNodeOverride::default()
             }],
@@ -398,13 +560,25 @@ mod tests {
         pool.upsert(instance);
 
         let mut walk = EffectiveOccurrenceResourceWalk::with_occurrence_memory_limit(8 * 1024);
+        let mut previous = 0usize;
+        let mut inspected = 0usize;
         let error = loop {
-            match walk.next(&pool, &[20]) {
-                Ok(Some(_)) => {}
-                Ok(None) => panic!("large effective payload unexpectedly materialized"),
+            match walk.advance(&pool, &[20]) {
+                Ok(EffectiveOccurrenceResourceStep::Inspected) => inspected += 1,
+                Ok(EffectiveOccurrenceResourceStep::Node(node)) => assert_ne!(
+                    node.source_id, 11,
+                    "large effective payload materialized before admission"
+                ),
+                Ok(EffectiveOccurrenceResourceStep::Complete) => {
+                    panic!("large effective payload unexpectedly materialized")
+                }
                 Err(error) => break error,
             }
+            let work = walk.resolution_work_units();
+            assert!(work - previous <= 12, "one advance measured too much payload");
+            previous = work;
         };
         assert_eq!(error, SceneWalkError::Limit);
+        assert!(inspected >= 2_000, "subpath payload admission must resume");
     }
 }

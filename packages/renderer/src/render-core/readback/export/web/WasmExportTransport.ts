@@ -6,7 +6,7 @@ import type {
 } from '../ExportTransport';
 import { copyWasmExportBuffer } from '../result';
 import { decodePdfTerminalStatus } from '../pdfTerminalStatus';
-import { decodeRasterTerminalStatus } from '../rasterTerminalStatus';
+import { decodeRasterExportStatus } from '../rasterExportStatus';
 import { ExportStepScheduler } from './ExportStepScheduler';
 
 export interface RenderCoreExportExports {
@@ -207,7 +207,7 @@ export class WasmExportTransport implements ExportTransport {
   };
 
   private settleFromStatus(id: number, pending: PendingRequest): void {
-    const status = decodeRasterTerminalStatus(this.mod._export_status(id));
+    const status = decodeRasterExportStatus(this.mod._export_status(id));
     switch (status.kind) {
       case 'pending':
         return;

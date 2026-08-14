@@ -10,7 +10,7 @@ use super::job::{
     RetainedResourceShape, EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP,
     EXPORT_WALK_POPS_PER_CHUNK,
 };
-use super::region_resources::EffectiveOccurrenceResourceWalk;
+use super::region_resources::{EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk};
 use super::request::AcceptedExport;
 use super::{
     export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
@@ -559,9 +559,20 @@ impl RenderState {
         let mut inspected_this_call = 0usize;
         loop {
             if job.resource_occurrence.is_none() {
-                let next = job.resource_walk.next(pool, &job.roots);
-                let Some(node) = (match next {
-                    Ok(node) => node,
+                let next = job.resource_walk.advance(pool, &job.roots);
+                let node = match next {
+                    Ok(EffectiveOccurrenceResourceStep::Inspected) => {
+                        inspected_this_call += 1;
+                        if inspected_this_call >= EXPORT_WALK_POPS_PER_CHUNK {
+                            if clock.now_ms() >= deadline_ms {
+                                return;
+                            }
+                            inspected_this_call = 0;
+                        }
+                        continue;
+                    }
+                    Ok(EffectiveOccurrenceResourceStep::Node(node)) => *node,
+                    Ok(EffectiveOccurrenceResourceStep::Complete) => break,
                     Err(error) => {
                         job.failure = Some(match error {
                             SceneWalkError::Cycle => ExportJobFailure::SceneCycle,
@@ -573,8 +584,6 @@ impl RenderState {
                         job.phase = ExportPhase::Done;
                         return;
                     }
-                }) else {
-                    break;
                 };
                 let retained = match node.occurrence.shape {
                     std::borrow::Cow::Borrowed(_) => RetainedResourceShape::Source(node.source_id),
@@ -630,6 +639,19 @@ impl RenderState {
                     }
                     job.resource_occurrence = Some(occurrence);
                 }
+                ResourceOccurrenceStep::InspectedStroke => {
+                    job.resource_items_inspected = match job.resource_items_inspected.checked_add(1)
+                    {
+                        Some(items) if items <= SCENE_WALK_VISIT_LIMIT => items,
+                        _ => {
+                            job.failure = Some(ExportJobFailure::ResourceLimit);
+                            job.surface = None;
+                            job.phase = ExportPhase::Done;
+                            return;
+                        }
+                    };
+                    job.resource_occurrence = Some(occurrence);
+                }
                 ResourceOccurrenceStep::InspectedText(font_id) => {
                     job.resource_items_inspected = match job.resource_items_inspected.checked_add(1)
                     {
@@ -658,6 +680,7 @@ impl RenderState {
                 }
                 ResourceOccurrenceStep::Complete { working_bytes } => {
                     let nid = occurrence.source_id;
+                    let text_stroke = occurrence.text_stroke();
                     let Some(shape) = occurrence.shape(pool) else {
                         continue;
                     };
@@ -701,6 +724,7 @@ impl RenderState {
                                 pool,
                                 shape,
                                 occurrence.text_source,
+                                text_stroke,
                             )
                         {
                             let key = (nid, occurrence_key);
@@ -712,6 +736,7 @@ impl RenderState {
                                     occurrence.text_source,
                                     working_bytes,
                                     occurrence.component_text_bytes(),
+                                    text_stroke,
                                 ) else {
                                     continue;
                                 };
@@ -835,6 +860,12 @@ impl RenderState {
                         }
                     }
                     FontExportSnapshotStep::Done => break,
+                    FontExportSnapshotStep::ResourceLimit => {
+                        job.failure = Some(ExportJobFailure::ResourceLimit);
+                        job.surface = None;
+                        job.phase = ExportPhase::Done;
+                        return;
+                    }
                     FontExportSnapshotStep::ResourceBytes => {
                         job.failure = Some(ExportJobFailure::ResourceBytes);
                         job.surface = None;

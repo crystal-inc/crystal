@@ -1024,6 +1024,95 @@ fn slice_region_pdf_applies_instance_and_normalized_child_opacity_once() {
 }
 
 #[test]
+fn slice_region_pdf_composes_variant_root_and_physical_instance_opacity() {
+    let mut pool = ShapesPool::new();
+    let mut variant = base_shape(10, Kind::Frame, 500.0, 500.0, 40.0, 40.0);
+    variant.opacity = 0.3;
+    pool.upsert(variant);
+    let mut child = base_shape(11, Kind::Rect, 0.0, 0.0, 40.0, 40.0);
+    child.parent = 10;
+    child.fills = vec![solid_fill(RED)];
+    pool.upsert(child);
+
+    let mut opaque_instance = base_shape(1, Kind::Instance, 0.0, 0.0, 40.0, 40.0);
+    opaque_instance.instance_variant = Some(10);
+    pool.upsert(opaque_instance);
+    let mut half_instance = base_shape(3, Kind::Instance, 50.0, 0.0, 40.0, 40.0);
+    half_instance.opacity = 0.5;
+    half_instance.instance_variant = Some(10);
+    pool.upsert(half_instance);
+    pool.upsert(base_shape(2, Kind::Slice, 0.0, 0.0, 90.0, 40.0));
+
+    let effects =
+        ProjectedRasterizeEffects::new(&pool, pool.roots(), &EmptyTextLayoutProvider, 3.0);
+    let (bytes, report) = emit_slice_region_pdf(
+        &pool,
+        &Modifiers::new(),
+        2,
+        &Matrix::default(),
+        &NoImages,
+        &effects,
+        &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit variant-root opacity Slice PDF");
+    assert!(report.has(DegradationCode::InstanceRasterized));
+
+    let pdf = Pdf::new(Arc::new(bytes)).expect("parse variant-root opacity Slice PDF");
+    let pdf_png = render(
+        &pdf.pages()[0],
+        &RenderCache::new(),
+        &InterpreterSettings::default(),
+        &RenderSettings {
+            x_scale: 3.0,
+            y_scale: 3.0,
+            width: None,
+            height: None,
+            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+        },
+    )
+    .into_png()
+    .expect("variant-root opacity PDF png");
+
+    let mut surface = surfaces::raster_n32_premul((270, 120)).expect("reference surface");
+    paint_export_roots(
+        surface.canvas(),
+        &pool,
+        &Modifiers::new(),
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        pool.roots(),
+        &Matrix::scale((3.0, 3.0)),
+        3.0,
+        Color::WHITE,
+    );
+    let reference_png = surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("reference png")
+        .as_bytes()
+        .to_vec();
+
+    let (_, _, pdf_rgba) = decode(&pdf_png);
+    let (_, _, reference_rgba) = decode(&reference_png);
+    for (label, x, expected_green) in [("opaque", 60, 179), ("half", 210, 217)] {
+        let center = ((60 * 270 + x) * 4) as usize;
+        let pdf_green = pdf_rgba[center + 1];
+        let reference_green = reference_rgba[center + 1];
+        assert!(
+            reference_green.abs_diff(expected_green) <= 4,
+            "{label} raster occurrence must compose variant-root and physical opacity: green={reference_green}"
+        );
+        assert!(
+            pdf_green.abs_diff(reference_green) <= 4,
+            "{label} PDF occurrence must match raster opacity: PDF green={pdf_green}, reference green={reference_green}"
+        );
+    }
+}
+
+#[test]
 fn instance_island_projection_keeps_revealed_and_swapped_overflow() {
     const VISIBLE_DEF: u32 = 70;
     const SWAP_DEF: u32 = 80;

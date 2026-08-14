@@ -116,9 +116,12 @@ describe('resolveEffectiveInstanceBody', () => {
     const effective = resolveEffectiveInstanceBody(instance, variant);
 
     expect(effective.components.transform).toBe(instance.components.transform);
-    expect(effective.components.appearance).toBe(
-      instance.components.appearance,
-    );
+    expect(effective.components.appearance).toEqual({
+      ...instance.components.appearance,
+      opacity:
+        instance.components.appearance.opacity *
+        variant.components.appearance.opacity,
+    });
     expect(effective.components.fills).toBe(variant.components.fills);
     expect(effective.components.cornerRadius).toBe(
       variant.components.cornerRadius,

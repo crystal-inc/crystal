@@ -1,6 +1,6 @@
 import type { TransportOutcome } from './ExportTransport';
 
-export const RASTER_TERMINAL_STATUS = {
+export const RASTER_EXPORT_STATUS = {
   unknown: 0,
   queued: 1,
   active: 2,
@@ -13,30 +13,30 @@ export const RASTER_TERMINAL_STATUS = {
   byteLimit: 9,
 } as const;
 
-export type RasterTerminalStatus =
+export type RasterExportStatus =
   | { readonly kind: 'pending' }
   | { readonly kind: 'completed' }
   | { readonly kind: 'outcome'; readonly outcome: TransportOutcome }
   | { readonly kind: 'unknown' };
 
 /** Decode the status vocabulary shared by the Rust raster engine and WASM adapter. */
-export function decodeRasterTerminalStatus(status: number): RasterTerminalStatus {
+export function decodeRasterExportStatus(status: number): RasterExportStatus {
   switch (status) {
-    case RASTER_TERMINAL_STATUS.queued:
-    case RASTER_TERMINAL_STATUS.active:
+    case RASTER_EXPORT_STATUS.queued:
+    case RASTER_EXPORT_STATUS.active:
       return { kind: 'pending' };
-    case RASTER_TERMINAL_STATUS.completed:
+    case RASTER_EXPORT_STATUS.completed:
       return { kind: 'completed' };
-    case RASTER_TERMINAL_STATUS.rejected:
+    case RASTER_EXPORT_STATUS.rejected:
       return { kind: 'outcome', outcome: { kind: 'rejected' } };
-    case RASTER_TERMINAL_STATUS.cancelled:
+    case RASTER_EXPORT_STATUS.cancelled:
       return { kind: 'outcome', outcome: { kind: 'cancelled' } };
-    case RASTER_TERMINAL_STATUS.failed:
+    case RASTER_EXPORT_STATUS.failed:
       return {
         kind: 'outcome',
         outcome: { kind: 'failed', detail: 'render-core export failed' },
       };
-    case RASTER_TERMINAL_STATUS.sceneLimit:
+    case RASTER_EXPORT_STATUS.sceneLimit:
       return {
         kind: 'outcome',
         outcome: {
@@ -45,7 +45,7 @@ export function decodeRasterTerminalStatus(status: number): RasterTerminalStatus
           detail: 'render-core scene walk exceeded its export limit',
         },
       };
-    case RASTER_TERMINAL_STATUS.sceneCycle:
+    case RASTER_EXPORT_STATUS.sceneCycle:
       return {
         kind: 'outcome',
         outcome: {
@@ -53,7 +53,7 @@ export function decodeRasterTerminalStatus(status: number): RasterTerminalStatus
           detail: 'render-core export scene contains a cycle',
         },
       };
-    case RASTER_TERMINAL_STATUS.byteLimit:
+    case RASTER_EXPORT_STATUS.byteLimit:
       return {
         kind: 'outcome',
         outcome: {
@@ -62,7 +62,7 @@ export function decodeRasterTerminalStatus(status: number): RasterTerminalStatus
           detail: 'render-core raster export exceeded its byte budget',
         },
       };
-    case RASTER_TERMINAL_STATUS.unknown:
+    case RASTER_EXPORT_STATUS.unknown:
     default:
       return { kind: 'unknown' };
   }

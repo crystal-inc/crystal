@@ -24,8 +24,8 @@ mod tests {
     use std::sync::{Arc, Weak};
 
     use crate::scene::shapes_pool::ShapesPool;
-    use crate::scene::Shape;
     use crate::scene::versioned::PinRegistry;
+    use crate::scene::Shape;
 
     use super::pinned_assets::{AssetRegistration, AssetStore};
     use super::pinned_fonts::{
@@ -192,11 +192,7 @@ mod tests {
         let bytes = include_bytes!("../../../text/text_fonts/Inter-Regular.ttf");
         for registration in [
             FontRegistration::new(FontKey::for_face(5, 5, 400, 0), bytes.to_vec(), 0),
-            FontRegistration::new(
-                FontKey::for_face(5, 0x8000_0000, 400, 0),
-                bytes.to_vec(),
-                0,
-            ),
+            FontRegistration::new(FontKey::for_face(5, 0x8000_0000, 400, 0), bytes.to_vec(), 0),
             FontRegistration::new(FontKey::for_face(9, 9, 400, 0), bytes.to_vec(), 1),
         ] {
             assert!(fonts.register(Arc::new(registration)));
@@ -224,12 +220,82 @@ mod tests {
                     previous_touches = touches;
                 }
                 FontExportSnapshotStep::Done => break,
+                FontExportSnapshotStep::ResourceLimit => {
+                    panic!("fixture fits its candidate-work budget")
+                }
                 FontExportSnapshotStep::ResourceBytes => panic!("fixture fits its byte budget"),
             }
         }
         assert_eq!(previous_touches, 3);
         assert!(snapshot.uses_family("5-400-normal"));
-        assert!(snapshot.fallback_chain().iter().any(|alias| alias == "9-400-normal"));
+        assert!(snapshot
+            .fallback_chain()
+            .iter()
+            .any(|alias| alias == "9-400-normal"));
+    }
+
+    #[test]
+    fn selected_font_snapshot_rejects_stale_global_candidates_at_the_work_limit() {
+        let registry = PinRegistry::new();
+        let mut fonts = FontResourceStore::with_pin_registry(registry.clone());
+        let bytes = include_bytes!("../../../text/text_fonts/Inter-Regular.ttf");
+        for family_id in 100..103 {
+            let key = FontKey::new(family_id, 400, 0);
+            assert!(fonts.register(Arc::new(FontRegistration::new(key, bytes.to_vec(), 1,))));
+            assert!(fonts.register(Arc::new(FontRegistration::new(key, bytes.to_vec(), 0,))));
+        }
+        let pin = registry.pin();
+        let mut cursor = FontExportSnapshotCursor::with_candidate_limit(2);
+        let mut snapshot = crate::text::fonts::FontStore::with_bundled();
+        let mut remaining = 16 * 1024 * 1024;
+
+        let terminal = loop {
+            match fonts.export_snapshot_selected_next(
+                &pin,
+                &[],
+                &mut cursor,
+                &mut snapshot,
+                &mut remaining,
+            ) {
+                FontExportSnapshotStep::Progress => {}
+                terminal => break terminal,
+            }
+        };
+
+        assert!(matches!(terminal, FontExportSnapshotStep::ResourceLimit));
+        assert_eq!(fonts.export_snapshot_touches_for_test(), 0);
+    }
+
+    #[test]
+    fn selected_font_snapshot_counts_a_seen_global_candidate_as_work() {
+        let registry = PinRegistry::new();
+        let mut fonts = FontResourceStore::with_pin_registry(registry.clone());
+        let bytes = include_bytes!("../../../text/text_fonts/Inter-Regular.ttf");
+        assert!(fonts.register(Arc::new(FontRegistration::new(
+            FontKey::new(5, 400, 0),
+            bytes.to_vec(),
+            1,
+        ))));
+        let pin = registry.pin();
+        let mut cursor = FontExportSnapshotCursor::with_candidate_limit(1);
+        let mut snapshot = crate::text::fonts::FontStore::with_bundled();
+        let mut remaining = 16 * 1024 * 1024;
+
+        let terminal = loop {
+            match fonts.export_snapshot_selected_next(
+                &pin,
+                &[5],
+                &mut cursor,
+                &mut snapshot,
+                &mut remaining,
+            ) {
+                FontExportSnapshotStep::Progress => {}
+                terminal => break terminal,
+            }
+        };
+
+        assert!(matches!(terminal, FontExportSnapshotStep::ResourceLimit));
+        assert_eq!(fonts.export_snapshot_touches_for_test(), 1);
     }
 
     #[test]
@@ -314,7 +380,12 @@ mod tests {
         let mut pool = ShapesPool::with_pin_registry(registry.clone());
         let mut assets = AssetStore::with_pin_registry(registry.clone());
         let mut fonts = FontResourceStore::with_pin_registry(registry.clone());
-        pool.upsert(Shape { id: 1, w: 10.0, h: 10.0, ..Shape::default() });
+        pool.upsert(Shape {
+            id: 1,
+            w: 10.0,
+            h: 10.0,
+            ..Shape::default()
+        });
         let old_asset = asset(b"old asset");
         let old_font = font(4, 400, 0);
         let old_asset_weak = Arc::downgrade(&old_asset);
@@ -326,7 +397,12 @@ mod tests {
 
         let first = registry.pin();
         let second = registry.pin();
-        pool.upsert(Shape { id: 1, w: 20.0, h: 20.0, ..Shape::default() });
+        pool.upsert(Shape {
+            id: 1,
+            w: 20.0,
+            h: 20.0,
+            ..Shape::default()
+        });
         assets.register(3, asset(b"new asset"), None);
         assert!(fonts.register(font(4, 400, 1)));
         assert!(pool.retained_version_count_for_test() > 0);

@@ -8,9 +8,11 @@ import type { ComponentIndexReader } from './ComponentIndexReader';
 
 /**
  * Resolve the visual body of an instance root from its active variant.
- * Placement and effective visibility/opacity remain instance-owned; container
- * silhouette and absent appearance collections remain source-owned. Explicit
- * instance collections, including empty ones, override the source collection.
+ * Placement, effective visibility, and blend mode remain instance-owned;
+ * opacity composes the physical instance with the selected variant root, just
+ * as the raster scene walk does. Container silhouette and absent appearance
+ * collections remain source-owned. Explicit instance collections, including
+ * empty ones, override the source collection.
  */
 export function resolveEffectiveInstanceBody(
   resolved: BaseNode,
@@ -21,7 +23,12 @@ export function resolveEffectiveInstanceBody(
     ...variant.components,
     ...resolved.components,
     transform: resolved.components.transform,
-    appearance: resolved.components.appearance,
+    appearance: {
+      ...resolved.components.appearance,
+      opacity:
+        resolved.components.appearance.opacity *
+        variant.components.appearance.opacity,
+    },
     children: variant.components.children,
     cornerRadius: variant.components.cornerRadius,
     cornerSmoothing: variant.components.cornerSmoothing,

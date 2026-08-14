@@ -136,7 +136,8 @@ pub use entry::{
     try_paint_export_subtree,
 };
 pub(crate) use occurrence::{
-    EffectiveOccurrence, NestedOccurrenceScope, OccurrenceResolver, OccurrenceScope,
+    EffectiveOccurrence, NestedOccurrenceScope, NestedScopeCursor, NestedScopeStep,
+    OccurrenceResolveCursor, OccurrenceResolveStep, OccurrenceResolver, OccurrenceScope,
 };
 pub use telemetry::{reset_save_layer_count, save_layer_count};
 pub use walk::PaintWalkError;
@@ -365,6 +366,23 @@ pub(crate) trait OrderedOverrideLayerAdapter<'a> {
     ) -> Result<(), Self::Error>;
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum OrderedOverridePhase {
+    Inherited,
+    Body,
+    Appearance,
+    Current,
+}
+
+impl OrderedOverridePhase {
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Inherited,
+        Self::Body,
+        Self::Appearance,
+        Self::Current,
+    ];
+}
+
 pub(crate) fn reduce_ordered_override_layers<'a, A: OrderedOverrideLayerAdapter<'a>>(
     base: Option<&Shape>,
     adapter: &mut A,
@@ -374,16 +392,36 @@ pub(crate) fn reduce_ordered_override_layers<'a, A: OrderedOverrideLayerAdapter<
         values: adapter.initial_values(),
         normalized_text_source: None,
     };
-    adapter.apply_inherited(base, &mut reduction)?;
-    adapter.apply_body(base, &mut reduction)?;
-    adapter.apply_appearance(base, &mut reduction)?;
-    adapter.apply_current(base, &mut reduction)?;
+    for phase in OrderedOverridePhase::ALL {
+        match phase {
+            OrderedOverridePhase::Inherited => adapter.apply_inherited(base, &mut reduction)?,
+            OrderedOverridePhase::Body => adapter.apply_body(base, &mut reduction)?,
+            OrderedOverridePhase::Appearance => adapter.apply_appearance(base, &mut reduction)?,
+            OrderedOverridePhase::Current => adapter.apply_current(base, &mut reduction)?,
+        }
+    }
     Ok(reduction)
 }
 
 pub(crate) struct OccurrenceTextSelection<'a> {
     pub(crate) source: crate::render::text::OccurrenceTextSource,
     pub(crate) component_text: Option<&'a str>,
+}
+
+pub(crate) fn occurrence_text_source(
+    node: u32,
+    definition: Option<u32>,
+    normalized: Option<crate::render::text::OccurrenceTextSource>,
+    values: ComponentValuesSource,
+    has_component_text: bool,
+) -> crate::render::text::OccurrenceTextSource {
+    normalized.unwrap_or_else(|| match (definition, has_component_text) {
+        (Some(definition), true) => crate::render::text::OccurrenceTextSource::Component {
+            values: values.text_source(),
+            definition,
+        },
+        _ => crate::render::text::OccurrenceTextSource::Base { node },
+    })
 }
 
 pub(crate) fn select_occurrence_text_source<'a>(
@@ -410,15 +448,12 @@ pub(crate) fn select_occurrence_text_source<'a>(
             })
     }) {
         return OccurrenceTextSelection {
-            source: crate::render::text::OccurrenceTextSource::Component {
-                values: values.source.text_source(),
-                definition,
-            },
+            source: occurrence_text_source(node, Some(definition), None, values.source, true),
             component_text: Some(value),
         };
     }
     OccurrenceTextSelection {
-        source: crate::render::text::OccurrenceTextSource::Base { node },
+        source: occurrence_text_source(node, definition, None, values.source, false),
         component_text: None,
     }
 }
