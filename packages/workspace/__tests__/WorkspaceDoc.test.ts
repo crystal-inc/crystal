@@ -197,6 +197,96 @@ describe('WorkspaceDoc', () => {
     await doc.destroy();
   });
 
+  it('starts the first page and every newly added page in the empty-canvas intro', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'empty-intro-pages',
+    });
+    const firstPage = doc.getPages()[0]!;
+    const secondPageId = doc.addPage('Page 2');
+
+    expect(firstPage.emptyCanvasIntroPending).toBe(true);
+    expect(doc.getPage(secondPageId)?.emptyCanvasIntroPending).toBe(true);
+
+    await doc.destroy();
+  });
+
+  it('consumes the empty-canvas intro permanently when the first node is created', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'empty-intro-consumed',
+    });
+    const page = doc.getPages()[0]!;
+    const onPagesChanged = vi.fn();
+    const unsubscribe = doc.subscribePages(onPagesChanged);
+
+    page.sceneGraph.addNode(makeRect('first-node'));
+
+    expect(page.emptyCanvasIntroPending).toBe(false);
+    expect(onPagesChanged).toHaveBeenCalled();
+
+    await doc.undo.undoAsync();
+    expect(page.sceneGraph.getRootIds()).toHaveLength(0);
+    expect(page.emptyCanvasIntroPending).toBe(false);
+
+    page.sceneGraph.addNode(makeRect('later-node'));
+    page.sceneGraph.removeNode('later-node');
+    expect(page.sceneGraph.getRootIds()).toHaveLength(0);
+    expect(page.emptyCanvasIntroPending).toBe(false);
+
+    unsubscribe();
+    await doc.destroy();
+  });
+
+  it('keeps the empty-canvas intro when first-node creation rolls back', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'empty-intro-atomic-rollback',
+    });
+    const page = doc.getPages()[0]!;
+
+    await expect(
+      doc.atomic('Rejected first node', () => {
+        page.sceneGraph.addNode(makeRect('rolled-back-first-node'));
+        throw new Error('reject first node');
+      }),
+    ).rejects.toMatchObject({ rolledBack: true });
+
+    expect(page.sceneGraph.getRootIds()).toHaveLength(0);
+    expect(page.emptyCanvasIntroPending).toBe(true);
+
+    await doc.destroy();
+  });
+
+  it('consumes the empty-canvas intro independently for each page', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'empty-intro-independent',
+    });
+    const firstPage = doc.getPages()[0]!;
+    const secondPageId = doc.addPage('Page 2');
+    const secondPage = doc.getPage(secondPageId)!;
+
+    firstPage.sceneGraph.addNode(makeRect('first-page-node'));
+
+    expect(firstPage.emptyCanvasIntroPending).toBe(false);
+    expect(secondPage.emptyCanvasIntroPending).toBe(true);
+
+    await doc.destroy();
+  });
+
+  it('shows the intro for an empty page duplicate but not for a duplicate with content', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'empty-intro-duplicates',
+    });
+    const source = doc.getPages()[0]!;
+
+    const emptyCopyId = doc.duplicatePage(source.id);
+    expect(doc.getPage(emptyCopyId)?.emptyCanvasIntroPending).toBe(true);
+
+    source.sceneGraph.addNode(makeRect('source-node'));
+    const populatedCopyId = doc.duplicatePage(source.id);
+    expect(doc.getPage(populatedCopyId)?.emptyCanvasIntroPending).toBe(false);
+
+    await doc.destroy();
+  });
+
   it('removePage clears from index + registries', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     const id = doc.addPage('Extra');

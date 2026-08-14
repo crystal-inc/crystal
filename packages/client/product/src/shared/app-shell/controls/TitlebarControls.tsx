@@ -2,7 +2,11 @@ import type { ComponentPropsWithoutRef } from 'react';
 import { ArrowLeft, ArrowRight, PanelLeft } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAppShellContext } from '../context/AppShellContext';
-import { APP_SHELL_BAR_HEIGHT, TRAFFIC_LIGHT_RESERVE } from '../metrics';
+import {
+  APP_SHELL_BAR_HEIGHT,
+  TITLEBAR_CONTROLS_GAP,
+  TRAFFIC_LIGHT_RESERVE,
+} from '../metrics';
 import { TitlebarButton } from './TitlebarButton';
 
 type TitlebarControlsProps = Omit<ComponentPropsWithoutRef<'div'>, 'children'>;
@@ -22,12 +26,13 @@ export function TitlebarControls({
       role='toolbar'
       aria-label='Window navigation'
       className={cn(
-        'pointer-events-auto absolute top-0 z-50 flex items-center gap-0.5',
+        'pointer-events-auto absolute top-0 z-50 flex items-center',
         className,
       )}
       style={{
         left: TRAFFIC_LIGHT_RESERVE,
         height: APP_SHELL_BAR_HEIGHT,
+        gap: TITLEBAR_CONTROLS_GAP,
         ...style,
       }}
       {...props}

@@ -9,6 +9,7 @@ import {
 interface AppShellWorkSpaceProps {
   children: ReactNode;
   'aria-label': string;
+  variant?: 'framed' | 'flush';
 }
 
 const WORK_SPACE_SURFACE_BOUNDS = {
@@ -19,6 +20,14 @@ const WORK_SPACE_SURFACE_BOUNDS = {
   borderRadius: WORK_SURFACE_CORNER_RADIUS,
 } satisfies CSSProperties;
 
+const FLUSH_WORK_SPACE_SURFACE_BOUNDS = {
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+  borderRadius: 0,
+} satisfies CSSProperties;
+
 /**
  * A work space: an opaque, resizable section docked beside the canvas in the
  * work row below the shared top bar.
@@ -26,10 +35,11 @@ const WORK_SPACE_SURFACE_BOUNDS = {
  * It deliberately does NOT reuse `WorkSurfaceFrameSurface`. That surface is a
  * hole — the renderer is a full-window layer underneath it, so it hardcodes
  * `pointerEvents: 'none'` and anything drawn "in" it is really drawn behind it.
- * A space is the opposite: opaque, and it takes input. It shares the radius,
- * gutter and a subtle border so the two still read as one family. The outer
- * section also paints its background because its right and bottom gutters
- * otherwise expose the full-window renderer underneath the shell.
+ * A space is the opposite: opaque, and it takes input. The framed variant
+ * shares the radius, gutter and a subtle border so the two still read as one
+ * family; the flush variant deliberately omits all three. The outer section
+ * also paints its background because framed right and bottom gutters otherwise
+ * expose the full-window renderer underneath the shell.
  *
  * Narrowing the canvas is a side effect of occupying the row, not something
  * this component does to the canvas: the canvas frame measures whatever width
@@ -38,10 +48,15 @@ const WORK_SPACE_SURFACE_BOUNDS = {
 export function AppShellWorkSpace({
   children,
   'aria-label': ariaLabel,
+  variant = 'framed',
 }: AppShellWorkSpaceProps) {
   const {
     state: { collapsed, width },
   } = usePanelContext();
+  const surfaceBounds =
+    variant === 'flush'
+      ? FLUSH_WORK_SPACE_SURFACE_BOUNDS
+      : WORK_SPACE_SURFACE_BOUNDS;
 
   if (collapsed) return null;
 
@@ -53,20 +68,22 @@ export function AppShellWorkSpace({
     >
       <div
         className='absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-app-surface'
-        style={WORK_SPACE_SURFACE_BOUNDS}
+        style={surfaceBounds}
       >
         {children}
       </div>
-      <div
-        aria-hidden='true'
-        data-app-shell-work-space-border=''
-        className='pointer-events-none absolute'
-        style={{
-          ...WORK_SPACE_SURFACE_BOUNDS,
-          border: '1px solid var(--panel-border)',
-          zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
-        }}
-      />
+      {variant === 'framed' ? (
+        <div
+          aria-hidden='true'
+          data-app-shell-work-space-border=''
+          className='pointer-events-none absolute'
+          style={{
+            ...WORK_SPACE_SURFACE_BOUNDS,
+            border: '1px solid var(--panel-border)',
+            zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
+          }}
+        />
+      ) : null}
       <Panel.ResizeHandle />
     </section>
   );

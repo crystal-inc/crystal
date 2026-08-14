@@ -24,6 +24,22 @@ function getFrameParts(container: HTMLElement) {
 }
 
 describe('AppShell.WorkSurfaceFrame', () => {
+  it('forwards the frame root independently from the inner surface', () => {
+    const frameRef = createRef<HTMLDivElement>();
+    const surfaceRef = createRef<HTMLDivElement>();
+    const { container } = render(
+      <AppShell.WorkSurfaceFrame
+        frameRef={frameRef}
+        leftInset={WORK_SURFACE_GUTTER}
+        surfaceRef={surfaceRef}
+      />,
+    );
+    const { root, surface } = getFrameParts(container);
+
+    expect(frameRef.current).toBe(root);
+    expect(surfaceRef.current).toBe(surface);
+  });
+
   it('places children and the surface ref on the owned inner surface box', () => {
     const surfaceRef = createRef<HTMLDivElement>();
     const { container } = render(
@@ -61,9 +77,7 @@ describe('AppShell.WorkSurfaceFrame', () => {
       '[data-work-surface-frame-shadow]',
     );
     const decorations = Array.from(
-      container.querySelectorAll<HTMLElement>(
-        '[data-work-surface-decoration]',
-      ),
+      container.querySelectorAll<HTMLElement>('[data-work-surface-decoration]'),
     );
 
     expect(shadow).not.toBeNull();
@@ -75,10 +89,63 @@ describe('AppShell.WorkSurfaceFrame', () => {
     expect(shadow?.style.boxShadow).toBe('var(--app-surface-shadow)');
     expect(shadow?.style.pointerEvents).toBe('none');
     expect(shadow?.style.zIndex).toBe('50');
+    expect(shadow?.style.borderRadius).toBe('10px');
     expect(root.style.overflow).not.toBe('hidden');
     expect(surface.style.boxShadow).toBe('');
     expect(surface.style.zIndex).toBe('');
     expect(surface.style.overflow).toBe('hidden');
+    expect(surface.style.borderRadius).toBe('10px');
+  });
+
+  it('replaces the rectangular shadow with a transparent connected contour', () => {
+    const { container } = render(
+      <AppShell.WorkSurfaceFrame
+        leftInset={WORK_SURFACE_GUTTER}
+        shadow='inset'
+        topExtensionColor='#fafafa'
+        topExtension={{
+          frameWidth: 900,
+          frameHeight: 600,
+          left: 220,
+          width: 120,
+          height: 36,
+          shoulderRadius: 10,
+          topRadius: 10,
+        }}
+      />,
+    );
+    const { surface } = getFrameParts(container);
+    const contour = container.querySelector<SVGElement>(
+      '[data-work-surface-frame-contour]',
+    );
+    const path = container.querySelector<SVGPathElement>(
+      '[data-work-surface-contour-path]',
+    );
+    const seam = container.querySelector<HTMLElement>(
+      '[data-work-surface-frame-top-seam]',
+    );
+
+    expect(contour).not.toBeNull();
+    expect(contour?.getAttribute('aria-hidden')).toBe('true');
+    expect(contour?.style.pointerEvents).toBe('none');
+    expect(contour?.style.top).toBe('-36px');
+    expect(contour?.style.overflow).toBe('visible');
+    expect(contour?.style.zIndex).toBe('50');
+    expect(
+      container.querySelector('[data-work-surface-frame-shadow]'),
+    ).toBeNull();
+    expect(path?.getAttribute('d')).toContain('H 210 A 10 10');
+    expect(path?.getAttribute('fill')).toBe('#000');
+    expect(path?.getAttribute('filter')).toMatch(/^url\(#/);
+    expect(contour?.querySelector('rect')).toBeNull();
+    expect(seam?.style.top).toBe('-1px');
+    expect(seam?.style.height).toBe('2px');
+    expect(seam?.style.left).toBe('16px');
+    expect(seam?.style.right).toBe('16px');
+    expect(seam?.style.backgroundColor).toBe('rgb(250, 250, 250)');
+    expect(seam?.style.pointerEvents).toBe('none');
+    expect(seam?.style.zIndex).toBe('49');
+    expect(surface.style.backgroundColor).toBe('');
   });
 
   it('keeps decorative chrome hidden while explicit content remains interactive', async () => {

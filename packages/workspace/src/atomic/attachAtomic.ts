@@ -51,6 +51,7 @@ export function runAttachedAtomic<T>(
 export function attachAtomic(doc: WorkspaceDoc): void {
   const runtimeId = devTraceId('atomic-runtime');
   let activeAtomic: AtomicContext | null = null;
+  let activeRollbackCallbacks: Set<() => void> | null = null;
   const queue = new ActionQueue();
   devTrace('atomic.runtime-attached', () => ({
     runtimeId,
@@ -89,6 +90,8 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     // both paths would otherwise leak `activeAtomic` and break all future
     // top-level atomic calls (they'd take the reentrant branch indefinitely).
     activeAtomic = ctx;
+    const rollbackCallbacks = new Set<() => void>();
+    activeRollbackCallbacks = rollbackCallbacks;
     try {
       devTrace('atomic.run.body-entered', () => ({ runtimeId, label }));
       const result = await Promise.resolve(fn());
@@ -102,11 +105,14 @@ export function attachAtomic(doc: WorkspaceDoc): void {
         label,
         cause,
       }));
-      ctx.rollback();
+      ctx.rollback(() => {
+        for (const callback of rollbackCallbacks) callback();
+      });
       devTrace('atomic.run.rolled-back', () => ({ runtimeId, label }));
       throw new AtomicError(label, cause, true);
     } finally {
       activeAtomic = null;
+      activeRollbackCallbacks = null;
       devTrace('atomic.run.finished', () => ({ runtimeId, label }));
     }
   }
@@ -128,6 +134,10 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   };
   attachedAtomics.set(doc, atomic);
   doc.atomic = (label, fn) => atomic(label, fn);
+  doc.registerAtomicRollback = (callback) => {
+    if (activeAtomic === null || activeRollbackCallbacks === null) return;
+    activeRollbackCallbacks.add(callback);
+  };
 
   // --- ephemeral (async, untracked) -----------------------------------------
   // The async counterpart of `doc.ephemeralLive`. SceneGraph mutations
