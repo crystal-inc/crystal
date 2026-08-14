@@ -85,7 +85,7 @@ function validateAuthoredSource(
   if (parsed.kind === 'expression') {
     return (
       authoring.functions.includes('arithmetic') &&
-      evaluateExpression(parsed.expr, () => 0) !== undefined
+      evaluateExpression(parsed.expr, () => 1) !== undefined
     );
   }
   if (authoring.kind === 'fields') return false;

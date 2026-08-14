@@ -3,6 +3,8 @@ import { COMPILED_TOKEN_REGISTRY } from './registry';
 import { isEmptyTokenSource, isValidTokenValue } from './registryCompiler';
 import { resolveVariableValue } from '../variables/resolution';
 import type { Variable } from '../variables/types';
+import { asPureReference } from '../variables/source/references';
+import { isGeneralAncestorOf } from '../variables/typeHierarchy';
 import type {
   PreparedToken,
   PropertyTokenContract,
@@ -86,6 +88,40 @@ class EngineTokenDomain implements TokenDomain {
         type: value.type,
         value,
       });
+    }
+    const source =
+      'source' in input.value && typeof input.value.source === 'string'
+        ? input.value.source
+        : null;
+    const referencedPath = source === null ? null : asPureReference(source);
+    if (referencedPath !== null) {
+      const referencedValue = _context.values?.get(referencedPath);
+      const referencedDefinition = referencedValue
+        ? COMPILED_TOKEN_REGISTRY.byType.get(referencedValue.type)
+        : undefined;
+      const compatibleType =
+        referencedValue !== undefined &&
+        (referencedValue.type === input.type ||
+          isGeneralAncestorOf(input.type, referencedValue.type));
+      if (
+        !referencedValue ||
+        !referencedDefinition ||
+        !compatibleType ||
+        !isValidTokenValue(
+          referencedDefinition,
+          referencedValue,
+          COMPILED_TOKEN_REGISTRY.byType,
+        )
+      ) {
+        return {
+          ok: false,
+          error: {
+            code: 'invalid-source',
+            type: input.type,
+            message: `Invalid authored value for Token type '${input.type}'`,
+          },
+        };
+      }
     }
     const isEmptyStringValue =
       'source' in input.value &&

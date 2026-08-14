@@ -92,6 +92,42 @@ describe('TokenDomain', () => {
         ]),
       }).ok,
     ).toBe(true);
+
+    expect(
+      TOKEN_DOMAIN.prepare(
+        { type: 'number', value: { type: 'number', source: '100 / {scale}' } },
+        {
+          values: new Map([
+            ['scale', { type: 'number' as const, source: '2' }],
+          ]),
+        },
+      ).ok,
+    ).toBe(true);
+
+    expect(
+      TOKEN_DOMAIN.prepare(
+        {
+          type: 'textCase',
+          value: { type: 'textCase', source: '{choice}' },
+        },
+        {
+          values: new Map([
+            ['choice', { type: 'string' as const, source: 'sideways' }],
+          ]),
+        },
+      ).ok,
+    ).toBe(false);
+
+    expect(
+      TOKEN_DOMAIN.prepare(
+        { type: 'opacity', value: { type: 'opacity', source: '{size}' } },
+        {
+          values: new Map([
+            ['size', { type: 'sizing' as const, source: '10px' }],
+          ]),
+        },
+      ).ok,
+    ).toBe(false);
   });
 
   it('derives Property compatibility from appliesTo', () => {
