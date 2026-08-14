@@ -146,8 +146,10 @@ export * from './snapshots';
 export {
   propagateValueSources,
   propagateAllValueSources,
+  setPropertySource,
   renameVariableWithConsumers,
   renameVariablesWithConsumersBatch,
   type VariableConsumersBatchRenameInput,
   type VariableConsumersBatchRenameResult,
+  type SetPropertySourceInput,
 } from './operations/values';

@@ -19,15 +19,18 @@
  */
 
 import type { SceneGraphLike } from '@repo/engine/scene';
+import type { PropertySourceResult } from '@repo/engine/tokens';
 import {
   parseBindingTargetKey,
   resolveAndWriteSource,
   asPureReference,
+  findReferences,
   type VariablePreviewOwner,
   type VariableStore,
 } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
+import { setPropertySource } from './setPropertySource';
 
 export interface ValueSourcePropagationOptions {
   readonly excludePreviewOwner?: VariablePreviewOwner;
@@ -46,9 +49,10 @@ export function propagateValueSources(
   mutation: WorkspaceMutationContext,
   changedPaths: Set<string>,
   options: ValueSourcePropagationOptions = {},
-): void {
+): readonly PropertySourceResult[] {
   const { variableStore, valueSourceIndex } = doc;
   const affectedPaths = variableStore.getAffectedVariablePaths(changedPaths);
+  const propertySourceResults: PropertySourceResult[] = [];
 
   // Collect affected nodes per page.
   const nodesToUpdate = new Map<string, Set<string>>();
@@ -68,10 +72,21 @@ export function propagateValueSources(
     const graph = mutation.scene(pageId);
     graph.batchUpdate(() => {
       for (const nodeId of nodeIds) {
-        resolveAndWriteNode(variableStore, graph, nodeId, options);
+        propertySourceResults.push(
+          ...resolveAndWriteNode(
+            doc,
+            mutation,
+            pageId,
+            variableStore,
+            graph,
+            nodeId,
+            options,
+          ),
+        );
       }
     });
   }
+  return propertySourceResults;
 }
 
 /**
@@ -83,8 +98,9 @@ export function propagateAllValueSources(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   options: ValueSourcePropagationOptions = {},
-): void {
+): readonly PropertySourceResult[] {
   const { variableStore } = doc;
+  const propertySourceResults: PropertySourceResult[] = [];
   for (const page of doc.getPages()) {
     const graph = mutation.scene(page.id);
     const boundNodeIds: string[] = [];
@@ -96,10 +112,21 @@ export function propagateAllValueSources(
     if (boundNodeIds.length === 0) continue;
     graph.batchUpdate(() => {
       for (const nodeId of boundNodeIds) {
-        resolveAndWriteNode(variableStore, graph, nodeId, options);
+        propertySourceResults.push(
+          ...resolveAndWriteNode(
+            doc,
+            mutation,
+            page.id,
+            variableStore,
+            graph,
+            nodeId,
+            options,
+          ),
+        );
       }
     });
   }
+  return propertySourceResults;
 }
 
 /**
@@ -134,13 +161,17 @@ function collectModeOverrides(
 }
 
 function resolveAndWriteNode(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  pageId: string,
   store: VariableStore,
   graph: SceneGraphLike,
   nodeId: string,
   options: ValueSourcePropagationOptions,
-): void {
+): readonly PropertySourceResult[] {
   const node = graph.getNode(nodeId);
-  if (!node || !node.components.valueSources) return;
+  if (!node || !node.components.valueSources) return [];
+  const propertySourceResults: PropertySourceResult[] = [];
 
   // If any ancestor (or this node) carries `variableModeOverrides`, resolve
   // with a per-node context that layers those overrides over the global
@@ -153,7 +184,9 @@ function resolveAndWriteNode(
   const { flatContext: context, enabledPaths } = snapshot;
   const baseFontSize = store.getBaseFontSize();
 
-  for (const [key, entry] of Object.entries(node.components.valueSources.sources)) {
+  for (const [key, entry] of Object.entries(
+    node.components.valueSources.sources,
+  )) {
     // Preserve the original `enabledPaths` write-gate for direct bindings: a
     // source that is a *pure reference* to a path coming from a `'source'`-status
     // set is referenceable-but-not-applicable, and must not clobber the node's
@@ -171,6 +204,22 @@ function resolveAndWriteNode(
     // keeps its prior resolved value when an entry can't be applied.
     try {
       const target = parseBindingTargetKey(key);
+      if (
+        target.kind === 'transform' &&
+        (target.field === 'width' || target.field === 'height') &&
+        usesSizingPreparation(entry.source, context)
+      ) {
+        propertySourceResults.push(
+          setPropertySource(doc, mutation, {
+            pageId,
+            sceneTarget: { kind: 'node', nodeId },
+            propertyTarget:
+              target.field === 'width' ? 'geometry.width' : 'geometry.height',
+            authoredSource: entry.source,
+          }),
+        );
+        continue;
+      }
       resolveAndWriteSource(
         graph,
         nodeId,
@@ -185,4 +234,16 @@ function resolveAndWriteNode(
       // skip the unresolvable entry
     }
   }
+  return propertySourceResults;
+}
+
+function usesSizingPreparation(
+  source: string,
+  context: ReadonlyMap<string, { readonly type: string }>,
+): boolean {
+  const references = findReferences(source);
+  return (
+    references.length === 0 ||
+    references.every((path) => context.get(path)?.type === 'sizing')
+  );
 }

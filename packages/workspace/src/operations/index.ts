@@ -84,4 +84,6 @@ export {
   propagateValueSources,
   propagateAllValueSources,
   renameVariableWithConsumers,
+  setPropertySource,
 } from './values';
+export type { SetPropertySourceInput } from './values';

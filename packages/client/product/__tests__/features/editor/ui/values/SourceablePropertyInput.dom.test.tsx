@@ -73,6 +73,7 @@ function Inner({ nodeId }: { nodeId: string }) {
   return (
     <SourceablePropertyInput
       nodeId={nodeId}
+      sceneTarget={{ kind: 'node', nodeId }}
       target={WIDTH_TARGET}
       value={width}
       onChange={() => {}}
@@ -449,6 +450,35 @@ describe('SourceablePropertyInput', () => {
     expect(
       stored?.components.valueSources?.sources['transform:width'],
     ).toBeUndefined();
+  });
+
+  it('typing raw `50%` for Width is rejected before any scene mutation', async () => {
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />);
+    const { page, rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+    const undoDepth = doc.undo.undoStackLength;
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '50%');
+    await user.tab();
+
+    await waitFor(() => {
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+        '100',
+      );
+    });
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
+      100,
+    );
+    expect(
+      page.sceneGraph.getNode(rect.id)?.components.valueSources,
+    ).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(undoDepth);
   });
 
   it('quiet `=` glyph is present for a unit/expression source, absent for a plain number', async () => {
