@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { deflateSync } from 'node:zlib';
 
 type PdfImageStream = Readonly<{
   bytes: Buffer;
@@ -8,28 +9,130 @@ type PdfImageStream = Readonly<{
   width: number;
 }>;
 
+interface PdfObjectLocation {
+  readonly generation: number;
+  readonly objectId: number;
+  readonly offset: number;
+}
+
+function readPdfLine(
+  source: string,
+  start: number,
+): { readonly line: string; readonly next: number } | undefined {
+  if (start < 0 || start >= source.length) return undefined;
+  const cr = source.indexOf('\r', start);
+  const lf = source.indexOf('\n', start);
+  const end = cr < 0 ? lf : lf < 0 ? cr : Math.min(cr, lf);
+  if (end < 0) return { line: source.slice(start), next: source.length };
+  const next =
+    source[end] === '\r' && source[end + 1] === '\n' ? end + 2 : end + 1;
+  return { line: source.slice(start, end), next };
+}
+
+function objectLocationsFromXref(source: string): {
+  readonly locations: PdfObjectLocation[];
+  readonly xrefOffset: number;
+} {
+  const tailStart = Math.max(0, source.length - 4_096);
+  const marker = source.slice(tailStart).lastIndexOf('startxref');
+  if (marker < 0) return { locations: [], xrefOffset: source.length };
+  let cursor = tailStart + marker + 'startxref'.length;
+  while (source[cursor] === '\r' || source[cursor] === '\n') cursor += 1;
+  const offsetLine = readPdfLine(source, cursor);
+  const xrefOffset = Number(offsetLine?.line.trim());
+  if (
+    !Number.isSafeInteger(xrefOffset) ||
+    xrefOffset < 0 ||
+    xrefOffset >= source.length
+  ) {
+    return { locations: [], xrefOffset: source.length };
+  }
+  const first = readPdfLine(source, xrefOffset);
+  if (first?.line.trim() !== 'xref') {
+    return { locations: [], xrefOffset };
+  }
+  cursor = first.next;
+  const locations: PdfObjectLocation[] = [];
+  while (cursor < source.length) {
+    const subsection = readPdfLine(source, cursor);
+    if (!subsection) break;
+    cursor = subsection.next;
+    const header = subsection.line.trim();
+    if (header === 'trailer') break;
+    const range = /^(\d+)\s+(\d+)$/.exec(header);
+    if (!range) break;
+    const firstObjectId = Number(range[1]);
+    const count = Number(range[2]);
+    if (!Number.isSafeInteger(firstObjectId) || !Number.isSafeInteger(count)) {
+      break;
+    }
+    for (let index = 0; index < count; index += 1) {
+      const entry = readPdfLine(source, cursor);
+      if (!entry) return { locations: [], xrefOffset };
+      cursor = entry.next;
+      const fields = /^(\d{10})\s+(\d{5})\s+([fn])\s*$/.exec(entry.line);
+      if (!fields) return { locations: [], xrefOffset };
+      if (fields[3] !== 'n') continue;
+      const offset = Number(fields[1]);
+      const generation = Number(fields[2]);
+      if (
+        Number.isSafeInteger(offset) &&
+        offset >= 0 &&
+        offset < xrefOffset &&
+        Number.isSafeInteger(generation)
+      ) {
+        locations.push({
+          generation,
+          objectId: firstObjectId + index,
+          offset,
+        });
+      }
+    }
+  }
+  locations.sort((left, right) => left.offset - right.offset);
+  return { locations, xrefOffset };
+}
+
+function objectKey(objectId: number, generation: number): string {
+  return JSON.stringify([objectId, generation]);
+}
+
 function extractFlateImageStreams(pdf: Buffer): PdfImageStream[] {
   // latin1 is a byte-for-code-unit view, so every index remains an exact PDF
   // byte offset even when an image stream contains arbitrary binary data.
   const source = pdf.toString('latin1');
-  const indirectLengths = new Map<number, number>();
-  for (const match of source.matchAll(
-    /(?:^|[\r\n])(\d+)\s+\d+\s+obj\s+(\d+)\s+endobj/g,
-  )) {
-    indirectLengths.set(Number(match[1]), Number(match[2]));
+  const { locations, xrefOffset } = objectLocationsFromXref(source);
+  const objects = locations.flatMap((location, index) => {
+    const end = locations[index + 1]?.offset ?? xrefOffset;
+    const sourceAtOffset = source.slice(location.offset, end);
+    const header = /^(\d+)\s+(\d+)\s+obj\b/.exec(sourceAtOffset);
+    if (
+      Number(header?.[1]) !== location.objectId ||
+      Number(header?.[2]) !== location.generation
+    ) {
+      return [];
+    }
+    return [
+      { ...location, bodyStart: location.offset + header![0].length, end },
+    ];
+  });
+  const indirectLengths = new Map<string, number>();
+  for (const object of objects) {
+    const body = source.slice(object.bodyStart, object.end);
+    const scalar = /^\s*(\d+)\s+endobj\b/.exec(body);
+    const value = Number(scalar?.[1]);
+    if (Number.isSafeInteger(value) && value >= 0) {
+      indirectLengths.set(objectKey(object.objectId, object.generation), value);
+    }
   }
 
-  const headers = [...source.matchAll(/(?:^|[\r\n])(\d+)\s+\d+\s+obj\b/g)];
   const images: PdfImageStream[] = [];
-  for (let index = 0; index < headers.length; index += 1) {
-    const header = headers[index];
-    if (header?.index === undefined) continue;
-    const objectStart = header.index + header[0].length;
-    const nextObject = headers[index + 1]?.index ?? source.length;
-    const streamKeyword = source.indexOf('stream', objectStart);
-    if (streamKeyword < objectStart || streamKeyword >= nextObject) continue;
+  for (const object of objects) {
+    const streamKeyword = source.indexOf('stream', object.bodyStart);
+    if (streamKeyword < object.bodyStart || streamKeyword >= object.end)
+      continue;
 
-    const dictionary = source.slice(objectStart, streamKeyword);
+    const dictionary = source.slice(object.bodyStart, streamKeyword);
     if (!/\/Subtype\s*\/Image\b/.test(dictionary)) continue;
     if (
       !/\/Filter\s*(?:\/FlateDecode|\[[^\]]*\/FlateDecode)/.test(dictionary)
@@ -55,7 +158,9 @@ function extractFlateImageStreams(pdf: Buffer): PdfImageStream[] {
     const length =
       lengthMatch[2] === undefined
         ? Number(lengthMatch[1])
-        : indirectLengths.get(Number(lengthMatch[1]));
+        : indirectLengths.get(
+            objectKey(Number(lengthMatch[1]), Number(lengthMatch[2])),
+          );
     if (length === undefined || !Number.isSafeInteger(length) || length <= 0) {
       continue;
     }
@@ -68,12 +173,12 @@ function extractFlateImageStreams(pdf: Buffer): PdfImageStream[] {
       continue;
     }
     const streamEnd = streamStart + length;
-    if (streamEnd > pdf.byteLength) continue;
+    if (streamEnd > object.end) continue;
     images.push({
       bytes: pdf.subarray(streamStart, streamEnd),
       components: colorSpace === 'DeviceRGB' ? 3 : 1,
       height,
-      objectId: Number(header[1]),
+      objectId: object.objectId,
       width,
     });
   }
@@ -115,6 +220,70 @@ async function inflateImageInBrowser(page: Page, image: PdfImageStream) {
     },
   );
 }
+
+function pdfWithFakeObjectTokensInsideStoredStream(): {
+  imageBytes: Buffer;
+  pdf: Buffer;
+} {
+  const fakeObject = Buffer.from(
+    '\n7 0 obj\n<</Subtype /Image /Filter /FlateDecode /Width 1 /Height 1 /ColorSpace /DeviceGray /Length 1>>\nstream\nx\nendstream\nendobj\n',
+    'latin1',
+  );
+  const imageBytes = deflateSync(fakeObject, { level: 0 });
+  const chunks: Buffer[] = [Buffer.from('%PDF-1.7\n', 'latin1')];
+  const offsets = [0];
+  const appendObject = (objectId: number, body: Buffer): void => {
+    offsets[objectId] = Buffer.concat(chunks).byteLength;
+    chunks.push(
+      Buffer.from(`${objectId} 0 obj\n`, 'latin1'),
+      body,
+      Buffer.from('\nendobj\n', 'latin1'),
+    );
+  };
+  appendObject(1, Buffer.from(String(imageBytes.byteLength), 'latin1'));
+  appendObject(
+    2,
+    Buffer.concat([
+      Buffer.from(
+        '<</Subtype /Image /Filter /FlateDecode /Width 1 /Height 1 /ColorSpace /DeviceGray /Length 1 0 R>>\nstream\n',
+        'latin1',
+      ),
+      imageBytes,
+      Buffer.from('\nendstream', 'latin1'),
+    ]),
+  );
+  appendObject(3, Buffer.from('<</Type /Catalog>>', 'latin1'));
+  const xrefOffset = Buffer.concat(chunks).byteLength;
+  chunks.push(
+    Buffer.from(
+      [
+        'xref',
+        '0 4',
+        '0000000000 65535 f ',
+        ...offsets
+          .slice(1)
+          .map((offset) => `${String(offset).padStart(10, '0')} 00000 n `),
+        'trailer',
+        '<</Size 4 /Root 3 0 R>>',
+        'startxref',
+        String(xrefOffset),
+        '%%EOF',
+        '',
+      ].join('\n'),
+      'latin1',
+    ),
+  );
+  return { imageBytes, pdf: Buffer.concat(chunks) };
+}
+
+test('PDF image discovery follows xref entries instead of object-shaped stream bytes', () => {
+  const { imageBytes, pdf } = pdfWithFakeObjectTokensInsideStoredStream();
+
+  const images = extractFlateImageStreams(pdf);
+
+  expect(images.map(({ objectId }) => objectId)).toEqual([2]);
+  expect(images[0]?.bytes.equals(imageBytes)).toBe(true);
+});
 
 test('Slice PDF with an overlapping effect exports and leaves the renderer usable', async ({
   page,

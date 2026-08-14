@@ -6,8 +6,8 @@ use crate::render::engine::text_overrides::{
 };
 use crate::render::{FrameType, InstantClock, RenderState, Viewport};
 use crate::scene::paint_data::{
-    AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
-    TextTruncation, VerticalAlign,
+    AutoResize, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign,
+    TextCase, TextDecoration, TextTruncation, VerticalAlign,
 };
 use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, Kind, Shape};
 use crate::scene::shapes_pool::ROOT_PARENT;
@@ -181,7 +181,45 @@ fn oversized_single_occurrence_text_job_is_rejected_before_clone_or_layout() {
     }
     assert_eq!(
         state.export_status(request),
-        ExportStatus::ResourceLimit,
+        ExportStatus::ResourceBytes,
         "the working-set bound must reject before retaining or shaping one oversized job",
+    );
+}
+
+#[test]
+fn encoded_dimensions_are_rejected_before_decode_exceeds_the_raster_budget() {
+    let Some(mut state) = state() else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    const ASSET: u32 = 77;
+    let mut png_header = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR".to_vec();
+    png_header.extend_from_slice(&10_000u32.to_be_bytes());
+    png_header.extend_from_slice(&10_000u32.to_be_bytes());
+    png_header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    state.register_asset(ASSET, png_header);
+    state.pool.upsert(Shape {
+        id: 10,
+        parent: ROOT_PARENT,
+        kind: Kind::Image,
+        w: 1.0,
+        h: 1.0,
+        image: Some(ImageRef {
+            asset_id: ASSET,
+            fit: ImageFit::Fill,
+            ..ImageRef::default()
+        }),
+        ..Shape::default()
+    });
+    crate::metrics::reset_frame_metrics();
+    let request = begin_slice_export(&mut state);
+    let clock = InstantClock::default();
+    while state.export_step(f64::INFINITY, &clock) != FrameType::Full {}
+
+    assert_eq!(state.export_status(request), ExportStatus::ResourceBytes);
+    assert_eq!(
+        crate::metrics::frame_metrics().image_decodes,
+        0,
+        "header dimensions must reject the asset before Image::from_encoded",
     );
 }

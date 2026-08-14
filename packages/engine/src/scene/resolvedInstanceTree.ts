@@ -692,6 +692,14 @@ function physicalSourceKey(scope: ComponentScopeBase, nodeId: string): string {
   ]);
 }
 
+function variantSourceKey(scope: ComponentScopeBase): string {
+  return JSON.stringify([
+    scope.source.address.pageId,
+    scope.source.address.nodeId,
+    scope.variantId,
+  ]);
+}
+
 /** Iteratively expand physical component layers and nested virtual instances. */
 interface WalkedInstanceLayer {
   readonly path: PersistentLayerPath;
@@ -730,7 +738,7 @@ function walkComponentScopes(
     if (frame.kind === 'scope') {
       stack.pop();
       const scope = frame.scope;
-      const variantKey = `${scope.source.address.pageId}:${scope.source.address.nodeId}:${scope.variantId}`;
+      const variantKey = variantSourceKey(scope);
       const variant = variantNode(context, scope);
       if (!variant) continue;
       const world = variantWorld(scope.instanceWorld, variant);

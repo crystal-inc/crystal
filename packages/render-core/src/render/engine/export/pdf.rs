@@ -740,11 +740,8 @@ fn prepare_pdf_asset(
                 })
         })
         .or_else(|| {
-            let size = imagesize::blob_size(entry.encoded_bytes()?).ok()?;
-            Some((
-                i32::try_from(size.width).ok()?,
-                i32::try_from(size.height).ok()?,
-            ))
+            let (width, height) = entry.registration.pixel_dimensions()?;
+            Some((i32::try_from(width).ok()?, i32::try_from(height).ok()?))
         });
     let Some((width, height)) = dimensions else {
         return PreparedPdfAsset::Missing;

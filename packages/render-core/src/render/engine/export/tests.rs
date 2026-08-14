@@ -1,6 +1,6 @@
 use super::*;
 
-use super::encoded::encode_export;
+use super::encoded::{admit_resource_id, encode_export};
 use crate::export::pdf::effect_island_geometry;
 use crate::render::effects::painted_outset_per_side;
 use crate::render::paint::{paint_export_roots, paint_export_subtree, try_paint_export_roots};
@@ -31,6 +31,34 @@ fn accepted_node(registry: &PinRegistry, node_id: u32) -> AcceptedExport {
         registry.pin(),
         Modifiers::new(),
     )
+}
+
+#[test]
+fn reverse_order_resource_discovery_is_append_only_and_bounded() {
+    const IDS: usize = 100_000;
+    let mut ordered = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut remaining = IDS * 128;
+    for id in (0..u32::try_from(IDS).unwrap()).rev() {
+        assert!(admit_resource_id(
+            id,
+            &mut ordered,
+            &mut seen,
+            &mut remaining
+        ));
+    }
+    assert_eq!(remaining, 0);
+    assert_eq!((ordered.first(), ordered.last()), (Some(&99_999), Some(&0)));
+    assert_eq!(seen.len(), IDS);
+    assert!(admit_resource_id(
+        42,
+        &mut ordered,
+        &mut seen,
+        &mut remaining
+    ));
+    assert_eq!(ordered.len(), IDS, "duplicates must not spend capacity");
+    ordered.sort_unstable();
+    assert_eq!((ordered.first(), ordered.last()), (Some(&0), Some(&99_999)));
 }
 
 #[test]
@@ -84,11 +112,12 @@ fn statuses_and_outcomes_are_id_addressed_and_consumed_once() {
 }
 
 #[test]
-fn scene_failures_keep_their_typed_terminal_status_and_never_carry_bytes() {
+fn resource_failures_keep_their_typed_terminal_status_and_never_carry_bytes() {
     let registry = PinRegistry::new();
     let mut queue = ExportQueue::<()>::new();
     let limited = queue.accept(accepted_node(&registry, 1));
     let cycle = queue.accept(accepted_node(&registry, 2));
+    let bytes = queue.accept(accepted_node(&registry, 3));
 
     let request = queue.pop_queued().unwrap();
     queue.activate(request.id, ());
@@ -96,14 +125,22 @@ fn scene_failures_keep_their_typed_terminal_status_and_never_carry_bytes() {
     let request = queue.pop_queued().unwrap();
     queue.activate(request.id, ());
     queue.terminalize_active(ExportOutcome::SceneCycle);
+    let request = queue.pop_queued().unwrap();
+    queue.activate(request.id, ());
+    queue.terminalize_active(ExportOutcome::ResourceBytes);
 
     assert_eq!(queue.status(limited), ExportStatus::ResourceLimit);
     assert_eq!(queue.status(cycle), ExportStatus::SceneCycle);
+    assert_eq!(queue.status(bytes), ExportStatus::ResourceBytes);
     assert_eq!(
         queue.take_outcome(limited),
         Some(ExportOutcome::ResourceLimit)
     );
     assert_eq!(queue.take_outcome(cycle), Some(ExportOutcome::SceneCycle));
+    assert_eq!(
+        queue.take_outcome(bytes),
+        Some(ExportOutcome::ResourceBytes)
+    );
 }
 
 #[test]

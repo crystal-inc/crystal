@@ -50,6 +50,18 @@ describe('NativeExportTransport', () => {
     ],
     [
       {
+        kind: 'resourceLimit',
+        limit: 'bytes',
+        detail: 'render-core raster export exceeded its byte budget',
+      },
+      {
+        kind: 'resource-limit',
+        limit: 'bytes',
+        detail: 'render-core raster export exceeded its byte budget',
+      },
+    ],
+    [
+      {
         kind: 'sceneCycle',
         detail: 'render-core export scene contains a cycle',
       },

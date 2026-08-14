@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Bound::{Excluded, Unbounded};
 use std::ops::Deref;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -40,6 +41,32 @@ pub struct FontRegistration {
     family_alias: Arc<str>,
     alias: Arc<str>,
     flags: u8,
+}
+
+pub(crate) enum FontExportSnapshotStep {
+    Progress,
+    Done,
+    ResourceBytes,
+}
+
+pub(crate) struct FontExportSnapshotCursor {
+    family_index: usize,
+    family_after: Option<FontKey>,
+    global_after: Option<FontKey>,
+    global_phase: bool,
+    seen: std::collections::HashSet<FontKey>,
+}
+
+impl FontExportSnapshotCursor {
+    pub(crate) fn new() -> Self {
+        Self {
+            family_index: 0,
+            family_after: None,
+            global_after: None,
+            global_phase: false,
+            seen: std::collections::HashSet::new(),
+        }
+    }
 }
 
 impl FontRegistration {
@@ -96,6 +123,10 @@ pub(crate) struct FontResourceStore {
     cache: FontStore,
     registrations: HashMap<FontKey, Arc<FontRegistration>>,
     family_keys: HashMap<u32, BTreeSet<FontKey>>,
+    /// Monotonic candidate index. Membership is rechecked against the pinned
+    /// registration, so replacements/removals remain revision-correct without
+    /// versioning this metadata-only acceleration structure.
+    global_candidate_keys: BTreeSet<FontKey>,
     history: VersionHistory<FontKey, Option<Arc<FontRegistration>>>,
     pin_registry: PinRegistry,
     #[cfg(test)]
@@ -109,6 +140,7 @@ impl FontResourceStore {
             cache: FontStore::new(),
             registrations: HashMap::new(),
             family_keys: HashMap::new(),
+            global_candidate_keys: BTreeSet::new(),
             history: VersionHistory::new(),
             pin_registry,
             #[cfg(test)]
@@ -121,6 +153,7 @@ impl FontResourceStore {
             cache: FontStore::with_bundled(),
             registrations: HashMap::new(),
             family_keys: HashMap::new(),
+            global_candidate_keys: BTreeSet::new(),
             history: VersionHistory::new(),
             pin_registry,
             #[cfg(test)]
@@ -144,6 +177,9 @@ impl FontResourceStore {
 
     fn record_and_replace(&mut self, registration: Arc<FontRegistration>) {
         let key = registration.key();
+        if registration.flags() & 0b11 != 0 {
+            self.global_candidate_keys.insert(key);
+        }
         self.family_keys
             .entry(key.family_id())
             .or_default()
@@ -184,47 +220,92 @@ impl FontResourceStore {
         PinnedFontView::new(self, pin)
     }
 
-    pub(crate) fn export_snapshot_family_into(
+    pub(crate) fn export_snapshot_selected_next(
         &self,
         pin: &ScenePin,
-        family_id: u32,
+        family_ids: &[u32],
+        cursor: &mut FontExportSnapshotCursor,
         snapshot: &mut FontStore,
         remaining_bytes: &mut usize,
-    ) -> bool {
+    ) -> FontExportSnapshotStep {
         let view = self.pinned(pin);
-        let Some(keys) = self.family_keys.get(&family_id) else {
-            return true;
+        let key = if !cursor.global_phase {
+            let Some(&family_id) = family_ids.get(cursor.family_index) else {
+                cursor.global_phase = true;
+                return FontExportSnapshotStep::Progress;
+            };
+            let Some(keys) = self.family_keys.get(&family_id) else {
+                cursor.family_index += 1;
+                cursor.family_after = None;
+                return FontExportSnapshotStep::Progress;
+            };
+            let next = match cursor.family_after {
+                Some(after) => keys.range((Excluded(after), Unbounded)).next().copied(),
+                None => keys.iter().next().copied(),
+            };
+            let Some(key) = next else {
+                cursor.family_index += 1;
+                cursor.family_after = None;
+                return FontExportSnapshotStep::Progress;
+            };
+            cursor.family_after = Some(key);
+            key
+        } else {
+            let next = match cursor.global_after {
+                Some(after) => self
+                    .global_candidate_keys
+                    .range((Excluded(after), Unbounded))
+                    .next()
+                    .copied(),
+                None => self.global_candidate_keys.iter().next().copied(),
+            };
+            let Some(key) = next else {
+                return FontExportSnapshotStep::Done;
+            };
+            cursor.global_after = Some(key);
+            key
         };
-        for &key in keys {
-            let Some(registration) = view.get(key) else {
-                continue;
-            };
-            let Some(bytes) = registration
-                .bytes()
-                .len()
-                .checked_mul(4)
-                .and_then(|bytes| bytes.checked_add(registration.alias().len()))
-                .and_then(|bytes| bytes.checked_add(registration.family_alias().len()))
-            else {
-                return false;
-            };
-            let Some(remaining) = remaining_bytes.checked_sub(bytes) else {
-                return false;
-            };
-            *remaining_bytes = remaining;
-            #[cfg(test)]
-            self.export_snapshot_touches.fetch_add(1, Ordering::Relaxed);
-            if !snapshot.register_family_face(
-                registration.bytes(),
-                registration.family_alias(),
-                registration.alias(),
-                registration.is_canonical(),
-                registration.font_flags(),
-            ) {
-                return false;
-            }
+        let Some(registration) = view.get(key) else {
+            return FontExportSnapshotStep::Progress;
+        };
+        if cursor.global_phase && registration.flags() & 0b11 == 0 {
+            return FontExportSnapshotStep::Progress;
         }
-        true
+        if cursor.seen.contains(&key) {
+            return FontExportSnapshotStep::Progress;
+        }
+        let Some(bytes) = registration
+            .bytes()
+            .len()
+            .checked_mul(4)
+            .and_then(|bytes| bytes.checked_add(registration.alias().len()))
+            .and_then(|bytes| bytes.checked_add(registration.family_alias().len()))
+            .and_then(|bytes| {
+                bytes.checked_add(std::mem::size_of::<FontKey>() + 3 * std::mem::size_of::<usize>())
+            })
+        else {
+            return FontExportSnapshotStep::ResourceBytes;
+        };
+        let Some(remaining) = remaining_bytes.checked_sub(bytes) else {
+            return FontExportSnapshotStep::ResourceBytes;
+        };
+        if cursor.seen.try_reserve(1).is_err() {
+            return FontExportSnapshotStep::ResourceBytes;
+        }
+        #[cfg(test)]
+        self.export_snapshot_touches.fetch_add(1, Ordering::Relaxed);
+        if !snapshot.register_family_face(
+            registration.bytes(),
+            registration.family_alias(),
+            registration.alias(),
+            registration.is_canonical(),
+            registration.font_flags(),
+        ) {
+            return FontExportSnapshotStep::ResourceBytes;
+        }
+        cursor.seen.insert(key);
+        *remaining_bytes = remaining;
+        FontExportSnapshotStep::Progress
     }
 
     #[cfg(test)]

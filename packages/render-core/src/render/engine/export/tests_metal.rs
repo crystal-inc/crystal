@@ -136,6 +136,7 @@
                 | ExportStatus::Cancelled
                 | ExportStatus::Failed
                 | ExportStatus::ResourceLimit
+                | ExportStatus::ResourceBytes
                 | ExportStatus::SceneCycle => {
                     return state.take_export_outcome(id).expect("ready outcome");
                 }
@@ -1047,9 +1048,13 @@
         let mut state = RenderState::new(ctx, screen, Viewport::default());
         crate::testing::configure_test_background(&mut state);
 
-        // Not a container Skia can open — the "asset bytes arrived truncated /
-        // corrupt" case, which the store accepts and only the decode rejects.
-        state.register_asset(MALFORMED, vec![0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]);
+        // Valid header metadata (so admission reserves its decoded footprint),
+        // but no IDAT/IEND payload, so only the actual decoder rejects it.
+        let mut malformed = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR".to_vec();
+        malformed.extend_from_slice(&8u32.to_be_bytes());
+        malformed.extend_from_slice(&8u32.to_be_bytes());
+        malformed.extend_from_slice(&[8, 6, 0, 0, 0]);
+        state.register_asset(MALFORMED, malformed);
         state.register_asset(VALID, tiny_png(0x00FF00FF));
         for (node, asset) in [(100, MALFORMED), (101, VALID)] {
             state.pool.upsert(Shape {
@@ -1075,6 +1080,15 @@
             dpr: 1.0,
             background_rgb: 0x00fa_fafa,
         });
+        // Enough for resource-id metadata plus either 8×8 asset, not both. The
+        // valid second asset can proceed only if the failed first decode refunds
+        // its reservation before the cursor advances.
+        state
+            .export_queue
+            .active_mut()
+            .expect("accepted export")
+            .1
+            .resource_snapshot_remaining_bytes = 1_300;
 
         // A budget with nothing to spend, so every deadline check inside every
         // phase is already past — the instrument the sibling unit tests use, and

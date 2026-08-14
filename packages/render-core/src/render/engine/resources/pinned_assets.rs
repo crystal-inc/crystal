@@ -24,6 +24,12 @@ pub struct AssetRegistration {
     source: AssetSource,
 }
 
+pub(crate) enum AssetExportSnapshot {
+    Missing,
+    Added { reservation: usize },
+    ResourceBytes,
+}
+
 impl AssetRegistration {
     pub fn encoded(bytes: Vec<u8>) -> Self {
         Self {
@@ -61,6 +67,34 @@ impl AssetRegistration {
 
     pub(crate) fn is_encoded(&self) -> bool {
         matches!(self.source, AssetSource::Encoded(_))
+    }
+
+    pub(crate) fn pixel_dimensions(&self) -> Option<(u32, u32)> {
+        match &self.source {
+            AssetSource::Encoded(bytes) => {
+                let size = imagesize::blob_size(bytes).ok()?;
+                Some((
+                    u32::try_from(size.width).ok()?,
+                    u32::try_from(size.height).ok()?,
+                ))
+            }
+            AssetSource::Rgba { width, height, .. } => Some((*width, *height)),
+        }
+    }
+
+    fn export_working_bytes(&self) -> Option<usize> {
+        let (width, height) = self.pixel_dimensions()?;
+        let rgba = usize::try_from(width)
+            .ok()?
+            .checked_mul(usize::try_from(height).ok()?)?
+            .checked_mul(4)?;
+        match &self.source {
+            // `Data::new_copy` retains one encoded copy while decode and
+            // `make_non_texture_image` may overlap decoded + raster backings.
+            AssetSource::Encoded(bytes) => bytes.len().checked_add(rgba.checked_mul(3)?),
+            AssetSource::Rgba { pixels, .. } if pixels.len() == rgba => pixels.len().checked_mul(2),
+            AssetSource::Rgba { .. } => None,
+        }
     }
 }
 
@@ -157,20 +191,21 @@ impl AssetStore {
         id: u32,
         snapshot: &mut Self,
         remaining_bytes: &mut usize,
-    ) -> bool {
+    ) -> AssetExportSnapshot {
         let view = self.pinned(pin);
         let Some(registration) = view.get(id) else {
-            return true;
+            return AssetExportSnapshot::Missing;
         };
-        let Some(retained_bytes) = (match &registration.source {
-            AssetSource::Encoded(bytes) => Some(bytes.len()),
-            AssetSource::Rgba { pixels, .. } => pixels.len().checked_mul(2),
-        })
-        .and_then(|bytes| bytes.checked_add(std::mem::size_of::<AssetEntry>())) else {
-            return false;
+        let Some(retained_bytes) = registration
+            .export_working_bytes()
+            .and_then(|bytes| bytes.checked_add(std::mem::size_of::<AssetEntry>()))
+        else {
+            // Malformed or unsupported metadata keeps the existing placeholder
+            // behavior without entering a decoder merely to discover its size.
+            return AssetExportSnapshot::Missing;
         };
         let Some(remaining) = remaining_bytes.checked_sub(retained_bytes) else {
-            return false;
+            return AssetExportSnapshot::ResourceBytes;
         };
         *remaining_bytes = remaining;
         #[cfg(test)]
@@ -183,7 +218,13 @@ impl AssetStore {
         snapshot
             .entries
             .insert(id, AssetEntry::new(registration.clone(), cpu_source));
-        true
+        AssetExportSnapshot::Added {
+            reservation: retained_bytes,
+        }
+    }
+
+    pub(crate) fn discard_export_entry(&mut self, id: u32) {
+        self.entries.remove(&id);
     }
 
     #[cfg(test)]
@@ -256,5 +297,28 @@ impl<'a> PinnedAssetView<'a> {
             Some(registration) => registration.as_ref(),
             None => self.store.live_registration(id),
         }
+    }
+}
+
+#[cfg(test)]
+mod export_admission_tests {
+    use super::*;
+
+    fn png_header(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR".to_vec();
+        bytes.extend_from_slice(&width.to_be_bytes());
+        bytes.extend_from_slice(&height.to_be_bytes());
+        bytes.extend_from_slice(&[8, 6, 0, 0, 0]);
+        bytes
+    }
+
+    #[test]
+    fn encoded_export_admission_counts_copy_and_three_pixel_buffers() {
+        let bytes = png_header(8, 4);
+        let registration = AssetRegistration::encoded(bytes.clone());
+        assert_eq!(
+            registration.export_working_bytes(),
+            Some(bytes.len() + 8 * 4 * 4 * 3),
+        );
     }
 }

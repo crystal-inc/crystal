@@ -35,6 +35,14 @@ interface RegionNode extends MarkupTreeNode<BaseNode> {
   readonly children: () => readonly RegionNode[];
 }
 
+function physicalRegionKey(nodeId: string): string {
+  return JSON.stringify(['physical', nodeId]);
+}
+
+function virtualRegionKey(instanceId: string, occurrenceKey: number): string {
+  return JSON.stringify(['virtual', instanceId, occurrenceKey]);
+}
+
 export interface RegionNodeOverrides {
   readonly transform: Affine2D;
   readonly childCount: number;
@@ -127,7 +135,7 @@ function resolvedInstanceRegionNode(
       hasComponent(target.node, 'instance') &&
       target.activeVariant === undefined;
     const regionNode: RegionNode = {
-      key: `${physical.id}:${key}`,
+      key: virtualRegionKey(physical.id, key),
       node,
       outcomeNodeId: isRoot ? physical.id : target.sourceNode.id,
       transform,
@@ -159,7 +167,7 @@ function physicalRegionNode(
   // merely to build an adapter that the markup walk will discard.
   if (!node.components.appearance.visible) {
     return {
-      key: node.id,
+      key: physicalRegionKey(node.id),
       node,
       outcomeNodeId: node.id,
       transform: nodeLocalAffine(node),
@@ -171,7 +179,7 @@ function physicalRegionNode(
   if (instance) return instance;
   let children: readonly RegionNode[] | undefined;
   return {
-    key: node.id,
+    key: physicalRegionKey(node.id),
     node,
     outcomeNodeId: node.id,
     transform: nodeLocalAffine(node),

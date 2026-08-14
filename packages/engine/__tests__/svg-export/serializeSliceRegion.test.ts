@@ -124,6 +124,63 @@ describe('serializeNodeToSvg — Slice region', () => {
     expect(svg).toContain('transform="matrix(1 0 0 1 10 20)"');
   });
 
+  it('keeps physical node ids distinct from virtual occurrence identities', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = {
+      ...createNode('frame', {
+        transform: { x: 500, y: 500, width: 40, height: 40, rotation: 0 },
+        appearance: { visible: false },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    };
+    const variant = {
+      ...createNode('frame', {
+        transform: { x: 500, y: 500, width: 40, height: 40, rotation: 0 },
+        componentVariant: { coordinates: {} },
+        fills: { fills: [blue] },
+      }),
+      id: 'variant',
+    };
+    const instance = {
+      ...createInstanceNode({
+        transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
+        componentSetId: set.id,
+        variantId: variant.id,
+      }),
+      id: 'root',
+    };
+    const physical = {
+      ...createNode('rect', {
+        transform: { x: 50, y: 0, width: 40, height: 40, rotation: 0 },
+        fills: { fills: [red] },
+      }),
+      // This is the old delimiter encoding of occurrence 0 for `root`.
+      id: 'root:0',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(instance);
+    graph.addNode(physical);
+    graph.addNode(slice);
+
+    const { svg } = serializeNodeToSvg(graph, slice.id, {
+      scene: {
+        pageId: 'page',
+        components: createTestComponentIndex(graph),
+      },
+    });
+
+    expect(svg.match(/fill="#0000ff"/g) ?? []).toHaveLength(1);
+    expect(svg.match(/fill="#ff0000"/g) ?? []).toHaveLength(1);
+  });
+
   it('positions each materialized instance text occurrence without sharing base geometry', () => {
     const graph = createStandaloneSceneGraph();
     const set = {
