@@ -1,14 +1,22 @@
 //! Effect isolation (Task 5.5): the raster-isolation input seam
 //! (`PdfEffectRasterizer` + `RasterIsland`), the per-node effect classification
-//! (`effect_disposition` → `EffectDisposition`), and the SINGLE source of the
-//! isolation region geometry (`effect_island_geometry` → `EffectIslandGeometry`).
+//! (`effect_disposition` → `EffectDisposition`), and canonical isolation-region
+//! geometry (`effect_subtree_island_geometry` → `EffectIslandGeometry`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use skia_safe::Matrix;
 
-use crate::render::effects::{degrades_in_pdf, requires_pdf_raster};
+use crate::render::effects::{
+    body_painted_outset_per_side, degrades_in_pdf, requires_pdf_raster,
+    subtree_effect_outset_per_side,
+};
+use crate::render::instances::resolved_painted_outset_per_side;
+use crate::render::text::{text_extent_height, TextLayoutProvider};
+use crate::render::transform::local_matrix;
+use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Shape;
+use crate::scene::shapes_pool::{local_affine, Aabb, ShapeSource};
 
 /// The device cap for an effect island (same 4096² limit the raster export honors).
 /// An island whose reach-inflated box exceeds it in either axis is not baked — the
@@ -26,8 +34,8 @@ pub struct RasterIsland {
     pub rgba: Vec<u8>,
     pub px_w: u32,
     pub px_h: u32,
-    /// `[x, y, w, h]` in the node's LOCAL space: `x/y = −left/−top` reach, `w/h =
-    /// box + both-side reach`. The image scales to fill this rect exactly.
+    /// `[x, y, w, h]` in the node's LOCAL space. It encloses the complete painted
+    /// subtree and scales to fill this rect exactly.
     pub local_rect: (f32, f32, f32, f32),
 }
 
@@ -106,8 +114,10 @@ pub fn effect_disposition(shape: &Shape) -> EffectDisposition {
     disposition
 }
 
-/// The device size, world-cancel base matrix, and node-LOCAL rect for an effect
-/// island — the SINGLE source of the isolation region (`node box ⊕ effect outset`).
+/// The leaf-compatible device size, world-cancel base matrix, and node-local rect
+/// for a box plus authored reach. Production subtree baking uses
+/// [`effect_subtree_island_geometry`], which delegates to the same capped rect
+/// geometry after calculating descendant visual bounds.
 ///
 /// `reach` is `painted_outset_per_side(shape)` (`[left, top, right, bottom]`, LOCAL
 /// units). `local` is the node's own local matrix; it is CANCELED in the bake base
@@ -122,30 +132,222 @@ pub fn effect_island_geometry(
     local: &Matrix,
     scale: f32,
 ) -> Option<EffectIslandGeometry> {
-    if !scale.is_finite() || scale <= 0.0 {
-        return None;
-    }
     let [l, t, r, b] = reach;
     let (l, t, r, b) = (l.max(0.0), t.max(0.0), r.max(0.0), b.max(0.0));
-    let lw = w + l + r;
-    let lh = h + t + b;
-    if !lw.is_finite() || lw <= 0.0 || !lh.is_finite() || lh <= 0.0 {
+    effect_island_geometry_for_rect(
+        Aabb {
+            x: -l,
+            y: -t,
+            w: w + l + r,
+            h: h + t + b,
+        },
+        local,
+        scale,
+    )
+}
+
+/// The canonical raster-island geometry for an effect-bearing node's complete
+/// painted subtree. Bounds are accumulated bottom-up in each node's local
+/// coordinate space so nested transforms, descendant strokes/effects, and open
+/// container overflow are retained. A clipping frame intersects descendant
+/// bounds with its own silhouette AABB; its own body remains unclipped. Effects
+/// that wrap a subtree expand the body+descendant union exactly once.
+///
+/// The walk is iterative and capped. Malformed cycles or a graph beyond the
+/// normal scene-walk limit return `None` rather than producing a truncated,
+/// falsely-safe island.
+pub fn effect_subtree_island_geometry(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    id: u32,
+    text_layout: &dyn TextLayoutProvider,
+    scale: f32,
+) -> Option<EffectIslandGeometry> {
+    const MAX_VISITS: usize = 100_000;
+
+    #[derive(Clone, Copy)]
+    enum Visit {
+        Enter(u32),
+        Exit(u32),
+    }
+
+    let root = pool.get(id)?;
+    let root_local = local_matrix(&modifiers.effective_local(root));
+    let mut stack = vec![Visit::Enter(id)];
+    let mut active = HashSet::new();
+    let mut complete = HashSet::new();
+    let mut bounds: HashMap<u32, Option<Aabb>> = HashMap::new();
+    let mut visits = 0usize;
+
+    while let Some(visit) = stack.pop() {
+        match visit {
+            Visit::Enter(nid) => {
+                visits += 1;
+                if visits > MAX_VISITS || active.contains(&nid) {
+                    return None;
+                }
+                if complete.contains(&nid) {
+                    continue;
+                }
+                let Some(shape) = pool.get(nid) else {
+                    complete.insert(nid);
+                    bounds.insert(nid, None);
+                    continue;
+                };
+                if !shape.visible {
+                    complete.insert(nid);
+                    bounds.insert(nid, None);
+                    continue;
+                }
+                active.insert(nid);
+                stack.push(Visit::Exit(nid));
+                for &child in pool.children_of(nid).iter().rev() {
+                    stack.push(Visit::Enter(child));
+                }
+            }
+            Visit::Exit(nid) => {
+                active.remove(&nid);
+                complete.insert(nid);
+                let Some(shape) = pool.get(nid) else {
+                    bounds.insert(nid, None);
+                    continue;
+                };
+                let eff = modifiers.effective_local(shape);
+                let reach = if matches!(shape.kind, crate::scene::shape::Kind::Instance) {
+                    resolved_painted_outset_per_side(pool, shape)
+                } else {
+                    body_painted_outset_per_side(shape)
+                };
+                let [left, top, right, bottom] = reach;
+                let body_height = if matches!(shape.kind, crate::scene::shape::Kind::Text) {
+                    text_extent_height(
+                        eff.h,
+                        text_layout.layout(nid).map(|layout| layout.total_height),
+                    )
+                } else {
+                    eff.h
+                };
+                let mut union = valid_aabb(Aabb {
+                    x: -left,
+                    y: -top,
+                    w: eff.w + left + right,
+                    h: body_height + top + bottom,
+                });
+                let descendant_clip = (matches!(shape.kind, crate::scene::shape::Kind::Frame)
+                    && shape.clip_content)
+                    .then_some(Aabb {
+                        x: 0.0,
+                        y: 0.0,
+                        w: eff.w,
+                        h: eff.h,
+                    });
+
+                for &child in pool.children_of(nid) {
+                    let Some(Some(child_bounds)) = bounds.get(&child).copied() else {
+                        continue;
+                    };
+                    let Some(child_shape) = pool.get(child) else {
+                        continue;
+                    };
+                    let child_local = local_affine(&modifiers.effective_local(child_shape));
+                    let mapped = child_local.map_rect_aabb_ltrb(
+                        child_bounds.x,
+                        child_bounds.y,
+                        child_bounds.x + child_bounds.w,
+                        child_bounds.y + child_bounds.h,
+                    );
+                    let visible = descendant_clip
+                        .and_then(|clip| intersect_aabb(mapped, clip))
+                        .or_else(|| descendant_clip.is_none().then_some(mapped));
+                    union = union_aabb(union, visible);
+                }
+
+                if let Some(mut subtree) = union {
+                    // An instance's resolved reach already includes the variant
+                    // root's subtree effect. Applying the instance bag again
+                    // would double-pad appearance overrides.
+                    let [left, top, right, bottom] =
+                        if matches!(shape.kind, crate::scene::shape::Kind::Instance) {
+                            [0.0; 4]
+                        } else {
+                            subtree_effect_outset_per_side(shape)
+                        };
+                    subtree.x -= left;
+                    subtree.y -= top;
+                    subtree.w += left + right;
+                    subtree.h += top + bottom;
+                    union = valid_aabb(subtree);
+                }
+                bounds.insert(nid, union);
+            }
+        }
+    }
+
+    let local_rect = bounds.remove(&id).flatten()?;
+    effect_island_geometry_for_rect(local_rect, &root_local, scale)
+}
+
+fn effect_island_geometry_for_rect(
+    rect: Aabb,
+    local: &Matrix,
+    scale: f32,
+) -> Option<EffectIslandGeometry> {
+    if !scale.is_finite() || scale <= 0.0 || !rect.w.is_finite() || !rect.h.is_finite() {
         return None;
     }
-    let dev_w = (lw * scale).ceil() as i32;
-    let dev_h = (lh * scale).ceil() as i32;
+    let dev_w = (rect.w * scale).ceil() as i32;
+    let dev_h = (rect.h * scale).ceil() as i32;
     if dev_w <= 0 || dev_h <= 0 || dev_w > MAX_EFFECT_ISLAND_PX || dev_h > MAX_EFFECT_ISLAND_PX {
         return None;
     }
     let inv = local.invert()?;
-    // base = S(scale) · T(l, t) · local⁻¹ — cancel the node's own local so the bake
-    // is axis-aligned in the node frame; local point (−l, −t) → device (0, 0).
-    let base = Matrix::scale((scale, scale)) * Matrix::translate((l, t)) * inv;
+    let base = Matrix::scale((scale, scale)) * Matrix::translate((-rect.x, -rect.y)) * inv;
     Some(EffectIslandGeometry {
         dev_w,
         dev_h,
         base,
-        local_rect: (-l, -t, lw, lh),
+        local_rect: (rect.x, rect.y, rect.w, rect.h),
+    })
+}
+
+fn valid_aabb(bounds: Aabb) -> Option<Aabb> {
+    (bounds.x.is_finite()
+        && bounds.y.is_finite()
+        && bounds.w.is_finite()
+        && bounds.h.is_finite()
+        && bounds.w > 0.0
+        && bounds.h > 0.0)
+        .then_some(bounds)
+}
+
+fn union_aabb(left: Option<Aabb>, right: Option<Aabb>) -> Option<Aabb> {
+    match (left, right) {
+        (None, bounds) | (bounds, None) => bounds,
+        (Some(a), Some(b)) => {
+            let x = a.x.min(b.x);
+            let y = a.y.min(b.y);
+            let right = (a.x + a.w).max(b.x + b.w);
+            let bottom = (a.y + a.h).max(b.y + b.h);
+            Some(Aabb {
+                x,
+                y,
+                w: right - x,
+                h: bottom - y,
+            })
+        }
+    }
+}
+
+fn intersect_aabb(left: Aabb, right: Aabb) -> Option<Aabb> {
+    let x = left.x.max(right.x);
+    let y = left.y.max(right.y);
+    let far_x = (left.x + left.w).min(right.x + right.w);
+    let far_y = (left.y + left.h).min(right.y + right.h);
+    valid_aabb(Aabb {
+        x,
+        y,
+        w: far_x - x,
+        h: far_y - y,
     })
 }
 
@@ -156,8 +358,8 @@ pub struct EffectIslandGeometry {
     pub dev_w: i32,
     pub dev_h: i32,
     /// World-cancel bake base: `paint_export_subtree(id, &base, scale)` paints the
-    /// subtree axis-aligned in the node's local frame at `scale`× over the reach box.
+    /// subtree axis-aligned in the node's local frame at `scale`× over the visual bounds.
     pub base: Matrix,
-    /// The node-LOCAL rect the baked image covers (`[x, y, w, h]`).
+    /// The node-local rect the baked image covers (`[x, y, w, h]`).
     pub local_rect: (f32, f32, f32, f32),
 }

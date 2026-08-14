@@ -27,8 +27,8 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::ShapesPool;
 
 pub use effects::{
-    effect_disposition, effect_island_geometry, EffectDisposition, EffectIslandGeometry, NoEffects,
-    PdfEffectRasterizer, RasterIsland, MAX_EFFECT_ISLAND_PX,
+    effect_disposition, effect_island_geometry, effect_subtree_island_geometry, EffectDisposition,
+    EffectIslandGeometry, NoEffects, PdfEffectRasterizer, RasterIsland, MAX_EFFECT_ISLAND_PX,
 };
 pub use emitter::{emit_pdf, emit_slice_region_pdf};
 pub use image::{NoImages, PdfImageResolver};
