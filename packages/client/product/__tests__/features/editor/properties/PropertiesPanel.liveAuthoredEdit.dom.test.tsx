@@ -4,13 +4,16 @@ import { WorldTransformCache, type Point } from '@repo/engine/geometry';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import {
+  CreationHandler,
   createAuthoredEditProjectionPublisher,
   SelectionHandler,
   type AuthoredEditProjectionPublisher,
   type GesturePresence,
 } from '@repo/renderer';
+import { ChromeProducer } from '@repo/renderer/render-core/chrome/ChromeProducer';
 import { uniformValue } from '@repo/shared';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
+import { Layers } from '@/features/editor/ui/layers';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import {
   clearLocalPresence,
@@ -24,6 +27,7 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { useToolStore } from '@/features/editor/core/stores/tools';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import {
   interactionContext,
@@ -31,7 +35,7 @@ import {
 } from '@test/editor/core/engine/_stateProviderInteractionDomFixtures';
 import { renderWithDoc } from '../../../_test-utils';
 
-let activeHandler: SelectionHandler | null = null;
+let activeHandler: { destroy(): void } | null = null;
 let activePublisher: AuthoredEditProjectionPublisher | null = null;
 
 afterEach(() => {
@@ -58,6 +62,17 @@ function publishAuthoredEdit(snapshot: GesturePresence): void {
     snapshot.gestureId,
   );
   activePublisher.publish(snapshot);
+}
+
+function CreationSurfaces() {
+  return (
+    <div>
+      <Layers.Provider>
+        <Layers.Tree />
+      </Layers.Provider>
+      <PrimaryPropertiesPanel />
+    </div>
+  );
 }
 
 describe('PropertiesPanel — live authored edits', () => {
@@ -378,5 +393,97 @@ describe('PropertiesPanel — live authored edits', () => {
     });
 
     await handler.onPointerUp(pointer('pointercancel', held), context.canvas);
+  });
+
+  it('keeps canvas, Layers, and inspector synchronized during held rect creation', async () => {
+    const rendered = await renderWithDoc(<CreationSurfaces />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0]!;
+        attachSceneGraph(page.sceneGraph);
+        useActivePageStore.setState({ activePageId: page.id });
+        useViewportStore.setState({ x: 0, y: 0, scale: 1 });
+        useToolStore.getState().setSubTool('shapes', 'rect');
+      },
+    });
+    const graph = rendered.doc.getPages()[0]!.sceneGraph;
+    const context = interactionContext(
+      createStateProvider(),
+      graph,
+      new WorldTransformCache(),
+      presenceProvider,
+    );
+    setCurrentLocalScene(context.localScene);
+    const handler = new CreationHandler();
+    activeHandler = handler;
+    handler.init(context);
+
+    act(() => {
+      handler.onPointerDown(
+        pointer('pointerdown', { x: 10, y: 10 }),
+        context.canvas,
+      );
+      handler.onPointerMove(
+        pointer('pointermove', { x: 60, y: 80 }),
+        context.canvas,
+      );
+      handler.onPointerMove(
+        pointer('pointermove', { x: 110, y: 130 }),
+        context.canvas,
+      );
+    });
+
+    await waitFor(() => expect(graph.getAllNodes().size).toBe(1));
+    const created = [...graph.getAllNodes().values()][0]!;
+
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole('treeitem', { name: created.name })
+          .getAttribute('aria-selected'),
+      ).toBe('true');
+      expect(inputValue('Width')).toBe('100');
+      expect(inputValue('Height')).toBe('120');
+    });
+
+    const chrome = new ChromeProducer(context, (text, fontSize) => ({
+      width: text.length * fontSize,
+      height: fontSize,
+    })).build();
+    expect(chrome.selection).toEqual([
+      expect.objectContaining({ isPrimary: true, showHandles: true }),
+    ]);
+    expect(chrome.labels).toEqual([
+      expect.objectContaining({ sizeBadge: true, text: '100 × 120' }),
+    ]);
+    expect(chrome.cornerHandles).toEqual([]);
+    expect(created.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 50,
+      height: 70,
+    });
+
+    await act(async () => {
+      await handler.onPointerUp(
+        pointer('pointerup', { x: 110, y: 130 }),
+        context.canvas,
+      );
+    });
+    expect(graph.getNode(created.id)?.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 100,
+      height: 120,
+    });
+
+    act(() => rendered.doc.undo.undo());
+    expect(graph.getNode(created.id)).toBeUndefined();
+    act(() => rendered.doc.undo.redo());
+    expect(graph.getNode(created.id)?.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 100,
+      height: 120,
+    });
   });
 });

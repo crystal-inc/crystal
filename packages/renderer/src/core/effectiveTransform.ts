@@ -129,9 +129,10 @@ function isBoxTransformGesture(
   kind: GestureKind,
 ): kind is Extract<
   GestureKind,
-  'local-transform' | 'resize' | 'rotate' | 'scale'
+  'creation' | 'local-transform' | 'resize' | 'rotate' | 'scale'
 > {
   return (
+    kind === 'creation' ||
     kind === 'local-transform' ||
     kind === 'resize' ||
     kind === 'rotate' ||
@@ -152,7 +153,12 @@ export function decodeHybridTransformOverride(
   committedWorld: CommittedWorldTransform,
   committedParentOffset: Point,
 ): TransformComponent | null {
-  if (!isBoxTransformGesture(kind) || kind === 'local-transform') return null;
+  if (
+    !isBoxTransformGesture(kind) ||
+    kind === 'creation' ||
+    kind === 'local-transform'
+  )
+    return null;
 
   return {
     ...committedLocal,
@@ -201,7 +207,10 @@ export function resolveEffectiveLocalTransform(
   const presence = frame.presence;
   const override = presence?.overrides.get(nodeId)?.transform;
   let local = node.components.transform;
-  if (presence?.kind === 'local-transform' && override) {
+  if (
+    (presence?.kind === 'creation' || presence?.kind === 'local-transform') &&
+    override
+  ) {
     local = { ...local, ...override };
   } else if (presence && override && isBoxTransformGesture(presence.kind)) {
     local =
