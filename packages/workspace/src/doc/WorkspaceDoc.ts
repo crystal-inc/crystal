@@ -24,7 +24,10 @@ import {
 } from '../persistence/types';
 import { Undo } from '../undo/Undo';
 import { VariableStore } from '@repo/engine/variables';
-import { WorkspacePage } from './WorkspacePage';
+import {
+  EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
+  WorkspacePage,
+} from './WorkspacePage';
 import { WorkspacePages } from './WorkspacePages';
 import { WorkspacePageGroups } from './WorkspacePageGroups';
 import {
@@ -184,6 +187,10 @@ export class WorkspaceDoc {
       'WorkspaceDoc.atomic invoked before attachAtomic — likely a constructor-ordering bug',
     );
   };
+
+  /** @internal Registers compensation for metadata outside the undo scope.
+   * The callback runs only when the current atomic action rolls back. */
+  registerAtomicRollback: (callback: () => void) => void = () => undefined;
 
   /** Run an async write that should NOT appear in the undo stack — the async,
    *  untracked counterpart of `ephemeralLive` (which is sync-only). All
@@ -637,7 +644,13 @@ export class WorkspaceDoc {
    * a cost proportional to the document.
    */
   subscribeRevision(listener: (revision: string) => void): () => void {
-    const afterTransaction = () => listener(this.getRevision());
+    const afterTransaction = (transaction: Y.Transaction) => {
+      // The first-node transaction already invalidates render consumers. The
+      // adjacent marker reconciliation is page-local UX metadata, so emitting
+      // it as a second public document revision only causes duplicate work.
+      if (transaction.origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;
+      listener(this.getRevision());
+    };
     this.ydoc.on('afterTransaction', afterTransaction);
     return () => this.ydoc.off('afterTransaction', afterTransaction);
   }

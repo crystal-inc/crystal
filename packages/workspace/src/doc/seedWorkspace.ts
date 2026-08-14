@@ -6,10 +6,17 @@
 
 import * as Y from 'yjs';
 import { transact, indexAfter, type LocalOrigin } from '@repo/engine/scene';
-import { NODES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from '@repo/engine/scene';
+import {
+  NODES,
+  SYS_ID,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_VERSION,
+} from '@repo/engine/scene';
 import { SET_VARIABLES } from '@repo/engine/variables';
 import { initializeFreshPluginDataRoot } from '../plugin-data/PluginDataStore';
 import { CURRENT_WORKSPACE_SCHEMA_VERSION } from './workspaceSchema';
+import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
 import {
   META_BASE_FONT_SIZE,
   META_CREATED_AT,
@@ -58,6 +65,7 @@ export function seedFreshWorkspace(params: SeedFreshWorkspaceParams): void {
     yPage.set(SYS_NAME, 'Page 1');
     yPage.set(SYS_INDEX, indexAfter(null));
     yPage.set(SYS_VERSION, 1);
+    yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
     yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
     roots.pages.set(pageId, yPage);
     // Default `global` variable set — gives the variable manager a target to

@@ -18,6 +18,7 @@ import {
   SYS_PARENT_ID,
   SYS_VERSION,
 } from '@repo/engine/scene';
+import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
 
 export interface ClonePageIntoParams {
   yPages: Y.Map<Y.Map<unknown>>;
@@ -112,6 +113,10 @@ export function clonePageInto(params: ClonePageIntoParams): void {
         );
       }
     });
+  }
+
+  if (newYNodes.size === 0) {
+    yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
   }
 }
 
