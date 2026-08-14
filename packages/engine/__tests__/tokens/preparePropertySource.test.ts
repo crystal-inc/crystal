@@ -6,6 +6,7 @@ import {
 } from '@repo/engine/variables';
 import {
   TOKEN_DOMAIN,
+  isPropertySourceTarget,
   preparePropertySource,
   propertyContractForBindingTarget,
   type PreparePropertySourceInput,
@@ -133,6 +134,42 @@ describe('numeric Property source contracts', () => {
 });
 
 describe('remaining atomic Property source contracts', () => {
+  it('does not advertise the unsupported per-side border Color target', () => {
+    const target = {
+      kind: 'borderSide',
+      side: 'top',
+      aspect: 'color',
+    } as const;
+
+    expect(isPropertySourceTarget(target)).toBe(false);
+    expect(
+      canBindVariable(
+        {
+          name: 'brand',
+          type: 'color',
+          value: { type: 'color', source: '#ff0000ff' },
+        },
+        target,
+      ),
+    ).toBe(false);
+    expect(
+      preparePropertySource({
+        sceneTarget: { kind: 'node', nodeId: 'card' },
+        bindingTarget: target,
+        authoredSource: '{brand}',
+        tokenSnapshot: {
+          values: new Map([
+            ['brand', { type: 'color', source: '#ff0000ff' }],
+          ]),
+        },
+        environment: { baseFontSize: 16 },
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'incompatible-property' },
+    });
+  });
+
   const atomic = (
     bindingTarget: BindingTarget,
     authoredSource: string,

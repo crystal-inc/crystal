@@ -161,6 +161,45 @@ describe('setPropertySource', () => {
     expect(graph.getNode(text.id)?.components.valueSources).toBeUndefined();
     await doc.destroy();
   });
+
+  it('returns a structured no-op failure without creating an undo entry', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'property-source-no-op',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const card = createTestNode('rect');
+      card.id = 'card';
+      await doc.atomic('Add card', () => page.sceneGraph.addNode(card));
+      const runner = new WorkspaceActionRunner(doc);
+      await runner.run('Set visibility', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: card.id },
+          bindingTarget: { kind: 'appearance-visibility' },
+          authoredSource: 'false',
+        }),
+      );
+      const undoDepth = doc.undo.undoStackLength;
+
+      const repeated = await runner.run('Repeat visibility', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: card.id },
+          bindingTarget: { kind: 'appearance-visibility' },
+          authoredSource: 'false',
+        }),
+      );
+
+      expect(repeated.ok && repeated.value).toMatchObject({
+        ok: false,
+        error: { code: 'no-op' },
+      });
+      expect(doc.undo.undoStackLength).toBe(undoDepth);
+    } finally {
+      await doc.destroy();
+    }
+  });
   it('atomically stores Sizing source plus Width/Height values and supports undo/redo', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'sizing-property-source-lifecycle',

@@ -147,7 +147,8 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
   'text.typography': { resolvedKind: 'typography' },
   'effect.boxShadow': { resolvedKind: 'boxShadow' },
   'border.all': { resolvedKind: 'border' },
-  'border.color': color,
+  // Per-side border paint is not materialized by the current scene model.
+  'border.color': { resolvedKind: 'color' },
   'border.width': nonNegativeLength,
 } satisfies Record<string, TokenPropertyContractDefinition>);
 
