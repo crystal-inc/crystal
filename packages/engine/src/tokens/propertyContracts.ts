@@ -15,9 +15,7 @@ const number = { resolvedKind: 'number' } as const;
 const color = { resolvedKind: 'color' } as const;
 const string = { resolvedKind: 'string' } as const;
 
-export const TOKEN_PROPERTY_CONTRACTS: Readonly<
-  Record<string, TokenPropertyContractDefinition>
-> = Object.freeze({
+export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
   'geometry.x': number,
   'geometry.y': number,
   'geometry.width': number,
@@ -64,4 +62,4 @@ export const TOKEN_PROPERTY_CONTRACTS: Readonly<
   'border.all': { resolvedKind: 'border' },
   'border.color': color,
   'border.width': number,
-});
+} satisfies Record<string, TokenPropertyContractDefinition>);

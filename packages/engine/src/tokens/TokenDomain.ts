@@ -1,6 +1,6 @@
 import { deepFreeze } from '@repo/shared';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
-import { isValidTokenValue } from './registryCompiler';
+import { isEmptyTokenSource, isValidTokenValue } from './registryCompiler';
 import { resolveVariableValue } from '../variables/resolution';
 import type { Variable } from '../variables/types';
 import type {
@@ -90,11 +90,7 @@ class EngineTokenDomain implements TokenDomain {
     const isEmptyStringValue =
       'source' in input.value &&
       typeof input.value.source === 'string' &&
-      input.value.source.length === 0 &&
-      (input.type === 'string' ||
-        input.type === 'fontFamily' ||
-        input.type === 'asset' ||
-        input.type === 'other');
+      isEmptyTokenSource(input.type, input.value.source);
     if (
       !isEmptyStringValue &&
       resolveVariableValue(input.value, input.type, resolutionContext).kind !==

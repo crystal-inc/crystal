@@ -11,7 +11,10 @@ import type {
   TokenValueFor,
   TokenValueSchema,
 } from './types';
-import type { TokenResolvedKind } from './propertyContracts';
+import type {
+  TokenPropertyContractDefinition,
+  TokenResolvedKind,
+} from './propertyContracts';
 
 type UntrustedTokenValueSchema =
   | Exclude<TokenValueSchema, { readonly kind: 'composite' }>
@@ -48,20 +51,24 @@ export type TokenRegistryDefinitionFor<Type extends TokenType> = Omit<
   readonly appliesTo: readonly import('./types').TokenPropertyTarget[];
 };
 
-export interface CompileTokenRegistryOptions {
-  readonly requireAllTypes?: boolean;
-}
-
 export interface CompiledTokenRegistry {
   readonly definitions: readonly TokenRegistryDefinition[];
   readonly byType: ReadonlyMap<string, TokenRegistryDefinition>;
   readonly byProperty: ReadonlyMap<string, readonly TokenType[]>;
 }
 
-const REQUIRED_TYPE_COUNT = 24;
-
 function fail(type: string, detail: string): never {
   throw new Error(`Token type '${type}': ${detail}`);
+}
+
+export function isEmptyTokenSource(type: string, source: string): boolean {
+  return (
+    source.length === 0 &&
+    (type === 'string' ||
+      type === 'fontFamily' ||
+      type === 'asset' ||
+      type === 'other')
+  );
 }
 
 function validateAuthoredSource(
@@ -69,15 +76,7 @@ function validateAuthoredSource(
   source: string,
   authoring: TokenAuthoringSchema,
 ): boolean {
-  if (
-    source.length === 0 &&
-    (type === 'string' ||
-      type === 'fontFamily' ||
-      type === 'asset' ||
-      type === 'other')
-  ) {
-    return true;
-  }
+  if (isEmptyTokenSource(type, source)) return true;
   const parsed = parseSource(source, type as VariableType);
   if (parsed.kind === 'invalid') return false;
   if (parsed.kind === 'reference') {
@@ -226,7 +225,6 @@ function definitionResolvedKind(
 
 export function compileTokenTypeRegistry(
   definitions: readonly TokenRegistryDefinition[],
-  options: CompileTokenRegistryOptions = {},
 ): CompiledTokenRegistry {
   const byType = new Map<string, TokenRegistryDefinition>();
   for (const definition of definitions) {
@@ -237,14 +235,6 @@ export function compileTokenTypeRegistry(
     if (!definition.iconKey.trim())
       fail(definition.type, 'iconKey must not be empty');
     byType.set(definition.type, definition);
-  }
-
-  if (options.requireAllTypes) {
-    if (byType.size !== REQUIRED_TYPE_COUNT) {
-      throw new Error(
-        `Registry must contain exactly ${REQUIRED_TYPE_COUNT} Token types`,
-      );
-    }
   }
 
   const standardMappings = new Map<string, TokenRegistryDefinition[]>();
@@ -295,7 +285,11 @@ export function compileTokenTypeRegistry(
     }
 
     for (const property of definition.appliesTo) {
-      const contract = TOKEN_PROPERTY_CONTRACTS[property];
+      const contract = (
+        TOKEN_PROPERTY_CONTRACTS as Readonly<
+          Record<string, TokenPropertyContractDefinition>
+        >
+      )[property];
       if (!contract)
         fail(
           definition.type,

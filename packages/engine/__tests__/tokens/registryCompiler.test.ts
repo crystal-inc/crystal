@@ -23,10 +23,7 @@ const primitive = (
 });
 
 describe('compileTokenTypeRegistry', () => {
-  it('rejects missing and duplicate type registrations', () => {
-    expect(() =>
-      compileTokenTypeRegistry([primitive()], { requireAllTypes: true }),
-    ).toThrow(/exactly 24 Token types/);
+  it('rejects duplicate type registrations', () => {
     expect(() => compileTokenTypeRegistry([primitive(), primitive()])).toThrow(
       /duplicate Token type 'number'/,
     );
