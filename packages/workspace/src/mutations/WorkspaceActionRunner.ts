@@ -12,6 +12,10 @@ import {
   createWorkspaceMutationContext,
   type WorkspaceMutationContext,
 } from './WorkspaceMutationContext';
+import {
+  createWorkspaceActionScope,
+  type WorkspaceActionScope,
+} from './WorkspaceActionScope';
 
 export interface WorkspaceActionOrigin extends LocalOrigin {
   readonly kind: 'local';
@@ -34,6 +38,7 @@ export interface WorkspaceActionFailure {
     readonly message: string;
     readonly cause?: unknown;
     readonly rolledBack: boolean;
+    readonly cleanupErrors?: readonly unknown[];
   };
 }
 
@@ -53,6 +58,24 @@ export interface WorkspaceActionRunnerOptions {
 type CommittedListener = (event: WorkspaceActionCommitted) => void;
 
 const activeDocuments = new WeakSet<WorkspaceDoc>();
+const runnerDocuments = new WeakMap<WorkspaceActionRunner, WorkspaceDoc>();
+
+/** @internal Verifies both runtime provenance and exact document ownership. */
+export function isCanonicalWorkspaceActionRunnerFor(
+  runner: unknown,
+  doc: WorkspaceDoc,
+): runner is WorkspaceActionRunner {
+  try {
+    return (
+      runner instanceof WorkspaceActionRunner &&
+      Object.getPrototypeOf(runner) === WorkspaceActionRunner.prototype &&
+      !Object.prototype.hasOwnProperty.call(runner, 'run') &&
+      runnerDocuments.get(runner) === doc
+    );
+  } catch {
+    return false;
+  }
+}
 
 export class WorkspaceActionRunner {
   private readonly debugId = devTraceId('workspace-runner');
@@ -63,6 +86,7 @@ export class WorkspaceActionRunner {
 
   constructor(doc: WorkspaceDoc, options: WorkspaceActionRunnerOptions = {}) {
     this.doc = doc;
+    runnerDocuments.set(this, doc);
     this.ownerId = options.ownerId ?? `workspace-action-runner-${generateId()}`;
     devTrace('workspace-runner.created', () => ({
       runnerId: this.debugId,
@@ -78,7 +102,10 @@ export class WorkspaceActionRunner {
 
   async run<T>(
     label: string,
-    action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
+    action: (
+      mutation: WorkspaceMutationContext,
+      scope: WorkspaceActionScope,
+    ) => T | Promise<T>,
   ): Promise<WorkspaceCommandResult<T>> {
     devTrace('workspace-runner.run.requested', () => ({
       runnerId: this.debugId,
@@ -110,6 +137,7 @@ export class WorkspaceActionRunner {
       label,
     });
     const mutation = createWorkspaceMutationContext(this.doc);
+    const actionScope = createWorkspaceActionScope(origin);
     devTrace('workspace-runner.run.opened', () => ({
       runnerId: this.debugId,
       label,
@@ -125,7 +153,25 @@ export class WorkspaceActionRunner {
           label,
           actionId: origin.actionId,
         }));
-        return action(mutation.context);
+        try {
+          const returned = action(mutation.context, actionScope.scope);
+          if (
+            returned !== null &&
+            (typeof returned === 'object' || typeof returned === 'function') &&
+            typeof (returned as { then?: unknown }).then === 'function'
+          ) {
+            return Promise.resolve(returned).finally(() =>
+              actionScope.closeRegistration(),
+            );
+          }
+          actionScope.closeRegistration();
+          return returned;
+        } catch (cause) {
+          actionScope.closeRegistration();
+          throw cause;
+        }
+      }, {
+        beforeRollback: () => actionScope.runRollbackHandlers(),
       });
     } catch (cause) {
       const atomicError = cause instanceof AtomicError ? cause : undefined;
@@ -145,9 +191,13 @@ export class WorkspaceActionRunner {
             (cause instanceof Error ? cause.message : String(cause)),
           cause: atomicError?.cause ?? cause,
           rolledBack: atomicError?.rolledBack ?? false,
+          ...(atomicError?.cleanupErrors.length
+            ? { cleanupErrors: atomicError.cleanupErrors }
+            : {}),
         },
       };
     } finally {
+      actionScope.discard();
       mutation.close();
       activeDocuments.delete(this.doc);
       devTrace('workspace-runner.run.closed', () => ({

@@ -20,6 +20,14 @@ const E2EBridge =
         })),
       )
     : null;
+const FrontierRenderE2EBridge =
+  import.meta.env.VITE_E2E === 'true'
+    ? lazy(() =>
+        import('@/features/e2e-fixtures/frontier-render/FrontierRenderE2EBridge').then(
+          (module) => ({ default: module.FrontierRenderE2EBridge }),
+        ),
+      )
+    : null;
 
 /** render-core canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
@@ -50,6 +58,11 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
       {E2EBridge ? (
         <Suspense fallback={null}>
           <E2EBridge />
+        </Suspense>
+      ) : null}
+      {FrontierRenderE2EBridge ? (
+        <Suspense fallback={null}>
+          <FrontierRenderE2EBridge />
         </Suspense>
       ) : null}
       <div

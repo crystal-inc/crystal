@@ -38,6 +38,7 @@ import type {
   Variable,
   VariableMode,
 } from "@repo/engine/variables";
+import type { PlaceCandidateRootOperation } from "./candidatePlacementContracts";
 type Fill = CollectionItem<"fills">;
 type Stroke = CollectionItem<"strokes">;
 type Effect = CollectionItem<"effects">;
@@ -234,6 +235,7 @@ export type CandidateVariableModeInput = VariableMode;
 
 export type CandidateOperation =
   | { readonly kind: "insertNode"; readonly node: CandidateNodeInput }
+  | PlaceCandidateRootOperation
   | {
       readonly kind: "updateComponent";
       readonly nodeId: string;
@@ -325,6 +327,7 @@ export const CANDIDATE_OPERATION_KINDS = Object.freeze([
   "createVariableCollection",
   "addVariableMode",
   "setActiveVariableMode",
+  "placeCandidateRoot",
 ] as const);
 
 const CANDIDATE_KIND_SET = new Set<string>(CANDIDATE_OPERATION_KINDS);
@@ -432,6 +435,12 @@ function readEnvelope(
         parentNodeId: optionalId(node?.parentId),
       };
     }
+    case "placeCandidateRoot":
+      return {
+        ...base,
+        targetNodeId: optionalId(value.nodeId),
+        parentNodeId: optionalId(value.parentId),
+      };
     case "createInstance":
       return { ...base, declaresNodeId: optionalId(value.nodeId) };
     case "updateComponent":
@@ -570,6 +579,23 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
     case "insertNode":
       exact(value, ["kind", "node"], label);
       return { kind: value.kind, node: parseNode(value.node, `${label}.node`) };
+    case "placeCandidateRoot":
+      exact(value, ["kind", "nodeId", "parentId", "index", "position"], label);
+      return {
+        kind: value.kind,
+        nodeId: declaredId(value.nodeId, `${label}.nodeId`),
+        parentId:
+          value.parentId === null
+            ? null
+            : declaredId(value.parentId, `${label}.parentId`),
+        index: integer(
+          value.index,
+          `${label}.index`,
+          0,
+          Number.MAX_SAFE_INTEGER,
+        ),
+        position: parsePlacementPosition(value.position, `${label}.position`),
+      };
     case "updateComponent":
       exact(value, ["kind", "nodeId", "patch"], label);
       return {
@@ -684,6 +710,19 @@ function parseOperation(input: unknown, index: number): CandidateOperation {
     default:
       throw new Error(`${label} has unknown operation kind`);
   }
+}
+
+function parsePlacementPosition(
+  input: unknown,
+  label: string,
+): PlaceCandidateRootOperation["position"] {
+  if (input === null) return null;
+  const value = object(input, label);
+  exact(value, ["x", "y"], label);
+  return {
+    x: bounded(value.x, `${label}.x`, -MAX_GEOMETRY_VALUE, MAX_GEOMETRY_VALUE),
+    y: bounded(value.y, `${label}.y`, -MAX_GEOMETRY_VALUE, MAX_GEOMETRY_VALUE),
+  };
 }
 
 function parseNode(input: unknown, label: string): CandidateNodeInput {

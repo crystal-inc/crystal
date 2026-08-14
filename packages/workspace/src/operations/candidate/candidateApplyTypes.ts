@@ -6,7 +6,10 @@ import type { ParsedLiteral, Variable } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../../doc/WorkspacePage';
 import type { WorkspaceActionRunner } from '../../mutations';
+import type { CandidateAuthorityV1 } from './candidateAuthority';
 import type { CandidateOperation } from './candidateOperation';
+import type { PlaceCandidateRootOperation } from './candidatePlacementContracts';
+import type { CandidatePlacementFailureCode } from './candidatePlacementExecution';
 import type { PreparedCandidateInstance } from './createCandidateInstance';
 
 export interface CandidateImmutableResourceContext {
@@ -26,6 +29,12 @@ export interface ApplyCandidateOperationsInput {
   readonly page: WorkspacePage;
   readonly operations: unknown;
   readonly resources: CandidateImmutableResourceContext;
+  /** Closed executor authority; omitted input means `candidate-create`. */
+  readonly authority?: unknown;
+  /** Stable logical identity required by top-level candidate placement. */
+  readonly logicalPageId?: string;
+  /** Parent candidate source map required by source-map patch preconditions. */
+  readonly parentSourceMap?: ReadonlyMap<string, readonly string[]>;
   readonly runner?: WorkspaceActionRunner;
 }
 
@@ -36,7 +45,9 @@ export interface CandidateDiagnostic {
     | 'frozen-definition'
     | 'duplicate-id'
     | 'incompatible-target'
-    | 'apply-failed';
+    | 'authority-violation'
+    | 'apply-failed'
+    | CandidatePlacementFailureCode;
   readonly operationIndex: number | null;
   readonly message: string;
 }
@@ -69,6 +80,13 @@ export interface ValidationPlan {
   readonly finalCollectionModeIds: ReadonlyMap<string, readonly string[]>;
   readonly preparedInstances: ReadonlyMap<number, PreparedCandidateInstance>;
   readonly preparedBindings: ReadonlyMap<number, PreparedCandidateBinding>;
+  readonly placement: {
+    readonly authority: Extract<
+      CandidateAuthorityV1,
+      { mode: 'candidate-place' }
+    >;
+    readonly operations: readonly PlaceCandidateRootOperation[];
+  } | null;
 }
 
 export interface PreparedCandidateBinding {

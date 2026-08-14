@@ -8,6 +8,11 @@ import { COLLECTION_KEYS, type CollectionKey } from "@repo/engine/scene";
 import type { BindingTarget } from "@repo/engine/variables";
 import type { WorkspacePage } from "../../doc/WorkspacePage";
 import { CandidateSemanticError } from "./candidateApplyTypes";
+import {
+  isTouchableNodeId,
+  mutableRegionOfAuthority,
+  type CandidateAuthorityV1,
+} from "./candidateAuthority";
 import type {
   CandidateOperation,
   CandidateOperationEnvelope,
@@ -56,9 +61,9 @@ export function undeclaredTargetError(
  * snapshot parses on the commit thread just to be rejected at entry 0.
  *
  * The full pass re-checks all of this against its richer state; this is a
- * cost gate, not a replacement. An envelope whose id is not a usable string
- * ends the pass — the body parse owns the canonical message for a malformed
- * field, and every entry before it has already been checked.
+ * cost gate, not a replacement. An envelope whose id is not a usable string is
+ * skipped so later entries are still checked; body parsing retains ownership
+ * of the canonical malformed-field diagnostic.
  */
 /** Kinds that mutate an existing node and therefore must name a declared one. */
 const NODE_TARGETING_CANDIDATE_KINDS: ReadonlySet<CandidateOperation["kind"]> =
@@ -78,13 +83,20 @@ export function assertCandidateReferenceOrder(
   envelopes: readonly CandidateOperationEnvelope[],
   graph: WorkspacePage["sceneGraph"],
   resources: Pick<ValidatedImmutableContext, "nodeIds">,
+  authority: CandidateAuthorityV1,
 ): void {
   const declared = new Set<string>();
+  const mutable = mutableRegionOfAuthority(authority);
+  const resolvable = (id: string): boolean =>
+    isTouchableNodeId(id, declared, mutable);
   for (const envelope of envelopes) {
     const { index } = envelope;
     if (envelope.kind === "insertNode" || envelope.kind === "createInstance") {
-      if (envelope.declaresNodeId === null) return;
-      if (declared.has(envelope.declaresNodeId) || graph.getNode(envelope.declaresNodeId)) {
+      if (envelope.declaresNodeId === null) continue;
+      if (
+        declared.has(envelope.declaresNodeId) ||
+        graph.getNode(envelope.declaresNodeId)
+      ) {
         throw new CandidateSemanticError(
           "duplicate-id",
           index,
@@ -93,7 +105,7 @@ export function assertCandidateReferenceOrder(
       }
     }
     if (envelope.kind === "insertNode" && envelope.parentNodeId !== null) {
-      if (!declared.has(envelope.parentNodeId)) {
+      if (!resolvable(envelope.parentNodeId)) {
         throw new CandidateSemanticError(
           "invalid-reference",
           index,
@@ -102,8 +114,8 @@ export function assertCandidateReferenceOrder(
       }
     }
     if (NODE_TARGETING_CANDIDATE_KINDS.has(envelope.kind)) {
-      if (envelope.targetNodeId === null) return;
-      if (!declared.has(envelope.targetNodeId)) {
+      if (envelope.targetNodeId === null) continue;
+      if (!resolvable(envelope.targetNodeId)) {
         throw undeclaredTargetError(envelope.targetNodeId, index, resources);
       }
     }

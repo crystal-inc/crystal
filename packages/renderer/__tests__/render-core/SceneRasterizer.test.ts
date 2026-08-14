@@ -1,0 +1,978 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import {
+  createNativeSceneResourceBundle,
+  encodeNativeSceneSnapshot,
+  hashNativeSceneResourceEntry,
+  hashNativeSceneSnapshot,
+  NativeSceneResourceDecodeLimitError,
+} from '@repo/engine/serialization';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { preflightSceneRasterizerRequest } from '../../src';
+import { CANDIDATE_RENDER_LIMITS } from '../../src/render-core/candidateRenderLimits';
+
+function validRequest() {
+  const graph = createStandaloneSceneGraph();
+  const root = createNode('frame');
+  root.id = 'root';
+  root.name = 'root';
+  graph.addNode(root);
+  const child = createNode('rect');
+  child.id = 'child';
+  child.name = 'child';
+  graph.addNode(child, 'root');
+  const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+  const resources = createNativeSceneResourceBundle({
+    schemaVersion: 1,
+    fonts: [],
+    images: [],
+    variableSets: [],
+    variableModes: [],
+    variableCollections: [],
+    activeVariableModes: [],
+  });
+  return {
+    materialization: {
+      snapshot,
+      resources,
+      snapshotHash: hashNativeSceneSnapshot(snapshot),
+    },
+    viewport: {
+      scale: 2,
+      width: 100,
+      height: 50,
+      contentsOnly: true,
+      background: { kind: 'transparent' as const },
+      maxOutputBytes: 1_024,
+    },
+  };
+}
+
+describe('preflightSceneRasterizerRequest', () => {
+  it('prepares and owns a valid materialization while defaulting to snapshot root order', () => {
+    const request = validRequest();
+
+    const result = preflightSceneRasterizerRequest(request);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.selection.rootIds).toEqual(['root']);
+    expect(result.value.nodeIds).toEqual(['child', 'root']);
+    expect(result.value.timeoutMs).toBe(10_000);
+    expect(result.value.snapshotHash).toBe(
+      hashNativeSceneSnapshot(request.materialization.snapshot),
+    );
+    expect(Object.isFrozen(result.value)).toBe(true);
+    expect(result.value.snapshot).not.toBe(request.materialization.snapshot);
+    expect(result.value.resources).not.toBe(request.materialization.resources);
+  });
+
+  it('preserves explicit root order and rejects duplicate, foreign, empty, and oversized selections', () => {
+    const graph = createStandaloneSceneGraph();
+    for (const id of ['root-a', 'root-b']) {
+      const root = createNode('frame');
+      root.id = id;
+      root.name = id;
+      graph.addNode(root);
+    }
+    const snapshot = encodeNativeSceneSnapshot(graph, ['root-a', 'root-b']);
+    const base = validRequest();
+    base.materialization.snapshot = snapshot;
+    base.materialization.snapshotHash = hashNativeSceneSnapshot(snapshot);
+
+    const ordered = preflightSceneRasterizerRequest({
+      ...base,
+      selection: { rootIds: ['root-b', 'root-a'] },
+    });
+    expect(ordered.ok).toBe(true);
+    if (ordered.ok)
+      expect(ordered.value.selection.rootIds).toEqual(['root-b', 'root-a']);
+
+    for (const rootIds of [
+      [],
+      ['root-a', 'root-a'],
+      ['foreign'],
+      [''],
+    ]) {
+      const result = preflightSceneRasterizerRequest({
+        ...base,
+        selection: { rootIds },
+      });
+      expect(result.ok, JSON.stringify(rootIds)).toBe(false);
+    }
+
+    const oversized = preflightSceneRasterizerRequest({
+      ...base,
+      selection: { rootIds: Array(33).fill('root-a') },
+    });
+    expect(oversized).toMatchObject({
+      ok: false,
+      error: { kind: 'resource-limit', limit: 'root-count', actual: 33 },
+    });
+  });
+
+  it('verifies the semantic snapshot hash before selection traversal and distinguishes it from PNG hashing', () => {
+    const request = validRequest();
+    request.materialization.snapshotHash = `sha256:${'0'.repeat(64)}`;
+
+    const result = preflightSceneRasterizerRequest({
+      ...request,
+      selection: { rootIds: ['foreign'] },
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'snapshot-hash-mismatch',
+        expected: `sha256:${'0'.repeat(64)}`,
+        actual: hashNativeSceneSnapshot(request.materialization.snapshot),
+      },
+    });
+    const source = readFileSync('src/render-core/SceneRasterizer.ts', 'utf8');
+    expect(source).not.toMatch(/decodeNativeSceneSnapshot/);
+    expect(source).toMatch(/hashNativeSceneSnapshot/);
+  });
+
+  it('accepts gradient-stop-id equivalence under the shared semantic snapshot hash', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('rect', {
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'linear-gradient',
+              stops: [
+                {
+                  id: 'stop-a',
+                  position: 0,
+                  color: { r: 1, g: 0, b: 0, a: 1 },
+                },
+                {
+                  id: 'stop-b',
+                  position: 1,
+                  color: { r: 0, g: 0, b: 1, a: 1 },
+                },
+              ],
+              angle: 45,
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    root.id = 'gradient';
+    root.name = 'gradient';
+    graph.addNode(root);
+    const original = encodeNativeSceneSnapshot(graph, ['gradient']);
+    const equivalent = JSON.parse(JSON.stringify(original));
+    equivalent.nodes[0].components.fills.fills[0].paint.stops[0].id = 'other-a';
+    equivalent.nodes[0].components.fills.fills[0].paint.stops[1].id = 'other-b';
+    const request = validRequest();
+    request.materialization.snapshot = equivalent;
+    request.materialization.snapshotHash = hashNativeSceneSnapshot(original);
+
+    const result = preflightSceneRasterizerRequest(request);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.snapshotHash).toBe(hashNativeSceneSnapshot(original));
+  });
+
+  it('rejects missing or malformed hashes with a stable field', () => {
+    const malformed = validRequest() as unknown as {
+      materialization: Record<string, unknown>;
+      viewport: unknown;
+    };
+    malformed.materialization.snapshotHash = 'ABC';
+    expect(preflightSceneRasterizerRequest(malformed)).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'invalid-input',
+        field: 'request.materialization.snapshotHash',
+      },
+    });
+    delete malformed.materialization.snapshotHash;
+    expect(preflightSceneRasterizerRequest(malformed)).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'invalid-input',
+        field: 'request.materialization.snapshotHash',
+      },
+    });
+  });
+
+  it('rejects a malformed hash before walking bounded snapshot entries', () => {
+    const request = validRequest();
+    const bulkOwnKeys = vi.fn(() => {
+      throw new Error('bulk snapshot walk must not run');
+    });
+    const nodes = new Proxy(request.materialization.snapshot.nodes, {
+      ownKeys: bulkOwnKeys,
+    });
+
+    const result = preflightSceneRasterizerRequest({
+      ...request,
+      materialization: {
+        ...request.materialization,
+        snapshot: { ...request.materialization.snapshot, nodes },
+        snapshotHash: 'not-a-digest',
+      },
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'invalid-input',
+        field: 'request.materialization.snapshotHash',
+      },
+    });
+    expect(bulkOwnKeys).not.toHaveBeenCalled();
+  });
+
+  it('rejects accessors, symbols, exotic prototypes, reflection traps, sparse arrays, and array extras without coercion', () => {
+    const materializationGetter = vi.fn(() => {
+      throw new Error('getter must not run');
+    });
+    const accessorRequest: Record<string, unknown> = {
+      viewport: validRequest().viewport,
+    };
+    Object.defineProperty(accessorRequest, 'materialization', {
+      enumerable: true,
+      get: materializationGetter,
+    });
+    expect(preflightSceneRasterizerRequest(accessorRequest)).toMatchObject({
+      ok: false,
+      error: { kind: 'invalid-input', field: 'request.materialization' },
+    });
+    expect(materializationGetter).not.toHaveBeenCalled();
+
+    const withSymbol = validRequest();
+    Object.defineProperty(withSymbol, Symbol('extra'), {
+      enumerable: true,
+      value: true,
+    });
+    expect(preflightSceneRasterizerRequest(withSymbol).ok).toBe(false);
+
+    const exotic = Object.assign(Object.create({ inherited: true }), validRequest());
+    expect(preflightSceneRasterizerRequest(exotic).ok).toBe(false);
+
+    const traps = {
+      ownKeys: vi.fn(() => {
+        throw new Error('proxy trap must not escape');
+      }),
+    } satisfies ProxyHandler<ReturnType<typeof validRequest>>;
+    const proxy = new Proxy(validRequest(), traps);
+    expect(preflightSceneRasterizerRequest(proxy)).toMatchObject({
+      ok: false,
+      error: { kind: 'invalid-input' },
+    });
+
+    const sparse = validRequest();
+    const sparseRoots = new Array<string>(1);
+    expect(
+      preflightSceneRasterizerRequest({
+        ...sparse,
+        selection: { rootIds: sparseRoots },
+      }),
+    ).toMatchObject({ ok: false, error: { kind: 'invalid-input' } });
+
+    const extraRoots = ['root'];
+    Object.defineProperty(extraRoots, 'extra', { enumerable: true, value: 1 });
+    expect(
+      preflightSceneRasterizerRequest({
+        ...validRequest(),
+        selection: { rootIds: extraRoots },
+      }),
+    ).toMatchObject({ ok: false, error: { kind: 'invalid-input' } });
+  });
+
+  it('works without Node proxy detection and snapshots a stable transparent proxy without aliasing', () => {
+    const runtimeProcess = globalThis.process;
+    vi.stubGlobal('process', undefined);
+    try {
+      const request = validRequest();
+      request.materialization.snapshot = JSON.parse(
+        JSON.stringify(request.materialization.snapshot),
+      );
+      const result = preflightSceneRasterizerRequest(new Proxy(request, {}));
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      request.viewport.scale = 4;
+      (request.materialization.snapshot.nodes[0]! as { name: string }).name =
+        'mutated';
+      expect(result.value.viewport.scale).toBe(2);
+      expect(result.value.snapshot.nodes[0]?.name).toBe('root');
+      expect(result.value.snapshot).not.toBe(request.materialization.snapshot);
+    } finally {
+      vi.stubGlobal('process', runtimeProcess);
+    }
+  });
+
+  it('never accepts a shape-shifting resource proxy that changes after validation', () => {
+    const request = validRequest();
+    const validResources = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [{
+        id: 'font',
+        family: 'Shape Shift',
+        weight: 400,
+        style: 'normal',
+        bytes: [1, 2, 3],
+      }],
+      images: [],
+      variableSets: [],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    });
+    const shiftedFonts = [{
+      ...validResources.fonts[0]!,
+      contentHash: `sha256:${'0'.repeat(64)}`,
+    }];
+    let fontReads = 0;
+    const mutableResources = JSON.parse(JSON.stringify(validResources));
+    const resources = new Proxy(mutableResources, {
+      get: (target, key, receiver) => {
+        if (key === 'fonts' && ++fontReads >= 4) return shiftedFonts;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+
+    const result = preflightSceneRasterizerRequest({
+      ...request,
+      materialization: { ...request.materialization, resources },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.resources.fonts[0]?.contentHash).toBe(
+      validResources.fonts[0]?.contentHash,
+    );
+  });
+
+  it('does not trust forged decoder-limit errors thrown by hostile resource reflection', () => {
+    const validResources = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [],
+      images: [],
+      variableSets: [{ id: 'set', name: 'Set', variables: {} }],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    });
+    const plausible = new NativeSceneResourceDecodeLimitError(
+      'binary-resource-count',
+      513,
+      512,
+    );
+    const malformed = new NativeSceneResourceDecodeLimitError(
+      'binary-resource-bytes',
+      1,
+      0,
+    );
+    Object.assign(malformed as unknown as Record<string, unknown>, {
+      actual: 'forged',
+      maximum: Number.NaN,
+    });
+
+    for (const forged of [plausible, malformed]) {
+      const variables = new Proxy({}, {
+        ownKeys: () => {
+          throw forged;
+        },
+      });
+      const request = validRequest();
+      request.materialization.resources = {
+        ...validResources,
+        variableSets: [{ ...validResources.variableSets[0]!, variables }],
+      };
+
+      expect(preflightSceneRasterizerRequest(request)).toMatchObject({
+        ok: false,
+        error: { kind: 'invalid-input', field: 'request' },
+      });
+    }
+  });
+
+  it('maps clone-phase candidate resource limits before allocating the crossing array', () => {
+    const request = validRequest();
+    const validResources = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [{
+        id: 'font',
+        family: 'Guarded',
+        weight: 400,
+        style: 'normal',
+        bytes: [1],
+      }],
+      images: [],
+      variableSets: [],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    });
+    const mutableResources = JSON.parse(JSON.stringify(validResources));
+    const shifted = {
+      fonts: mutableResources.fonts,
+      images: new Array(512).fill(null),
+    };
+    const descriptorReads = new Map<PropertyKey, number>();
+    const resources = new Proxy(mutableResources, {
+      getOwnPropertyDescriptor: (target, key) => {
+        const reads = (descriptorReads.get(key) ?? 0) + 1;
+        descriptorReads.set(key, reads);
+        const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+        if (
+          descriptor &&
+          'value' in descriptor &&
+          reads >= 4 &&
+          (key === 'fonts' || key === 'images')
+        ) {
+          return { ...descriptor, value: shifted[key] };
+        }
+        return descriptor;
+      },
+    });
+    const NativeArray = globalThis.Array;
+    const crossingAllocations = vi.fn();
+    const InstrumentedArray = new Proxy(NativeArray, {
+      construct: (target, argumentsList, newTarget) => {
+        if (argumentsList.length === 1 && argumentsList[0] === 512) {
+          crossingAllocations();
+        }
+        return Reflect.construct(target, argumentsList, newTarget);
+      },
+    });
+    vi.stubGlobal('Array', InstrumentedArray);
+    try {
+      const result = preflightSceneRasterizerRequest({
+        ...request,
+        materialization: { ...request.materialization, resources },
+      });
+
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          kind: 'resource-limit',
+          limit: 'resource-count',
+          actual: 513,
+          maximum: 512,
+        },
+      });
+      expect(crossingAllocations).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal('Array', NativeArray);
+    }
+  });
+
+  it('rechecks parsed snapshot root counts and derives omitted selection from parsed roots', () => {
+    const graph = createStandaloneSceneGraph();
+    const rootIds = Array.from({ length: 33 }, (_, index) => `root-${index}`);
+    for (const id of rootIds) {
+      const root = createNode('frame');
+      root.id = id;
+      root.name = id;
+      graph.addNode(root);
+    }
+    const fullSnapshot = encodeNativeSceneSnapshot(graph, rootIds);
+    const mutableSnapshot = JSON.parse(JSON.stringify(fullSnapshot));
+    const descriptorReads = new Map<PropertyKey, number>();
+    const snapshot = new Proxy(mutableSnapshot, {
+      getOwnPropertyDescriptor: (target, key) => {
+        const reads = (descriptorReads.get(key) ?? 0) + 1;
+        descriptorReads.set(key, reads);
+        const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
+        if (
+          descriptor &&
+          'value' in descriptor &&
+          key === 'rootIds' &&
+          reads < 4
+        ) {
+          return { ...descriptor, value: ['root-0'] };
+        }
+        return descriptor;
+      },
+    });
+    const request = validRequest();
+
+    const result = preflightSceneRasterizerRequest({
+      ...request,
+      materialization: {
+        ...request.materialization,
+        snapshot,
+        snapshotHash: hashNativeSceneSnapshot(fullSnapshot),
+      },
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'resource-limit',
+        limit: 'root-count',
+        actual: 33,
+        maximum: 32,
+      },
+    });
+  });
+
+  it('rechecks owned codec resource counts and bytes independently of decoder guards', async () => {
+    const request = validRequest();
+    const emptyResources = request.materialization.resources;
+    let decodedResources: unknown = emptyResources;
+    vi.resetModules();
+    vi.doMock('@repo/engine/serialization', async (importOriginal) => {
+      const actual = await importOriginal<
+        typeof import('@repo/engine/serialization')
+      >();
+      return {
+        ...actual,
+        decodeNativeSceneResourceBundle: () => decodedResources,
+      };
+    });
+    try {
+      const { preflightSceneRasterizerRequest: isolatedPreflight } =
+        await import('../../src/render-core/SceneRasterizer');
+      decodedResources = {
+        ...emptyResources,
+        fonts: new Array(513).fill(null),
+      };
+      expect(isolatedPreflight(request)).toMatchObject({
+        ok: false,
+        error: {
+          kind: 'resource-limit',
+          limit: 'resource-count',
+          actual: 513,
+          maximum: 512,
+        },
+      });
+
+      decodedResources = {
+        ...emptyResources,
+        fonts: [{ bytes: new Array(64 * 1024 * 1024 + 1) }],
+      };
+      expect(isolatedPreflight(request)).toMatchObject({
+        ok: false,
+        error: {
+          kind: 'resource-limit',
+          limit: 'input-resource-bytes',
+          actual: 64 * 1024 * 1024 + 1,
+          maximum: 64 * 1024 * 1024,
+        },
+      });
+    } finally {
+      vi.doUnmock('@repo/engine/serialization');
+      vi.resetModules();
+    }
+  });
+
+  it('returns cancellation after O(1) envelope checks without walking hostile nested scene data', () => {
+    const request = validRequest();
+    const snapshot = JSON.parse(JSON.stringify(request.materialization.snapshot));
+    const nameGetter = vi.fn(() => {
+      throw new Error('nested getter must not run');
+    });
+    Object.defineProperty(snapshot.nodes[0], 'name', {
+      enumerable: true,
+      get: nameGetter,
+    });
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = preflightSceneRasterizerRequest({
+      ...request,
+      materialization: { ...request.materialization, snapshot },
+      signal: controller.signal,
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { kind: 'cancelled' },
+    });
+    expect(nameGetter).not.toHaveBeenCalled();
+  });
+
+  it('retains the genuine signal identity while owning every accepted DTO and byte array', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('text');
+    root.id = 'root';
+    root.name = 'root';
+    root.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'selected', marks: [] }] },
+    ]);
+    graph.addNode(root);
+    const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+    const resources = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [
+        {
+          id: 'font',
+          family: 'Inter',
+          weight: 400,
+          style: 'normal',
+          bytes: [1, 2, 3],
+        },
+      ],
+      images: [],
+      variableSets: [],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    });
+    const mutableSnapshot = JSON.parse(JSON.stringify(snapshot));
+    const mutableResources = JSON.parse(JSON.stringify(resources));
+    const selection = { rootIds: ['root'] };
+    const controller = new AbortController();
+    const request = {
+      ...validRequest(),
+      materialization: {
+        snapshot: mutableSnapshot,
+        resources: mutableResources,
+        snapshotHash: hashNativeSceneSnapshot(snapshot),
+      },
+      selection,
+      signal: controller.signal,
+    };
+
+    const result = preflightSceneRasterizerRequest(request);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    mutableSnapshot.nodes[0].name = 'mutated';
+    mutableResources.fonts[0].bytes[0] = 255;
+    selection.rootIds[0] = 'mutated';
+    expect(result.value.snapshot.nodes[0]?.name).toBe('root');
+    expect(result.value.resources.fonts[0]?.bytes).toEqual([1, 2, 3]);
+    expect(result.value.selection.rootIds).toEqual(['root']);
+    expect(result.value.signal).toBe(controller.signal);
+    expect(Object.isFrozen(controller.signal)).toBe(false);
+    expect(Object.isFrozen(result.value.selection.rootIds)).toBe(true);
+    expect(Object.isFrozen(result.value.viewport.background)).toBe(true);
+  });
+
+  it('copies each selected raw resource byte array exactly once', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('text');
+    root.id = 'root';
+    root.name = 'root';
+    root.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'selected', marks: [] }] },
+    ]);
+    graph.addNode(root);
+    const imageId = 'a'.repeat(40);
+    const image = createNode('image', {
+      image: { src: imageId, fit: 'contain' },
+    });
+    image.id = 'image';
+    image.name = 'image';
+    graph.addNode(image, 'root');
+    const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+    const request = validRequest();
+    request.materialization.snapshot = snapshot;
+    request.materialization.snapshotHash = hashNativeSceneSnapshot(snapshot);
+    const fontByteLength = 257;
+    const imageByteLength = 263;
+    request.materialization.resources = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [{
+        id: 'font',
+        family: 'Inter',
+        weight: 400,
+        style: 'normal',
+        bytes: new Array(fontByteLength).fill(7),
+      }],
+      images: [{
+        id: imageId,
+        mimeType: 'image/png',
+        width: 1,
+        height: 1,
+        bytes: new Array(imageByteLength).fill(11),
+      }],
+      variableSets: [],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    });
+    const NativeArray = globalThis.Array;
+    const NativeUint8Array = globalThis.Uint8Array;
+    const matchingArrayAllocations = vi.fn();
+    const matchingTypedArrayAllocations = vi.fn();
+    const byteLengths = new Set([fontByteLength, imageByteLength]);
+    const InstrumentedArray = new Proxy(NativeArray, {
+      construct: (target, argumentsList, newTarget) => {
+        if (
+          argumentsList.length === 1 &&
+          typeof argumentsList[0] === 'number' &&
+          byteLengths.has(argumentsList[0])
+        ) {
+          matchingArrayAllocations(argumentsList[0]);
+        }
+        return Reflect.construct(target, argumentsList, newTarget);
+      },
+    });
+    const InstrumentedUint8Array = new Proxy(NativeUint8Array, {
+      construct: (target, argumentsList, newTarget) => {
+        const input = argumentsList[0];
+        const inputLength =
+          typeof input === 'number'
+            ? input
+            : Array.isArray(input)
+              ? input.length
+              : ArrayBuffer.isView(input)
+                ? input.byteLength
+                : undefined;
+        if (inputLength !== undefined && byteLengths.has(inputLength))
+          matchingTypedArrayAllocations(inputLength);
+        return Reflect.construct(target, argumentsList, newTarget);
+      },
+    });
+    vi.stubGlobal('Array', InstrumentedArray);
+    vi.stubGlobal('Uint8Array', InstrumentedUint8Array);
+    try {
+      const result = preflightSceneRasterizerRequest(request);
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(matchingArrayAllocations.mock.calls).toEqual([[257], [263]]);
+      expect(matchingTypedArrayAllocations).not.toHaveBeenCalled();
+      expect(result.value.resources.fonts[0]!.bytes).not.toBe(
+        request.materialization.resources.fonts[0]!.bytes,
+      );
+      expect(result.value.resources.images[0]!.bytes).not.toBe(
+        request.materialization.resources.images[0]!.bytes,
+      );
+      expect(result.value.selectedResources.fonts[0]!.bytes).toBe(
+        result.value.resources.fonts[0]!.bytes,
+      );
+      expect(result.value.selectedResources.images[0]!.bytes).toBe(
+        result.value.resources.images[0]!.bytes,
+      );
+    } finally {
+      vi.stubGlobal('Array', NativeArray);
+      vi.stubGlobal('Uint8Array', NativeUint8Array);
+    }
+  });
+
+  it('enforces viewport, wall-time, resource-count, and raw byte limits before codec work', () => {
+    const cases: Array<
+      readonly [string, (request: ReturnType<typeof validRequest>) => void]
+    > = [
+      ['scale', (request) => (request.viewport.scale = 9)],
+      ['dimension', (request) => (request.viewport.width = 8_192)],
+      [
+        'pixel-count',
+        (request) => {
+          request.viewport.scale = 1;
+          request.viewport.width = 8_001;
+          request.viewport.height = 8_000;
+        },
+      ],
+      ['output-bytes', (request) => (request.viewport.maxOutputBytes = 0)],
+      ['wall-time', (request) => Object.assign(request, { timeoutMs: 30_001 })],
+    ];
+    for (const [limit, mutate] of cases) {
+      const request = validRequest();
+      mutate(request);
+      expect(preflightSceneRasterizerRequest(request), limit).toMatchObject({
+        ok: false,
+        error: { kind: 'resource-limit', limit },
+      });
+    }
+
+    const tooManyResources = validRequest();
+    tooManyResources.materialization.resources = {
+      ...tooManyResources.materialization.resources,
+      images: Array(513).fill(null),
+    } as never;
+    expect(preflightSceneRasterizerRequest(tooManyResources)).toMatchObject({
+      ok: false,
+      error: { kind: 'resource-limit', limit: 'resource-count', actual: 513 },
+    });
+
+    const hugeBytes = validRequest();
+    hugeBytes.materialization.resources = {
+      schemaVersion: 1,
+      fonts: [0, 1, 2, 3].map((index) => ({
+        id: `font-${index}`,
+        family: `Family ${index}`,
+        weight: 400,
+        style: 'normal',
+        bytes: new Array(20 * 1024 * 1024),
+        contentHash: `sha256:${'0'.repeat(64)}`,
+      })),
+      images: [],
+      variableSets: [],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    } as never;
+    expect(preflightSceneRasterizerRequest(hugeBytes)).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'resource-limit',
+        limit: 'input-resource-bytes',
+        actual: 80 * 1024 * 1024,
+        maximum: 64 * 1024 * 1024,
+      },
+    });
+  });
+
+  it('preserves codec rejection for content hashes, duplicate ids/tuples, MIME types, and styles', () => {
+    const duplicateTuple = validRequest();
+    duplicateTuple.materialization.resources = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [
+        { id: 'a', family: 'Inter', weight: 400, style: 'normal', bytes: [1] },
+        { id: 'b', family: 'Inter', weight: 400, style: 'normal', bytes: [2] },
+      ],
+      images: [],
+      variableSets: [],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    });
+    expect(preflightSceneRasterizerRequest(duplicateTuple)).toMatchObject({
+      ok: false,
+      error: { kind: 'invalid-input' },
+    });
+
+    const badHash = validRequest();
+    const resource = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [],
+      images: [
+        {
+          id: 'image',
+          mimeType: 'image/png',
+          width: 1,
+          height: 1,
+          bytes: [1],
+        },
+      ],
+      variableSets: [],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    });
+    const mutableResource = JSON.parse(JSON.stringify(resource));
+    mutableResource.images[0].bytes[0] = 2;
+    badHash.materialization.resources = mutableResource;
+    expect(preflightSceneRasterizerRequest(badHash)).toMatchObject({
+      ok: false,
+      error: { kind: 'invalid-input' },
+    });
+
+    const badMime = JSON.parse(JSON.stringify(resource));
+    badMime.images[0].mimeType = 'image/gif';
+    const mimeRequest = validRequest();
+    mimeRequest.materialization.resources = badMime;
+    expect(preflightSceneRasterizerRequest(mimeRequest)).toMatchObject({
+      ok: false,
+      error: { kind: 'invalid-input' },
+    });
+
+    const badStyle = JSON.parse(
+      JSON.stringify(duplicateTuple.materialization.resources),
+    );
+    badStyle.fonts[0].style = 'oblique';
+    const styleRequest = validRequest();
+    styleRequest.materialization.resources = badStyle;
+    expect(preflightSceneRasterizerRequest(styleRequest)).toMatchObject({
+      ok: false,
+      error: { kind: 'invalid-input' },
+    });
+
+    const duplicateIds = JSON.parse(
+      JSON.stringify(
+        createNativeSceneResourceBundle({
+          schemaVersion: 1,
+          fonts: [],
+          images: [
+            {
+              id: 'a',
+              mimeType: 'image/png',
+              width: 1,
+              height: 1,
+              bytes: [1],
+            },
+            {
+              id: 'b',
+              mimeType: 'image/png',
+              width: 1,
+              height: 1,
+              bytes: [2],
+            },
+          ],
+          variableSets: [],
+          variableModes: [],
+          variableCollections: [],
+          activeVariableModes: [],
+        }),
+      ),
+    );
+    duplicateIds.images[1].id = 'a';
+    const { contentHash: _oldHash, ...duplicatePayload } =
+      duplicateIds.images[1];
+    duplicateIds.images[1].contentHash = hashNativeSceneResourceEntry(
+      'image',
+      duplicatePayload,
+    );
+    const duplicateIdRequest = validRequest();
+    duplicateIdRequest.materialization.resources = duplicateIds;
+    expect(preflightSceneRasterizerRequest(duplicateIdRequest)).toMatchObject({
+      ok: false,
+      error: { kind: 'invalid-input' },
+    });
+  });
+
+  it('accepts current polygon, star, and radial-shape schemas', () => {
+    const graph = createStandaloneSceneGraph();
+    const polygon = createNode('polygon');
+    polygon.id = 'polygon';
+    polygon.name = 'polygon';
+    graph.addNode(polygon);
+    graph.updateComponent('polygon', 'radialShape', { pointCount: 7 });
+    const star = createNode('star');
+    star.id = 'star';
+    star.name = 'star';
+    graph.addNode(star);
+    graph.updateComponent('star', 'radialShape', {
+      pointCount: 9,
+      innerRatio: 0.35,
+    });
+    const snapshot = encodeNativeSceneSnapshot(graph, ['polygon', 'star']);
+    const request = validRequest();
+    request.materialization.snapshot = snapshot;
+    request.materialization.snapshotHash = hashNativeSceneSnapshot(snapshot);
+
+    const result = preflightSceneRasterizerRequest(request);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.nodeIds).toEqual(['polygon', 'star']);
+  });
+
+  it('completes preflight for a prebuilt 10,000-node materialization inside the default wall-time contract', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('frame');
+    root.id = 'root';
+    root.name = 'root';
+    graph.addNode(root);
+    for (let index = 1; index < 10_000; index += 1) {
+      const child = createNode('rect');
+      child.id = `node-${index.toString().padStart(5, '0')}`;
+      child.name = child.id;
+      graph.addNode(child, 'root');
+    }
+    const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+    const request = validRequest();
+    request.materialization.snapshot = snapshot;
+    request.materialization.snapshotHash = hashNativeSceneSnapshot(snapshot);
+
+    const start = performance.now();
+    const result = preflightSceneRasterizerRequest(request);
+    const elapsedMs = performance.now() - start;
+    expect(result.ok).toBe(true);
+    expect(elapsedMs).toBeLessThan(CANDIDATE_RENDER_LIMITS.defaultWallTimeMs);
+  }, 60_000);
+});

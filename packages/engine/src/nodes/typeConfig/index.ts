@@ -30,6 +30,7 @@ export {
   isAutoFittingContainer,
   getAutoFitPadding,
   isTextEditable,
+  canParentAcceptAnyChild,
   canAcceptChild,
   canAcceptChildInGraph,
   canNodeTypeCarryComponent,

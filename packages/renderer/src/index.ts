@@ -57,6 +57,72 @@ export {
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
 export type { RenderCoreHost } from './render-core/RenderCoreHost';
+export {
+  createFrozenSceneResourceSource,
+  type FrozenSceneFontResourceV1,
+  type FrozenSceneImageResourceV1,
+  type FrozenSceneResourceSourceV1,
+  type SceneFontKeyV1,
+} from './render-core/SceneResourceSource';
+export {
+  collectSceneResources,
+  type CollectedSceneResourcesV1,
+  type SceneResourceCollectionDiagnosticV1,
+  type SceneResourceReferenceV1,
+} from './render-core/collectSceneResources';
+export type {
+  CandidateRasterizerFailureV1,
+  CandidateRenderDegradationV1,
+  CandidateRenderDiagnosticV1,
+  CandidateRendererIdentityV1,
+  CandidateRenderReadinessFailureV1,
+  CandidateRenderRequiredResourceV1,
+  CandidateRenderResourceAcknowledgementV1,
+  CandidateRenderRootSelectionV1,
+  CandidateRenderSettleBudgetV1,
+  CandidateRenderSettleEvidenceV1,
+  CanonicalMaterializationForRenderV1,
+} from './render-core/candidateRenderContracts';
+export {
+  preflightSceneRasterizerRequest,
+  type PreparedSceneRasterizerRequestV1,
+  type PreflightSceneRasterizerResultV1,
+  type SceneRasterizerArtifactV1,
+  type SceneRasterizerBackgroundV1,
+  type SceneRasterizerBoundaryFailureV1,
+  type SceneRasterizerRequestV1,
+  type SceneRasterizerResultV1,
+  type SceneRasterizerViewportV1,
+} from './render-core/SceneRasterizer';
+export {
+  createSceneRasterizer,
+  type SceneRasterizerV1,
+} from './render-core/createSceneRasterizer';
+export type {
+  SceneRasterizerApplySnapshotInputV1,
+  SceneRasterizerApplySnapshotResultV1,
+  SceneRasterizerCaptureV1,
+  SceneRasterizerComposeResultV1,
+  SceneRasterizerHostFactoryV1,
+  SceneRasterizerHostReadinessV1,
+  SceneRasterizerHostSessionV1,
+  SceneRasterizerOrderedRootExportV1,
+  SceneRasterizerRegisterResourcesInputV1,
+  SceneRasterizerRootBoundsV1,
+  SceneRasterizerSettleRenderInputV1,
+} from './render-core/candidateRenderHost';
+export {
+  CANDIDATE_RENDER_LIMITS,
+  isCandidateDimensionWithinLimits,
+  isCandidateOutputBytesWithinLimits,
+  isCandidatePixelCountWithinLimits,
+  isCandidateRootCountWithinLimits,
+  isCandidateResourceBudgetWithinLimits,
+  isCandidateScaleWithinLimits,
+  isCandidateScaledDimensionWithinLimits,
+  isCandidateScaledPixelCountWithinLimits,
+  isCandidateWallTimeWithinLimits,
+} from './render-core/candidateRenderLimits';
 // Raster-export channel (X2 → Phase-7 export layer E). `RenderCoreCanvasEngine
 // .getExportChannel()` returns an `ExportChannel`; the host registers it into its
 // export seam. `RenderCoreExportExports` is the wasm-export shape the host injects
