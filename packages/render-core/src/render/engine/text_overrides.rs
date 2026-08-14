@@ -1,3 +1,5 @@
+#[cfg(test)]
+use std::cell::Cell;
 use std::collections::HashSet;
 
 use crate::render::text::{
@@ -15,14 +17,37 @@ use crate::text::fonts::FontStore;
 
 use super::{OverrideTextLayoutCache, RenderState};
 
+#[cfg(test)]
+thread_local! {
+    static EXPORT_OVERRIDE_JOB_CLONES: Cell<usize> = const { Cell::new(0) };
+    static EXPORT_OVERRIDE_JOB_LAYOUTS: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(super) fn reset_export_override_job_touches_for_test() {
+    EXPORT_OVERRIDE_JOB_CLONES.set(0);
+    EXPORT_OVERRIDE_JOB_LAYOUTS.set(0);
+}
+
+#[cfg(test)]
+#[allow(dead_code)]
+pub(super) fn export_override_job_touches_for_test() -> (usize, usize) {
+    (
+        EXPORT_OVERRIDE_JOB_CLONES.get(),
+        EXPORT_OVERRIDE_JOB_LAYOUTS.get(),
+    )
+}
+
 pub(super) struct ExportOverrideTextJob {
     pub(super) node: u32,
     pub(super) key: OccurrenceTextLayoutKey,
-    data: TextData,
+    source: OccurrenceTextSource,
     box_w: f32,
     box_h: f32,
     version: u64,
     stroke: Option<TextStroke>,
+    pub(super) working_bytes: usize,
 }
 
 pub(super) fn effective_override_text_key(
@@ -48,45 +73,79 @@ pub(super) fn effective_override_text_job(
     source: OccurrenceTextSource,
     component_text: Option<&str>,
 ) -> Option<ExportOverrideTextJob> {
-    let data = if matches!(source, OccurrenceTextSource::Normalized { .. }) {
-        effective.text.clone()?
-    } else {
-        let text = effective.text.as_ref()?;
-        if let Some(value) = component_text {
-            override_text_data(text, value)?
-        } else {
-            text.clone()
-        }
-    };
-    let (box_w, box_h) = effective_layout_box(data.auto_resize, (effective.w, effective.h), None);
+    let text = effective.text.as_ref()?;
+    let (box_w, box_h) = effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
     let stroke = text_stroke(effective.strokes.as_slice());
+    let mut working_bytes = crate::render::text::text_layout_working_bytes(text, stroke.is_some())?;
+    if let Some(value) = component_text {
+        working_bytes = working_bytes.checked_add(value.len().checked_mul(768)?)?;
+    }
     Some(ExportOverrideTextJob {
         node,
         key: effective_override_text_key(pool, effective, source)?,
-        data,
+        source,
         box_w,
         box_h,
         version: pool.text_version(node),
         stroke,
+        working_bytes,
     })
 }
 
+fn job_text_data(pool: &dyn ShapeSource, job: &ExportOverrideTextJob) -> Option<TextData> {
+    let base = pool.get(job.node)?.text.as_ref()?;
+    match job.source {
+        OccurrenceTextSource::Base { .. } => Some(base.clone()),
+        OccurrenceTextSource::Normalized { owner, record } => pool
+            .get(owner)?
+            .instance_overrides
+            .as_ref()?
+            .records
+            .get(usize::try_from(record).ok()?)?
+            .text
+            .clone(),
+        OccurrenceTextSource::Component { values, definition } => {
+            let values = match values {
+                crate::render::text::OccurrenceComponentValuesSource::Shape { owner } => {
+                    pool.get(owner)?.component_props.as_deref()
+                }
+                crate::render::text::OccurrenceComponentValuesSource::Record { owner, record } => {
+                    pool.get(owner)?
+                        .instance_overrides
+                        .as_ref()?
+                        .records
+                        .get(usize::try_from(record).ok()?)?
+                        .component_props
+                        .as_deref()
+                }
+            }?;
+            let value = values.iter().find_map(|(candidate, value)| match value {
+                PropValue::Text(value) if *candidate == definition => Some(value.as_str()),
+                _ => None,
+            })?;
+            override_text_data(base, value)
+        }
+    }
+}
+
 pub(super) fn layout_effective_override_text_job(
+    pool: &dyn ShapeSource,
     fonts: &FontStore,
     job: &ExportOverrideTextJob,
     destination: &mut OverrideTextLayoutCache,
-) {
+) -> bool {
+    let Some(data) = job_text_data(pool, job) else {
+        return false;
+    };
+    #[cfg(test)]
+    EXPORT_OVERRIDE_JOB_CLONES.set(EXPORT_OVERRIDE_JOB_CLONES.get() + 1);
+    #[cfg(test)]
+    EXPORT_OVERRIDE_JOB_LAYOUTS.set(EXPORT_OVERRIDE_JOB_LAYOUTS.get() + 1);
     destination.insert(
         (job.node, job.key),
-        layout_text(
-            fonts,
-            &job.data,
-            job.box_w,
-            job.box_h,
-            job.version,
-            job.stroke,
-        ),
+        layout_text(fonts, &data, job.box_w, job.box_h, job.version, job.stroke),
     );
+    true
 }
 
 /// Lay out character-property values for instances reachable from `roots`.
@@ -188,14 +247,23 @@ pub(super) fn layout_override_text_for_instances(
                 }) {
                     continue;
                 }
+                let source = OccurrenceTextSource::Normalized {
+                    owner: iid,
+                    record: u32::try_from(record_index).unwrap_or(u32::MAX),
+                };
                 jobs.push(ExportOverrideTextJob {
                     node: record.source_id,
                     key: occurrence_key,
-                    data: data.clone(),
+                    source,
                     box_w,
                     box_h,
                     version,
                     stroke,
+                    working_bytes: crate::render::text::text_layout_working_bytes(
+                        data,
+                        stroke.is_some(),
+                    )
+                    .unwrap_or(usize::MAX),
                 });
             }
         }
@@ -251,14 +319,13 @@ pub(super) fn layout_override_text_for_instances(
             };
             let (box_w, box_h) = effective_layout_box(text.auto_resize, (node.w, node.h), None);
             let version = pool.text_version(id);
-            let Some(data) = override_text_data(text, value) else {
-                continue;
-            };
             let stroke = text_stroke(node.strokes.as_slice());
             let occurrence_key = OccurrenceTextLayoutKey::new(
                 pool.scene_revision(),
                 OccurrenceTextSource::Component {
-                    owner: iid,
+                    values: crate::render::text::OccurrenceComponentValuesSource::Shape {
+                        owner: iid,
+                    },
                     definition,
                 },
                 box_w,
@@ -275,27 +342,28 @@ pub(super) fn layout_override_text_for_instances(
             jobs.push(ExportOverrideTextJob {
                 node: id,
                 key: occurrence_key,
-                data,
+                source: OccurrenceTextSource::Component {
+                    values: crate::render::text::OccurrenceComponentValuesSource::Shape {
+                        owner: iid,
+                    },
+                    definition,
+                },
                 box_w,
                 box_h,
                 version,
                 stroke,
+                working_bytes: crate::render::text::text_layout_working_bytes(
+                    text,
+                    stroke.is_some(),
+                )
+                .and_then(|bytes| bytes.checked_add(value.len().checked_mul(768)?))
+                .unwrap_or(usize::MAX),
             });
         }
     }
     destination.retain(|key, _| seen.contains(key));
     for job in jobs {
-        destination.insert(
-            (job.node, job.key),
-            layout_text(
-                fonts,
-                &job.data,
-                job.box_w,
-                job.box_h,
-                job.version,
-                job.stroke,
-            ),
-        );
+        let _ = layout_effective_override_text_job(pool, fonts, &job, destination);
     }
 }
 

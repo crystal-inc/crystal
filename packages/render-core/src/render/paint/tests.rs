@@ -3688,7 +3688,10 @@ fn borrowed_and_indexed_occurrence_adapters_share_layer_and_text_precedence() {
     assert_eq!(indexed.shape.opacity, borrowed_shape.opacity);
     assert_eq!(indexed.shape.fills, borrowed_shape.fills);
     let expected_source = crate::render::text::OccurrenceTextSource::Component {
-        owner: nested.id,
+        values: crate::render::text::OccurrenceComponentValuesSource::Record {
+            owner: nested.id,
+            record: 0,
+        },
         definition: TEXT_DEF,
     };
     assert_eq!(indexed.text_source, expected_source);

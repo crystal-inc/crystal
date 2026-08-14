@@ -12,6 +12,17 @@ pub(in crate::render::engine) enum ExportResourceWalk {
     DocumentRegion(DocumentRegionResourceWalk),
 }
 
+#[cfg(test)]
+impl ExportResourceWalk {
+    #[allow(dead_code)]
+    pub(super) fn visits(&self) -> usize {
+        match self {
+            Self::Node(walk) => walk.visits(),
+            Self::DocumentRegion(walk) => walk.budget.visits(),
+        }
+    }
+}
+
 struct Frame {
     id: u32,
     scope: Option<OccurrenceScope>,

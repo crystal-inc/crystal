@@ -217,6 +217,14 @@ pub(crate) struct ExportJob {
     pub effective_override_text_keys:
         std::collections::HashSet<(u32, crate::render::text::OccurrenceTextLayoutKey)>,
     pub effective_override_text_remaining_bytes: usize,
+    /// Set only after the effective resource walk has selected the exact asset
+    /// and font dependencies retained into the export-local stores.
+    pub resources_snapshotted: bool,
+    pub snapshotted_assets: usize,
+    pub snapshotted_font_families: usize,
+    /// Matches the engine's retained CPU image ceiling. Selected asset/font
+    /// payloads must be admitted before their export-local materialization.
+    pub resource_snapshot_remaining_bytes: usize,
     /// Referenced image asset ids, SORTED AND UNIQUE — the walk maintains that on
     /// insertion so the sweeps that read the list on every step re-establish
     /// nothing. KEPT (not drained) for the job's life: `Paint` re-materializes
@@ -224,6 +232,8 @@ pub(crate) struct ExportJob {
     /// the two phases, and a job that forgot its own dependency list could not
     /// recover it.
     pub asset_ids: Vec<u32>,
+    /// Referenced logical font family ids, sorted and unique like `asset_ids`.
+    pub font_family_ids: Vec<u32>,
     /// The encoded bytes, set exactly once by `Encode`. `None` until then, and
     /// `None` forever if the job failed closed.
     pub bytes: Option<Vec<u8>>,

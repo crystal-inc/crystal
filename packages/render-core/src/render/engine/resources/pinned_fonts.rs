@@ -1,5 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Deref;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use crate::scene::versioned::{PinRegistry, ScenePin, VersionHistory};
@@ -26,6 +28,10 @@ impl FontKey {
             style,
         }
     }
+
+    fn family_id(self) -> u32 {
+        self.family_id
+    }
 }
 
 pub struct FontRegistration {
@@ -39,8 +45,7 @@ pub struct FontRegistration {
 impl FontRegistration {
     pub(crate) fn new(key: FontKey, bytes: Vec<u8>, flags: u8) -> Self {
         let style = if key.style == 1 { "italic" } else { "normal" };
-        let family_alias: Arc<str> =
-            format!("{}-{}-{style}", key.family_id, key.weight).into();
+        let family_alias: Arc<str> = format!("{}-{}-{style}", key.family_id, key.weight).into();
         let alias: Arc<str> = if key.face_id == key.family_id {
             family_alias.clone()
         } else {
@@ -90,8 +95,11 @@ impl FontRegistration {
 pub(crate) struct FontResourceStore {
     cache: FontStore,
     registrations: HashMap<FontKey, Arc<FontRegistration>>,
+    family_keys: HashMap<u32, BTreeSet<FontKey>>,
     history: VersionHistory<FontKey, Option<Arc<FontRegistration>>>,
     pin_registry: PinRegistry,
+    #[cfg(test)]
+    export_snapshot_touches: AtomicUsize,
 }
 
 impl FontResourceStore {
@@ -100,8 +108,11 @@ impl FontResourceStore {
         Self {
             cache: FontStore::new(),
             registrations: HashMap::new(),
+            family_keys: HashMap::new(),
             history: VersionHistory::new(),
             pin_registry,
+            #[cfg(test)]
+            export_snapshot_touches: AtomicUsize::new(0),
         }
     }
 
@@ -109,8 +120,11 @@ impl FontResourceStore {
         Self {
             cache: FontStore::with_bundled(),
             registrations: HashMap::new(),
+            family_keys: HashMap::new(),
             history: VersionHistory::new(),
             pin_registry,
+            #[cfg(test)]
+            export_snapshot_touches: AtomicUsize::new(0),
         }
     }
 
@@ -130,6 +144,10 @@ impl FontResourceStore {
 
     fn record_and_replace(&mut self, registration: Arc<FontRegistration>) {
         let key = registration.key();
+        self.family_keys
+            .entry(key.family_id())
+            .or_default()
+            .insert(key);
         let revision = self.pin_registry.advance();
         if self.pin_registry.oldest_revision().is_some() {
             let old_registration = self.registrations.get(&key).cloned();
@@ -166,18 +184,59 @@ impl FontResourceStore {
         PinnedFontView::new(self, pin)
     }
 
-    pub(crate) fn export_snapshot(&self, pin: &ScenePin) -> FontStore {
-        let mut snapshot = FontStore::with_bundled();
-        for registration in self.pinned(pin).registrations() {
-            snapshot.register_family_face(
+    pub(crate) fn export_snapshot_family_into(
+        &self,
+        pin: &ScenePin,
+        family_id: u32,
+        snapshot: &mut FontStore,
+        remaining_bytes: &mut usize,
+    ) -> bool {
+        let view = self.pinned(pin);
+        let Some(keys) = self.family_keys.get(&family_id) else {
+            return true;
+        };
+        for &key in keys {
+            let Some(registration) = view.get(key) else {
+                continue;
+            };
+            let Some(bytes) = registration
+                .bytes()
+                .len()
+                .checked_mul(4)
+                .and_then(|bytes| bytes.checked_add(registration.alias().len()))
+                .and_then(|bytes| bytes.checked_add(registration.family_alias().len()))
+            else {
+                return false;
+            };
+            let Some(remaining) = remaining_bytes.checked_sub(bytes) else {
+                return false;
+            };
+            *remaining_bytes = remaining;
+            #[cfg(test)]
+            self.export_snapshot_touches.fetch_add(1, Ordering::Relaxed);
+            if !snapshot.register_family_face(
                 registration.bytes(),
                 registration.family_alias(),
                 registration.alias(),
                 registration.is_canonical(),
                 registration.font_flags(),
-            );
+            ) {
+                return false;
+            }
         }
-        snapshot
+        true
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn reset_export_snapshot_touches_for_test(&self) {
+        self.export_snapshot_touches.store(0, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn export_snapshot_touches_for_test(&self) -> usize {
+        self.export_snapshot_touches.load(Ordering::Relaxed)
     }
 
     pub(crate) fn collect_version_history(&mut self) {
@@ -223,6 +282,7 @@ impl<'a> PinnedFontView<'a> {
         }
     }
 
+    #[cfg(test)]
     pub fn registrations(&self) -> Vec<&'a Arc<FontRegistration>> {
         let mut keys: BTreeSet<FontKey> = self.store.registrations.keys().copied().collect();
         keys.extend(self.store.history.keys());

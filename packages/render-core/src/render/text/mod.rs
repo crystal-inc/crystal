@@ -74,10 +74,24 @@ pub fn override_text_hash(s: &str) -> u64 {
 /// stroke without changing `characters`. The pre-pass and paint walk both use
 /// this key, so geometry-only occurrences cannot accidentally reuse base text.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum OccurrenceComponentValuesSource {
+    Shape { owner: u32 },
+    Record { owner: u32, record: u32 },
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum OccurrenceTextSource {
-    Base { node: u32 },
-    Normalized { owner: u32, record: u32 },
-    Component { owner: u32, definition: u32 },
+    Base {
+        node: u32,
+    },
+    Normalized {
+        owner: u32,
+        record: u32,
+    },
+    Component {
+        values: OccurrenceComponentValuesSource,
+        definition: u32,
+    },
 }
 
 /// Collision-safe identity of one effective text layout. The scene revision and
@@ -116,35 +130,6 @@ impl OccurrenceTextLayoutKey {
             stroke,
         }
     }
-}
-
-/// Legacy digest retained only for non-authoritative diagnostics/fixtures.
-pub fn occurrence_text_layout_hash(
-    text_identity: u64,
-    box_w: f32,
-    box_h: f32,
-    stroke: Option<TextStroke>,
-) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    text_identity.hash(&mut h);
-    box_w.to_bits().hash(&mut h);
-    box_h.to_bits().hash(&mut h);
-    match stroke {
-        None => 0u8.hash(&mut h),
-        Some(stroke) => {
-            1u8.hash(&mut h);
-            stroke.width.to_bits().hash(&mut h);
-            stroke.color.hash(&mut h);
-            match stroke.position {
-                StrokePosition::Center => 0u8,
-                StrokePosition::Inside => 1u8,
-                StrokePosition::Outside => 2u8,
-            }
-            .hash(&mut h);
-        }
-    }
-    h.finish()
 }
 
 pub fn text_stroke(strokes: &[crate::scene::paint_data::Stroke]) -> Option<TextStroke> {
