@@ -13,12 +13,14 @@ import type {
   SetBindingSourceIntent,
 } from '@repo/engine/operations';
 import type { SceneTarget } from '@repo/engine/scene';
+import { isSizingPropertySource } from '@repo/engine/tokens';
 import {
   resolveNumericValueSource,
   setSizingPropertySource,
   setValueSource,
 } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
@@ -249,9 +251,13 @@ export function SourceablePropertyInput({
     const isBarePercent =
       suffix === '%' && trimmed.length > 0 && Number.isFinite(numericValue);
     if (
-      sceneTarget &&
+      sceneTarget?.kind === 'node' &&
       target.kind === 'transform' &&
-      (target.field === 'width' || target.field === 'height')
+      (target.field === 'width' || target.field === 'height') &&
+      isSizingPropertySource(
+        committed,
+        getCurrentDoc()?.variableStore.getFlatContext(),
+      )
     ) {
       const result = await setSizingPropertySource({
         sceneTarget,

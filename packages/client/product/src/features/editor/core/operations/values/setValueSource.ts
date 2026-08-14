@@ -30,7 +30,6 @@ import {
   clearValueSourceEntries,
   resolveAndWriteSource,
   resolveNumericBindingSource,
-  findReferences,
   type BindingTarget,
   type ResolvedNumericBindingSource,
   type Variable,
@@ -42,8 +41,11 @@ import {
 } from './instanceCollectionOverride';
 import type { OperationResult } from '@repo/workspace/operations';
 import { setPropertySource as setWorkspacePropertySource } from '@repo/workspace';
-import type { SceneTarget } from '@repo/engine/scene';
-import type { PreparedPropertySource } from '@repo/engine/tokens';
+import {
+  isSizingPropertySource,
+  type PreparedPropertySource,
+  type SizingPropertySceneTarget,
+} from '@repo/engine/tokens';
 import { requireGraph } from '../../stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
@@ -59,7 +61,7 @@ interface ResolveEnv {
 }
 
 export interface SetSizingPropertySourceInput {
-  readonly sceneTarget: SceneTarget;
+  readonly sceneTarget: SizingPropertySceneTarget;
   readonly target: BindingTarget;
   readonly text: string | null;
 }
@@ -86,11 +88,7 @@ export async function setSizingPropertySource(
     };
   }
   const page = doc.getPages().find(({ sceneGraph }) => {
-    const nodeId =
-      input.sceneTarget.kind === 'node'
-        ? input.sceneTarget.nodeId
-        : input.sceneTarget.instanceId;
-    return sceneGraph.getNode(nodeId) !== undefined;
+    return sceneGraph.getNode(input.sceneTarget.nodeId) !== undefined;
   });
   if (!page) {
     return {
@@ -239,7 +237,10 @@ export async function setValueSource(
 ): Promise<OperationResult> {
   if (
     sizingPropertyTarget(input.target) &&
-    usesSizingPropertySource(input.text)
+    isSizingPropertySource(
+      input.text,
+      getCurrentDoc()?.variableStore.getFlatContext(),
+    )
   ) {
     return setSizingPropertySource({
       sceneTarget: { kind: 'node', nodeId: input.nodeId },
@@ -260,15 +261,5 @@ export async function setValueSource(
   };
   return runWorkspaceAction(doc, 'Edit value', () =>
     _setValueSource(input, env),
-  );
-}
-
-function usesSizingPropertySource(source: string): boolean {
-  const references = findReferences(source);
-  if (references.length === 0) return true;
-  const context = getCurrentDoc()?.variableStore.getFlatContext();
-  return (
-    context !== undefined &&
-    references.every((path) => context.get(path)?.type === 'sizing')
   );
 }

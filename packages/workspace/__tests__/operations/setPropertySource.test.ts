@@ -209,4 +209,58 @@ describe('setPropertySource', () => {
     });
     await doc.destroy();
   });
+
+  it('returns the canonical preparation error when a bound Sizing Token disappears', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'sizing-property-source-missing-propagation',
+    });
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    const runner = new WorkspaceActionRunner(doc);
+    const card = createTestNode('rect');
+    card.id = 'card';
+    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+    const tokenId = parseVariableId('card-size');
+    doc.variableStore.setVariable('tokens', tokenId, {
+      id: tokenId,
+      setId: 'tokens',
+      path: 'card.size',
+      name: 'card.size',
+      type: 'sizing',
+      value: { type: 'sizing', source: '4rem' },
+    });
+    await doc.atomic('Add card', () => graph.addNode(card));
+    await runner.run('Bind card size', (mutation) =>
+      setPropertySource(doc, mutation, {
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: card.id },
+        propertyTarget: 'geometry.width',
+        authoredSource: '{card.size}',
+      }),
+    );
+    expect(doc.valueSourceIndex.getNodesForVariable('card.size')).toEqual([
+      { pageId: page.id, nodeId: card.id },
+    ]);
+
+    const missing = await runner.run('Remove card size', (mutation) => {
+      mutation.variables().removeVariable(tokenId);
+      expect(doc.valueSourceIndex.getNodesForVariable('card.size')).toEqual([
+        { pageId: page.id, nodeId: card.id },
+      ]);
+      return propagateValueSources(doc, mutation, new Set(['card.size']));
+    });
+
+    expect(missing.ok).toBe(true);
+    if (!missing.ok) throw missing.error.cause;
+    expect(missing.value).toMatchObject([
+      { ok: false, error: { code: 'invalid-source' } },
+    ]);
+    expect(graph.getNode(card.id)?.components.transform.width).toBe(64);
+    expect(
+      graph.getNode(card.id)?.components.valueSources?.sources[
+        'transform:width'
+      ],
+    ).toEqual({ source: '{card.size}' });
+    await doc.destroy();
+  });
 });

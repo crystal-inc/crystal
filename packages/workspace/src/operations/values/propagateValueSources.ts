@@ -19,12 +19,14 @@
  */
 
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { PropertySourceResult } from '@repo/engine/tokens';
+import {
+  isSizingPropertySource,
+  type PropertySourceResult,
+} from '@repo/engine/tokens';
 import {
   parseBindingTargetKey,
   resolveAndWriteSource,
   asPureReference,
-  findReferences,
   type VariablePreviewOwner,
   type VariableStore,
 } from '@repo/engine/variables';
@@ -51,7 +53,13 @@ export function propagateValueSources(
   options: ValueSourcePropagationOptions = {},
 ): readonly PropertySourceResult[] {
   const { variableStore, valueSourceIndex } = doc;
-  const affectedPaths = variableStore.getAffectedVariablePaths(changedPaths);
+  // A removed Token no longer exists in the dependency index, but its direct
+  // consumers still need one final preparation attempt so they receive the
+  // canonical missing-source error and retain their last materialized value.
+  const affectedPaths = new Set([
+    ...changedPaths,
+    ...variableStore.getAffectedVariablePaths(changedPaths),
+  ]);
   const propertySourceResults: PropertySourceResult[] = [];
 
   // Collect affected nodes per page.
@@ -187,15 +195,6 @@ function resolveAndWriteNode(
   for (const [key, entry] of Object.entries(
     node.components.valueSources.sources,
   )) {
-    // Preserve the original `enabledPaths` write-gate for direct bindings: a
-    // source that is a *pure reference* to a path coming from a `'source'`-status
-    // set is referenceable-but-not-applicable, and must not clobber the node's
-    // component value. Non-pure sources (literals, expressions) are resolved
-    // directly against `context` — the engine's `resolveAndWriteSource` returns
-    // false on its own when they can't resolve.
-    const pureRef = asPureReference(entry.source);
-    if (pureRef !== null && !enabledPaths.has(pureRef)) continue;
-
     // Isolate per-entry failures: a malformed targetKey (parseBindingTargetKey
     // throws) or a type-mismatched composite part (a narrow* throws inside
     // writeResolvedValue) must not abort this node's OTHER entries — nor, since
@@ -207,7 +206,7 @@ function resolveAndWriteNode(
       if (
         target.kind === 'transform' &&
         (target.field === 'width' || target.field === 'height') &&
-        usesSizingPreparation(entry.source, context)
+        isSizingPropertySource(entry.source, context)
       ) {
         propertySourceResults.push(
           setPropertySource(doc, mutation, {
@@ -220,6 +219,14 @@ function resolveAndWriteNode(
         );
         continue;
       }
+
+      // Preserve the original `enabledPaths` write-gate for legacy direct
+      // bindings: a source that is a pure reference to a path coming from a
+      // `'source'`-status set is referenceable-but-not-applicable. The Sizing
+      // tracer runs before this gate so a removed Token returns its canonical
+      // preparation error while retaining the last materialized value.
+      const pureRef = asPureReference(entry.source);
+      if (pureRef !== null && !enabledPaths.has(pureRef)) continue;
       resolveAndWriteSource(
         graph,
         nodeId,
@@ -235,15 +242,4 @@ function resolveAndWriteNode(
     }
   }
   return propertySourceResults;
-}
-
-function usesSizingPreparation(
-  source: string,
-  context: ReadonlyMap<string, { readonly type: string }>,
-): boolean {
-  const references = findReferences(source);
-  return (
-    references.length === 0 ||
-    references.every((path) => context.get(path)?.type === 'sizing')
-  );
 }

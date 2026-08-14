@@ -16,6 +16,10 @@ import { TOKEN_DOMAIN } from './TokenDomain';
 import type { TokenValue } from './types';
 
 export type SizingPropertySourceTarget = 'geometry.width' | 'geometry.height';
+export type SizingPropertySceneTarget = Extract<
+  SceneTarget,
+  { readonly kind: 'node' }
+>;
 
 export interface PropertySourceTokenSnapshot {
   readonly values: ReadonlyMap<string, TokenValue>;
@@ -26,7 +30,7 @@ export interface PropertySourceEnvironment {
 }
 
 export interface PreparePropertySourceInput {
-  readonly sceneTarget: SceneTarget;
+  readonly sceneTarget: SizingPropertySceneTarget;
   readonly propertyTarget: SizingPropertySourceTarget;
   readonly authoredSource: string | null;
   readonly tokenSnapshot: PropertySourceTokenSnapshot;
@@ -70,6 +74,27 @@ export interface PropertySourceError {
 export type PropertySourceResult =
   | { readonly ok: true; readonly value: PreparedPropertySource }
   | { readonly ok: false; readonly error: PropertySourceError };
+
+/**
+ * Whether a Width/Height source belongs to the Sizing tracer. Reference-free
+ * literals are interpreted by the destination Property; referenced sources
+ * enter this path when every present dependency is a Sizing Token. A missing
+ * dependency stays on this path so propagation reports the same preparation
+ * error as picker and typed input instead of silently changing pipelines.
+ */
+export function isSizingPropertySource(
+  source: string,
+  context: ReadonlyMap<string, { readonly type: string }> | undefined,
+): boolean {
+  const references = findReferences(source);
+  return (
+    references.length === 0 ||
+    references.every((path) => {
+      const token = context?.get(path);
+      return token === undefined || token.type === 'sizing';
+    })
+  );
+}
 
 const TARGETS = {
   'geometry.width': {
