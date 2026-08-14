@@ -22,12 +22,16 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import {
+  applyReversibleContainedSiblingCapture,
   applyReversibleSiblingAbsorption,
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
+  prepareReversibleContainedSiblingCapture,
   prepareReversibleSiblingAbsorption,
+  revertReversibleContainedSiblingCapture,
   revertReversibleSiblingAbsorption,
 } from '@repo/engine/operations';
+import { getNodeAutoLayout } from '@repo/engine/layout';
 import type {
   CanvasHistoryReceipt,
   InteractionMode,
@@ -91,6 +95,7 @@ interface AuthoredCreationLifecycle {
   readonly selectionPrimaryKeyBeforeInsertion: SceneTargetKey | null;
   insertion: Promise<CanvasHistoryReceipt> | null;
   gestureReady: boolean;
+  readonly captureContainedSiblings: boolean;
   latestPatch: AuthoredGeometryPatch;
 }
 
@@ -395,6 +400,12 @@ export class CreationHandler extends BaseInputHandler {
     const authoredNode = this.buildFinalNode(node, config.interaction);
     const nodeId = authoredNode.id;
     const parentId = this.parentFrameId;
+    const parent = parentId ? graph.getNode(parentId) : null;
+    const captureContainedSiblings =
+      getCreationDefinitionByType(config.type).drag.captureContainedSiblings &&
+      (parent === null ||
+        parent === undefined ||
+        getNodeAutoLayout(parent) === null);
     const interactionGeneration = this.interactionGeneration;
 
     const overlay = this.context.localScene.forOwner(Symbol('shape-creation'));
@@ -416,6 +427,7 @@ export class CreationHandler extends BaseInputHandler {
       selectionPrimaryKeyBeforeInsertion: selectionBeforeInsertion.primaryKey,
       insertion: null,
       gestureReady: false,
+      captureContainedSiblings,
       latestPatch: initialPatch,
     };
     this.authoredCreation = lifecycle;
@@ -424,6 +436,9 @@ export class CreationHandler extends BaseInputHandler {
       `Create ${config.type}`,
       (mutationGraph) => {
         mutationGraph.addNode(authoredNode, parentId ?? undefined);
+        if (captureContainedSiblings) {
+          overlay.overrideNode(nodeId, { fills: { fills: [] } });
+        }
         const currentSelection = state.getSelection();
         const selectionIsUnchanged =
           currentSelection.targets.size ===
@@ -529,8 +544,11 @@ export class CreationHandler extends BaseInputHandler {
     try {
       const receipt = await task;
       let absorptionPrepared = false;
-      let reversible: ReturnType<
-        typeof prepareReversibleSiblingAbsorption
+      let capturePrepared = false;
+      let reversible: ReturnType<typeof prepareReversibleSiblingAbsorption> =
+        null;
+      let reversibleCapture: ReturnType<
+        typeof prepareReversibleContainedSiblingCapture
       > = null;
       receipt.amend({
         apply: () => {
@@ -539,15 +557,30 @@ export class CreationHandler extends BaseInputHandler {
           if (patch.points) {
             graph.updateComponent(nodeId, 'points', patch.points);
           }
-          if (!absorptionPrepared) {
+          if (lifecycle.captureContainedSiblings && !capturePrepared) {
+            reversibleCapture = prepareReversibleContainedSiblingCapture(
+              graph,
+              nodeId,
+            );
+            capturePrepared = true;
+          } else if (
+            !lifecycle.captureContainedSiblings &&
+            !absorptionPrepared
+          ) {
             reversible = prepareReversibleSiblingAbsorption(graph, nodeId);
             absorptionPrepared = true;
+          }
+          if (reversibleCapture) {
+            applyReversibleContainedSiblingCapture(graph, reversibleCapture);
           }
           if (reversible) {
             applyReversibleSiblingAbsorption(graph, reversible);
           }
         },
         revert: () => {
+          if (reversibleCapture) {
+            revertReversibleContainedSiblingCapture(graph, reversibleCapture);
+          }
           if (reversible) {
             revertReversibleSiblingAbsorption(graph, reversible);
           }

@@ -78,6 +78,7 @@ export const NODE_TYPE_DEFINITIONS = {
   frame: defineNodeTypeWithCreationProperties(
     FRAME_DEFAULTS,
     {
+      drag: { captureContainedSiblings: true },
       interaction: {
         kind: 'viewport-box',
         click: {

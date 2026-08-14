@@ -596,6 +596,105 @@ describe('PropertiesPanel — live authored edits', () => {
     });
   });
 
+  it('keeps a held frame canvas-transparent, then captures a contained sibling in one undo step', async () => {
+    const rendered = await renderWithDoc(<CreationSurfaces />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0]!;
+        page.sceneGraph.addNode({
+          ...createTestNode('rect', {
+            transform: { x: 20, y: 20, width: 20, height: 20 },
+          }),
+          id: 'contained',
+        });
+        attachSceneGraph(page.sceneGraph);
+        useActivePageStore.setState({ activePageId: page.id });
+        useViewportStore.setState({ x: 0, y: 0, scale: 1 });
+        useToolStore.getState().setSubTool('frame', 'frame');
+      },
+    });
+    const graph = rendered.doc.getPages()[0]!.sceneGraph;
+    const context = interactionContext(
+      createStateProvider(),
+      graph,
+      new WorldTransformCache(),
+      presenceProvider,
+    );
+    setCurrentLocalScene(context.localScene);
+    const canvas = mountCanvasInput(
+      new CreationHandler(),
+      context,
+      rendered.container,
+    );
+
+    await rendered.user.pointer([
+      {
+        keys: '[MouseLeft>]',
+        target: canvas,
+        coords: { clientX: 0, clientY: 0 },
+      },
+      { target: canvas, coords: { clientX: 50, clientY: 50 } },
+      { target: canvas, coords: { clientX: 100, clientY: 100 } },
+    ]);
+
+    await waitFor(() => expect(graph.getAllNodes().size).toBe(2));
+    const created = [...graph.getAllNodes().values()].find(
+      (node) => node.id !== 'contained',
+    )!;
+    await waitFor(() => {
+      expect(inputValue('Width')).toBe('100');
+      expect(inputValue('Height')).toBe('100');
+      expect(screen.getByText('#FFFFFF')).toBeTruthy();
+    });
+    expect(graph.getNode('contained')?.parentId).toBeNull();
+    expect(graph.getNode(created.id)?.components.fills?.fills).toHaveLength(1);
+    expect(graph.getNode(created.id)?.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 50,
+      height: 50,
+    });
+    expect(
+      context.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
+    ).toEqual([]);
+    const chrome = new ChromeProducer(context, (text, fontSize) => ({
+      width: text.length * fontSize,
+      height: fontSize,
+    })).build();
+    expect(chrome.selection).toEqual([
+      expect.objectContaining({ isPrimary: true, showHandles: true }),
+    ]);
+    expect(chrome.labels).toEqual([
+      expect.objectContaining({ sizeBadge: true, text: '100 × 100' }),
+    ]);
+
+    await rendered.user.pointer({
+      keys: '[/MouseLeft]',
+      target: canvas,
+      coords: { clientX: 100, clientY: 100 },
+    });
+    await context.interactionTasks.beginReset();
+    expect(graph.getNode('contained')?.parentId).toBe(created.id);
+    expect(graph.getNode('contained')?.components.transform).toMatchObject({
+      x: 20,
+      y: 20,
+    });
+    expect(
+      context.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
+    ).toHaveLength(1);
+
+    await act(async () => rendered.doc.undo.undoAsync());
+    expect(graph.getNode(created.id)).toBeUndefined();
+    expect(graph.getNode('contained')?.parentId).toBeNull();
+    expect(graph.getNode('contained')?.components.transform).toMatchObject({
+      x: 20,
+      y: 20,
+    });
+
+    await act(async () => rendered.doc.undo.redoAsync());
+    expect(graph.getNode(created.id)).toBeDefined();
+    expect(graph.getNode('contained')?.parentId).toBe(created.id);
+  });
+
   it.each([
     ['line', 'release'],
     ['arrow', 'Escape'],
