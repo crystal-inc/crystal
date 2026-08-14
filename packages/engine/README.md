@@ -84,6 +84,7 @@ src/
 │   ├── registry.ts            — stable 24-type catalog and declarative definitions
 │   ├── registryCompiler.ts    — registry invariants and authored-value validation
 │   ├── propertyContracts.ts   — canonical Property target resolution kinds
+│   ├── preparePropertySource.ts — pure Sizing Width/Height source preparation into canonical edit intents
 │   ├── types.ts               — Token API, schema, draft, and result contracts
 │   └── index.ts               — public subpath surface
 ├── selection/             — one affine per selection scope, per gesture frame

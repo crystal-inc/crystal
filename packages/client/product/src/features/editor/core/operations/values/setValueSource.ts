@@ -30,6 +30,7 @@ import {
   clearValueSourceEntries,
   resolveAndWriteSource,
   resolveNumericBindingSource,
+  findReferences,
   type BindingTarget,
   type ResolvedNumericBindingSource,
   type Variable,
@@ -40,6 +41,9 @@ import {
   materializeInheritedTargetCollection,
 } from './instanceCollectionOverride';
 import type { OperationResult } from '@repo/workspace/operations';
+import { setPropertySource as setWorkspacePropertySource } from '@repo/workspace';
+import type { SceneTarget } from '@repo/engine/scene';
+import type { PreparedPropertySource } from '@repo/engine/tokens';
 import { requireGraph } from '../../stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
@@ -52,6 +56,78 @@ export interface SetValueSourceInput {
 interface ResolveEnv {
   context: ReadonlyMap<string, Variable>;
   baseFontSize: number;
+}
+
+export interface SetSizingPropertySourceInput {
+  readonly sceneTarget: SceneTarget;
+  readonly target: BindingTarget;
+  readonly text: string | null;
+}
+
+/** Route the Sizing Width/Height tracer through the workspace-owned edit. */
+export async function setSizingPropertySource(
+  input: SetSizingPropertySourceInput,
+): Promise<OperationResult<PreparedPropertySource>> {
+  const propertyTarget = sizingPropertyTarget(input.target);
+  if (!propertyTarget) {
+    return {
+      ok: false,
+      error: {
+        code: 'unsupported-property-source',
+        message: 'Only Sizing Width/Height uses this property-source edit',
+      },
+    };
+  }
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
+  }
+  const page = doc.getPages().find(({ sceneGraph }) => {
+    const nodeId =
+      input.sceneTarget.kind === 'node'
+        ? input.sceneTarget.nodeId
+        : input.sceneTarget.instanceId;
+    return sceneGraph.getNode(nodeId) !== undefined;
+  });
+  if (!page) {
+    return {
+      ok: false,
+      error: {
+        code: 'missing-scene-target',
+        message: 'Property source target is not in the active workspace',
+      },
+    };
+  }
+
+  const prepared = await runWorkspaceAction(doc, 'Edit value', (mutation) =>
+    setWorkspacePropertySource(doc, mutation, {
+      pageId: page.id,
+      sceneTarget: input.sceneTarget,
+      propertyTarget,
+      authoredSource: input.text,
+    }),
+  );
+  return prepared.ok
+    ? { ok: true, data: prepared.value }
+    : {
+        ok: false,
+        error: {
+          code: prepared.error.code,
+          message: prepared.error.message,
+        },
+      };
+}
+
+function sizingPropertyTarget(
+  target: BindingTarget,
+): 'geometry.width' | 'geometry.height' | null {
+  if (target.kind !== 'transform') return null;
+  if (target.field === 'width') return 'geometry.width';
+  if (target.field === 'height') return 'geometry.height';
+  return null;
 }
 
 /** Resolve a numeric field source against the active document without writing. */
@@ -161,6 +237,16 @@ function _setValueSource(
 export async function setValueSource(
   input: SetValueSourceInput,
 ): Promise<OperationResult> {
+  if (
+    sizingPropertyTarget(input.target) &&
+    usesSizingPropertySource(input.text)
+  ) {
+    return setSizingPropertySource({
+      sceneTarget: { kind: 'node', nodeId: input.nodeId },
+      target: input.target,
+      text: input.text,
+    });
+  }
   const doc = getCurrentDoc();
   if (!doc) {
     return {
@@ -174,5 +260,15 @@ export async function setValueSource(
   };
   return runWorkspaceAction(doc, 'Edit value', () =>
     _setValueSource(input, env),
+  );
+}
+
+function usesSizingPropertySource(source: string): boolean {
+  const references = findReferences(source);
+  if (references.length === 0) return true;
+  const context = getCurrentDoc()?.variableStore.getFlatContext();
+  return (
+    context !== undefined &&
+    references.every((path) => context.get(path)?.type === 'sizing')
   );
 }

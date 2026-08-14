@@ -37,6 +37,7 @@ src/
 │   ├── applyOpToLocalScene.ts — preview interpreter (Operation → LocalScene ghosts), consumed by apps/web preview consumer
 │   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
 │   ├── createImportedWorkspace.ts — createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
+│   ├── values/                — Property-source orchestration: atomic Sizing Width/Height prepare+edit, indexed propagation, and consumer rename
 │   └── candidate/            — validated, replayable candidate-operation batches
 │       ├── candidateOperation.ts — trust-boundary parsing, budgets, exact keys, and deep freeze
 │       ├── applyCandidateOperations.ts — isolated dry run followed by one labeled commit
@@ -87,6 +88,7 @@ Barrel exports from `./src/index.ts`:
 | `Persistence`                                                                                 | y-indexeddb wrapper                                           |
 | `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                             | product workspace metadata and visits                         |
 | `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet`       | native snapshot hydration and variable-set resource mapping   |
+| `setPropertySource`, `propagateValueSources`, `propagateAllValueSources`                      | atomic Property-source apply/detach and indexed re-evaluation |
 | candidate-operation parsers, applicators, and producers                                       | validated generator-to-workspace operation contract           |
 
 `SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
@@ -245,10 +247,10 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 
 Two APIs answer two different questions, and mixing them up is expensive.
 
-| API | Cost | Use it for |
-| --- | --- | --- |
-| `doc.getRevision()` | flat in document size (~0.1–0.5ms) | "has the document moved, and is it the state a stored artifact was built from?" |
-| `doc.captureSnapshot()` | O(document size) | "give me bytes I can rebuild this document from" |
+| API                     | Cost                               | Use it for                                                                      |
+| ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------- |
+| `doc.getRevision()`     | flat in document size (~0.1–0.5ms) | "has the document moved, and is it the state a stored artifact was built from?" |
+| `doc.captureSnapshot()` | O(document size)                   | "give me bytes I can rebuild this document from"                                |
 
 `getRevision()` hashes an encoded Yjs snapshot — the state vector **plus** the delete set. That pair is a complete identity of document state (every item any client created, and which of them are deleted), it is stable across processes and tabs, and its encoding stays small no matter how much content the document holds. A plain state vector is not enough: a deletion would not move it.
 
@@ -259,7 +261,9 @@ It deliberately does not reuse `computeImageHash` from `@repo/shared`. That dige
 ```ts
 // Cheap: fires once per committed Yjs transaction (every keystroke,
 // every layout frame, undo/redo, and applied remote updates).
-const stop = doc.subscribeRevision((revision) => scheduler.documentChanged(revision));
+const stop = doc.subscribeRevision((revision) =>
+  scheduler.documentChanged(revision),
+);
 
 // Expensive: only when something actually needs the bytes.
 const snapshot = doc.captureSnapshot();

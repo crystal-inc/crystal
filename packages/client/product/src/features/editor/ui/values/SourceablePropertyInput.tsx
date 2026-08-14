@@ -15,6 +15,7 @@ import type {
 import type { SceneTarget } from '@repo/engine/scene';
 import {
   resolveNumericValueSource,
+  setSizingPropertySource,
   setValueSource,
 } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
@@ -247,6 +248,19 @@ export function SourceablePropertyInput({
     // the unit itself.
     const isBarePercent =
       suffix === '%' && trimmed.length > 0 && Number.isFinite(numericValue);
+    if (
+      sceneTarget &&
+      target.kind === 'transform' &&
+      (target.field === 'width' || target.field === 'height')
+    ) {
+      const result = await setSizingPropertySource({
+        sceneTarget,
+        target,
+        text: committed,
+      });
+      setError(!result.ok);
+      return;
+    }
     const authoredSource = isBarePercent
       ? formatNumberLiteral(numericValue / 100)
       : committed;

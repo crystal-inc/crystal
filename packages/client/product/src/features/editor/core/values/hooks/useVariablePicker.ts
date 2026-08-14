@@ -1,6 +1,10 @@
 import { useCallback, useState, type MouseEvent } from 'react';
 import type { BindingTarget, VariableType } from '@repo/engine/variables';
-import { applyVariable, clearBindingAt } from '@/features/editor/core/operations/values';
+import {
+  applyVariable,
+  clearBindingAt,
+  setSizingPropertySource,
+} from '@/features/editor/core/operations/values';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useNodeValueSources } from './useNodeValueSources';
@@ -26,7 +30,8 @@ export function useVariablePicker(
   const doc = useWorkspaceDoc();
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
-  const binding = nodeId && target ? getBindingForTarget(bindings, target) : undefined;
+  const binding =
+    nodeId && target ? getBindingForTarget(bindings, target) : undefined;
 
   const openPicker = useCallback((e: MouseEvent) => {
     setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
@@ -37,8 +42,26 @@ export function useVariablePicker(
   const bind = useCallback(
     (variable: { name: string; type: VariableType }) => {
       if (nodeId && target) {
+        if (
+          variable.type === 'sizing' &&
+          target.kind === 'transform' &&
+          (target.field === 'width' || target.field === 'height')
+        ) {
+          setSizingPropertySource({
+            sceneTarget: { kind: 'node', nodeId },
+            target,
+            text: `{${variable.name}}`,
+          }).catch((e) => console.error('Bind variable failed:', e));
+          setAnchorRect(null);
+          return;
+        }
         runWorkspaceAction(doc, 'Bind variable', () => {
-          applyVariable(nodeId, variable, { variableStore: doc.variableStore }, { target });
+          applyVariable(
+            nodeId,
+            variable,
+            { variableStore: doc.variableStore },
+            { target },
+          );
         }).catch((e) => console.error('Bind variable failed:', e));
       }
       setAnchorRect(null);
@@ -48,6 +71,18 @@ export function useVariablePicker(
 
   const detach = useCallback(() => {
     if (nodeId && target) {
+      if (
+        target.kind === 'transform' &&
+        (target.field === 'width' || target.field === 'height')
+      ) {
+        setSizingPropertySource({
+          sceneTarget: { kind: 'node', nodeId },
+          target,
+          text: null,
+        }).catch((e) => console.error('Unbind variable failed:', e));
+        setAnchorRect(null);
+        return;
+      }
       runWorkspaceAction(doc, 'Unbind variable', () => {
         clearBindingAt(nodeId, target);
       }).catch((e) => console.error('Unbind variable failed:', e));

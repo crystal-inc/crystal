@@ -1,4 +1,5 @@
 export { TOKEN_DOMAIN } from './TokenDomain';
+export { preparePropertySource } from './preparePropertySource';
 export type {
   AtomicTokenType,
   CompositeTokenType,
@@ -23,3 +24,12 @@ export type {
   TokenValueFor,
   TokenValueSchema,
 } from './types';
+export type {
+  PreparePropertySourceInput,
+  PreparedPropertySource,
+  PropertySourceEnvironment,
+  PropertySourceError,
+  PropertySourceResult,
+  PropertySourceTokenSnapshot,
+  SizingPropertySourceTarget,
+} from './preparePropertySource';
