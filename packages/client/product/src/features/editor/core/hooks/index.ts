@@ -42,3 +42,4 @@ export {
   useSceneGraph,
   useSelectedScene,
 } from './useSelectedScene';
+export { useSceneRootIds } from './useSceneRootIds';

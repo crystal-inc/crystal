@@ -1,7 +1,7 @@
 export const APP_SHELL_BAR_HEIGHT = 42;
 export const APP_SHELL_FOREGROUND_Z_INDEX = 50;
 export const TRAFFIC_LIGHT_RESERVE = 112;
-export const TITLEBAR_CONTROLS_WIDTH = 84;
+export const TITLEBAR_CONTROLS_GAP = 6;
 
 /** Leading edge of the macOS traffic lights — mirrors `trafficLightPosition.x`
  *  in `apps/native/src-tauri/tauri.conf.json`. Change one and change the other. */
@@ -41,16 +41,15 @@ export const SIDEBAR_OFFSET = 0;
 export const RIGHT_PANEL_OFFSET = 12;
 
 export const RIGHT_PANEL_MODULE_RADIUS = 10;
-export const WORK_SURFACE_CORNER_RADIUS = 16;
+export const WORK_SURFACE_CORNER_RADIUS = 10;
 export const WORK_SURFACE_GUTTER = 6;
 export const RIGHT_TRACK_PANEL_OFFSET = Math.max(
   0,
   RIGHT_PANEL_OFFSET - WORK_SURFACE_GUTTER,
 );
 export const CONTROL_HEIGHT = 30;
+export const CONTROL_ROW_INSET = (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2;
 
-export const RIGHT_CONTROLS_TOP =
-  APP_SHELL_BAR_HEIGHT + (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2;
-export const RIGHT_TRACK_CONTROLS_TOP =
-  (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2;
+export const RIGHT_CONTROLS_TOP = APP_SHELL_BAR_HEIGHT + CONTROL_ROW_INSET;
+export const RIGHT_TRACK_CONTROLS_TOP = CONTROL_ROW_INSET;
 export const RIGHT_PANEL_TOP = APP_SHELL_BAR_HEIGHT * 2;

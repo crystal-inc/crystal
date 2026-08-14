@@ -4,6 +4,7 @@ import { renderWithDoc } from '../../../_test-utils';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { TopBarPlay } from '@/features/editor/templates/primary/TopBarPlay';
 import { TopBarResources } from '@/features/editor/templates/primary/TopBarResources';
+import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
 
 const primaryNav = vi.hoisted(() => ({
   view: 'file',
@@ -35,7 +36,11 @@ describe('primary editor top-bar chrome', () => {
   });
 
   it('renders active and editing pages as the same quiet layered segment', async () => {
-    const { user } = await renderWithDoc(<TopBarPages />);
+    const { user } = await renderWithDoc(
+      <PageTabWorkSurfaceBridge canvasColor='#fafafa'>
+        <TopBarPages />
+      </PageTabWorkSurfaceBridge>,
+    );
 
     await user.click(screen.getByRole('tab', { name: 'Page 1' }));
 
@@ -61,14 +66,15 @@ describe('primary editor top-bar chrome', () => {
     await user.dblClick(activePage);
 
     const pageName = screen.getByRole('textbox', { name: 'Page name' });
+    const editingSurface = pageName.parentElement;
 
-    expect(pageName.parentElement?.classList.contains('h-[28px]')).toBe(true);
+    expect(editingSurface?.classList.contains('h-[28px]')).toBe(true);
     expect(pageName.classList.contains('rounded-[10px]')).toBe(true);
-    expect(pageName.classList.contains('bg-[var(--page-tab-active-bg)]')).toBe(
-      true,
-    );
     expect(
-      pageName.classList.contains(
+      editingSurface?.classList.contains('bg-[var(--page-tab-active-bg)]'),
+    ).toBe(true);
+    expect(
+      editingSurface?.classList.contains(
         'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]',
       ),
     ).toBe(true);

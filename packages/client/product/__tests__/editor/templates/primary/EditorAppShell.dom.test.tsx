@@ -48,11 +48,17 @@ vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
 }));
 
 const inspectorVisibility = vi.hoisted(() => ({ current: true }));
+const inspectorContent = vi.hoisted(() => ({
+  current: 'selection' as 'path' | 'frame-presets' | 'selection' | 'default',
+}));
 
 vi.mock('@/features/editor/core/hooks', () => ({
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,
   useInspectorVisible: () => inspectorVisibility.current,
+  useInspectorContent: () => inspectorContent.current,
+  usePages: () => ({ pages: [], activePageId: null }),
+  useSceneRootIds: () => [],
 }));
 
 vi.mock('@/navigation/RouterProvider', () => ({
@@ -71,18 +77,16 @@ vi.mock('@/features/editor/ui/editor', async () => {
   };
 });
 
-vi.mock('@/features/editor/templates/primary/Sidebar', () => {
-  return {
-    Sidebar: () => <div>Sidebar content</div>,
-  };
-});
-
 vi.mock('@/features/editor/templates/primary/Toolbar', () => ({
   PrimaryToolbar: () => <div>Editor toolbar</div>,
 }));
 
 vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
   PrimaryPropertiesPanel: () => <div>Inspector content</div>,
+}));
+
+vi.mock('@/features/variables/space', () => ({
+  VariablesSpace: () => <div>Variables content</div>,
 }));
 
 vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({
@@ -123,6 +127,7 @@ afterEach(() => {
   vi.clearAllMocks();
   useViewportStore.getState().resetViewport();
   inspectorVisibility.current = true;
+  inspectorContent.current = 'selection';
   bootstrap.current = {
     state: 'ready',
     doc: {},
@@ -140,16 +145,21 @@ describe('primary editor AppShell composition', () => {
     expect(shell.style.getPropertyValue('--app-shell-bg')).toBe('');
   });
 
-  it('paints the editor sidebar and pages titlebar with the white surface background', () => {
-    render(<PrimaryLayout workspaceId='workspace-1' />);
+  it('paints the pages titlebar and keeps workspace actions inside the canvas surface', () => {
+    const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    const sidebarSurface = screen.getByText('Sidebar content').parentElement;
     const pagesTitlebar = screen.getByRole('banner', {
       name: 'Editor titlebar',
     });
+    const canvasSurface = container.querySelector<HTMLElement>(
+      '[data-work-surface-frame-surface]',
+    );
+    const workspaceActions = screen.getByRole('group', {
+      name: 'Workspace actions',
+    });
 
-    expect(sidebarSurface?.style.backgroundColor).toBe('var(--app-surface-bg)');
     expect(pagesTitlebar.style.backgroundColor).toBe('var(--app-surface-bg)');
+    expect(canvasSurface?.contains(workspaceActions)).toBe(true);
   });
 
   it('fills the rounded canvas masks with the white editor chrome', () => {
@@ -194,16 +204,35 @@ describe('primary editor AppShell composition', () => {
     expect(topGutter).toBeNull();
   });
 
-  it('centers the pages and uses the 12px trailing-edge rhythm', () => {
+  it('centers the toolbar inside the canvas instead of the window', () => {
+    const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
+    const surface = container.querySelector<HTMLElement>(
+      '[data-work-surface-frame-surface]',
+    );
+    const toolbar = screen.getByText('Editor toolbar');
+    const centeringWrapper = toolbar.parentElement?.parentElement;
+
+    expect(surface?.contains(toolbar)).toBe(true);
+    expect(centeringWrapper?.classList.contains('absolute')).toBe(true);
+    expect(centeringWrapper?.classList.contains('fixed')).toBe(false);
+    expect(centeringWrapper?.classList.contains('inset-x-0')).toBe(true);
+    expect(centeringWrapper?.classList.contains('justify-center')).toBe(true);
+    expect(centeringWrapper?.style.bottom).toBe(
+      'calc(12px + var(--safe-bottom))',
+    );
+  });
+
+  it('left-aligns the pages after the workspace and uses the 12px trailing-edge rhythm', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const play = screen.getByRole('button', { name: 'Play preview' });
     const trailing = play.parentElement;
-    const pagesCenter = trailing?.previousElementSibling;
-    const pagesViewport = pagesCenter?.firstElementChild;
+    const pagesRail = trailing?.previousElementSibling;
+    const pagesViewport = pagesRail?.firstElementChild;
 
-    expect(pagesCenter?.classList.contains('absolute')).toBe(true);
-    expect(pagesCenter?.classList.contains('justify-center')).toBe(true);
+    expect(pagesRail?.classList.contains('absolute')).toBe(false);
+    expect(pagesRail?.classList.contains('ml-3')).toBe(true);
+    expect(pagesRail?.classList.contains('min-w-0')).toBe(true);
     expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);
     expect(trailing?.classList.contains('mr-3')).toBe(true);
@@ -222,65 +251,17 @@ describe('primary editor AppShell composition', () => {
     expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'agent' });
   });
 
-  it('routes one shared titlebar through injected navigation and panel actions', async () => {
+  it('routes workspace panel actions through the shared shell controller', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     expect(useNavigation).toHaveBeenCalledOnce();
 
-    const shell = screen.getByRole('region', { name: 'Editor shell' });
-    const main = screen.getByRole('main');
-    const expandedSidebar = screen.getByRole('complementary', {
-      name: 'Sidebar',
-    });
-    const expandedToolbar = within(expandedSidebar).getByRole('toolbar', {
-      name: 'Window navigation',
-    });
+    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    expect(screen.getByRole('region', { name: 'Variables' })).toBeTruthy();
 
-    expect(
-      expandedSidebar.querySelector('[data-tauri-drag-region]'),
-    ).not.toBeNull();
-    expect(
-      screen.getAllByRole('toolbar', { name: 'Window navigation' }),
-    ).toHaveLength(1);
-
-    await user.click(
-      within(expandedToolbar).getByRole('button', { name: 'Back' }),
-    );
-    await user.click(
-      within(expandedToolbar).getByRole('button', { name: 'Forward' }),
-    );
-
-    expect(navigation.back).toHaveBeenCalledOnce();
-    expect(navigation.forward).toHaveBeenCalledOnce();
-
-    await user.click(
-      within(expandedToolbar).getByRole('button', { name: 'Hide sidebar' }),
-    );
-
-    expect(screen.queryByRole('complementary', { name: 'Sidebar' })).toBeNull();
-
-    const collapsedToolbar = screen.getByRole('toolbar', {
-      name: 'Window navigation',
-    });
-    expect(shell.contains(collapsedToolbar)).toBe(true);
-    expect(main.contains(collapsedToolbar)).toBe(false);
-    expect(
-      screen.getAllByRole('toolbar', { name: 'Window navigation' }),
-    ).toHaveLength(1);
-
-    await user.click(
-      within(collapsedToolbar).getByRole('button', { name: 'Show sidebar' }),
-    );
-
-    const restoredSidebar = screen.getByRole('complementary', {
-      name: 'Sidebar',
-    });
-    expect(
-      within(restoredSidebar).getByRole('toolbar', {
-        name: 'Window navigation',
-      }),
-    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Close Variables' }));
+    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
   });
 
   it('keeps the canvas outside shell Main while shell controls remain interactive', async () => {
@@ -312,89 +293,161 @@ describe('primary editor AppShell composition', () => {
     expect(content.contains(canvas)).toBe(false);
     expect(frame?.contains(canvas)).toBe(false);
 
-    const sidebar = screen.getByText('Sidebar content').closest('aside');
-    expect(sidebar).not.toBeNull();
-    expect(content.contains(sidebar)).toBe(true);
+    const workspaceActions = screen.getByRole('group', {
+      name: 'Workspace actions',
+    });
+    expect(surface?.contains(workspaceActions)).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
-    expect(screen.getByRole('button', { name: 'Show sidebar' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    expect(
+      screen.getByRole('button', { name: 'Close Variables' }),
+    ).toBeTruthy();
   });
 
   it('overlays the inspector and keeps editor-only right controls available', () => {
     useViewportStore.getState().setViewport({ scale: 1 });
-    render(<PrimaryLayout workspaceId='workspace-1' />);
+    const { container } = render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const shell = screen.getByRole('region', { name: 'Editor shell' });
     const inspector = screen.getByRole('complementary', {
       name: 'Inspector',
     });
     const main = screen.getByRole('main');
+    const inspectorSurface = container.querySelector<HTMLElement>(
+      '[data-app-shell-right-panel-surface]',
+    );
 
     expect(main.contains(inspector)).toBe(false);
     expect(shell.contains(inspector)).toBe(true);
+    expect(inspectorSurface?.classList.contains('h-fit')).toBe(true);
+    expect(inspectorSurface?.classList.contains('max-h-full')).toBe(true);
+    expect(inspectorSurface?.classList.contains('h-full')).toBe(false);
     expect(
       screen.getByRole('button', { name: 'Open view options, 100%' }),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Hide inspector' })).toBeTruthy();
   });
 
-  it('exposes exactly one intentional complementary landmark per side', () => {
+  it('keeps default canvas settings behind one pill in the right controls row', async () => {
+    const user = userEvent.setup();
+    inspectorContent.current = 'default';
+
+    const view = render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(
+      screen.queryByRole('complementary', { name: 'Inspector' }),
+    ).toBeNull();
+
+    const canvas = screen.getByRole('button', {
+      name: 'Show canvas settings',
+    });
+    const zoom = screen.getByRole('button', { name: /view options/ });
+    const toggle = screen.getByRole('button', { name: 'Show inspector' });
+    const controls = canvas.parentElement;
+    const primaryControls = zoom.parentElement;
+
+    expect(primaryControls).toBe(toggle.parentElement);
+    expect(controls?.firstElementChild).toBe(primaryControls);
+    expect(controls?.lastElementChild).toBe(canvas);
+    expect(controls?.classList.contains('flex-col')).toBe(true);
+    expect(canvas.classList.contains('w-full')).toBe(true);
+    expect(toggle.classList.contains('bg-app-surface')).toBe(true);
+    expect(toggle.classList.contains('bg-app-control')).toBe(false);
+
+    await user.click(canvas);
+
+    expect(
+      screen.getByRole('complementary', { name: 'Inspector' }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole('complementary', { name: 'Inspector' })
+        .getAttribute('id'),
+    ).toBe('canvas-inspector');
+    expect(
+      screen.getByRole('button', { name: 'Hide canvas settings' }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole('button', { name: 'Hide inspector' })
+        .classList.contains('bg-app-surface'),
+    ).toBe(true);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Hide canvas settings' }),
+    );
+    expect(
+      screen.queryByRole('complementary', { name: 'Inspector' }),
+    ).toBeNull();
+
+    inspectorContent.current = 'selection';
+    view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(
+      screen.getByRole('complementary', { name: 'Inspector' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: /canvas settings/ }),
+    ).toBeNull();
+  });
+
+  it('keeps the floating canvas sidebar out of complementary landmarks', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const landmarks = screen.getAllByRole('complementary');
-    expect(landmarks).toHaveLength(2);
-    expect(
-      screen.getAllByRole('complementary', { name: 'Sidebar' }),
-    ).toHaveLength(1);
+    expect(landmarks).toHaveLength(1);
+    expect(screen.queryByRole('complementary', { name: 'Sidebar' })).toBeNull();
     expect(
       screen.getAllByRole('complementary', { name: 'Inspector' }),
     ).toHaveLength(1);
   });
 
-  it('uses one shared sidebar resize handle with app-wide limits', async () => {
+  it('uses one shared workspace resize handle with workspace limits', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
-    const handles = within(sidebar).getAllByRole('separator', {
+    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    const workSpace = screen.getByRole('region', { name: 'Variables' });
+    const handles = within(workSpace).getAllByRole('separator', {
       name: 'Resize panel',
     });
     expect(handles).toHaveLength(1);
     const resizeHandle = handles[0];
 
-    expect(resizeHandle?.getAttribute('aria-valuemin')).toBe('180');
-    expect(resizeHandle?.getAttribute('aria-valuemax')).toBe('400');
+    expect(resizeHandle?.getAttribute('aria-valuemin')).toBe('320');
+    expect(resizeHandle?.getAttribute('aria-valuemax')).toBe('900');
     resizeHandle?.focus();
     await user.keyboard('{End}');
-    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('400');
+    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('900');
 
-    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
-    await user.click(screen.getByRole('button', { name: 'Show sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'Close Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Variables' }));
     expect(
-      within(screen.getByRole('complementary', { name: 'Sidebar' }))
+      within(screen.getByRole('region', { name: 'Variables' }))
         .getByRole('separator', { name: 'Resize panel' })
         .getAttribute('aria-valuenow'),
-    ).toBe('400');
+    ).toBe('900');
   });
 
   it('keeps pointer resizing interactive inside the transparent editor shell', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    const sidebar = screen.getByRole('complementary', { name: 'Sidebar' });
-    const resizeHandle = within(sidebar).getAllByRole('separator', {
+    fireEvent.click(screen.getByRole('button', { name: 'Variables' }));
+    const workSpace = screen.getByRole('region', { name: 'Variables' });
+    const resizeHandle = within(workSpace).getAllByRole('separator', {
       name: 'Resize panel',
     })[0];
 
-    fireEvent.pointerDown(resizeHandle, { clientX: 240, pointerId: 1 });
-    fireEvent.pointerMove(resizeHandle, { clientX: 300, pointerId: 1 });
-    fireEvent.pointerUp(resizeHandle, { clientX: 300, pointerId: 1 });
+    fireEvent.pointerDown(resizeHandle, { clientX: 420, pointerId: 1 });
+    fireEvent.pointerMove(resizeHandle, { clientX: 500, pointerId: 1 });
+    fireEvent.pointerUp(resizeHandle, { clientX: 500, pointerId: 1 });
 
-    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('300');
+    expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('500');
   });
 
-  it('keeps inspector collapse and resize state while its visual subtree is absent', async () => {
+  it('keeps inspector resize state while the panel is collapsed', async () => {
     const user = userEvent.setup();
-    const view = render(<PrimaryLayout workspaceId='workspace-1' />);
+    render(<PrimaryLayout workspaceId='workspace-1' />);
     const inspector = screen.getByRole('complementary', {
       name: 'Inspector',
     });
@@ -408,18 +461,6 @@ describe('primary editor AppShell composition', () => {
     expect(resizeHandle.getAttribute('aria-valuenow')).toBe('324');
 
     await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
-    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
-
-    inspectorVisibility.current = false;
-    view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
-
-    expect(
-      screen.queryByRole('complementary', { name: 'Inspector' }),
-    ).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Show inspector' })).toBeNull();
-
-    inspectorVisibility.current = true;
-    view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
 
     expect(
       screen.queryByRole('complementary', { name: 'Inspector' }),
@@ -436,11 +477,12 @@ describe('primary editor AppShell composition', () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
+    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Close Variables' }));
     await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
 
     expect(
-      localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.sidebarCollapsed}`),
+      localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.workSpaceCollapsed}`),
     ).toBe('true');
     expect(
       localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.inspectorCollapsed}`),

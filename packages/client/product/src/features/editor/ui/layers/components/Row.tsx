@@ -155,7 +155,7 @@ export function LayersRow({
             : 'hover:bg-foreground/4'
       } ${!isVisible ? 'opacity-50' : ''}`}
       style={{
-        paddingLeft: `${depth * 16 + 4}px`,
+        paddingLeft: `${depth * 16}px`,
         ...(isSelected && !isDropTarget
           ? { background: 'var(--panel-input-bg)' }
           : null),
@@ -175,9 +175,9 @@ export function LayersRow({
             className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
           />
         </span>
-      ) : (
+      ) : depth > 0 ? (
         <span className='w-3.5 h-3.5 shrink-0' />
-      )}
+      ) : null}
       {(() => {
         const { icon: Icon, props: iconProps } = getNodeIcon(node);
         return (

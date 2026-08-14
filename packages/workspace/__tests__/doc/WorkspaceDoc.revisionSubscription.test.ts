@@ -4,15 +4,20 @@ import { WorkspaceTesting } from '../../src/testing';
 
 describe('WorkspaceDoc revision subscriptions', () => {
   it('observes scene, page, history, and resource changes from Yjs transaction boundaries', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'revision-observation' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'revision-observation',
+    });
     const revisions: string[] = [];
-    const unsubscribe = doc.subscribeRevision((revision) => revisions.push(revision));
+    const unsubscribe = doc.subscribeRevision((revision) =>
+      revisions.push(revision),
+    );
     const expectNotification = (write: () => void): void => {
       const before = revisions.length;
       const previousRevision = revisions.at(-1) ?? doc.getRevision();
       write();
       expect(revisions).toHaveLength(before + 1);
       expect(revisions.at(-1)).not.toBe(previousRevision);
+      expect(revisions.at(-1)).toBe(doc.getRevision());
     };
     const expectHistoryNotification = (write: () => void): void => {
       const before = revisions.length;
@@ -23,7 +28,9 @@ describe('WorkspaceDoc revision subscriptions', () => {
     };
 
     const firstPage = doc.getPages()[0]!;
-    expectNotification(() => firstPage.sceneGraph.addNode(createTestNode('rect')));
+    expectNotification(() =>
+      firstPage.sceneGraph.addNode(createTestNode('rect')),
+    );
     // Y.UndoManager may commit more than one top-level transaction while
     // moving an item between history stacks. The subscription contract is one
     // notification per committed transaction, not one per history command.
@@ -31,11 +38,23 @@ describe('WorkspaceDoc revision subscriptions', () => {
     expectHistoryNotification(() => doc.undo.redo());
 
     let secondPageId = '';
-    expectNotification(() => { secondPageId = doc.addPage('Second'); });
+    expectNotification(() => {
+      secondPageId = doc.addPage('Second');
+    });
     expectNotification(() => doc.reorderPages([secondPageId, firstPage.id]));
     expectNotification(() => doc.removePage(secondPageId));
-    expectNotification(() => doc.addImage('image-1', new Uint8Array([1, 2, 3])));
-    expectNotification(() => doc.addFont({ id: 'font-1', family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([4, 5, 6]) }));
+    expectNotification(() =>
+      doc.addImage('image-1', new Uint8Array([1, 2, 3])),
+    );
+    expectNotification(() =>
+      doc.addFont({
+        id: 'font-1',
+        family: 'Inter',
+        weight: 400,
+        italic: false,
+        bytes: new Uint8Array([4, 5, 6]),
+      }),
+    );
 
     unsubscribe();
     const observedBeforeCleanup = revisions.length;
@@ -46,7 +65,9 @@ describe('WorkspaceDoc revision subscriptions', () => {
   });
 
   it('never materializes the render payload while observing changes', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'revision-observation-cost' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'revision-observation-cost',
+    });
     const captureSnapshot = vi.spyOn(doc, 'captureSnapshot');
     const unsubscribe = doc.subscribeRevision(() => undefined);
 
@@ -67,7 +88,9 @@ describe('WorkspaceDoc revision subscriptions', () => {
   });
 
   it('keeps the revision a fixed-size identity as the document grows', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'revision-identity' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'revision-identity',
+    });
     const page = doc.getPages()[0]!;
 
     const emptyRevision = doc.getRevision();
@@ -91,14 +114,24 @@ describe('WorkspaceDoc revision subscriptions', () => {
   });
 
   it('emits once for one outer transaction, even when several document fields change', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'revision-outer-transaction' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'revision-outer-transaction',
+    });
     const revisions: string[] = [];
-    const unsubscribe = doc.subscribeRevision((revision) => revisions.push(revision));
+    const unsubscribe = doc.subscribeRevision((revision) =>
+      revisions.push(revision),
+    );
 
     WorkspaceTesting.runYTransaction(doc, () => {
       doc.addPage('Second');
       doc.addImage('image-1', new Uint8Array([1, 2, 3]));
-      doc.addFont({ id: 'font-1', family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([4, 5, 6]) });
+      doc.addFont({
+        id: 'font-1',
+        family: 'Inter',
+        weight: 400,
+        italic: false,
+        bytes: new Uint8Array([4, 5, 6]),
+      });
     });
 
     expect(revisions).toHaveLength(1);
@@ -107,12 +140,18 @@ describe('WorkspaceDoc revision subscriptions', () => {
   });
 
   it('emits one changed revision for a remote update applied through the test seam', async () => {
-    const target = await WorkspaceTesting.open({ workspaceId: 'revision-remote-target' });
-    const source = await WorkspaceTesting.open({ workspaceId: 'revision-remote-source' });
+    const target = await WorkspaceTesting.open({
+      workspaceId: 'revision-remote-target',
+    });
+    const source = await WorkspaceTesting.open({
+      workspaceId: 'revision-remote-source',
+    });
     source.addImage('remote-image', new Uint8Array([1, 2, 3]));
 
     const revisions: string[] = [];
-    const unsubscribe = target.subscribeRevision((revision) => revisions.push(revision));
+    const unsubscribe = target.subscribeRevision((revision) =>
+      revisions.push(revision),
+    );
     const previousRevision = target.getRevision();
 
     WorkspaceTesting.applyYUpdate(target, source.captureSnapshot().update);
