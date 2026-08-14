@@ -481,7 +481,9 @@ function unionBounds(
       maxX = Math.max(maxX, x);
       maxY = Math.max(maxY, y);
     }
-    for (const id of graph.getChildIds(node.id)) {
+    const childIds = graph.getChildIds(node.id);
+    budget.preflight(childIds.length);
+    for (const id of childIds) {
       const child = graph.getNode(id);
       if (child)
         stack.push({

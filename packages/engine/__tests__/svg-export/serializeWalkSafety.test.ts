@@ -49,6 +49,21 @@ function idsThatRejectBulkAdaptation(
   });
 }
 
+function idsThatRejectIteration(
+  ids: readonly string[],
+  length: number,
+): readonly string[] {
+  return new Proxy(ids, {
+    get(target, property, receiver) {
+      if (property === 'length') return length;
+      if (property === Symbol.iterator) {
+        throw new Error('iteration ran before scene-walk fanout preflight');
+      }
+      return Reflect.get(target, property, receiver) as unknown;
+    },
+  });
+}
+
 describe('serializeNodeToSvg — bounded scene walk', () => {
   it('serializes a deep instance hierarchy with linear logical-path work', () => {
     const depth = 512;
@@ -208,6 +223,40 @@ describe('serializeNodeToSvg — bounded scene walk', () => {
     );
 
     expect(serializeNodeToSvg(malformed, root.id)).toMatchObject({
+      ok: false,
+      svg: '',
+      error: { kind: 'resource-limit', limit: 'scene' },
+    });
+  });
+
+  it('rejects over-budget bounds fanout before pushing child frames', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+      }),
+      id: 'wide-bounds-root',
+    };
+    graph.addNode(root);
+    const wideChildren = idsThatRejectIteration(['missing-child'], 100_001);
+    let reads = 0;
+    const malformed = new Proxy(graph, {
+      get(target, property, receiver) {
+        if (property !== 'getChildIds') {
+          const value = Reflect.get(target, property, receiver) as unknown;
+          return typeof value === 'function' ? value.bind(target) : value;
+        }
+        return (parentId: string | null) => {
+          if (parentId !== root.id) return target.getChildIds(parentId);
+          reads += 1;
+          return reads === 1 ? [] : wideChildren;
+        };
+      },
+    });
+
+    expect(
+      serializeNodeToSvg(malformed, root.id, { contentsOnly: false }),
+    ).toMatchObject({
       ok: false,
       svg: '',
       error: { kind: 'resource-limit', limit: 'scene' },

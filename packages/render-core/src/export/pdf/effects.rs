@@ -24,7 +24,7 @@ use crate::render::text::{
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::resource_accounting::{
-    override_record_payload_bytes, prop_values_payload_bytes, shape_payload_bytes,
+    prop_values_payload_bytes, PayloadMeasureCursor, PayloadMeasureStep,
 };
 use crate::scene::shape::{InstanceNodeOverride, Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{
@@ -53,10 +53,19 @@ pub struct EffectSubtreeProjection<'a> {
     roots: Vec<u32>,
     source_roots: HashMap<u32, u32>,
     text_keys: HashMap<u32, (u32, Option<OccurrenceTextLayoutKey>)>,
-    text: &'a dyn TextLayoutProvider,
+    occurrence_order: Vec<u32>,
+    text: ProjectionText<'a>,
     visits: usize,
     work_units: usize,
     memory_bytes: usize,
+}
+
+enum ProjectionText<'a> {
+    Borrowed(&'a dyn TextLayoutProvider),
+    Owned {
+        base: HashMap<u32, CachedText>,
+        overrides: HashMap<(u32, OccurrenceTextLayoutKey), CachedText>,
+    },
 }
 
 struct ProjectionPending {
@@ -70,6 +79,317 @@ struct ProjectionPending {
 enum ProjectionFrame {
     Enter(ProjectionPending),
     Exit(u32),
+}
+
+pub(crate) enum ProjectionBuildStep {
+    Inspected,
+    Complete(Box<EffectSubtreeProjection<'static>>),
+}
+
+pub(crate) type ProjectionOwnedTextLayouts = (
+    HashMap<u32, CachedText>,
+    HashMap<(u32, OccurrenceTextLayoutKey), CachedText>,
+);
+
+pub(crate) struct ProjectionBuildJob {
+    budget: SceneWalkBudget,
+    override_plan: ProjectionOverridePlan,
+    memory_limit: usize,
+    next_id: u32,
+    projected_roots: Vec<u32>,
+    pending: Vec<ProjectionFrame>,
+    shapes: HashMap<u32, Shape>,
+    children: HashMap<u32, Vec<u32>>,
+    source_roots: HashMap<u32, u32>,
+    text_keys: HashMap<u32, (u32, Option<OccurrenceTextLayoutKey>)>,
+    occurrence_order: Vec<u32>,
+    active: std::collections::HashSet<u32>,
+    pending_enters: usize,
+}
+
+impl ProjectionBuildJob {
+    pub(crate) fn owned(roots: &[u32], memory_limit: usize) -> Result<Self, PdfExportError> {
+        let budget = SceneWalkBudget::production();
+        budget
+            .preflight(roots.len())
+            .map_err(|_| PdfExportError::SceneWalkLimit)?;
+        let mut override_plan = ProjectionOverridePlan::with_memory_limit(memory_limit);
+        let root_storage = roots
+            .len()
+            .checked_mul(std::mem::size_of::<u32>() + std::mem::size_of::<ProjectionFrame>() + 64)
+            .ok_or(PdfExportError::ResourceBytes)?;
+        override_plan.reserve_memory(root_storage)?;
+        let mut next_id = 1u32;
+        let mut projected_roots = Vec::with_capacity(roots.len());
+        let mut pending = Vec::with_capacity(roots.len());
+        for &source_id in roots.iter().rev() {
+            let projected_id = next_id;
+            next_id = next_id
+                .checked_add(1)
+                .ok_or(PdfExportError::SceneWalkLimit)?;
+            projected_roots.push(projected_id);
+            pending.push(ProjectionFrame::Enter(ProjectionPending {
+                source_id,
+                projected_id,
+                parent: ROOT_PARENT,
+                overrides: None,
+                structural: true,
+            }));
+        }
+        projected_roots.reverse();
+        Ok(Self {
+            budget,
+            override_plan,
+            memory_limit,
+            next_id,
+            projected_roots,
+            pending,
+            shapes: HashMap::new(),
+            children: HashMap::new(),
+            source_roots: HashMap::new(),
+            text_keys: HashMap::new(),
+            occurrence_order: Vec::new(),
+            active: std::collections::HashSet::new(),
+            pending_enters: roots.len(),
+        })
+    }
+
+    fn allocate(&mut self) -> Result<u32, PdfExportError> {
+        let id = self.next_id;
+        self.next_id = self
+            .next_id
+            .checked_add(1)
+            .ok_or(PdfExportError::SceneWalkLimit)?;
+        Ok(id)
+    }
+
+    pub(crate) fn advance(
+        &mut self,
+        pool: &dyn ShapeSource,
+        modifiers: &Modifiers,
+    ) -> Result<ProjectionBuildStep, PdfExportError> {
+        let Some(frame) = self.pending.pop() else {
+            return Ok(ProjectionBuildStep::Complete(Box::new(
+                self.take_projection(),
+            )));
+        };
+        let ProjectionFrame::Enter(job) = frame else {
+            let ProjectionFrame::Exit(source_id) = frame else {
+                unreachable!()
+            };
+            self.active.remove(&source_id);
+            return Ok(ProjectionBuildStep::Inspected);
+        };
+        self.pending_enters = self.pending_enters.saturating_sub(1);
+        self.override_plan.spend(1)?;
+        let Some(source) = pool.get(job.source_id) else {
+            return Ok(ProjectionBuildStep::Inspected);
+        };
+        let occurrence_visible = match job.overrides.as_ref() {
+            Some(lens) => self
+                .override_plan
+                .resolve_visibility(lens, job.source_id, source)?,
+            None => source.visible,
+        };
+        if !occurrence_visible {
+            return Ok(ProjectionBuildStep::Inspected);
+        }
+        if !self.active.insert(job.source_id) {
+            return Err(PdfExportError::SceneCycle);
+        }
+        self.pending.push(ProjectionFrame::Exit(job.source_id));
+        let payload = match job.overrides.as_ref() {
+            Some(lens) => {
+                self.override_plan
+                    .effective_shape_payload_bound(lens, job.source_id, source)?
+            }
+            None => self.override_plan.measure_shape_payload(source)?,
+        };
+        self.override_plan.reserve_memory(
+            payload
+                .checked_add(512)
+                .ok_or(PdfExportError::ResourceBytes)?,
+        )?;
+        let mut effective = match job.overrides.as_ref() {
+            Some(lens) => self
+                .override_plan
+                .apply_shape(lens, job.source_id, source)?,
+            None => source.clone(),
+        };
+        if matches!(source.kind, Kind::Instance)
+            && (!effective.fills.is_empty()
+                || !effective.strokes.is_empty()
+                || !effective.effects.is_empty())
+        {
+            effective.fills.clear();
+            effective.strokes.clear();
+            effective.effects.clear();
+        }
+        effective.visible = occurrence_visible;
+        let values_source = match job.overrides.as_ref() {
+            Some(lens) => self
+                .override_plan
+                .effective_values_source(lens, job.source_id)?,
+            None => crate::render::paint::ComponentValuesSource::Shape(job.source_id),
+        };
+        let values = match job.overrides.as_ref() {
+            Some(lens) if values_source == lens.values_source => lens.values.as_ref(),
+            _ => effective.component_props.as_deref().unwrap_or(&[]),
+        };
+        let normalized_text_source = match job.overrides.as_ref() {
+            Some(lens) => self
+                .override_plan
+                .normalized_text_source(lens, job.source_id)?,
+            None => None,
+        };
+        let text_selection = crate::render::paint::select_occurrence_text_source(
+            job.source_id,
+            effective.component_prop_refs.and_then(|refs| refs[1]),
+            normalized_text_source,
+            crate::render::paint::ComponentValueBinding {
+                source: values_source,
+                values,
+            },
+        );
+        let text_source = text_selection.source;
+        if let Some(value) = text_selection.component_text {
+            if let Some(base_text) = effective.text.as_ref() {
+                effective.text = override_text_data(base_text, value);
+            }
+        }
+        let effective_local = modifiers.effective_local(&effective);
+        effective.x = effective_local.x;
+        effective.y = effective_local.y;
+        effective.w = effective_local.w;
+        effective.h = effective_local.h;
+        effective.rotation = effective_local.rotation;
+        effective.skew = effective_local.skew;
+        effective.flip_horizontal = effective_local.flip_horizontal;
+        effective.corner_radius = effective_local.corner_radius;
+        let text_key = effective.text.as_ref().map(|text| {
+            let (box_w, box_h) =
+                effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
+            OccurrenceTextLayoutKey::new(
+                pool.scene_revision(),
+                text_source,
+                box_w,
+                box_h,
+                text_stroke(effective.strokes.as_slice()),
+            )
+        });
+        self.text_keys
+            .insert(job.projected_id, (job.source_id, text_key));
+        let structural_children = pool.children_of(job.source_id);
+        let variant = if matches!(effective.kind, Kind::Instance) {
+            let swapped = job.overrides.as_ref().and_then(|lens| {
+                source
+                    .component_prop_refs
+                    .and_then(|refs| refs[2])
+                    .and_then(|definition| lens.resolve_swap(definition))
+            });
+            if let Some(variant_id) = swapped.or(effective.instance_variant) {
+                if pool.get(variant_id).is_some() {
+                    let nested = ProjectionOverrides::for_nested_instance(
+                        &effective,
+                        source,
+                        source.id,
+                        variant_id,
+                        job.overrides.as_ref(),
+                        values_source,
+                        &mut self.override_plan,
+                    )?;
+                    Some((variant_id, nested))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let scheduled = structural_children
+            .len()
+            .saturating_add(usize::from(variant.is_some()));
+        self.budget
+            .enter_with_pending(self.pending_enters, scheduled)
+            .map_err(|_| PdfExportError::SceneWalkLimit)?;
+        self.pending_enters = self.pending_enters.saturating_add(scheduled);
+        let scheduled_storage = scheduled
+            .checked_mul(
+                std::mem::size_of::<ProjectionFrame>() + std::mem::size_of::<u32>() * 2 + 32,
+            )
+            .ok_or(PdfExportError::ResourceBytes)?;
+        self.override_plan.reserve_memory(scheduled_storage)?;
+        let mut projected_children = Vec::with_capacity(structural_children.len());
+        for _ in structural_children {
+            projected_children.push(self.allocate()?);
+        }
+        for (&child, &child_id) in structural_children
+            .iter()
+            .zip(projected_children.iter())
+            .rev()
+        {
+            self.pending.push(ProjectionFrame::Enter(ProjectionPending {
+                source_id: child,
+                projected_id: child_id,
+                parent: job.projected_id,
+                overrides: job.overrides.clone(),
+                structural: job.structural,
+            }));
+        }
+        self.children.insert(job.projected_id, projected_children);
+        if job.structural {
+            self.source_roots
+                .entry(job.source_id)
+                .or_insert(job.projected_id);
+        }
+        if let Some((variant_id, nested)) = variant {
+            let projected_variant = self.allocate()?;
+            self.pending.push(ProjectionFrame::Enter(ProjectionPending {
+                source_id: variant_id,
+                projected_id: projected_variant,
+                parent: ROOT_PARENT,
+                overrides: nested,
+                structural: false,
+            }));
+            effective.instance_variant = Some(projected_variant);
+        } else if matches!(effective.kind, Kind::Instance) {
+            effective.instance_variant = None;
+        }
+        effective.id = job.projected_id;
+        effective.parent = job.parent;
+        effective.component_prop_refs = None;
+        effective.component_props = None;
+        effective.instance_overrides = None;
+        effective.instance_appearance_overrides = 0;
+        self.shapes.insert(job.projected_id, effective);
+        self.occurrence_order.push(job.projected_id);
+        Ok(ProjectionBuildStep::Inspected)
+    }
+
+    fn take_projection(&mut self) -> EffectSubtreeProjection<'static> {
+        EffectSubtreeProjection {
+            shapes: std::mem::take(&mut self.shapes),
+            children: std::mem::take(&mut self.children),
+            roots: std::mem::take(&mut self.projected_roots),
+            source_roots: std::mem::take(&mut self.source_roots),
+            text_keys: std::mem::take(&mut self.text_keys),
+            occurrence_order: std::mem::take(&mut self.occurrence_order),
+            text: ProjectionText::Owned {
+                base: HashMap::new(),
+                overrides: HashMap::new(),
+            },
+            visits: self.budget.visits(),
+            work_units: self
+                .budget
+                .visits()
+                .saturating_add(self.override_plan.work_units),
+            memory_bytes: self
+                .memory_limit
+                .saturating_sub(self.override_plan.memory_remaining),
+        }
+    }
 }
 
 type ScopeId = u32;
@@ -94,17 +414,112 @@ struct ProjectionOverridePlan {
     records: HashMap<(ScopeId, u32), Vec<IndexedOverrideRecord>>,
     work_units: usize,
     work_limit: usize,
+    inspection_units: usize,
     memory_remaining: usize,
+}
+
+struct ProjectionLayerAdapter<'a> {
+    values: crate::render::paint::ComponentValueBinding<'a>,
+    inherited: &'a [IndexedOverrideRecord],
+    body: Option<&'a [IndexedOverrideRecord]>,
+    appearance: Option<(u16, &'a Shape)>,
+    current: &'a [IndexedOverrideRecord],
+    depth: u32,
+}
+
+impl<'a> ProjectionLayerAdapter<'a> {
+    fn normalized_layer(
+        binding: &'a IndexedOverrideRecord,
+    ) -> crate::render::paint::OverrideRecordLayer<'a> {
+        crate::render::paint::OverrideRecordLayer {
+            owner: binding.owner,
+            index: binding.index,
+            record: &binding.records[binding.index],
+        }
+    }
+}
+
+impl<'a> crate::render::paint::OrderedOverrideLayerAdapter<'a> for ProjectionLayerAdapter<'a> {
+    type Error = PdfExportError;
+
+    fn initial_values(&self) -> crate::render::paint::ComponentValueBinding<'a> {
+        self.values
+    }
+
+    fn apply_inherited(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut crate::render::paint::OverrideReduction<'a>,
+    ) -> Result<(), Self::Error> {
+        for binding in self
+            .inherited
+            .iter()
+            .filter(|binding| binding.depth < self.depth)
+        {
+            reduction.apply_normalized(base, Self::normalized_layer(binding), true);
+        }
+        Ok(())
+    }
+
+    fn apply_body(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut crate::render::paint::OverrideReduction<'a>,
+    ) -> Result<(), Self::Error> {
+        if let Some(bindings) = self.body {
+            for binding in bindings.iter().filter(|binding| binding.depth < self.depth) {
+                reduction.apply_body(base, &binding.records[binding.index]);
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_appearance(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut crate::render::paint::OverrideReduction<'a>,
+    ) -> Result<(), Self::Error> {
+        if let Some((mask, appearance)) = self.appearance {
+            reduction.apply_appearance(
+                base,
+                mask,
+                &appearance.fills,
+                &appearance.strokes,
+                &appearance.effects,
+            );
+        }
+        Ok(())
+    }
+
+    fn apply_current(
+        &mut self,
+        base: Option<&Shape>,
+        reduction: &mut crate::render::paint::OverrideReduction<'a>,
+    ) -> Result<(), Self::Error> {
+        for binding in self
+            .current
+            .iter()
+            .filter(|binding| binding.depth == self.depth)
+        {
+            reduction.apply_normalized(base, Self::normalized_layer(binding), true);
+        }
+        Ok(())
+    }
 }
 
 impl ProjectionOverridePlan {
     fn with_memory_limit(memory_remaining: usize) -> Self {
+        Self::with_limits(memory_remaining, SCENE_WALK_VISIT_LIMIT)
+    }
+
+    fn with_limits(memory_remaining: usize, work_limit: usize) -> Self {
         Self {
             scope_edges: HashMap::new(),
             next_scope: 1,
             records: HashMap::new(),
             work_units: 0,
-            work_limit: SCENE_WALK_VISIT_LIMIT,
+            work_limit,
+            inspection_units: 0,
             memory_remaining,
         }
     }
@@ -131,6 +546,45 @@ impl ProjectionOverridePlan {
             return Err(PdfExportError::SceneWalkLimit);
         }
         Ok(())
+    }
+
+    fn spend_inspection(&mut self) -> Result<(), PdfExportError> {
+        self.inspection_units = self.inspection_units.saturating_add(1);
+        self.spend(1)
+    }
+
+    #[cfg(test)]
+    fn inspection_units(&self) -> usize {
+        self.inspection_units
+    }
+
+    fn measure_shape_payload(&mut self, shape: &Shape) -> Result<usize, PdfExportError> {
+        let mut cursor = PayloadMeasureCursor::shape();
+        loop {
+            match cursor
+                .advance_shape(shape)
+                .ok_or(PdfExportError::ResourceBytes)?
+            {
+                PayloadMeasureStep::Inspected => self.spend_inspection()?,
+                PayloadMeasureStep::Complete(bytes) => return Ok(bytes),
+            }
+        }
+    }
+
+    fn measure_record_payload(
+        &mut self,
+        record: &InstanceNodeOverride,
+    ) -> Result<usize, PdfExportError> {
+        let mut cursor = PayloadMeasureCursor::record();
+        loop {
+            match cursor
+                .advance_record(record)
+                .ok_or(PdfExportError::ResourceBytes)?
+            {
+                PayloadMeasureStep::Inspected => self.spend_inspection()?,
+                PayloadMeasureStep::Complete(bytes) => return Ok(bytes),
+            }
+        }
     }
 
     fn child_scope(&mut self, parent: ScopeId, source_id: u32) -> Result<ScopeId, PdfExportError> {
@@ -176,9 +630,7 @@ impl ProjectionOverridePlan {
             .ok_or(PdfExportError::ResourceBytes)?;
         for record in records {
             bytes = bytes
-                .checked_add(
-                    override_record_payload_bytes(record).ok_or(PdfExportError::ResourceBytes)?,
-                )
+                .checked_add(self.measure_record_payload(record)?)
                 .ok_or(PdfExportError::ResourceBytes)?;
         }
         bytes = bytes
@@ -232,48 +684,41 @@ impl ProjectionOverridePlan {
         id: u32,
         base: &Shape,
     ) -> Result<Shape, PdfExportError> {
-        let mut effective = base.clone();
-        {
-            let records = self.record_slice(lens.scope, id)?;
-            for binding in records.iter().filter(|binding| binding.depth < lens.depth) {
-                crate::render::paint::apply_normalized_record(
-                    &mut effective,
-                    &binding.records[binding.index],
-                );
-            }
+        let inherited_count = self.record_slice(lens.scope, id)?.len();
+        let body_key = lens
+            .inherited_body
+            .filter(|(_, _, root_id)| id == *root_id)
+            .map(|(scope, source, _)| (scope, source));
+        if let Some((scope, source)) = body_key {
+            self.record_slice(scope, source)?;
         }
-        if let Some((parent_scope, source_id, root_id)) = lens.inherited_body {
-            if id == root_id {
-                let records = self.record_slice(parent_scope, source_id)?;
-                for binding in records.iter().filter(|binding| binding.depth < lens.depth) {
-                    crate::render::paint::apply_instance_body_record(
-                        &mut effective,
-                        &binding.records[binding.index],
-                    );
-                }
-            }
-        }
-        if let Some((root_id, mask, source)) = lens.appearance.as_ref() {
-            if id == *root_id {
-                crate::render::paint::apply_appearance_sections(
-                    &mut effective,
-                    *mask,
-                    &source.fills,
-                    &source.strokes,
-                    &source.effects,
-                );
-            }
-        }
-        {
-            let records = self.record_slice(lens.scope, id)?;
-            for binding in records.iter().filter(|binding| binding.depth == lens.depth) {
-                crate::render::paint::apply_normalized_record(
-                    &mut effective,
-                    &binding.records[binding.index],
-                );
-            }
-        }
-        Ok(effective)
+        let inherited = self
+            .records
+            .get(&(lens.scope, id))
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        debug_assert_eq!(inherited.len(), inherited_count);
+        let body = body_key.and_then(|key| self.records.get(&key).map(Vec::as_slice));
+        let appearance = lens
+            .appearance
+            .as_ref()
+            .and_then(|(root_id, mask, source)| {
+                (id == *root_id).then_some((*mask, source.as_ref()))
+            });
+        let mut adapter = ProjectionLayerAdapter {
+            values: crate::render::paint::ComponentValueBinding {
+                source: lens.values_source,
+                values: &lens.values,
+            },
+            inherited,
+            body,
+            appearance,
+            current: inherited,
+            depth: lens.depth,
+        };
+        let reduction =
+            crate::render::paint::reduce_ordered_override_layers(Some(base), &mut adapter)?;
+        Ok(reduction.shape.unwrap_or_else(|| base.clone()))
     }
 
     fn effective_shape_payload_bound(
@@ -282,42 +727,47 @@ impl ProjectionOverridePlan {
         id: u32,
         base: &Shape,
     ) -> Result<usize, PdfExportError> {
-        let mut bytes = shape_payload_bytes(base).ok_or(PdfExportError::ResourceBytes)?;
-        let add_record = |bytes: &mut usize, record: &InstanceNodeOverride| {
+        let mut bytes = self.measure_shape_payload(base)?;
+        let add_record = |plan: &mut Self, bytes: &mut usize, record: &InstanceNodeOverride| {
             *bytes = bytes
-                .checked_add(
-                    override_record_payload_bytes(record).ok_or(PdfExportError::ResourceBytes)?,
-                )
+                .checked_add(plan.measure_record_payload(record)?)
                 .ok_or(PdfExportError::ResourceBytes)?;
             Ok::<(), PdfExportError>(())
         };
         {
-            let records = self.record_slice(lens.scope, id)?;
-            for binding in records.iter().filter(|binding| binding.depth < lens.depth) {
-                add_record(&mut bytes, &binding.records[binding.index])?;
+            let count = self.record_slice(lens.scope, id)?.len();
+            for index in 0..count {
+                let binding = self.records[&(lens.scope, id)][index].clone();
+                if binding.depth < lens.depth {
+                    add_record(self, &mut bytes, &binding.records[binding.index])?;
+                }
             }
         }
         if let Some((parent_scope, source_id, root_id)) = lens.inherited_body {
             if id == root_id {
-                let records = self.record_slice(parent_scope, source_id)?;
-                for binding in records.iter().filter(|binding| binding.depth < lens.depth) {
-                    add_record(&mut bytes, &binding.records[binding.index])?;
+                let count = self.record_slice(parent_scope, source_id)?.len();
+                for index in 0..count {
+                    let binding = self.records[&(parent_scope, source_id)][index].clone();
+                    if binding.depth < lens.depth {
+                        add_record(self, &mut bytes, &binding.records[binding.index])?;
+                    }
                 }
             }
         }
         if let Some((root_id, _, appearance)) = lens.appearance.as_ref() {
             if id == *root_id {
                 bytes = bytes
-                    .checked_add(
-                        shape_payload_bytes(appearance).ok_or(PdfExportError::ResourceBytes)?,
-                    )
+                    .checked_add(self.measure_shape_payload(appearance)?)
                     .ok_or(PdfExportError::ResourceBytes)?;
             }
         }
         {
-            let records = self.record_slice(lens.scope, id)?;
-            for binding in records.iter().filter(|binding| binding.depth == lens.depth) {
-                add_record(&mut bytes, &binding.records[binding.index])?;
+            let count = self.record_slice(lens.scope, id)?.len();
+            for index in 0..count {
+                let binding = self.records[&(lens.scope, id)][index].clone();
+                if binding.depth == lens.depth {
+                    add_record(self, &mut bytes, &binding.records[binding.index])?;
+                }
             }
         }
         Ok(bytes)
@@ -448,9 +898,8 @@ impl ProjectionOverrides {
             prop_values_payload_bytes(values).ok_or(PdfExportError::ResourceBytes)?,
         )?;
         if mask != 0 {
-            plan.reserve_memory(
-                shape_payload_bytes(appearance_source).ok_or(PdfExportError::ResourceBytes)?,
-            )?;
+            let appearance_bytes = plan.measure_shape_payload(appearance_source)?;
+            plan.reserve_memory(appearance_bytes)?;
         }
         Ok(Some(Self {
             values_source,
@@ -485,283 +934,73 @@ impl<'a> EffectSubtreeProjection<'a> {
     /// over-budget input; callers then omit all islands and the PDF emitter's
     /// honest vector fallback keeps artwork visible.
     pub fn build(
-        pool: &'a dyn ShapeSource,
+        pool: &dyn ShapeSource,
         modifiers: &Modifiers,
         roots: &[u32],
         text: &'a dyn TextLayoutProvider,
     ) -> Result<Self, PdfExportError> {
-        Self::build_inner(pool, modifiers, roots, text, MAX_PDF_PROJECTION_BYTES)
+        Self::build_inner(
+            pool,
+            modifiers,
+            roots,
+            ProjectionText::Borrowed(text),
+            MAX_PDF_PROJECTION_BYTES,
+        )
     }
 
+    #[cfg(test)]
     pub(crate) fn build_with_memory_limit(
-        pool: &'a dyn ShapeSource,
+        pool: &dyn ShapeSource,
         modifiers: &Modifiers,
         roots: &[u32],
         text: &'a dyn TextLayoutProvider,
         memory_limit: usize,
     ) -> Result<Self, PdfExportError> {
-        Self::build_inner(pool, modifiers, roots, text, memory_limit)
+        Self::build_inner(
+            pool,
+            modifiers,
+            roots,
+            ProjectionText::Borrowed(text),
+            memory_limit,
+        )
+    }
+
+    pub(crate) fn build_owned_with_memory_limit(
+        pool: &dyn ShapeSource,
+        modifiers: &Modifiers,
+        roots: &[u32],
+        memory_limit: usize,
+    ) -> Result<EffectSubtreeProjection<'static>, PdfExportError> {
+        EffectSubtreeProjection::build_inner(
+            pool,
+            modifiers,
+            roots,
+            ProjectionText::Owned {
+                base: HashMap::new(),
+                overrides: HashMap::new(),
+            },
+            memory_limit,
+        )
     }
 
     fn build_inner(
-        pool: &'a dyn ShapeSource,
+        pool: &dyn ShapeSource,
         modifiers: &Modifiers,
         roots: &[u32],
-        text: &'a dyn TextLayoutProvider,
+        text: ProjectionText<'a>,
         memory_limit: usize,
     ) -> Result<Self, PdfExportError> {
-        let mut budget = SceneWalkBudget::production();
-        budget
-            .preflight(roots.len())
-            .map_err(|_| PdfExportError::SceneWalkLimit)?;
-        let mut override_plan = ProjectionOverridePlan::with_memory_limit(memory_limit);
-        let root_storage = roots
-            .len()
-            .checked_mul(std::mem::size_of::<u32>() + std::mem::size_of::<ProjectionFrame>() + 64)
-            .ok_or(PdfExportError::ResourceBytes)?;
-        override_plan.reserve_memory(root_storage)?;
-        let mut next_id = 1u32;
-        let mut allocate = || {
-            let id = next_id;
-            next_id = next_id.checked_add(1)?;
-            Some(id)
-        };
-        let mut projected_roots = Vec::with_capacity(roots.len());
-        let mut pending = Vec::with_capacity(roots.len());
-        for &source_id in roots.iter().rev() {
-            let projected_id = allocate().ok_or(PdfExportError::SceneWalkLimit)?;
-            projected_roots.push(projected_id);
-            pending.push(ProjectionFrame::Enter(ProjectionPending {
-                source_id,
-                projected_id,
-                parent: ROOT_PARENT,
-                overrides: None,
-                structural: true,
-            }));
+        let mut builder = ProjectionBuildJob::owned(roots, memory_limit)?;
+        loop {
+            match builder.advance(pool, modifiers)? {
+                ProjectionBuildStep::Inspected => {}
+                ProjectionBuildStep::Complete(projection) => {
+                    let mut projection = *projection;
+                    projection.text = text;
+                    return Ok(projection);
+                }
+            }
         }
-        projected_roots.reverse();
-
-        let mut shapes = HashMap::new();
-        let mut children = HashMap::new();
-        let mut source_roots = HashMap::new();
-        let mut text_keys = HashMap::new();
-        let mut active = std::collections::HashSet::new();
-        let mut pending_enters = roots.len();
-        while let Some(frame) = pending.pop() {
-            let ProjectionFrame::Enter(job) = frame else {
-                let ProjectionFrame::Exit(source_id) = frame else {
-                    unreachable!()
-                };
-                active.remove(&source_id);
-                continue;
-            };
-            pending_enters = pending_enters.saturating_sub(1);
-            override_plan.spend(1)?;
-            let Some(source) = pool.get(job.source_id) else {
-                continue;
-            };
-            let occurrence_visible = match job.overrides.as_ref() {
-                Some(lens) => override_plan.resolve_visibility(lens, job.source_id, source)?,
-                None => source.visible,
-            };
-            if !occurrence_visible {
-                continue;
-            }
-            if !active.insert(job.source_id) {
-                return Err(PdfExportError::SceneCycle);
-            }
-            pending.push(ProjectionFrame::Exit(job.source_id));
-            let payload = match job.overrides.as_ref() {
-                Some(lens) => {
-                    override_plan.effective_shape_payload_bound(lens, job.source_id, source)?
-                }
-                None => shape_payload_bytes(source).ok_or(PdfExportError::ResourceBytes)?,
-            };
-            override_plan.reserve_memory(
-                payload
-                    .checked_add(512)
-                    .ok_or(PdfExportError::ResourceBytes)?,
-            )?;
-            let mut effective = match job.overrides.as_ref() {
-                Some(lens) => override_plan.apply_shape(lens, job.source_id, source)?,
-                None => source.clone(),
-            };
-
-            // Match the live walk's instance-body rule: appearance sections on an
-            // instance are payload for the resolved variant root, not a second body.
-            if matches!(source.kind, Kind::Instance)
-                && (!effective.fills.is_empty()
-                    || !effective.strokes.is_empty()
-                    || !effective.effects.is_empty())
-            {
-                effective.fills.clear();
-                effective.strokes.clear();
-                effective.effects.clear();
-            }
-
-            effective.visible = occurrence_visible;
-
-            // Visibility is resolved before any structural or virtual edge is
-            // scheduled. A hidden occurrence paints nothing, so malformed or
-            // budget-heavy content below it must not influence the export plan.
-            if !effective.visible {
-                continue;
-            }
-
-            let values_source = match job.overrides.as_ref() {
-                Some(lens) => override_plan.effective_values_source(lens, job.source_id)?,
-                None => crate::render::paint::ComponentValuesSource::Shape(job.source_id),
-            };
-            let values = match job.overrides.as_ref() {
-                Some(lens) if values_source == lens.values_source => lens.values.as_ref(),
-                _ => effective.component_props.as_deref().unwrap_or(&[]),
-            };
-            let normalized_text_source = match job.overrides.as_ref() {
-                Some(lens) => override_plan.normalized_text_source(lens, job.source_id)?,
-                None => None,
-            };
-            let text_selection = crate::render::paint::select_occurrence_text_source(
-                job.source_id,
-                effective.component_prop_refs.and_then(|refs| refs[1]),
-                normalized_text_source,
-                crate::render::paint::ComponentValueBinding {
-                    source: values_source,
-                    values,
-                },
-            );
-            let text_source = text_selection.source;
-            if let Some(value) = text_selection.component_text {
-                if let Some(base_text) = effective.text.as_ref() {
-                    effective.text = override_text_data(base_text, value);
-                }
-            }
-            let effective_local = modifiers.effective_local(&effective);
-            effective.x = effective_local.x;
-            effective.y = effective_local.y;
-            effective.w = effective_local.w;
-            effective.h = effective_local.h;
-            effective.rotation = effective_local.rotation;
-            effective.skew = effective_local.skew;
-            effective.flip_horizontal = effective_local.flip_horizontal;
-            effective.corner_radius = effective_local.corner_radius;
-
-            let text_key = effective.text.as_ref().map(|text| {
-                let (box_w, box_h) =
-                    effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
-                OccurrenceTextLayoutKey::new(
-                    pool.scene_revision(),
-                    text_source,
-                    box_w,
-                    box_h,
-                    text_stroke(effective.strokes.as_slice()),
-                )
-            });
-            text_keys.insert(job.projected_id, (job.source_id, text_key));
-
-            let structural_children = pool.children_of(job.source_id);
-            let variant = if matches!(effective.kind, Kind::Instance) {
-                let swapped = job.overrides.as_ref().and_then(|lens| {
-                    source
-                        .component_prop_refs
-                        .and_then(|refs| refs[2])
-                        .and_then(|definition| lens.resolve_swap(definition))
-                });
-                if let Some(variant_id) = swapped.or(effective.instance_variant) {
-                    if pool.get(variant_id).is_some() {
-                        let nested = ProjectionOverrides::for_nested_instance(
-                            &effective,
-                            source,
-                            source.id,
-                            variant_id,
-                            job.overrides.as_ref(),
-                            values_source,
-                            &mut override_plan,
-                        )?;
-                        Some((variant_id, nested))
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-            let scheduled = structural_children
-                .len()
-                .saturating_add(usize::from(variant.is_some()));
-            budget
-                .enter_with_pending(pending_enters, scheduled)
-                .map_err(|_| PdfExportError::SceneWalkLimit)?;
-            pending_enters = pending_enters.saturating_add(scheduled);
-            let scheduled_storage = scheduled
-                .checked_mul(
-                    std::mem::size_of::<ProjectionFrame>() + std::mem::size_of::<u32>() * 2 + 32,
-                )
-                .ok_or(PdfExportError::ResourceBytes)?;
-            override_plan.reserve_memory(scheduled_storage)?;
-            let mut projected_children = Vec::with_capacity(structural_children.len());
-            for _ in structural_children {
-                let child_id = allocate().ok_or(PdfExportError::SceneWalkLimit)?;
-                projected_children.push(child_id);
-            }
-            for (&child, &child_id) in structural_children
-                .iter()
-                .zip(projected_children.iter())
-                .rev()
-            {
-                pending.push(ProjectionFrame::Enter(ProjectionPending {
-                    source_id: child,
-                    projected_id: child_id,
-                    parent: job.projected_id,
-                    overrides: job.overrides.clone(),
-                    structural: job.structural,
-                }));
-            }
-            children.insert(job.projected_id, projected_children);
-
-            if job.structural {
-                source_roots
-                    .entry(job.source_id)
-                    .or_insert(job.projected_id);
-            }
-
-            if let Some((variant_id, nested)) = variant {
-                let projected_variant = allocate().ok_or(PdfExportError::SceneWalkLimit)?;
-                pending.push(ProjectionFrame::Enter(ProjectionPending {
-                    source_id: variant_id,
-                    projected_id: projected_variant,
-                    parent: ROOT_PARENT,
-                    overrides: nested,
-                    structural: false,
-                }));
-                effective.instance_variant = Some(projected_variant);
-            } else if matches!(effective.kind, Kind::Instance) {
-                effective.instance_variant = None;
-            }
-
-            // All override-bearing data has been projected. Clearing it prevents
-            // the bake walk from interpreting the same policy a second time.
-            effective.id = job.projected_id;
-            effective.parent = job.parent;
-            effective.component_prop_refs = None;
-            effective.component_props = None;
-            effective.instance_overrides = None;
-            effective.instance_appearance_overrides = 0;
-            shapes.insert(job.projected_id, effective);
-        }
-
-        Ok(Self {
-            shapes,
-            children,
-            roots: projected_roots,
-            source_roots,
-            text_keys,
-            text,
-            visits: budget.visits(),
-            work_units: budget.visits().saturating_add(override_plan.work_units),
-            memory_bytes: memory_limit.saturating_sub(override_plan.memory_remaining),
-        })
     }
 
     pub fn projected_id(&self, source_id: u32) -> Option<u32> {
@@ -787,6 +1026,78 @@ impl<'a> EffectSubtreeProjection<'a> {
         self.text_keys.get(&projected_id).map(|(source, _)| *source)
     }
 
+    pub(crate) fn text_key(
+        &self,
+        projected_id: u32,
+    ) -> Option<(u32, Option<OccurrenceTextLayoutKey>)> {
+        self.text_keys.get(&projected_id).copied()
+    }
+
+    /// Storage admission for the virtual instance→variant edges used only by
+    /// document-region vector emission. The projection already owns every
+    /// occurrence; this accounts solely for one child-list slot per instance.
+    pub(crate) fn vector_pdf_link_bytes(&self) -> Result<usize, PdfExportError> {
+        self.occurrence_order
+            .iter()
+            .filter(|&&id| {
+                self.shapes
+                    .get(&id)
+                    .is_some_and(|shape| matches!(shape.kind, Kind::Instance))
+            })
+            .count()
+            .checked_mul(64)
+            .ok_or(PdfExportError::ResourceBytes)
+    }
+
+    /// Materialize each resolved variant as the first child of its physical
+    /// instance for vector PDF traversal. Island bounds/paint must run before
+    /// this conversion: the raster walk follows `instance_variant` itself and
+    /// would otherwise paint the same occurrence twice.
+    pub(crate) fn prepare_vector_pdf(&mut self) -> Result<(), PdfExportError> {
+        for &id in &self.occurrence_order {
+            let Some(variant) = self.shapes.get(&id).and_then(|shape| {
+                matches!(shape.kind, Kind::Instance)
+                    .then_some(shape.instance_variant)
+                    .flatten()
+            }) else {
+                continue;
+            };
+            let children = self
+                .children
+                .get_mut(&id)
+                .ok_or(PdfExportError::Serialization)?;
+            if !children.contains(&variant) {
+                children
+                    .try_reserve(1)
+                    .map_err(|_| PdfExportError::ResourceBytes)?;
+            }
+        }
+        for &id in &self.occurrence_order {
+            let Some(variant) = self.shapes.get(&id).and_then(|shape| {
+                matches!(shape.kind, Kind::Instance)
+                    .then_some(shape.instance_variant)
+                    .flatten()
+            }) else {
+                continue;
+            };
+            let children = self
+                .children
+                .get_mut(&id)
+                .ok_or(PdfExportError::Serialization)?;
+            if !children.contains(&variant) {
+                children.insert(0, variant);
+            }
+            let variant_root = self
+                .shapes
+                .get_mut(&variant)
+                .ok_or(PdfExportError::Serialization)?;
+            variant_root.parent = id;
+            variant_root.x = 0.0;
+            variant_root.y = 0.0;
+        }
+        Ok(())
+    }
+
     pub(crate) fn occurrences(
         &self,
     ) -> impl Iterator<Item = (u32, u32, Option<OccurrenceTextLayoutKey>, &Shape)> {
@@ -794,6 +1105,45 @@ impl<'a> EffectSubtreeProjection<'a> {
             let &(source, text_hash) = self.text_keys.get(&projected)?;
             Some((projected, source, text_hash, shape))
         })
+    }
+
+    pub(crate) fn occurrence(
+        &self,
+        index: usize,
+    ) -> Option<(u32, u32, Option<OccurrenceTextLayoutKey>, &Shape)> {
+        let projected = *self.occurrence_order.get(index)?;
+        let shape = self.shapes.get(&projected)?;
+        let &(source, text_hash) = self.text_keys.get(&projected)?;
+        Some((projected, source, text_hash, shape))
+    }
+
+    pub(crate) fn set_owned_text_layouts(
+        &mut self,
+        base: HashMap<u32, CachedText>,
+        overrides: HashMap<(u32, OccurrenceTextLayoutKey), CachedText>,
+    ) -> Result<(), PdfExportError> {
+        match &mut self.text {
+            ProjectionText::Owned {
+                base: stored_base,
+                overrides: stored_overrides,
+            } => {
+                *stored_base = base;
+                *stored_overrides = overrides;
+                Ok(())
+            }
+            ProjectionText::Borrowed(_) => Err(PdfExportError::Serialization),
+        }
+    }
+
+    pub(crate) fn take_owned_text_layouts(
+        &mut self,
+    ) -> Result<ProjectionOwnedTextLayouts, PdfExportError> {
+        match &mut self.text {
+            ProjectionText::Owned { base, overrides } => {
+                Ok((std::mem::take(base), std::mem::take(overrides)))
+            }
+            ProjectionText::Borrowed(_) => Err(PdfExportError::Serialization),
+        }
     }
 }
 
@@ -828,10 +1178,16 @@ impl ShapeSource for EffectSubtreeProjection<'_> {
 impl TextLayoutProvider for EffectSubtreeProjection<'_> {
     fn layout(&self, node_id: u32) -> Option<&CachedText> {
         let (source, override_key) = self.text_keys.get(&node_id)?;
-        override_key
-            .and_then(|key| self.text.layout_override(node_id, key))
-            .or_else(|| override_key.and_then(|key| self.text.layout_override(*source, key)))
-            .or_else(|| self.text.layout(*source))
+        match &self.text {
+            ProjectionText::Borrowed(text) => override_key
+                .and_then(|key| text.layout_override(node_id, key))
+                .or_else(|| override_key.and_then(|key| text.layout_override(*source, key)))
+                .or_else(|| text.layout(*source)),
+            ProjectionText::Owned { base, overrides } => override_key
+                .and_then(|key| overrides.get(&(node_id, key)))
+                .or_else(|| override_key.and_then(|key| overrides.get(&(*source, key))))
+                .or_else(|| base.get(source)),
+        }
     }
 }
 
@@ -1440,6 +1796,36 @@ mod bounded_walk_tests {
             ),
             Err(PdfExportError::ResourceBytes)
         ));
+    }
+
+    #[test]
+    fn projection_payload_inspection_is_capped_and_exact_limit_completes() {
+        let shape_with_fills = |count: usize| Shape {
+            id: 1,
+            visible: true,
+            fills: (0..count)
+                .map(|_| crate::scene::paint_data::Fill {
+                    visible: true,
+                    blend_mode: BlendMode::Normal,
+                    opacity: 1.0,
+                    paint: crate::scene::paint_data::Paint::Solid { rgba: 0xff00ffff },
+                })
+                .collect(),
+            ..Shape::default()
+        };
+
+        let exactly_under = shape_with_fills(7);
+        let mut exact = ProjectionOverridePlan::with_limits(usize::MAX, 8);
+        assert!(exact.measure_shape_payload(&exactly_under).is_ok());
+        assert_eq!(exact.inspection_units(), 8);
+
+        let over = shape_with_fills(8);
+        let mut capped = ProjectionOverridePlan::with_limits(usize::MAX, 8);
+        assert_eq!(
+            capped.measure_shape_payload(&over),
+            Err(PdfExportError::SceneWalkLimit)
+        );
+        assert_eq!(capped.inspection_units(), 9);
     }
 
     #[test]

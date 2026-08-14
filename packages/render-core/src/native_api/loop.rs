@@ -10,7 +10,7 @@ use super::export_replies::ExportReplies;
 use super::frame_commit;
 use super::frame_target::FrameTarget;
 use super::host::ResizeFn;
-use super::messages::{Msg, PdfExport, PdfExportOutcome};
+use super::messages::{Msg, PdfExportOutcome};
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
@@ -387,13 +387,8 @@ fn handle(
             contents_only,
             reply,
         } => {
-            let export = PdfExportOutcome::from(state.export_node_pdf(id, contents_only).map(
-                |(bytes, report)| PdfExport {
-                    bytes,
-                    report_json: report.to_json(),
-                },
-            ));
-            let _ = reply.send(export);
+            let request = state.begin_node_pdf_export(id, contents_only);
+            export_replies.insert_pdf(request, reply);
             false
         }
         Msg::Shutdown => false,

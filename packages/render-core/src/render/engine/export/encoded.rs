@@ -448,6 +448,23 @@ impl RenderState {
     /// leave nothing to spend, and either of which would otherwise return `Partial`
     /// having done no work at all, forever.
     pub fn export_step(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
+        let raster_pending = self.export_queue.active().is_some();
+        let raster = self.advance_raster_export(budget_ms, clock);
+        if raster == FrameType::Partial {
+            return FrameType::Partial;
+        }
+        if self.has_pending_pdf_export() {
+            // A raster completion already consumed this host turn. Leave the PDF
+            // queued so one pump cannot concatenate two unrelated heavy units.
+            if raster_pending {
+                return FrameType::Partial;
+            }
+            return self.advance_pdf_export();
+        }
+        FrameType::Full
+    }
+
+    fn advance_raster_export(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
         self.start_next_export();
         if self.export_queue.active().is_none() {
             return FrameType::Full;

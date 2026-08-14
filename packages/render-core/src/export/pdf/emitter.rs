@@ -48,15 +48,16 @@ use crate::export::pdf::font_embed::PdfFontEmbedder;
 use crate::render::text::CachedText;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::resource_accounting::shape_payload_bytes;
-use crate::scene::shapes_pool::ShapesPool;
-use crate::scene::shapes_pool::{SceneWalk, SceneWalkError, SceneWalkEvent, SceneWalkOptions};
+use crate::scene::shapes_pool::{
+    SceneWalk, SceneWalkError, SceneWalkEvent, SceneWalkOptions, ShapeSource, ShapesPool,
+};
 
 use super::convert::matrix_to_krilla;
 use super::effects::PdfEffectRasterizer;
 use super::image::{PdfImageResolver, MAX_PDF_IMAGE_WORKING_BYTES};
 use super::report::{ExportReport, PdfExportError, PdfExportFailure};
 use super::walk::{emit_nodes, MAX_SCENE_WALK_VISITS};
-use super::EmitCtx;
+use super::{EmitCtx, IdentityPdfNodeIds, PdfNodeIds, PdfTextLayouts};
 
 const PDF_DOCUMENT_FIXED_BOUND: usize = 256 * 1024;
 const PDF_NODE_FIXED_BOUND: usize = 64 * 1024;
@@ -67,7 +68,7 @@ const FONT_PIPELINE_COPY_BOUND: usize = 12;
 
 #[allow(clippy::too_many_arguments)]
 fn emit_roots_pdf(
-    pool: &ShapesPool,
+    pool: &dyn ShapeSource,
     modifiers: &Modifiers,
     roots: &[u32],
     page_w: f32,
@@ -75,7 +76,9 @@ fn emit_roots_pdf(
     base: &Matrix,
     images: &dyn PdfImageResolver,
     effects: &dyn PdfEffectRasterizer,
-    text_layouts: &mut HashMap<u32, CachedText>,
+    text_layouts: &mut dyn PdfTextLayouts,
+    node_ids: &dyn PdfNodeIds,
+    vectorized_instances: bool,
     embedder: &mut dyn PdfFontEmbedder,
     framing: ExportFraming,
     max_visits: usize,
@@ -100,6 +103,8 @@ fn emit_roots_pdf(
             image_cache: HashMap::new(),
             effects,
             text_layouts,
+            node_ids,
+            vectorized_instances,
             embedder,
             report: &mut report,
             framing,
@@ -134,9 +139,9 @@ fn emit_roots_pdf(
 }
 
 fn estimate_vector_pdf_working_bytes(
-    pool: &ShapesPool,
+    pool: &dyn ShapeSource,
     roots: &[u32],
-    text_layouts: &mut HashMap<u32, CachedText>,
+    text_layouts: &mut dyn PdfTextLayouts,
 ) -> Result<usize, PdfExportError> {
     // This deliberately bounds the serializer from its retained input rather
     // than guessing an average PDF size. One shape payload byte can participate
@@ -178,11 +183,12 @@ fn estimate_vector_pdf_working_bytes(
 }
 
 fn estimate_text_and_font_working_bytes(
-    text_layouts: &mut HashMap<u32, CachedText>,
+    text_layouts: &mut dyn PdfTextLayouts,
 ) -> Result<usize, PdfExportError> {
     let mut bytes = 0usize;
     let mut typefaces = HashSet::new();
-    for cached in text_layouts.values_mut() {
+    let mut failed = false;
+    text_layouts.visit_unique(&mut |cached| {
         for paragraph in &mut cached.paragraphs {
             paragraph.visit(|_line, info| {
                 let Some(info) = info else {
@@ -208,9 +214,13 @@ fn estimate_text_and_font_working_bytes(
                 }
             });
             if bytes == usize::MAX {
-                return Err(PdfExportError::ResourceBytes);
+                failed = true;
+                return;
             }
         }
+    });
+    if failed {
+        return Err(PdfExportError::ResourceBytes);
     }
     Ok(bytes)
 }
@@ -312,6 +322,40 @@ pub(crate) fn emit_pdf_with_resource_limits(
     max_visits: usize,
     max_memory_bytes: usize,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportFailure> {
+    emit_subtree_pdf_with_resource_limits(
+        pool,
+        modifiers,
+        root_id,
+        page_w,
+        page_h,
+        base,
+        images,
+        effects,
+        text_layouts,
+        embedder,
+        max_visits,
+        max_memory_bytes,
+    )
+}
+
+/// Emits an ordinary node subtree from any retained scene view. Keeping this
+/// seam generic lets queued exports finish from their accepted revision rather
+/// than consulting the mutable live pool at the final serialization boundary.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn emit_subtree_pdf_with_resource_limits(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    root_id: u32,
+    page_w: f32,
+    page_h: f32,
+    base: &Matrix,
+    images: &dyn PdfImageResolver,
+    effects: &dyn PdfEffectRasterizer,
+    text_layouts: &mut HashMap<u32, CachedText>,
+    embedder: &mut dyn PdfFontEmbedder,
+    max_visits: usize,
+    max_memory_bytes: usize,
+) -> Result<(Vec<u8>, ExportReport), PdfExportFailure> {
     let root = pool.get(root_id).ok_or(PdfExportError::UnknownNode)?;
     if !root.visible {
         return Err(PdfExportError::HiddenRoot.into());
@@ -326,6 +370,8 @@ pub(crate) fn emit_pdf_with_resource_limits(
         images,
         effects,
         text_layouts,
+        &IdentityPdfNodeIds,
+        false,
         embedder,
         ExportFraming::NodeSubtree,
         max_visits,
@@ -454,6 +500,45 @@ pub(crate) fn emit_slice_region_pdf_with_resource_limits(
         images,
         effects,
         text_layouts,
+        &IdentityPdfNodeIds,
+        false,
+        embedder,
+        ExportFraming::DocumentRegion,
+        max_visits,
+        max_memory_bytes,
+    )
+}
+
+/// Emit an already occurrence-resolved document scene through an exact page
+/// region. The render engine uses this after it has materialized instance
+/// variants and baked only the effect subtrees that cannot remain vector.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn emit_projected_region_pdf_with_resource_limits(
+    pool: &dyn ShapeSource,
+    roots: &[u32],
+    page_w: f32,
+    page_h: f32,
+    world_to_page: &Matrix,
+    images: &dyn PdfImageResolver,
+    effects: &dyn PdfEffectRasterizer,
+    text_layouts: &mut dyn PdfTextLayouts,
+    node_ids: &dyn PdfNodeIds,
+    embedder: &mut dyn PdfFontEmbedder,
+    max_visits: usize,
+    max_memory_bytes: usize,
+) -> Result<(Vec<u8>, ExportReport), PdfExportFailure> {
+    emit_roots_pdf(
+        pool,
+        &Modifiers::new(),
+        roots,
+        page_w,
+        page_h,
+        world_to_page,
+        images,
+        effects,
+        text_layouts,
+        node_ids,
+        true,
         embedder,
         ExportFraming::DocumentRegion,
         max_visits,

@@ -136,6 +136,70 @@ pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
     unsafe { (*(&raw const EXPORT_NODE_PDF_BUF)).as_ptr() }
 }
 
+/// Begin the persistent PDF job used by the browser transport. The legacy
+/// synchronous entry above remains ABI-compatible for embedders that have not
+/// adopted the queue yet; product code uses this addressed lifecycle.
+#[no_mangle]
+pub extern "C" fn export_node_pdf_begin(id: u32, contents_only: u32) -> u32 {
+    with_state_mut(|state| {
+        state.map_or(0, |state| {
+            state.begin_node_pdf_export(id, contents_only != 0)
+        })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn export_node_pdf_job_status(id: u32) -> i32 {
+    with_state_mut(|state| {
+        let Some(state) = state else {
+            return 0;
+        };
+        match state.pdf_export_status(id) {
+            ExportStatus::Unknown => 0,
+            ExportStatus::Queued => 1,
+            ExportStatus::Active => 2,
+            ExportStatus::Completed => i32::from(PdfTerminalStatus::Completed.code()),
+            ExportStatus::ResourceLimit => i32::from(PdfTerminalStatus::SceneLimit.code()),
+            ExportStatus::ResourceBytes => i32::from(PdfTerminalStatus::ByteLimit.code()),
+            ExportStatus::SceneCycle => i32::from(PdfTerminalStatus::SceneCycle.code()),
+            ExportStatus::Rejected | ExportStatus::Cancelled | ExportStatus::Failed => {
+                i32::from(PdfTerminalStatus::Failed.code())
+            }
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn export_node_pdf_take(id: u32) -> *const u8 {
+    let outcome = with_state_mut(|state| state.and_then(|state| state.take_pdf_export_outcome(id)));
+    let (bytes, report, status) = match outcome {
+        Some(Ok((bytes, report))) => (
+            bytes,
+            report.to_json(),
+            i32::from(PdfTerminalStatus::Completed.code()),
+        ),
+        Some(Err(failure)) => (
+            Vec::new(),
+            failure.report.to_json(),
+            i32::from(PdfTerminalStatus::for_error(failure.error).code()),
+        ),
+        None => (Vec::new(), String::from("[]"), 0),
+    };
+    unsafe { EXPORT_NODE_PDF_BUF = bytes };
+    unsafe { EXPORT_NODE_PDF_REPORT_BUF = report.into_bytes() };
+    unsafe { EXPORT_NODE_PDF_STATUS = status };
+    unsafe { (*(&raw const EXPORT_NODE_PDF_BUF)).as_ptr() }
+}
+
+#[no_mangle]
+pub extern "C" fn export_node_pdf_cancel(id: u32) {
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.cancel_pdf_export(id);
+        }
+    });
+}
+
 /// Terminal status for the LAST synchronous `export_node_pdf` call. Uses the
 /// shared [`PdfTerminalStatus`] protocol (whose ordinary terminal codes align
 /// with `export_status`, plus the PDF byte-limit code) so the JS adapter cannot

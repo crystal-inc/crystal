@@ -15,7 +15,9 @@ function wasmModule() {
   const cancelled: number[] = [];
   const taken: number[] = [];
   const pdfCalls: Array<{ nodeId: number; contentsOnly: number }> = [];
+  const pdfStatuses = new Map<number, number>();
   let nextId = 4;
+  let nextPdfId = 0x80000000;
   let takeLen = 0;
   let pdfStatus = 3;
   let pdfLen = BYTES.length;
@@ -33,6 +35,9 @@ function wasmModule() {
     _export_step: () => {
       for (const [id, status] of statuses) {
         if (status === 1 || status === 2) statuses.set(id, 3);
+      }
+      for (const [id, status] of pdfStatuses) {
+        if (status === 1 || status === 2) pdfStatuses.set(id, pdfStatus);
       }
       return 0;
     },
@@ -54,6 +59,20 @@ function wasmModule() {
       return PTR;
     },
     _export_node_pdf_status: () => pdfStatus,
+    _export_node_pdf_begin: (nodeId, contentsOnly) => {
+      pdfCalls.push({ nodeId, contentsOnly });
+      const id = nextPdfId++;
+      pdfStatuses.set(id, 1);
+      return id | 0;
+    },
+    _export_node_pdf_job_status: (id) => pdfStatuses.get(id >>> 0) ?? 0,
+    _export_node_pdf_take: (id) => {
+      pdfStatuses.delete(id >>> 0);
+      return PTR;
+    },
+    _export_node_pdf_cancel: (id) => {
+      pdfStatuses.delete(id >>> 0);
+    },
     _export_node_pdf_len: () => pdfLen,
     _export_node_pdf_report: () => 0,
     _export_node_pdf_report_len: () => 0,
@@ -130,15 +149,10 @@ describe('WasmExportTransport', () => {
     expect(host.cancelled).toEqual([ticket.id]);
   });
 
-  it('copies a synchronous PDF result without scheduling raster work', async () => {
+  it('drives a PDF through the shared scheduler before taking its addressed result', async () => {
     const host = wasmModule();
-    let schedules = 0;
-    const transport = new WasmExportTransport(host.mod, {
-      schedule: () => {
-        schedules += 1;
-      },
-      dispose() {},
-    });
+    const manual = manualScheduler();
+    const transport = new WasmExportTransport(host.mod, manual.scheduler);
 
     const ticket = transport.submit({
       kind: 'pdf',
@@ -148,13 +162,18 @@ describe('WasmExportTransport', () => {
 
     // The degradation report rides with the bytes it describes — read in the
     // same call, because the buffer is overwritten by the next export.
+    let settled = false;
+    void ticket.result.then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    manual.run();
     expect(await ticket.result).toEqual({
       kind: 'completed',
       bytes: Uint8Array.from(BYTES),
       reportJson: '',
     });
+    expect(ticket.id).toBe(0x80000000);
     expect(host.pdfCalls).toEqual([{ nodeId: 8, contentsOnly: 0 }]);
-    expect(schedules).toBe(0);
   });
 
   it.each([
@@ -184,13 +203,11 @@ describe('WasmExportTransport', () => {
         reportJson: '',
       },
     ],
-  ])('preserves synchronous PDF terminal status %i', async (status, expected) => {
+  ])('preserves queued PDF terminal status %i', async (status, expected) => {
     const host = wasmModule();
     host.setPdfStatus(status);
-    const transport = new WasmExportTransport(host.mod, {
-      schedule() {},
-      dispose() {},
-    });
+    const manual = manualScheduler();
+    const transport = new WasmExportTransport(host.mod, manual.scheduler);
 
     const ticket = transport.submit({
       kind: 'pdf',
@@ -198,6 +215,7 @@ describe('WasmExportTransport', () => {
       contentsOnly: true,
     });
 
+    manual.run();
     await expect(ticket.result).resolves.toEqual(expected);
   });
 

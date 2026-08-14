@@ -37,6 +37,12 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // Synchronous wasm reports its terminal PDF status beside the raw pointer.
     // Native returns a request/reply value and therefore needs no status getter.
     "export_node_pdf_status",
+    // Browser-only addressed PDF lifecycle. Native begins the same persistent
+    // job from `Msg::ExportNodePdf`; its render loop owns stepping/status/take.
+    "export_node_pdf_begin",
+    "export_node_pdf_job_status",
+    "export_node_pdf_take",
+    "export_node_pdf_cancel",
     // The PDF degradation report reaches the native host INSIDE the
     // `ExportNodePdf` reply (`PdfExportOutcome::Completed(PdfExport { ... })`),
     // while terminal renderer errors use the other typed outcome variant. A
