@@ -67,7 +67,13 @@ export const config: WebdriverIO.Config = {
   // the shared 10s failure budget.
   mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS, retries: 0 },
   services: [
-    ["tauri", { driverProvider: "embedded" }],
+    [
+      "tauri",
+      {
+        appArgs: ["-ApplePersistenceIgnoreState", "YES"],
+        driverProvider: "embedded",
+      },
+    ],
     [GlazeNativeRuntimeService, { applicationPath: applicationBundle }],
   ],
   capabilities: [capabilities],

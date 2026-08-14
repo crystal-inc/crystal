@@ -1,16 +1,32 @@
-import type { NodeComponents, NodeType, TransformComponent } from '../types';
+import type {
+  BaseNode,
+  NodeComponents,
+  NodeType,
+  TransformComponent,
+} from '../types';
+import type { FrameCreationProperties } from '../frame/frameCreationProperties';
 import type { TextCreationProperties } from '../text/textCreationProperties';
 import type { CreationPropertyFieldDefinitions } from './types';
+
+export type CreationPropertyCapture<Value extends object> =
+  | {
+      readonly kind: 'node-snapshot';
+      snapshot(node: BaseNode): Value | null;
+    }
+  | {
+      readonly kind: 'external';
+    };
 
 export interface SessionStickyPropertyMemory<Value extends object> {
   readonly kind: 'session-sticky';
   readonly baseline: Value;
   readonly fields: CreationPropertyFieldDefinitions<Value>;
+  readonly capture: CreationPropertyCapture<Value>;
 }
 
 export interface CreationPropertiesByNodeType {
   text: TextCreationProperties;
-  frame: null;
+  frame: FrameCreationProperties;
   group: null;
   rect: null;
   ellipse: null;
@@ -26,6 +42,15 @@ export interface CreationPropertiesByNodeType {
 
 export type CreationPropertiesFor<Type extends NodeType> =
   CreationPropertiesByNodeType[Type];
+
+export type NodeCreationPropertySnapshot = {
+  readonly [Type in NodeType]: CreationPropertiesFor<Type> extends object
+    ? {
+        readonly type: Type;
+        readonly properties: CreationPropertiesFor<Type> | null;
+      }
+    : never;
+}[NodeType];
 
 export type CreationPropertyMemoryByNodeType = {
   readonly [Type in keyof CreationPropertiesByNodeType]: CreationPropertiesByNodeType[Type] extends object
