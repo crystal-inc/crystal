@@ -1,17 +1,17 @@
 import {
   preparePropertySource,
   type PropertySourceResult,
+  type SizingPropertySceneTarget,
   type SizingPropertySourceTarget,
   type TokenValue,
 } from '@repo/engine/tokens';
-import type { SceneTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations';
 import { applyEditIntents } from '../applyEditIntents';
 
 export interface SetPropertySourceInput {
   readonly pageId: string;
-  readonly sceneTarget: SceneTarget;
+  readonly sceneTarget: SizingPropertySceneTarget;
   readonly propertyTarget: SizingPropertySourceTarget;
   readonly authoredSource: string | null;
 }

@@ -70,13 +70,27 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
 function Inner({ nodeId }: { nodeId: string }) {
   const node = useSceneNode(nodeId);
   const width = node?.components.transform.width ?? 0;
+  const { write } = useLiveEditSession();
   return (
     <SourceablePropertyInput
       nodeId={nodeId}
       sceneTarget={{ kind: 'node', nodeId }}
       target={WIDTH_TARGET}
       value={width}
-      onChange={() => {}}
+      onChange={(value) => {
+        write('Width', [
+          {
+            kind: 'set-property',
+            target: { kind: 'node', nodeId },
+            property: {
+              kind: 'component-field',
+              component: 'transform',
+              path: ['width'],
+            },
+            value,
+          },
+        ]);
+      }}
       label='W'
       ariaLabel='Width'
     />
@@ -479,6 +493,50 @@ describe('SourceablePropertyInput', () => {
       page.sceneGraph.getNode(rect.id)?.components.valueSources,
     ).toBeUndefined();
     expect(doc.undo.undoStackLength).toBe(undoDepth);
+  });
+
+  it('keeps an existing Number reference on the legacy Width path', async () => {
+    const variableId = parseVariableId('number-width');
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />, {
+      setup: (doc) => {
+        doc.variableStore.addSet({
+          id: 'numbers',
+          name: 'Numbers',
+          variables: {
+            [variableId]: {
+              id: variableId,
+              setId: 'numbers',
+              path: 'legacy.width',
+              name: 'legacy.width',
+              type: 'number',
+              value: { type: 'number', source: '72' },
+            },
+          },
+        });
+      },
+    });
+    const { page, rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '{{legacy.width}');
+    await user.tab();
+
+    await waitFor(() => {
+      expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
+        72,
+      );
+    });
+    expect(
+      page.sceneGraph.getNode(rect.id)?.components.valueSources?.sources[
+        'transform:width'
+      ],
+    ).toEqual({ source: '{legacy.width}' });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('quiet `=` glyph is present for a unit/expression source, absent for a plain number', async () => {
