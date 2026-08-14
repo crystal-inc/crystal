@@ -46,6 +46,12 @@ const ARRAY_LEN: usize = 8191;
 /// Settings that should be applied when creating a PDF document.
 #[derive(Clone, Debug)]
 pub struct SerializeSettings {
+    /// An optional hard ceiling for the serialized PDF in bytes.
+    ///
+    /// When set, krilla rejects documents whose collected chunks cannot fit
+    /// before it allocates the final PDF buffer, caps that buffer's initial
+    /// capacity, and verifies the completed document before returning it.
+    pub max_output_bytes: Option<usize>,
     /// Whether to write PDFs in a way that is easier to inspect manually. This
     /// will result in larger file sizes.
     pub pretty: bool,
@@ -139,6 +145,7 @@ impl SerializeSettings {
 impl Default for SerializeSettings {
     fn default() -> Self {
         Self {
+            max_output_bytes: None,
             pretty: false,
             ascii_compatible: false,
             compress_content_streams: true,

@@ -37,7 +37,9 @@ pub(crate) use emitter::{
 };
 pub(crate) use image::PdfImageMemoryBudget;
 pub use image::{NoImages, PdfImageResolution, PdfImageResolver};
-pub use report::{Degradation, DegradationCode, DegradationStatus, ExportReport, PdfExportError};
+pub use report::{
+    Degradation, DegradationCode, DegradationStatus, ExportReport, PdfExportError, PdfExportFailure,
+};
 
 pub use font_embed::{
     fs_type_prohibits_embedding, reconstruct_sfnt, FontEmbedError, PdfFontEmbedder,

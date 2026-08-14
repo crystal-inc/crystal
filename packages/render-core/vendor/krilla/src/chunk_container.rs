@@ -4,13 +4,63 @@ use std::sync::OnceLock;
 use xmp_writer::{RenditionClass, XmpWriter};
 
 use crate::configure::{PdfVersion, ValidationError};
-use crate::error::KrillaResult;
+use crate::error::{KrillaError, KrillaResult};
 use crate::interchange::metadata::Metadata;
 use crate::metadata::PageLayout;
 use crate::serialize::SerializeContext;
 use crate::util::{stable_hash_base64, Deferred};
 
 type DChunk = Deferred<Chunk>;
+
+// `pdf-writer` renumbering only rewrites object headers and indirect-reference
+// tokens. Their longest legal i32 forms are < 3× their shortest forms; streams
+// and every other byte are copied verbatim. Direct catalog/xref syntax is
+// bounded per object, while authored strings can expand by at most 6× in XML
+// escaping (8× leaves delimiter/encoding headroom). The fixed allowance covers
+// header/trailer/file IDs and empty-container syntax.
+const RENUMBERED_CHUNK_EXPANSION: usize = 3;
+const DIRECT_BYTES_PER_OBJECT: usize = 512;
+const AUTHORED_STRING_EXPANSION: usize = 8;
+const FIXED_DOCUMENT_BYTES: usize = 128 * 1024;
+
+fn serialized_pdf_upper_bound(
+    chunk_bytes: usize,
+    object_count: usize,
+    authored_string_bytes: usize,
+) -> Option<usize> {
+    chunk_bytes
+        .checked_mul(RENUMBERED_CHUNK_EXPANSION)?
+        .checked_add(object_count.checked_mul(DIRECT_BYTES_PER_OBJECT)?)?
+        .checked_add(authored_string_bytes.checked_mul(AUTHORED_STRING_EXPANSION)?)?
+        .checked_add(FIXED_DOCUMENT_BYTES)
+}
+
+fn metadata_string_bytes(metadata: Option<&Metadata>) -> Option<usize> {
+    let Some(metadata) = metadata else {
+        return Some(0);
+    };
+    let singles = [
+        metadata.title.as_deref(),
+        metadata.description.as_deref(),
+        metadata.creator.as_deref(),
+        metadata.producer.as_deref(),
+        metadata.document_id.as_deref(),
+        metadata.language.as_deref(),
+    ];
+    let mut bytes = singles
+        .into_iter()
+        .flatten()
+        .try_fold(0usize, |total, value| total.checked_add(value.len()))?;
+    for value in metadata
+        .keywords
+        .iter()
+        .chain(metadata.authors.iter())
+        .flatten()
+    {
+        bytes = bytes.checked_add(value.len())?;
+    }
+    Some(bytes)
+}
 
 /// Collects all chunks that we create while building
 /// the PDF and then writes them out in an orderly manner.
@@ -102,7 +152,8 @@ impl ChunkContainer {
         let mut remapper = HashMap::new();
 
         // Allows us to estimate the capacity we will need for the new PDF.
-        let mut chunks_byte_len = 0;
+        let mut chunks_byte_len = 0usize;
+        let mut chunks_byte_len_overflowed = false;
 
         // This traverses the chunks in the order that we will write them to the PDF and assigns new
         // references as we go. This gives us the advantage that the PDF will be numbered with
@@ -116,14 +167,55 @@ impl ChunkContainer {
                 let existing = remapper.insert(object_ref, remapped_ref.bump());
                 debug_assert!(existing.is_none());
             }
-            chunks_byte_len += chunk.len();
+            if let Some(total) = chunks_byte_len.checked_add(chunk.len()) {
+                chunks_byte_len = total;
+            } else {
+                chunks_byte_len_overflowed = true;
+            }
         })?;
+
+        if chunks_byte_len_overflowed {
+            return Err(KrillaError::OutputTooLarge);
+        }
+
+        let output_limit = sc.serialize_settings().max_output_bytes;
+        if output_limit.is_some_and(|limit| chunks_byte_len > limit) {
+            return Err(KrillaError::OutputTooLarge);
+        }
+
+        let metadata_bytes =
+            metadata_string_bytes(self.metadata.as_ref()).ok_or(KrillaError::OutputTooLarge)?;
+        let destination_bytes = sc
+            .global_objects
+            .named_destinations
+            .keys()
+            .try_fold(0usize, |total, name| total.checked_add(name.len()))
+            .ok_or(KrillaError::OutputTooLarge)?;
+        let authored_string_bytes = metadata_bytes
+            .checked_add(destination_bytes)
+            .and_then(|total| {
+                sc.global_objects
+                    .embedded_files
+                    .keys()
+                    .try_fold(total, |sum, name| sum.checked_add(name.len()))
+            })
+            .ok_or(KrillaError::OutputTooLarge)?;
+        let serialized_upper_bound =
+            serialized_pdf_upper_bound(chunks_byte_len, remapper.len(), authored_string_bytes)
+                .ok_or(KrillaError::OutputTooLarge)?;
+        if output_limit.is_some_and(|limit| serialized_upper_bound > limit) {
+            return Err(KrillaError::OutputTooLarge);
+        }
 
         // Chunk length is not an exact number because the length might change as we renumber,
         // so we add a bit of a padding by multiplying with 1.1. The 200 is additional padding
         // for the document catalog. This hopefully allows us to avoid re-alloactions in the general
         // case, and thus give us better performance.
-        let capacity = (chunks_byte_len as f32 * 1.1 + 200.0) as usize;
+        let preferred_capacity = chunks_byte_len
+            .checked_add(chunks_byte_len / 10)
+            .and_then(|capacity| capacity.checked_add(200))
+            .ok_or(KrillaError::OutputTooLarge)?;
+        let capacity = output_limit.map_or(preferred_capacity, |_| serialized_upper_bound);
         let mut pdf = sc.new_pdf_with_capacity(capacity);
         sc.serialize_settings().pdf_version().set_version(&mut pdf);
 

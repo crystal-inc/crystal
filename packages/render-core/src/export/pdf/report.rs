@@ -33,6 +33,27 @@ pub enum PdfExportError {
     Serialization,
 }
 
+/// A hard PDF failure together with every degradation observed before the
+/// export aborted. Hosts publish this report even though no partial PDF bytes
+/// are ever returned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PdfExportFailure {
+    pub error: PdfExportError,
+    pub report: ExportReport,
+}
+
+impl PdfExportFailure {
+    pub fn new(error: PdfExportError, report: ExportReport) -> Self {
+        Self { error, report }
+    }
+}
+
+impl From<PdfExportError> for PdfExportFailure {
+    fn from(error: PdfExportError) -> Self {
+        Self::new(error, ExportReport::default())
+    }
+}
+
 /// A single lossy-but-representable degradation recorded during a PDF emit. Each
 /// carries a stable kebab-case `code` (mirrored to the TS `ExportReport` in Task
 /// 5.6) plus the offending node id.

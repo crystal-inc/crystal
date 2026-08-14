@@ -8,8 +8,8 @@ use crate::export::framing::{export_paintability, ExportFraming, ExportPaintabil
 use crate::export::pdf::{
     effect_disposition, emit_pdf_with_resource_limits, emit_slice_region_pdf_with_resource_limits,
     EffectDisposition, EffectSubtreeBoundsPlan, EffectSubtreeProjection, ExportReport,
-    PdfExportError, PdfImageMemoryBudget, PdfImageResolution, PdfImageResolver, RasterIsland,
-    SkiaTypefaceEmbedder,
+    PdfExportError, PdfExportFailure, PdfImageMemoryBudget, PdfImageResolution, PdfImageResolver,
+    RasterIsland, SkiaTypefaceEmbedder,
 };
 use crate::render::engine::providers::{ExportAssets, RenderedInstances};
 use crate::render::engine::raster::ensure_cpu_source;
@@ -62,14 +62,22 @@ impl TextLayoutProvider for LateProjectionTextLayouts {
 fn estimate_projection_text_bytes(
     projection: &EffectSubtreeProjection<'_>,
     occurrences: &[(u32, u32, Option<u64>)],
+    fonts: &crate::text::fonts::FontStore,
 ) -> Result<usize, PdfExportError> {
-    const LAYOUT_NODE_ALLOWANCE: usize = 64 * 1024;
-    const TEXT_PAYLOAD_MULTIPLIER: usize = 32;
-
+    // Admit layout from the actual authored document shape: occurrence count,
+    // paragraph/run tables, UTF-8 inputs, and a structural per-input-byte upper
+    // bound for shaped glyph/position slots. Physical font faces are charged
+    // below from their exact sfnt table sizes, once per face.
+    const GLYPH_LAYOUT_SLOT_BYTES: usize = std::mem::size_of::<u32>() * 4
+        + std::mem::size_of::<f32>() * 8
+        + std::mem::size_of::<usize>() * 2;
     let mut bytes = occurrences
         .len()
-        .checked_mul(LAYOUT_NODE_ALLOWANCE)
+        .checked_mul(
+            std::mem::size_of::<CachedText>() + std::mem::size_of::<(u32, u32, Option<u64>)>(),
+        )
         .ok_or(PdfExportError::ResourceBytes)?;
+    let mut aliases = Vec::new();
     for &(projected, _, _) in occurrences {
         let Some(text) = projection
             .get(projected)
@@ -77,22 +85,54 @@ fn estimate_projection_text_bytes(
         else {
             continue;
         };
-        for span in text
-            .paragraphs
-            .iter()
-            .flat_map(|paragraph| &paragraph.spans)
-        {
-            let payload = span
-                .text
-                .len()
-                .checked_add(span.font_alias.len())
-                .and_then(|len| len.checked_mul(TEXT_PAYLOAD_MULTIPLIER))
-                .ok_or(PdfExportError::ResourceBytes)?;
+        bytes = bytes
+            .checked_add(std::mem::size_of_val(text))
+            .and_then(|total| {
+                total.checked_add(
+                    text.paragraphs
+                        .len()
+                        .checked_mul(std::mem::size_of::<crate::text::doc::TextParagraph>())?,
+                )
+            })
+            .ok_or(PdfExportError::ResourceBytes)?;
+        for paragraph in &text.paragraphs {
             bytes = bytes
-                .checked_add(payload)
+                .checked_add(
+                    paragraph
+                        .spans
+                        .len()
+                        .checked_mul(std::mem::size_of::<crate::text::doc::TextSpan>())
+                        .ok_or(PdfExportError::ResourceBytes)?,
+                )
                 .ok_or(PdfExportError::ResourceBytes)?;
+            for span in &paragraph.spans {
+                aliases.push(span.font_alias.as_str());
+                let input = span
+                    .text
+                    .len()
+                    .checked_add(span.font_alias.len())
+                    .ok_or(PdfExportError::ResourceBytes)?;
+                let shaped = span
+                    .text
+                    .len()
+                    .checked_mul(GLYPH_LAYOUT_SLOT_BYTES)
+                    .ok_or(PdfExportError::ResourceBytes)?;
+                let payload = input
+                    .checked_add(shaped)
+                    .ok_or(PdfExportError::ResourceBytes)?;
+                bytes = bytes
+                    .checked_add(payload)
+                    .ok_or(PdfExportError::ResourceBytes)?;
+            }
         }
     }
+    bytes = bytes
+        .checked_add(
+            fonts
+                .layout_font_table_bytes(aliases)
+                .ok_or(PdfExportError::ResourceBytes)?,
+        )
+        .ok_or(PdfExportError::ResourceBytes)?;
     Ok(bytes)
 }
 
@@ -123,11 +163,11 @@ impl RenderState {
         &mut self,
         id: u32,
         contents_only: bool,
-    ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+    ) -> Result<(Vec<u8>, ExportReport), PdfExportFailure> {
         let requested = self.pool.get(id).ok_or(PdfExportError::UnknownNode)?;
         let framing = ExportFraming::for_kind(&requested.kind);
         if framing == ExportFraming::NodeSubtree && !requested.visible {
-            return Err(PdfExportError::HiddenRoot);
+            return Err(PdfExportError::HiddenRoot.into());
         }
         // Slice export is committed document output: live drag/resize overlays,
         // just like pan/zoom and chrome, cannot move either artwork or crop.
@@ -152,7 +192,7 @@ impl RenderState {
             image_budget.remaining_bytes(),
         )?;
         if !image_budget.reserve_bytes(projection.memory_bytes()) {
-            return Err(PdfExportError::ResourceBytes);
+            return Err(PdfExportError::ResourceBytes.into());
         }
 
         // Resource discovery consumes the same effective occurrence projection as
@@ -173,9 +213,10 @@ impl RenderState {
             }
         }
         text_occurrences.sort_unstable_by_key(|(projected, _, _)| *projected);
-        let text_allowance = estimate_projection_text_bytes(&projection, &text_occurrences)?;
+        let text_allowance =
+            estimate_projection_text_bytes(&projection, &text_occurrences, &self.fonts)?;
         if !image_budget.reserve_bytes(text_allowance) {
-            return Err(PdfExportError::ResourceBytes);
+            return Err(PdfExportError::ResourceBytes.into());
         }
         for (projected_id, source_id, text_hash) in text_occurrences {
             if let Some((version, box_w, box_h, stroke)) = text_layout_job(
@@ -268,9 +309,9 @@ impl RenderState {
             // Distinguish the hard errors the emitter would otherwise raise once a
             // page exists: no node, hidden root, or a degenerate box.
             return match self.pool.get(id) {
-                None => Err(PdfExportError::UnknownNode),
-                Some(s) if !s.visible => Err(PdfExportError::HiddenRoot),
-                _ => Err(PdfExportError::EmptyBounds),
+                None => Err(PdfExportError::UnknownNode.into()),
+                Some(s) if !s.visible => Err(PdfExportError::HiddenRoot.into()),
+                _ => Err(PdfExportError::EmptyBounds.into()),
             };
         };
         let parent_world = parent_world_matrix(&self.pool, &export_modifiers, id);
@@ -381,30 +422,33 @@ impl RenderState {
             ) else {
                 continue; // degenerate / over-cap — the emitter still records the effect
             };
-            if !budget.reserve_rgba(geo.dev_w, geo.dev_h) {
-                continue;
-            }
-            let Some(mut surface) = alloc_render_target(ctx, geo.dev_w, geo.dev_h) else {
-                continue;
-            };
-            try_paint_export_subtree(
-                surface.canvas(),
-                projection,
-                &projected_modifiers,
-                &images,
-                &instances,
-                fonts,
-                projection,
-                projected_id,
-                &geo.base,
-                EFFECT_ISLAND_SCALE,
-                Color::TRANSPARENT,
-            )
-            .map_err(|error| match error {
-                crate::render::paint::PaintWalkError::Cycle => PdfExportError::SceneCycle,
-                crate::render::paint::PaintWalkError::DepthLimit => PdfExportError::SceneWalkLimit,
-            })?;
-            if let Some((rgba, pw, ph)) = read_surface_rgba(&mut surface, geo.dev_w, geo.dev_h) {
+            let island = with_effect_island_reservation(budget, geo.dev_w, geo.dev_h, || {
+                let Some(mut surface) = alloc_render_target(ctx, geo.dev_w, geo.dev_h) else {
+                    return Ok(None);
+                };
+                try_paint_export_subtree(
+                    surface.canvas(),
+                    projection,
+                    &projected_modifiers,
+                    &images,
+                    &instances,
+                    fonts,
+                    projection,
+                    projected_id,
+                    &geo.base,
+                    EFFECT_ISLAND_SCALE,
+                    Color::TRANSPARENT,
+                )
+                .map_err(|error| match error {
+                    crate::render::paint::PaintWalkError::Cycle => PdfExportError::SceneCycle,
+                    crate::render::paint::PaintWalkError::DepthLimit => {
+                        PdfExportError::SceneWalkLimit
+                    }
+                })?;
+                let Some((rgba, pw, ph)) = read_surface_rgba(&mut surface, geo.dev_w, geo.dev_h)
+                else {
+                    return Ok(None);
+                };
                 let mut limitations = bounds.limitations(projected_id);
                 for node in &mut limitations.backdrop_unsupported_nodes {
                     if let Some(source_id) = projection.source_id(*node) {
@@ -413,26 +457,66 @@ impl RenderState {
                 }
                 limitations.backdrop_unsupported_nodes.sort_unstable();
                 limitations.backdrop_unsupported_nodes.dedup();
-                islands.insert(
-                    id,
-                    RasterIsland {
-                        rgba: rgba.into(),
-                        px_w: pw,
-                        px_h: ph,
-                        local_rect: geo.local_rect,
-                        limitations,
-                    },
-                );
+                Ok(Some(RasterIsland {
+                    rgba: rgba.into(),
+                    px_w: pw,
+                    px_h: ph,
+                    local_rect: geo.local_rect,
+                    limitations,
+                }))
+            })?;
+            if let Some(island) = island {
+                islands.insert(id, island);
             }
         }
         Ok(islands)
     }
 }
 
+fn with_effect_island_reservation<T>(
+    budget: &mut PdfImageMemoryBudget,
+    width: i32,
+    height: i32,
+    work: impl FnOnce() -> Result<Option<T>, PdfExportError>,
+) -> Result<Option<T>, PdfExportError> {
+    let Some(reserved) = budget.reserve_rgba_bytes(width, height) else {
+        return Ok(None);
+    };
+    let result = work();
+    if !matches!(result, Ok(Some(_))) {
+        budget.release_bytes(reserved);
+    }
+    result
+}
+
 fn pdf_walk_error(error: SceneWalkError) -> PdfExportError {
     match error {
         SceneWalkError::Limit | SceneWalkError::DepthLimit => PdfExportError::SceneWalkLimit,
         SceneWalkError::Cycle => PdfExportError::SceneCycle,
+    }
+}
+
+#[cfg(test)]
+mod reservation_tests {
+    use super::*;
+
+    #[test]
+    fn failed_island_refunds_budget_for_the_next_target() {
+        let required = PdfImageMemoryBudget::required_bytes(4, 4).expect("bounded fixture");
+        let mut budget = PdfImageMemoryBudget::with_bytes(required);
+
+        let first = with_effect_island_reservation(&mut budget, 4, 4, || {
+            Ok::<Option<()>, PdfExportError>(None)
+        })
+        .expect("allocation failure is a soft island miss");
+        let second = with_effect_island_reservation(&mut budget, 4, 4, || {
+            Ok::<Option<()>, PdfExportError>(Some(()))
+        })
+        .expect("refunded budget admits the next target");
+
+        assert!(first.is_none());
+        assert_eq!(second, Some(()));
+        assert_eq!(budget.remaining_bytes(), 0);
     }
 }
 

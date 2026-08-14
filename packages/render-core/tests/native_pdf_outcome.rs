@@ -1,6 +1,6 @@
 #![cfg(all(feature = "metal", not(target_os = "emscripten")))]
 
-use render_core::export::pdf::PdfExportError;
+use render_core::export::pdf::{PdfExportError, PdfExportFailure};
 use render_core::native_api::PdfExportOutcome;
 
 #[test]
@@ -16,8 +16,8 @@ fn native_pdf_outcome_preserves_every_typed_terminal_failure() {
         PdfExportError::Serialization,
     ] {
         assert_eq!(
-            PdfExportOutcome::from(Err(error)),
-            PdfExportOutcome::Failed(error),
+            PdfExportOutcome::from(Err(PdfExportFailure::from(error))),
+            PdfExportOutcome::Failed(PdfExportFailure::from(error)),
         );
     }
 }

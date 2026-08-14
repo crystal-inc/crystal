@@ -22,6 +22,8 @@ pub type KrillaResult<T> = Result<T, KrillaError>;
 /// An error in krilla.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum KrillaError {
+    /// The serialized document exceeded the configured output-byte ceiling.
+    OutputTooLarge,
     /// An error while attempting to embed a font.
     Font(Font, String),
     /// A list of validation errors. Can only occur if you set the `validator` in
@@ -59,6 +61,7 @@ pub enum KrillaError {
 impl Display for KrillaError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            KrillaError::OutputTooLarge => write!(f, "serialized PDF exceeds output byte limit"),
             KrillaError::Font(_, message) => write!(f, "failed to embed font: {message}"),
             KrillaError::Validation(errors) => {
                 let count = errors.len();
@@ -107,6 +110,7 @@ impl Display for KrillaError {
 impl Error for KrillaError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
+            KrillaError::OutputTooLarge => None,
             KrillaError::Limit(error) => Some(error),
             #[cfg(feature = "pdf")]
             KrillaError::Pdf(_, error, _) => Some(error),

@@ -551,16 +551,15 @@ fn frame_pdf_export(outcome: PdfExportOutcome) -> Vec<u8> {
         PdfExportOutcome::Completed(export) => {
             (COMPLETED, export.report_json.into_bytes(), export.bytes)
         }
-        PdfExportOutcome::Failed(PdfExportError::SceneWalkLimit) => {
-            (RESOURCE_LIMIT, Vec::new(), Vec::new())
+        PdfExportOutcome::Failed(failure) => {
+            let status = match failure.error {
+                PdfExportError::SceneWalkLimit => RESOURCE_LIMIT,
+                PdfExportError::SceneCycle => SCENE_CYCLE,
+                PdfExportError::ResourceBytes => RESOURCE_BYTES,
+                _ => FAILED,
+            };
+            (status, failure.report.to_json().into_bytes(), Vec::new())
         }
-        PdfExportOutcome::Failed(PdfExportError::SceneCycle) => {
-            (SCENE_CYCLE, Vec::new(), Vec::new())
-        }
-        PdfExportOutcome::Failed(PdfExportError::ResourceBytes) => {
-            (RESOURCE_BYTES, Vec::new(), Vec::new())
-        }
-        PdfExportOutcome::Failed(_) => (FAILED, Vec::new(), Vec::new()),
     };
     let mut framed = Vec::with_capacity(5 + report.len() + bytes.len());
     framed.push(status);
@@ -859,7 +858,7 @@ mod tests {
 
     #[test]
     fn native_pdf_frame_preserves_wasm_terminal_status_vocabulary() {
-        use render_core::export::pdf::PdfExportError;
+        use render_core::export::pdf::{PdfExportError, PdfExportFailure};
         use render_core::native_api::{PdfExport, PdfExportOutcome};
 
         assert_eq!(
@@ -870,16 +869,22 @@ mod tests {
             vec![3, 2, 0, 0, 0, b'[', b']', 1, 2],
         );
         assert_eq!(
-            frame_pdf_export(PdfExportOutcome::Failed(PdfExportError::SceneWalkLimit)),
-            vec![7, 0, 0, 0, 0],
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(
+                PdfExportError::SceneWalkLimit,
+            ))),
+            vec![7, 2, 0, 0, 0, b'[', b']'],
         );
         assert_eq!(
-            frame_pdf_export(PdfExportOutcome::Failed(PdfExportError::SceneCycle)),
-            vec![8, 0, 0, 0, 0],
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(
+                PdfExportError::SceneCycle,
+            ))),
+            vec![8, 2, 0, 0, 0, b'[', b']'],
         );
         assert_eq!(
-            frame_pdf_export(PdfExportOutcome::Failed(PdfExportError::ResourceBytes)),
-            vec![9, 0, 0, 0, 0],
+            frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(
+                PdfExportError::ResourceBytes,
+            ))),
+            vec![9, 2, 0, 0, 0, b'[', b']'],
         );
         for error in [
             PdfExportError::UnknownNode,
@@ -889,8 +894,8 @@ mod tests {
             PdfExportError::Serialization,
         ] {
             assert_eq!(
-                frame_pdf_export(PdfExportOutcome::Failed(error)),
-                vec![6, 0, 0, 0, 0],
+                frame_pdf_export(PdfExportOutcome::Failed(PdfExportFailure::from(error))),
+                vec![6, 2, 0, 0, 0, b'[', b']'],
             );
         }
     }

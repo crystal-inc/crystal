@@ -17,7 +17,7 @@ const FALLBACK_LINE_HEIGHT_MULTIPLIER = 1.2;
  * Requires the node to carry a `text` component (the caller guards this).
  */
 export function emitTextBody(node: BaseNode, ctx: SerializeContext): string {
-  const positioned = ctx.provider?.getPositionedText(node.id) ?? null;
+  const positioned = ctx.provider?.getPositionedText(node.id, ctx.textOccurrence) ?? null;
   if (positioned) return emitPositioned(positioned, ctx);
   return emitFallback(node, ctx);
 }

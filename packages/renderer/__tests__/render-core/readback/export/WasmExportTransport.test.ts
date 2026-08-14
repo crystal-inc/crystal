@@ -164,6 +164,7 @@ describe('WasmExportTransport', () => {
         kind: 'resource-limit',
         limit: 'scene',
         detail: 'render-core PDF scene walk exceeded its export limit',
+        reportJson: '',
       },
     ],
     [
@@ -171,6 +172,7 @@ describe('WasmExportTransport', () => {
       {
         kind: 'failed',
         detail: 'render-core PDF export scene contains a cycle',
+        reportJson: '',
       },
     ],
     [
@@ -179,6 +181,7 @@ describe('WasmExportTransport', () => {
         kind: 'resource-limit',
         limit: 'bytes',
         detail: 'render-core PDF export exceeded its byte budget',
+        reportJson: '',
       },
     ],
   ])('preserves synchronous PDF terminal status %i', async (status, expected) => {

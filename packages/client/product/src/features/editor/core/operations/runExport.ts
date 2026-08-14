@@ -123,7 +123,7 @@ function exportFilename(name: string, setting: ExportSetting): string {
  *                 emitter's degradation report travels back with the bytes and
  *                 every non-vector outcome is surfaced via `notify`. Needs the
  *                 render-core renderer (krilla lives there), so no channel →
- *                 `raster-unavailable`, `ok:false`.
+ *                 `renderer-unavailable`, `ok:false`.
  */
 export async function runExport(
   input: RunExportInput,
@@ -204,7 +204,7 @@ async function runExportUnsafe(
     return {
       ok: false,
       error: {
-        code: 'raster-unavailable',
+        code: 'renderer-unavailable',
         message: `${setting.format} export unavailable`,
       },
     };

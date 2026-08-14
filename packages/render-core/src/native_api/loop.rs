@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use skia_safe::gpu::DirectContext;
 
-use crate::export::pdf::PdfExportError;
+use crate::export::pdf::{PdfExportError, PdfExportFailure};
 use crate::render::{FrameType, InstantClock, RenderState};
 
 use super::export_replies::ExportReplies;
@@ -141,7 +141,9 @@ pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
             let _ = reply.send(Vec::new());
         }
         Msg::ExportNodePdf { reply, .. } => {
-            let _ = reply.send(PdfExportOutcome::Failed(PdfExportError::Serialization));
+            let _ = reply.send(PdfExportOutcome::Failed(PdfExportFailure::from(
+                PdfExportError::Serialization,
+            )));
         }
         Msg::PmPosAtPoint { reply, .. } => {
             let _ = reply.send(0);

@@ -28,15 +28,18 @@ import {
 } from './types';
 
 function outcomeError(outcome: Exclude<TransportOutcome, { kind: 'completed' }>): ExportResult {
+  const report = outcome.reportJson === undefined
+    ? EMPTY_REPORT
+    : decodePdfExportReport(outcome.reportJson);
   switch (outcome.kind) {
     case 'cancelled':
-      return exportError({ kind: 'cancelled' }, EMPTY_REPORT);
+      return exportError({ kind: 'cancelled' }, report);
     case 'failed':
-      return exportError({ kind: 'failed', detail: outcome.detail }, EMPTY_REPORT);
+      return exportError({ kind: 'failed', detail: outcome.detail }, report);
     case 'resource-limit':
-      return exportError({ kind: 'resource-limit', limit: outcome.limit, detail: outcome.detail }, EMPTY_REPORT);
+      return exportError({ kind: 'resource-limit', limit: outcome.limit, detail: outcome.detail }, report);
     case 'rejected':
-      return exportError({ kind: 'failed', detail: 'render-core rejected the export request' }, EMPTY_REPORT);
+      return exportError({ kind: 'failed', detail: 'render-core rejected the export request' }, report);
   }
 }
 

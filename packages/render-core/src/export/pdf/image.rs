@@ -63,10 +63,6 @@ impl PdfImageMemoryBudget {
         )
     }
 
-    pub(crate) fn reserve_rgba(&mut self, width: i32, height: i32) -> bool {
-        self.reserve_rgba_bytes(width, height).is_some()
-    }
-
     pub(crate) fn reserve_rgba_bytes(&mut self, width: i32, height: i32) -> Option<u64> {
         let required = Self::required_bytes(width, height)?;
         if required > self.remaining {
@@ -74,6 +70,11 @@ impl PdfImageMemoryBudget {
         }
         self.remaining -= required;
         Some(required)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reserve_rgba(&mut self, width: i32, height: i32) -> bool {
+        self.reserve_rgba_bytes(width, height).is_some()
     }
 
     pub(crate) fn release_bytes(&mut self, bytes: u64) {
