@@ -1,4 +1,5 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
+import type { BaseNode } from '../nodes/types';
 import {
   getNodeWorldBounds,
   overlapsFrame,
@@ -17,6 +18,16 @@ export interface PreparedSiblingAbsorption {
     readonly id: string;
     readonly localX: number;
     readonly localY: number;
+  }[];
+}
+
+export interface ReversibleSiblingAbsorption {
+  readonly prepared: PreparedSiblingAbsorption;
+  readonly originals: readonly {
+    readonly id: string;
+    readonly parentId: string | null;
+    readonly index: number;
+    readonly transform: BaseNode['components']['transform'];
   }[];
 }
 
@@ -102,6 +113,53 @@ export function applyPreparedSiblingAbsorption(
         x: child.localX,
         y: child.localY,
       });
+    }
+  });
+}
+
+/**
+ * Capture both the absorption plan and the exact hierarchy state needed to
+ * reverse it. History owners can keep this opaque value instead of rebuilding
+ * engine-owned parenting details at the interaction layer.
+ */
+export function prepareReversibleSiblingAbsorption(
+  graph: SceneGraphLike,
+  absorberId: string,
+): ReversibleSiblingAbsorption | null {
+  const prepared = prepareSiblingAbsorption(graph, absorberId);
+  if (!prepared) return null;
+  const originals = prepared.children.flatMap(({ id }) => {
+    const child = graph.getNode(id);
+    if (!child) return [];
+    return [
+      {
+        id,
+        parentId: child.parentId,
+        index: [...graph.getChildIds(child.parentId)].indexOf(id),
+        transform: { ...child.components.transform },
+      },
+    ];
+  });
+  return { prepared, originals };
+}
+
+export function applyReversibleSiblingAbsorption(
+  graph: SceneGraphLike,
+  reversible: ReversibleSiblingAbsorption,
+): void {
+  applyPreparedSiblingAbsorption(graph, reversible.prepared);
+}
+
+export function revertReversibleSiblingAbsorption(
+  graph: SceneGraphLike,
+  reversible: ReversibleSiblingAbsorption,
+): void {
+  graph.batchUpdate(() => {
+    for (const original of reversible.originals) {
+      const child = graph.getNode(original.id);
+      if (!child || child.parentId !== reversible.prepared.absorberId) continue;
+      graph.moveNode(original.id, original.parentId, original.index);
+      graph.updateComponent(original.id, 'transform', original.transform);
     }
   });
 }

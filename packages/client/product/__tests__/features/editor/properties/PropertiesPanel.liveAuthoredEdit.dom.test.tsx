@@ -3,13 +3,13 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import {
   canonicalLinearSegment,
   WorldTransformCache,
-  type Point,
 } from '@repo/engine/geometry';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import {
   CreationHandler,
   createAuthoredEditProjectionPublisher,
+  InteractionLayer,
   SelectionHandler,
   type AuthoredEditProjectionPublisher,
   type GesturePresence,
@@ -45,12 +45,13 @@ import {
 } from '@test/editor/core/engine/_stateProviderInteractionDomFixtures';
 import { renderWithDoc } from '../../../_test-utils';
 
-let activeHandler: { destroy(): void } | null = null;
+let activeInteractionLayer: InteractionLayer | null = null;
 let activePublisher: AuthoredEditProjectionPublisher | null = null;
+const META = navigator.platform.startsWith('Mac') ? 'Meta' : 'Control';
 
 afterEach(() => {
-  activeHandler?.destroy();
-  activeHandler = null;
+  activeInteractionLayer?.destroy();
+  activeInteractionLayer = null;
   activePublisher?.clear();
   activePublisher = null;
   cleanup();
@@ -73,6 +74,30 @@ function publishAuthoredEdit(snapshot: GesturePresence): void {
     snapshot.gestureId,
   );
   activePublisher.publish(snapshot);
+}
+
+function mountCanvasInput(
+  handler: CreationHandler | SelectionHandler,
+  context: ReturnType<typeof interactionContext>,
+  container: HTMLElement,
+): HTMLCanvasElement {
+  const layer = new InteractionLayer();
+  layer.register(handler);
+  layer.initAll(context);
+  for (const eventName of [
+    'pointerdown',
+    'pointermove',
+    'pointerup',
+    'pointercancel',
+  ] as const) {
+    context.canvas.addEventListener(eventName, (event) => {
+      layer.route(event, context.canvas);
+    });
+  }
+  context.canvas.setAttribute('aria-label', 'Canvas');
+  container.append(context.canvas);
+  activeInteractionLayer = layer;
+  return context.canvas;
 }
 
 function CreationSurfaces() {
@@ -362,38 +387,21 @@ describe('PropertiesPanel — live authored edits', () => {
       presenceProvider,
     );
     const handler = new SelectionHandler();
-    activeHandler = handler;
-    handler.init(context);
-    const transformInteraction = (
-      handler as unknown as {
-        transformInteraction: {
-          hitTestSelectionHandles(
-            x: number,
-            y: number,
-          ): {
-            geometry: {
-              handles: Array<{
-                position: string;
-                screenX: number;
-                screenY: number;
-              }>;
-            };
-          };
-        };
-      }
-    ).transformInteraction;
-    const southeast = transformInteraction
-      .hitTestSelectionHandles(
-        Number.NEGATIVE_INFINITY,
-        Number.NEGATIVE_INFINITY,
-      )
-      .geometry.handles.find(({ position }) => position === 'se');
-    if (!southeast) throw new Error('selected node has no southeast handle');
-    const start: Point = { x: southeast.screenX, y: southeast.screenY };
-    const held: Point = { x: start.x + 40, y: start.y + 20 };
+    const canvas = mountCanvasInput(handler, context, rendered.container);
+    const start = { x: 110, y: 100 };
+    const held = { x: 150, y: 120 };
 
-    handler.onPointerDown(pointer('pointerdown', start), context.canvas);
-    handler.onPointerMove(pointer('pointermove', held), context.canvas);
+    await rendered.user.pointer([
+      {
+        keys: '[MouseLeft>]',
+        target: canvas,
+        coords: { clientX: start.x, clientY: start.y },
+      },
+      {
+        target: canvas,
+        coords: { clientX: held.x, clientY: held.y },
+      },
+    ]);
 
     await waitFor(() => {
       expect(inputValue('X')).toBe('10');
@@ -408,7 +416,11 @@ describe('PropertiesPanel — live authored edits', () => {
       height: 80,
     });
 
-    await handler.onPointerUp(pointer('pointercancel', held), context.canvas);
+    await rendered.user.pointer({
+      keys: '[/MouseLeft]',
+      target: canvas,
+      coords: { clientX: held.x, clientY: held.y },
+    });
   });
 
   it('keeps canvas, Layers, and inspector synchronized during held rect creation', async () => {
@@ -430,23 +442,23 @@ describe('PropertiesPanel — live authored edits', () => {
     );
     setCurrentLocalScene(context.localScene);
     const handler = new CreationHandler();
-    activeHandler = handler;
-    handler.init(context);
+    const canvas = mountCanvasInput(handler, context, rendered.container);
 
-    act(() => {
-      handler.onPointerDown(
-        pointer('pointerdown', { x: 10, y: 10 }),
-        context.canvas,
-      );
-      handler.onPointerMove(
-        pointer('pointermove', { x: 60, y: 80 }),
-        context.canvas,
-      );
-      handler.onPointerMove(
-        pointer('pointermove', { x: 110, y: 130 }),
-        context.canvas,
-      );
-    });
+    await rendered.user.pointer([
+      {
+        keys: '[MouseLeft>]',
+        target: canvas,
+        coords: { clientX: 10, clientY: 10 },
+      },
+      {
+        target: canvas,
+        coords: { clientX: 60, clientY: 80 },
+      },
+      {
+        target: canvas,
+        coords: { clientX: 110, clientY: 130 },
+      },
+    ]);
 
     await waitFor(() => expect(graph.getAllNodes().size).toBe(1));
     const created = [...graph.getAllNodes().values()][0]!;
@@ -479,12 +491,12 @@ describe('PropertiesPanel — live authored edits', () => {
       height: 70,
     });
 
-    await act(async () => {
-      await handler.onPointerUp(
-        pointer('pointerup', { x: 110, y: 130 }),
-        context.canvas,
-      );
+    await rendered.user.pointer({
+      keys: '[/MouseLeft]',
+      target: canvas,
+      coords: { clientX: 110, clientY: 130 },
     });
+    await context.interactionTasks.beginReset();
     expect(graph.getNode(created.id)?.components.transform).toMatchObject({
       x: 10,
       y: 10,
@@ -528,19 +540,28 @@ describe('PropertiesPanel — live authored edits', () => {
       );
       setCurrentLocalScene(context.localScene);
       const handler = new CreationHandler();
-      activeHandler = handler;
-      handler.init(context);
+      const canvas = mountCanvasInput(handler, context, rendered.container);
       const start = { x: 10, y: 10 };
       const threshold = { x: 60, y: 80 };
       const held = { x: 110, y: 130 };
       const firstGeometry = canonicalLinearSegment(start, threshold);
       const finalGeometry = canonicalLinearSegment(start, held);
 
-      act(() => {
-        handler.onPointerDown(pointer('pointerdown', start), context.canvas);
-        handler.onPointerMove(pointer('pointermove', threshold), context.canvas);
-        handler.onPointerMove(pointer('pointermove', held), context.canvas);
-      });
+      await rendered.user.pointer([
+        {
+          keys: '[MouseLeft>]',
+          target: canvas,
+          coords: { clientX: start.x, clientY: start.y },
+        },
+        {
+          target: canvas,
+          coords: { clientX: threshold.x, clientY: threshold.y },
+        },
+        {
+          target: canvas,
+          coords: { clientX: held.x, clientY: held.y },
+        },
+      ]);
 
       await waitFor(() => expect(graph.getAllNodes().size).toBe(1));
       const created = [...graph.getAllNodes().values()][0]!;
@@ -575,21 +596,20 @@ describe('PropertiesPanel — live authored edits', () => {
         10,
       );
 
-      await act(async () => {
-        if (terminal === 'release') {
-          await handler.onPointerUp(pointer('pointerup', held), context.canvas);
-        } else if (terminal === 'Escape') {
-          await handler.onEscape({
-            pointerEvent: pointer('pointerup', held),
-            canvas: context.canvas,
-          }).task;
-        } else {
-          await handler.onPointerUp(
-            pointer('pointercancel', held),
-            context.canvas,
-          );
-        }
-      });
+      if (terminal === 'release') {
+        await rendered.user.pointer({
+          keys: '[/MouseLeft]',
+          target: canvas,
+          coords: { clientX: held.x, clientY: held.y },
+        });
+      } else if (terminal === 'Escape') {
+        await rendered.user.keyboard('{Escape}');
+      } else {
+        act(() => {
+          canvas.dispatchEvent(pointer('pointercancel', held));
+        });
+      }
+      await context.interactionTasks.beginReset();
       expect(graph.getNode(created.id)?.components.transform).toEqual(
         finalGeometry.transform,
       );
@@ -628,55 +648,45 @@ describe('PropertiesPanel — live authored edits', () => {
     );
     setCurrentLocalScene(context.localScene);
     const handler = new CreationHandler();
-    activeHandler = handler;
-    handler.init(context);
+    const canvas = mountCanvasInput(handler, context, rendered.container);
     const start = { x: 10, y: 10 };
     const threshold = { x: 60, y: 80 };
     const held = { x: 110, y: 130 };
     const finalGeometry = canonicalLinearSegment(start, held);
 
-    act(() => {
-      handler.onPointerDown(pointer('pointerdown', start), context.canvas);
-      handler.onPointerMove(pointer('pointermove', threshold), context.canvas);
-      handler.onPointerMove(pointer('pointermove', held), context.canvas);
-    });
+    await rendered.user.pointer([
+      {
+        keys: '[MouseLeft>]',
+        target: canvas,
+        coords: { clientX: start.x, clientY: start.y },
+      },
+      {
+        target: canvas,
+        coords: { clientX: threshold.x, clientY: threshold.y },
+      },
+      {
+        target: canvas,
+        coords: { clientX: held.x, clientY: held.y },
+      },
+    ]);
     await waitFor(() => expect(graph.getAllNodes().size).toBe(1));
     const createdId = [...graph.getAllNodes().keys()][0]!;
     const engine: CanvasEngineResetPort = {
       id: 'held-creation-engine',
       beginReset: async () => {
-        await handler.onCancel(
-          'reset',
-          pointer('pointercancel', held),
-          context.canvas,
-        );
+        await activeInteractionLayer?.beginReset();
       },
-      endReset: () => undefined,
+      endReset: () => activeInteractionLayer?.endReset(),
       settleApplied: async () => true,
     };
     publishCurrentCanvasEngine(engine);
 
-    act(() => {
-      window.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'z',
-          ctrlKey: true,
-          bubbles: true,
-        }),
-      );
-    });
+    await rendered.user.keyboard(`{${META}>}z{/${META}}`);
     await waitFor(() => expect(graph.getNode(createdId)).toBeUndefined());
 
-    act(() => {
-      window.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'z',
-          ctrlKey: true,
-          shiftKey: true,
-          bubbles: true,
-        }),
-      );
-    });
+    await rendered.user.keyboard(
+      `{Shift>}{${META}>}z{/${META}}{/Shift}`,
+    );
     await waitFor(() => expect(graph.getNode(createdId)).toBeDefined());
     expect(graph.getNode(createdId)?.components.transform).toEqual(
       finalGeometry.transform,

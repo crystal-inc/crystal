@@ -112,6 +112,7 @@ export {
   InteractionLayer,
   BaseInputHandler,
 } from './interactions/InteractionLayer';
+export { InteractionTaskScope } from './interactions/InteractionTaskScope';
 
 // Systems
 export { ViewportManager } from './systems/ViewportManager';

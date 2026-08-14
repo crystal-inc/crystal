@@ -5,9 +5,13 @@ export { pruneEmptyAncestors } from './pruneEmptyAncestors';
 export {
   absorbOverlappingNodes,
   applyPreparedSiblingAbsorption,
+  applyReversibleSiblingAbsorption,
   maybeAbsorbAfterPlace,
+  prepareReversibleSiblingAbsorption,
   prepareSiblingAbsorption,
+  revertReversibleSiblingAbsorption,
   type PreparedSiblingAbsorption,
+  type ReversibleSiblingAbsorption,
 } from './absorbOverlappingNodes';
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';

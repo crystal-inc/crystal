@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import {
+  applyReversibleSiblingAbsorption,
   absorbOverlappingNodes,
   applyPreparedSiblingAbsorption,
+  prepareReversibleSiblingAbsorption,
   prepareSiblingAbsorption,
+  revertReversibleSiblingAbsorption,
 } from '../../src/operations/absorbOverlappingNodes';
 import { getWorldTransform } from '../../src/geometry';
 import { getParentingConfig } from '../../src/nodes/typeConfig/accessors';
@@ -171,6 +174,43 @@ describe('absorbOverlappingNodes', () => {
 
     expect(graph.getNode(child.id)?.parentId).toBe(section.id);
     expect(getWorldTransform(graph, child.id)).toMatchObject(before);
+  });
+
+  it('restores prepared siblings to their exact hierarchy slots and transforms', () => {
+    const graph = createStandaloneSceneGraph();
+    const before = createNode('rect', {
+      transform: { x: -50, y: -50, width: 20, height: 20, rotation: 0 },
+    });
+    const section = createNode('section', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+    const first = createNode('rect', {
+      transform: { x: 150, y: 160, width: 20, height: 20, rotation: 12 },
+    });
+    const second = createNode('rect', {
+      transform: { x: 180, y: 190, width: 30, height: 30, rotation: -8 },
+    });
+    const after = createNode('rect', {
+      transform: { x: 400, y: 400, width: 20, height: 20, rotation: 0 },
+    });
+    graph.addNode(before);
+    graph.addNode(section);
+    graph.addNode(first);
+    graph.addNode(second);
+    graph.addNode(after);
+    const originalOrder = [...graph.getRootIds()];
+    const firstTransform = { ...first.components.transform };
+    const secondTransform = { ...second.components.transform };
+
+    const reversible = prepareReversibleSiblingAbsorption(graph, section.id)!;
+    applyReversibleSiblingAbsorption(graph, reversible);
+    revertReversibleSiblingAbsorption(graph, reversible);
+
+    expect(graph.getRootIds()).toEqual(originalOrder);
+    expect(graph.getNode(first.id)?.components.transform).toEqual(firstTransform);
+    expect(graph.getNode(second.id)?.components.transform).toEqual(
+      secondTransform,
+    );
   });
 
   it('rejects a prepared move when absorber and child are no longer siblings', () => {
