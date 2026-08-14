@@ -1,8 +1,18 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { EditorZoomControl } from '@/features/editor/templates/primary/InspectorControls';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  CanvasInspectorTrigger,
+  EditorZoomControl,
+  useCanvasInspectorDisclosure,
+} from '@/features/editor/templates/primary/InspectorControls';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { AppShell } from '@/shared/app-shell';
 import { Panel } from '@/shared/panel';
@@ -38,6 +48,7 @@ function renderControls() {
             <EditorZoomControl />
             <AppShell.PanelToggle
               side='right'
+              surface='raised'
               collapsedLabel='Show inspector'
               expandedLabel='Hide inspector'
             />
@@ -150,9 +161,12 @@ describe('EditorZoomControl', () => {
     expect(
       screen.queryByRole('complementary', { name: 'Inspector' }),
     ).toBeNull();
-    expect(
-      screen.getByRole('button', { name: 'Show inspector' }),
-    ).not.toBeNull();
+    const collapsedToggle = screen.getByRole('button', {
+      name: 'Show inspector',
+    });
+    expect(collapsedToggle).not.toBeNull();
+    expect(collapsedToggle.classList.contains('bg-app-surface')).toBe(true);
+    expect(collapsedToggle.classList.contains('bg-app-control')).toBe(false);
     expect(
       screen.getByRole('button', { name: /Open view options/ }),
     ).not.toBeNull();
@@ -175,5 +189,126 @@ describe('EditorZoomControl', () => {
 
     expect(controls.contains(zoom)).toBe(true);
     expect(controls.contains(toggle)).toBe(true);
+  });
+});
+
+describe('Canvas inspector control', () => {
+  afterEach(cleanup);
+
+  it('renders one compact Canvas pill with its disclosure state', async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+
+    render(<CanvasInspectorTrigger expanded={false} onToggle={onToggle} />);
+
+    const trigger = screen.getByRole('button', {
+      name: 'Show canvas settings',
+    });
+
+    expect(trigger.textContent).toContain('Canvas');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.getAttribute('aria-controls')).toBe('canvas-inspector');
+    expect(trigger.classList.contains('bg-app-surface')).toBe(true);
+
+    await user.click(trigger);
+    expect(onToggle).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the default inspector hidden until the Canvas pill requests it', () => {
+    const togglePanel = vi.fn();
+    const { result } = renderHook(() =>
+      useCanvasInspectorDisclosure({
+        content: 'default',
+        panelCollapsed: false,
+        togglePanel,
+      }),
+    );
+
+    expect(result.current.collapsed).toBe(true);
+    expect(result.current.showCanvasTrigger).toBe(true);
+
+    act(() => result.current.toggleCanvas());
+
+    expect(result.current.collapsed).toBe(false);
+    expect(togglePanel).not.toHaveBeenCalled();
+
+    act(() => result.current.toggleCanvas());
+
+    expect(result.current.collapsed).toBe(true);
+    expect(togglePanel).not.toHaveBeenCalled();
+  });
+
+  it('uses the regular persisted panel state for inspectable content', () => {
+    const togglePanel = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ content, panelCollapsed }) =>
+        useCanvasInspectorDisclosure({
+          content,
+          panelCollapsed,
+          togglePanel,
+        }),
+      {
+        initialProps: {
+          content: 'selection' as const,
+          panelCollapsed: false,
+        },
+      },
+    );
+
+    expect(result.current.collapsed).toBe(false);
+    expect(result.current.showCanvasTrigger).toBe(false);
+
+    act(() => result.current.toggleInspector());
+    expect(togglePanel).toHaveBeenCalledOnce();
+
+    rerender({ content: 'selection', panelCollapsed: true });
+    expect(result.current.collapsed).toBe(true);
+  });
+
+  it('resets the Canvas disclosure after inspectable content takes over', () => {
+    const togglePanel = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ content }) =>
+        useCanvasInspectorDisclosure({
+          content,
+          panelCollapsed: false,
+          togglePanel,
+        }),
+      {
+        initialProps: {
+          content: 'default' as 'default' | 'selection',
+        },
+      },
+    );
+
+    act(() => result.current.toggleCanvas());
+    expect(result.current.collapsed).toBe(false);
+
+    rerender({ content: 'selection' });
+    expect(result.current.collapsed).toBe(false);
+
+    rerender({ content: 'default' });
+    expect(result.current.collapsed).toBe(true);
+  });
+
+  it('opens Canvas locally without changing a persisted collapsed inspector', () => {
+    const togglePanel = vi.fn();
+    const { result } = renderHook(() =>
+      useCanvasInspectorDisclosure({
+        content: 'default',
+        panelCollapsed: true,
+        togglePanel,
+      }),
+    );
+
+    act(() => result.current.toggleCanvas());
+
+    expect(result.current.collapsed).toBe(false);
+    expect(togglePanel).not.toHaveBeenCalled();
+
+    act(() => result.current.toggleInspector());
+
+    expect(result.current.collapsed).toBe(true);
+    expect(togglePanel).not.toHaveBeenCalled();
   });
 });

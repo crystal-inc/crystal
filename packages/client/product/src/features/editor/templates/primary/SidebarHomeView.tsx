@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
-import { useSceneRootIds } from '@/features/editor/core/stores/scene';
+import { useSceneRootIds } from '@/features/editor/core/hooks';
 import { Layers } from '@/features/editor/ui/layers';
 import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
 import {

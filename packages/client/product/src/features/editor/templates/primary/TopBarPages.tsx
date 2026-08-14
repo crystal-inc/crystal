@@ -75,15 +75,17 @@ export function TopBarPages() {
     setEditingGroupId(groupId);
   };
 
-  const renderTab = (page: PageStripPage) => {
+  const renderTab = (page: PageStripPage, grouped = false) => {
     const targets = menuTargets(page.id);
+    const active = page.id === activePageId;
     return (
       <ContextMenu key={page.id}>
-        <ContextMenu.Trigger className='shrink-0'>
+        <ContextMenu.Trigger className='h-full shrink-0'>
           <PageTab
             id={page.id}
             name={page.name}
-            active={page.id === activePageId}
+            active={active}
+            workSurfaceCandidate={active && !grouped}
             selected={isSelected(page.id)}
             editing={editingPageId === page.id}
             insertBefore={
@@ -142,7 +144,7 @@ export function TopBarPages() {
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) clear();
       }}
-      className='pointer-events-auto flex h-full min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden'
+      className='pointer-events-auto -mb-px flex h-[calc(100%+1px)] min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden'
     >
       <DragProvider
         getDragGroup={getDragGroup}
@@ -214,7 +216,7 @@ export function TopBarPages() {
                 }}
                 onEditComplete={() => setEditingGroupId(null)}
               >
-                {entry.pages.map(renderTab)}
+                {entry.pages.map((page) => renderTab(page, true))}
               </PageGroupCapsule>
             </PageGroupMenu>
           );

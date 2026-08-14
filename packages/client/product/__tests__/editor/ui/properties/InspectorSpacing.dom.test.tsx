@@ -50,6 +50,13 @@ async function renderNode(
 }
 
 describe('inspector product spacing', () => {
+  it('keeps extra breathing room below the properties content', async () => {
+    const { container } = await renderNode(<PrimaryPropertiesPanel />);
+    const content = container.firstElementChild;
+
+    expect(content?.classList.contains('pb-12')).toBe(true);
+  });
+
   it('does not add top padding inside Effects', async () => {
     const { user } = await renderNode(
       <PropertyPanelSelectionHarness

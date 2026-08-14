@@ -24,6 +24,16 @@ function Harness({ onSubmit }: { onSubmit: (value: string) => void }) {
 afterEach(() => cleanup());
 
 describe('AiChatInput', () => {
+  it('shows a focus ring around the prompt composer', () => {
+    render(<Harness onSubmit={vi.fn()} />);
+
+    const prompt = screen.getByRole('region', { name: 'AI prompt' });
+    expect(prompt.classList.contains('focus-within:ring-2')).toBe(true);
+    expect(prompt.classList.contains('focus-within:ring-primary/30')).toBe(
+      true,
+    );
+  });
+
   it('submits a trimmed prompt with Enter and lets the owner clear it', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();

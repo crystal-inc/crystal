@@ -328,6 +328,22 @@ function tanStackLocationViolations(): readonly string[] {
     .sort();
 }
 
+function sceneRootIdsStoreBoundaryViolations(): readonly string[] {
+  return typeScriptSources(SOURCE_ROOT)
+    .filter((sourceFile) =>
+      importedBindings(sourceFile).some(
+        ({ imported, specifier }) =>
+          imported === 'useSceneRootIds' &&
+          specifier === '@/features/editor/core/stores/scene',
+      ),
+    )
+    .map(
+      (sourceFile) =>
+        `${relative(SOURCE_ROOT, sourceFile)} imports useSceneRootIds from the scene store`,
+    )
+    .sort();
+}
+
 describe('product test ownership architecture', () => {
   it('keeps all product tests out of the production source tree', () => {
     expect(relativeViolations()).toEqual([]);
@@ -342,10 +358,13 @@ describe('product test ownership architecture', () => {
     expect(config).toContain("include: ['__tests__/**/*.dom.test.{ts,tsx}']");
     expect(config).not.toMatch(/'src\/\*\*\/\*\.dom\.test/);
   });
-
 });
 
 describe('product data hook ownership architecture', () => {
+  it('keeps root-layer subscriptions behind the editor domain-hook boundary', () => {
+    expect(sceneRootIdsStoreBoundaryViolations()).toEqual([]);
+  });
+
   it('keeps feature queries and workspace catalog keys in their owned query boundary', () => {
     expect(editorQueryOwnershipViolations()).toEqual([]);
     expect(misplacedQueryKeyFiles()).toEqual([]);

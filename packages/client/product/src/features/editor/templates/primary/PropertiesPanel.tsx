@@ -45,7 +45,7 @@ import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets
 
 export function PrimaryPropertiesPanel() {
   return (
-    <Panel.Content>
+    <Panel.Content className='pb-12'>
       <Panel.Body>
         <PropertiesPanelContent />
       </Panel.Body>
