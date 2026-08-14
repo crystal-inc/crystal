@@ -4,4 +4,8 @@ description: A relentless interview to sharpen a plan or design, which also crea
 disable-model-invocation: true
 ---
 
-Run a `/grilling` session, using the `/domain-modeling` skill.
+Before the first question round, **REQUIRED SUB-SKILL:** use
+`planning-context-recon` for the proposed scope. Seed the design tree with its
+current-scope context and dependencies; present adjacent opportunities
+separately from the assumed scope. Then run a `/grilling` session using the
+`/domain-modeling` skill.
