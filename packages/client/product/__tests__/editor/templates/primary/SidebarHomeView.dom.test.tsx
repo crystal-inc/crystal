@@ -255,7 +255,7 @@ describe('SidebarHomeView', () => {
     }
   });
 
-  it('starts root layer rows at the same inset as the Layers heading', async () => {
+  it('aligns root layer content with the Layers heading', async () => {
     await renderView();
 
     const heading = screen.getByRole('heading', {
@@ -263,10 +263,12 @@ describe('SidebarHomeView', () => {
       name: 'Layers',
     });
     const rootRows = screen.getByRole('tree').firstElementChild;
+    const firstRoot = screen.getByRole('treeitem', { name: 'Rect A' });
 
     expect(heading.classList.contains('px-2')).toBe(true);
     expect(rootRows?.classList.contains('px-2')).toBe(true);
-    expect(rootRows?.classList.contains('px-5')).toBe(false);
+    expect(firstRoot.style.paddingLeft).toBe('0px');
+    expect(firstRoot.firstElementChild?.querySelector('svg')).not.toBeNull();
   });
 
   it('scrolls the layer tree only — the actions and tasks stay put', async () => {
@@ -312,13 +314,16 @@ describe('SidebarHomeView', () => {
     const { doc } = await renderView();
     const selectedId = doc.getPages()[0]?.sceneGraph.getRootIds()[0];
     expect(selectedId).toBeDefined();
-    const scrollArea = screen.getByRole('region', { name: 'Layers' });
+    const layersRegion = screen.getByRole('region', { name: 'Layers' });
+    const scrollArea =
+      layersRegion.querySelector<HTMLElement>('.overflow-y-auto');
     const selectedRow = screen
       .getAllByRole('treeitem')
       .find(
         (row) =>
           row.dataset.layerKey === sceneTargetKey(nodeSceneTarget(selectedId!)),
       );
+    expect(scrollArea).not.toBeNull();
     expect(selectedRow).toBeDefined();
 
     Object.defineProperty(scrollArea!, 'clientHeight', {

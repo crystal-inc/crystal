@@ -25,7 +25,7 @@ vi.mock('@/features/editor/templates/primary', async () => {
   return {
     PrimaryLayout: () => (
       <header aria-label='Editor titlebar'>
-        <TopBarWorkspace collapsed={false} />
+        <TopBarWorkspace panelCloseVisible={false} />
       </header>
     ),
   };
@@ -111,6 +111,7 @@ describe('ProductApp editor route composition', () => {
     const cluster = name.parentElement;
     const folder = titlebar.querySelector('svg');
 
+    expect(cluster?.style.marginLeft).toBe('112px');
     expect(cluster?.classList.contains('gap-1.5')).toBe(true);
     expect(name.classList.contains('text-label')).toBe(true);
     expect(folder?.getAttribute('width')).toBe('16');

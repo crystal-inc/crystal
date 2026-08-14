@@ -303,7 +303,9 @@ describe('AppShell work surface', () => {
     );
 
     expect(screen.getByLabelText('Work surface')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Surface content' })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: 'Surface content' }),
+    ).toBeTruthy();
   });
 });
 
@@ -345,6 +347,7 @@ describe('AppShell controls', () => {
     const toolbar = screen.getByRole('toolbar', {
       name: 'Window navigation',
     });
+    expect(toolbar.style.gap).toBe('6px');
     expect(
       toolbar.parentElement?.querySelector('[data-tauri-drag-region]'),
     ).not.toBeNull();

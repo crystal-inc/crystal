@@ -16,7 +16,7 @@ export function PageStripInsertionIndicator({
     <span
       aria-hidden='true'
       className={cn(
-        'absolute top-1 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]',
+        'absolute top-1 z-30 h-[20px] w-0.5 rounded-full bg-[var(--page-strip-feedback)]',
         INSERTION_INDICATOR_SIDE_CLASS_NAME[side],
       )}
     />

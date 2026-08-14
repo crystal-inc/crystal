@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Folder, MoreHorizontal } from '@repo/ui-kit/icons';
+import { MoreHorizontal } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import type { AiTask } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
@@ -20,13 +20,10 @@ export function AiChatHeader({
   const [renaming, setRenaming] = useState(false);
 
   return (
-    <header className='flex h-12 shrink-0 items-center gap-2 border-b border-border px-3'>
-      <Folder
-        aria-hidden='true'
-        className='shrink-0 text-foreground-secondary'
-        size={16}
-        strokeWidth={1.5}
-      />
+    <div
+      className='flex min-w-0 flex-1 items-center gap-2'
+      data-ai-chat-titlebar
+    >
       <div className='min-w-0 flex-1'>
         {renaming ? (
           <TaskNameInput
@@ -58,6 +55,6 @@ export function AiChatHeader({
           </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu>
-    </header>
+    </div>
   );
 }

@@ -56,7 +56,7 @@ function TransformActionButton({
       onContextMenu={(e) => e.preventDefault()}
       title={title}
       aria-label={title}
-      className='flex size-7 shrink-0 cursor-pointer items-center justify-center text-foreground-muted transition-colors hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]'
+      className='flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center text-foreground-muted transition-colors hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]'
     >
       {icon}
     </button>
@@ -358,13 +358,16 @@ export function TransformInputs({
           </div>
         </div>
 
-        <div data-transform-actions className='mt-0.5 flex items-center gap-2'>
-          <PropertyDecisionBoundary
-            availability={selection.property(
-              PROPERTY_TARGET.transform.rotation,
-            )}
-          >
-            <div className='min-w-0 flex-1'>
+        <div
+          data-transform-actions
+          className='mt-0.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
+        >
+          <div className='min-w-0 pr-2'>
+            <PropertyDecisionBoundary
+              availability={selection.property(
+                PROPERTY_TARGET.transform.rotation,
+              )}
+            >
               <PropertyInput
                 label={<RotateCw size={12} />}
                 ariaLabel='Rotation'
@@ -374,34 +377,43 @@ export function TransformInputs({
                 mixed={isMixed(rotation)}
                 mixedDetails={popover('rotation')}
               />
-            </div>
-            <TransformActionButton
-              onClick={rotate90}
-              title='Rotate 90°'
-              icon={<RotateCw size={14} />}
-            />
-          </PropertyDecisionBoundary>
-          <PropertyDecisionBoundary
-            availability={selection.property(
-              PROPERTY_TARGET.transform.flipHorizontal,
-            )}
-          >
+            </PropertyDecisionBoundary>
+          </div>
+          <div className='min-w-0 pl-2'>
             <div
-              className='flex shrink-0 overflow-hidden rounded-md [&>button+button]:border-l [&>button+button]:border-[var(--panel-separator)]'
+              data-transform-action-buttons
+              className='flex w-full overflow-hidden rounded-md [&>button+button]:border-l [&>button+button]:border-[var(--panel-separator)]'
               style={{ background: 'var(--panel-input-bg)' }}
             >
-              <TransformActionButton
-                onClick={toggleFlipHorizontal}
-                title='Flip horizontal'
-                icon={<FlipHorizontal2 size={14} />}
-              />
-              <TransformActionButton
-                onClick={toggleFlipVertical}
-                title='Flip vertical'
-                icon={<FlipVertical2 size={14} />}
-              />
+              <PropertyDecisionBoundary
+                availability={selection.property(
+                  PROPERTY_TARGET.transform.rotation,
+                )}
+              >
+                <TransformActionButton
+                  onClick={rotate90}
+                  title='Rotate 90°'
+                  icon={<RotateCw size={14} />}
+                />
+              </PropertyDecisionBoundary>
+              <PropertyDecisionBoundary
+                availability={selection.property(
+                  PROPERTY_TARGET.transform.flipHorizontal,
+                )}
+              >
+                <TransformActionButton
+                  onClick={toggleFlipHorizontal}
+                  title='Flip horizontal'
+                  icon={<FlipHorizontal2 size={14} />}
+                />
+                <TransformActionButton
+                  onClick={toggleFlipVertical}
+                  title='Flip vertical'
+                  icon={<FlipVertical2 size={14} />}
+                />
+              </PropertyDecisionBoundary>
             </div>
-          </PropertyDecisionBoundary>
+          </div>
         </div>
 
         {constraintsOpen && (

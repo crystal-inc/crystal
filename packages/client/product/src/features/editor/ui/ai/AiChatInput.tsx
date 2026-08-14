@@ -29,12 +29,12 @@ export function AiChatInput({
       id={id}
       aria-label='AI prompt'
       radius={TOOLBAR_SURFACE_RADIUS}
-      className='relative h-24 w-full p-3'
+      className='relative h-24 w-full p-3 focus-within:ring-2 focus-within:ring-primary/30'
     >
       <textarea
         autoFocus={autoFocus}
         aria-label='Ask AI'
-        placeholder='Ask anything…'
+        placeholder='What would you like to create?'
         value={value}
         onChange={(event) => onValueChange(event.currentTarget.value)}
         onKeyDown={(event) => {

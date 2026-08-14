@@ -1,4 +1,10 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
@@ -24,6 +30,19 @@ const useNavigation = vi.hoisted(() =>
     ...navigation,
   })),
 );
+const pageView = vi.hoisted(() => ({
+  current: {
+    pages: [
+      {
+        id: 'page-1',
+        name: 'Page 1',
+        emptyCanvasIntroPending: false,
+      },
+    ],
+    activePageId: 'page-1',
+  },
+}));
+const sceneRootIds = vi.hoisted(() => ({ current: [] as string[] }));
 
 vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
@@ -45,6 +64,9 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,
   useInspectorVisible: () => inspectorVisibility.current,
+  useInspectorContent: () => 'selection',
+  usePages: () => pageView.current,
+  useSceneRootIds: () => sceneRootIds.current,
 }));
 
 vi.mock('@/navigation/RouterProvider', () => ({
@@ -76,7 +98,9 @@ vi.mock('@/features/editor/ui/layers', () => ({
 }));
 
 vi.mock('@/features/editor/templates/primary/Toolbar', () => ({
-  PrimaryToolbar: () => <div>Editor toolbar</div>,
+  PrimaryToolbar: ({ forceAiOpen = false }: { forceAiOpen?: boolean }) => (
+    <div data-force-ai-open={String(forceAiOpen)}>Editor toolbar</div>
+  ),
 }));
 
 vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
@@ -84,7 +108,7 @@ vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
 }));
 
 vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({
-  TopBarPages: () => null,
+  TopBarPages: () => <div data-testid='topbar-pages'>Pages</div>,
 }));
 
 vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({
@@ -92,7 +116,7 @@ vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({
 }));
 
 vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
-  TopBarWorkspace: () => null,
+  TopBarWorkspace: () => <div data-testid='topbar-workspace'>Workspace</div>,
 }));
 
 vi.mock('@/features/variables/mode-switcher/components/ModeSwitcher', () => ({
@@ -122,9 +146,85 @@ afterEach(() => {
     doc: {},
     surface: {},
   };
+  pageView.current = {
+    pages: [
+      {
+        id: 'page-1',
+        name: 'Page 1',
+        emptyCanvasIntroPending: false,
+      },
+    ],
+    activePageId: 'page-1',
+  };
+  sceneRootIds.current = [];
 });
 
 describe('editor work space', () => {
+  it('shows only a contextual close control while Variables or AI is open', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Close Variables' }),
+    ).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Variables' }));
+
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close Variables' }));
+
+    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Close Variables' }),
+    ).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close AI chat' })).toBeTruthy();
+  });
+
+  it('layers the first-use mark over a pristine page and forces its AI input open', () => {
+    pageView.current = {
+      pages: [
+        {
+          id: 'page-1',
+          name: 'Page 1',
+          emptyCanvasIntroPending: true,
+        },
+      ],
+      activePageId: 'page-1',
+    };
+
+    const view = render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(document.querySelector('[data-empty-canvas-intro]')).toBeTruthy();
+    expect(
+      screen.getByText('Editor toolbar').getAttribute('data-force-ai-open'),
+    ).toBe('true');
+
+    pageView.current = {
+      pages: [
+        {
+          id: 'page-1',
+          name: 'Page 1',
+          emptyCanvasIntroPending: false,
+        },
+      ],
+      activePageId: 'page-1',
+    };
+    sceneRootIds.current = ['first-node'];
+    view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(document.querySelector('[data-empty-canvas-intro]')).toBeNull();
+    expect(
+      screen.getByText('Editor toolbar').getAttribute('data-force-ai-open'),
+    ).toBe('false');
+  });
+
   it('opens variables beside the canvas and below the shared top bar', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
@@ -175,9 +275,38 @@ describe('editor work space', () => {
     expect(chat.parentElement).toBe(canvasFrame?.parentElement);
     expect(chat.querySelector('[data-app-shell-work-space-border]')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    const workSpaceTitlebar = document.querySelector<HTMLElement>(
+      '[data-editor-work-space-titlebar]',
+    );
+    const canvasTitlebar = document.querySelector<HTMLElement>(
+      '[data-editor-canvas-titlebar]',
+    );
+    const taskHeading = screen.getByRole('heading', {
+      level: 2,
+      name: 'Untitled task',
+    });
+    const closeButton = screen.getByRole('button', { name: 'Close AI chat' });
+
+    expect(workSpaceTitlebar).toBeTruthy();
+    expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
+    expect(workSpaceTitlebar?.contains(taskHeading)).toBe(true);
+    expect(workSpaceTitlebar?.lastElementChild).toBe(closeButton);
+    expect(chat.contains(taskHeading)).toBe(false);
+    expect(canvasTitlebar?.style.paddingLeft).toBe('6px');
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Untitled task' }),
-    ).toBeTruthy();
+      canvasTitlebar?.contains(screen.getByTestId('topbar-workspace')),
+    ).toBe(true);
+    expect(canvasTitlebar?.contains(screen.getByTestId('topbar-pages'))).toBe(
+      true,
+    );
+
+    fireEvent.keyDown(
+      within(chat).getByRole('separator', { name: 'Resize panel' }),
+      { key: 'ArrowRight' },
+    );
+
+    expect(chat.style.width).toBe('428px');
+    expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
   });
 
   it('switches the same slot to Variables and preserves the task transcript', async () => {

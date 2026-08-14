@@ -10,10 +10,11 @@ function Harness() {
     open,
     toggle: () => setOpen((current) => !current),
   });
+  const activeTaskId = value.view.kind === 'chat' ? value.view.taskId : null;
   const activeTask =
-    value.view.kind === 'chat'
-      ? (value.tasks.find((task) => task.id === value.view.taskId) ?? null)
-      : null;
+    activeTaskId === null
+      ? null
+      : (value.tasks.find((task) => task.id === activeTaskId) ?? null);
 
   return (
     <>

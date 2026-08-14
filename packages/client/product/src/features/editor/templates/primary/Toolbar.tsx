@@ -46,15 +46,31 @@ function ToolbarAiChatInput() {
   );
 }
 
-export function PrimaryToolbar() {
+interface PrimaryToolbarProps {
+  forceAiOpen?: boolean;
+}
+
+export function PrimaryToolbar({ forceAiOpen = false }: PrimaryToolbarProps) {
   useToolShortcuts();
   const { activeTool, setTool } = useActiveTool();
   const { aiActive, toggleAi } = useAiMode();
+  const [introOpened, setIntroOpened] = useState(forceAiOpen);
+  const aiOpen = aiActive || forceAiOpen || introOpened;
+
+  const toggleAiOpen = () => {
+    if (forceAiOpen) return;
+    if (introOpened) {
+      setIntroOpened(false);
+      if (aiActive) toggleAi();
+      return;
+    }
+    toggleAi();
+  };
 
   return (
     <Toolbar.Provider orientation='horizontal' menuResetKey={activeTool}>
       <div className='flex flex-col items-stretch gap-2'>
-        {aiActive ? <ToolbarAiChatInput /> : null}
+        {aiOpen ? <ToolbarAiChatInput /> : null}
         <div
           role='toolbar'
           aria-label='Editor tools'
@@ -76,7 +92,7 @@ export function PrimaryToolbar() {
             </Toolbar.Menu>
             <Toolbar.Separator />
             <Toolbar.Menu
-              active={activeTool === 'frame' || activeTool === 'section'}
+              active={activeTool === 'frame'}
               label='Frame'
               onPrimaryClick={() => setTool('frame')}
             >
@@ -126,7 +142,7 @@ export function PrimaryToolbar() {
             <ComponentsTool />
           </Toolbar.Bar>
           <Toolbar.Bar className='!p-1'>
-            <AiTool active={aiActive} onClick={toggleAi} />
+            <AiTool active={aiOpen} onClick={toggleAiOpen} />
           </Toolbar.Bar>
         </div>
       </div>

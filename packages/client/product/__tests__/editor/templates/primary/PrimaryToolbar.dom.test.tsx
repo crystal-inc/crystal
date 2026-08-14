@@ -94,6 +94,25 @@ describe('PrimaryToolbar', () => {
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
   });
 
+  it('keeps the AI prompt forced open for the empty-page intro, then leaves it normally open', async () => {
+    const user = userEvent.setup();
+    const view = render(<PrimaryToolbar forceAiOpen />);
+    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+
+    expect(logoButton.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+
+    await user.click(logoButton);
+    expect(useAiModeStore.getState().aiActive).toBe(false);
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+
+    view.rerender(<PrimaryToolbar forceAiOpen={false} />);
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+
+    await user.click(logoButton);
+    expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
+  });
+
   it('resets the toolbar-local AI draft when AI mode closes', async () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
@@ -135,7 +154,9 @@ describe('PrimaryToolbar', () => {
     );
 
     expect(prompt.tagName).toBe('TEXTAREA');
-    expect(prompt.getAttribute('placeholder')).toBe('Ask anything…');
+    expect(prompt.getAttribute('placeholder')).toBe(
+      'What would you like to create?',
+    );
     expect(document.activeElement).toBe(prompt);
     expect(promptSurface).not.toBeNull();
     expect(promptSurface?.classList.contains('h-24')).toBe(true);
