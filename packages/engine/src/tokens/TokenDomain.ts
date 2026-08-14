@@ -1,6 +1,10 @@
 import { deepFreeze } from '@repo/shared';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
-import { isEmptyTokenSource, isValidTokenValue } from './registryCompiler';
+import {
+  isEmptyTokenSource,
+  isValidTokenValue,
+  type TokenRegistryDefinition,
+} from './registryCompiler';
 import { resolveVariableValue } from '../variables/resolution';
 import type { Variable } from '../variables/types';
 import { findReferences } from '../variables/source/references';
@@ -37,6 +41,87 @@ function invalidSource<Type extends TokenType>(
       message: `Invalid authored value for Token type '${type}'`,
     },
   };
+}
+
+type SourceExpectation = readonly [source: string, expectedType: TokenType];
+
+function sourceExpectationsFor(
+  value: TokenValue,
+  definition: TokenRegistryDefinition,
+): SourceExpectation[] {
+  const source =
+    'source' in value && typeof value.source === 'string' ? value.source : null;
+  const expectations: SourceExpectation[] = [];
+  if (source !== null) {
+    expectations.push([source, definition.type as TokenType]);
+    if ('modifier' in value && value.modifier) {
+      expectations.push([value.modifier.value, 'number']);
+      if (value.modifier.type === 'mix') {
+        expectations.push([value.modifier.color, 'color']);
+      }
+    }
+  } else if ('parts' in value && definition.value.kind === 'composite') {
+    const parts = Array.isArray(value.parts) ? value.parts : [value.parts];
+    for (const part of parts) {
+      for (const field of definition.value.fields) {
+        const fieldSource = (part as Record<string, unknown>)[field.key];
+        if (typeof fieldSource === 'string') {
+          expectations.push([fieldSource, field.type as TokenType]);
+        }
+      }
+    }
+  }
+  return expectations;
+}
+
+function referencesAreValid(
+  value: TokenValue,
+  definition: TokenRegistryDefinition,
+  values: ReadonlyMap<string, TokenValue> | undefined,
+  visiting = new Set<string>(),
+  validated = new Set<string>(),
+): boolean {
+  for (const [authoredSource, expectedType] of sourceExpectationsFor(
+    value,
+    definition,
+  )) {
+    for (const referencedPath of findReferences(authoredSource)) {
+      const referencedValue = values?.get(referencedPath);
+      const referencedDefinition = referencedValue
+        ? COMPILED_TOKEN_REGISTRY.byType.get(referencedValue.type)
+        : undefined;
+      const compatibleType =
+        referencedValue !== undefined &&
+        (referencedValue.type === expectedType ||
+          isGeneralAncestorOf(expectedType, referencedValue.type));
+      if (
+        !referencedValue ||
+        !referencedDefinition ||
+        !compatibleType ||
+        !isValidTokenValue(
+          referencedDefinition,
+          referencedValue,
+          COMPILED_TOKEN_REGISTRY.byType,
+        ) ||
+        visiting.has(referencedPath)
+      ) {
+        return false;
+      }
+      if (validated.has(referencedPath)) continue;
+      visiting.add(referencedPath);
+      const nestedReferencesAreValid = referencesAreValid(
+        referencedValue,
+        referencedDefinition,
+        values,
+        visiting,
+        validated,
+      );
+      visiting.delete(referencedPath);
+      if (!nestedReferencesAreValid) return false;
+      validated.add(referencedPath);
+    }
+  }
+  return true;
 }
 
 const summaries: readonly TokenTypeSummary[] = Object.freeze(
@@ -95,58 +180,8 @@ class EngineTokenDomain implements TokenDomain {
         value,
       });
     }
-    const source =
-      'source' in input.value && typeof input.value.source === 'string'
-        ? input.value.source
-        : null;
-    const sourceExpectations: Array<readonly [string, TokenType]> = [];
-    if (source !== null) {
-      sourceExpectations.push([source, input.type]);
-      if ('modifier' in input.value && input.value.modifier) {
-        sourceExpectations.push([input.value.modifier.value, 'number']);
-        if (input.value.modifier.type === 'mix') {
-          sourceExpectations.push([input.value.modifier.color, 'color']);
-        }
-      }
-    } else if (
-      'parts' in input.value &&
-      definition.value.kind === 'composite'
-    ) {
-      const parts = Array.isArray(input.value.parts)
-        ? input.value.parts
-        : [input.value.parts];
-      for (const part of parts) {
-        for (const field of definition.value.fields) {
-          const fieldSource = (part as Record<string, unknown>)[field.key];
-          if (typeof fieldSource === 'string') {
-            sourceExpectations.push([fieldSource, field.type as TokenType]);
-          }
-        }
-      }
-    }
-    for (const [authoredSource, expectedType] of sourceExpectations) {
-      for (const referencedPath of findReferences(authoredSource)) {
-        const referencedValue = _context.values?.get(referencedPath);
-        const referencedDefinition = referencedValue
-          ? COMPILED_TOKEN_REGISTRY.byType.get(referencedValue.type)
-          : undefined;
-        const compatibleType =
-          referencedValue !== undefined &&
-          (referencedValue.type === expectedType ||
-            isGeneralAncestorOf(expectedType, referencedValue.type));
-        if (
-          !referencedValue ||
-          !referencedDefinition ||
-          !compatibleType ||
-          !isValidTokenValue(
-            referencedDefinition,
-            referencedValue,
-            COMPILED_TOKEN_REGISTRY.byType,
-          )
-        ) {
-          return invalidSource(input.type);
-        }
-      }
+    if (!referencesAreValid(input.value, definition, _context.values)) {
+      return invalidSource(input.type);
     }
     const isEmptyStringValue =
       'source' in input.value &&

@@ -1,4 +1,5 @@
 import { parseSource } from '../variables/source/parseSource';
+import { evaluateExpression } from '../variables/resolution/expression';
 import {
   EXPRESSION_WHITELIST,
   hardenedParser,
@@ -207,6 +208,51 @@ function validatesColorModifier(
   );
 }
 
+function contextFreeSourceResolves(type: string, source: string): boolean {
+  if (isEmptyTokenSource(type, source)) return true;
+  const parsed = parseSource(source, type as VariableType);
+  if (parsed.kind === 'literal') return true;
+  if (parsed.kind !== 'expression') return false;
+  return evaluateExpression(parsed.expr, () => undefined) !== undefined;
+}
+
+function contextFreeDefaultResolves(
+  definition: TokenRegistryDefinition,
+  value: TokenValue,
+): boolean {
+  if ('source' in value && typeof value.source === 'string') {
+    if (!contextFreeSourceResolves(definition.type, value.source)) return false;
+    if ('modifier' in value && value.modifier) {
+      if (!contextFreeSourceResolves('number', value.modifier.value)) {
+        return false;
+      }
+      if (
+        value.modifier.type === 'mix' &&
+        !contextFreeSourceResolves('color', value.modifier.color)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (!('parts' in value) || definition.value.kind !== 'composite') {
+    return false;
+  }
+  const parts = Array.isArray(value.parts) ? value.parts : [value.parts];
+  for (const part of parts) {
+    for (const field of definition.value.fields) {
+      const source = (part as Record<string, unknown>)[field.key];
+      if (
+        typeof source === 'string' &&
+        !contextFreeSourceResolves(field.type, source)
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function isValidTokenValue(
   definition: TokenRegistryDefinition,
   value: TokenValue,
@@ -260,7 +306,8 @@ export function compileTokenTypeRegistry(
   for (const definition of definitions) {
     if (
       definition.defaultValue !== undefined &&
-      !isValidTokenValue(definition, definition.defaultValue, byType)
+      (!isValidTokenValue(definition, definition.defaultValue, byType) ||
+        !contextFreeDefaultResolves(definition, definition.defaultValue))
     ) {
       fail(
         definition.type,
