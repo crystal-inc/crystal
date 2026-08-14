@@ -54,6 +54,7 @@ pub(super) fn effective_override_text_key(
     pool: &dyn ShapeSource,
     effective: &Shape,
     source: OccurrenceTextSource,
+    stroke: Option<TextStroke>,
 ) -> Option<OccurrenceTextLayoutKey> {
     let text = effective.text.as_ref()?;
     let (box_w, box_h) = effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
@@ -62,7 +63,7 @@ pub(super) fn effective_override_text_key(
         source,
         box_w,
         box_h,
-        text_stroke(effective.strokes.as_slice()),
+        stroke,
     ))
 }
 
@@ -76,14 +77,14 @@ pub(super) fn effective_override_text_job_with_working_bytes(
     source: OccurrenceTextSource,
     base_working_bytes: usize,
     component_text_bytes: usize,
+    stroke: Option<TextStroke>,
 ) -> Option<ExportOverrideTextJob> {
     let text = effective.text.as_ref()?;
     let (box_w, box_h) = effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
-    let stroke = text_stroke(effective.strokes.as_slice());
     let working_bytes = base_working_bytes.checked_add(component_text_bytes.checked_mul(768)?)?;
     Some(ExportOverrideTextJob {
         node,
-        key: effective_override_text_key(pool, effective, source)?,
+        key: effective_override_text_key(pool, effective, source, stroke)?,
         source,
         box_w,
         box_h,

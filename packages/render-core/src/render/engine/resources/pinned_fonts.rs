@@ -5,8 +5,13 @@ use std::ops::Deref;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT;
 use crate::scene::versioned::{PinRegistry, ScenePin, VersionHistory};
 use crate::text::fonts::{FontFlags, FontStore};
+
+// Candidate indexes are metadata and can outlive the registration revision they
+// accelerated, so byte admission alone cannot bound this scan.
+const MAX_FONT_EXPORT_CANDIDATES: usize = SCENE_WALK_VISIT_LIMIT;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FontKey {
@@ -46,6 +51,7 @@ pub struct FontRegistration {
 pub(crate) enum FontExportSnapshotStep {
     Progress,
     Done,
+    ResourceLimit,
     ResourceBytes,
 }
 
@@ -54,18 +60,37 @@ pub(crate) struct FontExportSnapshotCursor {
     family_after: Option<FontKey>,
     global_after: Option<FontKey>,
     global_phase: bool,
+    inspected_candidates: usize,
+    candidate_limit: usize,
     seen: std::collections::HashSet<FontKey>,
 }
 
 impl FontExportSnapshotCursor {
     pub(crate) fn new() -> Self {
+        Self::with_candidate_limit(MAX_FONT_EXPORT_CANDIDATES)
+    }
+
+    pub(super) fn with_candidate_limit(candidate_limit: usize) -> Self {
         Self {
             family_index: 0,
             family_after: None,
             global_after: None,
             global_phase: false,
+            inspected_candidates: 0,
+            candidate_limit,
             seen: std::collections::HashSet::new(),
         }
+    }
+
+    fn inspect_candidate(&mut self) -> bool {
+        let Some(inspected) = self.inspected_candidates.checked_add(1) else {
+            return false;
+        };
+        if inspected > self.candidate_limit {
+            return false;
+        }
+        self.inspected_candidates = inspected;
+        true
     }
 }
 
@@ -265,6 +290,9 @@ impl FontResourceStore {
             cursor.global_after = Some(key);
             key
         };
+        if !cursor.inspect_candidate() {
+            return FontExportSnapshotStep::ResourceLimit;
+        }
         let Some(registration) = view.get(key) else {
             return FontExportSnapshotStep::Progress;
         };

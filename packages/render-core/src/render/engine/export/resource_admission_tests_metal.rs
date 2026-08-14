@@ -8,7 +8,8 @@ use crate::render::engine::text_overrides::{
 use crate::render::{FrameType, InstantClock, RenderState, Viewport};
 use crate::scene::paint_data::{
     AutoResize, BlendMode, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle,
-    Paint, TextAlign, TextCase, TextDecoration, TextTruncation, VerticalAlign,
+    Paint, Stroke, StrokeCap, StrokePosition, TextAlign, TextCase, TextDecoration, TextTruncation,
+    VerticalAlign,
 };
 use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, Kind, Shape};
 use crate::scene::shapes_pool::ROOT_PARENT;
@@ -247,6 +248,220 @@ fn zero_budget_resumes_inside_one_occurrences_repeated_resource_payload() {
         previous >= ITEMS * 2,
         "duplicate image and font references must still consume inspection work",
     );
+}
+
+#[test]
+fn zero_budget_resumes_while_selecting_one_occurrences_text_stroke() {
+    let Some(mut state) = state() else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    const ITEMS: usize = EXPORT_WALK_POPS_PER_CHUNK * 4;
+    let stroke = Stroke {
+        visible: false,
+        blend_mode: BlendMode::Normal,
+        position: StrokePosition::Center,
+        cap: StrokeCap::Butt,
+        opacity: 1.0,
+        width: 1.0,
+        dash: Vec::new(),
+        dash_phase: 0.0,
+        paint: Paint::Solid { rgba: 0xff0000ff },
+        border_contour: None,
+    };
+    state.pool.upsert(Shape {
+        id: 10,
+        parent: ROOT_PARENT,
+        kind: Kind::Text,
+        w: 1.0,
+        h: 1.0,
+        strokes: vec![stroke; ITEMS],
+        text: Some(text_data(1)),
+        ..Shape::default()
+    });
+    let request = begin_slice_export(&mut state);
+    let clock = InstantClock::default();
+    let mut previous = 0usize;
+    let mut steps = 0usize;
+    loop {
+        let frame = state.export_step(0.0, &clock);
+        steps += 1;
+        if let Some((_, job)) = state.export_queue.active() {
+            let inspected = job.resource_items_inspected;
+            assert!(
+                inspected - previous <= EXPORT_WALK_POPS_PER_CHUNK,
+                "one spent-deadline step inspected {} text strokes",
+                inspected - previous,
+            );
+            previous = inspected;
+        }
+        if frame == FrameType::Full {
+            break;
+        }
+        assert!(
+            steps < 64,
+            "text stroke selection did not resume to completion"
+        );
+    }
+    assert_eq!(state.export_status(request), ExportStatus::Completed);
+    assert!(
+        previous >= ITEMS,
+        "every candidate stroke must consume bounded resource work"
+    );
+}
+
+#[test]
+fn zero_budget_resumes_while_indexing_one_instances_override_records() {
+    let Some(mut state) = state() else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    const VARIANT: u32 = 10;
+    const INSTANCE: u32 = 20;
+    const ITEMS: usize = EXPORT_WALK_POPS_PER_CHUNK * 4;
+    state.pool.upsert(Shape {
+        id: VARIANT,
+        parent: ROOT_PARENT,
+        kind: Kind::Frame,
+        w: 1.0,
+        h: 1.0,
+        ..Shape::default()
+    });
+    state.pool.upsert(Shape {
+        id: INSTANCE,
+        parent: ROOT_PARENT,
+        kind: Kind::Instance,
+        instance_variant: Some(VARIANT),
+        instance_overrides: Some(InstanceOverrides {
+            hash: 1,
+            records: (0..ITEMS)
+                .map(|index| InstanceNodeOverride {
+                    source_id: 10_000 + u32::try_from(index).expect("test id"),
+                    scope: vec![u32::try_from(index).expect("test scope")],
+                    ..InstanceNodeOverride::default()
+                })
+                .collect(),
+        }),
+        ..Shape::default()
+    });
+    let request = begin_slice_export(&mut state);
+    let clock = InstantClock::default();
+    let mut previous = 0usize;
+    let mut steps = 0usize;
+    loop {
+        let frame = state.export_step(0.0, &clock);
+        steps += 1;
+        if let Some((_, job)) = state.export_queue.active() {
+            let work = job.resource_walk.resolution_work_units();
+            assert!(
+                work - previous <= EXPORT_WALK_POPS_PER_CHUNK,
+                "one spent-deadline step indexed {} override units",
+                work - previous,
+            );
+            previous = work;
+        }
+        if frame == FrameType::Full {
+            break;
+        }
+        assert!(steps < 64, "override indexing did not resume to completion");
+    }
+    assert_eq!(state.export_status(request), ExportStatus::Completed);
+    assert!(
+        previous >= ITEMS * 2,
+        "records and scope entries must be charged"
+    );
+}
+
+#[test]
+fn zero_budget_resumes_while_reducing_many_inherited_override_layers() {
+    let Some(mut state) = state() else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    const DEPTH: u32 = 256;
+    const LIBRARY: u32 = 9;
+    const FIRST_VARIANT: u32 = 10_000;
+    const FIRST_INSTANCE: u32 = 20_000;
+    const LEAF: u32 = 30_000;
+    state.pool.upsert(Shape {
+        id: LIBRARY,
+        parent: ROOT_PARENT,
+        kind: Kind::Frame,
+        visible: false,
+        ..Shape::default()
+    });
+    for level in 0..DEPTH {
+        let variant = FIRST_VARIANT + level;
+        state.pool.upsert(Shape {
+            id: variant,
+            parent: LIBRARY,
+            kind: Kind::Frame,
+            w: 1.0,
+            h: 1.0,
+            ..Shape::default()
+        });
+        if level + 1 == DEPTH {
+            state.pool.upsert(Shape {
+                id: LEAF,
+                parent: variant,
+                kind: Kind::Frame,
+                w: 1.0,
+                h: 1.0,
+                ..Shape::default()
+            });
+        }
+    }
+    for level in 0..DEPTH {
+        let id = if level == 0 { 1 } else { FIRST_INSTANCE + level - 1 };
+        let parent = if level == 0 {
+            ROOT_PARENT
+        } else {
+            FIRST_VARIANT + level - 1
+        };
+        state.pool.upsert(Shape {
+            id,
+            parent,
+            kind: Kind::Instance,
+            instance_variant: Some(FIRST_VARIANT + level),
+            instance_overrides: Some(InstanceOverrides {
+                hash: u64::from(level + 1),
+                records: vec![InstanceNodeOverride {
+                    source_id: LEAF,
+                    scope: (level..DEPTH - 1)
+                        .map(|nested| FIRST_INSTANCE + nested)
+                        .collect(),
+                    core_mask:
+                        crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_OPACITY,
+                    opacity: 0.5,
+                    ..InstanceNodeOverride::default()
+                }],
+            }),
+            ..Shape::default()
+        });
+    }
+
+    let request = begin_slice_export(&mut state);
+    let clock = InstantClock::default();
+    let mut previous = 0usize;
+    let mut steps = 0usize;
+    loop {
+        let frame = state.export_step(0.0, &clock);
+        steps += 1;
+        if let Some((_, job)) = state.export_queue.active() {
+            let work = job.resource_walk.resolution_work_units();
+            assert!(
+                work - previous <= EXPORT_WALK_POPS_PER_CHUNK * 12,
+                "one spent-deadline step reduced {} inherited override units",
+                work - previous
+            );
+            previous = work;
+        }
+        if frame == FrameType::Full {
+            break;
+        }
+        assert!(steps < 512, "inherited override reduction did not converge");
+    }
+    assert_eq!(state.export_status(request), ExportStatus::Completed);
 }
 
 #[test]

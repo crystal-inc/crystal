@@ -272,7 +272,7 @@ mod region_resources;
 mod request;
 
 pub(super) use job::ExportJob;
-pub use queue::{ExportOutcome, ExportStatus, RasterTerminalStatus};
+pub use queue::{ExportOutcome, ExportStatus, RasterExportStatus};
 pub(super) use request::ExportRequest;
 pub use request::{ExportRequestId, NodeExportRequest};
 

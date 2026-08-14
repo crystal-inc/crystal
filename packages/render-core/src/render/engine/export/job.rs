@@ -77,7 +77,8 @@ use super::super::{OverrideTextLayoutCache, TextLayoutCache};
 use super::region_resources::EffectiveOccurrenceResourceWalk;
 use crate::render::engine::text_overrides::ExportOverrideTextJob;
 use crate::render::text::{
-    OccurrenceTextSource, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep,
+    OccurrenceTextSource, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep, TextStroke,
+    TextStrokeSelectionCursor, TextStrokeSelectionStep,
 };
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::Paint;
@@ -146,6 +147,7 @@ pub(super) enum RetainedResourceShape {
 
 pub(super) enum ResourceOccurrenceStep {
     InspectedImage(Option<u32>),
+    InspectedStroke,
     InspectedText(Option<u32>),
     Complete { working_bytes: Option<usize> },
     Overflow,
@@ -161,6 +163,9 @@ pub(super) struct ResourceOccurrenceCursor {
     component_text_bytes: usize,
     shape: RetainedResourceShape,
     image_slot: usize,
+    has_text: bool,
+    text_stroke_selection: TextStrokeSelectionCursor,
+    text_stroke: Option<TextStroke>,
     text_working: Option<TextLayoutWorkingBytesCursor>,
 }
 
@@ -176,20 +181,17 @@ impl ResourceOccurrenceCursor {
             RetainedResourceShape::Source(id) => source.get(*id)?,
             RetainedResourceShape::Effective(shape) => shape,
         };
-        let text_working = match effective.text.as_ref() {
-            Some(text) => Some(TextLayoutWorkingBytesCursor::new(
-                text,
-                crate::render::text::text_stroke(effective.strokes.as_slice()).is_some(),
-            )?),
-            None => None,
-        };
+        let has_text = effective.text.is_some();
         Some(Self {
             source_id,
             text_source,
             component_text_bytes,
             shape,
             image_slot: 0,
-            text_working,
+            has_text,
+            text_stroke_selection: TextStrokeSelectionCursor::new(),
+            text_stroke: None,
+            text_working: None,
         })
     }
 
@@ -202,6 +204,10 @@ impl ResourceOccurrenceCursor {
 
     pub(super) fn component_text_bytes(&self) -> usize {
         self.component_text_bytes
+    }
+
+    pub(super) fn text_stroke(&self) -> Option<TextStroke> {
+        self.text_stroke
     }
 
     pub(super) fn advance(&mut self, source: &dyn ShapeSource) -> ResourceOccurrenceStep {
@@ -229,14 +235,37 @@ impl ResourceOccurrenceCursor {
             self.image_slot += 1;
             return ResourceOccurrenceStep::InspectedImage(asset);
         }
-        if self
-            .shape(source)
-            .and_then(|shape| shape.text.as_ref())
-            .is_none()
-        {
+        if !self.has_text {
             return ResourceOccurrenceStep::Complete {
                 working_bytes: None,
             };
+        }
+        if self.text_working.is_none() {
+            let strokes = match &self.shape {
+                RetainedResourceShape::Source(id) => {
+                    source.get(*id).map(|shape| shape.strokes.as_slice())
+                }
+                RetainedResourceShape::Effective(shape) => Some(shape.strokes.as_slice()),
+            };
+            let step = strokes.map(|strokes| self.text_stroke_selection.advance(strokes));
+            match step {
+                Some(TextStrokeSelectionStep::Inspected) => {
+                    return ResourceOccurrenceStep::InspectedStroke;
+                }
+                Some(TextStrokeSelectionStep::Complete(stroke)) => {
+                    self.text_stroke = stroke;
+                    let Some(text) = self.shape(source).and_then(|shape| shape.text.as_ref())
+                    else {
+                        return ResourceOccurrenceStep::Overflow;
+                    };
+                    let Some(cursor) = TextLayoutWorkingBytesCursor::new(text, stroke.is_some())
+                    else {
+                        return ResourceOccurrenceStep::Overflow;
+                    };
+                    self.text_working = Some(cursor);
+                }
+                None => return ResourceOccurrenceStep::Overflow,
+            }
         }
         let Some(mut cursor) = self.text_working.take() else {
             return ResourceOccurrenceStep::Overflow;

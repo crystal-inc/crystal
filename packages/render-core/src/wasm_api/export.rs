@@ -1,6 +1,6 @@
 use render_core::export::pdf::PdfTerminalStatus;
 use render_core::render::engine::{
-    ExportOutcome, ExportStatus, NodeExportRequest, RasterTerminalStatus, RegionExportRequest,
+    ExportOutcome, ExportStatus, NodeExportRequest, RasterExportStatus, RegionExportRequest,
 };
 use render_core::render::FrameType;
 
@@ -70,7 +70,7 @@ pub extern "C" fn export_step() -> i32 {
 #[no_mangle]
 pub extern "C" fn export_status(id: u32) -> i32 {
     with_state_mut(|state| {
-        RasterTerminalStatus::from(
+        RasterExportStatus::from(
             state.map_or(ExportStatus::Unknown, |state| state.export_status(id)),
         )
         .code()

@@ -30,10 +30,10 @@ pub enum ExportStatus {
 /// Stable raster-export status vocabulary shared by native and WASM hosts.
 ///
 /// The numeric values are part of the WASM wire protocol. Keep the exhaustive
-/// TypeScript twin pinned by `raster_terminal_status_consistency`.
+/// TypeScript twin pinned by `raster_export_status_consistency`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub enum RasterTerminalStatus {
+pub enum RasterExportStatus {
     Unknown = 0,
     Queued = 1,
     Active = 2,
@@ -46,7 +46,7 @@ pub enum RasterTerminalStatus {
     ByteLimit = 9,
 }
 
-impl RasterTerminalStatus {
+impl RasterExportStatus {
     pub const fn code(self) -> i32 {
         self as i32
     }
@@ -64,7 +64,7 @@ impl RasterTerminalStatus {
     }
 }
 
-impl From<ExportStatus> for RasterTerminalStatus {
+impl From<ExportStatus> for RasterExportStatus {
     fn from(status: ExportStatus) -> Self {
         match status {
             ExportStatus::Unknown => Self::Unknown,

@@ -134,19 +134,62 @@ impl OccurrenceTextLayoutKey {
     }
 }
 
+pub(crate) enum TextStrokeSelectionStep {
+    Inspected,
+    Complete(Option<TextStroke>),
+}
+
+pub(crate) struct TextStrokeSelectionCursor {
+    index: usize,
+    selected: Option<TextStroke>,
+    complete: bool,
+}
+
+impl TextStrokeSelectionCursor {
+    pub(crate) fn new() -> Self {
+        Self {
+            index: 0,
+            selected: None,
+            complete: false,
+        }
+    }
+
+    pub(crate) fn advance(
+        &mut self,
+        strokes: &[crate::scene::paint_data::Stroke],
+    ) -> TextStrokeSelectionStep {
+        use crate::scene::paint_data::Paint;
+        if self.complete {
+            return TextStrokeSelectionStep::Complete(self.selected);
+        }
+        let Some(stroke) = strokes.get(self.index) else {
+            self.complete = true;
+            return TextStrokeSelectionStep::Complete(self.selected);
+        };
+        self.index += 1;
+        if stroke.visible && stroke.width > 0.0 {
+            self.selected = match &stroke.paint {
+                Paint::Solid { rgba } => Some(TextStroke {
+                    width: stroke.width,
+                    color: *rgba,
+                    position: stroke.position,
+                }),
+                _ => None,
+            };
+            self.complete = true;
+        }
+        TextStrokeSelectionStep::Inspected
+    }
+}
+
 pub fn text_stroke(strokes: &[crate::scene::paint_data::Stroke]) -> Option<TextStroke> {
-    use crate::scene::paint_data::Paint;
-    strokes
-        .iter()
-        .find(|stroke| stroke.visible && stroke.width > 0.0)
-        .and_then(|stroke| match &stroke.paint {
-            Paint::Solid { rgba } => Some(TextStroke {
-                width: stroke.width,
-                color: *rgba,
-                position: stroke.position,
-            }),
-            _ => None,
-        })
+    let mut cursor = TextStrokeSelectionCursor::new();
+    loop {
+        match cursor.advance(strokes) {
+            TextStrokeSelectionStep::Inspected => {}
+            TextStrokeSelectionStep::Complete(stroke) => return stroke,
+        }
+    }
 }
 
 /// CP-D — build the override `TextData` a characters-overridden text node lays out

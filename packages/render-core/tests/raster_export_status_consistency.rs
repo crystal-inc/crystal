@@ -1,13 +1,12 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use render_core::render::{ExportOutcome, ExportStatus, RasterTerminalStatus};
+use render_core::render::{ExportOutcome, ExportStatus, RasterExportStatus};
 
 fn source(relative: &str) -> String {
     fs::read_to_string(format!("{}/{}", env!("CARGO_MANIFEST_DIR"), relative))
         .unwrap_or_else(|error| panic!("read {relative}: {error}"))
 }
-
 fn named_numeric_entries(source: &str, declaration: &str) -> BTreeMap<String, u8> {
     let start = source
         .find(declaration)
@@ -34,11 +33,11 @@ fn named_numeric_entries(source: &str, declaration: &str) -> BTreeMap<String, u8
 fn raster_status_is_one_rust_protocol_pinned_to_typescript() {
     let rust = named_numeric_entries(
         &source("src/render/engine/export/queue.rs"),
-        "pub enum RasterTerminalStatus {",
+        "pub enum RasterExportStatus {",
     );
     let typescript = named_numeric_entries(
-        &source("../renderer/src/render-core/readback/export/rasterTerminalStatus.ts"),
-        "export const RASTER_TERMINAL_STATUS = {",
+        &source("../renderer/src/render-core/readback/export/rasterExportStatus.ts"),
+        "export const RASTER_EXPORT_STATUS = {",
     );
 
     assert_eq!(
@@ -73,51 +72,42 @@ fn raster_status_is_one_rust_protocol_pinned_to_typescript() {
     );
 
     let wasm = source("src/wasm_api/export.rs");
-    assert!(wasm.contains("RasterTerminalStatus::from"));
+    assert!(wasm.contains("RasterExportStatus::from"));
     assert!(!wasm.contains("Some(ExportStatus::Queued) => 1"));
 
     let native = source("../../apps/native/src-tauri/src/commands.rs");
-    assert!(native.contains("RasterTerminalStatus::for_outcome"));
+    assert!(native.contains("RasterExportStatus::for_outcome"));
 }
 
 #[test]
 fn every_raster_state_and_outcome_has_one_status() {
     for (status, terminal) in [
-        (ExportStatus::Unknown, RasterTerminalStatus::Unknown),
-        (ExportStatus::Queued, RasterTerminalStatus::Queued),
-        (ExportStatus::Active, RasterTerminalStatus::Active),
-        (ExportStatus::Completed, RasterTerminalStatus::Completed),
-        (ExportStatus::Rejected, RasterTerminalStatus::Rejected),
-        (ExportStatus::Cancelled, RasterTerminalStatus::Cancelled),
-        (ExportStatus::Failed, RasterTerminalStatus::Failed),
-        (
-            ExportStatus::ResourceLimit,
-            RasterTerminalStatus::SceneLimit,
-        ),
-        (ExportStatus::SceneCycle, RasterTerminalStatus::SceneCycle),
-        (ExportStatus::ResourceBytes, RasterTerminalStatus::ByteLimit),
+        (ExportStatus::Unknown, RasterExportStatus::Unknown),
+        (ExportStatus::Queued, RasterExportStatus::Queued),
+        (ExportStatus::Active, RasterExportStatus::Active),
+        (ExportStatus::Completed, RasterExportStatus::Completed),
+        (ExportStatus::Rejected, RasterExportStatus::Rejected),
+        (ExportStatus::Cancelled, RasterExportStatus::Cancelled),
+        (ExportStatus::Failed, RasterExportStatus::Failed),
+        (ExportStatus::ResourceLimit, RasterExportStatus::SceneLimit),
+        (ExportStatus::SceneCycle, RasterExportStatus::SceneCycle),
+        (ExportStatus::ResourceBytes, RasterExportStatus::ByteLimit),
     ] {
-        assert_eq!(RasterTerminalStatus::from(status), terminal);
+        assert_eq!(RasterExportStatus::from(status), terminal);
     }
 
     for (outcome, terminal) in [
         (
             ExportOutcome::Completed(vec![1]),
-            RasterTerminalStatus::Completed,
+            RasterExportStatus::Completed,
         ),
-        (ExportOutcome::Rejected, RasterTerminalStatus::Rejected),
-        (ExportOutcome::Cancelled, RasterTerminalStatus::Cancelled),
-        (ExportOutcome::Failed, RasterTerminalStatus::Failed),
-        (
-            ExportOutcome::ResourceLimit,
-            RasterTerminalStatus::SceneLimit,
-        ),
-        (ExportOutcome::SceneCycle, RasterTerminalStatus::SceneCycle),
-        (
-            ExportOutcome::ResourceBytes,
-            RasterTerminalStatus::ByteLimit,
-        ),
+        (ExportOutcome::Rejected, RasterExportStatus::Rejected),
+        (ExportOutcome::Cancelled, RasterExportStatus::Cancelled),
+        (ExportOutcome::Failed, RasterExportStatus::Failed),
+        (ExportOutcome::ResourceLimit, RasterExportStatus::SceneLimit),
+        (ExportOutcome::SceneCycle, RasterExportStatus::SceneCycle),
+        (ExportOutcome::ResourceBytes, RasterExportStatus::ByteLimit),
     ] {
-        assert_eq!(RasterTerminalStatus::for_outcome(&outcome), terminal);
+        assert_eq!(RasterExportStatus::for_outcome(&outcome), terminal);
     }
 }
