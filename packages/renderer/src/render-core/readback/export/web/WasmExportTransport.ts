@@ -53,6 +53,8 @@ const STATUS_COMPLETED = 3;
 const STATUS_REJECTED = 4;
 const STATUS_CANCELLED = 5;
 const STATUS_FAILED = 6;
+const STATUS_RESOURCE_LIMIT = 7;
+const STATUS_SCENE_CYCLE = 8;
 
 export class WasmExportTransport implements ExportTransport {
   private readonly pending = new Map<number, PendingRequest>();
@@ -226,6 +228,21 @@ export class WasmExportTransport implements ExportTransport {
       case STATUS_FAILED:
         this.retire(id);
         this.settle(id, pending, { kind: 'failed', detail: 'render-core export failed' });
+        return;
+      case STATUS_RESOURCE_LIMIT:
+        this.retire(id);
+        this.settle(id, pending, {
+          kind: 'resource-limit',
+          limit: 'scene',
+          detail: 'render-core scene walk exceeded its export limit',
+        });
+        return;
+      case STATUS_SCENE_CYCLE:
+        this.retire(id);
+        this.settle(id, pending, {
+          kind: 'failed',
+          detail: 'render-core export scene contains a cycle',
+        });
         return;
       case STATUS_UNKNOWN:
       default:

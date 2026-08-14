@@ -63,17 +63,18 @@
 //!
 //! No measured document exhibits the one-root shape, so nothing is built for it.
 //! IF one ever does, the fix is to split `paint_subtree`'s recursion into an
-//! explicit stack the job holds across steps — the same shape the resource walk
-//! already uses (`stack` + `hops` below).
+//! explicit stack the job holds across steps — the same iterator-frame shape
+//! the resource walk already persists below.
 //!
 //! Cancellation and rejection are queue outcomes, not continuation phases. The
 //! queue drops this job on terminalization, releasing its scene pin exactly once.
 
 use skia_safe::{Color, Matrix, Surface};
 
-use super::super::{OverrideTextLayoutCache, TextLayoutCache};
 use super::super::resources::pinned_assets::AssetStore;
+use super::super::{OverrideTextLayoutCache, TextLayoutCache};
 use crate::scene::modifiers::Modifiers;
+use crate::scene::shapes_pool::SceneWalkState;
 use crate::scene::versioned::ScenePin;
 use crate::text::fonts::FontStore;
 
@@ -101,17 +102,6 @@ pub(super) const EXPORT_PAINT_ROOTS_PER_SLICE: usize = 16;
 /// whose point is that a frame deferring everything never converges.
 pub(super) const EXPORT_TEXT_LAYOUTS_PER_STEP: u32 = 1;
 
-/// WORK BUDGET for the resource walk — the same cap the crate's other scene walks
-/// use. Not a cycle detector: `export_region` walks the whole document, so `hops`
-/// is simply the node count, and `paint_subtree`'s `MAX_PAINT_DEPTH` is what
-/// actually makes a malformed graph terminate. Hitting this therefore DEGRADES
-/// (drop the rest of the walk, paint what was gathered) rather than failing the
-/// export, exactly as the sibling walks do — see `advance_prepare`.
-///
-/// Resumed, the counter MUST live on the job: a per-call one would reset every
-/// step and never trip at all.
-pub(super) const EXPORT_WALK_HOP_CAP: usize = 100_000;
-
 /// Which phase of the export runs next. Strictly forward: `Prepare` → `Paint` →
 /// `EncodeBoundary` → `Encode` → `Done`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +122,12 @@ pub(crate) enum ExportPhase {
     /// The bytes are ready in `bytes` (or encoding failed and they are `None`).
     /// The queue converts this state into an explicit terminal outcome.
     Done,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExportJobFailure {
+    ResourceLimit,
+    SceneCycle,
 }
 
 /// One in-flight offscreen export. The top block is captured at start and never
@@ -185,10 +181,8 @@ pub(crate) struct ExportJob {
 
     // ── Continuation ─────────────────────────────────────────────────────────
     pub phase: ExportPhase,
-    /// The resource walk's DFS stack. Empty once the walk has drained.
-    pub stack: Vec<u32>,
-    /// Cumulative walk pops, checked against [`EXPORT_WALK_HOP_CAP`].
-    pub hops: usize,
+    /// Bounded, cycle-aware resource-walk continuation.
+    pub resource_walk: SceneWalkState,
     /// The ordered root list captured from the request's retained scene revision.
     pub roots: Vec<u32>,
     /// How much of `roots` has been painted.
@@ -221,4 +215,6 @@ pub(crate) struct ExportJob {
     /// The encoded bytes, set exactly once by `Encode`. `None` until then, and
     /// `None` forever if the job failed closed.
     pub bytes: Option<Vec<u8>>,
+    /// A typed all-or-nothing failure. Once set, no encoder is entered.
+    pub failure: Option<ExportJobFailure>,
 }

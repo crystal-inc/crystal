@@ -347,7 +347,9 @@ function emitTree(
         stack.pop();
         continue;
       }
-      frame.children = graph.getChildIds(frame.node.id).flatMap((id) => {
+      const childIds = graph.getChildIds(frame.node.id);
+      budget.allocate(childIds.length);
+      frame.children = childIds.flatMap((id) => {
         const child = graph.getNode(id);
         return child ? [child] : [];
       });
@@ -387,11 +389,14 @@ function emitTree(
     markupNodes.set(nodeId, {
       key: nodeId,
       node,
-      children: () =>
-        (childrenById.get(nodeId) ?? []).flatMap((child) => {
+      children: () => {
+        const children = childrenById.get(nodeId) ?? [];
+        budget.allocate(children.length);
+        return children.flatMap((child) => {
           const markup = markupNodes.get(child.id);
           return markup ? [markup] : [];
-        }),
+        });
+      },
     });
   }
   const rootMarkup = markupNodes.get(root.id);

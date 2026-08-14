@@ -279,6 +279,25 @@ fn scene_image() -> Scene {
     }
 }
 
+/// Pixel-sized large image scene. Keeping authored and pixel dimensions equal
+/// makes the custom-image channel observable without resampling ambiguity.
+fn scene_large_image() -> Scene {
+    let mut pool = ShapesPool::new();
+    let mut img = base_shape(1, Kind::Image, 0.0, 0.0, 257.0, 129.0);
+    img.image = Some(ImageRef {
+        asset_id: 8,
+        fit: ImageFit::Fill,
+        ..Default::default()
+    });
+    pool.upsert(img);
+    Scene {
+        pool,
+        root: 1,
+        page_w: 257.0,
+        page_h: 129.0,
+    }
+}
+
 /// A degraded-gradient scene: `angular`/`diamond` fills the emitter FLATTENS to a
 /// representative solid (the first stop). Paired with `scene_solid_of` below to
 /// prove the PDF shows the DEGRADED intent (a solid), not the original sweep.
@@ -1015,6 +1034,36 @@ fn image_node_pdf_matches_raster() {
     assert_parity("image_node", s);
 }
 
+#[test]
+fn large_translucent_custom_image_matches_every_rendered_pixel() {
+    let scene = scene_large_image();
+    let (pdf_png, pw, ph, report) = pdf_raster(&scene, 1.0, &LargeTranslucentImage);
+    assert!(report.degradations.is_empty(), "resolved image is lossless");
+    let ref_png = skia_reference_raster(&scene, pw, ph, &LargeTranslucentImageProvider::new());
+    assert_parity("large_translucent_image", ssim(&pdf_png, &ref_png));
+
+    let (pdf_w, pdf_h, pdf_rgba) = decode(&pdf_png);
+    let (ref_w, ref_h, ref_rgba) = decode(&ref_png);
+    assert_eq!((pdf_w, pdf_h), (257, 129));
+    assert_eq!((ref_w, ref_h), (pdf_w, pdf_h));
+
+    let channel_delta = |x: u32, y: u32| {
+        let offset = ((y * pdf_w + x) * 4) as usize;
+        (0..4)
+            .map(|channel| pdf_rgba[offset + channel].abs_diff(ref_rgba[offset + channel]))
+            .max()
+            .unwrap_or(0)
+    };
+    for y in 0..pdf_h {
+        for x in 0..pdf_w {
+            assert!(
+                channel_delta(x, y) <= 2,
+                "large custom image differs from the independent raster at ({x}, {y})"
+            );
+        }
+    }
+}
+
 // ─── degraded-gradient parity (parity with the FLATTENED intent, honestly) ────
 
 /// An angular gradient the emitter flattens to its first stop (red). The PDF must
@@ -1330,7 +1379,21 @@ fn effect_parity(scene: &Scene, scale: f32) -> (f64, ExportReport) {
 
 #[test]
 fn drop_shadow_effect_pdf_rasterizes_and_matches_raster() {
-    let (s, report) = effect_parity(&scene_effect(drop_shadow_effect()), 3.0);
+    let scene = scene_effect(drop_shadow_effect());
+    let geometry = effect_subtree_island_geometry(
+        &scene.pool,
+        &Modifiers::new(),
+        2,
+        &EmptyTextLayoutProvider,
+        3.0,
+    )
+    .expect("drop-shadow island geometry");
+    assert!(
+        geometry.dev_w > 128 && geometry.dev_h > 128,
+        "fixture must exercise large custom-image color and alpha channels"
+    );
+
+    let (s, report) = effect_parity(&scene, 3.0);
     assert!(
         report.has(DegradationCode::EffectRasterized),
         "the drop-shadow subtree must be raster-isolated + recorded"
@@ -1445,6 +1508,35 @@ struct GreenImage;
 impl PdfImageResolver for GreenImage {
     fn resolve(&self, _asset_id: u32) -> Option<(Vec<u8>, u32, u32)> {
         Some(([0, 204, 0, 255].repeat(4), 2, 2))
+    }
+}
+
+const LARGE_IMAGE_RGBA: [u8; 4] = [20, 120, 220, 128];
+
+struct LargeTranslucentImage;
+impl PdfImageResolver for LargeTranslucentImage {
+    fn resolve(&self, _asset_id: u32) -> Option<(Vec<u8>, u32, u32)> {
+        Some((LARGE_IMAGE_RGBA.repeat(257 * 129), 257, 129))
+    }
+}
+
+struct LargeTranslucentImageProvider {
+    image: Image,
+}
+
+impl LargeTranslucentImageProvider {
+    fn new() -> Self {
+        let rgba = LARGE_IMAGE_RGBA.repeat(257 * 129);
+        let info = ImageInfo::new((257, 129), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let image = skia_safe::images::raster_from_data(&info, Data::new_copy(&rgba), 257 * 4)
+            .expect("wrap large translucent RGBA into a raster image");
+        Self { image }
+    }
+}
+
+impl ImageProvider for LargeTranslucentImageProvider {
+    fn image(&self, _asset_id: u32) -> Option<(&Image, bool, (u32, u32))> {
+        Some((&self.image, false, (257, 129)))
     }
 }
 

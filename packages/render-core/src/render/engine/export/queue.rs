@@ -8,6 +8,8 @@ pub enum ExportOutcome {
     Rejected,
     Cancelled,
     Failed,
+    ResourceLimit,
+    SceneCycle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +21,8 @@ pub enum ExportStatus {
     Rejected,
     Cancelled,
     Failed,
+    ResourceLimit,
+    SceneCycle,
 }
 
 struct ActiveExport<A> {
@@ -114,6 +118,8 @@ impl<A> ExportQueue<A> {
                 Some(ExportOutcome::Rejected) => ExportStatus::Rejected,
                 Some(ExportOutcome::Cancelled) => ExportStatus::Cancelled,
                 Some(ExportOutcome::Failed) => ExportStatus::Failed,
+                Some(ExportOutcome::ResourceLimit) => ExportStatus::ResourceLimit,
+                Some(ExportOutcome::SceneCycle) => ExportStatus::SceneCycle,
                 None => ExportStatus::Unknown,
             }
         }

@@ -8,10 +8,12 @@ use std::sync::Arc;
 
 use skia_safe::{Matrix, Rect};
 
+use super::report::PdfExportError;
+
 use crate::delta::generated_layout_v2::{
     INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT, INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS,
     INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
-    SECTION_BIT_STROKES, SECTION_BIT_TEXT,
+    SECTION_BIT_STROKES,
 };
 use crate::render::effects::{
     body_painted_outset_per_side, degrades_in_pdf, requires_pdf_raster,
@@ -21,9 +23,7 @@ use crate::render::instances::snapshot_base_matrix;
 use crate::render::text::{override_text_hash, text_extent_height, CachedText, TextLayoutProvider};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shape::{
-    scoped_instance_override_hash, InstanceNodeOverride, Kind, PropValue, Shape,
-};
+use crate::scene::shape::{InstanceNodeOverride, Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{
     local_affine, Aabb, SceneWalk, SceneWalkBudget, SceneWalkEvent, SceneWalkOptions, ShapeSource,
     ROOT_PARENT,
@@ -59,6 +59,69 @@ struct ProjectionPending {
     parent: u32,
     overrides: Option<ProjectionOverrides>,
     structural: bool,
+    ancestry: PersistentPath,
+}
+
+#[derive(Clone, Default)]
+struct PersistentPath {
+    tail: Option<Arc<PathNode>>,
+    len: usize,
+}
+
+struct PathNode {
+    id: u32,
+    parent: Option<Arc<PathNode>>,
+}
+
+impl PersistentPath {
+    fn push(&self, id: u32) -> Self {
+        Self {
+            tail: Some(Arc::new(PathNode {
+                id,
+                parent: self.tail.clone(),
+            })),
+            len: self.len + 1,
+        }
+    }
+
+    fn parent(&self) -> Self {
+        Self {
+            tail: self.tail.as_ref().and_then(|node| node.parent.clone()),
+            len: self.len.saturating_sub(1),
+        }
+    }
+
+    fn contains(&self, id: u32) -> bool {
+        let mut cursor = self.tail.as_deref();
+        while let Some(node) = cursor {
+            if node.id == id {
+                return true;
+            }
+            cursor = node.parent.as_deref();
+        }
+        false
+    }
+
+    fn suffix_matches(&self, start: usize, expected: &[u32]) -> bool {
+        if self.len.saturating_sub(start) != expected.len() {
+            return false;
+        }
+        let mut cursor = self.tail.as_deref();
+        for expected_id in expected.iter().rev() {
+            let Some(node) = cursor else { return false };
+            if node.id != *expected_id {
+                return false;
+            }
+            cursor = node.parent.as_deref();
+        }
+        true
+    }
+}
+
+impl crate::render::paint::OverrideScopeView for PersistentPath {
+    fn suffix_matches(&self, start: usize, expected: &[u32]) -> bool {
+        self.suffix_matches(start, expected)
+    }
 }
 
 /// Export-local owned adapter for the canonical instance override records. Live
@@ -73,7 +136,7 @@ struct ProjectionOverrides {
     appearance: Option<(u32, u16, Arc<Shape>)>,
     parent: Option<Arc<ProjectionOverrides>>,
     inherited_root: Option<(u32, u32)>,
-    scope: Vec<u32>,
+    scope: PersistentPath,
     scope_start: usize,
 }
 
@@ -100,11 +163,11 @@ impl ProjectionOverrides {
         if values.is_empty() && normalized.is_empty() && mask == 0 && parent.is_none() {
             return None;
         }
-        let mut scope = parent
+        let scope = parent
             .map(|context| context.scope.clone())
-            .unwrap_or_default();
-        scope.push(source_id);
-        let scope_start = scope.len();
+            .unwrap_or_default()
+            .push(source_id);
+        let scope_start = scope.len;
         Some(Self {
             values: values.into(),
             normalized: normalized.into(),
@@ -121,7 +184,7 @@ impl ProjectionOverrides {
         self.apply_shape_in_scope(id, base, &self.scope)
     }
 
-    fn apply_shape_in_scope(&self, id: u32, base: &Shape, scope: &[u32]) -> Option<Shape> {
+    fn apply_shape_in_scope(&self, id: u32, base: &Shape, scope: &PersistentPath) -> Option<Shape> {
         let mut inherited = self
             .parent
             .as_deref()
@@ -131,9 +194,9 @@ impl ProjectionOverrides {
         {
             if id == root_id {
                 let inherited_base = inherited.as_ref().unwrap_or(base);
-                let parent_scope = &scope[..scope.len().saturating_sub(1)];
+                let parent_scope = scope.parent();
                 if let Some(aliased) =
-                    parent.apply_instance_body_in_scope(source_id, inherited_base, parent_scope)
+                    parent.apply_instance_body_in_scope(source_id, inherited_base, &parent_scope)
                 {
                     inherited = Some(aliased);
                 }
@@ -144,23 +207,25 @@ impl ProjectionOverrides {
             .appearance
             .as_ref()
             .filter(|(root_id, _, _)| id == *root_id);
-        let normalized = self.normalized.iter().find(|record| {
-            record.source_id == id && record.scope.as_slice() == &scope[self.scope_start..]
-        });
+        let policy = crate::render::paint::OverridePolicyView::new(
+            &self.values,
+            &self.normalized,
+            self.normalized_hash,
+            self.scope_start,
+        );
+        let normalized = policy.record(id, scope);
         if appearance.is_none() && normalized.is_none() {
             return inherited;
         }
         let mut effective = inherited_base.clone();
         if let Some((_, mask, source)) = appearance {
-            if mask & SECTION_BIT_FILLS != 0 {
-                effective.fills = source.fills.clone();
-            }
-            if mask & SECTION_BIT_STROKES != 0 {
-                effective.strokes = source.strokes.clone();
-            }
-            if mask & SECTION_BIT_EFFECTS != 0 {
-                effective.effects = source.effects.clone();
-            }
+            crate::render::paint::apply_appearance_sections(
+                &mut effective,
+                *mask,
+                &source.fills,
+                &source.strokes,
+                &source.effects,
+            );
         }
         if let Some(record) = normalized {
             crate::render::paint::apply_normalized_record(&mut effective, record);
@@ -168,15 +233,24 @@ impl ProjectionOverrides {
         Some(effective)
     }
 
-    fn apply_instance_body_in_scope(&self, id: u32, base: &Shape, scope: &[u32]) -> Option<Shape> {
+    fn apply_instance_body_in_scope(
+        &self,
+        id: u32,
+        base: &Shape,
+        scope: &PersistentPath,
+    ) -> Option<Shape> {
         let inherited = self
             .parent
             .as_deref()
             .and_then(|parent| parent.apply_instance_body_in_scope(id, base, scope));
         let base = inherited.as_ref().unwrap_or(base);
-        let Some(record) = self.normalized.iter().find(|record| {
-            record.source_id == id && record.scope.as_slice() == &scope[self.scope_start..]
-        }) else {
+        let policy = crate::render::paint::OverridePolicyView::new(
+            &self.values,
+            &self.normalized,
+            self.normalized_hash,
+            self.scope_start,
+        );
+        let Some(record) = policy.record(id, scope) else {
             return inherited;
         };
         let core = INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT
@@ -192,45 +266,36 @@ impl ProjectionOverrides {
     }
 
     fn resolve_visible(&self, definition: u32) -> Option<bool> {
-        self.values.iter().find_map(|(id, value)| match value {
-            PropValue::Bool(value) if *id == definition => Some(*value),
-            _ => None,
-        })
+        self.policy().resolve_visible(definition)
     }
 
     fn resolve_text(&self, definition: u32) -> Option<&str> {
-        self.values.iter().find_map(|(id, value)| match value {
-            PropValue::Text(value) if *id == definition => Some(value.as_str()),
-            _ => None,
-        })
+        self.policy().resolve_text(definition)
     }
 
     fn resolve_swap(&self, definition: u32) -> Option<u32> {
-        self.values.iter().find_map(|(id, value)| match value {
-            PropValue::Ref(target) if *id == definition && *target != 0 => Some(*target),
-            _ => None,
-        })
+        self.policy().resolve_swap(definition)
     }
 
     fn normalized_text_hash(&self, id: u32) -> Option<u64> {
         self.normalized_text_hash_in_scope(id, &self.scope)
     }
 
-    fn normalized_text_hash_in_scope(&self, id: u32, scope: &[u32]) -> Option<u64> {
-        self.normalized
-            .iter()
-            .find(|record| {
-                record.source_id == id
-                    && record.scope.as_slice() == &scope[self.scope_start..]
-                    && record.section_mask & SECTION_BIT_TEXT != 0
-                    && record.text.is_some()
-            })
-            .map(|record| scoped_instance_override_hash(self.normalized_hash, &record.scope))
-            .or_else(|| {
-                self.parent
-                    .as_deref()
-                    .and_then(|parent| parent.normalized_text_hash_in_scope(id, scope))
-            })
+    fn normalized_text_hash_in_scope(&self, id: u32, scope: &PersistentPath) -> Option<u64> {
+        self.policy().normalized_text_hash(id, scope).or_else(|| {
+            self.parent
+                .as_deref()
+                .and_then(|parent| parent.normalized_text_hash_in_scope(id, scope))
+        })
+    }
+
+    fn policy(&self) -> crate::render::paint::OverridePolicyView<'_> {
+        crate::render::paint::OverridePolicyView::new(
+            &self.values,
+            &self.normalized,
+            self.normalized_hash,
+            self.scope_start,
+        )
     }
 }
 
@@ -243,9 +308,11 @@ impl<'a> EffectSubtreeProjection<'a> {
         modifiers: &Modifiers,
         roots: &[u32],
         text: &'a dyn TextLayoutProvider,
-    ) -> Option<Self> {
+    ) -> Result<Self, PdfExportError> {
         let mut budget = SceneWalkBudget::production();
-        budget.preflight(roots.len()).ok()?;
+        budget
+            .preflight(roots.len())
+            .map_err(|_| PdfExportError::SceneWalkLimit)?;
         let mut next_id = 1u32;
         let mut allocate = || {
             let id = next_id;
@@ -255,7 +322,7 @@ impl<'a> EffectSubtreeProjection<'a> {
         let mut projected_roots = Vec::with_capacity(roots.len());
         let mut pending = Vec::with_capacity(roots.len());
         for &source_id in roots.iter().rev() {
-            let projected_id = allocate()?;
+            let projected_id = allocate().ok_or(PdfExportError::SceneWalkLimit)?;
             projected_roots.push(projected_id);
             pending.push(ProjectionPending {
                 source_id,
@@ -263,6 +330,7 @@ impl<'a> EffectSubtreeProjection<'a> {
                 parent: ROOT_PARENT,
                 overrides: None,
                 structural: true,
+                ancestry: PersistentPath::default(),
             });
         }
         projected_roots.reverse();
@@ -272,6 +340,10 @@ impl<'a> EffectSubtreeProjection<'a> {
         let mut source_roots = HashMap::new();
         let mut text_keys = HashMap::new();
         while let Some(job) = pending.pop() {
+            if job.ancestry.contains(job.source_id) {
+                return Err(PdfExportError::SceneCycle);
+            }
+            let child_ancestry = job.ancestry.push(job.source_id);
             let Some(source) = pool.get(job.source_id) else {
                 continue;
             };
@@ -358,10 +430,10 @@ impl<'a> EffectSubtreeProjection<'a> {
                         .len()
                         .saturating_add(usize::from(variant.is_some())),
                 )
-                .ok()?;
+                .map_err(|_| PdfExportError::SceneWalkLimit)?;
             let mut projected_children = Vec::with_capacity(structural_children.len());
             for _ in structural_children {
-                let child_id = allocate()?;
+                let child_id = allocate().ok_or(PdfExportError::SceneWalkLimit)?;
                 projected_children.push(child_id);
             }
             for (&child, &child_id) in structural_children
@@ -375,6 +447,7 @@ impl<'a> EffectSubtreeProjection<'a> {
                     parent: job.projected_id,
                     overrides: job.overrides.clone(),
                     structural: job.structural,
+                    ancestry: child_ancestry.clone(),
                 });
             }
             children.insert(job.projected_id, projected_children);
@@ -386,13 +459,14 @@ impl<'a> EffectSubtreeProjection<'a> {
             }
 
             if let Some((variant_id, nested)) = variant {
-                let projected_variant = allocate()?;
+                let projected_variant = allocate().ok_or(PdfExportError::SceneWalkLimit)?;
                 pending.push(ProjectionPending {
                     source_id: variant_id,
                     projected_id: projected_variant,
                     parent: ROOT_PARENT,
                     overrides: nested,
                     structural: false,
+                    ancestry: child_ancestry,
                 });
                 effective.instance_variant = Some(projected_variant);
             } else if matches!(effective.kind, Kind::Instance) {
@@ -410,7 +484,7 @@ impl<'a> EffectSubtreeProjection<'a> {
             shapes.insert(job.projected_id, effective);
         }
 
-        Some(Self {
+        Ok(Self {
             shapes,
             children,
             roots: projected_roots,
@@ -624,8 +698,14 @@ pub fn effect_subtree_island_geometry(
 /// island lookup is O(1); target count can no longer multiply subtree-walk work.
 pub struct EffectSubtreeBoundsPlan {
     bounds: HashMap<u32, Option<Aabb>>,
-    limitations: HashMap<u32, EffectSubtreeLimitations>,
+    limitations: HashMap<u32, LimitationNode>,
     visits: usize,
+}
+
+#[derive(Default)]
+struct LimitationNode {
+    backdrop: bool,
+    edges: Vec<u32>,
 }
 
 impl EffectSubtreeBoundsPlan {
@@ -636,7 +716,7 @@ impl EffectSubtreeBoundsPlan {
         text_layout: &dyn TextLayoutProvider,
     ) -> Option<Self> {
         let mut bounds: HashMap<u32, Option<Aabb>> = HashMap::new();
-        let mut limitations: HashMap<u32, EffectSubtreeLimitations> = HashMap::new();
+        let mut limitations: HashMap<u32, LimitationNode> = HashMap::new();
         let mut walk = SceneWalk::new(
             pool,
             roots,
@@ -677,21 +757,15 @@ impl EffectSubtreeBoundsPlan {
                     w: eff.w,
                     h: eff.h,
                 });
-            let mut subtree_limitations = EffectSubtreeLimitations::default();
-            if shape
+            let backdrop = shape
                 .effects
                 .iter()
-                .any(|effect| effect.visible && degrades_in_pdf(effect))
-            {
-                subtree_limitations.backdrop_unsupported_nodes.push(nid);
-            }
+                .any(|effect| effect.visible && degrades_in_pdf(effect));
+            let mut limitation_edges = Vec::new();
 
             for &child in pool.children_of(nid) {
-                if let Some(child_limitations) = limitations.get(&child) {
-                    extend_unique(
-                        &mut subtree_limitations.backdrop_unsupported_nodes,
-                        &child_limitations.backdrop_unsupported_nodes,
-                    );
+                if limitations.contains_key(&child) {
+                    limitation_edges.push(child);
                 }
                 let Some(Some(child_bounds)) = bounds.get(&child).copied() else {
                     continue;
@@ -714,11 +788,8 @@ impl EffectSubtreeBoundsPlan {
 
             if matches!(shape.kind, crate::scene::shape::Kind::Instance) {
                 if let Some(variant_id) = shape.instance_variant {
-                    if let Some(variant_limitations) = limitations.get(&variant_id) {
-                        extend_unique(
-                            &mut subtree_limitations.backdrop_unsupported_nodes,
-                            &variant_limitations.backdrop_unsupported_nodes,
-                        );
+                    if limitations.contains_key(&variant_id) {
+                        limitation_edges.push(variant_id);
                     }
                     if let (Some(Some(variant_bounds)), Some(variant)) =
                         (bounds.get(&variant_id).copied(), pool.get(variant_id))
@@ -739,7 +810,13 @@ impl EffectSubtreeBoundsPlan {
                 union = valid_aabb(subtree);
             }
             bounds.insert(nid, union);
-            limitations.insert(nid, subtree_limitations);
+            limitations.insert(
+                nid,
+                LimitationNode {
+                    backdrop,
+                    edges: limitation_edges,
+                },
+            );
         }
 
         let visits = walk.visits();
@@ -768,15 +845,27 @@ impl EffectSubtreeBoundsPlan {
     }
 
     pub fn limitations(&self, id: u32) -> EffectSubtreeLimitations {
-        self.limitations.get(&id).cloned().unwrap_or_default()
-    }
-}
-
-fn extend_unique(destination: &mut Vec<u32>, source: &[u32]) {
-    for &node in source {
-        if !destination.contains(&node) {
-            destination.push(node);
+        let mut result = EffectSubtreeLimitations::default();
+        let mut stack = vec![id];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(node_id) = stack.pop() {
+            if !seen.insert(node_id) {
+                continue;
+            }
+            let Some(node) = self.limitations.get(&node_id) else {
+                continue;
+            };
+            if node.backdrop {
+                result.backdrop_unsupported_nodes.push(node_id);
+            }
+            stack.extend(node.edges.iter().copied());
         }
+        result
+    }
+
+    #[cfg(test)]
+    fn stored_limitation_edges(&self) -> usize {
+        self.limitations.values().map(|node| node.edges.len()).sum()
     }
 }
 
@@ -950,7 +1039,7 @@ mod bounded_walk_tests {
             &roots,
             &EmptyTextLayoutProvider,
         )
-        .is_none());
+        .is_err());
         assert_eq!(source.get_calls.get(), 0);
     }
 
@@ -1050,5 +1139,156 @@ mod bounded_walk_tests {
             .filter_map(|id| projection.source_id(*id))
             .collect();
         assert_eq!(sources, vec![31]);
+    }
+
+    #[test]
+    fn projection_rejects_an_override_selected_swap_cycle() {
+        const SWAP_DEF: u32 = 70;
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 10,
+            kind: Kind::Frame,
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 11,
+            parent: 10,
+            kind: Kind::Instance,
+            instance_variant: Some(20),
+            component_prop_refs: Some([None, None, Some(SWAP_DEF)]),
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 20,
+            kind: Kind::Frame,
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 1,
+            kind: Kind::Instance,
+            visible: true,
+            instance_variant: Some(10),
+            component_props: Some(vec![(SWAP_DEF, PropValue::Ref(10))]),
+            ..Shape::default()
+        });
+
+        assert!(matches!(
+            EffectSubtreeProjection::build(
+                &pool,
+                &Modifiers::new(),
+                &[1],
+                &EmptyTextLayoutProvider,
+            ),
+            Err(PdfExportError::SceneCycle)
+        ));
+    }
+
+    #[test]
+    fn limitation_storage_is_linear_in_a_deep_backdrop_chain() {
+        let mut pool = ShapesPool::new();
+        const NODES: u32 = 2_000;
+        for id in 1..=NODES {
+            pool.upsert(Shape {
+                id,
+                parent: if id == 1 { ROOT_PARENT } else { id - 1 },
+                kind: Kind::Frame,
+                visible: true,
+                w: 10.0,
+                h: 10.0,
+                effects: vec![Effect {
+                    kind: EffectKind::BackgroundBlur,
+                    visible: true,
+                    blend_mode: BlendMode::Normal,
+                    rgba: 0,
+                    offset: (0.0, 0.0),
+                    radius: 1.0,
+                    spread: 0.0,
+                }],
+                ..Shape::default()
+            });
+        }
+
+        let plan = EffectSubtreeBoundsPlan::build(
+            &pool,
+            &Modifiers::new(),
+            &[1],
+            &EmptyTextLayoutProvider,
+        )
+        .expect("bounded chain");
+        assert!(plan.stored_limitation_edges() < NODES as usize);
+        assert_eq!(
+            plan.limitations(1).backdrop_unsupported_nodes.len(),
+            NODES as usize
+        );
+    }
+
+    #[test]
+    fn borrowed_and_owned_override_adapters_apply_the_same_policy() {
+        const VISIBLE_DEF: u32 = 7;
+        const TEXT_DEF: u32 = 8;
+        const SWAP_DEF: u32 = 9;
+        let instance = Shape {
+            id: 1,
+            component_props: Some(vec![
+                (VISIBLE_DEF, PropValue::Bool(true)),
+                (TEXT_DEF, PropValue::Text("override".into())),
+                (SWAP_DEF, PropValue::Ref(99)),
+            ]),
+            instance_overrides: Some(crate::scene::shape::InstanceOverrides {
+                hash: 123,
+                records: vec![InstanceNodeOverride {
+                    source_id: 42,
+                    core_mask:
+                        crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_OPACITY
+                            | crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE,
+                    opacity: 0.4,
+                    visible: false,
+                    section_mask: crate::delta::generated_layout_v2::SECTION_BIT_TEXT,
+                    text: Some(crate::text::doc::TextData::default()),
+                    ..InstanceNodeOverride::default()
+                }],
+            }),
+            instance_appearance_overrides: SECTION_BIT_FILLS,
+            fills: vec![crate::scene::paint_data::Fill {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                paint: crate::scene::paint_data::Paint::Solid { rgba: 0x123456FF },
+            }],
+            ..Shape::default()
+        };
+        let base = Shape {
+            id: 42,
+            visible: true,
+            opacity: 1.0,
+            ..Shape::default()
+        };
+        let borrowed = crate::render::paint::OverrideContext::for_instance(&instance, 42)
+            .expect("borrowed lens");
+        let owned = ProjectionOverrides::for_nested_instance(&instance, &instance, 1, 42, None)
+            .expect("owned export adapter");
+
+        assert_eq!(
+            borrowed.resolve_visible(VISIBLE_DEF),
+            owned.resolve_visible(VISIBLE_DEF)
+        );
+        assert_eq!(
+            borrowed.resolve_text(TEXT_DEF),
+            owned.resolve_text(TEXT_DEF)
+        );
+        assert_eq!(
+            borrowed.resolve_swap(SWAP_DEF),
+            owned.resolve_swap(SWAP_DEF)
+        );
+        assert_eq!(
+            borrowed.normalized_text_hash(42),
+            owned.normalized_text_hash(42)
+        );
+        let borrowed_shape = borrowed.apply_shape(42, &base).unwrap();
+        let owned_shape = owned.apply_shape(42, &base).unwrap();
+        assert_eq!(borrowed_shape.visible, owned_shape.visible);
+        assert_eq!(borrowed_shape.opacity, owned_shape.opacity);
+        assert_eq!(borrowed_shape.fills.len(), owned_shape.fills.len());
+        assert_eq!(borrowed_shape.fills[0].paint, owned_shape.fills[0].paint);
     }
 }

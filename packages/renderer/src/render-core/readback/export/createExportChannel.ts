@@ -33,6 +33,8 @@ function outcomeError(outcome: Exclude<TransportOutcome, { kind: 'completed' }>)
       return exportError({ kind: 'cancelled' }, EMPTY_REPORT);
     case 'failed':
       return exportError({ kind: 'failed', detail: outcome.detail }, EMPTY_REPORT);
+    case 'resource-limit':
+      return exportError({ kind: 'resource-limit', limit: outcome.limit, detail: outcome.detail }, EMPTY_REPORT);
     case 'rejected':
       return exportError({ kind: 'failed', detail: 'render-core rejected the export request' }, EMPTY_REPORT);
   }

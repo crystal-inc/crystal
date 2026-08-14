@@ -11,6 +11,7 @@ pub(crate) const SCENE_WALK_VISIT_LIMIT: usize = 100_000;
 pub(crate) enum SceneWalkError {
     Limit,
     Cycle,
+    DepthLimit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,17 +86,135 @@ struct Frame {
     variant_scheduled: bool,
 }
 
-/// Borrowing iterator-frame DFS. Roots are never copied and only one child is
-/// scheduled at a time, so temporary memory is O(active depth), not O(fanout).
-pub(crate) struct SceneWalk<'a> {
-    source: &'a dyn ShapeSource,
-    roots: &'a [u32],
+/// Owned continuation for a bounded scene walk. The source and roots are
+/// supplied per step so resumable exports can retain this state without a
+/// self-referential borrow into their pinned scene.
+pub(crate) struct SceneWalkState {
     next_root: usize,
     options: SceneWalkOptions,
     stack: Vec<Frame>,
     active: HashSet<u32>,
     complete: HashSet<u32>,
     budget: SceneWalkBudget,
+    max_depth: Option<usize>,
+}
+
+impl SceneWalkState {
+    pub fn with_limits(
+        options: SceneWalkOptions,
+        visit_limit: usize,
+        max_depth: Option<usize>,
+    ) -> Self {
+        Self {
+            next_root: 0,
+            options,
+            stack: Vec::new(),
+            active: HashSet::new(),
+            complete: HashSet::new(),
+            budget: SceneWalkBudget::with_limit(visit_limit),
+            max_depth,
+        }
+    }
+
+    pub fn visits(&self) -> usize {
+        self.budget.visits()
+    }
+
+    pub fn next_event(
+        &mut self,
+        source: &dyn ShapeSource,
+        roots: &[u32],
+    ) -> Result<Option<SceneWalkEvent>, SceneWalkError> {
+        loop {
+            if self.stack.is_empty() {
+                let Some(&root) = roots.get(self.next_root) else {
+                    return Ok(None);
+                };
+                self.next_root += 1;
+                self.push(root)?;
+            }
+
+            let frame_index = self.stack.len() - 1;
+            let id = self.stack[frame_index].id;
+            if !self.stack[frame_index].entered {
+                let Some(shape) = source.get(id) else {
+                    self.stack.pop();
+                    continue;
+                };
+                if self.options.visible_only && !shape.visible {
+                    self.stack.pop();
+                    continue;
+                }
+                let variant = usize::from(
+                    self.options.follow_instance_variants
+                        && matches!(shape.kind, Kind::Instance)
+                        && shape.instance_variant.is_some(),
+                );
+                self.budget
+                    .enter(source.children_of(id).len().saturating_add(variant))?;
+                if self.active.contains(&id) {
+                    return Err(SceneWalkError::Cycle);
+                }
+                if self.complete.contains(&id) {
+                    self.stack.pop();
+                    continue;
+                }
+                self.active.insert(id);
+                self.stack[frame_index].entered = true;
+                return Ok(Some(SceneWalkEvent::Enter(id)));
+            }
+
+            let children = source.children_of(id);
+            if self.stack[frame_index].next_child < children.len() {
+                let child = children[self.stack[frame_index].next_child];
+                self.stack[frame_index].next_child += 1;
+                self.push(child)?;
+                continue;
+            }
+
+            if !self.stack[frame_index].variant_scheduled {
+                self.stack[frame_index].variant_scheduled = true;
+                let variant = source.get(id).and_then(|shape| {
+                    (self.options.follow_instance_variants && matches!(shape.kind, Kind::Instance))
+                        .then_some(shape.instance_variant)
+                        .flatten()
+                });
+                if let Some(variant) = variant {
+                    self.push(variant)?;
+                    continue;
+                }
+            }
+
+            self.stack.pop();
+            self.active.remove(&id);
+            self.complete.insert(id);
+            return Ok(Some(SceneWalkEvent::Exit(id)));
+        }
+    }
+
+    fn push(&mut self, id: u32) -> Result<(), SceneWalkError> {
+        if self
+            .max_depth
+            .is_some_and(|limit| self.stack.len() >= limit)
+        {
+            return Err(SceneWalkError::DepthLimit);
+        }
+        self.stack.push(Frame {
+            id,
+            entered: false,
+            next_child: 0,
+            variant_scheduled: false,
+        });
+        Ok(())
+    }
+}
+
+/// Borrowing iterator-frame DFS. Roots are never copied and only one child is
+/// scheduled at a time, so temporary memory is O(active depth), not O(fanout).
+pub(crate) struct SceneWalk<'a> {
+    source: &'a dyn ShapeSource,
+    roots: &'a [u32],
+    state: SceneWalkState,
 }
 
 impl<'a> SceneWalk<'a> {
@@ -112,100 +231,16 @@ impl<'a> SceneWalk<'a> {
         Self {
             source,
             roots,
-            next_root: 0,
-            options,
-            stack: Vec::new(),
-            active: HashSet::new(),
-            complete: HashSet::new(),
-            budget: SceneWalkBudget::with_limit(limit),
+            state: SceneWalkState::with_limits(options, limit, None),
         }
     }
 
     pub fn visits(&self) -> usize {
-        self.budget.visits()
+        self.state.visits()
     }
 
     pub fn next_event(&mut self) -> Result<Option<SceneWalkEvent>, SceneWalkError> {
-        loop {
-            if self.stack.is_empty() {
-                let Some(&root) = self.roots.get(self.next_root) else {
-                    return Ok(None);
-                };
-                self.next_root += 1;
-                self.stack.push(Frame {
-                    id: root,
-                    entered: false,
-                    next_child: 0,
-                    variant_scheduled: false,
-                });
-            }
-
-            let frame_index = self.stack.len() - 1;
-            let id = self.stack[frame_index].id;
-            if !self.stack[frame_index].entered {
-                let Some(shape) = self.source.get(id) else {
-                    self.stack.pop();
-                    continue;
-                };
-                if self.options.visible_only && !shape.visible {
-                    self.stack.pop();
-                    continue;
-                }
-                let variant = usize::from(
-                    self.options.follow_instance_variants
-                        && matches!(shape.kind, Kind::Instance)
-                        && shape.instance_variant.is_some(),
-                );
-                self.budget
-                    .enter(self.source.children_of(id).len().saturating_add(variant))?;
-                if self.active.contains(&id) {
-                    return Err(SceneWalkError::Cycle);
-                }
-                if self.complete.contains(&id) {
-                    self.stack.pop();
-                    continue;
-                }
-                self.active.insert(id);
-                self.stack[frame_index].entered = true;
-                return Ok(Some(SceneWalkEvent::Enter(id)));
-            }
-
-            let children = self.source.children_of(id);
-            if self.stack[frame_index].next_child < children.len() {
-                let child = children[self.stack[frame_index].next_child];
-                self.stack[frame_index].next_child += 1;
-                self.stack.push(Frame {
-                    id: child,
-                    entered: false,
-                    next_child: 0,
-                    variant_scheduled: false,
-                });
-                continue;
-            }
-
-            if !self.stack[frame_index].variant_scheduled {
-                self.stack[frame_index].variant_scheduled = true;
-                let variant = self.source.get(id).and_then(|shape| {
-                    (self.options.follow_instance_variants && matches!(shape.kind, Kind::Instance))
-                        .then_some(shape.instance_variant)
-                        .flatten()
-                });
-                if let Some(variant) = variant {
-                    self.stack.push(Frame {
-                        id: variant,
-                        entered: false,
-                        next_child: 0,
-                        variant_scheduled: false,
-                    });
-                    continue;
-                }
-            }
-
-            self.stack.pop();
-            self.active.remove(&id);
-            self.complete.insert(id);
-            return Ok(Some(SceneWalkEvent::Exit(id)));
-        }
+        self.state.next_event(self.source, self.roots)
     }
 }
 

@@ -10,7 +10,6 @@ use std::collections::HashSet;
 
 use krilla::blend::BlendMode as KBlendMode;
 use krilla::geom::{Size, Transform as KTransform};
-use krilla::image::Image as KImage;
 use krilla::surface::Surface;
 
 use crate::render::geometry::silhouette;
@@ -20,6 +19,7 @@ use crate::scene::shape::{Kind, Shape};
 
 use super::convert::{matrix_to_krilla, norm, path_to_krilla};
 use super::effects::{effect_disposition, EffectDisposition, EffectSubtreeLimitations};
+use super::image::image_from_rgba8;
 use super::paint::{build_fill, build_stroke, shape_fill_rule};
 use super::report::{DegradationCode, PdfExportError};
 use super::text::emit_text;
@@ -305,10 +305,12 @@ fn draw_island(
     if let Some(island) = ctx.effects.rasterize(id) {
         let (lx, ly, lw, lh) = island.local_rect;
         if island.px_w > 0 && island.px_h > 0 {
-            if let Some(size) = Size::from_wh(lw, lh) {
-                let kimage = KImage::from_rgba8(island.rgba, island.px_w, island.px_h);
+            if let (Some(size), Some(image)) = (
+                Size::from_wh(lw, lh),
+                image_from_rgba8(island.rgba, island.px_w, island.px_h),
+            ) {
                 surface.push_transform(&KTransform::from_translate(lx, ly));
-                surface.draw_image(kimage, size);
+                surface.draw_image(image, size);
                 surface.pop();
                 return Some(island.limitations);
             }
@@ -365,12 +367,14 @@ fn emit_body(
     // box (0,0,w,h); the current CTM already places the box in page space.
     if let Some(image) = shape.image.as_ref() {
         match ctx.images.resolve(image.asset_id) {
-            Some((rgba, w, h)) if w > 0 && h > 0 => {
-                let kimage = KImage::from_rgba8(rgba, w, h);
-                if let Some(box_size) = Size::from_wh(eff.w, eff.h) {
-                    surface.draw_image(kimage, box_size);
+            Some((rgba, w, h)) if w > 0 && h > 0 => match image_from_rgba8(rgba, w, h) {
+                Some(image) => {
+                    if let Some(box_size) = Size::from_wh(eff.w, eff.h) {
+                        surface.draw_image(image, box_size);
+                    }
                 }
-            }
+                None => ctx.report.note(DegradationCode::ImageAssetMissing, id),
+            },
             _ => ctx.report.note(DegradationCode::ImageAssetMissing, id),
         }
     }

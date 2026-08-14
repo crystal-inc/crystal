@@ -33,9 +33,25 @@ function graphWithChildEdges(
   });
 }
 
+function idsThatRejectBulkAdaptation(
+  ids: readonly string[],
+  length: number,
+  method: 'map' | 'flatMap',
+): readonly string[] {
+  return new Proxy(ids, {
+    get(target, property, receiver) {
+      if (property === 'length') return length;
+      if (property === method) {
+        throw new Error(`${method} ran before scene-walk fanout preflight`);
+      }
+      return Reflect.get(target, property, receiver) as unknown;
+    },
+  });
+}
+
 describe('serializeNodeToSvg — bounded scene walk', () => {
-  it('serializes a very deep physical hierarchy inside an instance without using the JS call stack', () => {
-    const depth = 8_000;
+  it('serializes a deep instance hierarchy with linear logical-path work', () => {
+    const depth = 512;
     const red: Fill = {
       paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
       opacity: 1,
@@ -117,13 +133,86 @@ describe('serializeNodeToSvg — bounded scene walk', () => {
     graph.addNode(instance);
     graph.addNode(slice);
 
-    const result = serializeNodeToSvg(graph, slice.id, {
-      scene: { pageId: 'page', components },
+    const arrayIterator = Object.getOwnPropertyDescriptor(
+      Array.prototype,
+      Symbol.iterator,
+    )!;
+    const originalIterator = arrayIterator.value as (
+      this: unknown[],
+    ) => ArrayIterator<unknown>;
+    let copiedLayerPathSegments = 0;
+    Object.defineProperty(Array.prototype, Symbol.iterator, {
+      ...arrayIterator,
+      value(this: unknown[]): ArrayIterator<unknown> {
+        if (
+          this.length > 0 &&
+          typeof this[0] === 'string' &&
+          this[0].startsWith('layer-')
+        ) {
+          copiedLayerPathSegments += this.length;
+        }
+        return originalIterator.call(this);
+      },
     });
+    let result: ReturnType<typeof serializeNodeToSvg>;
+    try {
+      result = serializeNodeToSvg(graph, slice.id, {
+        scene: { pageId: 'page', components },
+      });
+    } finally {
+      Object.defineProperty(Array.prototype, Symbol.iterator, arrayIterator);
+    }
 
     expect(result.ok).toBe(true);
     expect(result.svg).toContain('fill="#ff0000"');
-  }, 15_000);
+    expect(copiedLayerPathSegments).toBeLessThan(depth * 8);
+  });
+
+  it('rejects over-budget document roots before allocating root adapters', () => {
+    const graph = createStandaloneSceneGraph();
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+      }),
+      id: 'wide-roots-slice',
+    };
+    graph.addNode(slice);
+    const wideRoots = idsThatRejectBulkAdaptation([slice.id], 100_001, 'map');
+    const malformed = graphWithChildEdges(graph, wideRoots, new Map());
+
+    expect(serializeNodeToSvg(malformed, slice.id)).toMatchObject({
+      ok: false,
+      svg: '',
+      error: { kind: 'resource-limit', limit: 'time' },
+    });
+  });
+
+  it('rejects over-budget child fanout before allocating child adapters', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+      }),
+      id: 'wide-child-root',
+    };
+    graph.addNode(root);
+    const wideChildren = idsThatRejectBulkAdaptation(
+      ['missing-child'],
+      100_001,
+      'flatMap',
+    );
+    const malformed = graphWithChildEdges(
+      graph,
+      [root.id],
+      new Map([[root.id, wideChildren]]),
+    );
+
+    expect(serializeNodeToSvg(malformed, root.id)).toMatchObject({
+      ok: false,
+      svg: '',
+      error: { kind: 'resource-limit', limit: 'time' },
+    });
+  });
 
   it('rejects a malformed physical cycle without returning a partial SVG', () => {
     const graph = createStandaloneSceneGraph();

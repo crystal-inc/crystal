@@ -20,6 +20,7 @@ export function emitMarkupTree<Node>(
   budget?: SvgSceneWalkBudget,
 ): string {
   const tokens: string[] = [];
+  budget?.allocate(roots.length);
   const output: Array<
     | { readonly kind: 'node'; readonly node: MarkupTreeNode<Node> }
     | { readonly kind: 'token'; readonly value: string }

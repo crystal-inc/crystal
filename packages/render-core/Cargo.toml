@@ -24,6 +24,9 @@ skia-safe = { version = "0.97", features = ["gl", "textlayout"] }
 # its whole dep tree compiling on the web target alongside the native build.
 krilla = { version = "=0.8.2", default-features = false, features = ["raster-images"] }
 
+[patch.crates-io]
+krilla = { path = "vendor/krilla" }
+
 [features]
 default = []
 # The published rust-skia prebuilt binaries for aarch64-apple-darwin always
