@@ -287,6 +287,55 @@ describe('applyCandidateOperations', () => {
     await workspace.destroy();
   });
 
+  it('rejects candidate numeric bindings that violate the canonical Property contract', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'candidate-canonical-property-contract',
+    });
+    const page = workspace.getPages()[0]!;
+    const before = Y.encodeStateAsUpdate(workspace.ydoc);
+
+    const result = await applyCandidateOperations({
+      workspace,
+      page,
+      resources: EMPTY_CONTEXT,
+      operations: [
+        { kind: 'insertNode', node: candidateNode('percentage-width') },
+        {
+          kind: 'createVariableSet',
+          set: { id: 'dimension-set', name: 'dimensions' },
+        },
+        {
+          kind: 'setVariable',
+          variable: {
+            setId: 'dimension-set',
+            path: 'layout.percentage-width',
+            definition: {
+              name: 'percentage width',
+              type: 'dimension',
+              value: { type: 'dimension', source: '50%' },
+            },
+          },
+        },
+        {
+          kind: 'applyVariable',
+          nodeId: 'percentage-width',
+          binding: {
+            setId: 'dimension-set',
+            path: 'layout.percentage-width',
+            target: { kind: 'transform', field: 'width' },
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'invalid-operation', operationIndex: 3 }],
+    });
+    expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
+    await workspace.destroy();
+  });
+
   it('rejects forward/cyclic refs and attempts to mutate frozen definitions before writing', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'candidate-reject',

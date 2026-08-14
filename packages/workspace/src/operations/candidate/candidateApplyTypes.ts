@@ -2,6 +2,7 @@ import type {
   NativeSceneResourceBundleV1,
   NativeSceneSnapshotV3,
 } from '@repo/engine/serialization';
+import type { PreparedPropertySource } from '@repo/engine/tokens';
 import type { ParsedLiteral, Variable } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../../doc/WorkspacePage';
@@ -89,10 +90,16 @@ export interface ValidationPlan {
   } | null;
 }
 
-export interface PreparedCandidateBinding {
-  readonly variable: Variable;
-  readonly literal: ParsedLiteral;
-}
+export type PreparedCandidateBinding =
+  | {
+      readonly kind: 'numeric-property-source';
+      readonly source: PreparedPropertySource;
+    }
+  | {
+      readonly kind: 'scalar-variable';
+      readonly variable: Variable;
+      readonly literal: ParsedLiteral;
+    };
 
 export interface CandidateExecutionTestSeam {
   readonly onDryRunWorkspaceCreated?: (workspace: WorkspaceDoc) => void;

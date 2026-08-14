@@ -11,6 +11,7 @@ import {
 } from "@repo/engine/variables";
 import { WorkspaceDoc } from "../../doc/WorkspaceDoc";
 import type { WorkspacePage } from "../../doc/WorkspacePage";
+import { applyEditIntentsToGraph } from "../applyEditIntents";
 import { buildCandidateNode } from "./buildCandidateNode";
 import { createCandidateInstance } from "./createCandidateInstance";
 import {
@@ -146,6 +147,13 @@ export function executePlan(
       }
       case "applyVariable": {
         const prepared = plan.preparedBindings.get(operationIndex)!;
+        if (prepared.kind === "numeric-property-source") {
+          applyEditIntentsToGraph(workspace, graph, {
+            pageId: page.id,
+            intents: prepared.source.intents,
+          });
+          break;
+        }
         const variable = prepared.variable;
         if (!canBindVariable(variable, operation.binding.target)) {
           throw new Error(
