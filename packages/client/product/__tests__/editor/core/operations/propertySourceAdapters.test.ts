@@ -46,6 +46,8 @@ describe('Sizing Property-source adapters', () => {
     await doc.atomic('Add card', () => page.sceneGraph.addNode(card));
 
     const picker = await setSizingPropertySource({
+      doc,
+      pageId: page.id,
       sceneTarget: { kind: 'node', nodeId: card.id },
       target: { kind: 'transform', field: 'width' },
       text: '{card.size}',

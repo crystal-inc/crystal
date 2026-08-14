@@ -39,6 +39,7 @@ import {
   discardUnchangedMaterialization,
   materializeInheritedTargetCollection,
 } from './instanceCollectionOverride';
+import type { WorkspaceDoc } from '@repo/workspace';
 import type { OperationResult } from '@repo/workspace/operations';
 import { setPropertySource as setWorkspacePropertySource } from '@repo/workspace';
 import {
@@ -47,7 +48,9 @@ import {
   type SizingPropertySceneTarget,
 } from '@repo/engine/tokens';
 import { requireGraph } from '../../stores/scene';
+import { useActivePageStore } from '../../stores/activePage';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { findScenePage } from '@/features/editor/core/engine/scenePage';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 export interface SetValueSourceInput {
@@ -61,6 +64,8 @@ interface ResolveEnv {
 }
 
 export interface SetSizingPropertySourceInput {
+  readonly doc: WorkspaceDoc;
+  readonly pageId: string;
   readonly sceneTarget: SizingPropertySceneTarget;
   readonly target: BindingTarget;
   readonly text: string | null;
@@ -80,17 +85,8 @@ export async function setSizingPropertySource(
       },
     };
   }
-  const doc = getCurrentDoc();
-  if (!doc) {
-    return {
-      ok: false,
-      error: { code: 'no-doc', message: 'No active workspace document' },
-    };
-  }
-  const page = doc.getPages().find(({ sceneGraph }) => {
-    return sceneGraph.getNode(input.sceneTarget.nodeId) !== undefined;
-  });
-  if (!page) {
+  const page = input.doc.getPage(input.pageId);
+  if (!page?.sceneGraph.getNode(input.sceneTarget.nodeId)) {
     return {
       ok: false,
       error: {
@@ -100,13 +96,16 @@ export async function setSizingPropertySource(
     };
   }
 
-  const prepared = await runWorkspaceAction(doc, 'Edit value', (mutation) =>
-    setWorkspacePropertySource(doc, mutation, {
-      pageId: page.id,
-      sceneTarget: input.sceneTarget,
-      propertyTarget,
-      authoredSource: input.text,
-    }),
+  const prepared = await runWorkspaceAction(
+    input.doc,
+    'Edit value',
+    (mutation) =>
+      setWorkspacePropertySource(input.doc, mutation, {
+        pageId: input.pageId,
+        sceneTarget: input.sceneTarget,
+        propertyTarget,
+        authoredSource: input.text,
+      }),
   );
   return prepared.ok
     ? { ok: true, data: prepared.value }
@@ -235,25 +234,38 @@ function _setValueSource(
 export async function setValueSource(
   input: SetValueSourceInput,
 ): Promise<OperationResult> {
-  if (
-    sizingPropertyTarget(input.target) &&
-    isSizingPropertySource(
-      input.text,
-      getCurrentDoc()?.variableStore.getFlatContext(),
-    )
-  ) {
-    return setSizingPropertySource({
-      sceneTarget: { kind: 'node', nodeId: input.nodeId },
-      target: input.target,
-      text: input.text,
-    });
-  }
   const doc = getCurrentDoc();
   if (!doc) {
     return {
       ok: false,
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
+  }
+  if (
+    sizingPropertyTarget(input.target) &&
+    isSizingPropertySource(input.text, doc.variableStore.getFlatContext())
+  ) {
+    const graph = requireGraph();
+    const selectedPageId = useActivePageStore.getState().activePageId;
+    const pageId =
+      (selectedPageId && doc.getPage(selectedPageId)?.id) ??
+      findScenePage(doc, graph)?.id;
+    if (!pageId) {
+      return {
+        ok: false,
+        error: {
+          code: 'missing-scene-target',
+          message: 'Property source target is not in the active workspace',
+        },
+      };
+    }
+    return setSizingPropertySource({
+      doc,
+      pageId,
+      sceneTarget: { kind: 'node', nodeId: input.nodeId },
+      target: input.target,
+      text: input.text,
+    });
   }
   const env: ResolveEnv = {
     context: doc.variableStore.getFlatContext(),

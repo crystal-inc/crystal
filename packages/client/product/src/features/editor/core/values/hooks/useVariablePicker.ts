@@ -7,6 +7,7 @@ import {
 } from '@/features/editor/core/operations/values';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useNodeValueSources } from './useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 
@@ -28,6 +29,8 @@ export function useVariablePicker(
 ) {
   const bindings = useNodeValueSources(nodeId ?? '');
   const doc = useWorkspaceDoc();
+  const activePageId = useActivePageStore((state) => state.activePageId);
+  const pageId = activePageId ?? doc.getPages()[0]?.id;
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
   const binding =
@@ -47,7 +50,10 @@ export function useVariablePicker(
           target.kind === 'transform' &&
           (target.field === 'width' || target.field === 'height')
         ) {
+          if (!pageId) return;
           setSizingPropertySource({
+            doc,
+            pageId,
             sceneTarget: { kind: 'node', nodeId },
             target,
             text: `{${variable.name}}`,
@@ -66,7 +72,7 @@ export function useVariablePicker(
       }
       setAnchorRect(null);
     },
-    [nodeId, target, doc],
+    [nodeId, target, doc, pageId],
   );
 
   const detach = useCallback(() => {
@@ -75,7 +81,10 @@ export function useVariablePicker(
         target.kind === 'transform' &&
         (target.field === 'width' || target.field === 'height')
       ) {
+        if (!pageId) return;
         setSizingPropertySource({
+          doc,
+          pageId,
           sceneTarget: { kind: 'node', nodeId },
           target,
           text: null,
@@ -88,7 +97,7 @@ export function useVariablePicker(
       }).catch((e) => console.error('Unbind variable failed:', e));
     }
     setAnchorRect(null);
-  }, [nodeId, target, doc]);
+  }, [nodeId, target, doc, pageId]);
 
   return { binding, anchorRect, openPicker, closePicker, bind, detach };
 }

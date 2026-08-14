@@ -21,6 +21,7 @@ import {
 } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
@@ -161,6 +162,8 @@ export function SourceablePropertyInput({
   editBinding,
 }: SourceablePropertyInputProps) {
   const doc = useWorkspaceDoc();
+  const activePageId = useActivePageStore((state) => state.activePageId);
+  const pageId = activePageId ?? doc.getPages()[0]?.id;
   const generatedInputId = useId();
   const inputId = suppliedInputId ?? generatedInputId;
   const stringLabel = typeof label === 'string' ? label : undefined;
@@ -257,7 +260,13 @@ export function SourceablePropertyInput({
       (target.field === 'width' || target.field === 'height') &&
       isSizingPropertySource(committed, doc.variableStore.getFlatContext())
     ) {
+      if (!pageId) {
+        setError(true);
+        return;
+      }
       const result = await setSizingPropertySource({
+        doc,
+        pageId,
         sceneTarget,
         target,
         text: committed,
