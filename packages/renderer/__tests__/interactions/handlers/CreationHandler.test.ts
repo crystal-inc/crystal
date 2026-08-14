@@ -25,8 +25,10 @@ import { CreationHandler } from '../../../src/interactions/handlers/CreationHand
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
 import type { CanvasStateProvider } from '../../../src/types';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
-import type { EscapeContext } from '../../../src/interactions/InteractionLayer';
-import type { InteractionCancelReason } from '../../../src/interactions/InteractionLayer';
+import type {
+  EscapeContext,
+  InteractionCancelReason,
+} from '../../../src/interactions/InteractionLayer';
 import { nodeIdsFromTargets, nodeSelection } from '../../_sceneSelection';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
@@ -348,6 +350,32 @@ describe('CreationHandler — authored viewport-box creation', () => {
     )!;
     expect(h.amendHistory).toHaveBeenCalledTimes(1);
     expect(h.graph.getNode('sibling')?.parentId).toBe(created.id);
+  });
+
+  it('keeps an initially empty section absorption decision empty on redo', async () => {
+    h.setTool('frame', 'section');
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(30, 30), canvas);
+    h.handler.onPointerMove(move(120, 120), canvas);
+    await h.handler.onPointerUp(up(120, 120), canvas);
+    const amendment = h.amendHistory.mock.calls[0]![0];
+
+    h.graph.addNode({
+      ...createNode('rect', {
+        transform: {
+          x: 80,
+          y: 80,
+          width: 20,
+          height: 20,
+          rotation: 0,
+        },
+      }),
+      id: 'later-sibling',
+    });
+    amendment.revert();
+    amendment.apply();
+
+    expect(h.graph.getNode('later-sibling')?.parentId).toBeNull();
   });
 
   it('previews later viewport-box geometry through authored presence without another graph write', () => {
@@ -712,6 +740,22 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.commit).toHaveBeenCalledTimes(1);
     expect(h.graph.getAllNodes().size).toBe(0);
     expect(h.localScene.isEmpty()).toBe(true);
+  });
+
+  it('releases an unstarted projection when authored insertion rejects without a terminal signal', async () => {
+    h = makeHarness({
+      commitImplementation: async () => {
+        throw new Error('creation commit rejected');
+      },
+    });
+    const releaseOwner = vi.spyOn(h.localScene, 'releaseOwner');
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+
+    await vi.waitFor(() => expect(h.commit).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(releaseOwner).toHaveBeenCalledTimes(1));
+
+    expect(h.graph.getAllNodes().size).toBe(0);
   });
 
   it('pointercancel preserves the authored node at its latest valid geometry', async () => {

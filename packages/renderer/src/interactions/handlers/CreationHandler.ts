@@ -435,6 +435,7 @@ export class CreationHandler extends BaseInputHandler {
     lifecycle.insertion = task;
     const tracked = this.context.interactionTasks?.track?.(task) ?? task;
     void tracked.catch((error: unknown) => {
+      lifecycle.gesture.cancel();
       if (this.authoredCreation === lifecycle) this.reset();
       console.error('[CreationHandler] authored insertion failed', error);
     });
@@ -507,6 +508,7 @@ export class CreationHandler extends BaseInputHandler {
 
     try {
       const receipt = await task;
+      let absorptionPrepared = false;
       let prepared: ReturnType<typeof prepareSiblingAbsorption> = null;
       let originals: Array<{
         id: string;
@@ -521,8 +523,9 @@ export class CreationHandler extends BaseInputHandler {
           if (patch.points) {
             graph.updateComponent(nodeId, 'points', patch.points);
           }
-          if (prepared === null) {
+          if (!absorptionPrepared) {
             prepared = prepareSiblingAbsorption(graph, nodeId);
+            absorptionPrepared = true;
             originals =
               prepared?.children.flatMap(({ id }) => {
                 const child = graph.getNode(id);
