@@ -651,10 +651,10 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
     const invoke = vi.fn<TauriInvoke>((command) => {
       reached.push(command);
       if (command === 'frame_commit') return frame;
-      // Framed as the command returns it: `[reportLen u32 LE][report][pdf]`,
+      // Framed as `[status u8][reportLen u32 LE][report][pdf]`,
       // so the degradation report reaches the caller with its own export.
       if (command === 'export_node_pdf')
-        return Promise.resolve(Uint8Array.from([2, 0, 0, 0, 0x5b, 0x5d, 7, 8]));
+        return Promise.resolve(Uint8Array.from([3, 2, 0, 0, 0, 0x5b, 0x5d, 7, 8]));
       return Promise.resolve(undefined);
     });
     const host = make(invoke);
@@ -673,6 +673,39 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
       reportJson: '[]',
     });
     expect(reached).toEqual(['frame_commit', 'export_node_pdf']);
+  });
+
+  it.each([
+    [
+      7,
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core PDF scene walk exceeded its export limit',
+      },
+    ],
+    [
+      8,
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export scene contains a cycle',
+      },
+    ],
+  ])('publishes direct PDF terminal status %i from the Tauri frame', async (status, expected) => {
+    const invoke = vi.fn<TauriInvoke>((command) =>
+      command === 'export_node_pdf'
+        ? Promise.resolve(Uint8Array.from([status, 0, 0, 0, 0]))
+        : Promise.resolve(undefined),
+    );
+    const host = make(invoke);
+
+    const pdf = host.exportTransport!.submit({
+      kind: 'pdf',
+      nodeId: 9,
+      contentsOnly: false,
+    });
+
+    await expect(pdf.result).resolves.toEqual(expected);
   });
 
   it('latches one fatal host notification when an accepted export loses its host', async () => {

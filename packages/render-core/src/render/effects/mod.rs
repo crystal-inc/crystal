@@ -95,14 +95,17 @@ pub use apply::{draw_effects_at, push_effect_layers_at};
 pub use registry::{
     blocks_blur_fusion, claims_bleed_margin, definition_for_kind, degrades_in_pdf,
     hidden_without_shadows, reach_contribution,
-    requires_live_backdrop, requires_pdf_raster, shadows_text_glyphs, BleedContribution,
-    EffectApplication, EffectDefinition, EffectScope, LodGate, PdfEmission, ReachContribution,
-    SnapshotFidelity,
+    requires_live_backdrop, requires_pdf_raster, shadows_text_glyphs, wraps_subtree,
+    BleedContribution, EffectApplication, EffectDefinition, EffectScope, LodGate, PdfEmission,
+    ReachContribution, SnapshotFidelity,
 };
 pub use blur::{fused_leaf_blur_sigma, push_layer_blurs};
 pub use drop_shadow::draw_drop_shadows;
 pub use inner_shadow::draw_inner_shadows;
-pub use reach::{painted_outset, painted_outset_per_side};
+pub use reach::{
+    body_painted_outset_per_side, painted_outset, painted_outset_per_side,
+    subtree_effect_outset_per_side,
+};
 
 /// Gaussian σ for a shadow/blur `radius` (see the module SIGMA note —
 /// NOT the 0.577·r + 0.5 approximation).

@@ -1,7 +1,15 @@
-import { CAPABILITIES, supportFor, type Support } from '../capabilities/descriptor';
+import {
+  CAPABILITIES,
+  supportFor,
+  targetKindsFor,
+  type Support,
+} from '../capabilities/descriptor';
 import { HOST_IDS, type HostId } from '../host';
 
-export interface MethodSupport { method: string; support: Support | 'missing' }
+export interface MethodSupport {
+  method: string;
+  support: Support | 'conditional' | 'missing';
+}
 export interface HostReport { host: HostId; entries: MethodSupport[]; unavailable: string[] }
 
 const KNOWN = new Set(CAPABILITIES.map((c) => c.method));
@@ -11,7 +19,11 @@ export function buildReports(usedMethods: ReadonlySet<string>): HostReport[] {
   return HOST_IDS.map((host) => {
     const entries: MethodSupport[] = used.map((method) => ({
       method,
-      support: KNOWN.has(method) ? (supportFor(method, host) as Support) : 'missing',
+      support: !KNOWN.has(method)
+        ? 'missing'
+        : targetKindsFor(method)
+          ? 'conditional'
+          : (supportFor(method, host) as Support),
     }));
     const unavailable = entries.filter((e) => e.support === 'unavailable').map((e) => e.method);
     return { host, entries, unavailable };
@@ -30,6 +42,7 @@ const LABEL: Record<MethodSupport['support'], string> = {
   emulate: 'EMULATE',
   degrade: 'CONVERT/degrade',
   unavailable: 'UNAVAILABLE',
+  conditional: 'CONDITIONAL-TARGET',
   missing: 'MISSING-FROM-REGISTRY',
 };
 

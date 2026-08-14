@@ -3,13 +3,14 @@ use std::time::Duration;
 
 use skia_safe::gpu::DirectContext;
 
+use crate::export::pdf::{PdfExportError, PdfExportFailure};
 use crate::render::{FrameType, InstantClock, RenderState};
 
 use super::export_replies::ExportReplies;
 use super::frame_commit;
 use super::frame_target::FrameTarget;
 use super::host::ResizeFn;
-use super::messages::{Msg, PdfExport};
+use super::messages::{Msg, PdfExportOutcome};
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
@@ -140,7 +141,9 @@ pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
             let _ = reply.send(Vec::new());
         }
         Msg::ExportNodePdf { reply, .. } => {
-            let _ = reply.send(PdfExport::default());
+            let _ = reply.send(PdfExportOutcome::Failed(PdfExportFailure::from(
+                PdfExportError::Serialization,
+            )));
         }
         Msg::PmPosAtPoint { reply, .. } => {
             let _ = reply.send(0);
@@ -384,14 +387,8 @@ fn handle(
             contents_only,
             reply,
         } => {
-            let export = state
-                .export_node_pdf(id, contents_only)
-                .map(|(bytes, report)| PdfExport {
-                    bytes,
-                    report_json: report.to_json(),
-                })
-                .unwrap_or_default();
-            let _ = reply.send(export);
+            let request = state.begin_node_pdf_export(id, contents_only);
+            export_replies.insert_pdf(request, reply);
             false
         }
         Msg::Shutdown => false,

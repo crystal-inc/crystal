@@ -26,6 +26,7 @@ import type {
   CreationDefinition,
   DisplayConfig,
   EditingConfig,
+  ExportConfig,
   GeometryConfig,
   HitTestConfig,
   ParentingConfig,
@@ -51,6 +52,10 @@ export function getParentingConfig(node: BaseNode): ParentingConfig {
 
 export function getGeometryConfig(node: BaseNode): GeometryConfig {
   return NODE_TYPE_DEFINITIONS[node.type].geometry;
+}
+
+export function getExportConfig(node: BaseNode): ExportConfig {
+  return NODE_TYPE_DEFINITIONS[node.type].exporting;
 }
 
 export function getGeometryConfigByType(type: NodeType): GeometryConfig {

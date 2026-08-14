@@ -1,13 +1,14 @@
 //! Fill / stroke / gradient / clip / image / geometry emit tests + the root-level
 //! hard-error and determinism guards.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use skia_safe::Matrix;
 
 use crate::export::pdf::{
-    emit_pdf, DegradationCode, NoEffects, NoImages, PdfExportError, PdfImageResolver,
-    SkiaTypefaceEmbedder,
+    emit_pdf, DegradationCode, NoEffects, NoImages, PdfExportError, PdfImageResolution,
+    PdfImageResolver, SkiaTypefaceEmbedder,
 };
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{
@@ -25,13 +26,36 @@ struct SolidImage {
     w: u32,
     h: u32,
 }
+
+struct CountingImage {
+    resolves: Cell<usize>,
+}
+
+impl PdfImageResolver for CountingImage {
+    fn resolve(&self, _asset_id: u32) -> PdfImageResolution {
+        self.resolves.set(self.resolves.get() + 1);
+        PdfImageResolution::Rgba {
+            pixels: vec![255, 0, 0, 255].into(),
+            width: 1,
+            height: 1,
+        }
+    }
+}
 impl PdfImageResolver for SolidImage {
-    fn resolve(&self, _asset_id: u32) -> Option<(Vec<u8>, u32, u32)> {
-        Some((
-            self.rgba.repeat((self.w * self.h) as usize),
-            self.w,
-            self.h,
-        ))
+    fn resolve(&self, _asset_id: u32) -> PdfImageResolution {
+        PdfImageResolution::Rgba {
+            pixels: self.rgba.repeat((self.w * self.h) as usize).into(),
+            width: self.w,
+            height: self.h,
+        }
+    }
+}
+
+struct BudgetRejectedImage;
+
+impl PdfImageResolver for BudgetRejectedImage {
+    fn resolve(&self, _asset_id: u32) -> PdfImageResolution {
+        PdfImageResolution::BudgetRejected
     }
 }
 
@@ -48,8 +72,14 @@ fn filled_rect_emits_valid_single_page_pdf_of_the_right_size() {
 
     // Exactly one page, sized to the node box (40 × 30).
     let mb = media_box(&bytes).expect("media box");
-    assert!((mb[2] - mb[0] - 40.0).abs() < 0.01, "page width 40, got {mb:?}");
-    assert!((mb[3] - mb[1] - 30.0).abs() < 0.01, "page height 30, got {mb:?}");
+    assert!(
+        (mb[2] - mb[0] - 40.0).abs() < 0.01,
+        "page width 40, got {mb:?}"
+    );
+    assert!(
+        (mb[3] - mb[1] - 30.0).abs() < 0.01,
+        "page height 30, got {mb:?}"
+    );
     // One MediaBox == one page.
     let media_boxes = bytes
         .windows(b"MediaBox".len())
@@ -68,8 +98,14 @@ fn linear_gradient_node_emits_a_shading() {
         opacity: 1.0,
         paint: ScenePaint::Linear {
             stops: vec![
-                GradientStop { position: 0.0, rgba: RED },
-                GradientStop { position: 1.0, rgba: BLUE },
+                GradientStop {
+                    position: 0.0,
+                    rgba: RED,
+                },
+                GradientStop {
+                    position: 1.0,
+                    rgba: BLUE,
+                },
             ],
             angle: 0.0,
             transform: None,
@@ -79,7 +115,10 @@ fn linear_gradient_node_emits_a_shading() {
 
     let (bytes, report) = emit(&pool, 1).expect("emit");
     assert!(is_pdf(&bytes));
-    assert!(report.degradations.is_empty(), "linear gradient is lossless");
+    assert!(
+        report.degradations.is_empty(),
+        "linear gradient is lossless"
+    );
     // A linear gradient serializes as a PDF axial shading (ShadingType 2).
     assert!(
         contains(&bytes, b"Shading"),
@@ -97,8 +136,14 @@ fn radial_gradient_node_emits_a_shading() {
         opacity: 1.0,
         paint: ScenePaint::Radial {
             stops: vec![
-                GradientStop { position: 0.0, rgba: RED },
-                GradientStop { position: 1.0, rgba: BLUE },
+                GradientStop {
+                    position: 0.0,
+                    rgba: RED,
+                },
+                GradientStop {
+                    position: 1.0,
+                    rgba: BLUE,
+                },
             ],
             center: (0.5, 0.5),
             radius: (0.5, 0.5),
@@ -109,7 +154,10 @@ fn radial_gradient_node_emits_a_shading() {
 
     let (bytes, _report) = emit(&pool, 1).expect("emit");
     assert!(is_pdf(&bytes));
-    assert!(contains(&bytes, b"Shading"), "radial gradient emits a shading");
+    assert!(
+        contains(&bytes, b"Shading"),
+        "radial gradient emits a shading"
+    );
 }
 
 #[test]
@@ -122,8 +170,14 @@ fn angular_gradient_flattens_to_solid_and_records_a_degradation() {
         opacity: 1.0,
         paint: ScenePaint::Angular {
             stops: vec![
-                GradientStop { position: 0.0, rgba: RED },
-                GradientStop { position: 1.0, rgba: BLUE },
+                GradientStop {
+                    position: 0.0,
+                    rgba: RED,
+                },
+                GradientStop {
+                    position: 1.0,
+                    rgba: BLUE,
+                },
             ],
             center: (0.5, 0.5),
             angle: 0.0,
@@ -159,8 +213,14 @@ fn diamond_gradient_flattens_to_solid_and_records_a_degradation() {
         opacity: 1.0,
         paint: ScenePaint::Diamond {
             stops: vec![
-                GradientStop { position: 0.0, rgba: RED },
-                GradientStop { position: 1.0, rgba: BLUE },
+                GradientStop {
+                    position: 0.0,
+                    rgba: RED,
+                },
+                GradientStop {
+                    position: 1.0,
+                    rgba: BLUE,
+                },
             ],
             center: (0.5, 0.5),
             radius: (0.5, 0.5),
@@ -319,6 +379,41 @@ fn image_node_emits_an_image_and_no_degradation_when_resolved() {
 }
 
 #[test]
+fn repeated_image_asset_is_materialized_once_per_export() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(base_shape(1, Kind::Frame, 0.0, 0.0, 40.0, 20.0));
+    for (id, x) in [(2, 0.0), (3, 20.0)] {
+        let mut image = base_shape(id, Kind::Image, x, 0.0, 20.0, 20.0);
+        image.parent = 1;
+        image.image = Some(crate::scene::paint_data::ImageRef {
+            asset_id: 7,
+            ..Default::default()
+        });
+        pool.upsert(image);
+    }
+
+    let resolver = CountingImage {
+        resolves: Cell::new(0),
+    };
+    let (width, height, base) = page_and_base(&pool, 1);
+    emit_pdf(
+        &pool,
+        &Modifiers::new(),
+        1,
+        width,
+        height,
+        &base,
+        &resolver,
+        &NoEffects,
+        &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit");
+
+    assert_eq!(resolver.resolves.get(), 1);
+}
+
+#[test]
 fn missing_image_asset_records_a_degradation_and_still_emits() {
     let mut pool = ShapesPool::new();
     let mut img = base_shape(1, Kind::Image, 0.0, 0.0, 20.0, 20.0);
@@ -330,6 +425,36 @@ fn missing_image_asset_records_a_degradation_and_still_emits() {
     let (bytes, report) = emit(&pool, 1).expect("emit");
     assert!(is_pdf(&bytes));
     assert!(report.has(DegradationCode::ImageAssetMissing));
+}
+
+#[test]
+fn budget_rejected_image_is_not_reported_as_missing() {
+    let mut pool = ShapesPool::new();
+    let mut image = base_shape(1, Kind::Image, 0.0, 0.0, 20.0, 20.0);
+    image.image = Some(crate::scene::paint_data::ImageRef {
+        asset_id: 7,
+        ..Default::default()
+    });
+    pool.upsert(image);
+    let (width, height, base) = page_and_base(&pool, 1);
+
+    let (_, report) = emit_pdf(
+        &pool,
+        &Modifiers::new(),
+        1,
+        width,
+        height,
+        &base,
+        &BudgetRejectedImage,
+        &NoEffects,
+        &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit with honest image fallback");
+
+    assert!(report.has(DegradationCode::ImageBudgetRejected));
+    assert!(!report.has(DegradationCode::ImageAssetMissing));
+    assert_eq!(report.degradations[0].code.code(), "image-budget-rejected");
 }
 
 #[test]
@@ -378,8 +503,14 @@ fn same_scene_emits_deterministic_bytes() {
         opacity: 1.0,
         paint: ScenePaint::Linear {
             stops: vec![
-                GradientStop { position: 0.0, rgba: RED },
-                GradientStop { position: 1.0, rgba: BLUE },
+                GradientStop {
+                    position: 0.0,
+                    rgba: RED,
+                },
+                GradientStop {
+                    position: 1.0,
+                    rgba: BLUE,
+                },
             ],
             angle: 45.0,
             transform: None,

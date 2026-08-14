@@ -69,7 +69,9 @@ fn parse_exports(source: &str) -> Vec<(String, ScalarSignature)> {
 
         let mut declaration = attribute_end + 1;
         while tokens.get(declaration).is_some_and(|token| token == "#")
-            && tokens.get(declaration + 1).is_some_and(|token| token == "[")
+            && tokens
+                .get(declaration + 1)
+                .is_some_and(|token| token == "[")
         {
             declaration = matching_token(&tokens, declaration + 1, "[", "]") + 1;
         }
@@ -78,11 +80,15 @@ fn parse_exports(source: &str) -> Vec<(String, ScalarSignature)> {
             .find(|index| tokens[*index] == "fn")
             .unwrap_or_else(|| panic!("no exported function after no_mangle attribute"));
         assert!(
-            tokens[declaration..fn_index].iter().any(|token| token == "pub")
+            tokens[declaration..fn_index]
+                .iter()
+                .any(|token| token == "pub")
                 && tokens[declaration..fn_index]
                     .iter()
                     .any(|token| token == "extern")
-                && tokens[declaration..fn_index].iter().any(|token| token == "\"C\""),
+                && tokens[declaration..fn_index]
+                    .iter()
+                    .any(|token| token == "\"C\""),
             "no_mangle function must be public extern C"
         );
 
@@ -98,9 +104,7 @@ fn parse_exports(source: &str) -> Vec<(String, ScalarSignature)> {
         let params = split_parameters(&tokens[params_start + 1..params_end], &name);
 
         let mut return_end = params_end + 1;
-        while return_end < tokens.len()
-            && !matches!(tokens[return_end].as_str(), "{" | "where")
-        {
+        while return_end < tokens.len() && !matches!(tokens[return_end].as_str(), "{" | "where") {
             return_end += 1;
         }
         let return_type = if tokens.get(params_end + 1).is_some_and(|token| token == "-")
@@ -185,9 +189,7 @@ fn is_identifier(token: &str) -> bool {
 fn normalize_rust_type(tokens: &[String]) -> String {
     let compact = tokens.join("");
     match compact.as_str() {
-        "u8" | "u32" | "i32" | "usize" | "f32" | "f64" | "*constu8" => {
-            "number".to_string()
-        }
+        "u8" | "u32" | "i32" | "usize" | "f32" | "f64" | "*constu8" => "number".to_string(),
         other => panic!("unsupported scalar Rust ABI type `{other}`"),
     }
 }

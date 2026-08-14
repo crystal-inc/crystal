@@ -3,8 +3,8 @@
 use super::style::span_to_text_style;
 use super::*;
 use crate::scene::paint_data::{
-    AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
-    TextTruncation,
+    AutoResize, BlendMode, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint, Stroke, StrokeCap,
+    StrokePosition, TextAlign, TextCase, TextDecoration, TextTruncation,
 };
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::FontStore;
@@ -41,6 +41,36 @@ fn paragraph(spans: Vec<TextSpan>) -> TextParagraph {
         list_level: 0,
         spans,
     }
+}
+
+#[test]
+fn text_stroke_selection_resumes_one_candidate_at_a_time() {
+    const CANDIDATES: usize = 1_024;
+    let hidden = Stroke {
+        visible: false,
+        blend_mode: BlendMode::Normal,
+        position: StrokePosition::Center,
+        cap: StrokeCap::Butt,
+        opacity: 1.0,
+        width: 1.0,
+        dash: Vec::new(),
+        dash_phase: 0.0,
+        paint: Paint::Solid { rgba: 0xff0000ff },
+        border_contour: None,
+    };
+    let strokes = vec![hidden; CANDIDATES];
+    let mut cursor = TextStrokeSelectionCursor::new();
+    let mut inspected = 0usize;
+    loop {
+        match cursor.advance(&strokes) {
+            TextStrokeSelectionStep::Inspected => inspected += 1,
+            TextStrokeSelectionStep::Complete(stroke) => {
+                assert_eq!(stroke, None);
+                break;
+            }
+        }
+    }
+    assert_eq!(inspected, CANDIDATES);
 }
 
 #[test]

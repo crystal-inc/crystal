@@ -16,7 +16,7 @@ import { makeFakeSessionBackend, rich } from '../../../session/_fakeSessionBacke
 /**
  * Layer D — the penpot EXPORT façade: `shape.export(config)` maps onto the SAME
  * neutral `runtime.export.exportNode` the figma façade uses. `jpeg` → the neutral
- * `jpg`, `svg` → STRING, `pdf` → never-silent `Unavailable`.
+ * `jpg`, `svg` → STRING, and `pdf` → BYTES.
  */
 
 describe('mapPenpotExportConfig (host config → neutral)', () => {
@@ -32,19 +32,18 @@ describe('mapPenpotExportConfig (host config → neutral)', () => {
     expect(mapPenpotExportConfig({ type: 'svg' })).toEqual({ format: 'svg' });
   });
 
-  it('NEVER-SILENT: pdf throws Unavailable', () => {
-    expect(() => mapPenpotExportConfig({ type: 'pdf' })).toThrow(Unavailable);
+  it('pdf maps to the public neutral PDF format', () => {
+    expect(mapPenpotExportConfig({ type: 'pdf' })).toEqual({ format: 'pdf' });
   });
 
   it('NEVER-SILENT: an unknown type throws Unavailable', () => {
     expect(() => mapPenpotExportConfig({ type: 'tiff' } as unknown as Export)).toThrow(Unavailable);
   });
 });
-
 describe('penpot.shape.export → runtime.export (session path)', () => {
-  async function runExport(body: (penpot: PenpotSessionLike) => Promise<void>): Promise<ReturnType<typeof makeFakeExportPort>> {
+  async function runExport(body: (penpot: PenpotSessionLike) => Promise<void>, kind: 'rect' | 'slice' = 'rect'): Promise<ReturnType<typeof makeFakeExportPort>> {
     const port = makeFakeExportPort();
-    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1' })] });
+    const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'n1', kind })] });
     backend.export = createExport(port);
     const plugin: PluginModule = { main: (api) => body(api as PenpotSessionLike) };
     const session = await openPluginSession(backend, 'penpot', plugin);
@@ -70,7 +69,16 @@ describe('penpot.shape.export → runtime.export (session path)', () => {
     expect(out).toContain('<svg');
   });
 
-  it('NEVER-SILENT: {type:"pdf"} REJECTS with Unavailable', async () => {
+  it('{type:"pdf"} reaches the same public byte capability', async () => {
+    let out: Uint8Array | string | undefined;
+    const port = await runExport(async (penpot) => {
+      out = await penpot.currentPage.getShapeById('n1')!.export({ type: 'pdf' });
+    }, 'slice');
+    expect(out).toBeInstanceOf(Uint8Array);
+    expect(port.calls).toEqual([{ id: 'n1', opts: { format: 'pdf' } }]);
+  });
+
+  it('keeps pdf unavailable for ordinary shapes', async () => {
     await expect(
       runExport(async (penpot) => {
         await penpot.currentPage.getShapeById('n1')!.export({ type: 'pdf' });

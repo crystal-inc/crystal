@@ -31,14 +31,93 @@ describe('emitEffectsFilter', () => {
 
   it('reports backdrop-unsupported for backgroundBlur (never-silent) and emits no filter', () => {
     const ctx = makeCtx();
-    const ref = emitEffectsFilter([{ type: 'backgroundBlur', visible: true, radius: 8 }], ctx);
+    const ref = emitEffectsFilter(
+      [{ type: 'backgroundBlur', visible: true, radius: 8 }],
+      ctx,
+    );
     expect(ref).toBeNull();
-    expect(ctx.degradations.some((d) => d.code === 'backdrop-unsupported')).toBe(true);
+    expect(
+      ctx.degradations.some((d) => d.code === 'backdrop-unsupported'),
+    ).toBe(true);
   });
 
   it('skips hidden effects', () => {
     const ctx = makeCtx();
-    const ref = emitEffectsFilter([{ type: 'dropShadow', visible: false, radius: 4 }], ctx);
+    const ref = emitEffectsFilter(
+      [{ type: 'dropShadow', visible: false, radius: 4 }],
+      ctx,
+    );
     expect(ref).toBeNull();
+  });
+
+  it('expands a user-space filter for an offset shadow instead of clipping it at the source box', () => {
+    const ctx = makeCtx();
+    emitEffectsFilter(
+      [
+        {
+          type: 'dropShadow',
+          visible: true,
+          radius: 4,
+          offset: { x: 100, y: 0 },
+        },
+      ],
+      ctx,
+      { x: 0, y: 0, width: 20, height: 10 },
+    );
+    expect(ctx.defs.join('')).toContain(
+      'filterUnits="userSpaceOnUse" x="0" y="-6" width="126" height="22"',
+    );
+  });
+
+  it('expands compounded effects from the previous result and includes shadow spread', () => {
+    const ctx = makeCtx();
+    emitEffectsFilter(
+      [
+        {
+          type: 'dropShadow',
+          visible: true,
+          radius: 4,
+          spread: 4,
+          blendMode: 'multiply',
+          offset: { x: 100, y: 0 },
+        },
+        { type: 'blur', visible: true, radius: 2 },
+      ],
+      ctx,
+      { x: 0, y: 0, width: 20, height: 10 },
+    );
+    expect(ctx.defs.join('')).toContain(
+      'filterUnits="userSpaceOnUse" x="-3" y="-13" width="136" height="36"',
+    );
+    expect(ctx.degradations).toEqual([
+      {
+        code: 'effect-property-unsupported',
+        detail: 'dropShadow spread is not represented in SVG',
+        kind: 'omitted',
+      },
+      {
+        code: 'blend-mode-unsupported',
+        detail:
+          'dropShadow effect blend mode "multiply" is not represented in SVG',
+        kind: 'omitted',
+      },
+    ]);
+  });
+
+  it('preserves ordinary subtree reporting for shadow properties', () => {
+    const ctx = makeCtx();
+    emitEffectsFilter(
+      [
+        {
+          type: 'dropShadow',
+          visible: true,
+          radius: 4,
+          spread: 4,
+          blendMode: 'multiply',
+        },
+      ],
+      ctx,
+    );
+    expect(ctx.degradations).toEqual([]);
   });
 });
