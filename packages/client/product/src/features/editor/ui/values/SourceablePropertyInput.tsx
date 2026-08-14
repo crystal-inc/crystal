@@ -16,7 +16,7 @@ import type { SceneTarget } from '@repo/engine/scene';
 import { isPropertySourceTarget } from '@repo/engine/tokens';
 import {
   resolveNumericValueSource,
-  setDirectPropertySource,
+  setNumericPropertySource,
   setValueSource,
 } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
@@ -263,7 +263,7 @@ export function SourceablePropertyInput({
         setError(true);
         return;
       }
-      const result = await setDirectPropertySource({
+      const result = await setNumericPropertySource({
         doc,
         pageId,
         sceneTarget,

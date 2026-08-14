@@ -37,7 +37,7 @@ src/
 │   ├── applyOpToLocalScene.ts — preview interpreter (Operation → LocalScene ghosts), consumed by apps/web preview consumer
 │   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
 │   ├── createImportedWorkspace.ts — createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
-│   ├── values/                — Property-source orchestration: atomic Sizing Width/Height prepare+edit, indexed propagation, and consumer rename
+│   ├── values/                — direct atomic Property-source prepare+edit, indexed propagation, and consumer routing
 │   └── candidate/            — validated, replayable candidate-operation batches
 │       ├── candidateOperation.ts — trust-boundary parsing, budgets, exact keys, and deep freeze
 │       ├── applyCandidateOperations.ts — validate → isolated dry run → re-validate →

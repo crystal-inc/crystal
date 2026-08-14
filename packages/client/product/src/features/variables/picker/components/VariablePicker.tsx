@@ -1,3 +1,4 @@
+import { useState, type FormEvent } from 'react';
 import { Search } from '@repo/ui-kit/icons';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import type { BindingTarget, VariableType } from '@repo/engine/variables';
@@ -10,6 +11,8 @@ interface VariablePickerProps {
   anchorRect: DOMRect;
   currentBinding?: string;
   onBind: (variable: { name: string; type: VariableType }) => void;
+  currentSource?: string;
+  onSourceCommit?: (source: string) => void | Promise<unknown>;
   onDetach: () => void;
   onClose: () => void;
 }
@@ -18,11 +21,20 @@ export function VariablePicker({
   target,
   anchorRect,
   currentBinding,
+  currentSource,
   onBind,
+  onSourceCommit,
   onDetach,
   onClose,
 }: VariablePickerProps) {
   const { groups, search, setSearch } = usePickerFilter(target);
+  const [source, setSource] = useState(currentSource ?? '');
+
+  const commitSource = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = source.trim();
+    if (trimmed.length > 0) void onSourceCommit?.(trimmed);
+  };
 
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: true,
@@ -71,6 +83,28 @@ export function VariablePicker({
 
         {/* Variable list */}
         <PickerVariableList groups={groups} onSelect={onBind} />
+
+        {onSourceCommit && (
+          <form
+            className='flex items-center gap-2 border-t border-[var(--panel-separator)] px-3 py-2'
+            onSubmit={commitSource}
+          >
+            <input
+              type='text'
+              aria-label='Property source'
+              className='min-w-0 flex-1 bg-transparent text-label text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]'
+              placeholder='{token} or literal'
+              value={source}
+              onChange={(event) => setSource(event.target.value)}
+            />
+            <button
+              type='submit'
+              className='text-label text-[var(--foreground-secondary)] hover:text-[var(--foreground)]'
+            >
+              Apply
+            </button>
+          </form>
+        )}
 
         {/* Detach button */}
         {currentBinding && (

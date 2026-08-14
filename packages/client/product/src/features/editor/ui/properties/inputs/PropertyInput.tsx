@@ -70,6 +70,7 @@ export function PropertyInput({
     openPicker,
     closePicker,
     bind,
+    setSource,
     detach: detachBinding,
   } = useVariablePicker(nodeId, target);
   const { begin, end, cancel } = useOwnedLiveEditSession();
@@ -119,7 +120,9 @@ export function PropertyInput({
       target={target}
       anchorRect={anchorRect}
       currentBinding={boundPath ?? undefined}
+      currentSource={binding?.source}
       onBind={bind}
+      onSourceCommit={setSource}
       onDetach={detachBinding}
       onClose={closePicker}
     />

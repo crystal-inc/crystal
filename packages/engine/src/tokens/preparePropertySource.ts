@@ -15,15 +15,16 @@ import {
   type BindingTarget,
 } from '../variables/binding/targets';
 import { expectedTypeForTarget } from '../variables/binding/scoping';
-import { narrowBoolean, narrowNumber, narrowString } from '../variables/narrowing';
+import { valueSourceReferences } from '../variables/binding/valueSourceEntries';
+import {
+  narrowBoolean,
+  narrowNumber,
+  narrowString,
+} from '../variables/narrowing';
 import { makeEvalContext } from '../variables/resolution/context';
 import { applyColorModifier } from '../variables/resolution/modifier';
-import {
-  resolveFromContext,
-  resolvedValueToParsedLiteral,
-  resolveTokenSource,
-} from '../variables/resolution/references';
-import { asPureReference, findReferences } from '../variables/source/references';
+import { resolvePrimitiveSourceLiteral } from '../variables/resolution/references';
+import { findReferences } from '../variables/source/references';
 import {
   parseSource,
   type ParsedSource,
@@ -149,8 +150,10 @@ export function preparePropertySource(
 
   const authoredSource = input.authoredSource;
   const sourceDependencies = findReferences(authoredSource);
-  const dependencies = modifierDependencies(authoredSource, input.modifier);
-  if (!referencesAreCompatible(input, domainContract.types, sourceDependencies)) {
+  const dependencies = valueSourceReferences(sourceMetadata(input));
+  if (
+    !referencesAreCompatible(input, domainContract.types, sourceDependencies)
+  ) {
     return failure(
       contract.property,
       'invalid-source',
@@ -169,11 +172,11 @@ export function preparePropertySource(
   }
 
   const context = variableContext(input.tokenSnapshot.values);
-  const resolved = resolvePropertyLiteral(
+  const resolved = resolvePrimitiveSourceLiteral(
     authoredSource,
     resolutionType,
     context,
-    input.environment,
+    input.environment.baseFontSize,
   );
   if (resolved === null) {
     return failure(
@@ -315,11 +318,7 @@ function prepareAtomic(
   if (resolvedKind === 'color' && literal.type === 'color') {
     const shapeError = validateColorTargetShape(input);
     if (shapeError) {
-      return failure(
-        propertyTarget,
-        'incompatible-target-shape',
-        shapeError,
-      );
+      return failure(propertyTarget, 'incompatible-target-shape', shapeError);
     }
     materialized =
       input.bindingTarget.kind === 'effect'
@@ -367,57 +366,11 @@ function prepareAtomic(
   };
 }
 
-function resolvePropertyLiteral(
-  source: string,
-  type: VariableType,
-  context: ReadonlyMap<string, Variable>,
-  environment: PropertySourceEnvironment,
-): ParsedLiteral | null {
-  const pureReference = asPureReference(source);
-  if (pureReference !== null && isAtomicResolutionType(type)) {
-    const resolved = resolveFromContext(pureReference, context);
-    return resolved.kind === 'Resolved'
-      ? resolvedValueToParsedLiteral(resolved.value)
-      : null;
-  }
-  const result = resolveTokenSource(
-    source,
-    type,
-    makeEvalContext(context, new Set(), undefined, environment.baseFontSize),
-  );
-  return result.kind === 'Resolved' ? result.value : null;
-}
-
-function isAtomicResolutionType(type: VariableType): boolean {
-  return (
-    type === 'color' ||
-    type === 'boolean' ||
-    type === 'string' ||
-    type === 'fontFamily' ||
-    type === 'textCase' ||
-    type === 'textDecoration'
-  );
-}
-
 function sourceMetadata(input: PreparePropertySourceInput): ValueSource {
   return {
     source: input.authoredSource!,
     ...(input.modifier === undefined ? {} : { modifier: input.modifier }),
   };
-}
-
-function modifierDependencies(
-  source: string,
-  modifier: ColorModifier | undefined,
-): readonly string[] {
-  const dependencies = new Set(findReferences(source));
-  if (modifier !== undefined) {
-    for (const path of findReferences(modifier.value)) dependencies.add(path);
-    if (modifier.type === 'mix') {
-      for (const path of findReferences(modifier.color)) dependencies.add(path);
-    }
-  }
-  return [...dependencies];
 }
 
 function validateColorTargetShape(

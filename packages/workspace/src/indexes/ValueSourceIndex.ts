@@ -1,7 +1,8 @@
 import type { NodeLifecycleHooks } from '@repo/engine/scene';
 import type { SceneGraph } from '@repo/engine/scene';
 import { getOrCreateSet } from '@repo/engine/scene';
-import { findReferences } from '@repo/engine/variables';
+import { valueSourceReferences } from '@repo/engine/variables';
+import type { ValueSource } from '@repo/engine/nodes';
 
 export interface BoundNodeRef {
   pageId: string;
@@ -16,7 +17,8 @@ export interface BoundNodeRef {
  * STRING that may reference 0..n variables: a pure binding references exactly
  * one (`{spacing.base}`), an expression references several (`{a} * {b}`), and
  * a literal references none (`1rem`). Every referenced path is extracted from
- * each source via `findReferences` and tracked independently.
+ * each source through the canonical ValueSource traversal and tracked
+ * independently.
  *
  * Maintains two maps:
  *   - `index`: `variablePath → BoundNodeRef[]` (forward lookup)
@@ -47,7 +49,9 @@ export class ValueSourceIndex {
   untrack(variablePath: string, pageId: string, nodeId: string): void {
     const refs = this.index.get(variablePath);
     if (!refs) return;
-    const idx = refs.findIndex((r) => r.pageId === pageId && r.nodeId === nodeId);
+    const idx = refs.findIndex(
+      (r) => r.pageId === pageId && r.nodeId === nodeId,
+    );
     if (idx !== -1) refs.splice(idx, 1);
     if (refs.length === 0) this.index.delete(variablePath);
     const key = this.nodeKey(pageId, nodeId);
@@ -65,7 +69,9 @@ export class ValueSourceIndex {
     for (const path of paths) {
       const refs = this.index.get(path);
       if (!refs) continue;
-      const idx = refs.findIndex((r) => r.pageId === pageId && r.nodeId === nodeId);
+      const idx = refs.findIndex(
+        (r) => r.pageId === pageId && r.nodeId === nodeId,
+      );
       if (idx !== -1) refs.splice(idx, 1);
       if (refs.length === 0) this.index.delete(path);
     }
@@ -86,7 +92,9 @@ export class ValueSourceIndex {
     this.removePage(pageId);
     for (const [, node] of graph.getAllNodes()) {
       if (node.components.valueSources) {
-        for (const path of this.referencedPaths(node.components.valueSources.sources)) {
+        for (const path of this.referencedPaths(
+          node.components.valueSources.sources,
+        )) {
           this.track(path, pageId, node.id);
         }
       }
@@ -107,11 +115,16 @@ export class ValueSourceIndex {
    * Create lifecycle hooks that keep the index in sync for a given pageId.
    * Fed to `SceneGraph.setHooks` by the enclosing WorkspaceDoc.
    */
-  createHooksForPage(pageId: string, getGraph: () => SceneGraph): NodeLifecycleHooks {
+  createHooksForPage(
+    pageId: string,
+    getGraph: () => SceneGraph,
+  ): NodeLifecycleHooks {
     return {
       onNodeAdded: (node) => {
         if (node.components.valueSources) {
-          for (const path of this.referencedPaths(node.components.valueSources.sources)) {
+          for (const path of this.referencedPaths(
+            node.components.valueSources.sources,
+          )) {
             this.track(path, pageId, node.id);
           }
         }
@@ -147,26 +160,10 @@ export class ValueSourceIndex {
    * A source that mentions the same path twice (`{a} + {a}`) yields it once;
    * a reference-free source (`1rem`, `25 + 3`) contributes nothing.
    */
-  private referencedPaths(
-    sources: Record<
-      string,
-      {
-        source: string;
-        modifier?: { value: string; color?: string };
-      }
-    >,
-  ): Set<string> {
+  private referencedPaths(sources: Record<string, ValueSource>): Set<string> {
     const paths = new Set<string>();
     for (const entry of Object.values(sources)) {
-      for (const path of findReferences(entry.source)) {
-        paths.add(path);
-      }
-      if (entry.modifier !== undefined) {
-        for (const path of findReferences(entry.modifier.value)) paths.add(path);
-        if (entry.modifier.color !== undefined) {
-          for (const path of findReferences(entry.modifier.color)) paths.add(path);
-        }
-      }
+      for (const path of valueSourceReferences(entry)) paths.add(path);
     }
     return paths;
   }

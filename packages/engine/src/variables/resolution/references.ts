@@ -1,4 +1,9 @@
-import type { VariableType, AnyVariableValue, ResolvedValue, ColorModifier } from '../types';
+import type {
+  VariableType,
+  AnyVariableValue,
+  ResolvedValue,
+  ColorModifier,
+} from '../types';
 import { isCompositeType } from '../helpers';
 import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
@@ -83,6 +88,43 @@ export function resolveTokenSource(
 }
 
 /**
+ * Resolve one primitive binding source while preserving modifier-bearing Token
+ * semantics for atomic references. Numeric sources deliberately stay on the
+ * literal-preserving parser path so rem/em/% tags survive until materialization.
+ */
+export function resolvePrimitiveSourceLiteral(
+  source: string,
+  type: VariableType,
+  context: VariableResolutionContextInput,
+  baseFontSize = 16,
+): ParsedLiteral | null {
+  const pureReference = asPureReference(source);
+  if (pureReference !== null && isModifierAwareAtomicType(type)) {
+    const resolved = resolveFromContext(pureReference, context);
+    return resolved.kind === 'Resolved'
+      ? resolvedValueToParsedLiteral(resolved.value)
+      : null;
+  }
+  const result = resolveTokenSource(
+    source,
+    type,
+    makeEvalContext(context, new Set(), undefined, baseFontSize),
+  );
+  return result.kind === 'Resolved' ? result.value : null;
+}
+
+function isModifierAwareAtomicType(type: VariableType): boolean {
+  return (
+    type === 'color' ||
+    type === 'boolean' ||
+    type === 'string' ||
+    type === 'fontFamily' ||
+    type === 'textCase' ||
+    type === 'textDecoration'
+  );
+}
+
+/**
  * Resolve a variable path from a flat context map.
  *
  * Handles cycle detection via a `visited` set. For composite tokens with
@@ -110,7 +152,11 @@ export function resolveFromContext(
   // Copying it per level (`new Set(visited)`) made one resolution O(depth²).
   const branch = visited ?? new Set<string>();
   if (branch.has(path)) {
-    return freezeResolutionResult({ kind: 'Cycle', path, cycle: [...branch, path] });
+    return freezeResolutionResult({
+      kind: 'Cycle',
+      path,
+      cycle: [...branch, path],
+    });
   }
   branch.add(path);
   try {
@@ -137,7 +183,13 @@ export function resolveFromContext(
         path,
         literal === undefined
           ? { result }
-          : { result, replay: { literal: deepFreeze(literal), type: lookup.variable.type } },
+          : {
+              result,
+              replay: {
+                literal: deepFreeze(literal),
+                type: lookup.variable.type,
+              },
+            },
       );
     }
     return result;
@@ -162,7 +214,8 @@ export function resolveVariableValue(
   visited?: Set<string>,
   memo?: VariableResolutionMemo,
 ): ResolutionResult<ResolvedValue> {
-  return resolveVariableValueInternal(value, type, context, visited, memo).result;
+  return resolveVariableValueInternal(value, type, context, visited, memo)
+    .result;
 }
 
 /**
@@ -184,11 +237,17 @@ function resolveVariableValueInternal(
   const branch = visited ?? new Set<string>();
 
   if (isCompositeType(type)) {
-    return { result: resolveCompositeVariableValue(value, type, context, branch, memo) };
+    return {
+      result: resolveCompositeVariableValue(value, type, context, branch, memo),
+    };
   }
 
   // Primitive value
-  const primitiveToken = value as { type: VariableType; source: string; modifier?: unknown };
+  const primitiveToken = value as {
+    type: VariableType;
+    source: string;
+    modifier?: unknown;
+  };
 
   const evalCtx = makeEvalContext(context, branch, memo);
   // Color aliases must resolve the referenced Token as a Token, not merely
@@ -223,7 +282,8 @@ function resolveVariableValueInternal(
       value: { type: 'color', rgba: referencedColor.value },
     };
   }
-  if (result.kind !== 'Resolved') return { result: freezeResolutionResult(result) };
+  if (result.kind !== 'Resolved')
+    return { result: freezeResolutionResult(result) };
 
   const literal = result.value;
 
@@ -246,7 +306,10 @@ function resolveVariableValueInternal(
 
   // Convert ParsedLiteral to ResolvedValue
   return {
-    result: freezeResolutionResult({ kind: 'Resolved', value: literalToResolvedValue(literal) }),
+    result: freezeResolutionResult({
+      kind: 'Resolved',
+      value: literalToResolvedValue(literal),
+    }),
     literal,
   };
 }
@@ -278,9 +341,12 @@ export function literalToResolvedValue(literal: ParsedLiteral): ResolvedValue {
  * Numbers are wrapped as dimension literals with `unit: 'px'` since by the
  * time `resolve*` returns a number it has already been converted to px.
  */
-export function resolvedValueToParsedLiteral(value: ResolvedValue): ParsedLiteral | null {
+export function resolvedValueToParsedLiteral(
+  value: ResolvedValue,
+): ParsedLiteral | null {
   if (isRGBA(value)) return { type: 'color', rgba: value };
-  if (typeof value === 'number') return { type: 'dimension', value, unit: 'px' };
+  if (typeof value === 'number')
+    return { type: 'dimension', value, unit: 'px' };
   if (typeof value === 'boolean') return { type: 'boolean', value };
   if (typeof value === 'string') return { type: 'string', value };
   return null; // composite / string[] — not writable as a single literal

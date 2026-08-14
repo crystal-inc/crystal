@@ -22,6 +22,7 @@ export {
 } from './writeBack';
 export {
   type ValueSourceWrite,
+  valueSourceReferences,
   writeValueSourceEntry,
   writeValueSourceEntries,
   clearValueSourceEntry,

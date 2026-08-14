@@ -13,7 +13,12 @@ import type { CollectionKey, SceneGraphLike } from '../../scene/SceneGraphLike';
 import { hasComponent } from '../../nodes/guards';
 import type { ValueSource } from '../../nodes/types';
 import type { ColorModifier } from '../types';
-import { bindingTargetKey, parseBindingTargetKey, type BindingTarget } from './targets';
+import { findReferences } from '../source/references';
+import {
+  bindingTargetKey,
+  parseBindingTargetKey,
+  type BindingTarget,
+} from './targets';
 import {
   bindingTargetCollection,
   targetCollectionLocator,
@@ -25,6 +30,18 @@ export interface ValueSourceWrite {
   source: string;
   subField?: string;
   modifier?: ColorModifier;
+}
+
+/** Every Token path that can trigger re-materialization of this source. */
+export function valueSourceReferences(source: ValueSource): readonly string[] {
+  const paths = new Set(findReferences(source.source));
+  if (source.modifier !== undefined) {
+    for (const path of findReferences(source.modifier.value)) paths.add(path);
+    if (source.modifier.type === 'mix') {
+      for (const path of findReferences(source.modifier.color)) paths.add(path);
+    }
+  }
+  return [...paths];
 }
 
 /**
@@ -110,7 +127,9 @@ export function clearValueSourceEntries(
 
   const remove = new Set(targetKeys);
   const rest: Record<string, ValueSource> = {};
-  for (const [key, value] of Object.entries(node.components.valueSources.sources)) {
+  for (const [key, value] of Object.entries(
+    node.components.valueSources.sources,
+  )) {
     if (!remove.has(key)) rest[key] = value;
   }
 
@@ -134,10 +153,12 @@ export function clearCollectionValueSourceEntries(
   const node = graph.getNodeLive(nodeId);
   if (!node || !hasComponent(node, 'valueSources')) return;
 
-  const targetKeys = Object.keys(node.components.valueSources.sources).filter((key) => {
-    const target = safeParse(key);
-    return target !== null && bindingTargetCollection(target) === collection;
-  });
+  const targetKeys = Object.keys(node.components.valueSources.sources).filter(
+    (key) => {
+      const target = safeParse(key);
+      return target !== null && bindingTargetCollection(target) === collection;
+    },
+  );
   clearValueSourceEntries(graph, nodeId, targetKeys);
 }
 
@@ -192,7 +213,10 @@ export function ensureCollectionReferenceId(
   // hint is present, in range, and that item is still unstamped.
   const hinted = loc.itemIndex;
   const idx =
-    hinted !== undefined && hinted >= 0 && hinted < items.length && !items[hinted]!.referenceId
+    hinted !== undefined &&
+    hinted >= 0 &&
+    hinted < items.length &&
+    !items[hinted]!.referenceId
       ? hinted
       : items.findIndex((item) => !item.referenceId);
   if (idx < 0) return;
@@ -220,12 +244,22 @@ function clearOrphanReferenceId(
   const prefix = `${target.kind}:${loc.itemKey}:`;
   if (Object.keys(remaining).some((k) => k.startsWith(prefix))) return;
 
-  const idx = graph.findCollectionItemIndex(nodeId, loc.collection, loc.itemKey);
+  const idx = graph.findCollectionItemIndex(
+    nodeId,
+    loc.collection,
+    loc.itemKey,
+  );
   if (idx < 0) return;
 
   graph.clearCollectionItemField(nodeId, loc.collection, idx, 'referenceId');
 }
 
-function safeParse(key: string): ReturnType<typeof parseBindingTargetKey> | null {
-  try { return parseBindingTargetKey(key); } catch { return null; }
+function safeParse(
+  key: string,
+): ReturnType<typeof parseBindingTargetKey> | null {
+  try {
+    return parseBindingTargetKey(key);
+  } catch {
+    return null;
+  }
 }
