@@ -7,6 +7,7 @@ import {
 import {
   materializeInstanceCollectionOverride,
   resolveEffectiveInstanceBody,
+  resolveInstanceAppearanceWrapper,
   resolveInstanceCollectionItems,
 } from '@repo/engine/scene';
 import { solidFill } from '@repo/paint';
@@ -116,12 +117,7 @@ describe('resolveEffectiveInstanceBody', () => {
     const effective = resolveEffectiveInstanceBody(instance, variant);
 
     expect(effective.components.transform).toBe(instance.components.transform);
-    expect(effective.components.appearance).toEqual({
-      ...instance.components.appearance,
-      opacity:
-        instance.components.appearance.opacity *
-        variant.components.appearance.opacity,
-    });
+    expect(effective.components.appearance).toBe(variant.components.appearance);
     expect(effective.components.fills).toBe(variant.components.fills);
     expect(effective.components.cornerRadius).toBe(
       variant.components.cornerRadius,
@@ -131,5 +127,11 @@ describe('resolveEffectiveInstanceBody', () => {
     );
     expect(effective.components.children).toBe(variant.components.children);
     expect(effective.components.effects).toBe(instance.components.effects);
+
+    const wrapper = resolveInstanceAppearanceWrapper(instance);
+    expect(wrapper.components).toEqual({
+      transform: instance.components.transform,
+      appearance: instance.components.appearance,
+    });
   });
 });

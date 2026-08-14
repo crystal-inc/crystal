@@ -136,8 +136,9 @@ pub use entry::{
     try_paint_export_subtree,
 };
 pub(crate) use occurrence::{
-    EffectiveOccurrence, NestedOccurrenceScope, NestedScopeCursor, NestedScopeStep,
-    OccurrenceResolveCursor, OccurrenceResolveStep, OccurrenceResolver, OccurrenceScope,
+    EffectiveOccurrence, EffectiveOccurrenceResources, NestedOccurrenceScope, NestedScopeCursor,
+    NestedScopeStep, OccurrenceResolveCursor, OccurrenceResolveStep, OccurrenceResolver,
+    OccurrenceScope,
 };
 pub use telemetry::{reset_save_layer_count, save_layer_count};
 pub use walk::PaintWalkError;

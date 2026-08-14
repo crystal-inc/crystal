@@ -373,6 +373,63 @@ fn zero_budget_resumes_while_indexing_one_instances_override_records() {
 }
 
 #[test]
+fn zero_budget_resumes_across_hidden_document_occurrences() {
+    let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(8, 8) else {
+        eprintln!("[skip] no system-default Metal device");
+        return;
+    };
+    let mut state = RenderState::new(ctx, screen, Viewport::default());
+    crate::testing::configure_test_background(&mut state);
+    const HIDDEN_ROOTS: u32 = (EXPORT_WALK_POPS_PER_CHUNK as u32) * 4 + 1;
+    for offset in 0..HIDDEN_ROOTS {
+        state.pool.upsert(Shape {
+            id: 1_000 + offset,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            visible: false,
+            w: 1.0,
+            h: 1.0,
+            ..Shape::default()
+        });
+    }
+    state.pool.upsert(Shape {
+        id: SLICE_ID,
+        parent: ROOT_PARENT,
+        kind: Kind::Slice,
+        w: 1.0,
+        h: 1.0,
+        ..Shape::default()
+    });
+
+    let request = begin_slice_export(&mut state);
+    let clock = InstantClock::default();
+    let mut previous = 0usize;
+    let mut steps = 0usize;
+    loop {
+        let frame = state.export_step(0.0, &clock);
+        steps += 1;
+        if let Some((_, job)) = state.export_queue.active() {
+            let work = job.resource_walk.resolution_work_units();
+            assert!(
+                work - previous <= EXPORT_WALK_POPS_PER_CHUNK,
+                "one spent-deadline step resolved {} hidden occurrences",
+                work - previous,
+            );
+            previous = work;
+        }
+        if frame == FrameType::Full {
+            break;
+        }
+        assert!(steps < 128, "hidden occurrence discovery did not converge");
+    }
+    assert_eq!(state.export_status(request), ExportStatus::Completed);
+    assert!(
+        previous >= HIDDEN_ROOTS as usize,
+        "the oracle must traverse every hidden root"
+    );
+}
+
+#[test]
 fn zero_budget_resumes_while_reducing_many_inherited_override_layers() {
     let Some(mut state) = state() else {
         eprintln!("[skip] no system-default Metal device");

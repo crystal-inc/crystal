@@ -7,7 +7,7 @@ use crate::render::text::{
     OccurrenceTextSource, TextStroke,
 };
 use crate::render::OverrideContext;
-use crate::scene::shape::{Kind, PropValue, Shape};
+use crate::scene::shape::{Kind, PropValue};
 use crate::scene::shapes_pool::{
     SceneWalk, SceneWalkEvent, SceneWalkOptions, SceneWalkState, ShapeSource,
     SCENE_WALK_VISIT_LIMIT,
@@ -52,12 +52,12 @@ pub(super) struct ExportOverrideTextJob {
 
 pub(super) fn effective_override_text_key(
     pool: &dyn ShapeSource,
-    effective: &Shape,
+    text: &TextData,
+    box_size: (f32, f32),
     source: OccurrenceTextSource,
     stroke: Option<TextStroke>,
 ) -> Option<OccurrenceTextLayoutKey> {
-    let text = effective.text.as_ref()?;
-    let (box_w, box_h) = effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
+    let (box_w, box_h) = effective_layout_box(text.auto_resize, box_size, None);
     Some(OccurrenceTextLayoutKey::new(
         pool.scene_revision(),
         source,
@@ -73,18 +73,18 @@ pub(super) fn effective_override_text_key(
 pub(super) fn effective_override_text_job_with_working_bytes(
     pool: &dyn ShapeSource,
     node: u32,
-    effective: &Shape,
+    text: &TextData,
+    box_size: (f32, f32),
     source: OccurrenceTextSource,
     base_working_bytes: usize,
     component_text_bytes: usize,
     stroke: Option<TextStroke>,
 ) -> Option<ExportOverrideTextJob> {
-    let text = effective.text.as_ref()?;
-    let (box_w, box_h) = effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
+    let (box_w, box_h) = effective_layout_box(text.auto_resize, box_size, None);
     let working_bytes = base_working_bytes.checked_add(component_text_bytes.checked_mul(768)?)?;
     Some(ExportOverrideTextJob {
         node,
-        key: effective_override_text_key(pool, effective, source, stroke)?,
+        key: effective_override_text_key(pool, text, box_size, source, stroke)?,
         source,
         box_w,
         box_h,
