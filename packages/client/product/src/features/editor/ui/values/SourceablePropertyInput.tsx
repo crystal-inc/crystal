@@ -20,7 +20,7 @@ import {
   setValueSource,
 } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
@@ -160,6 +160,7 @@ export function SourceablePropertyInput({
   affordance,
   editBinding,
 }: SourceablePropertyInputProps) {
+  const doc = useWorkspaceDoc();
   const generatedInputId = useId();
   const inputId = suppliedInputId ?? generatedInputId;
   const stringLabel = typeof label === 'string' ? label : undefined;
@@ -254,10 +255,7 @@ export function SourceablePropertyInput({
       sceneTarget?.kind === 'node' &&
       target.kind === 'transform' &&
       (target.field === 'width' || target.field === 'height') &&
-      isSizingPropertySource(
-        committed,
-        getCurrentDoc()?.variableStore.getFlatContext(),
-      )
+      isSizingPropertySource(committed, doc.variableStore.getFlatContext())
     ) {
       const result = await setSizingPropertySource({
         sceneTarget,
