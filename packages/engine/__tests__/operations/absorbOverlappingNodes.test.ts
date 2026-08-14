@@ -176,6 +176,27 @@ describe('absorbOverlappingNodes', () => {
     expect(getWorldTransform(graph, child.id)).toMatchObject(before);
   });
 
+  it('revalidates the absorber policy immediately before a prepared move', () => {
+    const graph = createStandaloneSceneGraph();
+    const section = createNode('section', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 150, y: 160, width: 20, height: 20, rotation: 0 },
+    });
+    graph.addNode(section);
+    graph.addNode(child);
+    const prepared = prepareSiblingAbsorption(graph, section.id)!;
+    graph.updateComponent(section.id, 'instance', {
+      componentSetId: 'set',
+      variantId: 'variant',
+    });
+
+    applyPreparedSiblingAbsorption(graph, prepared);
+
+    expect(graph.getNode(child.id)?.parentId).toBeNull();
+  });
+
   it('restores prepared siblings to their exact hierarchy slots and transforms', () => {
     const graph = createStandaloneSceneGraph();
     const before = createNode('rect', {
@@ -211,6 +232,38 @@ describe('absorbOverlappingNodes', () => {
     expect(graph.getNode(second.id)?.components.transform).toEqual(
       secondTransform,
     );
+  });
+
+  it('falls back to root when the original parent no longer accepts the sibling', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
+    const section = createNode('section', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 150, y: 160, width: 20, height: 20, rotation: 0 },
+    });
+    graph.addNode(parent);
+    graph.addNode(section, parent.id);
+    graph.addNode(child, parent.id);
+    const reversible = prepareReversibleSiblingAbsorption(graph, section.id)!;
+    applyReversibleSiblingAbsorption(graph, reversible);
+    expect(graph.getNode(child.id)?.parentId).toBe(section.id);
+    const beforeRevert = getWorldTransform(graph, child.id);
+    graph.updateComponent(parent.id, 'instance', {
+      componentSetId: 'set',
+      variantId: 'variant',
+    });
+
+    revertReversibleSiblingAbsorption(graph, reversible);
+
+    expect(graph.getNode(child.id)?.parentId).toBeNull();
+    expect(getWorldTransform(graph, child.id)).toMatchObject({
+      x: beforeRevert.x,
+      y: beforeRevert.y,
+    });
   });
 
   it('rejects a prepared move when absorber and child are no longer siblings', () => {

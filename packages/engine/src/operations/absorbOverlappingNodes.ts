@@ -97,7 +97,8 @@ export function applyPreparedSiblingAbsorption(
   graph.batchUpdate(() => {
     for (const child of prepared.children) {
       const childNode = graph.getNode(child.id);
-      if (!childNode || child.id === prepared.absorberId) continue;
+      const absorber = graph.getNode(prepared.absorberId);
+      if (!childNode || !absorber || child.id === prepared.absorberId) continue;
 
       const liveSiblings = new Set(graph.getChildIdsLive(childNode.parentId));
       if (
@@ -107,6 +108,7 @@ export function applyPreparedSiblingAbsorption(
       ) {
         continue;
       }
+      if (!canAcceptChildInGraph(graph, absorber, childNode)) continue;
 
       graph.moveNode(child.id, prepared.absorberId);
       graph.updateComponent(child.id, 'transform', {
@@ -158,8 +160,29 @@ export function revertReversibleSiblingAbsorption(
     for (const original of reversible.originals) {
       const child = graph.getNode(original.id);
       if (!child || child.parentId !== reversible.prepared.absorberId) continue;
-      graph.moveNode(original.id, original.parentId, original.index);
-      graph.updateComponent(original.id, 'transform', original.transform);
+      const originalParent =
+        original.parentId === null ? null : graph.getNode(original.parentId);
+      const canRestoreExactly =
+        original.parentId === null ||
+        (originalParent != null &&
+          canAcceptChildInGraph(graph, originalParent, child));
+      if (canRestoreExactly) {
+        graph.moveNode(original.id, original.parentId, original.index);
+        graph.updateComponent(original.id, 'transform', original.transform);
+        continue;
+      }
+
+      // A concurrent or later policy change can make the captured parent
+      // illegal. Root is always a legal destination; preserving the child's
+      // current visible position there prevents the absorber's later removal
+      // from deleting content that can no longer be restored exactly.
+      const rootPosition = localPositionUnderParent(graph, original.id, null);
+      graph.moveNode(original.id, null);
+      graph.updateComponent(original.id, 'transform', {
+        ...original.transform,
+        x: rootPosition.x,
+        y: rootPosition.y,
+      });
     }
   });
 }
