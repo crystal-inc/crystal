@@ -1,3 +1,5 @@
+import type { SvgSceneWalkBudget } from './walkSafety';
+
 export interface MarkupTreeNode<Node> {
   readonly key: string;
   readonly node: Node;
@@ -15,16 +17,21 @@ export interface MarkupTreeParts {
 export function emitMarkupTree<Node>(
   roots: readonly MarkupTreeNode<Node>[],
   parts: ReadonlyMap<string, MarkupTreeParts>,
+  budget?: SvgSceneWalkBudget,
 ): string {
   const tokens: string[] = [];
   const output: Array<
     | { readonly kind: 'node'; readonly node: MarkupTreeNode<Node> }
     | { readonly kind: 'token'; readonly value: string }
   > = roots
-    .map((node): { readonly kind: 'node'; readonly node: MarkupTreeNode<Node> } => ({
-      kind: 'node',
-      node,
-    }))
+    .map(
+      (
+        node,
+      ): { readonly kind: 'node'; readonly node: MarkupTreeNode<Node> } => ({
+        kind: 'node',
+        node,
+      }),
+    )
     .reverse();
 
   while (output.length > 0) {
@@ -33,6 +40,7 @@ export function emitMarkupTree<Node>(
       tokens.push(item.value);
       continue;
     }
+    budget?.visit();
     const nodeParts = parts.get(item.node.key);
     if (!nodeParts?.visible) continue;
     if (nodeParts.suffix)

@@ -96,7 +96,6 @@
 // tiles AND paints into them.
 
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use skia_safe::Rect;
 
@@ -146,41 +145,41 @@ pub use telemetry::{reset_save_layer_count, save_layer_count};
 /// lens, never a materialized override-applied clone — nothing here mutates the
 /// mirror, so the "render-core never mutates the scene" rule holds by construction.
 #[derive(Clone)]
-pub struct OverrideContext {
-    values: Arc<[(u32, PropValue)]>,
-    appearance: Option<InstanceAppearanceOverride>,
-    normalized: Arc<[InstanceNodeOverride]>,
+pub struct OverrideContext<'a> {
+    values: &'a [(u32, PropValue)],
+    appearance: Option<InstanceAppearanceOverride<'a>>,
+    normalized: &'a [InstanceNodeOverride],
     normalized_hash: u64,
-    parent: Option<Arc<OverrideContext>>,
+    parent: Option<&'a OverrideContext<'a>>,
     inherited_root: Option<(u32, u32)>,
     scope: Vec<u32>,
     scope_start: usize,
 }
 
-#[derive(Clone)]
-struct InstanceAppearanceOverride {
+#[derive(Clone, Copy)]
+struct InstanceAppearanceOverride<'a> {
     root_id: u32,
     mask: u16,
-    fills: Arc<[Fill]>,
-    strokes: Arc<[Stroke]>,
-    effects: Arc<[Effect]>,
+    fills: &'a [Fill],
+    strokes: &'a [Stroke],
+    effects: &'a [Effect],
 }
 
-impl OverrideContext {
+impl<'a> OverrideContext<'a> {
     /// Wrap an instance's `componentProperties` values as an override lens.
-    pub fn new(values: &[(u32, PropValue)]) -> Self {
+    pub fn new(values: &'a [(u32, PropValue)]) -> Self {
         Self::from_parts(values, &[], 0)
     }
 
     pub(crate) fn from_parts(
-        values: &[(u32, PropValue)],
-        normalized: &[InstanceNodeOverride],
+        values: &'a [(u32, PropValue)],
+        normalized: &'a [InstanceNodeOverride],
         normalized_hash: u64,
     ) -> Self {
         Self {
-            values: values.into(),
+            values,
             appearance: None,
-            normalized: normalized.into(),
+            normalized,
             normalized_hash,
             parent: None,
             inherited_root: None,
@@ -193,7 +192,7 @@ impl OverrideContext {
     /// values continue to affect bound descendants; appearance collections
     /// affect only the resolved variant root. `None` keeps the no-override fast
     /// path allocation-free.
-    pub fn for_instance(instance: &Shape, root_id: u32) -> Option<Self> {
+    pub fn for_instance(instance: &'a Shape, root_id: u32) -> Option<Self> {
         let values = instance.component_props.as_deref().unwrap_or(&[]);
         let mask = instance.instance_appearance_overrides;
         let normalized = instance
@@ -210,15 +209,15 @@ impl OverrideContext {
             return None;
         }
         Some(Self {
-            values: values.into(),
+            values,
             appearance: (mask != 0).then_some(InstanceAppearanceOverride {
                 root_id,
                 mask,
-                fills: instance.fills.as_slice().into(),
-                strokes: instance.strokes.as_slice().into(),
-                effects: instance.effects.as_slice().into(),
+                fills: &instance.fills,
+                strokes: &instance.strokes,
+                effects: &instance.effects,
             }),
-            normalized: normalized.into(),
+            normalized,
             normalized_hash,
             parent: None,
             inherited_root: None,
@@ -227,12 +226,12 @@ impl OverrideContext {
         })
     }
 
-    pub(crate) fn for_nested_instance(
-        instance: &Shape,
-        appearance_source: &Shape,
+    fn for_nested_instance(
+        instance: &'a Shape,
+        appearance_source: &'a Shape,
         source_id: u32,
         root_id: u32,
-        parent: Option<&OverrideContext>,
+        parent: Option<&'a OverrideContext<'a>>,
     ) -> Option<Self> {
         let values = instance.component_props.as_deref().unwrap_or(&[]);
         let mask = appearance_source.instance_appearance_overrides;
@@ -255,17 +254,17 @@ impl OverrideContext {
         scope.push(source_id);
         let scope_start = scope.len();
         Some(Self {
-            values: values.into(),
+            values,
             appearance: (mask != 0).then_some(InstanceAppearanceOverride {
                 root_id,
                 mask,
-                fills: appearance_source.fills.as_slice().into(),
-                strokes: appearance_source.strokes.as_slice().into(),
-                effects: appearance_source.effects.as_slice().into(),
+                fills: &appearance_source.fills,
+                strokes: &appearance_source.strokes,
+                effects: &appearance_source.effects,
             }),
-            normalized: normalized.into(),
+            normalized,
             normalized_hash,
-            parent: parent.cloned().map(Arc::new),
+            parent,
             inherited_root: parent.map(|_| (source_id, root_id)),
             scope,
             scope_start,
@@ -275,18 +274,15 @@ impl OverrideContext {
     /// Return the effective source shape when this lens carries values for it.
     /// The shared source remains immutable and only the one shape currently
     /// visited by the paint walk is cloned.
-    pub(crate) fn apply_shape(&self, id: u32, base: &Shape) -> Option<Shape> {
+    fn apply_shape(&self, id: u32, base: &Shape) -> Option<Shape> {
         self.apply_shape_in_scope(id, base, &self.scope)
     }
 
     fn apply_shape_in_scope(&self, id: u32, base: &Shape, current_scope: &[u32]) -> Option<Shape> {
         let mut inherited = self
             .parent
-            .as_deref()
             .and_then(|parent| parent.apply_shape_in_scope(id, base, current_scope));
-        if let (Some(parent), Some((source_id, root_id))) =
-            (self.parent.as_deref(), self.inherited_root)
-        {
+        if let (Some(parent), Some((source_id, root_id))) = (self.parent, self.inherited_root) {
             if id == root_id {
                 let inherited_base = inherited.as_ref().unwrap_or(base);
                 let parent_scope = &current_scope[..current_scope.len().saturating_sub(1)];
@@ -298,10 +294,7 @@ impl OverrideContext {
             }
         }
         let inherited_base = inherited.as_ref().unwrap_or(base);
-        let appearance = self
-            .appearance
-            .as_ref()
-            .filter(|override_| id == override_.root_id);
+        let appearance = self.appearance.filter(|override_| id == override_.root_id);
         let normalized = self.normalized.iter().find(|override_| {
             override_.source_id == id
                 && override_.scope.as_slice() == &current_scope[self.scope_start..]
@@ -335,7 +328,6 @@ impl OverrideContext {
     ) -> Option<Shape> {
         let inherited = self
             .parent
-            .as_deref()
             .and_then(|parent| parent.apply_instance_body_in_scope(id, base, current_scope));
         let base = inherited.as_ref().unwrap_or(base);
         let Some(override_) = self.normalized.iter().find(|override_| {
@@ -368,7 +360,7 @@ impl OverrideContext {
     /// (the child keeps its own wire `visible`) OR the value isn't a boolean
     /// (defensive — only `boolean` defs drive `visible`); the caller falls back to
     /// `s.visible` in that case, so ordinary/un-overridden nodes are unchanged.
-    pub(crate) fn resolve_visible(&self, def_id: u32) -> Option<bool> {
+    fn resolve_visible(&self, def_id: u32) -> Option<bool> {
         self.values.iter().find_map(|(d, v)| match v {
             PropValue::Bool(b) if *d == def_id => Some(*b),
             _ => None,
@@ -385,14 +377,14 @@ impl OverrideContext {
     /// / `resolve_swap`: a lens over the same values, never a materialized clone —
     /// the paint walk re-lays-out the returned string in the node's base style
     /// instead of mutating the mirror.
-    pub(crate) fn resolve_text(&self, char_def: u32) -> Option<&str> {
+    fn resolve_text(&self, char_def: u32) -> Option<&str> {
         self.values.iter().find_map(|(d, v)| match v {
             PropValue::Text(s) if *d == char_def => Some(s.as_str()),
             _ => None,
         })
     }
 
-    pub(crate) fn normalized_text_hash(&self, id: u32) -> Option<u64> {
+    fn normalized_text_hash(&self, id: u32) -> Option<u64> {
         self.normalized_text_hash_in_scope(id, &self.scope)
     }
 
@@ -408,7 +400,6 @@ impl OverrideContext {
             .map(|override_| scoped_instance_override_hash(self.normalized_hash, &override_.scope))
             .or_else(|| {
                 self.parent
-                    .as_deref()
                     .and_then(|parent| parent.normalized_text_hash_in_scope(id, current_scope))
             })
     }
@@ -424,7 +415,7 @@ impl OverrideContext {
     /// value isn't a ref, or the target is unresolvable (`0`) — so an un-swapped
     /// nested instance renders UNCHANGED. This is the swap twin of
     /// `resolve_visible`: a lens over the same values, never a materialized clone.
-    pub(crate) fn resolve_swap(&self, swap_def: u32) -> Option<u32> {
+    fn resolve_swap(&self, swap_def: u32) -> Option<u32> {
         self.values.iter().find_map(|(d, v)| match v {
             PropValue::Ref(target) if *d == swap_def && *target != 0 => Some(*target),
             _ => None,
@@ -432,7 +423,7 @@ impl OverrideContext {
     }
 }
 
-fn apply_normalized_record(effective: &mut Shape, override_: &InstanceNodeOverride) {
+pub(crate) fn apply_normalized_record(effective: &mut Shape, override_: &InstanceNodeOverride) {
     if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_OPACITY != 0 {
         effective.opacity = override_.opacity;
     }
@@ -490,7 +481,7 @@ fn apply_normalized_record(effective: &mut Shape, override_: &InstanceNodeOverri
     }
 }
 
-fn apply_instance_body_record(effective: &mut Shape, override_: &InstanceNodeOverride) {
+pub(crate) fn apply_instance_body_record(effective: &mut Shape, override_: &InstanceNodeOverride) {
     if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT != 0 {
         effective.clip_content = override_.clip_content;
     }
@@ -607,5 +598,5 @@ struct PaintPass<'a> {
     /// representative instance). It is threaded DOWN to children via `..*pass`, so a
     /// variant-child anywhere in the subtree resolves its `visible` ref against the
     /// instance's values. `None` for ordinary tile content (no instance in scope).
-    overrides: Option<&'a OverrideContext>,
+    overrides: Option<&'a OverrideContext<'a>>,
 }

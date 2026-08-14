@@ -136,6 +136,45 @@ describe('runExport', () => {
     expect(mime).toBe('image/svg+xml');
   });
 
+  it('SVG → surfaces a typed traversal failure and never downloads an empty document', async () => {
+    const { graph, doc } = await setup();
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    await doc.atomic('seed malformed cycle', () => {
+      graph.addNode(
+        {
+          ...createNode('frame', {
+            transform: {
+              x: 0,
+              y: 0,
+              width: 20,
+              height: 20,
+              rotation: 0,
+            },
+          }),
+          id: 'cyclic-child',
+        },
+        'rect',
+      );
+      graph.moveNode('rect', 'cyclic-child');
+    });
+
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+    });
+    consoleError.mockRestore();
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('export-failed');
+    expect(saveFile).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(
+      expect.stringMatching(/SVG export failed/i),
+      { error: true },
+    );
+  });
+
   it('SVG filename ignores legacy scale because current Figma SVG settings have no scale constraint', async () => {
     await setup();
     await runExport({

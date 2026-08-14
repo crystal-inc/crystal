@@ -17,7 +17,9 @@ use crate::render::engine::{alloc_render_target, OverrideTextLayoutCache, Render
 use crate::render::paint::paint_export_subtree;
 use crate::render::text::{layout_text, CachedText};
 use crate::scene::shape::Kind;
-use crate::scene::shapes_pool::ShapeSource;
+use crate::scene::shapes_pool::{
+    SceneWalk, SceneWalkError, SceneWalkEvent, SceneWalkOptions, ShapeSource,
+};
 
 impl RenderState {
     /// Export node `id`'s subtree as a resolution-independent **vector PDF** (Task
@@ -71,20 +73,21 @@ impl RenderState {
         let mut asset_ids = std::collections::HashSet::new();
         let mut text_layouts: std::collections::HashMap<u32, CachedText> =
             std::collections::HashMap::new();
-        let mut stack = roots.clone();
-        let mut hops = 0usize;
-        while let Some(nid) = stack.pop() {
-            hops += 1;
-            if hops > 100_000 {
-                break; // malformed parent-cycle guard (mirrors the crate's other walks)
-            }
-            stack.extend(self.pool.children_of(nid).iter().copied());
+        let mut walk = SceneWalk::new(
+            &self.pool,
+            &roots,
+            SceneWalkOptions {
+                follow_instance_variants: true,
+                visible_only: false,
+            },
+        );
+        while let Some(event) = walk.next_event().map_err(pdf_walk_error)? {
+            let SceneWalkEvent::Enter(nid) = event else {
+                continue;
+            };
             if let Some(shape) = self.pool.get(nid) {
                 for image in shape.visible_image_refs() {
                     asset_ids.insert(image.asset_id);
-                }
-                if let Some(variant) = shape.instance_variant {
-                    stack.push(variant);
                 }
             }
             if let Some((version, box_w, box_h, stroke)) =
@@ -206,25 +209,35 @@ impl RenderState {
     ) -> std::collections::HashMap<u32, RasterIsland> {
         // Collect effect-node ids (DFS with the crate's malformed-cycle hop cap).
         let mut targets: Vec<u32> = Vec::new();
-        let mut stack = roots.to_vec();
-        let mut hops = 0usize;
-        while let Some(nid) = stack.pop() {
-            hops += 1;
-            if hops > 100_000 {
-                break;
-            }
-            stack.extend(self.pool.children_of(nid).iter().copied());
-            if let Some(shape) = self.pool.get(nid) {
-                // An INSTANCE is isolated for the same reason an unrepresentable
-                // effect is: its content is its variant's subtree, which has no
-                // vector form here yet. Baking it keeps the node in the export
-                // instead of leaving a hole where a component was.
-                if export_paintability(&shape.kind) == ExportPaintability::Artwork
-                    && (matches!(effect_disposition(shape), EffectDisposition::Rasterize)
-                        || matches!(shape.kind, Kind::Instance))
-                {
-                    targets.push(nid);
-                }
+        let mut walk = SceneWalk::new(
+            &self.pool,
+            roots,
+            SceneWalkOptions {
+                follow_instance_variants: false,
+                visible_only: false,
+            },
+        );
+        loop {
+            let event = match walk.next_event() {
+                Ok(Some(event)) => event,
+                Ok(None) => break,
+                Err(_) => return std::collections::HashMap::new(),
+            };
+            let SceneWalkEvent::Enter(nid) = event else {
+                continue;
+            };
+            let Some(shape) = self.pool.get(nid) else {
+                continue;
+            };
+            // An INSTANCE is isolated for the same reason an unrepresentable
+            // effect is: its content is its variant's subtree, which has no
+            // vector form here yet. Baking it keeps the node in the export
+            // instead of leaving a hole where a component was.
+            if export_paintability(&shape.kind) == ExportPaintability::Artwork
+                && (matches!(effect_disposition(shape), EffectDisposition::Rasterize)
+                    || matches!(shape.kind, Kind::Instance))
+            {
+                targets.push(nid);
             }
         }
         let mut islands = std::collections::HashMap::new();
@@ -297,6 +310,14 @@ impl RenderState {
                 Color::TRANSPARENT,
             );
             if let Some((rgba, pw, ph)) = read_surface_rgba(&mut surface, geo.dev_w, geo.dev_h) {
+                let mut limitations = bounds.limitations(projected_id);
+                for node in &mut limitations.backdrop_unsupported_nodes {
+                    if let Some(source_id) = projection.source_id(*node) {
+                        *node = source_id;
+                    }
+                }
+                limitations.backdrop_unsupported_nodes.sort_unstable();
+                limitations.backdrop_unsupported_nodes.dedup();
                 islands.insert(
                     id,
                     RasterIsland {
@@ -304,11 +325,19 @@ impl RenderState {
                         px_w: pw,
                         px_h: ph,
                         local_rect: geo.local_rect,
+                        limitations,
                     },
                 );
             }
         }
         islands
+    }
+}
+
+fn pdf_walk_error(error: SceneWalkError) -> PdfExportError {
+    match error {
+        SceneWalkError::Limit => PdfExportError::SceneWalkLimit,
+        SceneWalkError::Cycle => PdfExportError::SceneCycle,
     }
 }
 

@@ -22,7 +22,9 @@ use crate::export::framing::ExportFraming;
 use crate::render::instances::resolved_painted_outset;
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
+use crate::scene::shapes_pool::{
+    SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource, ROOT_PARENT,
+};
 
 /// Encoded-format code as it crosses the FFI: `0` = PNG, `1` = JPEG.
 pub(super) const EXPORT_FORMAT_PNG: u32 = 0;
@@ -66,7 +68,13 @@ struct RegionExportGeometry {
 
 fn region_export_geometry(request: RegionExportRequest) -> Option<RegionExportGeometry> {
     let RegionExportRequest {
-        viewport_x, viewport_y, scale, width, height, dpr, ..
+        viewport_x,
+        viewport_y,
+        scale,
+        width,
+        height,
+        dpr,
+        ..
     } = request;
     if !viewport_x.is_finite()
         || !viewport_y.is_finite()
@@ -130,14 +138,20 @@ pub(super) fn export_bounds(
     contents_only: bool,
 ) -> Option<(f32, f32, f32, f32)> {
     pool.get(id)?;
-    let mut stack = vec![id];
+    let roots = [id];
+    let mut walk = SceneWalk::new(
+        pool,
+        &roots,
+        SceneWalkOptions {
+            follow_instance_variants: false,
+            visible_only: false,
+        },
+    );
     let mut union: Option<(f32, f32, f32, f32)> = None;
-    let mut hops = 0usize;
-    while let Some(nid) = stack.pop() {
-        hops += 1;
-        if hops > 100_000 {
-            break;
-        }
+    while let Some(event) = walk.next_event().ok()? {
+        let SceneWalkEvent::Enter(nid) = event else {
+            continue;
+        };
         let Some(shape) = pool.get(nid) else { continue };
         if let Some(aabb) = pool
             .world_aabb(nid, modifiers)
@@ -156,9 +170,8 @@ pub(super) fn export_bounds(
             }
         }
         if contents_only {
-            break;
+            return union.map(|(l, t, r, b)| (l, t, r - l, b - t));
         }
-        stack.extend(pool.children_of(nid).iter().copied());
     }
     union.map(|(l, t, r, b)| (l, t, r - l, b - t))
 }
@@ -200,7 +213,11 @@ pub(crate) fn slice_raster_geometry(w: f32, h: f32, scale: f32) -> Option<SliceR
 /// directly, since the export paint composes it with the world→surface CTM. The
 /// same hop cap guards a malformed parent cycle; an unknown ancestor (forward
 /// reference) is treated as root. Identity for a root-level node.
-pub(super) fn parent_world_matrix(pool: &dyn ShapeSource, modifiers: &Modifiers, id: u32) -> Matrix {
+pub(super) fn parent_world_matrix(
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    id: u32,
+) -> Matrix {
     let mut chain: Vec<u32> = Vec::new();
     let mut current = match pool.get(id) {
         Some(s) => s,
@@ -255,8 +272,8 @@ mod request;
 
 pub(super) use job::ExportJob;
 pub use queue::{ExportOutcome, ExportStatus};
-pub use request::{ExportRequestId, NodeExportRequest};
 pub(super) use request::ExportRequest;
+pub use request::{ExportRequestId, NodeExportRequest};
 
 #[cfg(test)]
 mod tests;

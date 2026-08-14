@@ -1,10 +1,7 @@
 import { strokeScalarWidth } from '@repo/paint';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import {
-  resolveEffectiveInstanceBody,
-  resolveInstanceTree,
-  sceneTargetKey,
-} from '../scene';
+import { resolveEffectiveInstanceBody, sceneTargetKey } from '../scene';
+import { resolveInstanceTreeWithWalkControl } from '../scene/resolvedInstanceTree';
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
 import { getExportConfig } from '../nodes/typeConfig';
@@ -25,6 +22,7 @@ import {
   type MarkupTreeParts,
 } from './emitMarkupTree';
 import { expandEffectBounds, type EffectBounds } from './emitEffects';
+import { SvgSceneWalkBudget, SvgSceneWalkFailure } from './walkSafety';
 
 interface RegionNode extends MarkupTreeNode<BaseNode> {
   readonly outcomeNodeId: string;
@@ -69,6 +67,7 @@ function resolvedInstanceRegionNode(
   graph: SceneGraphLike,
   options: SerializeSvgOptions,
   physical: BaseNode,
+  budget: SvgSceneWalkBudget,
 ): RegionNode | undefined {
   const scene = options.scene;
   if (!scene || !hasComponent(physical, 'instance')) return undefined;
@@ -76,12 +75,20 @@ function resolvedInstanceRegionNode(
   // misses. That is not a vectorized instance: without an active variant its
   // visual subtree would disappear while looking successful in the report.
   if (!instanceVariant(options, physical)) return undefined;
-  const tree = resolveInstanceTree({
-    pageId: scene.pageId,
-    graph,
-    components: scene.components,
-    instanceId: physical.id,
-  });
+  const tree = resolveInstanceTreeWithWalkControl(
+    {
+      pageId: scene.pageId,
+      graph,
+      components: scene.components,
+      instanceId: physical.id,
+    },
+    {
+      visit: () => budget.visit(),
+      cycle: () => {
+        throw new SvgSceneWalkFailure('cycle');
+      },
+    },
+  );
   if (!tree) return undefined;
 
   const targets = [tree.root, ...tree.layers];
@@ -134,8 +141,9 @@ function physicalRegionNode(
   graph: SceneGraphLike,
   options: SerializeSvgOptions,
   node: BaseNode,
+  budget: SvgSceneWalkBudget,
 ): RegionNode {
-  const instance = resolvedInstanceRegionNode(graph, options, node);
+  const instance = resolvedInstanceRegionNode(graph, options, node, budget);
   if (instance) return instance;
   let children: readonly RegionNode[] | undefined;
   return {
@@ -149,7 +157,7 @@ function physicalRegionNode(
         .getChildIds(node.id)
         .map((id) => graph.getNode(id))
         .filter((child): child is BaseNode => child !== undefined)
-        .map((child) => physicalRegionNode(graph, options, child));
+        .map((child) => physicalRegionNode(graph, options, child, budget));
       return children;
     },
   };
@@ -208,6 +216,7 @@ export function emitRegionScene(
   ctx: SerializeContext,
   recordOutcome: (nodeId: string) => void,
   emitNodeParts: EmitNodeParts,
+  budget: SvgSceneWalkBudget,
 ): string {
   // TODO(CRY-89): Apply document mask compositing here once masks are part of
   // the retained scene model; Slice region export must use the same mask
@@ -216,23 +225,43 @@ export function emitRegionScene(
     .getRootIds()
     .map((id) => graph.getNode(id))
     .filter((node): node is BaseNode => node !== undefined)
-    .map((node) => physicalRegionNode(graph, options, node));
+    .map((node) => physicalRegionNode(graph, options, node, budget));
 
   const ordered: RegionNode[] = [];
   const childrenByKey = new Map<string, readonly RegionNode[]>();
-  const stack = [...roots].reverse();
+  const active = new Set<string>();
+  const stack: Array<{
+    readonly node: RegionNode;
+    entered: boolean;
+    children: readonly RegionNode[];
+    nextChild: number;
+  }> = roots
+    .map((node) => ({ node, entered: false, children: [], nextChild: 0 }))
+    .reverse();
   while (stack.length > 0) {
-    const current = stack.pop()!;
-    ordered.push(current);
-    const children =
-      getExportConfig(current.node).framing === 'document-region' ||
-      !current.node.components.appearance.visible
-        ? []
-        : current.children();
-    childrenByKey.set(current.key, children);
-    for (let index = children.length - 1; index >= 0; index -= 1) {
-      stack.push(children[index]!);
+    const frame = stack[stack.length - 1]!;
+    if (!frame.entered) {
+      budget.visit();
+      if (active.has(frame.node.key)) throw new SvgSceneWalkFailure('cycle');
+      active.add(frame.node.key);
+      frame.entered = true;
+      ordered.push(frame.node);
+      frame.children =
+        getExportConfig(frame.node.node).framing === 'document-region' ||
+        !frame.node.node.components.appearance.visible
+          ? []
+          : frame.node.children();
+      childrenByKey.set(frame.node.key, frame.children);
+      continue;
     }
+    if (frame.nextChild < frame.children.length) {
+      const child = frame.children[frame.nextChild]!;
+      frame.nextChild += 1;
+      stack.push({ node: child, entered: false, children: [], nextChild: 0 });
+      continue;
+    }
+    active.delete(frame.node.key);
+    stack.pop();
   }
 
   // Compute every group's source-graphic bounds bottom-up. A parent's filter
@@ -289,5 +318,5 @@ export function emitRegionScene(
     recordOutcome(current.outcomeNodeId);
   }
 
-  return emitMarkupTree(roots, parts);
+  return emitMarkupTree(roots, parts, budget);
 }

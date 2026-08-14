@@ -481,125 +481,193 @@ export function resolveInstanceLayer(
   return undefined;
 }
 
-function walkPhysicalChildren(
+interface InstanceTreeWalkControl {
+  /** Charge one unit of physical or virtual traversal work. May throw. */
+  visit(): void;
+  /** Observe malformed active-path reuse. May throw to reject the projection. */
+  cycle(): void;
+}
+
+interface PhysicalChildrenFrame {
+  readonly kind: 'children';
+  readonly scope: ComponentScope;
+  readonly parentPath: ComponentLayerPath;
+  readonly parentWorld: Affine2D;
+  readonly parentVisible: boolean;
+  readonly parentClips: readonly ResolvedClipRegion[];
+  readonly children: readonly BaseNode[];
+  nextChild: number;
+}
+
+type InstanceTreeFrame =
+  | { readonly kind: 'scope'; readonly scope: ComponentScope }
+  | PhysicalChildrenFrame
+  | { readonly kind: 'leave-physical'; readonly key: string }
+  | {
+      readonly kind: 'leave-variant';
+      readonly variantKey: string;
+      readonly physicalKey: string;
+    };
+
+function physicalSourceKey(scope: ComponentScope, nodeId: string): string {
+  return JSON.stringify([
+    scope.source.address.pageId,
+    scope.source.address.nodeId,
+    nodeId,
+  ]);
+}
+
+/** Iteratively expand physical component layers and nested virtual instances. */
+function walkComponentScopes(
   context: ResolveContext,
-  scope: ComponentScope,
-  parentId: string,
-  parentPath: ComponentLayerPath,
-  parentWorld: Affine2D,
-  parentVisible: boolean,
-  parentClips: readonly ResolvedClipRegion[],
+  initialScope: ComponentScope,
   layers: ResolvedSceneTarget[],
-  activeVariants: ReadonlySet<string>,
+  control?: InstanceTreeWalkControl,
 ): void {
-  const definitions = componentDefinitions(scope);
-  for (const source of scope.source.scene.getChildren(parentId)) {
+  const activeVariants = new Set<string>();
+  const activePhysical = new Set<string>();
+  const stack: InstanceTreeFrame[] = [{ kind: 'scope', scope: initialScope }];
+
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1]!;
+    if (frame.kind === 'leave-physical') {
+      activePhysical.delete(frame.key);
+      stack.pop();
+      continue;
+    }
+    if (frame.kind === 'leave-variant') {
+      activePhysical.delete(frame.physicalKey);
+      activeVariants.delete(frame.variantKey);
+      stack.pop();
+      continue;
+    }
+    if (frame.kind === 'scope') {
+      stack.pop();
+      const scope = frame.scope;
+      const variantKey = `${scope.source.address.pageId}:${scope.source.address.nodeId}:${scope.variantId}`;
+      if (activeVariants.has(variantKey)) {
+        control?.cycle();
+        continue;
+      }
+      const variant = variantNode(context, scope);
+      if (!variant) continue;
+      control?.visit();
+      const physicalKey = physicalSourceKey(scope, variant.id);
+      if (activePhysical.has(physicalKey)) {
+        control?.cycle();
+        continue;
+      }
+      activeVariants.add(variantKey);
+      activePhysical.add(physicalKey);
+      const world = variantWorld(scope.instanceWorld, variant);
+      const effectiveVariant = effectiveNode(
+        context,
+        scope.source.address.pageId,
+        variant,
+        scope.pathPrefix,
+        scope.visible && variant.components.appearance.visible,
+      );
+      const visible = effectiveVariant.components.appearance.visible;
+      const clips = appendClip(scope.clipChain, effectiveVariant, world);
+      stack.push({ kind: 'leave-variant', variantKey, physicalKey });
+      stack.push({
+        kind: 'children',
+        scope,
+        parentPath: scope.pathPrefix,
+        parentWorld: world,
+        parentVisible: visible,
+        parentClips: clips,
+        children: scope.source.scene.getChildren(variant.id),
+        nextChild: 0,
+      });
+      continue;
+    }
+
+    if (frame.nextChild >= frame.children.length) {
+      stack.pop();
+      continue;
+    }
+    const source = frame.children[frame.nextChild]!;
+    frame.nextChild += 1;
+    control?.visit();
     const logicalId = source.components.componentLayer?.id;
     if (logicalId === undefined) continue;
+    const sourceKey = physicalSourceKey(frame.scope, source.id);
+    if (activePhysical.has(sourceKey)) {
+      control?.cycle();
+      continue;
+    }
 
-    const layerPath = [...parentPath, logicalId];
+    const definitions = componentDefinitions(frame.scope);
+    const layerPath = [...frame.parentPath, logicalId];
     const propertyVisible =
-      parentVisible &&
-      isChildVisibleInInstance(source, scope.ownerInstance, definitions);
+      frame.parentVisible &&
+      isChildVisibleInInstance(source, frame.scope.ownerInstance, definitions);
     const node = effectiveNode(
       context,
-      scope.source.address.pageId,
+      frame.scope.source.address.pageId,
       source,
       layerPath,
       propertyVisible,
     );
-    const world = concatAffine(parentWorld, nodeLocalAffine(node));
+    const world = concatAffine(frame.parentWorld, nodeLocalAffine(node));
     const resolved = resolvedLayer(
       context,
       source,
       node,
       layerPath,
       world,
-      parentClips,
+      frame.parentClips,
     );
     layers.push(resolved);
 
     const effectiveVisible = resolved.node.components.appearance.visible;
-    const childClips = appendClip(parentClips, resolved.node, world);
+    const childClips = appendClip(frame.parentClips, resolved.node, world);
     const nested = instanceNode(resolved.node);
     if (nested) {
       const nestedSource = nestedComponentScope(
         context,
-        scope.source.address.pageId,
-        scope.ownerInstance,
+        frame.scope.source.address.pageId,
+        frame.scope.ownerInstance,
         definitions,
         nested,
       );
-      if (nestedSource === undefined) continue;
-      walkComponentScope(
-        context,
-        {
-          ownerInstance: nested,
-          source: nestedSource.source,
-          variantId: nestedSource.variantId,
-          instanceWorld: world,
-          pathPrefix: layerPath,
-          visible: effectiveVisible,
-          clipChain: childClips,
-        },
-        layers,
-        activeVariants,
-      );
+      if (nestedSource !== undefined) {
+        stack.push({
+          kind: 'scope',
+          scope: {
+            ownerInstance: nested,
+            source: nestedSource.source,
+            variantId: nestedSource.variantId,
+            instanceWorld: world,
+            pathPrefix: layerPath,
+            visible: effectiveVisible,
+            clipChain: childClips,
+          },
+        });
+      }
       continue;
     }
 
-    walkPhysicalChildren(
-      context,
-      scope,
-      source.id,
-      layerPath,
-      world,
-      effectiveVisible,
-      childClips,
-      layers,
-      activeVariants,
-    );
+    activePhysical.add(sourceKey);
+    stack.push({ kind: 'leave-physical', key: sourceKey });
+    stack.push({
+      kind: 'children',
+      scope: frame.scope,
+      parentPath: layerPath,
+      parentWorld: world,
+      parentVisible: effectiveVisible,
+      parentClips: childClips,
+      children: frame.scope.source.scene.getChildren(source.id),
+      nextChild: 0,
+    });
   }
 }
 
-function walkComponentScope(
-  context: ResolveContext,
-  scope: ComponentScope,
-  layers: ResolvedSceneTarget[],
-  activeVariants: ReadonlySet<string>,
-): void {
-  const cycleKey = `${scope.source.address.pageId}:${scope.source.address.nodeId}:${scope.variantId}`;
-  if (activeVariants.has(cycleKey)) return;
-  const variant = variantNode(context, scope);
-  if (!variant) return;
-  const nextActive = new Set(activeVariants);
-  nextActive.add(cycleKey);
-  const world = variantWorld(scope.instanceWorld, variant);
-  const effectiveVariant = effectiveNode(
-    context,
-    scope.source.address.pageId,
-    variant,
-    scope.pathPrefix,
-    scope.visible && variant.components.appearance.visible,
-  );
-  const visible = effectiveVariant.components.appearance.visible;
-  const clips = appendClip(scope.clipChain, effectiveVariant, world);
-  walkPhysicalChildren(
-    context,
-    scope,
-    variant.id,
-    scope.pathPrefix,
-    world,
-    visible,
-    clips,
-    layers,
-    nextActive,
-  );
-}
-
 /** Build only the requested instance subtree; virtual nodes stay out of SceneGraph. */
-export function resolveInstanceTree(
+function resolveInstanceTreeInternal(
   input: ResolveInstanceTreeInput,
+  control?: InstanceTreeWalkControl,
 ): ResolvedInstanceTree | undefined {
   const sourceRoot = instanceNode(input.graph.getNode(input.instanceId));
   if (!sourceRoot) return undefined;
@@ -629,7 +697,7 @@ export function resolveInstanceTree(
   };
   const layers: ResolvedSceneTarget[] = [];
   if (source !== undefined) {
-    walkComponentScope(
+    walkComponentScopes(
       context,
       {
         ownerInstance: instanceNode(effectiveRoot)!,
@@ -641,8 +709,23 @@ export function resolveInstanceTree(
         clipChain: [],
       },
       layers,
-      new Set(),
+      control,
     );
   }
   return { root, layers };
+}
+
+/** Build the requested instance subtree for ordinary interactive consumers. */
+export function resolveInstanceTree(
+  input: ResolveInstanceTreeInput,
+): ResolvedInstanceTree | undefined {
+  return resolveInstanceTreeInternal(input);
+}
+
+/** SVG-export adapter: same projection with one caller-owned traversal guard. */
+export function resolveInstanceTreeWithWalkControl(
+  input: ResolveInstanceTreeInput,
+  control: InstanceTreeWalkControl,
+): ResolvedInstanceTree | undefined {
+  return resolveInstanceTreeInternal(input, control);
 }

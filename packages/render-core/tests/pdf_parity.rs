@@ -1192,6 +1192,7 @@ impl PdfEffectRasterizer for RasterizeEffectsWithText<'_> {
                 px_w: w as u32,
                 px_h: h as u32,
                 local_rect: geo.local_rect,
+                limitations: Default::default(),
             })
     }
 }
@@ -1268,6 +1269,7 @@ impl PdfEffectRasterizer for ProjectedRasterizeEffects<'_> {
                 px_w: w as u32,
                 px_h: h as u32,
                 local_rect: geo.local_rect,
+                limitations: Default::default(),
             })
     }
 }
@@ -1309,6 +1311,7 @@ impl PdfEffectRasterizer for RasterizeEffects<'_> {
             px_w: w as u32,
             px_h: h as u32,
             local_rect: geo.local_rect,
+            limitations: Default::default(),
         })
     }
 }
