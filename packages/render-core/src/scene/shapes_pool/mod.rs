@@ -21,8 +21,8 @@ mod walk;
 pub use affine::{local_affine, Aabb, Affine};
 pub use pinned::PinnedShapes;
 pub(crate) use walk::{
-    SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions, SceneWalkState,
-    SCENE_WALK_VISIT_LIMIT,
+    SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkInstanceScope,
+    SceneWalkOptions, SceneWalkState, SCENE_WALK_VISIT_LIMIT,
 };
 
 /// Sentinel parent id meaning "root" (matches the TS interner, which reserves 0

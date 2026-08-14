@@ -17,6 +17,7 @@ describe('decodePdfExportReport', () => {
         { code: 'backdrop-unsupported', status: 'omitted', node: 9 },
         { code: 'effect-rasterization-failed', status: 'omitted', node: 10 },
         { code: 'instance-rasterized', status: 'rasterized', node: 11 },
+        { code: 'image-budget-rejected', status: 'omitted', node: 12 },
       ]),
     );
 
@@ -26,6 +27,7 @@ describe('decodePdfExportReport', () => {
       { kind: 'omitted', nodeId: '9', reason: { code: 'backdrop-unsupported' } },
       { kind: 'omitted', nodeId: '10', reason: { code: 'effect-rasterization-failed' } },
       { kind: 'rasterized', nodeId: '11', reason: { code: 'instance-rasterized' } },
+      { kind: 'omitted', nodeId: '12', reason: { code: 'image-budget-rejected' } },
     ]);
   });
 

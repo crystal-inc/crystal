@@ -128,6 +128,7 @@ describe('EXPORT_DEGRADATION_CODES', () => {
       'gradient-transform-approximated',
       'stroke-gradient-flattened',
       'image-asset-missing',
+      'image-budget-rejected',
       'instance-not-vectorized',
       'instance-rasterized',
       'text-outlines-deferred',

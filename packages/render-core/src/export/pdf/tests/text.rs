@@ -123,7 +123,10 @@ fn text_node_with_layout_embeds_a_font_not_just_paths() {
     // A real layout was supplied → NOT deferred, and Inter has no color-emoji /
     // notdef glyphs for "Hello" → a lossless emit.
     assert!(!report.has(DegradationCode::TextOutlinesDeferred));
-    assert!(report.degradations.is_empty(), "opaque Latin text is lossless");
+    assert!(
+        report.degradations.is_empty(),
+        "opaque Latin text is lossless"
+    );
 
     // The upgrade over Task 5.3: the font PROGRAM is embedded (a FontFile), and
     // the text is a real Type0/CIDFontType2 font — NOT filled outline paths.
@@ -153,8 +156,14 @@ fn unicode_text_embeds_a_font() {
 
     let (bytes, report) = emit_text_embedded(&pool, 1, &mut layouts).expect("emit");
     assert!(is_pdf(&bytes));
-    assert!(contains(&bytes, b"FontFile"), "non-Latin text embeds a font");
-    assert!(report.degradations.is_empty(), "real-script Inter text is lossless");
+    assert!(
+        contains(&bytes, b"FontFile"),
+        "non-Latin text embeds a font"
+    );
+    assert!(
+        report.degradations.is_empty(),
+        "real-script Inter text is lossless"
+    );
 }
 
 #[test]
@@ -216,8 +225,14 @@ fn multiple_weights_each_embed() {
 
     let (bytes, report) = emit_text_embedded(&pool, 1, &mut layouts).expect("emit");
     assert!(is_pdf(&bytes));
-    assert!(contains(&bytes, b"FontFile"), "multi-weight text embeds fonts");
-    assert!(report.degradations.is_empty(), "opaque Latin text is lossless");
+    assert!(
+        contains(&bytes, b"FontFile"),
+        "multi-weight text embeds fonts"
+    );
+    assert!(
+        report.degradations.is_empty(),
+        "opaque Latin text is lossless"
+    );
 }
 
 #[test]

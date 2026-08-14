@@ -470,6 +470,17 @@ impl<'a> OverrideContext<'a> {
         .resolve_visible(def_id)
     }
 
+    /// Resolve one already-normalized shape's effective visibility through this
+    /// instance's component-property lens. Keeping the fallback here ensures
+    /// paint and export preparation cannot drift on dangling or non-boolean refs.
+    pub(crate) fn resolve_shape_visible(&self, shape: &Shape) -> bool {
+        shape
+            .component_prop_refs
+            .and_then(|refs| refs[0])
+            .and_then(|definition| self.resolve_visible(definition))
+            .unwrap_or(shape.visible)
+    }
+
     /// CP-D — TEXT (characters). Resolve the override STRING a variant-child's
     /// `characters` ref (`char_def`) selects in THIS instance's values. Returns
     /// `Some(&str)` ONLY when the instance carries an explicit `PropValue::Text`

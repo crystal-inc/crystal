@@ -37,6 +37,7 @@ import type { NodeId } from '../nodes/types';
  *  - `text-unpositioned`              — text emitted without positioned geometry (single block fallback).
  *  - `effect-rasterized`             — a shadow / blur effect baked into a raster isolation.
  *  - `effect-rasterization-failed`   — raster isolation failed; vector content survived without the effect.
+ *  - `image-budget-rejected`         — image bytes exist, but PDF resource budgeting omitted the image.
  *  - `effect-property-unsupported`   — one property of an otherwise vector effect is omitted.
  *  - `unsupported-node`               — a node kind the emitter has no representation for.
  */
@@ -60,6 +61,7 @@ export type ExportDegradationCode =
   | 'gradient-transform-approximated'
   | 'stroke-gradient-flattened'
   | 'image-asset-missing'
+  | 'image-budget-rejected'
   | 'instance-not-vectorized'
   | 'instance-rasterized'
   | 'text-outlines-deferred'
@@ -87,6 +89,7 @@ export const EXPORT_DEGRADATION_CODES: readonly ExportDegradationCode[] = Object
   'gradient-transform-approximated',
   'stroke-gradient-flattened',
   'image-asset-missing',
+  'image-budget-rejected',
   'instance-not-vectorized',
   'instance-rasterized',
   'text-outlines-deferred',

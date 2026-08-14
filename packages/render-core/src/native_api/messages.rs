@@ -33,6 +33,7 @@
 
 use std::sync::mpsc::SyncSender;
 
+use crate::export::pdf::PdfExportError;
 use crate::render::engine::{
     ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
 };
@@ -44,11 +45,29 @@ pub(crate) type Reply<T> = SyncSender<T>;
 /// One vector-PDF export: the bytes, and what the emit had to give up producing
 /// them. Carried together because a degradation the caller never receives is a
 /// silent export — the never-silent contract lives or dies at this boundary.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PdfExport {
     pub bytes: Vec<u8>,
     /// The report as JSON, ready to hand to the application layer.
     pub report_json: String,
+}
+
+/// The terminal result of one synchronous native PDF export. Unlike the old
+/// empty-`PdfExport` sentinel, this retains the exact typed renderer failure so
+/// the native/Tauri adapters can publish the same terminal vocabulary as WASM.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PdfExportOutcome {
+    Completed(PdfExport),
+    Failed(PdfExportError),
+}
+
+impl From<Result<PdfExport, PdfExportError>> for PdfExportOutcome {
+    fn from(result: Result<PdfExport, PdfExportError>) -> Self {
+        match result {
+            Ok(export) => Self::Completed(export),
+            Err(error) => Self::Failed(error),
+        }
+    }
 }
 
 /// One variant per wasm export (see the module doc for the exclusions).
@@ -195,7 +214,7 @@ pub(crate) enum Msg {
     ExportNodePdf {
         id: u32,
         contents_only: bool,
-        reply: Reply<PdfExport>,
+        reply: Reply<PdfExportOutcome>,
     },
     ExportRegion {
         request: RegionExportRequest,

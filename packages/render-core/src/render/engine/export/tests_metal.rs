@@ -134,7 +134,9 @@
                 ExportStatus::Completed
                 | ExportStatus::Rejected
                 | ExportStatus::Cancelled
-                | ExportStatus::Failed => {
+                | ExportStatus::Failed
+                | ExportStatus::ResourceLimit
+                | ExportStatus::SceneCycle => {
                     return state.take_export_outcome(id).expect("ready outcome");
                 }
                 ExportStatus::Unknown => panic!("request {id} became unknown before take"),
@@ -146,6 +148,103 @@
         match outcome {
             ExportOutcome::Completed(bytes) => bytes,
             other => panic!("expected completed export, got {other:?}"),
+        }
+    }
+
+    fn assert_blank_export(bytes: &[u8], format: u32, label: &str) {
+        let image = Image::from_encoded(Data::new_copy(bytes))
+            .unwrap_or_else(|| panic!("decode {label}"));
+        let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(&info, &mut pixel, 4, (10, 10), CachingHint::Allow));
+        if format == EXPORT_FORMAT_PNG {
+            assert_eq!(pixel[3], 0, "{label} stays transparent: {pixel:?}");
+        } else {
+            assert!(
+                pixel[..3].iter().all(|channel| *channel > 245),
+                "{label} stays white: {pixel:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn public_raster_export_prunes_hidden_physical_subtree_before_its_virtual_cycle() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("public_raster_export_prunes_hidden_physical_subtree_before_its_virtual_cycle: no Metal device; skipping");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(Shape {
+            id: 30,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            visible: false,
+            w: 20.0,
+            h: 20.0,
+            ..Shape::default()
+        });
+        state.pool.upsert(Shape {
+            id: 31,
+            parent: 30,
+            kind: Kind::Instance,
+            visible: true,
+            w: 20.0,
+            h: 20.0,
+            instance_variant: Some(30),
+            ..Shape::default()
+        });
+
+        for (format, label) in [(EXPORT_FORMAT_PNG, "PNG"), (EXPORT_FORMAT_JPEG, "JPG")] {
+            let bytes = export_node_bytes(&mut state, 30, 1.0, format, 100, true);
+            assert_blank_export(&bytes, format, label);
+        }
+    }
+
+    #[test]
+    fn public_raster_export_prunes_effectively_hidden_variant_before_its_cycle() {
+        const VISIBLE_DEF: u32 = 7;
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!("public_raster_export_prunes_effectively_hidden_variant_before_its_cycle: no Metal device; skipping");
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(Shape {
+            id: 10,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            visible: true,
+            w: 20.0,
+            h: 20.0,
+            component_prop_refs: Some([Some(VISIBLE_DEF), None, None]),
+            ..Shape::default()
+        });
+        state.pool.upsert(Shape {
+            id: 11,
+            parent: 10,
+            kind: Kind::Instance,
+            visible: true,
+            w: 20.0,
+            h: 20.0,
+            instance_variant: Some(10),
+            ..Shape::default()
+        });
+        state.pool.upsert(Shape {
+            id: 20,
+            parent: ROOT_PARENT,
+            kind: Kind::Instance,
+            visible: true,
+            w: 20.0,
+            h: 20.0,
+            instance_variant: Some(10),
+            component_props: Some(vec![(VISIBLE_DEF, PropValue::Bool(false))]),
+            ..Shape::default()
+        });
+
+        for (format, label) in [(EXPORT_FORMAT_PNG, "PNG"), (EXPORT_FORMAT_JPEG, "JPG")] {
+            let bytes = export_node_bytes(&mut state, 20, 1.0, format, 100, true);
+            assert_blank_export(&bytes, format, label);
         }
     }
 
@@ -1134,8 +1233,17 @@
         let mut final_counts = (0usize, 0usize, 0usize);
         loop {
             let before = state.export_queue.active().map(|(_, job)| {
-                final_counts = (job.hops, job.pending_text.len(), job.roots.len());
-                (job.hops, job.laid_out_text, job.subtree_text.len(), job.painted_roots)
+                final_counts = (
+                    job.resource_walk.visits(),
+                    job.pending_text.len(),
+                    job.roots.len(),
+                );
+                (
+                    job.resource_walk.visits(),
+                    job.laid_out_text,
+                    job.subtree_text.len(),
+                    job.painted_roots,
+                )
             });
             let frame = state.export_step(0.0, &clock);
             steps += 1;
@@ -1144,7 +1252,7 @@
                 (before, state.export_queue.active().map(|(_, job)| job))
             {
                 let (chunk, batch, layouts, slice) = (
-                    job.hops - hops,
+                    job.resource_walk.visits() - hops,
                     job.laid_out_text - text,
                     job.subtree_text.len() - laid_out,
                     job.painted_roots - roots,

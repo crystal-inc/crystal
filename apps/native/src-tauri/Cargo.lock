@@ -3128,6 +3128,7 @@ dependencies = [
 name = "render-core"
 version = "0.1.0"
 dependencies = [
+ "imagesize",
  "krilla",
  "objc2",
  "objc2-core-foundation",

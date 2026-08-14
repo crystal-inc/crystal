@@ -152,6 +152,19 @@ function physicalRegionNode(
   node: BaseNode,
   budget: SvgSceneWalkBudget,
 ): RegionNode {
+  // Visibility is inherited, so a hidden physical node owns no export subtree.
+  // In particular, do not resolve an instance (or preprocess its overrides)
+  // merely to build an adapter that the markup walk will discard.
+  if (!node.components.appearance.visible) {
+    return {
+      key: node.id,
+      node,
+      outcomeNodeId: node.id,
+      transform: nodeLocalAffine(node),
+      instanceResolutionFailed: false,
+      children: () => [],
+    };
+  }
   const instance = resolvedInstanceRegionNode(graph, options, node, budget);
   if (instance) return instance;
   let children: readonly RegionNode[] | undefined;

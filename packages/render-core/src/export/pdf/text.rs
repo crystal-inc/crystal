@@ -142,11 +142,7 @@ fn draw_embedded_run(
         return false;
     }
     let run_start = run.utf8_starts.first().copied().unwrap_or(0) as usize;
-    let run_end = run
-        .utf8_starts
-        .last()
-        .copied()
-        .unwrap_or(run_start as u32) as usize;
+    let run_end = run.utf8_starts.last().copied().unwrap_or(run_start as u32) as usize;
     let run_start = run_start.min(para_text.len());
     let run_end = run_end.min(para_text.len()).max(run_start);
     let text_slice = &para_text[run_start..run_end];
@@ -172,7 +168,11 @@ fn draw_embedded_run(
         let (px, py) = run.positions.get(i).copied().unwrap_or((0.0, 0.0));
         // Byte range of this glyph's cluster within the run text slice (for ToUnicode).
         let g_start = run.utf8_starts.get(i).copied().unwrap_or(0) as usize;
-        let g_end = run.utf8_starts.get(i + 1).copied().unwrap_or(g_start as u32) as usize;
+        let g_end = run
+            .utf8_starts
+            .get(i + 1)
+            .copied()
+            .unwrap_or(g_start as u32) as usize;
         let range = clamp_range(g_start, g_end, run_start, text_slice.len());
         glyphs.push(KrillaGlyph::new(
             KGlyphId::new(gid as u32),
@@ -214,7 +214,12 @@ fn draw_embedded_run(
 /// Clamp a glyph's absolute utf8 cluster range `[g_start, g_end)` into the run's
 /// text slice (offsets relative to `run_start`, capped at `slice_len`). A degenerate
 /// range collapses to empty — never out of bounds.
-fn clamp_range(g_start: usize, g_end: usize, run_start: usize, slice_len: usize) -> std::ops::Range<usize> {
+fn clamp_range(
+    g_start: usize,
+    g_end: usize,
+    run_start: usize,
+    slice_len: usize,
+) -> std::ops::Range<usize> {
     let s = g_start.saturating_sub(run_start).min(slice_len);
     let e = g_end.saturating_sub(run_start).min(slice_len).max(s);
     s..e

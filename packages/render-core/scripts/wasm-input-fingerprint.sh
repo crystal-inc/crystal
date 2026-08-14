@@ -78,6 +78,11 @@ inputs=(
 while IFS= read -r path; do
   inputs+=("$path")
 done < <(find src -type f -print | LC_ALL=C sort)
+if [ -d vendor ]; then
+  while IFS= read -r path; do
+    inputs+=("$path")
+  done < <(find vendor -type f -print | LC_ALL=C sort)
+fi
 
 for path in "${inputs[@]}"; do
   if [ ! -f "$path" ]; then
@@ -87,7 +92,7 @@ for path in "${inputs[@]}"; do
 done
 
 {
-  printf 'render-core-wasm-fingerprint-v1\n'
+  printf 'render-core-wasm-fingerprint-v2\n'
   printf 'rustc:%s\n' "$rustc_version"
   printf 'cargo:%s\n' "$cargo_version"
   printf 'emcc:%s\n' "$emcc_version"

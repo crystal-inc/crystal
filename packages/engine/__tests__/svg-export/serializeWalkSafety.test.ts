@@ -214,6 +214,162 @@ describe('serializeNodeToSvg — bounded scene walk', () => {
     });
   });
 
+  it('does not resolve a physically hidden instance before pruning its subtree', () => {
+    const graph = createStandaloneSceneGraph();
+    const created = createInstanceNode({
+      transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+      componentSetId: 'hidden-set',
+      variantId: 'hidden-variant',
+    });
+    const hidden = {
+      ...created,
+      id: 'hidden-instance',
+      components: {
+        ...created.components,
+        appearance: { ...created.components.appearance, visible: false },
+      },
+    };
+    const visible = {
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+        fills: {
+          fills: [
+            {
+              paint: {
+                type: 'solid' as const,
+                color: { r: 1, g: 0, b: 0, a: 1 },
+              },
+              opacity: 1,
+              visible: true,
+            },
+          ],
+        },
+      }),
+      id: 'visible-sibling',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+      }),
+      id: 'hidden-instance-slice',
+    };
+    graph.addNode(hidden);
+    graph.addNode(visible);
+    graph.addNode(slice);
+    const components: ComponentIndexReader = {
+      resolveComponentSet: () => {
+        throw new Error('hidden instance was resolved');
+      },
+      getComponentSet: () => undefined,
+      getVariant: () => undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+
+    const result = serializeNodeToSvg(graph, slice.id, {
+      scene: { pageId: 'page', components },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.svg).toContain('fill="#ff0000"');
+  });
+
+  it('prunes an effectively hidden virtual subtree before its work budget', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+        componentSet: { defaultVariantId: 'hidden-variant', variantAxes: [] },
+      }),
+      id: 'hidden-set',
+    };
+    const createdVariant = createNode('frame', {
+      transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+      componentVariant: { coordinates: {} },
+    });
+    const variant = {
+      ...createdVariant,
+      id: 'hidden-variant',
+      parentId: set.id,
+      components: {
+        ...createdVariant.components,
+        appearance: {
+          ...createdVariant.components.appearance,
+          visible: false,
+        },
+      },
+    };
+    const tooManyChildren = idsThatRejectBulkAdaptation(
+      ['unreadable-hidden-child'],
+      100_001,
+      'flatMap',
+    );
+    const sourceScene: ComponentSourceScene = {
+      getNode: (id) =>
+        id === set.id ? set : id === variant.id ? variant : undefined,
+      getChildIds: (id) => (id === variant.id ? tooManyChildren : []),
+      getChildren: () => [],
+      getDescendants: () => [],
+    };
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ nodeId }) =>
+        nodeId === set.id
+          ? {
+              address: { pageId: 'page', nodeId: set.id },
+              node: set,
+              scene: sourceScene,
+            }
+          : undefined,
+      getComponentSet: ({ nodeId }) => (nodeId === set.id ? set : undefined),
+      getVariant: ({ variantId }) =>
+        variantId === variant.id ? variant : undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+    const outer = {
+      ...createInstanceNode({
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+        componentSetId: set.id,
+        variantId: variant.id,
+      }),
+      id: 'hidden-outer',
+    };
+    const visible = {
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+        fills: {
+          fills: [
+            {
+              paint: {
+                type: 'solid' as const,
+                color: { r: 1, g: 0, b: 0, a: 1 },
+              },
+              opacity: 1,
+              visible: true,
+            },
+          ],
+        },
+      }),
+      id: 'visible-after-hidden-virtual',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+      }),
+      id: 'hidden-virtual-slice',
+    };
+    graph.addNode(outer);
+    graph.addNode(visible);
+    graph.addNode(slice);
+
+    const result = serializeNodeToSvg(graph, slice.id, {
+      scene: { pageId: 'page', components },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.svg).toContain('fill="#ff0000"');
+  });
+
   it('rejects a malformed physical cycle without returning a partial SVG', () => {
     const graph = createStandaloneSceneGraph();
     const first = {

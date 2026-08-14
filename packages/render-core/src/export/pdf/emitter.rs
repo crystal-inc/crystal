@@ -48,10 +48,12 @@ use crate::export::pdf::font_embed::PdfFontEmbedder;
 use crate::render::text::CachedText;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::ShapesPool;
+use crate::scene::shapes_pool::{SceneWalk, SceneWalkError, SceneWalkEvent, SceneWalkOptions};
 
 use super::convert::matrix_to_krilla;
+use super::effects::shape_payload_bytes;
 use super::effects::PdfEffectRasterizer;
-use super::image::PdfImageResolver;
+use super::image::{PdfImageResolver, MAX_PDF_IMAGE_WORKING_BYTES};
 use super::report::{ExportReport, PdfExportError};
 use super::walk::{emit_nodes, MAX_SCENE_WALK_VISITS};
 use super::EmitCtx;
@@ -70,8 +72,13 @@ fn emit_roots_pdf(
     embedder: &mut dyn PdfFontEmbedder,
     framing: ExportFraming,
     max_visits: usize,
+    max_memory_bytes: usize,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
     let size = Size::from_wh(page_w, page_h).ok_or(PdfExportError::EmptyBounds)?;
+    let estimated = estimate_vector_pdf_working_bytes(pool, roots)?;
+    if estimated > max_memory_bytes {
+        return Err(PdfExportError::SceneWalkLimit);
+    }
 
     let mut report = ExportReport::default();
     let mut document = Document::new_with(serialize_settings());
@@ -83,6 +90,7 @@ fn emit_roots_pdf(
             pool,
             modifiers,
             images,
+            image_cache: HashMap::new(),
             effects,
             text_layouts,
             embedder,
@@ -105,6 +113,59 @@ fn emit_roots_pdf(
         .finish()
         .map_err(|_| PdfExportError::Serialization)?;
     Ok((bytes, report))
+}
+
+fn estimate_vector_pdf_working_bytes(
+    pool: &ShapesPool,
+    roots: &[u32],
+) -> Result<usize, PdfExportError> {
+    const PER_NODE_OVERHEAD: usize = 4 * 1024;
+    const SERIALIZED_PAYLOAD_MULTIPLIER: usize = 8;
+    const FONT_PROGRAM_ALLOWANCE: usize = 16 * 1024 * 1024;
+
+    let mut bytes = 0usize;
+    let mut font_aliases = std::collections::HashSet::new();
+    let mut walk = SceneWalk::new(
+        pool,
+        roots,
+        SceneWalkOptions {
+            follow_instance_variants: false,
+            visible_only: true,
+        },
+    );
+    while let Some(event) = walk.next_event().map_err(|error| match error {
+        SceneWalkError::Limit | SceneWalkError::DepthLimit => PdfExportError::SceneWalkLimit,
+        SceneWalkError::Cycle => PdfExportError::SceneCycle,
+    })? {
+        let SceneWalkEvent::Enter(id) = event else {
+            continue;
+        };
+        let Some(shape) = pool.get(id) else {
+            continue;
+        };
+        bytes = bytes
+            .checked_add(PER_NODE_OVERHEAD)
+            .and_then(|total| {
+                total.checked_add(
+                    shape_payload_bytes(shape)?.checked_mul(SERIALIZED_PAYLOAD_MULTIPLIER)?,
+                )
+            })
+            .ok_or(PdfExportError::SceneWalkLimit)?;
+        if let Some(text) = shape.text.as_ref() {
+            for alias in text
+                .paragraphs
+                .iter()
+                .flat_map(|paragraph| paragraph.spans.iter().map(|span| span.font_alias.as_str()))
+            {
+                if font_aliases.insert(alias) {
+                    bytes = bytes
+                        .checked_add(FONT_PROGRAM_ALLOWANCE)
+                        .ok_or(PdfExportError::SceneWalkLimit)?;
+                }
+            }
+        }
+    }
+    Ok(bytes)
 }
 
 /// The serialize settings the emitter always uses. Deterministic (no XMP
@@ -166,11 +227,8 @@ pub fn emit_pdf(
     )
 }
 
-/// Internal form used by sensitivity tests to exercise the production emitter
-/// with a small deterministic walk budget rather than constructing a 100k-node
-/// fixture. The public API always supplies [`MAX_SCENE_WALK_VISITS`].
 #[allow(clippy::too_many_arguments)]
-pub(super) fn emit_pdf_with_walk_limit(
+pub(crate) fn emit_pdf_with_resource_limits(
     pool: &ShapesPool,
     modifiers: &Modifiers,
     root_id: u32,
@@ -182,6 +240,7 @@ pub(super) fn emit_pdf_with_walk_limit(
     text_layouts: &mut HashMap<u32, CachedText>,
     embedder: &mut dyn PdfFontEmbedder,
     max_visits: usize,
+    max_memory_bytes: usize,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
     let root = pool.get(root_id).ok_or(PdfExportError::UnknownNode)?;
     if !root.visible {
@@ -200,6 +259,40 @@ pub(super) fn emit_pdf_with_walk_limit(
         embedder,
         ExportFraming::NodeSubtree,
         max_visits,
+        max_memory_bytes,
+    )
+}
+
+/// Internal form used by sensitivity tests to exercise the production emitter
+/// with a small deterministic walk budget rather than constructing a 100k-node
+/// fixture. The public API always supplies [`MAX_SCENE_WALK_VISITS`].
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_pdf_with_walk_limit(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    root_id: u32,
+    page_w: f32,
+    page_h: f32,
+    base: &Matrix,
+    images: &dyn PdfImageResolver,
+    effects: &dyn PdfEffectRasterizer,
+    text_layouts: &mut HashMap<u32, CachedText>,
+    embedder: &mut dyn PdfFontEmbedder,
+    max_visits: usize,
+) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+    emit_pdf_with_resource_limits(
+        pool,
+        modifiers,
+        root_id,
+        page_w,
+        page_h,
+        base,
+        images,
+        effects,
+        text_layouts,
+        embedder,
+        max_visits,
+        usize::try_from(MAX_PDF_IMAGE_WORKING_BYTES).unwrap_or(usize::MAX),
     )
 }
 
@@ -247,6 +340,33 @@ pub(super) fn emit_slice_region_pdf_with_walk_limit(
     embedder: &mut dyn PdfFontEmbedder,
     max_visits: usize,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+    emit_slice_region_pdf_with_resource_limits(
+        pool,
+        modifiers,
+        slice_id,
+        world_to_slice,
+        images,
+        effects,
+        text_layouts,
+        embedder,
+        max_visits,
+        usize::try_from(MAX_PDF_IMAGE_WORKING_BYTES).unwrap_or(usize::MAX),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn emit_slice_region_pdf_with_resource_limits(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    slice_id: u32,
+    world_to_slice: &Matrix,
+    images: &dyn PdfImageResolver,
+    effects: &dyn PdfEffectRasterizer,
+    text_layouts: &mut HashMap<u32, CachedText>,
+    embedder: &mut dyn PdfFontEmbedder,
+    max_visits: usize,
+    max_memory_bytes: usize,
+) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
     let slice = pool.get(slice_id).ok_or(PdfExportError::UnknownNode)?;
     if ExportFraming::for_kind(&slice.kind) != ExportFraming::DocumentRegion {
         return Err(PdfExportError::Unsupported("region-root-is-not-slice"));
@@ -265,5 +385,6 @@ pub(super) fn emit_slice_region_pdf_with_walk_limit(
         embedder,
         ExportFraming::DocumentRegion,
         max_visits,
+        max_memory_bytes,
     )
 }

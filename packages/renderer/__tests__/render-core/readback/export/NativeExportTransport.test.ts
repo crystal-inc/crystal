@@ -125,11 +125,11 @@ describe('NativeExportTransport', () => {
   });
 
   it('dispatches direct PDF through the ordered mutation lane, unframing the report', async () => {
-    // The native host frames the response `[report_len u32 LE][report][pdf]`, so
+    // The native host frames `[status u8][report_len u32 LE][report][pdf]`, so
     // the report reaches the caller with the export it describes rather than
     // needing a second round trip that could only describe a different one.
     const report = new TextEncoder().encode('[]');
-    const framed = Uint8Array.from([report.length, 0, 0, 0, ...report, 7, 8]);
+    const framed = Uint8Array.from([3, report.length, 0, 0, 0, ...report, 7, 8]);
     const orderedInvoke = vi.fn().mockResolvedValue(framed);
     const invoke = vi.fn();
     const transport = new NativeExportTransport({ orderedInvoke, invoke });
@@ -151,6 +151,43 @@ describe('NativeExportTransport', () => {
     });
     expect(invoke).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      7,
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core PDF scene walk exceeded its export limit',
+      },
+    ],
+    [
+      8,
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export scene contains a cycle',
+      },
+    ],
+    [6, { kind: 'failed', detail: 'render-core PDF export failed' }],
+  ])(
+    'preserves native synchronous PDF terminal status %i',
+    async (status, expected) => {
+      const transport = new NativeExportTransport({
+        orderedInvoke: vi
+          .fn()
+          .mockResolvedValue(Uint8Array.from([status, 0, 0, 0, 0])),
+        invoke: vi.fn(),
+      });
+
+      const ticket = transport.submit({
+        kind: 'pdf',
+        nodeId: 9,
+        contentsOnly: false,
+      });
+
+      await expect(ticket.result).resolves.toEqual(expected);
+    },
+  );
 
   it('reports host death once when direct PDF dispatch reaches a dead host', async () => {
     const orderedInvoke = vi.fn().mockRejectedValue(new Error('host dead'));
