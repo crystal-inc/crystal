@@ -729,6 +729,80 @@ fn slice_region_pdf_keeps_overflowing_children_of_an_effect_island() {
     );
 }
 
+#[test]
+fn slice_region_pdf_keeps_overflowing_variant_descendants_in_an_instance_island() {
+    let mut pool = ShapesPool::new();
+    let mut variant = base_shape(10, Kind::Frame, 500.0, 500.0, 30.0, 80.0);
+    variant.effects = vec![layer_blur_effect()];
+    pool.upsert(variant);
+    let mut child = base_shape(11, Kind::Rect, 20.0, 10.0, 70.0, 60.0);
+    child.parent = 10;
+    child.rotation = 8.0;
+    child.fills = vec![solid_fill(BLUE)];
+    pool.upsert(child);
+    let mut instance = base_shape(1, Kind::Instance, 10.0, 10.0, 30.0, 80.0);
+    instance.instance_variant = Some(10);
+    pool.upsert(instance);
+    pool.upsert(base_shape(2, Kind::Slice, 0.0, 0.0, 120.0, 100.0));
+
+    let modifiers = Modifiers::new();
+    let effects = RasterizeEffects { pool: &pool, scale: 3.0 };
+    let (bytes, report) = emit_slice_region_pdf(
+        &pool,
+        &modifiers,
+        2,
+        &Matrix::default(),
+        &NoImages,
+        &effects,
+        &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit instance-variant Slice PDF");
+    assert!(report.has(DegradationCode::InstanceRasterized));
+
+    let pdf = Pdf::new(Arc::new(bytes)).expect("parse instance-variant Slice PDF");
+    let pages = pdf.pages();
+    let rendered = render(
+        &pages[0],
+        &RenderCache::new(),
+        &InterpreterSettings::default(),
+        &RenderSettings {
+            x_scale: 3.0,
+            y_scale: 3.0,
+            width: None,
+            height: None,
+            bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+        },
+    );
+    let pdf_png = rendered.into_png().expect("instance-variant PDF png");
+
+    let mut surface = surfaces::raster_n32_premul((360, 300)).expect("reference surface");
+    paint_export_roots(
+        surface.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        pool.roots(),
+        &Matrix::scale((3.0, 3.0)),
+        3.0,
+        Color::WHITE,
+    );
+    let reference_png = surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("reference png")
+        .as_bytes()
+        .to_vec();
+
+    assert_parity(
+        "slice_region_instance_variant_overflow",
+        ssim(&pdf_png, &reference_png),
+    );
+}
+
 /// A uniform-green image node. Reference side holds a matching 2×2 green Skia
 /// raster; the emit side resolves the same bytes into a PDF image XObject.
 #[test]
