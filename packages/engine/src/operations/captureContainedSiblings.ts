@@ -2,6 +2,12 @@ import {
   canAcceptChildInGraph,
   getCreationDefinitionByType,
 } from '../nodes/typeConfig/accessors';
+import {
+  getNodeWorldCorners,
+  invertAffine,
+  mapAffinePoint,
+  nodeWorldAffine,
+} from '../geometry';
 import { getNodeAutoLayout } from '../layout';
 import type { NodeType } from '../nodes/types';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
@@ -33,11 +39,7 @@ export function resolveContainedSiblingCaptureActivation(
     : null;
 }
 
-/**
- * Freeze the eligible direct siblings below a newly drawn axis-aligned
- * container. CRY-110 deliberately handles ordinary axis-aligned candidates;
- * exact transformed-box containment is a separate extension.
- */
+/** Freeze the eligible direct siblings below a newly drawn container. */
 export function prepareContainedSiblingCapture(
   graph: SceneGraphLike,
   containerId: string,
@@ -62,32 +64,38 @@ export function prepareContainedSiblingCapture(
   const containerIndex = siblings.indexOf(containerId);
   if (containerIndex < 0) return null;
   const containerTransform = container.components.transform;
-  const minX = containerTransform.x - CONTAINMENT_TOLERANCE;
-  const minY = containerTransform.y - CONTAINMENT_TOLERANCE;
-  const maxX =
-    containerTransform.x + containerTransform.width + CONTAINMENT_TOLERANCE;
-  const maxY =
-    containerTransform.y + containerTransform.height + CONTAINMENT_TOLERANCE;
+  const containerWorldInverse = invertAffine(
+    nodeWorldAffine(graph, containerId),
+  );
+  const min = -CONTAINMENT_TOLERANCE;
+  const maxX = containerTransform.width + CONTAINMENT_TOLERANCE;
+  const maxY = containerTransform.height + CONTAINMENT_TOLERANCE;
   const children: PreparedSiblingReparent['children'][number][] = [];
 
   for (const siblingId of siblings.slice(0, containerIndex)) {
     const sibling = graph.getNode(siblingId);
     if (!sibling || sibling.components.appearance.locked) continue;
-    const transform = sibling.components.transform;
-    if (transform.rotation % 360 !== 0 || (transform.skew ?? 0) !== 0) continue;
+    const worldCorners = getNodeWorldCorners(graph, siblingId);
+    if (!worldCorners) continue;
+    const localCorners = worldCorners.map((corner) =>
+      mapAffinePoint(containerWorldInverse, corner),
+    );
     if (
-      transform.x < minX ||
-      transform.y < minY ||
-      transform.x + transform.width > maxX ||
-      transform.y + transform.height > maxY
-    ) {
+      localCorners.some(
+        ({ x, y }) => x < min || y < min || x > maxX || y > maxY,
+      )
+    )
       continue;
-    }
     if (!canAcceptChildInGraph(graph, container, sibling)) continue;
+    const oppositeCorners = [localCorners[0]!, localCorners[2]!] as const;
+    const transform = sibling.components.transform;
     children.push({
       id: siblingId,
-      localX: transform.x - containerTransform.x,
-      localY: transform.y - containerTransform.y,
+      localX:
+        (oppositeCorners[0].x + oppositeCorners[1].x) / 2 - transform.width / 2,
+      localY:
+        (oppositeCorners[0].y + oppositeCorners[1].y) / 2 -
+        transform.height / 2,
     });
   }
 
