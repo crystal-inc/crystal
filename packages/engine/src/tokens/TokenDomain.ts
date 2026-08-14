@@ -1,0 +1,86 @@
+import { deepFreeze } from '@repo/shared';
+import { COMPILED_TOKEN_REGISTRY } from './registry';
+import { isValidTokenValue } from './registryCompiler';
+import type {
+  PreparedToken,
+  PropertyTokenContract,
+  TokenDomain,
+  TokenDraft,
+  TokenInput,
+  TokenResolutionContext,
+  TokenResult,
+  TokenType,
+  TokenTypeSummary,
+  TokenValue,
+  TokenValueFor,
+} from './types';
+
+function cloneValue<Type extends TokenType>(
+  value: TokenValueFor<Type>,
+): TokenValueFor<Type> {
+  return structuredClone(value);
+}
+
+const summaries: readonly TokenTypeSummary[] = Object.freeze(
+  COMPILED_TOKEN_REGISTRY.definitions.map(
+    ({ defaultValue: _defaultValue, ...summary }) =>
+      deepFreeze(summary as TokenTypeSummary),
+  ),
+);
+
+class EngineTokenDomain implements TokenDomain {
+  readonly types = summaries;
+
+  create<Type extends TokenType>(type: Type): TokenDraft<Type> {
+    const definition = COMPILED_TOKEN_REGISTRY.byType.get(type);
+    if (!definition) {
+      return { type, value: null, complete: false };
+    }
+    const defaultValue = definition.defaultValue as
+      | TokenValueFor<Type>
+      | undefined;
+    if (!defaultValue) return { type, value: null, complete: false };
+    return { type, value: cloneValue(defaultValue), complete: true };
+  }
+
+  prepare<Type extends TokenType>(
+    input: TokenInput<Type>,
+    _context: TokenResolutionContext,
+  ): TokenResult<PreparedToken<Type>> {
+    if (input.value === null) {
+      return {
+        ok: false,
+        error: {
+          code: 'incomplete-draft',
+          type: input.type,
+          message: `Token type '${input.type}' requires a value`,
+        },
+      };
+    }
+    const definition = COMPILED_TOKEN_REGISTRY.byType.get(input.type);
+    if (
+      !definition ||
+      !isValidTokenValue(definition, input.value as TokenValue)
+    ) {
+      return {
+        ok: false,
+        error: {
+          code: 'invalid-source',
+          type: input.type,
+          message: `Invalid authored value for Token type '${input.type}'`,
+        },
+      };
+    }
+    return {
+      ok: true,
+      value: { type: input.type, value: cloneValue(input.value) },
+    };
+  }
+
+  forProperty(target: string): PropertyTokenContract | null {
+    const types = COMPILED_TOKEN_REGISTRY.byProperty.get(target);
+    return types ? { property: target, types } : null;
+  }
+}
+
+export const TOKEN_DOMAIN: TokenDomain = new EngineTokenDomain();

@@ -11,38 +11,14 @@ import type {
   VariableScope,
   VariableType,
 } from './types';
+import { COMPILED_TOKEN_REGISTRY } from '../tokens/registry';
 import {
   isCanonicalVariableScopeSelection,
   isScopeApplicableToType,
   isVariableScope,
 } from './scopes';
 
-const VARIABLE_TYPES = new Set<VariableType>([
-  'color',
-  'number',
-  'boolean',
-  'string',
-  'dimension',
-  'opacity',
-  'sizing',
-  'spacing',
-  'borderRadius',
-  'borderWidth',
-  'fontSize',
-  'lineHeight',
-  'letterSpacing',
-  'paragraphSpacing',
-  'paragraphIndent',
-  'fontFamily',
-  'fontWeight',
-  'textCase',
-  'textDecoration',
-  'asset',
-  'other',
-  'typography',
-  'boxShadow',
-  'border',
-]);
+const VARIABLE_TYPES = COMPILED_TOKEN_REGISTRY.byType;
 const RECORD_FIELDS = new Set([VAR_PATH, VAR_TYPE, VAR_DESCRIPTION, VAR_SCOPES, VAR_VALUE]);
 const TYPOGRAPHY_FIELDS = new Set([
   'fontFamily',

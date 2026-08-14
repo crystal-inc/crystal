@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import {
+  compileTokenTypeRegistry,
+  type TokenRegistryDefinition,
+} from '../../src/tokens/registryCompiler';
+
+const primitive = (
+  overrides: Partial<TokenRegistryDefinition> = {},
+): TokenRegistryDefinition => ({
+  type: 'number',
+  label: 'Number',
+  iconKey: 'number',
+  value: { kind: 'atomic', resolvedKind: 'number' },
+  authoring: {
+    kind: 'number-source',
+    units: ['unitless'],
+    functions: ['reference'],
+  },
+  appliesTo: ['geometry.rotation'],
+  defaultValue: { type: 'number', source: '0' },
+  standard: { dtcgType: 'number' },
+  ...overrides,
+});
+
+describe('compileTokenTypeRegistry', () => {
+  it('rejects missing and duplicate type registrations', () => {
+    expect(() =>
+      compileTokenTypeRegistry([primitive()], { requireAllTypes: true }),
+    ).toThrow(/missing Token type 'color'/);
+    expect(() => compileTokenTypeRegistry([primitive(), primitive()])).toThrow(
+      /duplicate Token type 'number'/,
+    );
+  });
+
+  it('rejects defaults that do not validate against the value schema', () => {
+    expect(() =>
+      compileTokenTypeRegistry([
+        primitive({ defaultValue: { type: 'number', source: 'nope' } }),
+      ]),
+    ).toThrow(/Token type 'number'.*defaultValue/);
+  });
+
+  it('rejects missing or incompatible Property contracts', () => {
+    expect(() =>
+      compileTokenTypeRegistry([primitive({ appliesTo: ['missing.target'] })]),
+    ).toThrow(
+      /Token type 'number'.*missing Property contract 'missing.target'/,
+    );
+    expect(() =>
+      compileTokenTypeRegistry([primitive({ appliesTo: ['fill.paint'] })]),
+    ).toThrow(/Token type 'number'.*Property contract 'fill.paint'.*color/);
+  });
+
+  it('rejects malformed composite fields and ambiguous standard mappings', () => {
+    expect(() =>
+      compileTokenTypeRegistry([
+        primitive({
+          type: 'typography',
+          value: {
+            kind: 'composite',
+            resolvedKind: 'typography',
+            cardinality: 'one',
+            fields: [{ key: 'fontSize', type: 'missing-type', required: true }],
+          },
+          authoring: { kind: 'fields', cardinality: 'one' },
+          appliesTo: [],
+          defaultValue: undefined,
+        }),
+      ]),
+    ).toThrow(
+      /Token type 'typography'.*field 'fontSize'.*missing Token type 'missing-type'/,
+    );
+
+    expect(() =>
+      compileTokenTypeRegistry([
+        primitive(),
+        primitive({
+          type: 'opacity',
+          label: 'Opacity',
+          defaultValue: { type: 'opacity', source: '0' },
+        }),
+      ]),
+    ).toThrow(/Standard mapping 'number'.*ambiguous/);
+  });
+});

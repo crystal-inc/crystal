@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import {
+  TOKEN_DOMAIN,
+  type TokenType,
+  type TokenTypeSummary,
+} from '@repo/engine/tokens';
+
+const EXPECTED_TYPES = [
+  'color',
+  'number',
+  'boolean',
+  'string',
+  'dimension',
+  'opacity',
+  'sizing',
+  'spacing',
+  'borderRadius',
+  'borderWidth',
+  'fontSize',
+  'lineHeight',
+  'letterSpacing',
+  'paragraphSpacing',
+  'paragraphIndent',
+  'fontFamily',
+  'fontWeight',
+  'textCase',
+  'textDecoration',
+  'asset',
+  'other',
+  'typography',
+  'boxShadow',
+  'border',
+] as const satisfies readonly TokenType[];
+
+describe('TokenDomain', () => {
+  it('exposes the complete concrete catalog once in stable product order', () => {
+    expect(TOKEN_DOMAIN.types.map(({ type }) => type)).toEqual(EXPECTED_TYPES);
+    expect(new Set(TOKEN_DOMAIN.types.map(({ type }) => type)).size).toBe(24);
+    expect(TOKEN_DOMAIN.types.every(({ label }) => label.length > 0)).toBe(
+      true,
+    );
+  });
+
+  it('creates a complete draft from the registry default and prepares it', () => {
+    const draft = TOKEN_DOMAIN.create('sizing');
+
+    expect(draft).toEqual({
+      type: 'sizing',
+      value: { type: 'sizing', source: '0' },
+      complete: true,
+    });
+    expect(TOKEN_DOMAIN.prepare(draft, {})).toEqual({
+      ok: true,
+      value: { type: 'sizing', value: { type: 'sizing', source: '0' } },
+    });
+  });
+
+  it('returns a structured error for an invalid authored value', () => {
+    expect(
+      TOKEN_DOMAIN.prepare(
+        { type: 'opacity', value: { type: 'opacity', source: 'not-a-number' } },
+        {},
+      ),
+    ).toEqual({
+      ok: false,
+      error: {
+        code: 'invalid-source',
+        type: 'opacity',
+        message: "Invalid authored value for Token type 'opacity'",
+      },
+    });
+
+    expect(
+      TOKEN_DOMAIN.prepare(
+        { type: 'textCase', value: { type: 'textCase', source: 'sideways' } },
+        {},
+      ).ok,
+    ).toBe(false);
+  });
+
+  it('derives Property compatibility from appliesTo', () => {
+    expect(TOKEN_DOMAIN.forProperty('geometry.width')?.types).toEqual([
+      'number',
+      'dimension',
+      'sizing',
+    ]);
+    expect(TOKEN_DOMAIN.forProperty('text.content')?.types).toEqual(['string']);
+    expect(TOKEN_DOMAIN.forProperty('unknown.property')).toBeNull();
+  });
+
+  it('provides renderer-neutral schemas composed from existing input kinds', () => {
+    const byType = new Map<TokenType, TokenTypeSummary>(
+      TOKEN_DOMAIN.types.map((summary) => [summary.type, summary]),
+    );
+
+    expect(byType.get('color')?.authoring).toEqual({ kind: 'color' });
+    expect(byType.get('sizing')?.authoring).toMatchObject({
+      kind: 'number-source',
+      units: ['unitless', 'px', 'rem', 'em', '%'],
+    });
+    expect(byType.get('boolean')?.authoring).toEqual({ kind: 'toggle' });
+    expect(byType.get('textCase')?.authoring).toEqual({
+      kind: 'select',
+      options: ['none', 'upper', 'lower', 'title', 'small-caps'],
+    });
+    expect(byType.get('typography')?.authoring).toMatchObject({
+      kind: 'fields',
+      cardinality: 'one',
+    });
+
+    const visit = (value: unknown): void => {
+      expect(typeof value).not.toBe('function');
+      if (Array.isArray(value)) {
+        value.forEach(visit);
+      } else if (value && typeof value === 'object') {
+        Object.values(value).forEach(visit);
+      }
+    };
+    TOKEN_DOMAIN.types.forEach(visit);
+  });
+});
