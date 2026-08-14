@@ -148,6 +148,10 @@ export class Undo {
       if (label) event.stackItem.meta.set('label', label);
       const popped = (this.manager as unknown as ManagerInternals)
         .currStackItem as NativeUndoStackItem | null;
+      const historyOrigin = popped?.meta.get('origin');
+      if (historyOrigin !== undefined) {
+        event.stackItem.meta.set('origin', historyOrigin);
+      }
       const sidecar = popped ? this.sidecars.get(popped) : undefined;
       if (sidecar) {
         const nextItem = event.stackItem as NativeUndoStackItem;
