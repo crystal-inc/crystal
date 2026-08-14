@@ -6,6 +6,10 @@ import {
 } from "@repo/engine/nodes";
 import { COLLECTION_KEYS, type CollectionKey } from "@repo/engine/scene";
 import {
+  isNumericPropertySourceTarget,
+  preparePropertySource,
+} from "@repo/engine/tokens";
+import {
   canBindVariable,
   findReferences,
   forEachSource,
@@ -910,6 +914,36 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           index,
         );
         validateResolvedBindingValue(operation.binding.target, resolved, index);
+        if (isNumericPropertySourceTarget(operation.binding.target)) {
+          const source = preparePropertySource({
+            sceneTarget: { kind: "node", nodeId: operation.nodeId },
+            bindingTarget: operation.binding.target,
+            authoredSource: `{${operation.binding.path}}`,
+            tokenSnapshot: {
+              values: new Map(
+                [...availableVariables].map(([path, entry]) => [
+                  path,
+                  entry.value,
+                ]),
+              ),
+            },
+            environment: { baseFontSize: store.getBaseFontSize() },
+            currentNode: target,
+          });
+          if (!source.ok) {
+            throw new CandidateSemanticError(
+              "invalid-operation",
+              index,
+              source.error.message,
+            );
+          }
+          preparedBindings.set(index, {
+            kind: "numeric-property-source",
+            source: source.value,
+          });
+          operationNativeIds.push([operation.nodeId]);
+          break;
+        }
         // The engine's projection is type-agnostic: a resolved number becomes a
         // `px` dimension literal. `narrowNumber` unwraps that to the same value
         // a `fontWeight` literal would carry, and `canBindVariable` (checked
@@ -924,6 +958,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           );
         }
         preparedBindings.set(index, {
+          kind: "scalar-variable",
           variable: structuredClone(variable),
           literal: structuredClone(literal),
         });

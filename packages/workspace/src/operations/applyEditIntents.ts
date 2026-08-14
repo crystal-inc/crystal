@@ -34,7 +34,15 @@ export function applyEditIntents(
   mutation: WorkspaceMutationContext,
   input: ApplyEditIntentsInput,
 ): readonly PlannedEditIntent[] {
-  const graph = mutation.scene(input.pageId);
+  return applyEditIntentsToGraph(doc, mutation.scene(input.pageId), input);
+}
+
+/** @internal Shared executor for already-authorized Workspace operation paths. */
+export function applyEditIntentsToGraph(
+  doc: WorkspaceDoc,
+  graph: SceneGraphLike,
+  input: ApplyEditIntentsInput,
+): readonly PlannedEditIntent[] {
   const result = planEditIntents(
     {
       pageId: input.pageId,
