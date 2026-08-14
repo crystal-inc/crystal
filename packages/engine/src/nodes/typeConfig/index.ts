@@ -15,6 +15,8 @@ export {
   getCreationDefinitionByType,
   parseNodeCreationContent,
   resolveCreationPropertiesForType,
+  snapshotCreationPropertiesForNode,
+  snapshotCreationPropertiesForType,
   getWrappingDefinitionByType,
   getEditingConfig,
   getEditingConfigByType,
@@ -32,7 +34,7 @@ export {
   canNodeTypeCarryComponent,
 } from './accessors';
 
-export { NODE_TYPES } from './nodeDefinitions';
+export { NODE_TYPE_DEFINITIONS, NODE_TYPES } from './nodeDefinitions';
 
 export type {
   AccessibilityConfig,
@@ -45,24 +47,30 @@ export type {
   SelectionConfig,
   SelectionVisualState,
   CreationDefinition,
+  CreationPropertyViewportBoxClickSize,
   CreationPropertyFieldDefinition,
   CreationPropertyFieldDefinitions,
+  CreationSize,
   DirectCreationInteraction,
   NodeTypeDefinition,
   NodeTypeDefinitionMap,
+  ResponsiveViewportBoxClickSize,
   ValidatorContext,
   ValidatorFn,
+  ViewportBoxClickSize,
 } from './types';
 
 export type {
   CreationPropertiesByNodeType,
   CreationPropertiesFor,
+  CreationPropertyCapture,
   CreationPropertyMemoryByNodeType,
   CreationPropertyMemoryFor,
   NodeCreationContentByType,
   NodeCreationContentDefinition,
   NodeDefaultsContext,
   NodeDefaultsDefinition,
+  NodeCreationPropertySnapshot,
   NodeTypeWithCreationContent,
   NodeTypeWithoutCreationContent,
   SessionStickyPropertyMemory,

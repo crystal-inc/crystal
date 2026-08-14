@@ -39,12 +39,6 @@ const CREATION_SPECS = [
     ["lowerThreshold", "wideShortWindow"],
   ],
   [
-    "create-frame.e2e.ts",
-    "CMN-CREATE-005 — Frame",
-    "frame",
-    ["lowerClamp", "panelsClosed"],
-  ],
-  [
     "create-section.e2e.ts",
     "CMN-CREATE-006 — Section",
     "section",
@@ -93,6 +87,42 @@ test("every shape owns one stable spec that delegates to the shared runner", () 
       );
     }
   }
+});
+
+test("frame owns a dedicated sticky-size creation spec", () => {
+  const source = readFileSync(
+    e2eSpec("specs/editor/creation/create-frame.e2e.ts"),
+    "utf8",
+  );
+
+  assert.match(source, /a fresh click creates the baseline 100 × 100 frame/);
+  assert.match(
+    source,
+    /a preset size survives deselection and becomes the next click-created size/,
+  );
+  assert.doesNotMatch(source, /runShapeCreationScenario/);
+});
+
+test("creation documentation describes the dedicated frame contract", () => {
+  const workspaceReadme = readFileSync(
+    new URL("../../README.md", import.meta.url),
+    "utf8",
+  );
+  const catalogue = readFileSync(
+    e2eSpec("specs/README.md"),
+    "utf8",
+  );
+
+  assert.match(
+    workspaceReadme,
+    /`smoke` runs the dedicated two-case Frame sticky-size creation contract/,
+  );
+  assert.doesNotMatch(workspaceReadme, /complete 12-case Frame creation contract/);
+  assert.match(
+    catalogue,
+    /The shared runner defines a 12-case creation matrix for ordinary shapes and\s+containers/,
+  );
+  assert.doesNotMatch(catalogue, /Each spec runs the same 12-case contract/);
 });
 
 test("the shared runner executes each spec's assigned shape cases", () => {

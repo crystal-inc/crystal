@@ -104,7 +104,7 @@ export function defineNodeTypeWithoutCreationProperties<
   Type extends NodeTypeWithoutCreationProperties,
 >(
   defaults: NodeDefaultsDefinition<Type>,
-  interaction: DirectCreationInteraction,
+  interaction: DirectCreationInteraction<Type>,
   overrides: DeepPartial<BaseNodeTypeDefinition> = {},
 ): NodeTypeDefinition<Type> {
   return defineNodeType(

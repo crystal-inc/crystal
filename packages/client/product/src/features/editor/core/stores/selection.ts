@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
-import { captureCanvasTextCreationProperties } from '@/features/editor/core/text-creation-properties/captureCurrentTextCreationProperties';
+import { captureCurrentCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import {
   createSceneSelection,
   removeSceneSelectionTarget,
@@ -51,12 +51,12 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
       }
       return { selection: createSceneSelection([target]) };
     });
-    captureCanvasTextCreationProperties(sceneSelectionTargets(get().selection));
+    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
   setSelection: (targets) => {
     const selection = createSceneSelection(targets);
     set({ selection });
-    captureCanvasTextCreationProperties(sceneSelectionTargets(selection));
+    captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
   restoreSelection: (snapshot) => {
     set({ selection: restoreSceneSelection(snapshot) });
@@ -66,20 +66,20 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
     set((state) => ({
       selection: removeSceneSelectionTarget(state.selection, target),
     }));
-    captureCanvasTextCreationProperties(sceneSelectionTargets(get().selection));
+    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
 
   clearSelection: () => {
     const selection = createSceneSelection();
     set({ selection });
-    captureCanvasTextCreationProperties(sceneSelectionTargets(selection));
+    captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
 
   toggleSelect: (target) => {
     set((state) => ({
       selection: toggleSceneSelectionTarget(state.selection, target),
     }));
-    captureCanvasTextCreationProperties(sceneSelectionTargets(get().selection));
+    captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
 
   setHovered: (target) =>
