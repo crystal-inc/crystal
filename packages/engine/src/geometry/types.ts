@@ -3,6 +3,11 @@ export interface Point {
   y: number;
 }
 
+/** Whether both coordinates of a point are finite. */
+export function isFinitePoint(point: Point): boolean {
+  return Number.isFinite(point.x) && Number.isFinite(point.y);
+}
+
 export interface Bounds {
   x: number;
   y: number;
@@ -25,18 +30,18 @@ export interface FitBoundsOptions {
   minScale?: number;
 }
 
+/**
+ * A node's box placed in world space — see {@link getWorldTransform} for what
+ * each field means and why `x`/`y` are the box origin rather than a mapped
+ * point. `rotation` and `skew` are in degrees and describe the WORLD
+ * orientation, so a consumer must not pair either with the node's LOCAL value
+ * for the other.
+ */
 export interface WorldTransform extends Point {
   rotation: number;
+  skew: number;
   scaleX: number;
   scaleY: number;
-}
-
-export interface TransformSnapshot {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  rotation: number;
 }
 
 export type HandlePosition =
@@ -48,13 +53,3 @@ export type HandlePosition =
   | 's'
   | 'sw'
   | 'w';
-
-export interface ResizeModifiers {
-  shift: boolean;
-  alt: boolean;
-}
-
-export interface ScaleModifiers {
-  shift: boolean;
-  alt: boolean;
-}

@@ -2,13 +2,13 @@ import { fc, it } from '@fast-check/vitest';
 import { sha256Bytes } from '@repo/shared';
 import { expect, vi } from 'vitest';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { ExportChannel } from '../../../src/render-core/readback/ExportChannel';
 import {
   createSceneRasterizerForTesting as createProductionSceneRasterizerForTesting,
   type SceneRasterizerV1,
 } from '../../../src/render-core/createSceneRasterizer';
 import type {
   SceneRasterizerApplySnapshotInputV1,
+  SceneRasterizerExportChannelV1,
   SceneRasterizerHostFactoryV1,
   SceneRasterizerHostSessionV1,
 } from '../../../src/render-core/candidateRenderHost';
@@ -124,7 +124,7 @@ function deterministicDependencies(): TestDependencies {
             ok: true,
             bytes: textEncoder.encode(rootId),
             report: { outcomes: [{ kind: 'vector', nodeId: rootId }] },
-          })) satisfies ExportChannel['exportNode'],
+          })) satisfies SceneRasterizerExportChannelV1['exportNode'],
         },
         composePng: (roots, viewport) => ({
           pngBytes: Uint8Array.from([
@@ -255,7 +255,7 @@ it.prop([cumulativeRootPngBudgetArb], { numRuns: 48 })(
                 bytes: new Uint8Array(byteLengths[index]!),
                 report: { outcomes: [] },
               };
-            }) satisfies ExportChannel['exportNode'],
+            }) satisfies SceneRasterizerExportChannelV1['exportNode'],
           },
           composePng,
         },
@@ -355,7 +355,7 @@ it.prop([cancellationStageArb, selectedRootOrderArb, fc.nat()], {
             return stage === 'export' && current === targetExport
               ? abortBeforeResolve(value)
               : value;
-          }) satisfies ExportChannel['exportNode'],
+          }) satisfies SceneRasterizerExportChannelV1['exportNode'],
         },
         composePng: () => {
           composeCount += 1;
@@ -578,7 +578,7 @@ it.prop([deadlineStageArb], { numRuns: 36 })(
     const overrun = (candidate: typeof stage) => {
       if (stage === candidate) clock = 6;
     };
-    const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
       overrun('export');
       return { ok: true, bytes: new Uint8Array([1]), report: { outcomes: [] } };
     });
@@ -791,7 +791,7 @@ it.prop([malformedHostSurfaceArb], { numRuns: 60 })(
       );
     }
 
-    const exportNode = vi.fn<ExportChannel['exportNode']>(
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(
       () => exportResult as never,
     );
     const composePng = vi.fn(() => composeResult as never);
@@ -853,7 +853,7 @@ it.prop([asyncDeadlineStageArb, lateSettlementArb], { numRuns: 30 })(
                   ok: true,
                   bytes: new Uint8Array([1]),
                   report: { outcomes: [] },
-                }) satisfies ExportChannel['exportNode'],
+                }) satisfies SceneRasterizerExportChannelV1['exportNode'],
         },
         composePng: () => {
           composeCount += 1;
@@ -950,7 +950,7 @@ it.prop(
   async (failureStage, rootIds, generatedIndex) => {
     const failedExport = generatedIndex % rootIds.length;
     let exportCount = 0;
-    const exportNode = vi.fn<ExportChannel['exportNode']>(() => {
+    const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>(() => {
       const current = exportCount++;
       return failureStage === 'export' && current === failedExport
         ? {

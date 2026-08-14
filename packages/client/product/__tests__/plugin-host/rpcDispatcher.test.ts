@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionBackend } from '@glaze/universal-plugin/session';
-import type { InstalledPluginArtifact } from '@glaze/plugin-runtime';
+import type { InstalledPluginArtifact, JsonValue } from '@glaze/plugin-runtime';
 import { createPluginRpcDispatcher } from '@/features/plugin-host/core/rpcDispatcher';
 
 const artifact = { pluginId: 'plugin.rpc-test' } as InstalledPluginArtifact;
@@ -148,12 +148,14 @@ describe('createPluginRpcDispatcher', () => {
       prepareUi: vi.fn(),
     });
 
-    for (const params of [
+    const malformed: readonly JsonValue[] = [
       { html: '<script>host()</script>' },
       { width: 0 },
       { height: 2049 },
       { visible: 'yes' },
-    ]) {
+    ];
+
+    for (const params of malformed) {
       await expect(dispatch('ui.open', params)).rejects.toMatchObject({ kind: 'InvalidRequest' });
     }
   });

@@ -12,6 +12,7 @@ import type {
 } from './types/paint';
 import type { Fill } from './types/fill';
 import type { Stroke } from './types/stroke';
+import type { Effect } from './types/effect';
 import type { ImageAdjustments } from './types/imageAdjustments';
 import { sideValueEqual } from '@repo/shared';
 
@@ -148,7 +149,35 @@ export function equalStroke(a: Stroke, b: Stroke): boolean {
   return equalPaint(a.paint, b.paint);
 }
 
-function equalDashPattern(a: readonly number[] | undefined, b: readonly number[] | undefined): boolean {
+/** Structural equality on an effect's rendered fields. `referenceId` is an
+ * external handle, so it does not participate in visible identity. */
+export function equalEffect(a: Effect, b: Effect): boolean {
+  if (a.type !== b.type) return false;
+  if (a.visible !== b.visible) return false;
+  if (a.radius !== b.radius) return false;
+  if ((a.spread ?? 0) !== (b.spread ?? 0)) return false;
+  if ((a.blendMode ?? 'normal') !== (b.blendMode ?? 'normal')) return false;
+  if (!equalOptionalRGBA(a.color, b.color)) return false;
+  return equalOptionalPoint(a.offset, b.offset);
+}
+
+function equalOptionalRGBA(a: RGBA | undefined, b: RGBA | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return equalRGBA(a, b);
+}
+
+function equalOptionalPoint(
+  a: { x: number; y: number } | undefined,
+  b: { x: number; y: number } | undefined,
+): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return equalPoint(a, b);
+}
+
+function equalDashPattern(
+  a: readonly number[] | undefined,
+  b: readonly number[] | undefined,
+): boolean {
   const al = a?.length ?? 0;
   const bl = b?.length ?? 0;
   if (al !== bl) return false;

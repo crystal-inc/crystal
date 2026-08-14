@@ -2,21 +2,27 @@
  * NodeDragInteraction — OVERLAY model (read-only-core compatible).
  *
  * The drag drives presence (translation) + LocalScene (structure) during the
- * gesture and commits ONCE on pointerup. The graph is NEVER mutated mid-drag
- * (the alt-dup duplication is the one exception — a real, independently-undoable
- * creation at threshold-cross). These tests pin every migrated behaviour:
+ * gesture and commits ONCE on pointerup. The graph is NEVER mutated mid-drag;
+ * Alt-drag copies remain LocalScene ghosts until that terminal commit. These
+ * tests pin every migrated behaviour:
  *
  *   - translation → presence override per move (single + multi-select)
  *   - reparent on dwell → owned local projection (no graph write)
  *   - reorder in auto-layout → owned local projection
- *   - alt-duplicate → real copies created once, then dragged via overlay
+ *   - alt-duplicate → transient copies dragged via overlay, then materialized
  *   - pointerup → exactly one labeled `commit`, applying transform + reparent
  *   - pointercancel → no commit, overlays cleared, graph untouched
  *   - snap → feeds the presence override (not a graph write)
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import {
+  createStandaloneSceneGraph,
+  createTestSceneGraphsByPage,
+} from '@repo/engine/testing';
+import {
+  createNode,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+} from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
@@ -24,13 +30,22 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
+import {
+  emptyComponentIndex,
+  nodeIdsFromTargets,
+  nodeSelection,
+} from '../_sceneSelection';
 
 interface Recording {
   commits: { label: string }[];
   commitEphemeralCount: number;
 }
 
-function makeProvider(graph: SceneGraph, selectedIds: Set<string>, rec: Recording): CanvasStateProvider {
+function makeProvider(
+  graph: SceneGraph,
+  selectedIds: Set<string>,
+  rec: Recording,
+): CanvasStateProvider {
   const noop = () => {};
   return {
     getScene: () => ({
@@ -38,23 +53,23 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>, rec: Recordin
       rootIds: graph.getRootIds(),
     }),
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getComponentIndex: () => emptyComponentIndex,
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
       theme: 'light',
       dotColor: 0,
       background: 0,
-      primaryColor: 0x0066ff,
       selectionColor: 0x0066ff,
       backgroundPattern: 'dots',
       canvasColor: '#fff',
     }),
     getEditingPathId: () => null,
+    getCreationProperties: ((type) =>
+      type === 'text'
+        ? DEFAULT_TEXT_CREATION_PROPERTIES
+        : null) as CanvasStateProvider['getCreationProperties'],
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
     getLocks: () => ({
@@ -67,29 +82,33 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>, rec: Recordin
     reorderChildren: (p, o) => graph.reorderChildren(p, o),
     updateNode: (id, partial) => graph.updateNode(id, partial),
     updateComponent: (id, k, partial) => graph.updateComponent(id, k, partial),
-    updateCollectionItem: (id, c, i, partial) => graph.updateCollectionItem(id, c, i, partial),
-    insertCollectionItem: (id, c, item, i) => graph.insertCollectionItem(id, c, item, i),
+    updateCollectionItem: (id, c, i, partial) =>
+      graph.updateCollectionItem(id, c, i, partial),
+    insertCollectionItem: (id, c, item, i) =>
+      graph.insertCollectionItem(id, c, item, i),
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: (label, fn) => {
       rec.commits.push({ label });
-      fn(graph);
+      fn(graph, createTestSceneGraphsByPage(graph, 'page-1'));
       return Promise.resolve();
     },
+    commitEditIntents: async () => undefined,
     commitEphemeral: (fn) => {
       rec.commitEphemeralCount++;
       fn();
     },
-    select: vi.fn((ids: string[]) => {
+    select: vi.fn((targets) => {
       selectedIds.clear();
-      for (const id of ids) selectedIds.add(id);
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
     }),
-    deselect: vi.fn((id: string) => {
-      selectedIds.delete(id);
+    deselect: vi.fn((target) => {
+      if (target.kind === 'node') selectedIds.delete(target.nodeId);
     }),
-    toggleSelect: vi.fn((id: string) => {
-      if (selectedIds.has(id)) selectedIds.delete(id);
-      else selectedIds.add(id);
+    toggleSelect: vi.fn((target) => {
+      if (target.kind !== 'node') return;
+      if (selectedIds.has(target.nodeId)) selectedIds.delete(target.nodeId);
+      else selectedIds.add(target.nodeId);
     }),
     clearSelection: vi.fn(() => {
       selectedIds.clear();
@@ -181,6 +200,7 @@ function setup(
     withFrame?: boolean;
     second?: boolean;
     autoLayout?: boolean;
+    nodeType?: 'rect' | 'text';
     select: string[];
   } = { select: ['r1'] },
 ): Setup {
@@ -189,7 +209,7 @@ function setup(
   if (opts.autoLayout) {
     // Horizontal auto-layout frame with two children laid left→right.
     const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 400, height: 200 },
+      transform: { x: 0, y: 0, width: 400, height: 200, rotation: 0 },
     });
     graph.addNode({ ...frame, id: 'al' });
     graph.updateComponent('al', 'children', {
@@ -208,7 +228,7 @@ function setup(
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 0, y: 0, width: 100, height: 100 },
+          transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
         }),
         id: 'c1',
       },
@@ -217,7 +237,7 @@ function setup(
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 110, y: 0, width: 100, height: 100 },
+          transform: { x: 110, y: 0, width: 100, height: 100, rotation: 0 },
         }),
         id: 'c2',
       },
@@ -226,7 +246,7 @@ function setup(
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 220, y: 0, width: 100, height: 100 },
+          transform: { x: 220, y: 0, width: 100, height: 100, rotation: 0 },
         }),
         id: 'c3',
       },
@@ -234,15 +254,15 @@ function setup(
     );
   } else {
     graph.addNode({
-      ...createNode('rect', {
-        transform: { x: 10, y: 10, width: 100, height: 100 },
+      ...createNode(opts.nodeType ?? 'rect', {
+        transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 },
       }),
       id: 'r1',
     });
     if (opts.second) {
       graph.addNode({
         ...createNode('rect', {
-          transform: { x: 200, y: 10, width: 100, height: 100 },
+          transform: { x: 200, y: 10, width: 100, height: 100, rotation: 0 },
         }),
         id: 'r2',
       });
@@ -251,7 +271,7 @@ function setup(
       // A frame well away from r1's start so dwell enters it deliberately.
       graph.addNode({
         ...createNode('frame', {
-          transform: { x: 400, y: 0, width: 300, height: 300 },
+          transform: { x: 400, y: 0, width: 300, height: 300, rotation: 0 },
         }),
         id: 'f1',
       });
@@ -283,7 +303,10 @@ function setup(
       onKeyup: vi.fn(() => () => {}),
     } as unknown,
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
-    getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+    getPlugin: (name: string) =>
+      name === 'snap'
+        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        : undefined,
     requestRender: vi.fn(),
     textEditing: null,
     worldTransformCache: new WorldTransformCache(),
@@ -305,7 +328,11 @@ function setup(
   };
 }
 
-function pdown(x: number, y: number, opts: { altKey?: boolean; shiftKey?: boolean } = {}): PointerEvent {
+function pdown(
+  x: number,
+  y: number,
+  opts: { altKey?: boolean; shiftKey?: boolean } = {},
+): PointerEvent {
   return new PointerEvent('pointerdown', {
     clientX: x,
     clientY: y,
@@ -315,7 +342,11 @@ function pdown(x: number, y: number, opts: { altKey?: boolean; shiftKey?: boolea
     shiftKey: opts.shiftKey,
   });
 }
-function pmove(x: number, y: number, opts: { metaKey?: boolean } = {}): PointerEvent {
+function pmove(
+  x: number,
+  y: number,
+  opts: { metaKey?: boolean } = {},
+): PointerEvent {
   return new PointerEvent('pointermove', {
     clientX: x,
     clientY: y,
@@ -331,13 +362,42 @@ function pcancel(): PointerEvent {
 }
 
 describe('NodeDragInteraction — translation via presence', () => {
+  it.each([
+    { name: 'the grabbed node', selected: ['r1'], locked: 'r1' },
+    {
+      name: 'another member of the selection',
+      selected: ['r1', 'r2'],
+      locked: 'r2',
+    },
+  ])('does not start when $name is locked', ({ selected, locked }) => {
+    const { drag, graph, presence, rec, canvasRect } = setup({
+      second: selected.length > 1,
+      select: selected,
+    });
+    graph.updateComponent(locked, 'appearance', { locked: true });
+
+    expect(
+      drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect),
+    ).toBe(false);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+
+    expect(presence.current).toBeNull();
+    expect(rec.commits).toHaveLength(0);
+    expect(graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+  });
+
   it('a single-node drag writes a local presence override, NOT the graph', () => {
     const { drag, graph, presence, rec, canvasRect } = setup({
       select: ['r1'],
     });
 
     // Grab r1's interior (it's selected → grabbable from anywhere inside).
-    expect(drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect)).toBe(true);
+    expect(
+      drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect),
+    ).toBe(true);
     // Drag by (+40, +30). Cursor world == client at scale 1.
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
 
@@ -418,14 +478,14 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     // (world (310,10)).
     graph.addNode({
       ...createNode('frame', {
-        transform: { x: 300, y: 0, width: 300, height: 300 },
+        transform: { x: 300, y: 0, width: 300, height: 300, rotation: 0 },
       }),
       id: 'fA',
     });
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 10, y: 10, width: 80, height: 80 },
+          transform: { x: 10, y: 10, width: 80, height: 80, rotation: 0 },
         }),
         id: 'child',
       },
@@ -450,7 +510,10 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
         onKeyup: vi.fn(() => () => {}),
       },
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
-      getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+      getPlugin: (name: string) =>
+        name === 'snap'
+          ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+          : undefined,
       requestRender: vi.fn(),
       textEditing: null,
       worldTransformCache: new WorldTransformCache(),
@@ -495,14 +558,14 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     // A group cannot exist empty, so dragging its only child out must remove it.
     graph.addNode({
       ...createNode('group', {
-        transform: { x: 300, y: 0, width: 300, height: 300 },
+        transform: { x: 300, y: 0, width: 300, height: 300, rotation: 0 },
       }),
       id: 'g1',
     });
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 10, y: 10, width: 80, height: 80 },
+          transform: { x: 10, y: 10, width: 80, height: 80, rotation: 0 },
         }),
         id: 'child',
       },
@@ -527,7 +590,10 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
         onKeyup: vi.fn(() => () => {}),
       },
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
-      getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+      getPlugin: (name: string) =>
+        name === 'snap'
+          ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+          : undefined,
       requestRender: vi.fn(),
       textEditing: null,
       worldTransformCache: new WorldTransformCache(),
@@ -560,6 +626,38 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
 });
 
 describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => {
+  it('Alt-drag multi-selection commits the merged preview order', async () => {
+    const { drag, localScene, graph, rec, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1', 'c2'],
+    });
+
+    drag.onPointerDown(
+      pdown(50, 50, { altKey: true }),
+      { x: 50, y: 50 },
+      canvasRect,
+    );
+    // Cross the duplication threshold, then move the primary copy beyond the
+    // secondary copy. The merged preview reverses their preparation order.
+    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
+    drag.onPointerMove(pmove(500, 60), { x: 500, y: 60 }, canvasRect);
+
+    const stagedIds = [...localScene.ghostIds()];
+    expect(stagedIds).toHaveLength(2);
+    const previewOrder = localScene
+      .getEffectiveChildEntries('al')
+      .map(({ id }) => id);
+    expect(previewOrder.filter((id) => stagedIds.includes(id))).toEqual([
+      stagedIds[1],
+      stagedIds[0],
+    ]);
+
+    await drag.onPointerUp(pup());
+
+    expect(graph.getChildIds('al')).toEqual(previewOrder);
+    expect(rec.commits).toEqual([{ label: 'Move' }]);
+  });
+
   it('dragging a child past a sibling midpoint writes the owned local projection', () => {
     const { drag, localScene, graph, canvasRect } = setup({
       autoLayout: true,
@@ -667,7 +765,9 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
 
     // Grab r1 but never move — a pure select. `beginDrag` arms moveState on
     // pointerdown for any hit node, so this exercises the zero-distance guard.
-    expect(drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect)).toBe(true);
+    expect(
+      drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect),
+    ).toBe(true);
     await drag.onPointerUp(pup());
 
     // NO commit: writing the node's unchanged transform would be a CRDT no-op that
@@ -705,24 +805,96 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
 });
 
 describe('NodeDragInteraction — alt-duplicate', () => {
-  it('alt-drag creates a real copy at threshold then drags it via overlay', () => {
-    const { drag, graph, presence, canvasRect } = setup({ select: ['r1'] });
+  it('Alt-drags text through a transient ghost and materializes an independent document', async () => {
+    const { drag, graph, localScene, rec, canvasRect } = setup({
+      select: ['r1'],
+      nodeType: 'text',
+    });
     const before = graph.getRootIds().length;
 
-    drag.onPointerDown(pdown(50, 50, { altKey: true }), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerDown(
+      pdown(50, 50, { altKey: true }),
+      { x: 50, y: 50 },
+      canvasRect,
+    );
+    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
+
+    const copyId = [...localScene.ghostIds()].find((id) => id !== 'r1')!;
+    expect([...localScene.ghostIds()]).toHaveLength(1);
+    expect(graph.getRootIds()).toHaveLength(before);
+
+    drag.onPointerMove(pmove(90, 90), { x: 90, y: 90 }, canvasRect);
+    await drag.onPointerUp(pup());
+
+    expect(rec.commits).toEqual([{ label: 'Move' }]);
+    expect(graph.getNode(copyId)?.components.text).toBeDefined();
+    expect(graph.getNode(copyId)!.components.text!.doc).not.toBe(
+      graph.getNode('r1')!.components.text!.doc,
+    );
+  });
+
+  it('discards an Alt-drag copy returned to its staged start without a commit', async () => {
+    const { drag, graph, localScene, presence, selectedIds, rec, canvasRect } =
+      setup({ select: ['r1'] });
+    const before = new Map(
+      [...graph.getAllNodes()].map(([id, node]) => [id, structuredClone(node)]),
+    );
+
+    drag.onPointerDown(
+      pdown(50, 50, { altKey: true }),
+      { x: 50, y: 50 },
+      canvasRect,
+    );
+    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
+    drag.onPointerMove(pmove(100, 100), { x: 100, y: 100 }, canvasRect);
+    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
+
+    expect([...localScene.ghostIds()]).toHaveLength(1);
+    await drag.onPointerUp(pup());
+
+    expect(graph.getAllNodes()).toEqual(before);
+    expect(selectedIds).toEqual(new Set(['r1']));
+    expect([...localScene.ghostIds()]).toHaveLength(0);
+    expect(localScene.isEmpty()).toBe(true);
+    expect(presence.current).toBeNull();
+    expect(rec.commits).toHaveLength(0);
+    expect(rec.commitEphemeralCount).toBe(0);
+  });
+
+  it('alt-drag previews a transient copy and materializes it on pointerup', async () => {
+    const { drag, graph, localScene, presence, rec, canvasRect } = setup({
+      select: ['r1'],
+    });
+    const before = graph.getRootIds().length;
+
+    drag.onPointerDown(
+      pdown(50, 50, { altKey: true }),
+      { x: 50, y: 50 },
+      canvasRect,
+    );
     // First move crosses the threshold → duplication consumed, drag target swaps.
     drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
     // Second move drags the copy.
     drag.onPointerMove(pmove(90, 90), { x: 90, y: 90 }, canvasRect);
 
-    // A real duplicate exists in the graph (count grew by one).
-    expect(graph.getRootIds().length).toBe(before + 1);
+    // Threshold-cross is projection-only; the document is still untouched.
+    expect(graph.getRootIds().length).toBe(before);
 
     // Presence now overrides the COPY (the new primary), not the original.
-    const copyId = graph.getRootIds().find((id) => id !== 'r1')!;
+    const copyId = [...localScene.ghostIds()].find((id) => id !== 'r1')!;
     expect(presence.current!.overrides.has(copyId)).toBe(true);
     // Original stays put in the graph.
     expect(graph.getNode('r1')!.components.transform.x).toBe(10);
+
+    await drag.onPointerUp(pup());
+
+    expect(rec.commits).toEqual([{ label: 'Move' }]);
+    expect(graph.getRootIds().length).toBe(before + 1);
+    expect(graph.getNode(copyId)?.components.transform).toMatchObject({
+      x: 40,
+      y: 40,
+    });
+    expect(localScene.isEmpty()).toBe(true);
   });
 });
 

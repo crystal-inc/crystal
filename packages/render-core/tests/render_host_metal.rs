@@ -4,8 +4,7 @@
 //! green. Grown further in Task 7 (the on-screen present loop).
 
 use render_core::native_api::{
-    BuiltTarget, FrameTarget, HostConfig, HostDead, OffscreenTarget, RenderDrivePolicy, RenderHost,
-    RenderSettleError, RenderSettleStatus,
+    BuiltTarget, HostConfig, HostDead, OffscreenTarget, RenderDrivePolicy, RenderHost,
 };
 use render_core::platform::metal;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
@@ -128,7 +127,7 @@ fn spawn_offscreen_host() -> Option<RenderHost> {
 
 #[test]
 fn host_spawns_renders_and_shuts_down() {
-    let Some(mut host) = spawn_offscreen_host() else {
+    let Some(host) = spawn_offscreen_host() else {
         eprintln!("host_spawns_renders_and_shuts_down: no Metal device; skipping");
         return;
     };
@@ -167,7 +166,7 @@ impl render_core::native_api::FrameTarget for FlakyOffscreenTarget {
 fn host_retries_first_frame_after_a_missing_drawable() {
     let attempts = Arc::new(AtomicUsize::new(0));
     let target_attempts = Arc::clone(&attempts);
-    let Ok(mut host) = RenderHost::spawn(
+    let Ok(host) = RenderHost::spawn(
         move || {
             let (ctx, screen) = metal::offscreen_pair(SIZE, SIZE)?;
             Some(BuiltTarget {
@@ -220,135 +219,6 @@ fn spawn_failure_reports_error() {
     assert!(err.is_err());
 }
 
-fn spawn_explicit_offscreen_host() -> Option<RenderHost> {
-    metal::offscreen_pair(1, 1)?;
-    RenderHost::spawn(
-        || OffscreenTarget::build_metal(SIZE, SIZE),
-        HostConfig {
-            viewport: viewport(SIZE as f32, SIZE as f32),
-            budget: None,
-            frame_budget_ms: 16.0,
-            render_drive: RenderDrivePolicy::Explicit,
-        },
-    )
-    .ok()
-}
-
-struct PanickingTarget;
-
-impl FrameTarget for PanickingTarget {
-    fn begin_frame(
-        &mut self,
-        _ctx: &mut skia_safe::gpu::DirectContext,
-        _state: &mut RenderState,
-    ) -> bool {
-        panic!("injected frame panic");
-    }
-
-    fn end_frame(&mut self, _ctx: &mut skia_safe::gpu::DirectContext) {}
-}
-
-fn spawn_panicking_explicit_offscreen_host() -> Option<RenderHost> {
-    RenderHost::spawn(
-        || {
-            let built = OffscreenTarget::build_metal(SIZE, SIZE)?;
-            Some(BuiltTarget {
-                target: Box::new(PanickingTarget),
-                ..built
-            })
-        },
-        HostConfig {
-            viewport: viewport(SIZE as f32, SIZE as f32),
-            budget: None,
-            frame_budget_ms: 16.0,
-            render_drive: RenderDrivePolicy::Explicit,
-        },
-    )
-    .ok()
-}
-
-#[test]
-fn explicit_host_requires_bounded_wait_and_exposes_geometry_without_hidden_render() {
-    let Some(mut host) = spawn_explicit_offscreen_host() else {
-        eprintln!("explicit_host_requires_bounded_wait: no Metal device; skipping");
-        return;
-    };
-    let (delta, id) = render_core::testing::tiny_scene_delta_v2();
-    assert_eq!(host.apply_deltas(delta).unwrap(), 0);
-    assert_eq!(
-        host.node_export_geometry(id, 1.0, true).unwrap(),
-        Some([10, 10, 80, 60])
-    );
-    assert_eq!(
-        host.wait_until_full(1, 10.0),
-        Err(RenderSettleError::BackgroundUnready)
-    );
-    host.set_background(0xF6F7F8, 0xE0E0E0, 1).unwrap();
-    assert_eq!(
-        host.wait_until_full(0, 10.0),
-        Err(RenderSettleError::InvalidBudget)
-    );
-    assert_eq!(
-        host.wait_until_full(1, f64::NAN),
-        Err(RenderSettleError::InvalidBudget)
-    );
-    let evidence = host.wait_until_full(240, 30_000.0).unwrap();
-    assert_eq!(evidence.status, RenderSettleStatus::Full);
-    assert!(evidence.frames >= 1);
-    let already_clean = host.wait_until_full(1, 1.0).unwrap();
-    assert_eq!(already_clean.status, RenderSettleStatus::Full);
-    assert_eq!((already_clean.frames, already_clean.elapsed_ms), (0, 0.0));
-    host.shutdown();
-}
-
-#[test]
-fn autonomous_wait_is_rejected_and_cancellation_is_out_of_lock_and_permanent() {
-    let Some(mut autonomous) = spawn_offscreen_host() else {
-        eprintln!("autonomous_wait_is_rejected: no Metal device; skipping");
-        return;
-    };
-    assert_eq!(
-        autonomous.wait_until_full(1, 10.0),
-        Err(RenderSettleError::WrongDrivePolicy),
-    );
-    autonomous.shutdown();
-
-    let Some(mut explicit) = spawn_explicit_offscreen_host() else {
-        return;
-    };
-    let cancellation = explicit.cancellation_handle();
-    cancellation.request_cancel();
-    cancellation.wait_until_quiescent();
-    assert!(cancellation.is_cancelled());
-    assert_eq!(
-        explicit.wait_until_full(1, 10.0),
-        Err(RenderSettleError::Cancelled)
-    );
-    assert_eq!(explicit.set_background(0, 0, 1), Err(HostDead));
-    explicit.shutdown();
-}
-
-#[test]
-fn guarded_frame_panic_releases_barrier_reports_host_dead_and_joins() {
-    let Some(mut host) = spawn_panicking_explicit_offscreen_host() else {
-        eprintln!("guarded_frame_panic: no Metal device; skipping");
-        return;
-    };
-    let cancellation = host.cancellation_handle();
-    assert_eq!(host.apply_deltas(tiny_scene_delta()).unwrap(), 0);
-    host.set_background(0, 0, 1).unwrap();
-
-    assert_eq!(
-        host.wait_until_full(2, 100.0),
-        Err(RenderSettleError::HostDead),
-    );
-    cancellation.wait_until_quiescent();
-    assert!(!host.is_alive());
-    assert_eq!(host.set_background(0, 0, 1), Err(HostDead));
-    host.shutdown();
-    host.shutdown();
-}
-
 // ──────────────────── TASK 7: export-parity + error semantics ────────────────
 //
 // The native analog of `tests/wasm_exports_consistency.rs`: call every export
@@ -360,7 +230,7 @@ fn guarded_frame_panic_releases_barrier_reports_host_dead_and_joins() {
 
 #[test]
 fn host_export_parity_smoke() {
-    let Some(mut host) = spawn_offscreen_host() else {
+    let Some(host) = spawn_offscreen_host() else {
         eprintln!("host_export_parity_smoke: no Metal device; skipping");
         return;
     };
@@ -380,13 +250,14 @@ fn host_export_parity_smoke() {
     host.set_phantom_check(true).unwrap();
     host.set_phantom_check(false).unwrap();
     host.set_modifier(1, 5.0, 5.0).unwrap();
-    host.set_modifier_box(1, 0.0, 0.0, 40.0, 40.0, 0.0).unwrap();
+    host.set_modifier_box(1, 0.0, 0.0, 40.0, 40.0, 0.0, 0.0, false).unwrap();
     host.set_modifier_corner(1, [2.0, 2.0, 2.0, 2.0]).unwrap();
     host.clean_modifiers().unwrap();
 
     // ── font channel: garbage TTF bytes are TOLERATED (the decode fails and is
     // dropped — never a panic), mirroring the wasm path. The host must stay live. ─
-    host.register_font(7, vec![0xAB; 32], 400, 0, 0).unwrap();
+    host.register_font(7, 7, vec![0xAB; 32], 400, 0, 0)
+        .unwrap();
     assert!(
         host.is_alive(),
         "a bad-font register must not kill the host"
@@ -407,8 +278,8 @@ fn host_export_parity_smoke() {
     let metrics = host.read_frame_metrics().unwrap();
     assert_eq!(
         metrics.len(),
-        308,
-        "frame-metrics buffer is the fixed 308-byte wire"
+        render_core::render::engine::FRAME_METRICS_BYTES,
+        "frame-metrics buffer is the fixed wire layout"
     );
 
     // ── text read-backs on a MISSING id → documented wasm miss conventions ────
@@ -441,7 +312,7 @@ fn host_export_parity_smoke() {
 
 #[test]
 fn apply_deltas_error_codes_match_wasm_contract() {
-    let Some(mut host) = spawn_offscreen_host() else {
+    let Some(host) = spawn_offscreen_host() else {
         eprintln!("apply_deltas_error_codes_match_wasm_contract: no Metal device; skipping");
         return;
     };
@@ -489,7 +360,7 @@ fn apply_deltas_error_codes_match_wasm_contract() {
 
 #[test]
 fn dead_host_returns_host_dead() {
-    let Some(mut host) = spawn_offscreen_host() else {
+    let Some(host) = spawn_offscreen_host() else {
         eprintln!("dead_host_returns_host_dead: no Metal device; skipping");
         return;
     };

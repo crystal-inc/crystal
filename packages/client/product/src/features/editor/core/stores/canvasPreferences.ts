@@ -4,6 +4,7 @@ import {
   EDITOR_STORAGE_KEYS,
   editorStorage,
 } from '@/features/editor/core/storage/editorStorage';
+import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 
 export type CanvasBackgroundPattern = 'dots' | 'plain';
 
@@ -22,8 +23,8 @@ interface CanvasPreferencesStore extends CanvasPreferences {
 
 export const DEFAULT_CANVAS_PREFERENCES: CanvasPreferences = deepFreeze({
   background: {
-    pattern: 'dots',
-    color: '#f6f7f8',
+    pattern: 'plain',
+    color: DEFAULT_WORK_SURFACE_COLOR,
   },
 });
 

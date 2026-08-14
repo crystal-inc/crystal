@@ -18,14 +18,23 @@ function nid(prefix = 'n'): string {
   return `${prefix}-${idSeq}`;
 }
 
+type NodeInit = NonNullable<Parameters<typeof createNode>[1]>;
+
 /** A `BaseNode` with an explicit id + parent link (createNode randomizes id). */
 function node(
   id: string,
   type: BaseNode['type'],
   parentId: string | null,
-  init?: Parameters<typeof createNode>[1],
+  init?: Omit<NodeInit, 'transform'> & { transform?: NodeInit['transform'] },
 ): BaseNode {
-  return { ...createNode(type, init), id, parentId };
+  return {
+    ...createNode(type, {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      ...init,
+    }),
+    id,
+    parentId,
+  };
 }
 
 function imageFill(hash: string): Fill {

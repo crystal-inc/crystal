@@ -129,7 +129,10 @@ pub(super) fn ensure_cpu_source(entry: &mut AssetEntry) -> bool {
         return true;
     }
     crate::metrics::bump_image_decodes();
-    let Some(decoded) = Image::from_encoded(Data::new_copy(&entry.bytes)) else {
+    let Some(bytes) = entry.encoded_bytes() else {
+        return false;
+    };
+    let Some(decoded) = Image::from_encoded(Data::new_copy(bytes)) else {
         return false; // malformed — retried next frame
     };
     // The CPU-resident raster: a non-texture copy survives GPU eviction. Falls

@@ -16,7 +16,7 @@ function harness() {
 
 function pathNode() {
   const node = createNode('path', {
-    transform: { x: 10, y: 20, width: 30, height: 40 },
+    transform: { x: 10, y: 20, width: 30, height: 40, rotation: 0 },
   });
   node.components.path = {
     subPaths: [

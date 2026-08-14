@@ -1,5 +1,11 @@
+import type { ProjectId } from '@repo/workspace';
+
 export type Route =
-  | { screen: 'picker' }
+  | { screen: 'agent' }
+  | { screen: 'recent' }
+  | { screen: 'drafts' }
+  | { screen: 'projects' }
+  | { screen: 'project'; projectId: ProjectId }
   | { screen: 'editor'; workspaceId: string }
   | { screen: 'bench'; sceneId: string }
   | { screen: 'spike-tiling'; sceneId: string }
@@ -7,14 +13,17 @@ export type Route =
   | { screen: 'spike-rendercore-engine' }
   | { screen: 'spike-flip-gate' };
 
+export type DashboardRoute = Extract<
+  Route,
+  { screen: 'agent' | 'recent' | 'drafts' | 'projects' | 'project' }
+>;
+
 interface RoutePattern {
   match(path: string): Route | null;
-  toPath(route: Route): string | null;
 }
 
 const exact = <T extends Route>(path: string, route: T): RoutePattern => ({
   match: (candidate) => (candidate === path ? route : null),
-  toPath: (candidate) => (candidate.screen === route.screen ? path : null),
 });
 
 const routePatterns: RoutePattern[] = [
@@ -26,28 +35,31 @@ const routePatterns: RoutePattern[] = [
       const match = path.match(/^\/spike-tiling\/(.+)$/);
       return match ? { screen: 'spike-tiling', sceneId: match[1]! } : null;
     },
-    toPath: (route) =>
-      route.screen === 'spike-tiling' ? `/spike-tiling/${route.sceneId}` : null,
   },
   {
     match: (path) => {
       const match = path.match(/^\/bench\/(.+)$/);
       return match ? { screen: 'bench', sceneId: match[1]! } : null;
     },
-    toPath: (route) => (route.screen === 'bench' ? `/bench/${route.sceneId}` : null),
   },
   {
     match: (path) => {
       const match = path.match(/^\/editor\/(.+)$/);
       return match ? { screen: 'editor', workspaceId: match[1]! } : null;
     },
-    toPath: (route) =>
-      route.screen === 'editor' ? `/editor/${route.workspaceId}` : null,
   },
   {
-    match: () => ({ screen: 'picker' }),
-    toPath: (route) => (route.screen === 'picker' ? '/' : null),
+    match: (path) => {
+      const match = path.match(/^\/projects\/([^/]+)$/);
+      return match
+        ? { screen: 'project', projectId: match[1]! as ProjectId }
+        : null;
+    },
   },
+  exact('/recent', { screen: 'recent' }),
+  exact('/drafts', { screen: 'drafts' }),
+  exact('/projects', { screen: 'projects' }),
+  exact('/', { screen: 'agent' }),
 ];
 
 export function parseRoute(path: string): Route {
@@ -55,13 +67,39 @@ export function parseRoute(path: string): Route {
     const route = pattern.match(path);
     if (route) return route;
   }
-  return { screen: 'picker' };
+  return { screen: 'agent' };
 }
 
 export function routeToPath(route: Route): string {
-  for (const pattern of routePatterns) {
-    const path = pattern.toPath(route);
-    if (path !== null) return path;
+  switch (route.screen) {
+    case 'agent':
+      return '/';
+    case 'recent':
+      return '/recent';
+    case 'drafts':
+      return '/drafts';
+    case 'projects':
+      return '/projects';
+    case 'project':
+      return `/projects/${route.projectId}`;
+    case 'editor':
+      return `/editor/${route.workspaceId}`;
+    case 'bench':
+      return `/bench/${route.sceneId}`;
+    case 'spike-tiling':
+      return `/spike-tiling/${route.sceneId}`;
+    case 'spike-integration':
+      return '/spike-integration';
+    case 'spike-rendercore-engine':
+      return '/spike-rendercore-engine';
+    case 'spike-flip-gate':
+      return '/spike-flip-gate';
   }
-  return '/';
+
+  return assertNeverRoute(route);
+}
+
+export function assertNeverRoute(route: never): never {
+  const screen = (route as { screen?: unknown }).screen;
+  throw new Error(`Unknown product route: ${String(screen)}`);
 }

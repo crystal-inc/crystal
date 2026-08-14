@@ -1,6 +1,7 @@
 import { getWorldTransform, type Point } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../../types';
+import { selectedNodeIds } from '../../../selection/projectSceneSelection';
 
 /**
  * Tracks other selected nodes during multi-selection drag.
@@ -14,14 +15,18 @@ export class MultiSelectDrag {
   private cursorStartX = 0;
   private cursorStartY = 0;
 
-  init(primaryId: string, cursorStart: Point, state: CanvasStateProvider): void {
+  init(
+    primaryId: string,
+    cursorStart: Point,
+    state: CanvasStateProvider,
+    graph: SceneGraphLike = state.getGraph(),
+  ): void {
     this.primaryId = primaryId;
     this.cursorStartX = cursorStart.x;
     this.cursorStartY = cursorStart.y;
     this.startPositions.clear();
 
-    const graph = state.getGraph();
-    const { selectedIds } = state.getSelection();
+    const selectedIds = selectedNodeIds(state.getSelection());
     for (const id of selectedIds) {
       if (id === primaryId) continue;
       const wp = getWorldTransform(graph, id);

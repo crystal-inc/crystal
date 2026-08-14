@@ -56,7 +56,6 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
     textLayoutUs: 0,
     tilePaintUs: 0,
     blitVisibleUs: 0,
-    blitBackdropUs: 0,
     blitChromeUs: 0,
     flushSubmitUs: 0,
     totalFrameUs: 0,
@@ -75,6 +74,9 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
     phantomPixels: 0,
     phantomChecked: 0,
     phantomUs: 0,
+    textNodesScanned: 0,
+    textNodesLaidOut: 0,
+    retainedTiles: 0,
     paint: { ...PAINT_BREAKDOWN_ZERO },
   } satisfies FrameMetricsSnapshot;
   return { ...zero, ...over };
@@ -322,10 +324,22 @@ describe('serializeNdjson', () => {
 });
 
 describe('PASS_DESCRIPTORS', () => {
-  it('covers all 11 passes (9 render + phantom probe + delta_apply)', () => {
-    // effect_bake dropped with the per-leaf snapshot pre-pass (audit BLOK 4 / P4
-    // — effects bake INTO tiles, so their cost lives inside tile_paint).
-    expect(PASS_DESCRIPTORS).toHaveLength(11);
+  it('names a distinct measured field for every pass, with no duplicates', () => {
+    // The property that matters is coverage without collision: two descriptors
+    // sharing a key would silently plot one pass twice and hide another. A bare
+    // length assertion pins a number that changes whenever the renderer gains or
+    // retires a pass, without saying anything about correctness.
+    const keys = PASS_DESCRIPTORS.map((pass) => pass.key);
+    expect(new Set(keys).size).toBe(keys.length);
+
+    // Every descriptor must also RESOLVE — a key naming a field the snapshot
+    // does not carry reads as a permanently empty pass, which looks exactly like
+    // a pass that costs nothing.
+    const measured = snap({ tilePaintUs: 1_234 });
+    for (const pass of PASS_DESCRIPTORS) {
+      expect(Number.isFinite(passMicros(measured, pass))).toBe(true);
+    }
+    expect(passMicros(measured, PASS_DESCRIPTORS.find((p) => p.key === 'tilePaintUs')!)).toBe(1_234);
   });
 
   it('exposes the budget constant', () => {

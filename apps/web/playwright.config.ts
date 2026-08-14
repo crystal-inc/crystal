@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { createServer } from 'node:net';
 
 /**
  * Headless Playwright gate for the render-core editor (Task 9e.2b).
@@ -16,8 +17,41 @@ import { defineConfig, devices } from '@playwright/test';
  * Swiftshader flags below make GL work under headless.
  */
 
-const PORT = 5173;
-const BASE_URL = `http://localhost:${PORT}`;
+const HOST = '127.0.0.1';
+
+async function findAvailablePort() {
+  return await new Promise<number>((resolve, reject) => {
+    const server = createServer();
+
+    server.unref();
+    server.once('error', reject);
+    server.listen(0, HOST, () => {
+      const address = server.address();
+
+      if (address === null || typeof address === 'string') {
+        server.close();
+        reject(new Error('Failed to allocate a Playwright web-server port'));
+        return;
+      }
+
+      server.close((error) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+
+        resolve(address.port);
+      });
+    });
+  });
+}
+
+const inheritedPort = process.env.PLAYWRIGHT_WEB_SERVER_PORT;
+const port = inheritedPort
+  ? Number.parseInt(inheritedPort, 10)
+  : await findAvailablePort();
+if (!inheritedPort) process.env.PLAYWRIGHT_WEB_SERVER_PORT = String(port);
+const baseUrl = `http://${HOST}:${port}`;
 
 export default defineConfig({
   testDir: './e2e',
@@ -35,7 +69,7 @@ export default defineConfig({
   retries: 2,
   reporter: [['list']],
   use: {
-    baseURL: BASE_URL,
+    baseURL: baseUrl,
     headless: true,
     // Full Chromium (new headless), not the headless shell — see header comment.
     channel: 'chromium',
@@ -82,11 +116,10 @@ export default defineConfig({
       : []),
   ],
   webServer: {
-    // Run the package's `dev` lifecycle so `predev` always rebuilds/validates
-    // the exact WASM fingerprint under test. Never attach to a stale server.
-    command: 'pnpm --filter web dev -- --port 5173 --strictPort',
-    url: BASE_URL,
-    reuseExistingServer: false,
+    // Every run owns a fresh Vite server on an OS-assigned port. This keeps
+    // parallel worktrees isolated and prevents attaching to an unrelated app.
+    command: `pnpm --filter web exec vite --mode e2e --host ${HOST} --port ${port} --strictPort`,
+    url: baseUrl,
     timeout: 120_000,
     env: {
       VITE_RENDER_CORE: '1',

@@ -1,29 +1,30 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
-import type { NodeId } from '@repo/engine/nodes';
+import { createTestNode } from '@repo/engine/testing';
+import  type { NodeId } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { resolveSceneTarget, type SceneGraph } from '@repo/engine/scene';
 import {
   _renameSelection,
   renameSelection,
 } from '@/features/editor/core/operations/renameSelection';
 
 describe('renameSelection', () => {
-  let graph: ReturnType<typeof createStandaloneSceneGraph>;
+  let graph: SceneGraph;
+  let doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>;
 
   beforeEach(async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
     setCurrentDoc(doc);
-    graph = createStandaloneSceneGraph();
+    graph = doc.getPages()[0]!.sceneGraph;
     useSceneStore.setState({ graph } as never);
   });
 
   it('expands %n in DFS order', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a' });
-    graph.addNode({ ...createNode('rect'), id: 'b' });
-    graph.addNode({ ...createNode('rect'), id: 'c' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'b' });
+    graph.addNode({ ...createTestNode('rect'), id: 'c' });
 
     // Selection order intentionally not in DFS order — operation must
     // re-sort by tree order before applying the index.
@@ -39,8 +40,8 @@ describe('renameSelection', () => {
   });
 
   it('appends auto-suffix when the pattern has no %n', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a' });
-    graph.addNode({ ...createNode('rect'), id: 'b' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'b' });
 
     const result = await _renameSelection({
       nodeIds: ['a', 'b'] as NodeId[],
@@ -53,8 +54,8 @@ describe('renameSelection', () => {
   });
 
   it('replaces every occurrence of %n (multi-token pattern)', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a' });
-    graph.addNode({ ...createNode('rect'), id: 'b' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'b' });
 
     const result = await _renameSelection({
       nodeIds: ['a', 'b'] as NodeId[],
@@ -67,10 +68,10 @@ describe('renameSelection', () => {
   });
 
   it('orders descendants under their parent (true DFS, not BFS)', async () => {
-    graph.addNode({ ...createNode('frame'), id: 'parent' });
-    graph.addNode({ ...createNode('rect'), id: 'child-a' }, 'parent');
-    graph.addNode({ ...createNode('rect'), id: 'child-b' }, 'parent');
-    graph.addNode({ ...createNode('rect'), id: 'root-r' });
+    graph.addNode({ ...createTestNode('frame'), id: 'parent' });
+    graph.addNode({ ...createTestNode('rect'), id: 'child-a' }, 'parent');
+    graph.addNode({ ...createTestNode('rect'), id: 'child-b' }, 'parent');
+    graph.addNode({ ...createTestNode('rect'), id: 'root-r' });
 
     const result = await _renameSelection({
       nodeIds: ['root-r', 'child-b', 'parent', 'child-a'] as NodeId[],
@@ -86,7 +87,7 @@ describe('renameSelection', () => {
   });
 
   it('no-ops when nodeIds is empty', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a', name: 'original' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a', name: 'original' });
 
     const result = await _renameSelection({ nodeIds: [], pattern: 'Whatever %n' });
 
@@ -95,7 +96,7 @@ describe('renameSelection', () => {
   });
 
   it('skips ids that are not in the graph', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
 
     const result = await _renameSelection({
       nodeIds: ['a', 'ghost'] as NodeId[],
@@ -108,8 +109,8 @@ describe('renameSelection', () => {
   });
 
   it('public renameSelection wraps in doc.atomic and labels by selection size', async () => {
-    graph.addNode({ ...createNode('rect'), id: 'a' });
-    graph.addNode({ ...createNode('rect'), id: 'b' });
+    graph.addNode({ ...createTestNode('rect'), id: 'a' });
+    graph.addNode({ ...createTestNode('rect'), id: 'b' });
 
     // Public op returns OperationResult; assertion is that it succeeded
     // and the names landed (proving the atomic wrap routed through the doc).
@@ -121,5 +122,60 @@ describe('renameSelection', () => {
     expect(result.ok).toBe(true);
     expect(graph.getNode('a')!.name).toBe('X 1');
     expect(graph.getNode('b')!.name).toBe('X 2');
+  });
+
+  it('stores multi-renamed instance roots as semantic name overrides', async () => {
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    set.name = 'Card';
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    const first = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    first.id = 'first';
+    first.name = 'stale first';
+    const second = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    second.id = 'second';
+    second.name = 'stale second';
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(first);
+    graph.addNode(second);
+
+    expect(
+      await renameSelection({
+        nodeIds: [first.id, second.id] as NodeId[],
+        pattern: 'Instance %n',
+      }),
+    ).toEqual({ ok: true });
+
+    expect(graph.getNode(first.id)!.name).toBe('stale first');
+    expect(graph.getNode(second.id)!.name).toBe('stale second');
+    const page = doc.getPages()[0]!;
+    expect(
+      resolveSceneTarget({
+        pageId: page.id,
+        graph,
+        components: doc.componentIndex,
+        target: { kind: 'node', nodeId: first.id },
+      })?.node.name,
+    ).toBe('Instance 1');
+    expect(
+      resolveSceneTarget({
+        pageId: page.id,
+        graph,
+        components: doc.componentIndex,
+        target: { kind: 'node', nodeId: second.id },
+      })?.node.name,
+    ).toBe('Instance 2');
   });
 });

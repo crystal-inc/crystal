@@ -13,27 +13,13 @@ import {
   DELTA_MAGIC_BYTES,
   DELTA_V2_VERSION,
 } from '../generated/deltaLayoutV2';
-import {
-  assertU16Count,
-  encodeComponentProps,
-  encodeEffect,
-  encodeFill,
-  encodeImageRef,
-  encodePath,
-  encodePoints,
-  encodeStroke,
-  encodeText,
-  measureComponentProps,
-  measureEffect,
-  measureFill,
-  measureImageRef,
-  measurePath,
-  measurePoints,
-  measureStroke,
-  measureText,
-} from './encodeSections';
-import { sectionsOf, variantRef, cornerRadiusToWireTuple, type NodeSections } from './collectNodeSections';
+import { sectionsOf, type NodeSections } from './collectNodeSections';
+import { variantRef } from './nodeWireIdentity';
+import { resolveInstanceWireDependency } from './nodeWireIdentity';
+import { cornerRadiusToWireTuple } from './geometryWire';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
+import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
+import { encodeNodeSections, measureNodeSections } from './encodeNodeSections';
 
 /** REORDER body header: parent u32 + child count u32. */
 const REORDER_BODY_HEADER_SIZE = 8;
@@ -41,7 +27,13 @@ const REORDER_BODY_HEADER_SIZE = 8;
 const REORDER_CHILD_ID_SIZE = 4;
 
 export type RecordV2 =
-  | { op: typeof OPS.UPSERT; node: BaseNode; parentId: string | null }
+  | {
+      op: typeof OPS.UPSERT;
+      node: BaseNode;
+      parentId: string | null;
+      /** Page that owns this node and therefore scopes raw component refs. */
+      sourcePageId?: string;
+    }
   | { op: typeof OPS.REMOVE; removeId: number }
   | { op: typeof OPS.REORDER; parent: number; childIds: readonly number[] };
 
@@ -61,51 +53,12 @@ export interface EncodeContext {
   registry: DeltaWireRegistry;
   graph: SceneGraph;
   coreBlendMode: (kind: number, blendMode: BlendMode) => number;
-}
-
-/** Exact byte size of a node's variable sections (two-pass sizing). */
-function measureSections(s: NodeSections): number {
-  let size = 0;
-  if (s.fills !== undefined) size += 2 + s.fills.reduce((n, f) => n + measureFill(f), 0);
-  if (s.strokes !== undefined) size += 2 + s.strokes.reduce((n, st) => n + measureStroke(st), 0);
-  if (s.effects !== undefined) size += 2 + s.effects.reduce((n, e) => n + measureEffect(e), 0);
-  if (s.points !== undefined) size += measurePoints(s.points);
-  if (s.path !== undefined) size += measurePath(s.path);
-  if (s.image !== undefined) size += measureImageRef(s.image);
-  if (s.text !== undefined) size += measureText(s.text);
-  if (s.componentProps !== undefined) size += measureComponentProps(s.componentProps);
-  return size;
-}
-
-/** Write the sections in the FIXED wire order; returns the new offset. */
-function writeSections(view: DataView, off: number, s: NodeSections, registry: DeltaWireRegistry): number {
-  if (s.fills !== undefined) {
-    view.setUint16(off, assertU16Count(s.fills.length, 'fill'), true);
-    off += 2;
-    for (const fill of s.fills) off = encodeFill(view, off, fill);
-  }
-  if (s.strokes !== undefined) {
-    view.setUint16(off, assertU16Count(s.strokes.length, 'stroke'), true);
-    off += 2;
-    for (const item of s.strokes) off = encodeStroke(view, off, item);
-  }
-  if (s.effects !== undefined) {
-    view.setUint16(off, assertU16Count(s.effects.length, 'effect'), true);
-    off += 2;
-    for (const effect of s.effects) off = encodeEffect(view, off, effect);
-  }
-  if (s.points !== undefined) off = encodePoints(view, off, s.points, s.arrowheads);
-  if (s.path !== undefined) off = encodePath(view, off, s.path);
-  if (s.image !== undefined) {
-    off = encodeImageRef(view, off, registry.assetIdFor(s.image.src), s.image);
-  }
-  if (s.text !== undefined) off = encodeText(view, off, s.text);
-  if (s.componentProps !== undefined) off = encodeComponentProps(view, off, s.componentProps);
-  return off;
+  instanceResolution?: InstanceOverrideResolutionContext;
 }
 
 /**
- * Write the fixed 64 B CORE block. Pads/_reserved stay zero (fresh buffer).
+ * Write the fixed CORE block (`UPSERT_CORE_SIZE` bytes). Pads/_reserved stay
+ * zero (fresh buffer).
  * `parentId` is the EFFECTIVE parent the record was visited under — never
  * `node.parentId` (a LocalScene-reparented real node keeps its committed
  * parent on the node object).
@@ -117,12 +70,13 @@ function writeCore(
   parentId: string | null,
   sectionMask: number,
   ctx: EncodeContext,
+  sourcePageId?: string,
 ): void {
   const { registry, graph, coreBlendMode } = ctx;
   // C.7 — instance kind override. An instance is
   // a `frame`-typed node carrying the `instance` component; on the wire it is
   // its OWN kind (11), so the Rust mirror snapshots its variant subtree to an
-  // offscreen surface instead of painting the bare frame body. `activeVariantId`
+  // offscreen surface instead of painting the bare frame body. `variantId`
   // rides in the CORE `_reserved` u32 (interned like any node id; 0 when the
   // variant isn't in the serializable scene — the reader paints nothing).
   const instance = node.components.instance;
@@ -138,7 +92,24 @@ function writeCore(
   );
   view.setUint8(off + CORE_OFFSETS.kind, kind);
   if (instance !== undefined) {
-    view.setUint32(off + CORE_OFFSETS._reserved, variantRef(graph, registry, instance.activeVariantId), true);
+    const blocked = ctx.instanceResolution?.blockedInstanceIds?.has(node.id);
+    const dependency =
+      ctx.instanceResolution && !blocked
+        ? resolveInstanceWireDependency(
+            sourcePageId ?? ctx.instanceResolution.pageId,
+            ctx.instanceResolution.components,
+            node,
+          )
+        : undefined;
+    view.setUint32(
+      off + CORE_OFFSETS._reserved,
+      ctx.instanceResolution === undefined
+        ? variantRef(graph, registry, instance.variantId)
+        : dependency === undefined
+          ? 0
+          : variantRef(dependency.source.scene, registry, instance.variantId),
+      true,
+    );
   }
 
   let flags = 0;
@@ -153,6 +124,9 @@ function writeCore(
   view.setFloat32(off + CORE_OFFSETS.w, t.width, true);
   view.setFloat32(off + CORE_OFFSETS.h, t.height, true);
   view.setFloat32(off + CORE_OFFSETS.rotation, t.rotation, true);
+  // `skew` is optional on the component and absent means "no shear", so the
+  // wire carries the 0 the Rust twin would otherwise have to invent.
+  view.setFloat32(off + CORE_OFFSETS.skew, t.skew ?? 0, true);
   view.setFloat32(off + CORE_OFFSETS.opacity, a.opacity, true);
 
   const corner = cornerRadiusToWireTuple(node.components.cornerRadius);
@@ -160,7 +134,11 @@ function writeCore(
   view.setFloat32(off + CORE_OFFSETS.cornerRadius + 4, corner[1], true);
   view.setFloat32(off + CORE_OFFSETS.cornerRadius + 8, corner[2], true);
   view.setFloat32(off + CORE_OFFSETS.cornerRadius + 12, corner[3], true);
-  view.setFloat32(off + CORE_OFFSETS.cornerSmoothing, node.components.cornerSmoothing?.cornerSmoothing ?? 0, true);
+  view.setFloat32(
+    off + CORE_OFFSETS.cornerSmoothing,
+    node.components.cornerSmoothing?.cornerSmoothing ?? 0,
+    true,
+  );
   view.setUint16(off + CORE_OFFSETS.sectionMask, sectionMask, true);
 }
 
@@ -180,21 +158,38 @@ export function encodeRecords(
 ): ArrayBuffer {
   const plans: RecordPlan[] = records.map((record) => {
     if (record.op === OPS.UPSERT) {
-      const sections = sectionsOf(record.node, ctx.graph, ctx.registry);
+      const instanceResolution =
+        ctx.instanceResolution === undefined
+          ? undefined
+          : {
+              ...ctx.instanceResolution,
+              pageId: record.sourcePageId ?? ctx.instanceResolution.pageId,
+            };
+      const sections = sectionsOf(
+        record.node,
+        ctx.graph,
+        ctx.registry,
+        instanceResolution,
+      );
       return {
         record,
         sections,
-        bodyLen: UPSERT_CORE_SIZE + measureSections(sections),
+        bodyLen: UPSERT_CORE_SIZE + measureNodeSections(sections),
       };
     }
     if (record.op === OPS.REMOVE) return { record, bodyLen: REMOVE_SIZE };
     return {
       record,
-      bodyLen: REORDER_BODY_HEADER_SIZE + REORDER_CHILD_ID_SIZE * record.childIds.length,
+      bodyLen:
+        REORDER_BODY_HEADER_SIZE +
+        REORDER_CHILD_ID_SIZE * record.childIds.length,
     };
   });
 
-  const total = plans.reduce((n, p) => n + RECORD_TAG_V2_SIZE + p.bodyLen, HEADER_SIZE);
+  const total = plans.reduce(
+    (n, p) => n + RECORD_TAG_V2_SIZE + p.bodyLen,
+    HEADER_SIZE,
+  );
   const buf = new ArrayBuffer(total);
   const view = new DataView(buf);
   writeHeaderV2(view, records.length, headerFlags);
@@ -207,8 +202,21 @@ export function encodeRecords(
     const bodyOff = off + RECORD_TAG_V2_SIZE;
 
     if (plan.record.op === OPS.UPSERT && plan.sections !== undefined) {
-      writeCore(view, bodyOff, plan.record.node, plan.record.parentId, plan.sections.mask, ctx);
-      const end = writeSections(view, bodyOff + UPSERT_CORE_SIZE, plan.sections, ctx.registry);
+      writeCore(
+        view,
+        bodyOff,
+        plan.record.node,
+        plan.record.parentId,
+        plan.sections.mask,
+        ctx,
+        plan.record.sourcePageId,
+      );
+      const end = encodeNodeSections(
+        view,
+        bodyOff + UPSERT_CORE_SIZE,
+        plan.sections,
+        ctx.registry,
+      );
       // Measure/write drift assertion (kept in production): a measure* twin
       // disagreeing with its encode* would silently desync every subsequent
       // record for the Rust reader — fail loudly at the source instead.
@@ -225,7 +233,11 @@ export function encodeRecords(
       view.setUint32(bodyOff, plan.record.parent, true);
       view.setUint32(bodyOff + 4, plan.record.childIds.length, true);
       plan.record.childIds.forEach((childId, i) => {
-        view.setUint32(bodyOff + REORDER_BODY_HEADER_SIZE + i * REORDER_CHILD_ID_SIZE, childId, true);
+        view.setUint32(
+          bodyOff + REORDER_BODY_HEADER_SIZE + i * REORDER_CHILD_ID_SIZE,
+          childId,
+          true,
+        );
       });
     }
     off = bodyOff + plan.bodyLen;

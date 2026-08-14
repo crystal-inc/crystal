@@ -9,12 +9,16 @@
  * identity contract `writeResolvedValue` relies on for collection lookups.
  */
 
-import type { SceneGraphLike } from '../../scene/SceneGraphLike';
+import type { CollectionKey, SceneGraphLike } from '../../scene/SceneGraphLike';
 import { hasComponent } from '../../nodes/guards';
 import type { ValueSource } from '../../nodes/types';
 import type { ColorModifier } from '../types';
 import { bindingTargetKey, parseBindingTargetKey, type BindingTarget } from './targets';
-import { targetCollectionLocator, readCollection } from './collection';
+import {
+  bindingTargetCollection,
+  targetCollectionLocator,
+  readCollection,
+} from './collection';
 
 export interface ValueSourceWrite {
   target: BindingTarget;
@@ -90,10 +94,10 @@ export function clearValueSourceEntry(
 }
 
 /**
- * Batched version. Same shadow-staleness reason as `writeValueSourceEntries`:
- * sequential single-key clears inside one transaction would each read the same
- * stale `existing` and the last clear would clobber the rest. One merged write
- * computes `rest` once across all removed keys.
+ * Batched version. Reads the authoritative live node so independent clears
+ * inside one outer transaction compose instead of rebuilding from the stale
+ * pre-transaction shadow. Passing every known key at once still avoids repeated
+ * decoding and writes.
  */
 export function clearValueSourceEntries(
   graph: SceneGraphLike,
@@ -101,7 +105,7 @@ export function clearValueSourceEntries(
   targetKeys: readonly string[],
 ): void {
   if (targetKeys.length === 0) return;
-  const node = graph.getNode(nodeId);
+  const node = graph.getNodeLive(nodeId);
   if (!node || !hasComponent(node, 'valueSources')) return;
 
   const remove = new Set(targetKeys);
@@ -119,6 +123,22 @@ export function clearValueSourceEntries(
   for (const key of targetKeys) {
     clearOrphanReferenceId(graph, nodeId, key, rest);
   }
+}
+
+/** Remove every value source whose target is owned by one collection. */
+export function clearCollectionValueSourceEntries(
+  graph: SceneGraphLike,
+  nodeId: string,
+  collection: CollectionKey,
+): void {
+  const node = graph.getNodeLive(nodeId);
+  if (!node || !hasComponent(node, 'valueSources')) return;
+
+  const targetKeys = Object.keys(node.components.valueSources.sources).filter((key) => {
+    const target = safeParse(key);
+    return target !== null && bindingTargetCollection(target) === collection;
+  });
+  clearValueSourceEntries(graph, nodeId, targetKeys);
 }
 
 // --- internals ---

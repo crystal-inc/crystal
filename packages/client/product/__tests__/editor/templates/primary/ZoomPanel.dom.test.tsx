@@ -18,6 +18,7 @@ import {
   zoomTo100,
 } from '@/features/editor/core/operations/viewport/zoomActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 
 vi.mock('@/features/editor/core/operations/viewport/zoomActions', () => ({
   fitCanvas: vi.fn(),
@@ -70,7 +71,7 @@ describe('ZoomPanel', () => {
       expect(button.classList.contains('w-full')).toBe(true);
       expect(button.classList.contains('rounded-lg')).toBe(true);
       expect(
-        button.classList.contains('hover:bg-editor-inverted-foreground/10'),
+        button.classList.contains('hover:bg-app-inverted-foreground/10'),
       ).toBe(true);
     }
 
@@ -78,14 +79,14 @@ describe('ZoomPanel', () => {
       expect(
         screen
           .getByText(formatZoomShortcut(key))
-          .classList.contains('text-editor-inverted-foreground/50'),
+          .classList.contains('text-app-inverted-foreground/50'),
       ).toBe(true);
     }
 
     const separator = panel.querySelector('div[aria-hidden="true"]');
-    expect(
-      separator?.classList.contains('bg-editor-inverted-foreground/10'),
-    ).toBe(true);
+    expect(separator?.classList.contains('bg-app-inverted-foreground/10')).toBe(
+      true,
+    );
   });
 
   it.each([
@@ -139,7 +140,7 @@ describe('ZoomPanel', () => {
     ).toBe(true);
 
     act(() => {
-      useSelectionStore.getState().setSelection(['node-1']);
+      useSelectionStore.getState().setSelection([nodeSceneTarget('node-1')]);
     });
 
     expect(fitSelectionButton.disabled).toBe(false);

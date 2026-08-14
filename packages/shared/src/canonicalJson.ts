@@ -243,19 +243,18 @@ export function hashCanonicalJsonValue(input: unknown): string {
   return `sha256:${sha256(canonicalJsonStringify(input))}`;
 }
 
-export function sha256(value: string): string {
-  return sha256Bytes(UTF8_ENCODER.encode(value));
-}
-
 /**
- * Digest raw bytes. Needed by any content-addressed store whose payloads are not
- * text (PNG renders, resource bundles): routing those through `sha256(string)`
- * would re-encode them as UTF-8 and hash something else entirely.
+ * SHA-256 over UTF-8 text or raw bytes.
  *
- * Returns unprefixed hex, like `sha256`. Callers that want the `sha256:` form
- * add it, exactly as `hashCanonicalJsonValue` does.
+ * The byte overload exists so binary content identities (a CRDT state
+ * snapshot, an encoded resource) share the monorepo's one hashing primitive
+ * instead of reaching for a digest that carries an unrelated compatibility
+ * contract. Sync by design — Web Crypto's `subtle.digest` is async and cannot
+ * back a synchronous content address.
  */
-export function sha256Bytes(bytes: Uint8Array): string {
+export function sha256(value: string | Uint8Array): string {
+  const bytes =
+    typeof value === 'string' ? UTF8_ENCODER.encode(value) : value;
   const bitLength = bytes.length * 8;
   const paddedLength = Math.ceil((bytes.length + 9) / 64) * 64;
   const data = new Uint8Array(paddedLength);
@@ -323,4 +322,9 @@ export function sha256Bytes(bytes: Uint8Array): string {
     h[7] = (h[7]! + hh!) >>> 0;
   }
   return [...h].map((part) => part.toString(16).padStart(8, '0')).join('');
+}
+
+/** Compatibility name for call sites that explicitly hash binary content. */
+export function sha256Bytes(bytes: Uint8Array): string {
+  return sha256(bytes);
 }

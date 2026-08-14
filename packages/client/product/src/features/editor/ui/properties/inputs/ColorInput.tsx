@@ -1,26 +1,36 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { Braces } from '@repo/ui-kit/icons';
 import { cssToRgba, rgbaToHex, rgbaToHex8, type Paint } from '@repo/paint';
-import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
+import {
+  ColorSwatch,
+  type ColorPickerCapabilities,
+  type ColorSwatchAppearance,
+} from '@repo/ui-kit/color';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import {
   applyColorModifier,
   asPureReference,
-  bindingTargetKey,
   makeEvalContext,
   type BindingTarget,
 } from '@repo/engine/variables';
-import {
-  useVariablePicker,
-} from '@/features/editor/core/values/hooks';
-import type { NodeLiveEditIntent } from '@repo/renderer';
+import { useVariablePicker } from '@/features/editor/core/values/hooks';
+import type { BindingEditIntent } from '@repo/engine/operations';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setColorBase } from '@/features/editor/core/operations/values';
-import { useSceneNode } from '@/features/editor/core/stores/scene';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
 import { ColorAdvancedSection } from '@/features/editor/ui/values/color/ColorAdvancedSection';
+import { EditorColorPickerPopover } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
+import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
+
+const DEFAULT_COLOR_INPUT_PICKER: ColorPickerCapabilities = {
+  paintTypes: ['solid'],
+  solidOpacity: 'color-alpha',
+  documentColors: false,
+  advanced: false,
+  placement: 'inspector-sidecar',
+};
 
 interface ColorInputProps {
   paint: Paint;
@@ -28,21 +38,41 @@ interface ColorInputProps {
   onPaintChange: (paint: Paint, opacity: number) => void;
   nodeId?: string;
   target?: BindingTarget;
-  extraPickerTabs?: ReactNode;
+  capabilities?: ColorPickerCapabilities;
+  swatchSize?: number;
+  swatchAppearance?: ColorSwatchAppearance;
+  showHexPrefix?: boolean;
+  valueAlign?: 'left' | 'right';
+  ariaLabel?: string;
 }
 export function ColorInput({
-  paint, opacity, onPaintChange, nodeId, target, extraPickerTabs,
+  paint,
+  opacity,
+  onPaintChange,
+  nodeId,
+  target,
+  capabilities = DEFAULT_COLOR_INPUT_PICKER,
+  swatchSize = 18,
+  swatchAppearance,
+  showHexPrefix = true,
+  valueAlign = 'right',
+  ariaLabel = 'Edit color',
 }: ColorInputProps) {
   const doc = useWorkspaceDoc();
-  const node = useSceneNode(nodeId ?? '');
   // A color drag fires onChange every frame; open a batch-on-release session so
   // the whole drag lands as one undo entry. Both the source and resolved paint
   // are written into the active gesture overlay.
   const { begin, end, cancel, write } = useOwnedLiveEditSession();
   const interactionActive = useRef(false);
-  const [colorRect, setColorRect] = useState<DOMRect | null>(null);
-  const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
-    useVariablePicker(nodeId, target);
+  const [colorAnchor, setColorAnchor] = useState<HTMLElement | null>(null);
+  const {
+    binding,
+    anchorRect,
+    openPicker,
+    closePicker,
+    bind,
+    detach: detachBinding,
+  } = useVariablePicker(nodeId, target);
 
   const hasBinding = !!(nodeId && target);
   const boundPath = binding ? asPureReference(binding.source) : null;
@@ -56,24 +86,21 @@ export function ColorInput({
   const literalModifier =
     binding && binding.modifier && boundPath === null ? binding.source : null;
   const baseRgba = literalModifier ? cssToRgba(literalModifier) : undefined;
-  const pickerPaint: Paint =
-    baseRgba ? { type: 'solid', color: baseRgba } : paint;
+  const pickerPaint: Paint = baseRgba
+    ? { type: 'solid', color: baseRgba }
+    : paint;
+  const previewSrc = imagePaintPreviewSrc(doc, paint);
 
   function openColorPicker(e: React.MouseEvent) {
-    setColorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
+    setColorAnchor(e.currentTarget as HTMLElement);
   }
 
-  function bindingRemovalIntent(): NodeLiveEditIntent | null {
-    if (!binding || !target || !nodeId || !node) return null;
-    const key = bindingTargetKey(target);
-    const current = node.components.valueSources?.sources;
-    if (!current?.[key]) return null;
-    const sources = { ...current };
-    delete sources[key];
+  function bindingRemovalIntent(): BindingEditIntent | null {
+    if (!binding || !target || !nodeId) return null;
     return {
-      kind: 'node',
-      id: nodeId,
-      patch: { valueSources: { sources } },
+      kind: 'clear-binding',
+      target: { kind: 'node', nodeId },
+      binding: target,
     };
   }
 
@@ -84,22 +111,23 @@ export function ColorInput({
         // the modifier-resolved paint. The node live-edit projection merges these component keys
         // and commits their final values in one atomic on pointer-up.
         const source = rgbaToHex8(p.color);
-        const sourceKey = bindingTargetKey(target);
-        const sources = node?.components.valueSources?.sources ?? {};
-        write('Edit color modifier', [{
-          kind: 'node',
-          id: nodeId,
-          patch: {
-            valueSources: {
-              sources: { ...sources, [sourceKey]: { ...binding, source } },
-            },
+        write('Edit color modifier', [
+          {
+            kind: 'set-binding-source',
+            target: { kind: 'node', nodeId },
+            binding: target,
+            source: { ...binding, source },
           },
-        }]);
-        const resolved = applyColorModifier(
-          p.color,
-          binding.modifier,
-          makeEvalContext(doc.variableStore.getResolutionContext(), new Set()),
-        ) ?? p.color;
+        ]);
+        const resolved =
+          applyColorModifier(
+            p.color,
+            binding.modifier,
+            makeEvalContext(
+              doc.variableStore.getResolutionContext(),
+              new Set(),
+            ),
+          ) ?? p.color;
         onPaintChange({ type: 'solid', color: resolved }, o);
         return;
       }
@@ -129,19 +157,28 @@ export function ColorInput({
   }
 
   return (
-    <div className="flex items-center gap-1.5 flex-1 group min-w-0">
-      <ColorSwatch paint={paint} size={18} onClick={openColorPicker} />
-      {colorRect && (
-        <ColorPickerPopover
+    <div className='flex items-center gap-1.5 flex-1 group min-w-0'>
+      <ColorSwatch
+        paint={paint}
+        imagePreviewSrc={previewSrc}
+        size={swatchSize}
+        appearance={swatchAppearance}
+        onClick={openColorPicker}
+        ariaLabel={ariaLabel}
+        value={paint.type === 'solid' ? rgbaToHex(paint.color) : undefined}
+      />
+      {colorAnchor && (
+        <EditorColorPickerPopover
+          anchorElement={colorAnchor}
           paint={pickerPaint}
           opacity={opacity}
+          capabilities={capabilities}
           onChange={handlePaintChange}
           onClose={() => {
             interactionActive.current = false;
             cancel();
-            setColorRect(null);
+            setColorAnchor(null);
           }}
-          anchorRect={colorRect}
           onInteractionStart={() => {
             interactionActive.current = true;
             begin();
@@ -154,10 +191,13 @@ export function ColorInput({
             interactionActive.current = false;
             cancel();
           }}
-          extraTabs={extraPickerTabs}
           advanced={
             nodeId && target ? (
-              <ColorAdvancedSection nodeId={nodeId} target={target} paint={paint} />
+              <ColorAdvancedSection
+                nodeId={nodeId}
+                target={target}
+                paint={paint}
+              />
             ) : undefined
           }
         />
@@ -166,18 +206,30 @@ export function ColorInput({
       {hasBinding && boundPath !== null ? (
         <button
           onClick={openPicker}
-          className="flex-1 flex items-center min-w-0 overflow-hidden"
+          className='flex-1 flex items-center min-w-0 overflow-hidden'
         >
-          <VariableBindingPill path={boundPath} className="max-w-[80px]" />
+          <VariableBindingPill path={boundPath} className='max-w-[80px]' />
         </button>
       ) : (
-        <span className="flex-1 text-label text-foreground font-mono truncate">
-          {paint.type === 'solid' ? rgbaToHex(paint.color) : paint.type}
+        <span
+          className={`flex-1 truncate text-label tracking-wide text-foreground-secondary ${
+            valueAlign === 'left' ? 'text-left' : 'text-right'
+          }`}
+        >
+          {paint.type === 'solid'
+            ? rgbaToHex(paint.color)
+                .toUpperCase()
+                .slice(showHexPrefix ? 0 : 1)
+            : paint.type}
         </span>
       )}
 
       {hasBinding && boundPath === null && (
-        <Input.HoverAction onClick={openPicker}>
+        <Input.HoverAction
+          aria-label='Bind color variable'
+          className='-ml-1.5 group-hover:ml-0'
+          onClick={openPicker}
+        >
           <Braces size={10} />
         </Input.HoverAction>
       )}

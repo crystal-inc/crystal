@@ -1,14 +1,59 @@
 export * from './types';
+export type { InstanceOverridesComponent } from '../scene/componentIdentity';
 export * from './aliases';
 export * from './radialShape';
 export * from './guards';
-export * from './defaults';
 export * from './presets';
 export * from './typeConfig';
-export { createNode, createImageNode } from './factory';
+export {
+  getPropertyDefinition,
+  componentFieldTarget,
+  INSTANCE_LAYER_CAPABILITIES,
+  propertyTargetKey,
+  resolveEditDecision,
+} from './propertySchema/accessors';
+export {
+  NODE_FIELD_SCHEMA,
+  NODE_PROPERTY_SCHEMA,
+} from './propertySchema/schema';
+export type { BindablePropertyTarget } from './propertySchema/schema';
+export type {
+  CollectionItemFieldTarget,
+  ComponentFieldTarget,
+  ComponentPropertySchema,
+  ComponentPropertySchemas,
+  EditCapability,
+  EditDecision,
+  EditTargetContext,
+  NodeFieldTarget,
+  PropertyTarget,
+  PropertySchemaDefinition,
+  PropertyValue,
+  ResolveEditDecisionInput,
+  TextFieldTarget,
+  TextFieldValues,
+} from './propertySchema/types';
+export { createNode, createImageNode, createInstanceNode } from './factory';
+export type {
+  CreateInstanceNodeInit,
+  CreateNodeInit,
+  CreateNodeOptions,
+} from './factory';
+export {
+  parseFinitePoint,
+  parseNodeTransformGeometry,
+  parseTransformGeometry,
+  type FinitePoint,
+  type InsertPointTransformGeometry,
+  type InvalidNodeGeometryError,
+  type ParsedNodeTransformGeometry,
+  type TransformGeometryResult,
+} from './parseTransformGeometry';
 export { setIdGenerator, generateId } from '@repo/shared';
-export { roundTransform } from './roundTransform';
+export { roundExtent, roundTransform } from './roundTransform';
+export { normalizeTransformForWrite } from './normalizeTransformForWrite';
 export { cloneNode, clonePaint } from './clone';
+export type { CloneMode } from './cloneMode';
 export {
   parseLineHeight,
   formatLineHeight,
@@ -18,6 +63,7 @@ export {
 export { textSchema, buildMarkStyle } from './text/schema';
 export type { LineHeightValue, LetterSpacingValue } from './text/schema';
 export { buildTextDocFragment } from './text/buildTextDocFragment';
+export { buildTextCreationMarks } from './text/buildTextCreationMarks';
 export type { TextDocParagraph, TextDocRun } from './text/buildTextDocFragment';
 export { buildTextListDocFragment } from './text/buildTextListDocFragment';
 export type { LineMeta } from './text/buildTextListDocFragment';
@@ -50,10 +96,40 @@ export {
   applyListKindToYFragment,
   type ListKind,
 } from './text/markOps';
-export { setPlainTextOnYFragment, readPlainText, countTextBlocks } from './text/plainText';
+export {
+  setPlainTextOnYFragment,
+  readPlainText,
+  countTextBlocks,
+} from './text/plainText';
 export { scanTextStyles, type TextStyleSample } from './text/scanTextStyles';
-export { scanDocFonts, type UsedFont } from './text/scanDocFonts';
+export {
+  scanDocFonts,
+  scanDocFontUsages,
+  type UsedFont,
+  type UsedFontUsage,
+} from './text/scanDocFonts';
 export { fontTupleKey } from './text/fontTupleKey';
+export {
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+  DEFAULT_TEXT_FONT_SIZE,
+  TEXT_CREATION_PROPERTY_FIELD_CONFIG,
+  TEXT_CREATION_PROPERTY_FIELDS,
+  MIN_TEXT_FONT_SIZE,
+  MAX_TEXT_FONT_SIZE,
+  canonicalizeTextFontSize,
+  canonicalizeTextFontWeight,
+} from './text/textCreationProperties';
+export type {
+  TextCreationPropertyField,
+  TextCreationPropertyValueSource,
+  TextCreationProperties,
+} from './text/textCreationProperties';
+export {
+  canonicalizeFrameCreationSize,
+  DEFAULT_FRAME_CREATION_PROPERTIES,
+  FRAME_CREATION_PROPERTY_FIELD_CONFIG,
+  type FrameCreationProperties,
+} from './frame/frameCreationProperties';
 export {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_WEIGHT,

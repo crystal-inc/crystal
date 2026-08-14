@@ -67,6 +67,16 @@ describe('render-core WASM artifact fingerprint', () => {
     );
   });
 
+  it('changes when a vendored path dependency source changes', async () => {
+    const root = await createFixture();
+    const vendorSource = join(root, 'vendor/dependency/src/lib.rs');
+    const before = await fingerprint(root, {});
+
+    await writeFile(vendorSource, 'pub fn vendored_changed() {}\n');
+
+    expect(await fingerprint(root, {})).not.toBe(before);
+  });
+
   it('rebuilds when the resolved toolchain version changes', async () => {
     const root = await createFixture();
     await ensureWasm(root);
@@ -122,11 +132,18 @@ async function createFixture(): Promise<string> {
   await mkdir(join(root, 'src'), { recursive: true });
   await mkdir(join(root, 'scripts'), { recursive: true });
   await mkdir(join(root, 'dist'), { recursive: true });
+  await mkdir(join(root, 'vendor/dependency/src'), { recursive: true });
   await writeFile(join(root, 'src/lib.rs'), 'pub fn initial() {}\n');
   await writeFile(join(root, 'Cargo.toml'), '[package]\nname = "fixture"\nversion = "0.0.0"\n');
   await writeFile(join(root, 'Cargo.lock'), 'version = 4\n');
   await writeFile(join(root, 'build.rs'), 'fn main() {}\n');
   await writeFile(join(root, 'rust-toolchain.toml'), '[toolchain]\nchannel = "fixture"\n');
+  await writeFile(
+    join(root, 'vendor/dependency/Cargo.toml'),
+    '[package]\nname = "dependency"\nversion = "0.0.0"\n',
+  );
+  await writeFile(join(root, 'vendor/dependency/LICENSE'), 'fixture license\n');
+  await writeFile(join(root, 'vendor/dependency/src/lib.rs'), 'pub fn vendored() {}\n');
   await writeFile(join(root, 'scripts/build-wasm.sh'), '# fixture build input\n');
   await writeFile(
     join(root, 'scripts/fake-build.sh'),

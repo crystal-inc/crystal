@@ -61,12 +61,11 @@ const CONTENT_COMPONENTS = new Set<keyof NodeComponents>([
   'radialShape',
 ]);
 const COMPONENT_COMPONENTS = new Set<keyof NodeComponents>([
-  'component',
   'componentSet',
+  'componentVariant',
+  'componentLayer',
   'instance',
-  'componentPropertyDefs',
-  'componentPropertyRefs',
-  'componentProperties',
+  'instanceOverrides',
 ]);
 const VARIABLE_COMPONENTS = new Set<keyof NodeComponents>([
   'valueSources',

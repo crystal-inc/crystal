@@ -5,6 +5,7 @@ import { _setGlobal } from "@wdio/globals";
 
 import type { Rect } from "../../../harness/core/input/input.ts";
 import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
+import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
 import { createEditorHandle } from "../../../harness/editor/handles.ts";
 import {
   exercisePointerTarget,
@@ -34,6 +35,10 @@ function installBrowser(matches: readonly unknown[]): void {
         assert.equal(elementId, "handle-1");
         return HANDLE_BOUNDS;
       },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
     },
     false,
   );
@@ -43,7 +48,12 @@ test("a handle targets its reported canvas-scoped bounds for click and drag", as
   installBrowser([{ elementId: "handle-1" }]);
   const { calls, input } = recordingPointerInput();
 
-  const handle = await createEditorHandle(WEB_TARGET, input, HANDLE_NAME);
+  const handle = await createEditorHandle(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+    HANDLE_NAME,
+  );
   assert.deepEqual(await handle.bounds(), HANDLE_BOUNDS);
 
   await handle.click();
@@ -89,12 +99,21 @@ test("a handle re-resolves bounds once for every shared physical action", async 
         const index = Number(elementId.replace("handle-", "")) - 1;
         return expectedBounds[index];
       },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
     },
     false,
   );
   const { calls, input } = recordingPointerInput();
 
-  const handle = await createEditorHandle(WEB_TARGET, input, HANDLE_NAME);
+  const handle = await createEditorHandle(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+    HANDLE_NAME,
+  );
   await exercisePointerTarget(handle);
 
   assert.equal(namedResolutions, POINTER_TARGET_ACTION_COUNT + 1);
@@ -106,7 +125,7 @@ test("a handle rejects an ambiguous accessible name inside the canvas", async ()
   const { input } = recordingPointerInput();
 
   await assert.rejects(
-    createEditorHandle(WEB_TARGET, input, HANDLE_NAME),
+    createEditorHandle(WEB_TARGET, WEB_CHROMIUM_PROFILE, input, HANDLE_NAME),
     new RegExp(`Expected one accessible name "${HANDLE_NAME}", found 2`),
   );
 });
@@ -114,7 +133,7 @@ test("a handle rejects an ambiguous accessible name inside the canvas", async ()
 test("a handle rejects an empty accessible name", async () => {
   const { input } = recordingPointerInput();
   await assert.rejects(
-    createEditorHandle(WEB_TARGET, input, "   "),
+    createEditorHandle(WEB_TARGET, WEB_CHROMIUM_PROFILE, input, "   "),
     /Canvas control accessible name cannot be empty/,
   );
 });

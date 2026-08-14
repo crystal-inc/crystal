@@ -27,6 +27,7 @@ import {
   TEXT_LOG_MAX_BYTES,
 } from "./logs.ts";
 import type { E2ETarget } from "../../harness/core/runtime/target.ts";
+import type { AutomationProfile } from "../../harness/core/runtime/automationProfile.ts";
 import {
   DEFAULT_ARTIFACTS_ROOT,
   failureArtifactDirAtRoot,
@@ -97,6 +98,12 @@ const EVIDENCE_ADAPTER_METADATA: Record<
     screenRecordingCommands: false,
     capturesFailureVideo: false,
   },
+  "embedded-webdriver": {
+    rootMarkers: ['aria-label="Canvas"', "aria-label='Canvas'"],
+    readsWebDpr: true,
+    screenRecordingCommands: false,
+    capturesFailureVideo: false,
+  },
   "macos-appium": {
     rootMarkers: NATIVE_ROOT_MARKERS,
     readsWebDpr: false,
@@ -130,8 +137,10 @@ export interface FailureArtifactOptions {
 
 export function globalArtifactDriver(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): ArtifactDriver {
-  const metadata = EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target)];
+  const metadata =
+    EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target, automationProfile)];
   const base: ArtifactDriver = {
     capabilities: browser.capabilities,
     takeScreenshot: () => browser.takeScreenshot(),
@@ -156,14 +165,23 @@ export function globalArtifactDriver(
   };
 }
 
-export function capturesFailureVideo(target: Readonly<E2ETarget>): boolean {
-  return EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target)]
-    .capturesFailureVideo;
+export function capturesFailureVideo(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): boolean {
+  return EVIDENCE_ADAPTER_METADATA[
+    evidenceAdapterKey(target, automationProfile)
+  ].capturesFailureVideo;
 }
 
-function mirrorExcerpt(source: string, target: Readonly<E2ETarget>): string {
+function mirrorExcerpt(
+  source: string,
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): string {
   if (source.length <= MIRROR_EXCERPT_LENGTH) return source;
-  const { rootMarkers } = EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target)];
+  const { rootMarkers } =
+    EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target, automationProfile)];
   const marker =
     [...rootMarkers, "Canvas renderer:"]
       .map((candidate) => source.indexOf(candidate))
@@ -278,6 +296,7 @@ async function assertWorkerLogPath(
 
 export async function collectFailureArtifacts(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   execution: ExecutionContext,
   identity: FailureArtifactIdentity,
   attempt: number,
@@ -366,7 +385,8 @@ export async function collectFailureArtifacts(
     }
   };
 
-  const driver = options.driver ?? globalArtifactDriver(target);
+  const driver =
+    options.driver ?? globalArtifactDriver(target, automationProfile);
 
   try {
     const screenshot = await driver.takeScreenshot();
@@ -396,7 +416,7 @@ export async function collectFailureArtifacts(
   await writeText(
     "mirror-excerpt",
     "mirror-excerpt.xml-or-html",
-    mirrorExcerpt(source, target),
+    mirrorExcerpt(source, target, automationProfile),
     PAGE_SOURCE_MAX_BYTES,
   );
   await writeCompleteJson(
@@ -423,7 +443,8 @@ export async function collectFailureArtifacts(
   let dpr = capabilityDpr(driver.capabilities);
   if (
     dpr === undefined &&
-    EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target)].readsWebDpr &&
+    EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target, automationProfile)]
+      .readsWebDpr &&
     driver.readWebDpr !== undefined
   ) {
     try {
@@ -487,8 +508,21 @@ export async function collectFailureArtifacts(
     );
   }
 
-  await collectTargetEvidence(target, driver, writeText, noteError);
-  await collectNativeVideo(target, driver, options, writeBinary, noteError);
+  await collectTargetEvidence(
+    target,
+    automationProfile,
+    driver,
+    writeText,
+    noteError,
+  );
+  await collectNativeVideo(
+    target,
+    automationProfile,
+    driver,
+    options,
+    writeBinary,
+    noteError,
+  );
   await referenceVisualEvidence(
     artifactsRoot,
     execution,
@@ -626,6 +660,7 @@ const SUPPLEMENTAL_EVIDENCE_COLLECTORS: Record<
   SupplementalEvidenceCollector
 > = {
   "web-webdriver": collectWebSupplementalEvidence,
+  "embedded-webdriver": collectNoSupplementalEvidence,
   "macos-appium": collectMacOsSupplementalEvidence,
   "ios-appium": collectNoSupplementalEvidence,
   "android-appium": collectNoSupplementalEvidence,
@@ -633,15 +668,14 @@ const SUPPLEMENTAL_EVIDENCE_COLLECTORS: Record<
 
 async function collectTargetEvidence(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   driver: ArtifactDriver,
   writeText: EvidenceWriter,
   noteError: (artifact: string, error: unknown) => void,
 ): Promise<void> {
-  await SUPPLEMENTAL_EVIDENCE_COLLECTORS[evidenceAdapterKey(target)](
-    driver,
-    writeText,
-    noteError,
-  );
+  await SUPPLEMENTAL_EVIDENCE_COLLECTORS[
+    evidenceAdapterKey(target, automationProfile)
+  ](driver, writeText, noteError);
 }
 
 /**
@@ -651,6 +685,7 @@ async function collectTargetEvidence(
  */
 async function collectNativeVideo(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   driver: ArtifactDriver,
   options: FailureArtifactOptions,
   writeBinary: (
@@ -663,7 +698,7 @@ async function collectNativeVideo(
 ): Promise<void> {
   if (
     options.captureNativeVideo !== true ||
-    !EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target)]
+    !EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target, automationProfile)]
       .capturesFailureVideo ||
     driver.captureScreenRecording === undefined
   ) {

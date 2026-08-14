@@ -196,19 +196,21 @@ mod window {
             layer
         };
 
-        // The layer crosses to the render thread as a `SendLayer` (only the render
-        // thread draws it after spawn — see the SendLayer safety doc).
-        let send_layer = SendLayer(layer);
+        // SAFETY: after this move the example keeps no Rust-side raw alias; AppKit
+        // retains the attached layer for main-thread geometry, while the builder
+        // below limits explicit render-thread access to Metal device/drawables.
+        let send_layer = unsafe { SendLayer::new_unchecked(layer) };
 
         let host = RenderHost::spawn(
             move || {
-                // Capture the WHOLE `SendLayer` (Send), not its `.0` field: Rust
-                // 2021 disjoint closure capture would otherwise grab the !Send
-                // `Retained<CAMetalLayer>` directly and defeat the Send wrapper.
+                // Capture the WHOLE wrapper so only the audited boundary crosses
+                // into this render-thread builder.
                 let send_layer = send_layer;
                 // Build the GPU context ON the render thread (DirectContext !Send).
                 let metal = make_context()?;
-                let layer = send_layer.0;
+                // SAFETY: this builder is the promised render-thread role and
+                // uses the layer only for Metal device/drawable operations.
+                let layer = unsafe { send_layer.into_raw_unchecked() };
                 // Unify devices: the layer draws with the SAME device Skia renders
                 // with (and the queue presents on).
                 layer.setDevice(Some(&metal.device));
@@ -220,8 +222,9 @@ mod window {
 
                 // The `resize` closure runs ON the render thread inside
                 // `resize_screen`, so it owns `setDrawableSize` — keeping the CA
-                // drawable size in lockstep with the rebuilt screen surface (no
-                // cross-thread size race; the main thread never touches it).
+                // drawable size in lockstep with the rebuilt screen surface.
+                // Main-thread window geometry can still update layer bounds;
+                // `LayerTarget` rejects any transient drawable-size mismatch.
                 let resize_layer: objc2::rc::Retained<CAMetalLayer> = layer.clone();
                 let resize: ResizeFn = Box::new(move |ctx, w, h| {
                     resize_layer.setDrawableSize(CGSize::new(w as f64, h as f64));
@@ -229,7 +232,10 @@ mod window {
                 });
 
                 let queue: objc2::rc::Retained<ProtocolObject<dyn MTLCommandQueue>> = metal.queue;
-                let target = Box::new(LayerTarget::new(SendLayer(layer), queue));
+                // SAFETY: this retained handle remains on the same render thread
+                // and `LayerTarget` limits it to drawable/device operations.
+                let target_layer = unsafe { SendLayer::new_unchecked(layer) };
+                let target = Box::new(LayerTarget::new(target_layer, queue));
 
                 Some(BuiltTarget {
                     ctx: skia,

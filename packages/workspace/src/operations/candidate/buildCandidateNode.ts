@@ -11,7 +11,9 @@ import type { CandidateNodeInput } from "./candidateOperation";
  * author, so it always comes from the factory defaults rather than the payload.
  */
 export function buildCandidateNode(input: CandidateNodeInput): BaseNode {
-  const defaults = createNode(input.type);
+  const defaults = createNode(input.type, {
+    transform: structuredClone(input.components.transform),
+  });
   return {
     id: input.id,
     type: input.type,

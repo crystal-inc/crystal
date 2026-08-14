@@ -3,49 +3,69 @@ import { useEffects } from '../hooks/useEffects';
 import { Properties } from '../index';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
-import type { Effect } from '@repo/paint';
+import { EFFECT_TYPES } from '@repo/paint';
 import { EffectRow, EFFECT_LABELS } from './EffectRow';
-
-const EFFECT_TYPES: Effect['type'][] = ['dropShadow', 'innerShadow', 'blur', 'backgroundBlur'];
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /** Displays the list of effects applied to a node and provides an add-effect picker. */
-export function EffectsInputs({ ids }: { ids: readonly string[] }) {
-  const { effects, addEffect, removeEffect, updateEffect } = useEffects(ids);
+export function EffectsInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
+  const { effects, addEffect, removeEffect, updateEffect } = useEffects(
+    selection.targets,
+  );
   const [showPicker, setShowPicker] = useState(false);
   const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null);
 
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: showPicker,
-    onOpenChange: (o) => { if (!o) setShowPicker(false); },
+    onOpenChange: (o) => {
+      if (!o) setShowPicker(false);
+    },
     anchor: triggerEl,
     placement: 'bottom-end',
     role: 'menu',
   });
 
-  const nodeId = ids.length === 1 ? ids[0] : '';
+  const nodeId = selection.bindingNodeId ?? '';
 
   return (
     <Properties.Section
-      label="Effects"
+      label='Effects'
+      showDisclosure={effects.length > 0}
+      empty={effects.length === 0}
       action={
-        ids.length >= 1 ? (
-          <div className="relative" ref={setTriggerEl}>
-            <SectionAddButton label="Add effect" onClick={() => setShowPicker((v) => !v)} />
+        selection.targets.length >= 1 ? (
+          <div className='relative' ref={setTriggerEl}>
+            <SectionAddButton
+              label='Add effect'
+              onClick={() => setShowPicker((v) => !v)}
+            />
             {showPicker && (
               <FloatingPortal>
                 <div
                   ref={setFloating}
                   {...getFloatingProps()}
-                  className="z-50 rounded shadow-lg py-1 min-w-[140px]"
-                  style={{ ...floatingStyles, background: 'var(--panel-bg)', border: '0.5px solid var(--panel-separator)' }}
+                  className='z-50 w-40 max-w-[calc(100vw-1rem)] rounded-md p-1 outline-none'
+                  style={{
+                    ...floatingStyles,
+                    background: 'var(--panel-bg)',
+                    border: '0.5px solid var(--panel-border)',
+                    boxShadow: 'var(--panel-shadow)',
+                  }}
                 >
                   {EFFECT_TYPES.map((type) => (
                     <button
                       key={type}
-                      type="button"
-                      onClick={() => { addEffect(type); setShowPicker(false); }}
-                      className="w-full text-left px-3 py-1.5 text-label text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
-                      style={{ background: 'transparent' }}
+                      type='button'
+                      role='menuitem'
+                      onClick={() => {
+                        addEffect(type);
+                        setShowPicker(false);
+                      }}
+                      className='flex h-7 w-full cursor-pointer items-center rounded-[5px] px-2 text-left text-label text-foreground-secondary outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus:bg-surface-hover focus:text-foreground'
                     >
                       {EFFECT_LABELS[type]}
                     </button>
@@ -57,20 +77,18 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
         ) : null
       }
     >
-      <div className="flex flex-col gap-2 pt-1.5">
+      <Properties.Stack>
         {effects.map((effect, i) => (
           <EffectRow
             key={effect.referenceId ?? i}
             nodeId={nodeId}
+            index={i}
             effect={effect}
             onUpdate={(patch) => updateEffect(i, patch)}
             onRemove={() => removeEffect(i)}
           />
         ))}
-        {effects.length === 0 && (
-          <div className="flex items-center h-7 text-label text-foreground-muted italic opacity-60">No effects</div>
-        )}
-      </div>
+      </Properties.Stack>
     </Properties.Section>
   );
 }

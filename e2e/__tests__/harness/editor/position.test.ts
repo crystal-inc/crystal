@@ -4,11 +4,12 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
+import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
 import { createEditor } from "../../../harness/editor/editor.ts";
-import { noopPointerInput } from "../core/input/_fakeInput.ts";
+import { noopInput } from "../core/input/_fakeInput.ts";
 import { testExecution } from "../../support/executionTestUtils.ts";
 
-const unusedInput = noopPointerInput();
+const unusedInput = noopInput();
 
 test("waitForPosition retries absent visible inputs until they materialize", async () => {
   let materialized = false;
@@ -48,6 +49,7 @@ test("waitForPosition retries absent visible inputs until they materialize", asy
   assert.equal(
     await createEditor(
       WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
       unusedInput,
       testExecution(WEB_TARGET),
     ).waitForPosition({
@@ -91,6 +93,7 @@ test("non-finite visible position is terminal on the first WDIO callback", async
   await assert.rejects(
     createEditor(
       WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
       unusedInput,
       testExecution(WEB_TARGET),
     ).waitForPosition({ x: 320, y: 280 }),

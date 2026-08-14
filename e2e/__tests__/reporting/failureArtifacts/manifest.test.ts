@@ -42,13 +42,21 @@ import {
   WEB_TARGET,
 } from "../../../harness/core/runtime/target.ts";
 import { e2eRoot } from "../../../config/createWdioConfig.ts";
-import { testExecution } from "../../support/executionTestUtils.ts";
+import {
+  testAutomationProfile,
+  testExecution,
+} from "../../support/executionTestUtils.ts";
 
 function createFailureArtifactHooks(
   target: typeof WEB_TARGET | typeof MACOS_TARGET,
-  options: Parameters<typeof createFailureArtifactHooksCore>[2] = {},
+  options: Parameters<typeof createFailureArtifactHooksCore>[3] = {},
 ) {
-  return createFailureArtifactHooksCore(target, testExecution(target), options);
+  return createFailureArtifactHooksCore(
+    target,
+    testAutomationProfile(target),
+    testExecution(target),
+    options,
+  );
 }
 
 function failureArtifactDir(

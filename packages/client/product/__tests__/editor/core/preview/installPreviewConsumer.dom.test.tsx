@@ -3,7 +3,9 @@ import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { nodeSceneTarget } from '@repo/engine/scene';
 import type { PreviewPayload } from '@repo/ai/bridge';
+import { ComponentRegistry } from '@repo/workspace';
 
 const realNode = {
   id: 'pframe',
@@ -12,9 +14,35 @@ const realNode = {
   parentId: null,
   components: {
     transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-    appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' as const },
+    appearance: {
+      opacity: 1,
+      visible: true,
+      locked: false,
+      blendMode: 'normal' as const,
+    },
   },
 };
+
+function insertRectPreviewOp(): PreviewPayload['ops'][number] {
+  return {
+    kind: 'insertNode',
+    input: {
+      parentId: 'pframe',
+      node: {
+        type: 'rect',
+        components: {
+          transform: {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+            rotation: 0,
+          },
+        },
+      },
+    },
+  };
+}
 
 function fakeMainScene(): SceneGraphLike {
   return {
@@ -27,7 +55,10 @@ function fakeMainScene(): SceneGraphLike {
 }
 
 function setup() {
-  const subscribers = new Map<string, (uid: string, key: string, payload: unknown) => void>();
+  const subscribers = new Map<
+    string,
+    (uid: string, key: string, payload: unknown) => void
+  >();
   const presence = {
     subscribeKeyed: (pattern: string, cb: never) => {
       subscribers.set(pattern, cb);
@@ -44,13 +75,19 @@ function setup() {
 
   const mainScene = fakeMainScene();
   // Capture structure listeners so tests can fire them.
-  let structureListener: ((event: { added: string[]; removed: string[] }) => void) | null = null;
+  let structureListener:
+    | ((event: { added: string[]; removed: string[] }) => void)
+    | null = null;
   const sceneGraph = {
     ...mainScene,
-    subscribeStructure: vi.fn((cb: (event: { added: string[]; removed: string[] }) => void) => {
-      structureListener = cb;
-      return () => { structureListener = null; };
-    }),
+    subscribeStructure: vi.fn(
+      (cb: (event: { added: string[]; removed: string[] }) => void) => {
+        structureListener = cb;
+        return () => {
+          structureListener = null;
+        };
+      },
+    ),
     subscribeNode: vi.fn(() => () => {}),
   } as never;
 
@@ -62,6 +99,8 @@ function setup() {
     presence,
     sceneGraph,
     localScene,
+    pageId: 'page',
+    components: new ComponentRegistry(),
     signal: ctrl.signal,
     keyPattern: 'ai/preview/*',
     onPreviewActiveChange,
@@ -72,7 +111,8 @@ function setup() {
     ctrl,
     localScene,
     onPreviewActiveChange,
-    fireStructure: (removed: string[]) => structureListener?.({ added: [], removed }),
+    fireStructure: (removed: string[]) =>
+      structureListener?.({ added: [], removed }),
   };
 }
 
@@ -84,7 +124,7 @@ describe('installPreviewConsumer', () => {
 
     const payload: PreviewPayload = {
       experimentId: 'test',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     };
     expect(() => cb('local', 'ai/preview/run-1', payload)).not.toThrow();
   });
@@ -94,7 +134,7 @@ describe('installPreviewConsumer', () => {
     const cb = subscribers.get('ai/preview/*')!;
     const payload: PreviewPayload = {
       experimentId: 'test',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     };
     cb('local', 'ai/preview/run-1', payload);
     expect(localScene.size().ghosts).toBe(1);
@@ -111,13 +151,13 @@ describe('installPreviewConsumer', () => {
     const cb = subscribers.get('ai/preview/*')!;
     cb('local', 'ai/preview/run-1', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     expect(localScene.size().ghosts).toBe(1);
     // Second payload — first ghost dropped before second is applied.
     cb('local', 'ai/preview/run-2', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     expect(localScene.size().ghosts).toBe(1);
   });
@@ -128,7 +168,7 @@ describe('installPreviewConsumer', () => {
     // Install a live preview.
     cb('local', 'ai/preview/run-1', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     expect(localScene.size().ghosts).toBe(1);
     // Now an in-progress status push / malformed payload arrives — must NOT
@@ -144,12 +184,12 @@ describe('installPreviewConsumer', () => {
     const cb = subscribers.get('ai/preview/*')!;
     cb('local', 'ai/preview/run-1', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     expect(localScene.size().ghosts).toBe(1);
 
     // User selects something — only this consumer's owner is released.
-    useSelectionStore.getState().setSelection(['pframe']);
+    useSelectionStore.getState().setSelection([nodeSceneTarget('pframe')]);
     expect(localScene.size().ghosts).toBe(0);
     expect(onPreviewActiveChange).toHaveBeenLastCalledWith(false);
   });
@@ -159,7 +199,7 @@ describe('installPreviewConsumer', () => {
     const cb = subscribers.get('ai/preview/*')!;
     cb('local', 'ai/preview/run-1', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     expect(onPreviewActiveChange).toHaveBeenLastCalledWith(true);
   });
@@ -197,7 +237,7 @@ describe('installPreviewConsumer', () => {
     // Install an override on the real id `pframe`.
     cb('local', 'ai/preview/run-1', {
       experimentId: 't',
-      ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
+      ops: [insertRectPreviewOp()],
     });
     // A second producer owns an override on pframe. The root removal cascade
     // must clear affected state regardless of which owner wrote it.

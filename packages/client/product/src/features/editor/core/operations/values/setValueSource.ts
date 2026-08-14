@@ -17,10 +17,6 @@
  *  - **Invalid** — no write at all. The caller reverts the field to its prior
  *    value.
  *
- * `clearValueSource` is the scrub-collapse companion: drop the source entry
- * but leave the current numeric component value untouched (it is already the
- * resolved px).
- *
  * Mirrors the doc/graph/context wiring of `apply.ts` — `requireGraph()` for
  * the scene, `getCurrentDoc()` for the atomic boundary + the flat resolution
  * context + the base font size (read BEFORE entering the pure `_op`).
@@ -33,10 +29,16 @@ import {
   writeValueSourceEntries,
   clearValueSourceEntries,
   resolveAndWriteSource,
+  resolveNumericBindingSource,
   type BindingTarget,
+  type ResolvedNumericBindingSource,
   type Variable,
   type VariableType,
 } from '@repo/engine/variables';
+import {
+  discardUnchangedMaterialization,
+  materializeInheritedTargetCollection,
+} from './instanceCollectionOverride';
 import type { OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '../../stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -47,22 +49,34 @@ export interface SetValueSourceInput {
   target: BindingTarget;
   text: string;
 }
-
-export interface ClearValueSourceInput {
-  nodeId: string;
-  target: BindingTarget;
-}
-
 interface ResolveEnv {
   context: ReadonlyMap<string, Variable>;
   baseFontSize: number;
+}
+
+/** Resolve a numeric field source against the active document without writing. */
+export function resolveNumericValueSource(
+  target: BindingTarget,
+  text: string,
+): ResolvedNumericBindingSource | null {
+  const doc = getCurrentDoc();
+  if (!doc) return null;
+  return resolveNumericBindingSource(
+    target,
+    text,
+    doc.variableStore.getFlatContext(),
+    doc.variableStore.getBaseFontSize(),
+  );
 }
 
 /**
  * Internal logic for `setValueSource` — pure work, no atomic boundary. Use
  * `setValueSource` (without underscore) from external callers.
  */
-function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): OperationResult {
+function _setValueSource(
+  input: SetValueSourceInput,
+  env: ResolveEnv,
+): OperationResult {
   const { nodeId, target, text } = input;
   const graph = requireGraph();
   const type = expectedTypeForTarget(target) as VariableType;
@@ -70,30 +84,71 @@ function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): Operation
 
   if (parsed.kind === 'invalid') {
     // No write — the caller reverts the field to its prior value.
-    return { ok: false, error: { code: 'invalid-value', message: `Cannot parse "${text}"` } };
+    return {
+      ok: false,
+      error: { code: 'invalid-value', message: `Cannot parse "${text}"` },
+    };
   }
 
   // A trivial plain number is a unitless dimension literal (`100`). Nothing to
   // remember — drop any prior source and land the bare number.
   const isTrivial =
-    parsed.kind === 'literal' && parsed.value.type === 'dimension' && parsed.value.unit === null;
+    parsed.kind === 'literal' &&
+    parsed.value.type === 'dimension' &&
+    parsed.value.unit === null;
+
+  const materialized = materializeInheritedTargetCollection(
+    graph,
+    nodeId,
+    target,
+  );
 
   if (isTrivial) {
     clearValueSourceEntries(graph, nodeId, [bindingTargetKey(target)]);
-    resolveAndWriteSource(graph, nodeId, target, text, env.context, env.baseFontSize);
+    resolveAndWriteSource(
+      graph,
+      nodeId,
+      target,
+      text,
+      env.context,
+      env.baseFontSize,
+    );
+    // Committing the value already shown is not an edit, and an override is
+    // forever: nothing in the UI distinguishes an instance that owns its
+    // appearance from one still following its component, so a stray focus and
+    // blur on any number field would detach it silently and permanently. The
+    // appearance hooks reject the same no-op before writing; this path cannot,
+    // because the collection has to exist before the item can be addressed —
+    // so it undoes the materialization afterwards instead.
+    //
+    // A source string is a different matter: typing `1rem` is an edit even when
+    // it resolves to the pixel value already displayed, so only this literal
+    // path discards.
+    discardUnchangedMaterialization(graph, nodeId, materialized);
     return { ok: true };
   }
 
   // Non-trivial: keep the source string, then resolve + write the px.
   writeValueSourceEntries(graph, nodeId, [{ target, source: text }]);
-  const wrote = resolveAndWriteSource(graph, nodeId, target, text, env.context, env.baseFontSize);
+  const wrote = resolveAndWriteSource(
+    graph,
+    nodeId,
+    target,
+    text,
+    env.context,
+    env.baseFontSize,
+  );
   if (!wrote) {
     // The source parsed but couldn't resolve (e.g. a reference to a variable
     // that doesn't exist). The op RETURNS rather than throws, so doc.atomic
     // won't roll back — clear the entry we just wrote so no orphan
     // `valueSources` record (dead `=` glyph, stale index seed) is committed.
     clearValueSourceEntries(graph, nodeId, [bindingTargetKey(target)]);
-    return { ok: false, error: { code: 'unresolved-value', message: `Cannot resolve "${text}"` } };
+    if (materialized !== null) graph.removeComponent(nodeId, materialized.key);
+    return {
+      ok: false,
+      error: { code: 'unresolved-value', message: `Cannot resolve "${text}"` },
+    };
   }
   return { ok: true };
 }
@@ -103,38 +158,21 @@ function _setValueSource(input: SetValueSourceInput, env: ResolveEnv): Operation
  * plain number (no entry) or a `valueSources` entry + resolved px. One labeled
  * undo step.
  */
-export async function setValueSource(input: SetValueSourceInput): Promise<OperationResult> {
+export async function setValueSource(
+  input: SetValueSourceInput,
+): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
   const env: ResolveEnv = {
     context: doc.variableStore.getFlatContext(),
     baseFontSize: doc.variableStore.getBaseFontSize(),
   };
-  return runWorkspaceAction(doc, 'Edit value', () => _setValueSource(input, env));
-}
-
-/**
- * Internal logic for `clearValueSource` — pure work, no atomic boundary. Use
- * `clearValueSource` (without underscore) from external callers.
- */
-function _clearValueSource(input: ClearValueSourceInput): OperationResult {
-  const graph = requireGraph();
-  // Leave the numeric component value as-is — it's already the resolved px.
-  clearValueSourceEntries(graph, input.nodeId, [bindingTargetKey(input.target)]);
-  return { ok: true };
-}
-
-/**
- * Canonical `clearValueSource` — drop the source entry at the target without
- * touching the resolved numeric value. Used by scrub-collapse (the user grabs
- * a `1rem` field and drags: collapse to the bare resolved number).
- */
-export async function clearValueSource(input: ClearValueSourceInput): Promise<OperationResult> {
-  const doc = getCurrentDoc();
-  if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  }
-  return runWorkspaceAction(doc, 'Edit value', () => _clearValueSource(input));
+  return runWorkspaceAction(doc, 'Edit value', () =>
+    _setValueSource(input, env),
+  );
 }

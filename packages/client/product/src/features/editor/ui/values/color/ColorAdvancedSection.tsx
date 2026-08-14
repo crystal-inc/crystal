@@ -6,10 +6,9 @@
  * A `Settings2` toggle (mirroring the property-panel Text section) reveals the
  * modifier UI:
  *
- *  - `+ Modify` when no modifier — creates the default modifier. For a PLAIN
- *    color (no value-source entry yet) it passes the current resolved hex as
- *    `baseSource`, so `setColorModifier` creates `{ source: '<hex>', modifier }`.
- *    For a bound color the entry already exists; `baseSource` is ignored.
+ *  - A four-option segmented control creates the chosen modifier immediately.
+ *    For a PLAIN color it also passes the current resolved hex as `baseSource`;
+ *    for a bound color the existing source entry is preserved.
  *  - `ColorModifierEditor` when a modifier exists — edits route through
  *    `setColorModifier` (one labeled undo step), which re-resolves the paint.
  *  - Remove drops the modifier (bound: keeps the binding entry; plain: drops the
@@ -22,13 +21,14 @@
 
 import { useState } from 'react';
 import { Settings2 } from '@repo/ui-kit/icons';
-import { rgbaToHex8, type Paint } from '@repo/paint';
+import { WHITE, rgbaToHex8, type Paint } from '@repo/paint';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import type { BindingTarget, ColorModifier } from '@repo/engine/variables';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { setColorModifier } from '@/features/editor/core/operations/values';
 import { ColorModifierEditor } from './ColorModifierEditor';
+import { ColorModifierTypeControl } from './ColorModifierTypeControl';
 
 interface ColorAdvancedSectionProps {
   nodeId: string;
@@ -37,10 +37,30 @@ interface ColorAdvancedSectionProps {
   paint: Paint;
 }
 
-/** Sensible starting modifier when the user adds one. */
-const DEFAULT_MODIFIER: ColorModifier = { type: 'lighten', value: '0.2', space: 'srgb' };
+const WHITE_HEX = rgbaToHex8(WHITE);
 
-export function ColorAdvancedSection({ nodeId, target, paint }: ColorAdvancedSectionProps) {
+function modifierWithType(
+  current: ColorModifier | null,
+  type: ColorModifier['type'],
+): ColorModifier {
+  const value = current?.value ?? '0.2';
+  const space = current?.space ?? 'srgb';
+  if (type === 'mix') {
+    return {
+      type,
+      value,
+      space,
+      color: current?.type === 'mix' ? current.color : WHITE_HEX,
+    };
+  }
+  return { type, value, space };
+}
+
+export function ColorAdvancedSection({
+  nodeId,
+  target,
+  paint,
+}: ColorAdvancedSectionProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
@@ -51,12 +71,18 @@ export function ColorAdvancedSection({ nodeId, target, paint }: ColorAdvancedSec
   // the user remove it.
   if (paint.type !== 'solid' && !modifier) return null;
 
-  function addModifier() {
+  function selectModifierType(type: ColorModifier['type']) {
     // For a plain color (no entry), pass the current resolved hex as baseSource
     // so the op creates `{ source: '<hex>', modifier }`. For a bound color the
     // entry exists and baseSource is ignored.
-    const baseSource = paint.type === 'solid' ? rgbaToHex8(paint.color) : undefined;
-    void setColorModifier({ nodeId, target, modifier: DEFAULT_MODIFIER, baseSource });
+    const baseSource =
+      paint.type === 'solid' ? rgbaToHex8(paint.color) : undefined;
+    void setColorModifier({
+      nodeId,
+      target,
+      modifier: modifierWithType(modifier, type),
+      baseSource,
+    });
   }
 
   function change(next: ColorModifier) {
@@ -68,33 +94,40 @@ export function ColorAdvancedSection({ nodeId, target, paint }: ColorAdvancedSec
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <span className="text-caption font-medium text-[var(--foreground-muted)]">
+    <div className='flex flex-col gap-1.5'>
+      <div className='flex h-7 items-center justify-between'>
+        <span className='text-label font-medium text-foreground-secondary'>
           Advanced
         </span>
         <IconButton
           icon={Settings2}
-          variant="compact"
+          variant='compact'
           size={12}
           onClick={() => setShowAdvanced((v) => !v)}
-          title={showAdvanced ? 'Hide advanced color options' : 'Show advanced color options'}
+          title={
+            showAdvanced
+              ? 'Hide advanced color options'
+              : 'Show advanced color options'
+          }
           active={showAdvanced}
         />
       </div>
 
-      {showAdvanced &&
-        (modifier ? (
-          <ColorModifierEditor modifier={modifier} onChange={change} onRemove={remove} />
-        ) : (
-          <button
-            type="button"
-            onClick={addModifier}
-            className="self-start text-caption text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
-          >
-            + Modify
-          </button>
-        ))}
+      {showAdvanced && (
+        <div className='flex flex-col gap-1.5'>
+          <ColorModifierTypeControl
+            value={modifier?.type ?? null}
+            onChange={selectModifierType}
+          />
+          {modifier && (
+            <ColorModifierEditor
+              modifier={modifier}
+              onChange={change}
+              onRemove={remove}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

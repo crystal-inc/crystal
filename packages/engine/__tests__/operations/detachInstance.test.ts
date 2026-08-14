@@ -1,0 +1,679 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_LAYOUT_CONFIG, hasAutoLayout } from '@repo/engine/layout';
+import {
+  createInstanceNode,
+  buildTextDocFragment,
+  hasComponent,
+  readPlainText,
+  textFragmentToPmJson,
+} from '@repo/engine/nodes';
+import { detachInstanceInPlace } from '@repo/engine/operations';
+import {
+  decodeNativeSceneSnapshot,
+  encodeNativeSceneSnapshot,
+} from '@repo/engine/serialization';
+import {
+  componentLayerId,
+  type ComponentIndexReader,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+  createTestNode,
+} from '@repo/engine/testing';
+import { solidFill } from '@repo/paint';
+import { uniformValue } from '@repo/shared';
+
+const PAGE_ID = 'page';
+
+function detach(graph: SceneGraphLike, instanceId: string) {
+  return detachInstanceInPlace({
+    instancePageId: PAGE_ID,
+    instanceGraph: graph,
+    components: createTestComponentIndex(graph, PAGE_ID),
+    instanceId,
+  });
+}
+
+describe('detachInstanceInPlace', () => {
+  it('preserves the effective source name and size when detaching an untouched instance', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    set.name = 'Current button';
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      transform: { x: 0, y: 0, width: 240, height: 120, rotation: 0 },
+      children: { clipContent: false },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+    const instance = createInstanceNode({
+      transform: { x: 200, y: 80, width: 100, height: 60, rotation: 25 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.id = 'instance';
+    instance.name = 'Stale button';
+    graph.addNode(instance);
+
+    expect(detach(graph, instance.id)).toBeNull();
+
+    expect(graph.getNode(instance.id)).toMatchObject({
+      name: 'Current button',
+      components: {
+        transform: {
+          x: 200,
+          y: 80,
+          width: 240,
+          height: 120,
+          rotation: 25,
+        },
+      },
+    });
+  });
+
+  it('materializes a component whose source lives on another page', () => {
+    const source = createStandaloneSceneGraph();
+    const consumer = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    source.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false },
+    });
+    variant.id = 'variant';
+    source.addNode(variant, set.id);
+    const child = createTestNode('rect');
+    child.id = 'source-child';
+    source.addNode(child, variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 200, y: 80, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.id = 'instance';
+    consumer.addNode(instance);
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'consumer' && nodeId === set.id
+          ? {
+              address: { pageId: 'source', nodeId },
+              node: set,
+              scene: source,
+            }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'source' && nodeId === set.id ? set : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'source' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? variant
+          : undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+
+    expect(
+      detachInstanceInPlace({
+        instancePageId: 'consumer',
+        instanceGraph: consumer,
+        components,
+        instanceId: instance.id,
+      }),
+    ).toBeNull();
+    expect(consumer.getChildren(instance.id)).toHaveLength(1);
+    expect(consumer.getChildren(instance.id)[0]?.type).toBe('rect');
+  });
+
+  it('turns an instance into a plain frame without changing what it displays', () => {
+    const graph = createStandaloneSceneGraph();
+    const inheritedFill = solidFill({ r: 1, g: 0.2, b: 0.27, a: 1 });
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+    });
+    graph.addNode(set);
+
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false },
+      fills: { fills: [inheritedFill] },
+      cornerRadius: { cornerRadius: uniformValue(12) },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+
+    const child = createTestNode('rect');
+    graph.addNode(child, variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    graph.addNode(instance);
+
+    expect(detach(graph, instance.id)).toBeNull();
+
+    const detached = graph.getNode(instance.id)!;
+    expect(hasComponent(detached, 'instance')).toBe(false);
+    expect(detached.components.children?.clipContent).toBe(false);
+    expect(detached.components.fills?.fills).toEqual([inheritedFill]);
+    expect(detached.components.cornerRadius?.cornerRadius).toEqual(
+      uniformValue(12),
+    );
+    const detachedChildren = graph.getChildren(instance.id);
+    expect(detachedChildren).toHaveLength(1);
+    expect(detachedChildren[0]!.id).not.toBe(child.id);
+    expect(detachedChildren[0]!.type).toBe('rect');
+  });
+
+  it('preserves the complete auto-layout configuration on the detached frame', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+    });
+    graph.addNode(set);
+
+    const layout = {
+      ...DEFAULT_LAYOUT_CONFIG,
+      mode: 'vertical' as const,
+      primaryAxisAlign: 'space-between' as const,
+      crossAxisAlign: 'max' as const,
+      paddingTop: 8,
+      paddingRight: 12,
+      paddingBottom: 16,
+      paddingLeft: 20,
+      gap: 24,
+      itemReverseZIndex: true,
+      widthSizing: 'hug' as const,
+      heightSizing: 'fixed' as const,
+      wrap: true,
+    };
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: true, layout },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+
+    const child = createTestNode('rect');
+    graph.addNode(child, variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    graph.addNode(instance);
+
+    expect(detach(graph, instance.id)).toBeNull();
+
+    const detached = graph.getNode(instance.id)!;
+    expect(hasComponent(detached, 'instance')).toBe(false);
+    expect(hasAutoLayout(detached)).toBe(true);
+    expect(detached.components.children).toEqual({
+      clipContent: true,
+      layout,
+    });
+  });
+
+  it('clears instance auto-layout when the source variant has none', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+    });
+    graph.addNode(set);
+
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+
+    const instance = createInstanceNode({
+      transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    graph.addNode(instance);
+    graph.updateComponent(instance.id, 'children', {
+      layout: DEFAULT_LAYOUT_CONFIG,
+    });
+
+    expect(hasAutoLayout(graph.getNode(instance.id)!)).toBe(true);
+    expect(detach(graph, instance.id)).toBeNull();
+
+    const detached = graph.getNode(instance.id)!;
+    expect(hasAutoLayout(detached)).toBe(false);
+    expect(detached.components.children).toEqual({
+      clipContent: false,
+      layout: null,
+    });
+  });
+
+  it('reports a non-instance without mutating it', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame');
+    graph.addNode(frame);
+
+    expect(detach(graph, frame.id)).toMatchObject({
+      code: 'not-instance',
+    });
+    expect(graph.getNode(frame.id)).toEqual(frame);
+  });
+
+  it('materializes boolean, text, and instance-swap values into the detached subtree', () => {
+    const graph = createStandaloneSceneGraph();
+
+    const addTargetSet = (name: string) => {
+      const set = {
+        ...createTestNode('frame', {
+          componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+        }),
+        name,
+      };
+      graph.addNode(set);
+      const variant = createTestNode('frame', {
+        componentVariant: { coordinates: {} },
+        children: { clipContent: false },
+      });
+      graph.addNode(variant, set.id);
+      graph.updateComponent(set.id, 'componentSet', {
+        defaultVariantId: variant.id,
+      });
+      return { set, variant };
+    };
+
+    const originalTarget = addTargetSet('Original icon');
+    const swappedTarget = addTargetSet('Swapped icon');
+    const mainSet = {
+      ...createTestNode('frame', {
+        componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+        componentPropertyDefs: {
+          definitions: [
+            {
+              id: 'visible-def',
+              name: 'Show icon',
+              type: 'boolean' as const,
+              defaultValue: true,
+            },
+            {
+              id: 'text-def',
+              name: 'Label',
+              type: 'text' as const,
+              defaultValue: 'Default label',
+            },
+            {
+              id: 'swap-def',
+              name: 'Icon',
+              type: 'instanceSwap' as const,
+              defaultValue: originalTarget.set.id,
+            },
+          ],
+        },
+      }),
+      name: 'Button',
+    };
+    graph.addNode(mainSet);
+    const mainVariant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false },
+    });
+    graph.addNode(mainVariant, mainSet.id);
+    graph.updateComponent(mainSet.id, 'componentSet', {
+      defaultVariantId: mainVariant.id,
+    });
+
+    const icon = {
+      ...createTestNode('rect', {
+        componentPropertyRefs: { visible: 'visible-def' },
+      }),
+      name: 'Icon',
+    };
+    graph.addNode(icon, mainVariant.id);
+    const label = {
+      ...createTestNode('text', {
+        componentPropertyRefs: { characters: 'text-def' },
+      }),
+      name: 'Label',
+    };
+    label.components.text!.doc = buildTextDocFragment([
+      {
+        attrs: { textAlign: 'center' },
+        runs: [
+          {
+            text: 'Source label',
+            marks: [
+              {
+                type: 'fontSize',
+                attrs: { value: 24, variableRef: null },
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    graph.addNode(label, mainVariant.id);
+    const nested = {
+      ...createInstanceNode({
+        transform: { x: 0, y: 0, width: 24, height: 24, rotation: 0 },
+        componentSetId: originalTarget.set.id,
+        variantId: originalTarget.variant.id,
+      }),
+      name: 'Nested icon',
+    };
+    nested.components.componentPropertyRefs = { mainComponent: 'swap-def' };
+    graph.addNode(nested, mainVariant.id);
+
+    const instance = createInstanceNode({
+      transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
+      componentSetId: mainSet.id,
+      variantId: mainVariant.id,
+    });
+    instance.components.componentProperties = {
+      values: {
+        'visible-def': false,
+        'text-def': 'Detached label',
+        'swap-def': swappedTarget.set.id,
+      },
+    };
+    graph.addNode(instance);
+
+    expect(detach(graph, instance.id)).toBeNull();
+
+    const detached = graph.getNode(instance.id)!;
+    expect(detached.components.instance).toBeUndefined();
+    expect(detached.components.componentProperties).toBeUndefined();
+    const detachedChildren = graph.getDescendants(instance.id);
+    const detachedIcon = detachedChildren.find(({ name }) => name === 'Icon')!;
+    const detachedLabel = detachedChildren.find(
+      ({ name }) => name === 'Label',
+    )!;
+    const detachedNested = detachedChildren.find(
+      ({ name }) => name === 'Nested icon',
+    )!;
+    expect(detachedIcon.components.appearance.visible).toBe(false);
+    expect(readPlainText(detachedLabel.components.text?.doc)).toBe(
+      'Detached label',
+    );
+    expect(
+      textFragmentToPmJson(detachedLabel.components.text!.doc),
+    ).toMatchObject({
+      content: [
+        {
+          attrs: { textAlign: 'center' },
+          content: [
+            {
+              text: 'Detached label',
+              marks: [
+                {
+                  type: 'fontSize',
+                  attrs: { value: 24, variableRef: null },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(detachedNested.components.instance).toEqual({
+      componentSetId: swappedTarget.set.id,
+      variantId: swappedTarget.variant.id,
+    });
+    for (const child of detachedChildren) {
+      expect(child.components.componentPropertyRefs).toBeUndefined();
+    }
+
+    const snapshot = encodeNativeSceneSnapshot(graph, [instance.id]);
+    expect(
+      encodeNativeSceneSnapshot(
+        decodeNativeSceneSnapshot(snapshot),
+        snapshot.rootIds,
+      ),
+    ).toEqual(snapshot);
+  });
+
+  it('materializes a text override when the component label starts empty', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+      componentPropertyDefs: {
+        definitions: [
+          {
+            id: 'label',
+            name: 'Label',
+            type: 'text',
+            defaultValue: '',
+          },
+        ],
+      },
+    });
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false },
+    });
+    graph.addNode(variant, set.id);
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+    });
+
+    const emptyLabel = createTestNode('text', {
+      componentPropertyRefs: { characters: 'label' },
+    });
+    emptyLabel.components.text!.doc = buildTextDocFragment([{ runs: [] }]);
+    graph.addNode(emptyLabel, variant.id);
+
+    const instance = createInstanceNode({
+      transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.components.componentProperties = {
+      values: { label: 'Detached label' },
+    };
+    graph.addNode(instance);
+
+    expect(detach(graph, instance.id)).toBeNull();
+
+    const detachedLabel = graph
+      .getDescendants(instance.id)
+      .find((node) => node.type === 'text')!;
+    expect(readPlainText(detachedLabel.components.text?.doc)).toBe(
+      'Detached label',
+    );
+  });
+
+  it('materializes canonical descendant values, collections, text, bindings, layout, and nested instance state', () => {
+    const graph = createStandaloneSceneGraph();
+    const nestedSet = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'nested-a', variantAxes: [] },
+    });
+    nestedSet.id = 'nested-set';
+    graph.addNode(nestedSet);
+    const nestedA = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false },
+    });
+    nestedA.id = 'nested-a';
+    graph.addNode(nestedA, nestedSet.id);
+    const nestedB = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false },
+    });
+    nestedB.id = 'nested-b';
+    graph.addNode(nestedB, nestedSet.id);
+    const nestedChildId = componentLayerId('nested-child');
+    const nestedChild = {
+      ...createTestNode('rect', {
+        componentLayer: { id: nestedChildId },
+      }),
+      name: 'Nested child',
+    };
+    graph.addNode(nestedChild, nestedB.id);
+
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+
+    const panelId = componentLayerId('panel');
+    const labelId = componentLayerId('label');
+    const nestedId = componentLayerId('nested');
+    const fill = {
+      ...solidFill({ r: 0.2, g: 0.4, b: 0.8, a: 1 }),
+      referenceId: 'panel-fill',
+    };
+    const panel = {
+      ...createTestNode('frame', {
+        componentLayer: { id: panelId },
+        fills: { fills: [fill] },
+        children: { clipContent: false },
+      }),
+      name: 'Panel',
+    };
+    graph.addNode(panel, variant.id);
+    const label = {
+      ...createTestNode('text', {
+        componentLayer: { id: labelId },
+      }),
+      name: 'Label',
+    };
+    label.components.text!.doc = buildTextDocFragment([
+      { runs: [{ text: 'Base label', marks: [] }] },
+    ]);
+    graph.addNode(label, panel.id);
+    const nested = {
+      ...createInstanceNode({
+        transform: { x: 8, y: 8, width: 20, height: 20, rotation: 0 },
+        componentSetId: nestedSet.id,
+        variantId: nestedA.id,
+      }),
+      name: 'Nested instance',
+    };
+    nested.components.componentLayer = { id: nestedId };
+    graph.addNode(nested, variant.id);
+
+    const instance = createInstanceNode({
+      transform: { x: 240, y: 20, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    graph.addNode(instance);
+    graph.updateComponent(instance.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [panelId],
+          property: {
+            kind: 'component-field',
+            component: 'appearance',
+            path: ['opacity'],
+          },
+          value: {
+            kind: 'value',
+            value: 0.5,
+            valueSource: { source: '{panel.opacity}' },
+          },
+        },
+        {
+          layerPath: [panelId],
+          property: {
+            kind: 'component-field',
+            component: 'children',
+            path: ['clipContent'],
+          },
+          value: { kind: 'value', value: true },
+        },
+        {
+          layerPath: [panelId],
+          property: {
+            kind: 'collection-item-field',
+            component: 'fills',
+            itemId: 'panel-fill',
+            field: 'opacity',
+          },
+          value: { kind: 'value', value: 0.25 },
+        },
+        {
+          layerPath: [panelId, labelId],
+          property: { kind: 'text-field', field: 'content' },
+          value: { kind: 'value', value: 'Detached label' },
+        },
+        {
+          layerPath: [nestedId],
+          property: {
+            kind: 'component-field',
+            component: 'instance',
+            path: ['variantId'],
+          },
+          value: { kind: 'value', value: nestedB.id },
+        },
+        {
+          layerPath: [nestedId, nestedChildId],
+          property: {
+            kind: 'component-field',
+            component: 'appearance',
+            path: ['opacity'],
+          },
+          value: { kind: 'value', value: 0.4 },
+        },
+      ],
+    });
+
+    expect(detach(graph, instance.id)).toBeNull();
+
+    const descendants = graph.getDescendants(instance.id);
+    const detachedPanel = descendants.find(({ name }) => name === 'Panel')!;
+    const detachedLabel = descendants.find(({ name }) => name === 'Label')!;
+    const detachedNested = descendants.find(
+      ({ name }) => name === 'Nested instance',
+    )!;
+    expect(detachedPanel.components.appearance.opacity).toBe(0.5);
+    expect(
+      detachedPanel.components.valueSources?.sources['appearance:opacity'],
+    ).toEqual({ source: '{panel.opacity}' });
+    expect(detachedPanel.components.children?.clipContent).toBe(true);
+    expect(detachedPanel.components.fills?.fills[0]?.opacity).toBe(0.25);
+    expect(readPlainText(detachedLabel.components.text?.doc)).toBe(
+      'Detached label',
+    );
+    expect(detachedPanel.components.componentLayer).toBeUndefined();
+    expect(detachedLabel.components.componentLayer).toBeUndefined();
+    expect(detachedNested.components.componentLayer).toBeUndefined();
+    expect(detachedNested.components.instance?.variantId).toBe(nestedB.id);
+    expect(detachedNested.components.instanceOverrides?.properties).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          layerPath: [nestedChildId],
+          property: {
+            kind: 'component-field',
+            component: 'appearance',
+            path: ['opacity'],
+          },
+          value: { kind: 'value', value: 0.4 },
+        }),
+      ]),
+    );
+  });
+});

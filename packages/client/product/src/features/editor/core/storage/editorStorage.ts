@@ -22,7 +22,13 @@ export const EDITOR_STORAGE_KEYS = {
   inspectorWidth: 'panel:inspector:width',
   inspectorCollapsed: 'panel:inspector:collapsed',
   variablesSurface: 'variablesSurface',
+  workSpaceWidth: 'panel:workSpace:width',
+  workSpaceCollapsed: 'panel:workSpace:collapsed',
   canvasPreferences: 'canvasPreferences',
+  /** User-defined frame sizes shown in the "Create Frame" inspector's Custom group. */
+  customFramePresets: 'customFramePresets',
+  /** Collapsed page groups, keyed by workspace id then group id. */
+  pageGroupCollapse: 'pageGroupCollapse',
 } as const;
 
 const PREFIX = 'editor:';
@@ -64,3 +70,23 @@ function remove(key: string): void {
 }
 
 export const editorStorage = { get, set, remove };
+
+/**
+ * Connects shared panel controllers to the editor-owned storage namespace.
+ * Keeping this adapter here lets every editor panel share the same persistence
+ * seam without teaching the shared Panel or AppShell primitives about editor
+ * keys.
+ */
+export function editorPanelPersistence({
+  widthKey,
+  collapsedKey,
+}: {
+  widthKey?: string;
+  collapsedKey?: string;
+}) {
+  return {
+    storage: editorStorage,
+    widthKey,
+    collapsedKey,
+  };
+}

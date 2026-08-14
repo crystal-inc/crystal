@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import {
   buildTextListDocFragment,
-  createNode,
   textFragmentToPmJson,
 } from '../../src/nodes';
-import { createStandaloneSceneGraph } from '../../src/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode as createNode,
+} from '../../src/testing';
 import {
   canonicalizeNativeSceneSnapshot,
   decodeNativeSceneSnapshot,
@@ -13,6 +15,7 @@ import {
   hashNativeSceneSnapshot,
   parseNativeSceneSnapshot,
 } from '../../src/serialization';
+import { variantAxisId } from '../../src/scene';
 
 function node(
   type: Parameters<typeof createNode>[0],
@@ -41,7 +44,7 @@ interface MutableMarkedTextDoc {
   ];
 }
 
-describe('NativeSceneSnapshotV1', () => {
+describe('NativeSceneSnapshotV3', () => {
   it('checks the native node cap before inspecting or allocating the clone array', () => {
     const nodeOwnKeys = vi.fn(() => {
       throw new Error('node entries must not be inspected');
@@ -86,15 +89,35 @@ describe('NativeSceneSnapshotV1', () => {
 
     expect(parsed.rootIds).toEqual(['root']);
   });
-
   it('encodes and decodes an empty graph', () => {
     const graph = createStandaloneSceneGraph();
     const snapshot = encodeNativeSceneSnapshot(graph, []);
 
-    expect(snapshot).toEqual({ schemaVersion: 1, nodes: [], rootIds: [] });
+    expect(snapshot).toEqual({ schemaVersion: 3, nodes: [], rootIds: [] });
     expect(hashNativeSceneSnapshot(snapshot)).toMatch(/^sha256:[a-f0-9]{64}$/);
     expect([...decodeNativeSceneSnapshot(snapshot).getAllNodes()]).toEqual([]);
   });
+
+  it.each([
+    ['rotation', 41, { rotation: 41, skew: -13 }],
+    ['skew', 22, { rotation: 17, skew: 22 }],
+  ] as const)(
+    'round-trips both transform basis fields after a partial %s update',
+    (field, value, expected) => {
+      const graph = createStandaloneSceneGraph();
+      const source = node('rect', 'basis', {
+        transform: { x: 1, y: 2, width: 30, height: 40, rotation: 17, skew: -13 },
+      });
+      graph.addNode(source);
+      graph.updateComponent(source.id, 'transform', { [field]: value });
+
+      const snapshot = encodeNativeSceneSnapshot(graph, [source.id]);
+      const decoded = decodeNativeSceneSnapshot(snapshot);
+
+      expect(snapshot.nodes[0]?.components.transform).toMatchObject(expected);
+      expect(decoded.getNode(source.id)?.components.transform).toMatchObject(expected);
+    },
+  );
 
   it('preserves explicit multi-root order and nested fractional-index order', () => {
     const graph = createStandaloneSceneGraph();
@@ -221,24 +244,6 @@ describe('NativeSceneSnapshotV1', () => {
           },
         ],
       },
-      component: { isComponent: true },
-      componentPropertyDefs: {
-        definitions: [
-          {
-            id: 'def-visible',
-            name: 'Visible',
-            type: 'boolean',
-            defaultValue: true,
-          },
-          {
-            id: 'def-text',
-            name: 'Text',
-            type: 'text',
-            defaultValue: 'Frame',
-          },
-        ],
-      },
-      componentPropertyRefs: { visible: 'def-visible' },
       valueSources: {
         sources: { 'fills.fill-ref.color': { source: '{brand.primary}' } },
       },
@@ -346,8 +351,7 @@ describe('NativeSceneSnapshotV1', () => {
       const graph = createStandaloneSceneGraph();
       graph.addNode(
         node('frame', 'set', {
-          component: { isComponent: true },
-          componentSet: { defaultVariantId: 'variant' },
+          componentSet: { defaultVariantId: 'variant', variantAxes: [] },
           componentPropertyDefs: {
             definitions: [
               {
@@ -361,7 +365,7 @@ describe('NativeSceneSnapshotV1', () => {
         }),
       );
       graph.addNode(
-        node('frame', 'variant', { component: { isComponent: true } }),
+        node('frame', 'variant', { componentVariant: { coordinates: {} } }),
         'set',
       );
       graph.addNode(
@@ -389,8 +393,7 @@ describe('NativeSceneSnapshotV1', () => {
     graph.addNode(node('rect', 'ordinary'));
     graph.addNode(
       node('frame', 'set', {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: 'variant' },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
         componentPropertyDefs: {
           definitions: [
             {
@@ -404,7 +407,7 @@ describe('NativeSceneSnapshotV1', () => {
       }),
     );
     graph.addNode(
-      node('frame', 'variant', { component: { isComponent: true } }),
+      node('frame', 'variant', { componentVariant: { coordinates: {} } }),
       'set',
     );
     graph.addNode(
@@ -414,29 +417,8 @@ describe('NativeSceneSnapshotV1', () => {
       'variant',
     );
     graph.addNode(
-      node('frame', 'standalone', {
-        component: { isComponent: true },
-        componentPropertyDefs: {
-          definitions: [
-            {
-              id: 'standalone-visible',
-              name: 'Visible',
-              type: 'boolean',
-              defaultValue: true,
-            },
-          ],
-        },
-      }),
-    );
-    graph.addNode(
-      node('rect', 'standalone-bound', {
-        componentPropertyRefs: { visible: 'standalone-visible' },
-      }),
-      'standalone',
-    );
-    graph.addNode(
       node('frame', 'instance', {
-        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+        instance: { componentSetId: 'set', variantId: 'variant' },
       }),
     );
 
@@ -445,8 +427,6 @@ describe('NativeSceneSnapshotV1', () => {
       'set',
       'variant',
       'variant-bound',
-      'standalone',
-      'standalone-bound',
       'instance',
     ]) {
       const snapshot = encodeNativeSceneSnapshot(graph, [selectedId]);
@@ -463,21 +443,20 @@ describe('NativeSceneSnapshotV1', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
       node('frame', 'set', {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: 'variant' },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
       }),
     );
     graph.addNode(
-      node('frame', 'other-variant', { component: { isComponent: true } }),
+      node('frame', 'other-variant', { componentVariant: { coordinates: {} } }),
       'set',
     );
     graph.addNode(
-      node('frame', 'variant', { component: { isComponent: true } }),
+      node('frame', 'variant', { componentVariant: { coordinates: {} } }),
       'set',
     );
     graph.addNode(
       node('frame', 'instance', {
-        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+        instance: { componentSetId: 'set', variantId: 'variant' },
       }),
     );
 
@@ -503,55 +482,61 @@ describe('NativeSceneSnapshotV1', () => {
   it('preserves a selected variant nested inside an ancestor component dependency', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
-      node('frame', 'component', { component: { isComponent: true } }),
+      node('frame', 'outer-set', {
+        componentSet: { defaultVariantId: 'outer-variant', variantAxes: [] },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'outer-variant', { componentVariant: { coordinates: {} } }),
+      'outer-set',
     );
     graph.addNode(
       node('frame', 'set', {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: 'variant' },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
       }),
-      'component',
+      'outer-variant',
     );
     graph.addNode(
-      node('frame', 'other-variant', { component: { isComponent: true } }),
+      node('frame', 'other-variant', { componentVariant: { coordinates: {} } }),
       'set',
     );
     graph.addNode(
-      node('frame', 'variant', { component: { isComponent: true } }),
+      node('frame', 'variant', { componentVariant: { coordinates: {} } }),
       'set',
     );
     graph.addNode(
-      node('frame', 'component-instance', {
+      node('frame', 'outer-instance', {
         instance: {
-          mainComponentId: 'component',
-          activeVariantId: 'component',
+          componentSetId: 'outer-set',
+          variantId: 'outer-variant',
         },
       }),
     );
     graph.addNode(
       node('frame', 'set-instance', {
-        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+        instance: { componentSetId: 'set', variantId: 'variant' },
       }),
     );
     graph.addNode(node('frame', 'unrelated'));
 
     const snapshot = encodeNativeSceneSnapshot(graph, [
       'variant',
-      'component-instance',
+      'outer-instance',
       'set-instance',
     ]);
 
     expect(snapshot.rootIds).toEqual([
       'variant',
-      'component-instance',
+      'outer-instance',
       'set-instance',
     ]);
     expect(snapshot.nodes.map(({ id }) => id)).toEqual([
-      'component',
+      'outer-set',
+      'outer-variant',
       'set',
       'other-variant',
       'variant',
-      'component-instance',
+      'outer-instance',
       'set-instance',
     ]);
     expect(new Set(snapshot.nodes.map(({ id }) => id)).size).toBe(
@@ -559,14 +544,14 @@ describe('NativeSceneSnapshotV1', () => {
     );
     expect(snapshot.nodes.some(({ id }) => id === 'unrelated')).toBe(false);
     expect(snapshot.nodes.find(({ id }) => id === 'set')?.parentId).toBe(
-      'component',
+      'outer-variant',
     );
     expect(snapshot.nodes.find(({ id }) => id === 'variant')?.parentId).toBe(
       'set',
     );
 
     const decoded = decodeNativeSceneSnapshot(snapshot);
-    expect(decoded.getParent('set')?.id).toBe('component');
+    expect(decoded.getParent('set')?.id).toBe('outer-variant');
     expect(decoded.getParent('variant')?.id).toBe('set');
     expect(decoded.getChildIds('set')).toEqual(['other-variant', 'variant']);
     expect(encodeNativeSceneSnapshot(decoded, snapshot.rootIds)).toEqual(
@@ -578,25 +563,25 @@ describe('NativeSceneSnapshotV1', () => {
     [
       'variant before ordinary',
       'ordinary before set',
-      ['variant', 'ordinary', 'component-instance'],
+      ['variant', 'ordinary', 'outer-instance'],
       true,
     ],
     [
       'variant before ordinary',
       'ordinary after set',
-      ['variant', 'ordinary', 'component-instance'],
+      ['variant', 'ordinary', 'outer-instance'],
       false,
     ],
     [
       'ordinary before variant',
       'ordinary before set',
-      ['ordinary', 'variant', 'component-instance'],
+      ['ordinary', 'variant', 'outer-instance'],
       true,
     ],
     [
       'ordinary before variant',
       'ordinary after set',
-      ['ordinary', 'variant', 'component-instance'],
+      ['ordinary', 'variant', 'outer-instance'],
       false,
     ],
   ] as const)(
@@ -604,32 +589,41 @@ describe('NativeSceneSnapshotV1', () => {
     (_rootOrder, _siblingPosition, rootIds, ordinaryBeforeSet) => {
       const graph = createStandaloneSceneGraph();
       graph.addNode(
-        node('frame', 'component', { component: { isComponent: true } }),
+        node('frame', 'outer-set', {
+          componentSet: { defaultVariantId: 'outer-variant', variantAxes: [] },
+        }),
+      );
+      graph.addNode(
+        node('frame', 'outer-variant', {
+          componentVariant: { coordinates: {} },
+        }),
+        'outer-set',
       );
       if (ordinaryBeforeSet)
-        graph.addNode(node('rect', 'ordinary'), 'component');
+        graph.addNode(node('rect', 'ordinary'), 'outer-variant');
       graph.addNode(
         node('frame', 'set', {
-          component: { isComponent: true },
-          componentSet: { defaultVariantId: 'variant' },
+          componentSet: { defaultVariantId: 'variant', variantAxes: [] },
         }),
-        'component',
+        'outer-variant',
       );
       graph.addNode(
-        node('frame', 'other-variant', { component: { isComponent: true } }),
+        node('frame', 'other-variant', {
+          componentVariant: { coordinates: {} },
+        }),
         'set',
       );
       graph.addNode(
-        node('frame', 'variant', { component: { isComponent: true } }),
+        node('frame', 'variant', { componentVariant: { coordinates: {} } }),
         'set',
       );
       if (!ordinaryBeforeSet)
-        graph.addNode(node('rect', 'ordinary'), 'component');
+        graph.addNode(node('rect', 'ordinary'), 'outer-variant');
       graph.addNode(
-        node('frame', 'component-instance', {
+        node('frame', 'outer-instance', {
           instance: {
-            mainComponentId: 'component',
-            activeVariantId: 'component',
+            componentSetId: 'outer-set',
+            variantId: 'outer-variant',
           },
         }),
       );
@@ -641,20 +635,22 @@ describe('NativeSceneSnapshotV1', () => {
       expect(snapshot.nodes.map(({ id }) => id)).toEqual(
         rootIds[0] === 'variant'
           ? [
-              'component',
+              'outer-set',
+              'outer-variant',
               'set',
               'other-variant',
               'variant',
               'ordinary',
-              'component-instance',
+              'outer-instance',
             ]
           : [
               'ordinary',
-              'component',
+              'outer-set',
+              'outer-variant',
               'set',
               'other-variant',
               'variant',
-              'component-instance',
+              'outer-instance',
             ],
       );
       expect(new Set(snapshot.nodes.map(({ id }) => id)).size).toBe(
@@ -670,7 +666,7 @@ describe('NativeSceneSnapshotV1', () => {
 
       const decoded = decodeNativeSceneSnapshot(snapshot);
       expect(decoded.getParent('ordinary')).toBeNull();
-      expect(decoded.getChildIds('component')).toEqual(['set']);
+      expect(decoded.getChildIds('outer-variant')).toEqual(['set']);
       expect(decoded.getChildIds('set')).toEqual(['other-variant', 'variant']);
       expect(encodeNativeSceneSnapshot(decoded, rootIds)).toEqual(snapshot);
     },
@@ -680,31 +676,36 @@ describe('NativeSceneSnapshotV1', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
       node('frame', 'set', {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: 'variant' },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
       }),
     );
     graph.addNode(
-      node('frame', 'variant', { component: { isComponent: true } }),
+      node('frame', 'variant', { componentVariant: { coordinates: {} } }),
       'set',
     );
     graph.addNode(
       node('frame', 'instance', {
-        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+        instance: { componentSetId: 'set', variantId: 'variant' },
       }),
     );
     graph.addNode(
-      node('frame', 'impostor', { component: { isComponent: true } }),
+      node('frame', 'other-set', {
+        componentSet: { defaultVariantId: 'impostor', variantAxes: [] },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'impostor', { componentVariant: { coordinates: {} } }),
+      'other-set',
     );
     const snapshot = JSON.parse(
       JSON.stringify(
-        encodeNativeSceneSnapshot(graph, ['instance', 'impostor']),
+        encodeNativeSceneSnapshot(graph, ['instance', 'other-set']),
       ),
     );
     const byId = (id: string) =>
       snapshot.nodes.find((candidate: { id: string }) => candidate.id === id);
     byId('set').components.componentSet.defaultVariantId = 'impostor';
-    byId('instance').components.instance.activeVariantId = 'impostor';
+    byId('instance').components.instance.variantId = 'impostor';
 
     expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
       /member|variant/i,
@@ -813,8 +814,7 @@ describe('NativeSceneSnapshotV1', () => {
     graph.addNode(node('frame', 'screen'));
     graph.addNode(
       node('frame', 'button-set', {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: 'button' },
+        componentSet: { defaultVariantId: 'button', variantAxes: [] },
         componentPropertyDefs: {
           definitions: [
             {
@@ -828,15 +828,15 @@ describe('NativeSceneSnapshotV1', () => {
       }),
     );
     graph.addNode(
-      node('frame', 'button', { component: { isComponent: true } }),
+      node('frame', 'button', { componentVariant: { coordinates: {} } }),
       'button-set',
     );
     graph.addNode(node('rect', 'button-bg'), 'button');
     graph.addNode(
       node('frame', 'instance', {
         instance: {
-          mainComponentId: 'button-set',
-          activeVariantId: 'button',
+          componentSetId: 'button-set',
+          variantId: 'button',
         },
         componentProperties: { values: { 'icon-swap': 'swapped-icon-set' } },
       }),
@@ -844,22 +844,20 @@ describe('NativeSceneSnapshotV1', () => {
     );
     graph.addNode(
       node('frame', 'default-icon-set', {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: 'default-icon' },
+        componentSet: { defaultVariantId: 'default-icon', variantAxes: [] },
       }),
     );
     graph.addNode(
-      node('frame', 'default-icon', { component: { isComponent: true } }),
+      node('frame', 'default-icon', { componentVariant: { coordinates: {} } }),
       'default-icon-set',
     );
     graph.addNode(
       node('frame', 'swapped-icon-set', {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: 'swapped-icon' },
+        componentSet: { defaultVariantId: 'swapped-icon', variantAxes: [] },
       }),
     );
     graph.addNode(
-      node('frame', 'swapped-icon', { component: { isComponent: true } }),
+      node('frame', 'swapped-icon', { componentVariant: { coordinates: {} } }),
       'swapped-icon-set',
     );
 
@@ -890,18 +888,17 @@ describe('NativeSceneSnapshotV1', () => {
     graph.addNode(node('frame', 'screen'));
     graph.addNode(
       node('frame', 'instance', {
-        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+        instance: { componentSetId: 'set', variantId: 'variant' },
       }),
       'screen',
     );
     graph.addNode(
       node('frame', 'set', {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: 'variant' },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
       }),
     );
     graph.addNode(
-      node('frame', 'variant', { component: { isComponent: true } }),
+      node('frame', 'variant', { componentVariant: { coordinates: {} } }),
       'set',
     );
 
@@ -932,28 +929,41 @@ describe('NativeSceneSnapshotV1', () => {
     );
   });
 
-  it('accepts instance values for variant axes derived from component child names', () => {
+  it('round-trips explicit variant axes without deriving state from names', () => {
     const graph = createStandaloneSceneGraph();
+    const sizeAxisId = variantAxisId('axis-size');
     graph.addNode(
       node('frame', 'set', {
-        component: { isComponent: true },
-        componentSet: { defaultVariantId: 'small' },
+        componentSet: {
+          defaultVariantId: 'small',
+          variantAxes: [
+            {
+              id: sizeAxisId,
+              name: 'Size',
+              values: ['Small', 'Large'],
+              defaultValue: 'Small',
+            },
+          ],
+        },
       }),
     );
     graph.addNode(
-      node('frame', 'small', { component: { isComponent: true } }),
+      node('frame', 'small', {
+        componentVariant: { coordinates: { [sizeAxisId]: 'Small' } },
+      }),
       'set',
     );
-    graph.getNode('small')!.name = 'Size=Small';
+    graph.getNode('small')!.name = 'Renamed default';
     graph.addNode(
-      node('frame', 'large', { component: { isComponent: true } }),
+      node('frame', 'large', {
+        componentVariant: { coordinates: { [sizeAxisId]: 'Large' } },
+      }),
       'set',
     );
-    graph.getNode('large')!.name = 'Size=Large';
+    graph.getNode('large')!.name = 'Anything';
     graph.addNode(
       node('frame', 'instance', {
-        instance: { mainComponentId: 'set', activeVariantId: 'large' },
-        componentProperties: { values: { 'variant:Size': 'Large' } },
+        instance: { componentSetId: 'set', variantId: 'large' },
       }),
     );
 
@@ -967,11 +977,11 @@ describe('NativeSceneSnapshotV1', () => {
   });
 
   it.each([
-    ['unknown version', { schemaVersion: 2, nodes: [], rootIds: [] }],
+    ['unknown version', { schemaVersion: 1, nodes: [], rootIds: [] }],
     [
       'duplicate id',
       {
-        schemaVersion: 1,
+        schemaVersion: 3,
         rootIds: ['a'],
         nodes: [
           {
@@ -994,7 +1004,7 @@ describe('NativeSceneSnapshotV1', () => {
     [
       'missing parent',
       {
-        schemaVersion: 1,
+        schemaVersion: 3,
         rootIds: [],
         nodes: [
           {

@@ -8,17 +8,16 @@ import {
 } from '@repo/shared';
 import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useSceneStore, useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
-import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useInstanceCollections } from '@/features/editor/ui/properties/hooks/useInstanceCollections';
 import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
+import { BLACK, equalStroke, type Paint, type Stroke } from '@repo/paint';
 import {
-  BLACK,
-  equalStroke,
-  type Paint,
-  type Stroke,
-} from '@repo/paint';
-import { supportsPerSideStroke } from '@repo/engine/scene';
+  sceneTargetKey,
+  supportsPerSideStroke,
+  type ResolvedSceneTarget,
+} from '@repo/engine/scene';
+import { generateId } from '@repo/shared';
 
 const EMPTY_STROKES: readonly Stroke[] = [];
 
@@ -33,32 +32,35 @@ const sameStrokeList = (a: readonly Stroke[], b: readonly Stroke[]): boolean =>
 /**
  * Reactive stroke bindings for a selection. Mirrors `useFill` exactly — `strokes`
  * is the selection's COMMON stroke list or `[]` when `mixed` (the whole-section
- * "Mixed" state). Same scrub-vs-discrete write split as `useFill`: item updates
- * (`updateStroke` — width / dash / color scrub + position / blend / dash-style
- * selects), `toggleStrokeVisibility`, and `collapseTo` route through the gesture
- * patch path (`useEditSelection` → LocalScene preview → one undo entry on
- * release); `addStroke` / `removeStroke` / `clearAll` stay discrete
- * (`useImperativeEdit`). Collapse seeds the surviving stroke's `width` /
- * `position` from the first existing stroke so a color pick doesn't also reset
- * geometry.
+ * "Mixed" state). Every item and structural edit is a semantic collection
+ * intent. Scrubs preview on LocalScene and commit once; discrete edits use the
+ * same transaction path. Collapse preserves the seed stroke's geometry.
  */
-export function useStroke(ids: readonly string[]) {
-  const insertItem = useSceneStore((s) => s.insertCollectionItem);
-  const removeItem = useSceneStore((s) => s.removeCollectionItem);
-  const updateItem = useSceneStore((s) => s.updateCollectionItem);
-  const editImperative = useImperativeEdit(ids);
-  const editPatch = useEditSelection(ids);
-  const nodes = useSceneNodes(ids);
-  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+export function useStroke(targets: readonly ResolvedSceneTarget[]) {
+  const edit = useEditSelection(targets);
+  const { nodes, itemsByTarget, itemIdsByTarget } = useInstanceCollections(
+    targets,
+    'strokes',
+  );
+  const collapseItemIds = useMemo(
+    () =>
+      new Map(
+        targets.map(({ target }) => [sceneTargetKey(target), generateId()]),
+      ),
+    [targets],
+  );
 
   const strokesOrMixed = useMemo(
     () =>
       reduceToMixed<readonly Stroke[]>(
-        nodes.map((n) => n.components.strokes?.strokes ?? EMPTY_STROKES),
+        targets.map(
+          ({ target }) =>
+            itemsByTarget.get(sceneTargetKey(target)) ?? EMPTY_STROKES,
+        ),
         EMPTY_STROKES,
         sameStrokeList,
       ),
-    [nodes],
+    [itemsByTarget, targets],
   );
   const mixed = isMixed(strokesOrMixed);
   const strokes = mixed ? EMPTY_STROKES : strokesOrMixed;
@@ -66,36 +68,32 @@ export function useStroke(ids: readonly string[]) {
   // Per-side (independent top/right/bottom/left) stroke width is rect-only —
   // gate exactly like `useCornerRadius.supportsPerCorner`, through the engine's
   // policy (never on `node.type` here). A mixed / empty selection reports false.
-  const supportsPerSide = nodes.length > 0 && nodes.every(supportsPerSideStroke);
-
-  /** Full `strokes` component for `id` with item `index` patched (replace
-   *  semantics), or `undefined` to skip. Reads the COMMITTED node — see
-   *  `useFill.patchItem` for why the base must be the pristine committed list. */
-  const patchItem = (
-    id: string,
-    index: number,
-    patch: Partial<Stroke>,
-  ): { strokes: { strokes: Stroke[] } } | undefined => {
-    const cur = nodeById.get(id)?.components.strokes?.strokes;
-    if (!cur || !cur[index]) return undefined;
-    const next = cur.map((s, i) => (i === index ? { ...s, ...patch } : s));
-    return { strokes: { strokes: next } };
-  };
+  const supportsPerSide =
+    nodes.length > 0 && nodes.every(supportsPerSideStroke);
 
   const writeUpdate = (label: string, index: number, patch: Partial<Stroke>) =>
-    editPatch(label, (id) => patchItem(id, index, patch));
-
-  /** Remove every stroke on `id` (high→low so indices stay valid mid-loop). */
-  const clearStrokesOn = (id: string) => {
-    const count = requireGraph().getNode(id)?.components.strokes?.strokes.length ?? 0;
-    for (let i = count - 1; i >= 0; i--) removeItem(id, 'strokes', i);
-  };
+    edit(label, ({ target }) => {
+      const itemId = itemIdsByTarget.get(sceneTargetKey(target))?.[index];
+      return itemId === undefined
+        ? undefined
+        : {
+            kind: 'update-collection-item',
+            target,
+            collection: 'strokes',
+            itemId,
+            itemIndex: index,
+            changes: patch,
+          };
+    });
 
   // Seed the collapsed stroke's geometry from the first existing stroke across
   // the selection, so collapsing a mixed selection swaps only paint + opacity.
   const seedStroke = useMemo(
-    () => nodes.find((n) => n.components.strokes?.strokes.length)?.components.strokes?.strokes[0],
-    [nodes],
+    () =>
+      targets
+        .map(({ target }) => itemsByTarget.get(sceneTargetKey(target))?.[0])
+        .find((stroke) => stroke !== undefined),
+    [itemsByTarget, targets],
   );
 
   const newStroke: Stroke = {
@@ -113,9 +111,27 @@ export function useStroke(ids: readonly string[]) {
      *  width. Rect-only — `false` for any non-rect or mixed selection, so the
      *  panel hides the per-side toggle + grid. */
     supportsPerSide,
-    addStroke: () => editImperative('Add stroke', (id) => insertItem(id, 'strokes', newStroke)),
+    addStroke: () =>
+      edit('Add stroke', ({ target }) => ({
+        kind: 'insert-collection-item',
+        target,
+        collection: 'strokes',
+        itemId: generateId(),
+        item: newStroke,
+      })),
     removeStroke: (index: number) =>
-      editImperative('Remove stroke', (id) => removeItem(id, 'strokes', index)),
+      edit('Remove stroke', ({ target }) => {
+        const itemId = itemIdsByTarget.get(sceneTargetKey(target))?.[index];
+        return itemId === undefined
+          ? undefined
+          : {
+              kind: 'remove-collection-item',
+              target,
+              collection: 'strokes',
+              itemId,
+              itemIndex: index,
+            };
+      }),
     updateStroke: (index: number, patch: Partial<Stroke>) => {
       writeUpdate(EDIT_LABEL.stroke, index, patch);
     },
@@ -133,21 +149,36 @@ export function useStroke(ids: readonly string[]) {
     /** Toggle the width between uniform and per-side. Per-side → collapse to a
      *  UNIFORM of the `top` edge (mirrors `useCornerRadius.toggleMode` folding to
      *  top side); uniform → per-side (all four sides = the current
-     *  value). A one-click button (never dragged), so it uses the discrete
-     *  `useImperativeEdit` fan-out — one atomic per click. */
+     *  value). A one-click button is one semantic atomic. */
     toggleStrokeWeightMode: (index: number) => {
       const cur = strokes[index];
       if (!cur) return;
-      const next =
-        cur.weight.kind === 'per-side'
-          ? uniformValue(sideValueAt(cur.weight, 'top'))
-          : perSideValue(expandSideValue(cur.weight));
-      editImperative(EDIT_LABEL.strokeWeightMode, (id) => updateItem(id, 'strokes', index, { weight: next }));
+      edit(EDIT_LABEL.strokeWeightMode, ({ target }) => {
+        const key = sceneTargetKey(target);
+        const inherited = itemsByTarget.get(key);
+        const current = inherited?.[index];
+        const itemId = itemIdsByTarget.get(key)?.[index];
+        if (!inherited || !current || itemId === undefined) return undefined;
+        const weight =
+          current.weight.kind === 'per-side'
+            ? uniformValue(sideValueAt(current.weight, 'top'))
+            : perSideValue(expandSideValue(current.weight));
+        return {
+          kind: 'update-collection-item',
+          target,
+          collection: 'strokes',
+          itemId,
+          itemIndex: index,
+          changes: { weight },
+        };
+      });
     },
     toggleStrokeVisibility: (index: number) => {
       const current = strokes[index];
       if (!current) return;
-      writeUpdate(EDIT_LABEL.strokeVisibility, index, { visible: !current.visible });
+      writeUpdate(EDIT_LABEL.strokeVisibility, index, {
+        visible: !current.visible,
+      });
     },
     /**
      * Collapse a mixed selection to ONE stroke: replace every node's whole
@@ -156,20 +187,28 @@ export function useStroke(ids: readonly string[]) {
      * previews live, the one-click button is a single discrete atomic.
      */
     collapseTo: (paint: Paint, opacity: number) =>
-      editPatch('Replace stroke', () => ({
-        strokes: {
-          strokes: [
-            {
-              paint,
-              opacity,
-              weight: seedStroke?.weight ?? uniformValue(1),
-              position: seedStroke?.position ?? 'center',
-              visible: true,
-            },
-          ],
-        },
+      edit('Replace stroke', ({ target }) => ({
+        kind: 'replace-collection',
+        target,
+        collection: 'strokes',
+        items: [
+          {
+            referenceId: collapseItemIds.get(sceneTargetKey(target))!,
+            paint,
+            opacity,
+            weight: seedStroke?.weight ?? uniformValue(1),
+            position: seedStroke?.position ?? 'center',
+            visible: true,
+          },
+        ],
       })),
     /** Remove every stroke from every selected node. */
-    clearAll: () => editImperative('Clear strokes', clearStrokesOn),
+    clearAll: () =>
+      edit('Clear strokes', ({ target }) => ({
+        kind: 'replace-collection',
+        target,
+        collection: 'strokes',
+        items: [],
+      })),
   };
 }

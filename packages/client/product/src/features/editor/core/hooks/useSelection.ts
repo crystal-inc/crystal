@@ -1,14 +1,26 @@
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { useShallow } from 'zustand/react/shallow'
+import { useMemo } from 'react'
+import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection'
 
-/** Only selected IDs — re-renders only on selection change. */
-export function useSelectedIds() {
-  return useSelectionStore((s) => s.selectedIds)
+export function useSceneSelection() {
+  return useSelectionStore((s) => s.selection)
 }
 
-/** Only hovered ID — re-renders only on hover change. */
+/** Concrete-node projection for algorithms that cannot address virtual layers. */
+export function useSelectedIds() {
+  const selection = useSceneSelection()
+  return useMemo(() => sceneSelectionNodeIds(selection), [selection])
+}
+
+export function useHoveredTarget() {
+  return useSelectionStore((s) => s.hoveredTarget)
+}
+
+/** Concrete-node projection for hover consumers that draw real nodes. */
 export function useHoveredId() {
-  return useSelectionStore((s) => s.hoveredId)
+  const target = useHoveredTarget()
+  return target?.kind === 'node' ? target.nodeId : null
 }
 
 /** Only editing path ID. */

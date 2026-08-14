@@ -1,16 +1,49 @@
 import type { Fill, Stroke, Effect } from '@repo/paint';
-import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
+import type {
+  BaseNode,
+  NodeComponents,
+  OptionalComponentKey,
+} from '../nodes/types';
+
+/**
+ * Array-backed components on a node, as a VALUE so callers can iterate them.
+ *
+ * Every consumer that walks "all the collections" walks this one list, and the
+ * type below is derived from it — so a fourth collection is added in one place
+ * and cannot be missed by a loop or a test fixture that spelled the set out by
+ * hand. The branch that added instance overrides shipped exactly that bug: an
+ * arbitrary generated two of the three, leaving the third never exercised.
+ */
+export const COLLECTION_KEYS = ['fills', 'strokes', 'effects'] as const;
 
 /** Array-backed components on a node. Individual entries must be edited
  *  through the dedicated `*CollectionItem` methods — generic
  *  `updateComponent` does NOT patch these. */
-export type CollectionKey = 'fills' | 'strokes' | 'effects';
+export type CollectionKey = (typeof COLLECTION_KEYS)[number];
 
-export type CollectionItem<K extends CollectionKey> =
-  K extends 'fills' ? Fill :
-  K extends 'strokes' ? Stroke :
-  K extends 'effects' ? Effect :
-  never;
+export type CollectionItem<K extends CollectionKey> = K extends 'fills'
+  ? Fill
+  : K extends 'strokes'
+    ? Stroke
+    : K extends 'effects'
+      ? Effect
+      : never;
+
+export interface AddNodeOptions {
+  /**
+   * Preserve fractional x/y while retaining the normal whole-unit rounding
+   * for width/height. This narrow escape hatch exists for discrete creation
+   * centered on an exact pointer position; ordinary adds and transform writes
+   * keep the engine's whole-world-pixel invariant.
+   */
+  preserveFractionalPosition?: boolean;
+}
+
+/** Minimal page-qualified scene capability for one multi-page mutation. */
+export interface SceneGraphsByPage {
+  getPageIds(): readonly string[];
+  scene(pageId: string): SceneGraphLike;
+}
 
 /**
  * Structural scene-graph interface used by helpers that don't need the
@@ -25,6 +58,12 @@ export type CollectionItem<K extends CollectionKey> =
 export interface SceneGraphLike {
   // --- Reads ---
   getNode(id: string): BaseNode | undefined;
+  /**
+   * LIVE node value, correct even mid-write-batch before the observer has
+   * rebuilt the shadow. Prefer `getNode` unless a caller must read its own
+   * same-batch add/update/remove.
+   */
+  getNodeLive(id: string): BaseNode | undefined;
   getParent(id: string): BaseNode | null;
   getChildren(id: string): BaseNode[];
   /** Reference-stable id array outside writes; cached until the parent's child
@@ -40,7 +79,9 @@ export interface SceneGraphLike {
    * the explicit membership-read API for mutation helpers such as pruning. */
   getChildIdsLive(parentId: string | null): readonly string[];
   /** Sorted (id, fractional index) pairs for the children of `parentId`. */
-  getChildEntries(parentId: string | null): readonly { readonly id: string; readonly index: string }[];
+  getChildEntries(
+    parentId: string | null,
+  ): readonly { readonly id: string; readonly index: string }[];
   getAncestors(id: string): BaseNode[];
   getDescendants(id: string): BaseNode[];
   getRootIds(): readonly string[];
@@ -54,10 +95,18 @@ export interface SceneGraphLike {
    * recreated / removed are ABSENT (treated as full updates by consumers).
    * Drains (swap-and-clears) on read, in lockstep with the id accumulator.
    */
-  getRecentTouchedComponents(): ReadonlyMap<string, ReadonlySet<keyof NodeComponents>>;
+  getRecentTouchedComponents(): ReadonlyMap<
+    string,
+    ReadonlySet<keyof NodeComponents>
+  >;
 
   // --- Writes ---
-  addNode(node: BaseNode, parentId?: string | null, index?: number): void;
+  addNode(
+    node: BaseNode,
+    parentId?: string | null,
+    index?: number,
+    options?: AddNodeOptions,
+  ): void;
   removeNode(id: string): void;
   /**
    * Delete only this node's own Y.Map entry — does NOT traverse or delete
@@ -69,7 +118,10 @@ export interface SceneGraphLike {
   removeNodeOnly(id: string): void;
   moveNode(id: string, newParentId: string | null, index?: number): void;
   reorderChildren(parentId: string, newOrder: readonly string[]): void;
-  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name' | 'type'>>): void;
+  updateNode(
+    id: string,
+    partial: Partial<Pick<BaseNode, 'name' | 'type'>>,
+  ): void;
   updateComponent<K extends keyof NodeComponents>(
     id: string,
     key: K,

@@ -1,10 +1,23 @@
 import type * as Y from 'yjs';
-import type { Fill, Stroke, Effect, BlendMode, RGBA, ImageAdjustments } from '@repo/paint';
+import type {
+  Fill,
+  Stroke,
+  Effect,
+  BlendMode,
+  RGBA,
+  ImageAdjustments,
+} from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
 import type { ColorModifier } from '../variables/types';
 import type { CornerValue } from '@repo/shared';
 import type { RadialShapeComponent } from './radialShape';
+import type {
+  ComponentLayerId,
+  InstanceOverridesComponent,
+  VariantAxis,
+  VariantAxisId,
+} from '../scene/componentIdentity';
 
 export type CornerRadius = CornerValue<number>;
 
@@ -31,6 +44,28 @@ export interface TransformComponent {
   width: number;
   height: number;
   rotation: number;
+  /** Deviation of the Y axis from perpendicular, in degrees. 0 = a rectangle.
+   *
+   *  Together with `width`/`height`/`rotation` this gives 4 degrees of freedom —
+   *  as many as a general 2×2 matrix has — so the model expresses every affine
+   *  transform. Convention: the X axis is `(cos θ, sin θ)` and the Y axis is
+   *  `(cos(θ + 90° − skew), sin(θ + 90° − skew))`; both are UNIT vectors and the
+   *  angle between them is `90° − skew`. `width`/`height` are therefore the SIDE
+   *  LENGTHS of the parallelogram, not the pre-shear dimensions.
+   *
+   *  `rotation` and `skew` are independent and cannot be collapsed into one
+   *  another: `rotation=45, skew=0` is a diamond whose corners are 90°, whereas
+   *  `rotation=0, skew=45` is a parallelogram with 45°/135° corners.
+   *
+   *  Every stored value satisfies `isPersistableSkew`: `|skew|` strictly below
+   *  `MAX_ABS_SKEW_DEG`, AND far enough from it that the matrix is still
+   *  invertible. Both parse boundaries reject anything else — see that predicate
+   *  for why the angle bound alone would not be enough, and why nothing is lost.
+   *
+   *  Build the matrix ONLY through `transformAffine` (or `nodeLocalAffine`,
+   *  which is its node-shaped wrapper) — enforced repo-wide by the lint rule in
+   *  `@repo/eslint-config/transform-guard`. */
+  skew?: number;
   /** Reflection across the vertical axis. The vertical-flip operation is
    *  derivable (flipV = flipH ∘ rotation(180°)) and therefore not stored —
    *  see `@repo/engine/geometry`'s `flipTransform()`. */
@@ -235,7 +270,11 @@ export interface EffectsComponent {
   effects: Effect[];
 }
 
-export type VertexType = 'straight' | 'mirrored' | 'asymmetric' | 'disconnected';
+export type VertexType =
+  | 'straight'
+  | 'mirrored'
+  | 'asymmetric'
+  | 'disconnected';
 
 export interface PathVertex {
   x: number;
@@ -290,47 +329,47 @@ export interface ExportSettingsComponent {
   settings: ExportSetting[];
 }
 
-export interface ComponentComponent {
-  isComponent: true;
-}
-
 export interface ComponentSetComponent {
   defaultVariantId: string;
+  variantAxes: VariantAxis[];
+}
+
+export interface ComponentVariantComponent {
+  coordinates: Record<VariantAxisId, string>;
+}
+
+export interface ComponentLayerComponent {
+  id: ComponentLayerId;
 }
 
 export interface InstanceComponent {
-  mainComponentId: string;
-  activeVariantId: string;
+  componentSetId: string;
+  variantId: string;
 }
 
 // --- Component properties ---
 
-/**
- * The four component-property kinds. `variant` is derived from variant child
- * names (`Prop=Value`); the other three are typed properties that bind a child
- * node's visibility / text content / nested-instance target to a value on the
- * instance.
- */
-export type ComponentPropertyType = 'variant' | 'boolean' | 'text' | 'instanceSwap';
+/** Typed properties that bind a child node's visibility, text content, or
+ * nested-instance target to an instance value. Variant axes use the separate
+ * explicit `ComponentSetComponent.variantAxes` model. */
+export type ComponentPropertyType = 'boolean' | 'text' | 'instanceSwap';
 
 export interface ComponentPropertyDef {
   /** Stable generated id — the identity of the def. NOT a name suffix; a rename
    *  edits `name` only and refs never re-key. */
   id: string;
-  /** Display name; for `'variant'`, the axis name used in child names. */
+  /** User-facing display name. Identity remains `id`. */
   name: string;
   type: ComponentPropertyType;
-  /** variant→string | boolean→boolean | text→string | instanceSwap→componentSetId */
+  /** boolean→boolean | text→string | instanceSwap→componentSetId */
   defaultValue: string | boolean;
-  /** `'variant'` only — the axis's values. */
-  variantOptions?: string[];
   /** `'instanceSwap'` only — candidate componentSet ids, shown first. */
   preferredValues?: string[];
 }
 
 /** On the componentSet node (the frame carrying the `componentSet` flag). */
 export interface ComponentPropertyDefsComponent {
-  definitions: ComponentPropertyDef[];   // ordered; identity = def.id
+  definitions: ComponentPropertyDef[]; // ordered; identity = def.id
 }
 
 /**
@@ -339,14 +378,14 @@ export interface ComponentPropertyDefsComponent {
  * a component property.
  */
 export interface ComponentPropertyRefsComponent {
-  visible?: string;        // a 'boolean' def id → drives this node's visibility
-  characters?: string;     // a 'text' def id → drives this text node's content
-  mainComponent?: string;  // an 'instanceSwap' def id → drives this nested instance's target
+  visible?: string; // a 'boolean' def id → drives this node's visibility
+  characters?: string; // a 'text' def id → drives this text node's content
+  mainComponent?: string; // an 'instanceSwap' def id → drives this nested instance's target
 }
 
-/** On the instance node — resolved per-property values (incl. variant-axis values). */
+/** On the instance node — resolved values for typed component-property defs. */
 export interface ComponentPropertiesComponent {
-  values: Record<string, string | boolean>;   // def.id → value
+  values: Record<string, string | boolean>; // def.id → value
 }
 
 // --- Value sources ---
@@ -370,7 +409,7 @@ export interface ValueSourcesComponent {
 }
 
 export interface VariableModeOverridesComponent {
-  overrides: Record<string, string>;  // collectionId → modeId
+  overrides: Record<string, string>; // collectionId → modeId
 }
 
 // --- Node component bag ---
@@ -407,14 +446,16 @@ export interface NodeComponents {
   exportSettings?: ExportSettingsComponent;
 
   // ── Component system ──────────────────
-  component?: ComponentComponent;
   componentSet?: ComponentSetComponent;
+  componentVariant?: ComponentVariantComponent;
+  componentLayer?: ComponentLayerComponent;
   instance?: InstanceComponent;
+  instanceOverrides?: InstanceOverridesComponent;
 
   // ── Component properties ──────────────
-  componentPropertyDefs?: ComponentPropertyDefsComponent;    // on the set
-  componentPropertyRefs?: ComponentPropertyRefsComponent;    // on child nodes
-  componentProperties?: ComponentPropertiesComponent;        // on the instance
+  componentPropertyDefs?: ComponentPropertyDefsComponent; // on the set
+  componentPropertyRefs?: ComponentPropertyRefsComponent; // on child nodes
+  componentProperties?: ComponentPropertiesComponent; // on the instance
 
   // ── Variables ──────────────────────
   valueSources?: ValueSourcesComponent;
@@ -427,7 +468,9 @@ export interface NodeComponents {
  * them would produce an invalid node.
  */
 export type OptionalComponentKey = {
-  [K in keyof NodeComponents]-?: undefined extends NodeComponents[K] ? K : never
+  [K in keyof NodeComponents]-?: undefined extends NodeComponents[K]
+    ? K
+    : never;
 }[keyof NodeComponents];
 
 // --- Base node ---

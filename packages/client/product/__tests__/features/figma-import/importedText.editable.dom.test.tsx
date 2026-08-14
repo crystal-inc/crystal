@@ -1,3 +1,4 @@
+import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
@@ -9,9 +10,10 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useText } from '@/features/editor/ui/properties/hooks/useText';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { createNode } from '@repo/engine/nodes';
 import { convertText } from '@/features/figma-import/convertText';
 import type { FigmaNodeChange } from '@/features/figma-import/parseFigFile';
+
+import { createTestNode } from '@repo/engine/testing';
 
 /**
  * E-verify (Rule 1, layer E) — the SEAM between `.fig` import and the existing
@@ -30,22 +32,33 @@ interface Block {
 async function setup(): Promise<{
   doc: WorkspaceDoc;
   graph: SceneGraph;
-  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+  wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `t-${crypto.randomUUID()}`,
+  });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
   // No active editor — the panel reduces over the whole doc.
-  useEditingStore.setState({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null });
+  useEditingStore.setState({
+    nodeId: null,
+    cursorPos: 0,
+    selectionStart: null,
+    selectionEnd: null,
+  });
   return { doc, graph: page.sceneGraph, wrapper };
 }
 
 /** Insert a text node whose doc comes straight from the `.fig` import path. */
-function addImportedTextNode(graph: SceneGraph, id: string, figmaNode: FigmaNodeChange): void {
-  const node = { ...createNode('text'), id };
+function addImportedTextNode(
+  graph: SceneGraph,
+  id: string,
+  figmaNode: FigmaNodeChange,
+): void {
+  const node = { ...createTestNode('text'), id };
   node.components.text = convertText(figmaNode);
   graph.addNode(node);
 }
@@ -65,7 +78,10 @@ describe('imported .fig text is editable in the existing UI', () => {
       },
     } as FigmaNodeChange);
 
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current).not.toBeNull();
     // The panel's two-level reduction reads the two imported runs → MIXED weight.
     expect(result.current!.fontWeight).toBe(MIXED);
@@ -79,7 +95,10 @@ describe('imported .fig text is editable in the existing UI', () => {
       fontName: BOLD,
     } as FigmaNodeChange);
 
-    const { result } = renderHook(() => useText(['t1']), { wrapper });
+    const { result } = renderHook(
+      () => useText(useResolvedNodeTargets(['t1'])),
+      { wrapper },
+    );
     expect(result.current!.fontWeight).toBe(700);
   });
 
@@ -95,7 +114,9 @@ describe('imported .fig text is editable in the existing UI', () => {
 
     // Read the LIVE node's doc (hydrated into the workspace Y.Doc by addNode).
     const live = graph.getNode('t1');
-    const json = yXmlFragmentToProsemirrorJSON(live!.components.text!.doc) as Block;
+    const json = yXmlFragmentToProsemirrorJSON(
+      live!.components.text!.doc,
+    ) as Block;
     const list = json.content?.[0];
     expect(list?.type).toBe('bullet_list');
     expect(list?.content).toHaveLength(2);

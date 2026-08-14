@@ -1,4 +1,5 @@
-import { useRef } from 'react'
+import { nodeSceneTargets } from '@repo/engine/scene';
+import { useRef } from 'react';
 import {
   ChevronDown,
   Component,
@@ -8,55 +9,63 @@ import {
   type IconProps,
 } from '@repo/ui-kit/icons';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import { useSceneActions } from '@/features/editor/core/hooks'
-import { focusNodes } from '@/features/editor/core/operations/interactive'
-import { requireGraph } from '@/features/editor/core/stores/scene'
-import { useSelectionStore } from '@/features/editor/core/stores/selection'
-import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection'
-import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode'
-import { useLayersContext } from '../context/LayersContext'
+import { focusNodes } from '@/features/editor/core/operations/interactive';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { renameFromSelection } from '@/features/editor/core/operations/interactive/renameFromSelection';
+import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
+import { useLayersContext } from '../context/LayersContext';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
-import { resolveChildrenIds } from '@repo/engine/scene'
-import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons'
+import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
+import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
+import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 
 interface NodeIcon {
-  icon: IconComponent
-  props?: Partial<IconProps>
+  icon: IconComponent;
+  props?: Partial<IconProps>;
 }
 
 function getNodeIcon(node: BaseNode | undefined): NodeIcon {
-  if (!node) return { icon: Square }
-  if (hasComponent(node, 'instance')) return { icon: Diamond }
-  if (hasComponent(node, 'componentSet')) return { icon: Component }
-  if (hasComponent(node, 'component')) return { icon: Diamond, props: { fill: 'currentColor' } }
-  return { icon: NODE_TYPE_ICONS[node.type] ?? Square }
+  if (!node) return { icon: Square };
+  if (hasComponent(node, 'instance')) return { icon: Diamond };
+  if (hasComponent(node, 'componentSet')) return { icon: Component };
+  if (hasComponent(node, 'componentVariant'))
+    return { icon: Diamond, props: { fill: 'currentColor' } };
+  return { icon: NODE_TYPE_ICONS[node.type] ?? Square };
 }
 
 export interface LayersRowProps {
-  nodeId: string
-  depth: number
-  isDropTarget?: boolean
+  target: SceneTarget;
+  node: BaseNode;
+  depth: number;
+  hasChildren: boolean;
+  isDropTarget?: boolean;
 }
 
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
-export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
-  const selectedIds = useSelectionStore((s) => s.selectedIds);
+export function LayersRow({
+  target,
+  node,
+  depth,
+  hasChildren,
+  isDropTarget,
+}: LayersRowProps) {
+  const selection = useSceneSelection();
   const select = useSelectionStore((s) => s.select);
   const toggleSelect = useSelectionStore((s) => s.toggleSelect);
   const setHovered = useSelectionStore((s) => s.setHovered);
-  const { getNode } = useSceneActions()
   const {
-    state: { collapsedIds, renamingNodeId, lastInteractedRowId },
+    state: { collapsedKeys, renamingNodeId },
     actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
-  } = useLayersContext()
+  } = useLayersContext();
 
-  const node = getNode(nodeId)
-  const nodeName = node?.name
-  const hasChildren = node ? resolveChildrenIds(requireGraph(), node).length > 0 : false
-  const isVisible = node?.components.appearance.visible ?? true
-  const isCollapsed = collapsedIds.has(nodeId)
-  const isSelected = selectedIds.has(nodeId)
-  const isRenaming = renamingNodeId === nodeId
+  const key = sceneTargetKey(target);
+  const nodeName = node.name;
+  const isVisible = node.components.appearance.visible;
+  const isCollapsed = collapsedKeys.has(key);
+  const isSelected = selection.targets.has(key);
+  const nodeId = target.kind === 'node' ? target.nodeId : null;
+  const isRenaming = nodeId !== null && renamingNodeId === nodeId;
 
   /**
    * Snapshot of the multi-selection at the start of a possible dblclick
@@ -65,64 +74,80 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
    * collapsing single-click so the dblclick that follows can restore it for
    * the multi-rename commit.
    */
-  const preClickSelectionRef = useRef<readonly string[] | null>(null)
+  const preClickSelectionRef = useRef<readonly string[] | null>(null);
 
   const handlePointerDown = () => {
-    const current = useSelectionStore.getState().selectedIds
-    if (current.size >= 2 && current.has(nodeId)) {
-      preClickSelectionRef.current = [...current]
+    if (nodeId === null) return;
+    const current = eligibleSceneSelectionNodeIds(
+      useSelectionStore.getState().selection,
+    );
+    if (current && current.size >= 2 && current.has(nodeId)) {
+      preClickSelectionRef.current = [...current];
     }
-  }
+  };
+
+  const selectRow = (extendSelection: boolean) => {
+    if (extendSelection) {
+      toggleSelect(target);
+    } else {
+      select(target);
+    }
+    if (nodeId !== null) setLastInteractedRowId(nodeId);
+  };
 
   const handleClick = (e: React.MouseEvent) => {
     // `detail === 2` means this click is the second of a dblclick. The
     // dblclick handler will take over and restore the multi-selection — so
     // we skip the collapsing select() here.
     if (e.detail >= 2) {
-      return
+      return;
     }
-    if (e.shiftKey) {
-      toggleSelect(nodeId)
-    } else {
-      select(nodeId)
-    }
-    setLastInteractedRowId(nodeId)
-  }
+    selectRow(e.shiftKey);
+  };
 
   const handleDoubleClick = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    const restore = preClickSelectionRef.current
+    e.stopPropagation();
+    if (nodeId === null) return;
+    const restore = preClickSelectionRef.current;
     if (restore && restore.length >= 2) {
-      useSelectionStore.getState().setSelection(restore)
+      useSelectionStore.getState().setSelection(nodeSceneTargets(restore));
     }
-    preClickSelectionRef.current = null
-    setLastInteractedRowId(nodeId)
-    setRenamingNodeId(nodeId)
-  }
+    preClickSelectionRef.current = null;
+    setLastInteractedRowId(nodeId);
+    setRenamingNodeId(nodeId);
+  };
 
   return (
-    <button
-      type="button"
+    <div
+      role='treeitem'
+      tabIndex={0}
+      aria-label={nodeName}
+      data-layer-key={key}
+      aria-selected={isSelected}
+      aria-level={depth + 1}
       onPointerDown={handlePointerDown}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
-      onMouseEnter={() => setHovered(nodeId)}
+      onMouseEnter={() => setHovered(target)}
       onMouseLeave={() => setHovered(null)}
       // Tree-item disclosure: announce collapsed/expanded state and let the
       // keyboard expand/collapse via Arrow keys (the chevron below is a
       // pointer-only affordance).
       aria-expanded={hasChildren ? !isCollapsed : undefined}
       onKeyDown={(e) => {
-        if (!hasChildren) return
-        if (e.key === 'ArrowRight' && isCollapsed) {
-          e.preventDefault()
-          toggleCollapse(nodeId)
-        } else if (e.key === 'ArrowLeft' && !isCollapsed) {
-          e.preventDefault()
-          toggleCollapse(nodeId)
+        if (e.target !== e.currentTarget) return;
+        if (hasChildren && e.key === 'ArrowRight' && isCollapsed) {
+          e.preventDefault();
+          toggleCollapse(key);
+        } else if (hasChildren && e.key === 'ArrowLeft' && !isCollapsed) {
+          e.preventDefault();
+          toggleCollapse(key);
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectRow(e.shiftKey);
         }
       }}
-      className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-label text-foreground ${
+      className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
           : isSelected
@@ -130,7 +155,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
             : 'hover:bg-foreground/4'
       } ${!isVisible ? 'opacity-50' : ''}`}
       style={{
-        paddingLeft: `${depth * 16 + 4}px`,
+        paddingLeft: `${depth * 16}px`,
         ...(isSelected && !isDropTarget
           ? { background: 'var(--panel-input-bg)' }
           : null),
@@ -138,11 +163,11 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
     >
       {hasChildren ? (
         <span
-          className="flex items-center justify-center w-3.5 h-3.5 shrink-0"
+          className='flex items-center justify-center w-3.5 h-3.5 shrink-0'
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
-            e.stopPropagation()
-            toggleCollapse(nodeId)
+            e.stopPropagation();
+            toggleCollapse(key);
           }}
         >
           <ChevronDown
@@ -150,35 +175,35 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
             className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
           />
         </span>
-      ) : (
-        <span className="w-3.5 h-3.5 shrink-0" />
-      )}
+      ) : depth > 0 ? (
+        <span className='w-3.5 h-3.5 shrink-0' />
+      ) : null}
       {(() => {
-        const { icon: Icon, props: iconProps } = getNodeIcon(node)
+        const { icon: Icon, props: iconProps } = getNodeIcon(node);
         return (
           <span
             className={`shrink-0 ${isSelected ? '' : 'text-foreground-muted'}`}
             onPointerDown={(e) => e.stopPropagation()}
             onDoubleClick={(e) => {
-              e.stopPropagation()
-              focusNodes([nodeId])
+              e.stopPropagation();
+              if (nodeId !== null) focusNodes([nodeId]);
             }}
           >
             <Icon size={12} {...iconProps} />
           </span>
-        )
+        );
       })()}
       {isRenaming && nodeName != null ? (
         <RenameInput
           name={nodeName}
-          lastInteractedRowId={lastInteractedRowId}
+          nodeId={nodeId}
           onComplete={() => setRenamingNodeId(null)}
         />
       ) : (
-        <span className="whitespace-nowrap">{nodeName}</span>
+        <span className='whitespace-nowrap'>{nodeName}</span>
       )}
-    </button>
-  )
+    </div>
+  );
 }
 
 /**
@@ -189,46 +214,51 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
  */
 function RenameInput({
   name,
-  lastInteractedRowId,
+  nodeId,
   onComplete,
 }: {
-  name: string
-  lastInteractedRowId: string | null
-  onComplete: () => void
+  name: string;
+  nodeId: string;
+  onComplete: () => void;
 }) {
   const { bindings } = useDraftEditor<string>({
     external: name,
     onCommit: (next) => {
-      const trimmed = next.trim()
+      const trimmed = next.trim();
       if (trimmed.length === 0) {
-        onComplete()
-        return
+        onComplete();
+        return;
       }
-      const selectedIds = useSelectionStore.getState().selectedIds
+      const selectedIds = eligibleSceneSelectionNodeIds(
+        useSelectionStore.getState().selection,
+      );
+      if (!selectedIds) {
+        onComplete();
+        return;
+      }
       if (selectedIds.size >= 2) {
         renameFromSelection(trimmed).catch((err) =>
           console.error('Failed to rename layers', err),
-        )
+        );
       } else {
         // Single-selection (or somehow zero) — rename only this node. We
         // skip the canonical renameSelection op here because it would
         // expand the pattern (`%n` / auto-suffix); single-row rename takes
         // the typed value verbatim. Routes through renameComponentNode so a
-        // renamed VARIANT keeps the set's derived axis defs fresh.
-        if (lastInteractedRowId) {
-          renameComponentNode({ nodeId: lastInteractedRowId, name: trimmed }).catch((err) =>
-            console.error('Failed to rename layer', err),
-          )
-        }
+        // Variant names are presentation only; stable axes and coordinates do
+        // not change when a layer label is edited.
+        renameComponentNode({ nodeId, name: trimmed }).catch((err) =>
+          console.error('Failed to rename layer', err),
+        );
       }
-      onComplete()
+      onComplete();
     },
-  })
+  });
 
   return (
     <input
       autoFocus
-      aria-label="Layer name"
+      aria-label='Layer name'
       onFocus={(e) => e.currentTarget.select()}
       // Don't propagate the click — otherwise it would re-fire `handleClick` and
       // re-set selection from inside the row.
@@ -236,7 +266,7 @@ function RenameInput({
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       {...bindings}
-      className="flex-1 min-w-0 bg-transparent border-none outline-none text-label text-foreground"
+      className='flex-1 min-w-0 bg-transparent border-none outline-none text-section-label text-foreground'
     />
-  )
+  );
 }

@@ -70,7 +70,6 @@ function PassSplit({ s }: { s: ProfilerFrame['snapshot'] }) {
     ['text_layout', s.textLayoutUs],
     ['tile_paint', s.tilePaintUs],
     ['blit_visible', s.blitVisibleUs],
-    ['blit_backdrop', s.blitBackdropUs],
     ['blit_chrome', s.blitChromeUs],
     ['flush_submit', s.flushSubmitUs],
     ['phantom', s.phantomUs],

@@ -1,130 +1,106 @@
-//! Raster (PNG/JPEG) export entry: `RenderState::export_node` + `encode_export`.
-//! Shares the bounds/size/matrix helpers in the parent `export` module.
+//! Raster (PNG/JPEG) export entry: the id-addressed request entry points, queue,
+//! step loop, explicit outcome surface, three phase bodies, and `encode_export`. Shares the
+//! bounds/size/matrix helpers in the parent `export` module and the continuation
+//! types in `export::job`.
 
-use std::collections::HashSet;
+use skia_safe::{gpu, ClipOp, Color, Image, Matrix, Rect};
 
-use skia_safe::{gpu, Canvas, Color, Image, Matrix};
-
-use super::{
-    compute_node_export_geometry, export_encoded_format, parent_world_matrix, EXPORT_FORMAT_JPEG,
+use super::job::{
+    ExportJob, ExportJobFailure, ExportPhase, ResourceOccurrenceCursor, ResourceOccurrenceStep,
+    EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP, EXPORT_WALK_POPS_PER_CHUNK,
 };
-use crate::render::effects::{draw_backdrop_pass_with_device, is_backdrop_node};
-use crate::render::engine::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
+use super::region_resources::{EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk};
+use super::request::AcceptedExport;
+use super::{
+    compute_node_export_geometry, export_encoded_format, parent_world_matrix,
+    region_export_geometry, slice_raster_geometry, slice_region_base, ExportOutcome, ExportRequest,
+    ExportRequestId, ExportStatus, NodeExportRequest, RegionExportRequest, EXPORT_FORMAT_JPEG,
+    PREVIEW_JPEG_QUALITY,
+};
+use crate::export::framing::ExportFraming;
+use crate::render::engine::frame::remaining_budget_ms;
+use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
 use crate::render::engine::raster::ensure_cpu_source;
-use crate::render::engine::text_nodes::text_layout_job;
-use crate::render::engine::{alloc_render_target, RenderState};
-use crate::render::images::ImageProvider;
-use crate::render::instances::InstanceProvider;
-use crate::render::paint::paint_export_subtree;
-use crate::render::text::{layout_text, CachedText, TextLayoutProvider};
+use crate::render::engine::resources::pinned_assets::AssetExportSnapshot;
+use crate::render::engine::resources::pinned_fonts::{
+    FontExportSnapshotCursor, FontExportSnapshotStep,
+};
+use crate::render::engine::text_nodes::{layout_text_batch, TextLayoutBatch};
+use crate::render::engine::{
+    alloc_render_target, AssetStore, RenderState, TextLayoutCache, MAX_TEXT_LAYOUTS_PER_FRAME,
+};
+use crate::render::paint::try_paint_export_root_slice;
+use crate::render::text::OccurrenceTextSource;
+use crate::render::{Clock, FrameType};
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
-use crate::text::fonts::FontStore;
+use crate::scene::shapes_pool::{SceneWalkError, SCENE_WALK_VISIT_LIMIT};
 
-/// Defense-in-depth cap for the ordinary selected export subtree. The wire
-/// boundary already rejects parent cycles; this preflight also protects direct
-/// pool callers and future bugs before any surface is allocated or painted.
-pub(super) const MAX_EXPORT_SUBTREE_NODES: usize = 100_000;
+const RESOURCE_ID_SLOT_BYTES: usize = 128;
+const RASTER_RESOURCE_SNAPSHOT_BYTES: usize = 128 * 1024 * 1024;
+const ROOT_ID_ADMISSION_BYTES: usize = 16;
 
-pub(super) struct ExportBackdropPlan {
-    ids: Vec<u32>,
+#[derive(Clone, Copy)]
+enum ExportRootSelection {
+    Single(u32),
+    Document,
 }
 
-/// Execute post-preflight export work only for a fully valid graph. Keeping the
-/// gate and callback in one helper makes it impossible for production callers
-/// to accidentally run allocation, paint, snapshot, or encoding after a
-/// rejected preflight.
-pub(super) fn with_export_backdrop_preflight<T>(
-    pool: &ShapesPool,
+#[derive(Clone, Copy)]
+enum ExportJobBuildError {
+    Allocation,
+    Export(ExportJobFailure),
+}
+
+fn materialize_export_roots_with(
+    roots: &[u32],
+    remaining_bytes: usize,
+    copy: impl FnOnce(&[u32]) -> Result<Vec<u32>, ()>,
+) -> Result<(Vec<u32>, usize), ExportJobFailure> {
+    crate::scene::shapes_pool::SceneWalkBudget::production()
+        .preflight(roots.len())
+        .map_err(|_| ExportJobFailure::ResourceLimit)?;
+    let reservation = roots
+        .len()
+        .checked_mul(ROOT_ID_ADMISSION_BYTES)
+        .ok_or(ExportJobFailure::ResourceBytes)?;
+    let remaining = remaining_bytes
+        .checked_sub(reservation)
+        .ok_or(ExportJobFailure::ResourceBytes)?;
+    let owned = copy(roots).map_err(|_| ExportJobFailure::ResourceBytes)?;
+    Ok((owned, remaining))
+}
+
+fn materialize_export_roots(
+    roots: &[u32],
+    remaining_bytes: usize,
+) -> Result<(Vec<u32>, usize), ExportJobFailure> {
+    materialize_export_roots_with(roots, remaining_bytes, |roots| {
+        let mut owned = Vec::new();
+        owned.try_reserve_exact(roots.len()).map_err(|_| ())?;
+        owned.extend_from_slice(roots);
+        Ok(owned)
+    })
+}
+
+pub(super) fn admit_resource_id(
     id: u32,
-    max_nodes: usize,
-    run: impl FnOnce(ExportBackdropPlan) -> T,
-) -> Option<T> {
-    let backdrops = prepare_export_backdrops_with_limit(pool, id, max_nodes)?;
-    Some(run(backdrops))
-}
-
-/// Validate the selected ordinary subtree and collect its backdrop ids in the
-/// same sorted-id order live composition uses. Any unknown/repeated id or cap
-/// breach rejects the whole export rather than allowing a partial image.
-#[cfg(test)]
-pub(super) fn prepare_export_backdrops(pool: &ShapesPool, id: u32) -> Option<ExportBackdropPlan> {
-    prepare_export_backdrops_with_limit(pool, id, MAX_EXPORT_SUBTREE_NODES)
-}
-
-/// Limit-parameterized core kept internal so tests can exercise the cap branch
-/// without constructing a 100,001-node scene. Production passes the named
-/// constant through the causal preflight gate below.
-pub(super) fn prepare_export_backdrops_with_limit(
-    pool: &ShapesPool,
-    id: u32,
-    max_nodes: usize,
-) -> Option<ExportBackdropPlan> {
-    let mut stack = vec![id];
-    let mut visited = HashSet::new();
-    let mut ids = Vec::new();
-
-    while let Some(current) = stack.pop() {
-        if !visited.insert(current) || visited.len() > max_nodes {
-            return None;
-        }
-        let shape = pool.get(current)?;
-        if is_backdrop_node(shape) {
-            ids.push(current);
-        }
-        stack.extend(pool.children_of(current).iter().copied());
+    ids: &mut Vec<u32>,
+    seen: &mut std::collections::HashSet<u32>,
+    remaining_bytes: &mut usize,
+) -> bool {
+    if seen.contains(&id) {
+        return true;
     }
-
-    // The selected subtree can be structurally valid while its parent chain is
-    // not (for example, a leaf below a 1 ↔ 2 ancestor cycle). Export geometry
-    // consumes that chain, so validate it under the same cap before any work.
-    let mut parent = pool.get(id)?.parent;
-    while parent != ROOT_PARENT {
-        if !visited.insert(parent) || visited.len() > max_nodes {
-            return None;
-        }
-        parent = pool.get(parent)?.parent;
+    let Some(remaining) = remaining_bytes.checked_sub(RESOURCE_ID_SLOT_BYTES) else {
+        return false;
+    };
+    if ids.try_reserve(1).is_err() || seen.try_reserve(1).is_err() {
+        return false;
     }
-
-    ids.sort_unstable();
-    Some(ExportBackdropPlan { ids })
-}
-
-/// Exact detached-raster paint orchestration: ordinary subtree first, then the
-/// shared backdrop pass on the same composited surface. The helper owns both
-/// export matrices so tests exercise the production S·T and full-world wiring.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn paint_raster_export_subtree(
-    canvas: &Canvas,
-    pool: &ShapesPool,
-    modifiers: &Modifiers,
-    images: &dyn ImageProvider,
-    instances: &dyn InstanceProvider,
-    fonts: &FontStore,
-    text_layout: &dyn TextLayoutProvider,
-    id: u32,
-    origin_x: f32,
-    origin_y: f32,
-    scale: f32,
-    clear: Color,
-    backdrops: &ExportBackdropPlan,
-) -> u32 {
-    let device = Matrix::scale((scale, scale)) * Matrix::translate((-origin_x, -origin_y));
-    let base = device * parent_world_matrix(pool, modifiers, id);
-    paint_export_subtree(
-        canvas,
-        pool,
-        modifiers,
-        images,
-        instances,
-        fonts,
-        text_layout,
-        id,
-        &base,
-        scale,
-        clear,
-    );
-    draw_backdrop_pass_with_device(canvas, pool, modifiers, &device, &backdrops.ids)
+    seen.insert(id);
+    ids.push(id);
+    *remaining_bytes = remaining;
+    true
 }
 
 /// Encode a rendered surface `image` to `format` bytes (PNG or JPEG @ `quality`,
@@ -143,10 +119,28 @@ pub(super) fn encode_export(
     Some(data.as_bytes().to_vec())
 }
 
+/// Everything a validated export request has settled by the time it becomes a
+/// job: which roots, whether live gesture overlays participate, the
+/// world-to-surface camera, the surface size, and how to encode it. A request
+/// starting its turn builds one of these; `build_export_job` turns it into an
+/// `ExportJob` (or, on a GPU alloc failure, into no job at all).
+struct ExportStart {
+    roots: ExportRootSelection,
+    /// The gesture-overlay SNAPSHOT the job paints against — the live map for a
+    /// node export, an empty one for a region (preview) export.
+    modifiers: Modifiers,
+    base: Matrix,
+    paint_scale: f32,
+    /// Device surface size in pixels.
+    device: (i32, i32),
+    clear: Color,
+    format: u32,
+    quality: u32,
+    paint_clip: Option<(f32, f32)>,
+}
+
 impl RenderState {
-    /// Return the exact outward-aligned device rectangle used by raster export.
-    /// Consumers must place the encoded bitmap at `(device_left, device_top)`;
-    /// recomputing placement from world floats would reintroduce seams.
+    /// Exact outward-aligned device rectangle used by raster export.
     pub fn node_export_geometry(
         &self,
         id: u32,
@@ -156,136 +150,992 @@ impl RenderState {
         compute_node_export_geometry(&self.pool, &self.modifiers, id, scale, contents_only)
     }
 
-    /// Render node `id`'s subtree to an OFFSCREEN Skia surface at `scale`× its
-    /// world visual bounds, encode it (`format`: 0 = PNG, 1 = JPEG @ `quality`),
-    /// and return the encoded bytes. The bake REUSES `paint_export_subtree` (the
-    /// same `paint_subtree` walk the tile raster runs) and then the shared
-    /// backdrop pass, with the LIVE image / instance / text providers so images,
-    /// component instances, text, and background blur paint — so the export is
-    /// pixel-identical to the canvas under the renderer's documented v1 backdrop
-    /// semantics.
+    /// ENQUEUE an offscreen export of node `id`'s subtree at `scale`× its world
+    /// visual bounds, encoded as `format` (0 = PNG, 1 = JPEG @ `quality`). The
+    /// bake reuses the same `paint_subtree` walk the tile raster runs, with
+    /// request-local retained shapes, resources, modifiers, and text layouts.
     ///
-    /// Returns an EMPTY Vec (never a truncated/placeholder image) on: a
+    /// Produces a stable request id. The caller drives the queue with
+    /// [`RenderState::export_step`] and takes this id's explicit outcome.
+    ///
+    /// It also does not necessarily START one: a request asked for while another
+    /// export is unanswered WAITS its turn (see [`RenderState::export_queue`]) and
+    /// later starts from the revision retained when it was accepted. Two clicks on
+    /// two Export rows therefore produce two files without host-side queueing.
+    ///
+    /// The request receives `Rejected`, never a truncated/placeholder image, on: a
     /// non-positive `scale`, an unknown `format` code, an unknown id / degenerate
-    /// box, an over-cap device size (`> 4096` px in either axis), or a GPU
-    /// surface-alloc failure — the TS caller decodes empty as "no export" and
-    /// reports it.
+    /// box, or an over-cap device size (`> 4096` px in either axis). A GPU
+    /// surface-allocation failure receives `Failed`.
     ///
     /// JPEG (no alpha) flattens onto a WHITE background (the mainstream tools'
     /// JPG convention); PNG clears to transparent.
-    pub fn export_node(
-        &mut self,
-        id: u32,
-        scale: f32,
-        format: u32,
-        quality: u32,
-        contents_only: bool,
-    ) -> Vec<u8> {
-        if scale <= 0.0 || export_encoded_format(format).is_none() {
-            return Vec::new();
+    pub fn begin_node_export(&mut self, request: NodeExportRequest) -> ExportRequestId {
+        self.accept_export(ExportRequest::from(request), self.modifiers.clone())
+    }
+
+    /// ENQUEUE an export of the complete ordered root list through the same
+    /// resource preparation, offscreen paint and encoder as node export.
+    /// `viewport_*` is a world-to-screen camera, so this never observes the live
+    /// editor viewport or modifiers. Like node export it produces no bytes and
+    /// waits its turn — drive the job with [`RenderState::export_step`].
+    ///
+    /// Encodes JPEG at [`PREVIEW_JPEG_QUALITY`]. This is the PREVIEW bake:
+    /// `background_rgb` makes it opaque BY CONTRACT (there is no alpha to keep) and
+    /// it is displayed at dashboard-card size, so a lossless encoder would buy
+    /// nothing and cost 15–19 ms of deflate — in the one phase of an export that
+    /// cannot be divided across frames. The format is fixed HERE rather than taken
+    /// from the caller so no preview decision can reach `export_node`, where the
+    /// format and quality are the user's.
+    pub fn begin_region_export(&mut self, request: RegionExportRequest) -> ExportRequestId {
+        self.accept_export(ExportRequest::Region(request), Modifiers::new())
+    }
+
+    /// Put `request` at the back of the export queue — and, when nothing is ahead
+    /// of it, give it its turn in this very call.
+    ///
+    /// Starts the first accepted request eagerly and leaves later requests queued.
+    fn accept_export(&mut self, request: ExportRequest, modifiers: Modifiers) -> ExportRequestId {
+        let accepted = AcceptedExport::new(request, self.pool.pin(), modifiers);
+        let id = self.export_queue.accept(accepted);
+        self.start_next_export();
+        id
+    }
+
+    /// Give the request at the front of the queue its turn using only its
+    /// acceptance-time pin, modifier copy, and resource registrations.
+    ///
+    /// Validation and allocation use the accepted pin. Rejection and allocation
+    /// failure terminalize only that id; the next queued id may then start.
+    fn start_next_export(&mut self) {
+        if self.export_queue.active().is_some() {
+            return;
         }
-        let RenderState {
-            ctx,
-            pool,
+        while let Some(accepted) = self.export_queue.pop_queued() {
+            let id = accepted.id;
+            let start = {
+                let shapes = self.pool.pinned(&accepted.pin);
+                match accepted.request {
+                    ExportRequest::Node(request) => {
+                        self.node_export_start(&shapes, &accepted.modifiers, request)
+                    }
+                    ExportRequest::Region(request) => self.region_export_start(request),
+                }
+            };
+            let Some(start) = start else {
+                drop(accepted);
+                self.export_queue.terminalize(id, ExportOutcome::Rejected);
+                self.collect_export_version_history();
+                continue;
+            };
+            match self.build_export_job(accepted, start) {
+                Ok(job) => {
+                    self.export_queue.activate(id, job);
+                    break;
+                }
+                Err(ExportJobBuildError::Allocation) => {
+                    self.export_queue.terminalize(id, ExportOutcome::Failed);
+                    self.collect_export_version_history();
+                }
+                Err(ExportJobBuildError::Export(failure)) => {
+                    let outcome = match failure {
+                        ExportJobFailure::ResourceLimit => ExportOutcome::ResourceLimit,
+                        ExportJobFailure::ResourceBytes => ExportOutcome::ResourceBytes,
+                        ExportJobFailure::SceneCycle => ExportOutcome::SceneCycle,
+                    };
+                    self.export_queue.terminalize(id, outcome);
+                    self.collect_export_version_history();
+                }
+            }
+        }
+    }
+
+    /// Validate and plan a node request from the accepted pinned scene and copied
+    /// modifiers. No live logical state participates when a queued request starts.
+    fn node_export_start(
+        &self,
+        pool: &dyn crate::scene::shapes_pool::ShapeSource,
+        modifiers: &Modifiers,
+        request: NodeExportRequest,
+    ) -> Option<ExportStart> {
+        let NodeExportRequest {
+            node_id: id,
+            scale,
+            format,
+            quality,
+            contents_only,
+        } = request;
+        if scale <= 0.0 || export_encoded_format(format).is_none() {
+            return None;
+        }
+        if ExportFraming::for_kind(&pool.get(id)?.kind) == ExportFraming::DocumentRegion {
+            let shape = pool.get(id)?;
+            let committed = Modifiers::new();
+            let eff = committed.effective_local(shape);
+            let raster_geometry = slice_raster_geometry(eff.w, eff.h, scale)?;
+            let base = slice_region_base(pool, &committed, id, scale)?;
+            let clear = if format == EXPORT_FORMAT_JPEG {
+                Color::WHITE
+            } else {
+                Color::TRANSPARENT
+            };
+            return Some(ExportStart {
+                // Slice owns a crop region, not content: preserve complete root
+                // order and let the surface boundary perform the final crop.
+                // TODO(CRY-89): Composite document masks in this full-scene pass
+                // before the Slice crop, with PNG/JPG/SVG/PDF parity coverage.
+                roots: ExportRootSelection::Document,
+                // Editor drag/resize previews, selection, pan, zoom, and chrome
+                // are not document content and cannot affect an exported asset.
+                modifiers: Modifiers::new(),
+                base,
+                paint_scale: scale,
+                device: raster_geometry.device,
+                clear,
+                format,
+                quality,
+                paint_clip: Some(raster_geometry.exact_clip),
+            });
+        }
+        let (device_left, device_top, dw, dh) =
+            compute_node_export_geometry(pool, modifiers, id, scale, contents_only)?;
+        let origin_x = device_left as f32 / scale;
+        let origin_y = device_top as f32 / scale;
+        let parent_world = parent_world_matrix(pool, modifiers, id);
+        let base = Matrix::scale((scale, scale))
+            * Matrix::translate((-origin_x, -origin_y))
+            * parent_world;
+        let clear = if format == EXPORT_FORMAT_JPEG {
+            Color::WHITE
+        } else {
+            Color::TRANSPARENT
+        };
+        Some(ExportStart {
+            roots: ExportRootSelection::Single(id),
+            // The acceptance-time modifier copy used by both bounds and paint.
+            modifiers: modifiers.clone(),
+            base,
+            paint_scale: scale,
+            device: (dw, dh),
+            clear,
+            format,
+            quality,
+            paint_clip: None,
+        })
+    }
+
+    /// The region twin of [`RenderState::node_export_start`].
+    fn region_export_start(&self, request: RegionExportRequest) -> Option<ExportStart> {
+        let background_rgb = request.background_rgb;
+        let geometry = region_export_geometry(request)?;
+        if background_rgb > 0x00ff_ffff {
+            return None;
+        }
+        let base = Matrix::translate((geometry.offset_x, geometry.offset_y))
+            * Matrix::scale((geometry.factor, geometry.factor));
+        let clear = Color::from_rgb(
+            ((background_rgb >> 16) & 0xff) as u8,
+            ((background_rgb >> 8) & 0xff) as u8,
+            (background_rgb & 0xff) as u8,
+        );
+        Some(ExportStart {
+            roots: ExportRootSelection::Document,
+            // The preview bake never observes live gesture overlays.
+            modifiers: Modifiers::new(),
+            base,
+            paint_scale: geometry.factor,
+            device: geometry.device,
+            clear,
+            format: EXPORT_FORMAT_JPEG,
+            quality: PREVIEW_JPEG_QUALITY,
+            paint_clip: None,
+        })
+    }
+
+    /// Turn a validated request into the in-flight job. The surface is allocated
+    /// UP FRONT — it measures 0.01 ms, so it earns neither a phase nor a resume
+    /// point. A GPU allocation failure terminalizes this id as `Failed` instead
+    /// of installing a `Done`-with-no-surface job.
+    ///
+    /// It is allocated when the turn STARTS rather than when the request was made,
+    /// so a queue of exports holds one offscreen target at a time, not one per
+    /// waiting caller — at the 4096² cap, 67 MB in total rather than 67 MB times
+    /// the queue's length, all of it charged to the tile pool (see
+    /// `ExportJob::surface`). Shapes and modifiers were planned through the pin;
+    /// assets and fonts below are materialized from that same accepted revision.
+    fn build_export_job(
+        &mut self,
+        accepted: AcceptedExport,
+        start: ExportStart,
+    ) -> Result<ExportJob, ExportJobBuildError> {
+        let ExportStart {
+            roots,
             modifiers,
+            base,
+            paint_scale,
+            device: (dw, dh),
+            clear,
+            format,
+            quality,
+            paint_clip,
+        } = start;
+        let (roots, resource_snapshot_remaining_bytes) = {
+            let shapes = self.pool.pinned(&accepted.pin);
+            let single;
+            let borrowed = match roots {
+                ExportRootSelection::Single(id) => {
+                    single = [id];
+                    &single[..]
+                }
+                ExportRootSelection::Document => shapes.roots(),
+            };
+            materialize_export_roots(borrowed, RASTER_RESOURCE_SNAPSHOT_BYTES)
+                .map_err(ExportJobBuildError::Export)?
+        };
+        let surface =
+            alloc_render_target(&mut self.ctx, dw, dh).ok_or(ExportJobBuildError::Allocation)?;
+        // Effective discovery owns admission. Starting with empty export-local
+        // stores prevents hidden or unreferenced registrations from being
+        // decoded/parsed before the bounded occurrence walk selects them.
+        let assets = AssetStore::empty_export();
+        let fonts = crate::text::fonts::FontStore::with_bundled();
+        Ok(ExportJob {
+            pin: accepted.pin,
             assets,
             fonts,
-            text_layout,
-            text_override_layout,
-            ..
-        } = self;
+            surface: Some(surface),
+            base,
+            paint_scale,
+            clear,
+            modifiers,
+            format,
+            quality,
+            paint_clip,
+            phase: ExportPhase::Prepare,
+            // This prepares text into an id-keyed map before paint, so traversal
+            // order cannot move a pixel. The persistent iterator also lets the
+            // job enforce cycle and resource limits before encoding any bytes.
+            // Both Slice and ordinary node exports must discover the resources of
+            // the EFFECTIVE occurrence tree. A physical SceneWalk misses images,
+            // text and swaps introduced by instance overrides, which used to be
+            // masked by eagerly snapshotting every registered resource.
+            resource_walk: EffectiveOccurrenceResourceWalk::new(),
+            resource_occurrence: None,
+            resource_items_inspected: 0,
+            roots,
+            painted_roots: 0,
+            cleared: false,
+            pending_text: Vec::new(),
+            pending_text_keys: std::collections::HashSet::new(),
+            laid_out_text: 0,
+            subtree_text: TextLayoutCache::new(),
+            override_text: crate::render::engine::OverrideTextLayoutCache::new(),
+            effective_override_text: Vec::new(),
+            effective_override_laid_out: 0,
+            effective_override_text_keys: std::collections::HashSet::new(),
+            text_working_remaining_bytes: 32 * 1024 * 1024,
+            resources_snapshotted: false,
+            resources_finalized: false,
+            snapshotted_assets: 0,
+            font_snapshot_cursor: FontExportSnapshotCursor::new(),
+            resource_snapshot_remaining_bytes,
+            asset_ids: Vec::new(),
+            asset_id_set: std::collections::HashSet::new(),
+            font_family_ids: Vec::new(),
+            font_family_id_set: std::collections::HashSet::new(),
+            bytes: None,
+            failure: None,
+        })
+    }
 
-        with_export_backdrop_preflight(pool, id, MAX_EXPORT_SUBTREE_NODES, |backdrops| {
-            let Some((device_left, device_top, dw, dh)) =
-                compute_node_export_geometry(pool, modifiers, id, scale, contents_only)
-            else {
-                return Vec::new();
-            };
-            let origin_x = device_left as f32 / scale;
-            let origin_y = device_top as f32 / scale;
+    /// Advance the in-flight export within `budget_ms`. `Full` means the bytes are
+    /// ready (or there is no job); `Partial` means call again. Mirrors `render`:
+    /// same injected `Clock`, same `remaining_budget_ms` deadline rule, same
+    /// Full/Partial contract — so a host that already drives frames drives exports
+    /// with the machinery it has.
+    ///
+    /// Every call ADVANCES BEFORE IT CHECKS the budget, and every phase body makes
+    /// progress before honouring its deadline. That pair is what guarantees the
+    /// drain converges under ANY budget — including `0.0` and `NaN`, both of which
+    /// leave nothing to spend, and either of which would otherwise return `Partial`
+    /// having done no work at all, forever.
+    pub fn export_step(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
+        let raster_pending = self.export_queue.active().is_some();
+        let raster = self.advance_raster_export(budget_ms, clock);
+        if raster == FrameType::Partial {
+            return FrameType::Partial;
+        }
+        if self.has_pending_pdf_export() {
+            // A raster completion already consumed this host turn. Leave the PDF
+            // queued so one pump cannot concatenate two unrelated heavy units.
+            if raster_pending {
+                return FrameType::Partial;
+            }
+            return self.advance_pdf_export();
+        }
+        FrameType::Full
+    }
+
+    fn advance_raster_export(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
+        self.start_next_export();
+        if self.export_queue.active().is_none() {
+            return FrameType::Full;
+        }
+        let start_ms = clock.now_ms();
+        loop {
+            self.advance_export_phase(budget_ms, start_ms, clock);
+            let finished = self
+                .export_queue
+                .active()
+                .is_none_or(|(_, job)| job.phase == ExportPhase::Done);
+            if finished {
+                let (id, mut job) = self
+                    .export_queue
+                    .take_active()
+                    .expect("finished active export");
+                let outcome = match job.bytes.take() {
+                    Some(bytes) => ExportOutcome::Completed(bytes),
+                    None => match job.failure {
+                        Some(ExportJobFailure::ResourceLimit) => ExportOutcome::ResourceLimit,
+                        Some(ExportJobFailure::ResourceBytes) => ExportOutcome::ResourceBytes,
+                        Some(ExportJobFailure::SceneCycle) => ExportOutcome::SceneCycle,
+                        None => ExportOutcome::Failed,
+                    },
+                };
+                self.export_queue.restore_active(id, job);
+                self.export_queue.terminalize_active(outcome);
+                self.collect_export_version_history();
+                self.start_next_export();
+                return FrameType::Full;
+            }
+            if self
+                .export_queue
+                .active()
+                .is_some_and(|(_, job)| job.phase == ExportPhase::EncodeBoundary)
+            {
+                return FrameType::Partial;
+            }
+            if remaining_budget_ms(budget_ms, start_ms, clock.now_ms()) <= 0.0 {
+                return FrameType::Partial;
+            }
+        }
+    }
+
+    pub fn export_status(&self, id: ExportRequestId) -> ExportStatus {
+        self.export_queue.status(id)
+    }
+
+    pub fn take_export_outcome(&mut self, id: ExportRequestId) -> Option<ExportOutcome> {
+        self.export_queue.take_outcome(id)
+    }
+
+    pub fn cancel_export(&mut self, id: ExportRequestId) -> bool {
+        let cancelled = self.export_queue.cancel(id);
+        if cancelled {
+            self.collect_export_version_history();
+            self.start_next_export();
+        }
+        cancelled
+    }
+
+    fn collect_export_version_history(&mut self) {
+        self.pool.collect_version_history();
+        self.assets.collect_version_history();
+        self.fonts.collect_version_history();
+    }
+
+    /// Run ONE phase body against what is left of this step's budget.
+    ///
+    /// The job is TAKEN OUT for the duration and put back after: a phase body
+    /// needs `&mut` on the job's surface AND disjoint field borrows of
+    /// `RenderState` (`pool` / `assets` / `fonts` / `text_layout`) at the same
+    /// time, which is impossible while the job is still a field of the state.
+    fn advance_export_phase(&mut self, budget_ms: f64, start_ms: f64, clock: &impl Clock) {
+        let Some((id, mut job)) = self.export_queue.take_active() else {
+            return;
+        };
+        // ONE clock read: `now + (budget - (now - start))` is `start + budget`
+        // however many times `now` is sampled, so sampling twice would only add a
+        // read and a chance for the two to disagree.
+        let now_ms = clock.now_ms();
+        let deadline_ms = now_ms + remaining_budget_ms(budget_ms, start_ms, now_ms);
+        match job.phase {
+            ExportPhase::Prepare => self.advance_prepare(&mut job, deadline_ms, clock),
+            ExportPhase::Paint => self.advance_paint(&mut job, deadline_ms, clock),
+            ExportPhase::EncodeBoundary => job.phase = ExportPhase::Encode,
+            ExportPhase::Encode => self.advance_encode(&mut job),
+            ExportPhase::Done => {}
+        }
+        self.export_queue.restore_active(id, job);
+    }
+
+    /// PREPARE — walk the roots for referenced assets and text candidates,
+    /// materialize the assets, then lay the text out.
+    ///
+    /// All three yield: the walk per [`EXPORT_WALK_POPS_PER_CHUNK`], the selected
+    /// asset snapshot per decode, and the layout per batch. Snapshotting owns the
+    /// export-local store and decodes each retained asset before advancing its
+    /// cursor; later phases never need to rescan that immutable store.
+    fn advance_prepare(&mut self, job: &mut ExportJob, deadline_ms: f64, clock: &impl Clock) {
+        let shapes = self.pool.pinned(&job.pin);
+        let pool = &shapes;
+        // The job's OWN overlay snapshot, never the live map — see `ExportJob`.
+        let modifiers = &job.modifiers;
+
+        // ── The walk ─────────────────────────────────────────────────────────
+        let mut inspected_this_call = 0usize;
+        loop {
+            if job.resource_occurrence.is_none() {
+                let next = job.resource_walk.advance(pool, &job.roots);
+                let node = match next {
+                    Ok(EffectiveOccurrenceResourceStep::Inspected) => {
+                        inspected_this_call += 1;
+                        if inspected_this_call >= EXPORT_WALK_POPS_PER_CHUNK {
+                            if clock.now_ms() >= deadline_ms {
+                                return;
+                            }
+                            inspected_this_call = 0;
+                        }
+                        continue;
+                    }
+                    Ok(EffectiveOccurrenceResourceStep::Node(node)) => *node,
+                    Ok(EffectiveOccurrenceResourceStep::Complete) => break,
+                    Err(error) => {
+                        job.failure = Some(match error {
+                            SceneWalkError::Cycle => ExportJobFailure::SceneCycle,
+                            SceneWalkError::Limit | SceneWalkError::DepthLimit => {
+                                ExportJobFailure::ResourceLimit
+                            }
+                        });
+                        job.surface = None;
+                        job.phase = ExportPhase::Done;
+                        return;
+                    }
+                };
+                let component_text_bytes =
+                    node.occurrence.component_text.map(str::len).unwrap_or(0);
+                let Some(cursor) = ResourceOccurrenceCursor::new(
+                    node.source_id,
+                    node.occurrence.text_source,
+                    component_text_bytes,
+                    node.occurrence.resources,
+                    pool,
+                ) else {
+                    job.failure = Some(ExportJobFailure::ResourceBytes);
+                    job.surface = None;
+                    job.phase = ExportPhase::Done;
+                    return;
+                };
+                job.resource_occurrence = Some(cursor);
+            }
+
+            let mut occurrence = job
+                .resource_occurrence
+                .take()
+                .expect("resource occurrence installed above");
+            match occurrence.advance(pool) {
+                ResourceOccurrenceStep::InspectedImage(asset_id) => {
+                    job.resource_items_inspected = match job.resource_items_inspected.checked_add(1)
+                    {
+                        Some(items) if items <= SCENE_WALK_VISIT_LIMIT => items,
+                        _ => {
+                            job.failure = Some(ExportJobFailure::ResourceLimit);
+                            job.surface = None;
+                            job.phase = ExportPhase::Done;
+                            return;
+                        }
+                    };
+                    if asset_id.is_some_and(|asset_id| {
+                        !admit_resource_id(
+                            asset_id,
+                            &mut job.asset_ids,
+                            &mut job.asset_id_set,
+                            &mut job.resource_snapshot_remaining_bytes,
+                        )
+                    }) {
+                        job.failure = Some(ExportJobFailure::ResourceBytes);
+                        job.surface = None;
+                        job.phase = ExportPhase::Done;
+                        return;
+                    }
+                    job.resource_occurrence = Some(occurrence);
+                }
+                ResourceOccurrenceStep::InspectedStroke => {
+                    job.resource_items_inspected = match job.resource_items_inspected.checked_add(1)
+                    {
+                        Some(items) if items <= SCENE_WALK_VISIT_LIMIT => items,
+                        _ => {
+                            job.failure = Some(ExportJobFailure::ResourceLimit);
+                            job.surface = None;
+                            job.phase = ExportPhase::Done;
+                            return;
+                        }
+                    };
+                    job.resource_occurrence = Some(occurrence);
+                }
+                ResourceOccurrenceStep::InspectedText(font_id) => {
+                    job.resource_items_inspected = match job.resource_items_inspected.checked_add(1)
+                    {
+                        Some(items) if items <= SCENE_WALK_VISIT_LIMIT => items,
+                        _ => {
+                            job.failure = Some(ExportJobFailure::ResourceLimit);
+                            job.surface = None;
+                            job.phase = ExportPhase::Done;
+                            return;
+                        }
+                    };
+                    if font_id.is_some_and(|font_id| {
+                        !admit_resource_id(
+                            font_id,
+                            &mut job.font_family_ids,
+                            &mut job.font_family_id_set,
+                            &mut job.resource_snapshot_remaining_bytes,
+                        )
+                    }) {
+                        job.failure = Some(ExportJobFailure::ResourceBytes);
+                        job.surface = None;
+                        job.phase = ExportPhase::Done;
+                        return;
+                    }
+                    job.resource_occurrence = Some(occurrence);
+                }
+                ResourceOccurrenceStep::Complete { working_bytes } => {
+                    let nid = occurrence.source_id;
+                    let text_stroke = occurrence.text_stroke();
+                    let Some(text) = occurrence.text(pool) else {
+                        continue;
+                    };
+                    let text_box = occurrence.text_box();
+                    if let Some(working_bytes) = working_bytes {
+                        if matches!(occurrence.text_source, OccurrenceTextSource::Base { .. })
+                            && !job.pending_text_keys.contains(&nid)
+                        {
+                            let Some(reservation) = working_bytes
+                                .checked_add(std::mem::size_of::<u32>())
+                                .and_then(|bytes| {
+                                    bytes.checked_add(3 * std::mem::size_of::<(u32, usize)>())
+                                })
+                            else {
+                                job.failure = Some(ExportJobFailure::ResourceBytes);
+                                job.surface = None;
+                                job.phase = ExportPhase::Done;
+                                return;
+                            };
+                            let Some(remaining) =
+                                job.text_working_remaining_bytes.checked_sub(reservation)
+                            else {
+                                job.failure = Some(ExportJobFailure::ResourceBytes);
+                                job.surface = None;
+                                job.phase = ExportPhase::Done;
+                                return;
+                            };
+                            if job.pending_text.try_reserve(1).is_err()
+                                || job.pending_text_keys.try_reserve(1).is_err()
+                            {
+                                job.failure = Some(ExportJobFailure::ResourceBytes);
+                                job.surface = None;
+                                job.phase = ExportPhase::Done;
+                                return;
+                            }
+                            job.text_working_remaining_bytes = remaining;
+                            job.pending_text_keys.insert(nid);
+                            job.pending_text.push(nid);
+                        }
+                        if let Some(occurrence_key) =
+                            crate::render::engine::text_overrides::effective_override_text_key(
+                                pool,
+                                text,
+                                text_box,
+                                occurrence.text_source,
+                                text_stroke,
+                            )
+                        {
+                            let key = (nid, occurrence_key);
+                            if !job.effective_override_text_keys.contains(&key) {
+                                let Some(text_job) = crate::render::engine::text_overrides::effective_override_text_job_with_working_bytes(
+                                    pool,
+                                    nid,
+                                    text,
+                                    text_box,
+                                    occurrence.text_source,
+                                    working_bytes,
+                                    occurrence.component_text_bytes(),
+                                    text_stroke,
+                                ) else {
+                                    continue;
+                                };
+                                let Some(reservation) = text_job
+                                    .working_bytes
+                                    .checked_add(std::mem::size_of_val(&text_job))
+                                    .and_then(|bytes| {
+                                        bytes.checked_add(
+                                            3 * std::mem::size_of::<(
+                                                u32,
+                                                crate::render::text::OccurrenceTextLayoutKey,
+                                            )>(),
+                                        )
+                                    })
+                                else {
+                                    job.failure = Some(ExportJobFailure::ResourceBytes);
+                                    job.surface = None;
+                                    job.phase = ExportPhase::Done;
+                                    return;
+                                };
+                                let Some(remaining) =
+                                    job.text_working_remaining_bytes.checked_sub(reservation)
+                                else {
+                                    job.failure = Some(ExportJobFailure::ResourceBytes);
+                                    job.surface = None;
+                                    job.phase = ExportPhase::Done;
+                                    return;
+                                };
+                                if job.effective_override_text.try_reserve(1).is_err()
+                                    || job.effective_override_text_keys.try_reserve(1).is_err()
+                                {
+                                    job.failure = Some(ExportJobFailure::ResourceBytes);
+                                    job.surface = None;
+                                    job.phase = ExportPhase::Done;
+                                    return;
+                                }
+                                job.text_working_remaining_bytes = remaining;
+                                debug_assert_eq!(text_job.key, occurrence_key);
+                                job.effective_override_text_keys.insert(key);
+                                job.effective_override_text.push(text_job);
+                            }
+                        }
+                    }
+                }
+                ResourceOccurrenceStep::Overflow => {
+                    job.failure = Some(ExportJobFailure::ResourceBytes);
+                    job.surface = None;
+                    job.phase = ExportPhase::Done;
+                    return;
+                }
+            }
+
+            inspected_this_call += 1;
+            // Checked after a bounded payload item, so every call still makes
+            // progress under a zero or already-spent deadline.
+            if inspected_this_call >= EXPORT_WALK_POPS_PER_CHUNK {
+                if clock.now_ms() >= deadline_ms {
+                    return;
+                }
+                inspected_this_call = 0;
+            }
+        }
+
+        if !job.resources_finalized {
+            // First-seen order is deterministic because the scene and payload
+            // cursors are deterministic. Avoid an atomic O(N log N) sort at the
+            // end of an otherwise resumable discovery phase.
+            job.resources_finalized = true;
+        }
+
+        if !job.resources_snapshotted {
+            while job.snapshotted_assets < job.asset_ids.len() {
+                let id = job.asset_ids[job.snapshotted_assets];
+                let snapshot = self.assets.export_snapshot_selected_into(
+                    &job.pin,
+                    id,
+                    &mut job.assets,
+                    &mut job.resource_snapshot_remaining_bytes,
+                );
+                match snapshot {
+                    AssetExportSnapshot::Missing => {}
+                    AssetExportSnapshot::ResourceBytes => {
+                        job.failure = Some(ExportJobFailure::ResourceBytes);
+                        job.surface = None;
+                        job.phase = ExportPhase::Done;
+                        return;
+                    }
+                    AssetExportSnapshot::Added { reservation } => {
+                        let materialized = job.assets.get_mut(&id).is_some_and(ensure_cpu_source);
+                        if !materialized {
+                            let Some(refunded) = job
+                                .resource_snapshot_remaining_bytes
+                                .checked_add(reservation)
+                            else {
+                                job.failure = Some(ExportJobFailure::ResourceBytes);
+                                job.surface = None;
+                                job.phase = ExportPhase::Done;
+                                return;
+                            };
+                            job.resource_snapshot_remaining_bytes = refunded;
+                            job.assets.discard_export_entry(id);
+                        }
+                    }
+                }
+                job.snapshotted_assets += 1;
+                if clock.now_ms() >= deadline_ms && job.snapshotted_assets < job.asset_ids.len() {
+                    return;
+                }
+            }
+            loop {
+                match self.fonts.export_snapshot_selected_next(
+                    &job.pin,
+                    &job.font_family_ids,
+                    &mut job.font_snapshot_cursor,
+                    &mut job.fonts,
+                    &mut job.resource_snapshot_remaining_bytes,
+                ) {
+                    FontExportSnapshotStep::Progress => {
+                        if clock.now_ms() >= deadline_ms {
+                            return;
+                        }
+                    }
+                    FontExportSnapshotStep::Done => break,
+                    FontExportSnapshotStep::ResourceLimit => {
+                        job.failure = Some(ExportJobFailure::ResourceLimit);
+                        job.surface = None;
+                        job.phase = ExportPhase::Done;
+                        return;
+                    }
+                    FontExportSnapshotStep::ResourceBytes => {
+                        job.failure = Some(ExportJobFailure::ResourceBytes);
+                        job.surface = None;
+                        job.phase = ExportPhase::Done;
+                        return;
+                    }
+                }
+            }
+            job.resources_snapshotted = true;
+        }
+        let fonts = &job.fonts;
+
+        // ── The text ─────────────────────────────────────────────────────────
+        // THE JOB OWNS EVERY LAYOUT IT PAINTS. The frame cache is deliberately NOT
+        // consulted: `layout_text_nodes` retains it to the VISIBLE working set on
+        // every `render()`, so a pan between two steps could take the glyphs out of
+        // a node this job had already accounted for and the export would silently
+        // paint it blank. Owning the layouts makes that impossible rather than
+        // unlikely. It also means an off-screen node needs no special case, and a
+        // variant that several instances push onto the walk stack is laid out once
+        // (the accumulated map is the hot cache for every later batch).
+        //
+        // The cost is the on-screen text the export used to get free — a good trade
+        // now that the cost is budgeted and spread, which is this model's premise.
+        //
+        // ONE BATCH SEES AT MOST `MAX_TEXT_LAYOUTS_PER_FRAME` CANDIDATES. A batch
+        // has no early break: once over budget it keeps walking to the end of its
+        // slice to build `deferred`, computing `text_layout_job` for every
+        // remaining candidate. Handing it the whole remainder would therefore cost
+        // O(n² / max_layouts) across the drain — ~195k probes on `text-5k` against
+        // ~5k when the export was one synchronous call. Bounding the slice to what
+        // one batch can actually lay out makes the total linear again.
+        //
+        // [`EXPORT_TEXT_LAYOUTS_PER_STEP`] + `hard_extra_ms: INFINITY` — the export
+        // keeps its own queue and resumes, so it needs a PROGRESS guarantee rather
+        // than the render pre-pass's eight-node floor. Past a spent deadline that
+        // floor is also the CEILING, which is what makes one layout — not the
+        // 64-candidate slice — the export's indivisible unit of text.
+        // `deferred` is ignored: it is only the
+        // cache-miss subset of the tail, and the resume point is `consumed`.
+        // `overflowed` is ignored too — an export paints the whole subtree, so
+        // there is no tile grid to re-index.
+        //
+        // Convergence: a batch that deferred anything laid out at least one node
+        // AND advanced `consumed`; a batch that deferred nothing consumed its whole
+        // slice. Hot and non-text candidates are consumed without counting toward
+        // the cap, so even a slice made entirely of them advances the drain.
+        let end =
+            (job.laid_out_text + MAX_TEXT_LAYOUTS_PER_FRAME as usize).min(job.pending_text.len());
+        // A staging map: `layout_text_batch` reads the hot cache while writing its
+        // destination, so the two cannot be one map. Merged straight after, so the
+        // next batch sees this one's output as hot.
+        let mut fresh = TextLayoutCache::new();
+        let result = layout_text_batch(
+            pool,
+            fonts,
+            modifiers,
+            &job.subtree_text,
+            TextLayoutBatch {
+                candidates: &job.pending_text[job.laid_out_text..end],
+                destination: &mut fresh,
+                deadline_ms,
+                max_layouts: MAX_TEXT_LAYOUTS_PER_FRAME,
+                min_progress: EXPORT_TEXT_LAYOUTS_PER_STEP,
+                hard_extra_ms: f64::INFINITY,
+            },
+            || clock.now_ms(),
+        );
+        job.subtree_text.extend(fresh);
+        job.laid_out_text += result.consumed;
+        if job.laid_out_text >= job.pending_text.len() {
+            let end = (job.effective_override_laid_out + EXPORT_TEXT_LAYOUTS_PER_STEP as usize)
+                .min(job.effective_override_text.len());
+            while job.effective_override_laid_out < end {
+                crate::render::engine::text_overrides::layout_effective_override_text_job(
+                    pool,
+                    fonts,
+                    &job.effective_override_text[job.effective_override_laid_out],
+                    &mut job.override_text,
+                );
+                job.effective_override_laid_out += 1;
+                if clock.now_ms() >= deadline_ms
+                    && job.effective_override_laid_out < job.effective_override_text.len()
+                {
+                    return;
+                }
+            }
+            if job.effective_override_laid_out < job.effective_override_text.len() {
+                return;
+            }
+            job.phase = ExportPhase::Paint;
+        }
+    }
+
+    /// PAINT — one clear, then the roots a slice at a time.
+    fn advance_paint(&mut self, job: &mut ExportJob, deadline_ms: f64, clock: &impl Clock) {
+        // TAKEN for the paint and put back after — the canvas and the rest of the
+        // job's fields need disjoint mutable borrows at the same time.
+        let Some(mut surface) = job.surface.take() else {
+            // `Encode` takes the surface and the phases run strictly forward, so a
+            // `Paint` without one is unreachable. Fail CLOSED regardless: a phase
+            // the step loop cannot advance would spin it under an unbounded
+            // budget; terminalizing as `Failed` leaves no ambiguous partial result.
+            job.phase = ExportPhase::Done;
+            return;
+        };
+        {
+            let shapes = self.pool.pinned(&job.pin);
+            let ExportJob {
+                roots,
+                painted_roots,
+                cleared,
+                subtree_text,
+                base,
+                paint_scale,
+                clear,
+                paint_clip,
+                modifiers,
+                assets,
+                fonts,
+                override_text,
+                ..
+            } = &mut *job;
+            // The job's OWN overlay snapshot, never the live map — see `ExportJob`.
+            let modifiers = &*modifiers;
+
             // Deliberately provide no viewport-step snapshots: export paints every
             // instance inline at requested scale so output cannot depend on canvas
             // zoom/cache residency. Inline painting reads each instance's component
             // override lens directly; props hashes are only snapshot lookup keys.
             let instance_images = std::collections::HashMap::new();
             let instance_hashes = std::collections::HashMap::new();
-
-            // TEXT LAYOUT FOR THE EXPORT SUBTREE — laid out regardless of viewport
-            // visibility. The render pre-pass (`layout_text_nodes`) lays out + caches
-            // ONLY the text whose tiles are on-screen and EVICTS the rest, so exporting
-            // a node whose text is scrolled off-screen would find NO cached layout and
-            // paint the shape with no glyphs. Walk `id` + descendants and lay out every
-            // text node into a LOCAL map, reusing a FRESH hot-cache entry when one exists.
-            let mut subtree_text: std::collections::HashMap<u32, CachedText> =
-                std::collections::HashMap::new();
-            let mut stack = vec![id];
-            let mut export_asset_ids = std::collections::HashSet::new();
-            let mut preparation_hops = 0usize;
-            while let Some(nid) = stack.pop() {
-                preparation_hops += 1;
-                if preparation_hops > MAX_EXPORT_SUBTREE_NODES {
-                    return Vec::new();
-                }
-                stack.extend(pool.children_of(nid).iter().copied());
-                if let Some(shape) = pool.get(nid) {
-                    if let Some(image) = shape.image.as_ref() {
-                        export_asset_ids.insert(image.asset_id);
-                    }
-                    if let Some(variant) = shape.instance_variant {
-                        stack.push(variant);
-                    }
-                }
-                let Some((version, box_w, box_h, stroke)) = text_layout_job(pool, modifiers, nid)
-                else {
-                    continue;
-                };
-                if let Some(cached) = text_layout.get(&nid) {
-                    if cached.version == version && cached.box_w == box_w && cached.box_h == box_h {
-                        continue;
-                    }
-                }
-                let Some(text) = pool.get(nid).and_then(|s| s.text.as_ref()) else {
-                    continue;
-                };
-                subtree_text.insert(nid, layout_text(fonts, text, box_w, box_h, version, stroke));
-            }
-
-            // Materialize only assets reachable from the export/instance subtrees.
-            for asset_id in export_asset_ids {
-                if let Some(entry) = assets.get_mut(&asset_id) {
-                    ensure_cpu_source(entry);
-                }
-            }
-
-            let Some(mut surface) = alloc_render_target(ctx, dw, dh) else {
-                return Vec::new();
-            };
-            let clear = if format == EXPORT_FORMAT_JPEG {
-                Color::WHITE
-            } else {
-                Color::TRANSPARENT
-            };
-            let images = ExportAssets(assets);
             let instances = RenderedInstances(&instance_images, &instance_hashes);
-            let text = ExportTextLayouts(&subtree_text, text_layout, text_override_layout);
-            let _drawn_backdrops = paint_raster_export_subtree(
-                surface.canvas(),
-                pool,
-                modifiers,
-                &images,
-                &instances,
-                fonts,
-                &text,
-                id,
-                origin_x,
-                origin_y,
-                scale,
-                clear,
-                &backdrops,
-            );
+            // Reads the retained full-resolution CPU rasters, not the viewport-sized
+            // GPU working set, so export pixels are independent of pan/zoom/eviction.
+            let images = ExportAssets(assets);
+
+            // Base and character-override text both come from export-local maps
+            // created from this request's retained shapes and fonts.
+            let text = TextLayouts(&*subtree_text, &*override_text);
+            let canvas = surface.canvas();
+
+            // THE ONE CLEAR. Split out of `paint_export_roots` precisely so a
+            // resumed paint does not erase the roots it already painted.
+            if !*cleared {
+                canvas.clear(*clear);
+                if let Some((width, height)) = paint_clip {
+                    canvas.clip_rect(
+                        Rect::from_xywh(0.0, 0.0, *width, *height),
+                        ClipOp::Intersect,
+                        true,
+                    );
+                }
+                *cleared = true;
+            }
+            while *painted_roots < roots.len() {
+                let end = (*painted_roots + EXPORT_PAINT_ROOTS_PER_SLICE).min(roots.len());
+                let paint_result = try_paint_export_root_slice(
+                    canvas,
+                    &shapes,
+                    modifiers,
+                    &images,
+                    &instances,
+                    fonts,
+                    &text,
+                    &roots[*painted_roots..end],
+                    base,
+                    *paint_scale,
+                );
+                if let Err(error) = paint_result {
+                    job.failure = Some(match error {
+                        crate::render::paint::PaintWalkError::Cycle => ExportJobFailure::SceneCycle,
+                        crate::render::paint::PaintWalkError::DepthLimit => {
+                            ExportJobFailure::ResourceLimit
+                        }
+                    });
+                    break;
+                }
+                *painted_roots = end;
+                if *painted_roots < roots.len() && clock.now_ms() >= deadline_ms {
+                    break;
+                }
+            }
+        }
+        job.surface = Some(surface);
+        if job.failure.is_some() {
+            job.surface = None;
+            job.phase = ExportPhase::Done;
+        } else if job.painted_roots >= job.roots.len() {
+            job.phase = ExportPhase::EncodeBoundary;
+        }
+    }
+
+    /// ENCODE — atomic. A codec cannot be divided, which is exactly why the
+    /// preview bake encodes JPEG (2–4 ms) rather than PNG (15–19 ms).
+    ///
+    /// The surface is TAKEN, so it is released here rather than at
+    /// terminalization: it is budgeted GPU memory the tile pool is charged for
+    /// (see `ExportJob::surface`), and once the bytes exist nothing reads it. An
+    /// absent surface means `Encode` already ran; the job reports `Failed` rather
+    /// than re-encoding nothing.
+    fn advance_encode(&mut self, job: &mut ExportJob) {
+        if let Some(mut surface) = job.surface.take() {
             let image = surface.image_snapshot();
-            encode_export(&image, Some(ctx), format, quality).unwrap_or_default()
-        })
-        .unwrap_or_default()
+            job.bytes = encode_export(&image, Some(&mut self.ctx), job.format, job.quality);
+        }
+        job.phase = ExportPhase::Done;
+    }
+}
+
+#[cfg(test)]
+mod root_admission_tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[test]
+    fn root_admission_rejects_work_and_bytes_before_copying() {
+        let roots = vec![1u32; SCENE_WALK_VISIT_LIMIT + 1];
+        let copies = Cell::new(0usize);
+        let scene_error = materialize_export_roots_with(&roots, usize::MAX, |roots| {
+            copies.set(copies.get() + 1);
+            Ok(roots.to_vec())
+        });
+        assert_eq!(
+            scene_error.map(|_| ()),
+            Err(ExportJobFailure::ResourceLimit)
+        );
+        assert_eq!(
+            copies.get(),
+            0,
+            "over-wide roots were copied before admission"
+        );
+
+        let bytes_error = materialize_export_roots_with(&roots[..2], 1, |roots| {
+            copies.set(copies.get() + 1);
+            Ok(roots.to_vec())
+        });
+        assert_eq!(
+            bytes_error.map(|_| ()),
+            Err(ExportJobFailure::ResourceBytes)
+        );
+        assert_eq!(
+            copies.get(),
+            0,
+            "root storage was copied before byte admission"
+        );
     }
 }

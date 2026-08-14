@@ -62,6 +62,21 @@ fn configure_injected_layer(layer: &CAMetalLayer, frame: CGRect, scale: f64) {
     layer.setHidden(true);
 }
 
+/// Split the view-owned layer into its two audited application roles.
+fn split_layer_handles(layer: Retained<CAMetalLayer>) -> (SendLayer, SendLayer) {
+    // SAFETY: both installation paths call this after attaching/configuring the
+    // layer on the main thread. The first handle is consumed by `host.rs`, whose
+    // render thread only performs Metal device/drawable operations. The second
+    // remains behind AppState's main-thread hops for visibility, scale, bounds
+    // reads, and setup-failure removal. No unrestricted safe raw access exists.
+    unsafe {
+        (
+            SendLayer::new_unchecked(layer.clone()),
+            SendLayer::new_unchecked(layer),
+        )
+    }
+}
+
 /// Show or hide the canvas layer — the editor mounting / unmounting.
 ///
 /// Actions are disabled so the layer snaps instead of fading: a standalone
@@ -137,7 +152,7 @@ pub fn install_canvas_layer(
     root.insertSublayer_atIndex(&layer, 0);
     configure_injected_layer(&layer, frame, scale);
 
-    (SendLayer(layer.clone()), SendLayer(layer))
+    split_layer_handles(layer)
 }
 
 /// Inject the Metal layer at sublayer index 0 of the webview's root `UIView`
@@ -179,7 +194,7 @@ pub fn install_canvas_layer(
     // view. Disable them on the internal `UIScrollView`.
     harden_webview_scroll(view);
 
-    (SendLayer(layer.clone()), SendLayer(layer))
+    split_layer_handles(layer)
 }
 
 /// Recursively clear opacity/background so the injected Metal layer shows through

@@ -17,22 +17,27 @@ export interface FigImportLimits {
   maxCompressionRatio: number;
 }
 
-export const DEFAULT_FIG_IMPORT_LIMITS: Readonly<FigImportLimits> = Object.freeze({
-  maxInputBytes: 256 * 1024 * 1024,
-  maxEntries: 20_000,
-  maxEntryExpandedBytes: 64 * 1024 * 1024,
-  maxTotalExpandedBytes: 512 * 1024 * 1024,
-  maxCompressionRatio: 200,
-});
+export const DEFAULT_FIG_IMPORT_LIMITS: Readonly<FigImportLimits> =
+  Object.freeze({
+    maxInputBytes: 256 * 1024 * 1024,
+    maxEntries: 20_000,
+    maxEntryExpandedBytes: 64 * 1024 * 1024,
+    maxTotalExpandedBytes: 512 * 1024 * 1024,
+    maxCompressionRatio: 200,
+  });
 
-export interface FigImportBudgetLedger { expandedBytes: number }
+export interface FigImportBudgetLedger {
+  expandedBytes: number;
+}
 
 export function createFigImportBudgetLedger(): FigImportBudgetLedger {
   return { expandedBytes: 0 };
 }
 
 function budgetError(detail: string): Error {
-  return new Error(`This .fig file is too large or compressed too heavily (${detail}).`);
+  return new Error(
+    `This .fig file is too large or compressed too heavily (${detail}).`,
+  );
 }
 
 // Minimal types for what we use from Figma's schema (replaces fig-kiwi/schema-defs)
@@ -221,8 +226,13 @@ export interface FigmaLayoutGrid {
 // is a GUID; its display name may carry Figma's `#X:Y` collision suffix.
 
 /** BOOL / TEXT / COLOR / INSTANCE_SWAP — there is NO `VARIANT` type here (variant
- *  axes are derived from variant child names). `COLOR` has no glaze equivalent. */
-export type FigmaComponentPropType = 'BOOL' | 'TEXT' | 'COLOR' | 'INSTANCE_SWAP';
+ *  axes are represented separately by explicit set axes and variant coordinates).
+ *  `COLOR` has no glaze equivalent. */
+export type FigmaComponentPropType =
+  | 'BOOL'
+  | 'TEXT'
+  | 'COLOR'
+  | 'INSTANCE_SWAP';
 
 /** Which node field a child binds to its property. */
 export type FigmaComponentPropNodeField =
@@ -366,9 +376,17 @@ export interface FigmaNodeChange {
   // Flattened render geometry — Figma stores the resolved fill path (incl.
   // boolean-op results) as a command stream in a blob. `commandsBlob` indexes
   // into the parsed `blobs` array.
-  fillGeometry?: Array<{ commandsBlob?: number; windingRule?: string; styleID?: number }>;
+  fillGeometry?: Array<{
+    commandsBlob?: number;
+    windingRule?: string;
+    styleID?: number;
+  }>;
   // Outlined stroke region — present on stroke-only vectors (outline icons).
-  strokeGeometry?: Array<{ commandsBlob?: number; windingRule?: string; styleID?: number }>;
+  strokeGeometry?: Array<{
+    commandsBlob?: number;
+    windingRule?: string;
+    styleID?: number;
+  }>;
   // Arc/donut parameters on ellipses. Full disc = { 0, 2π, 0 }; a ring has
   // innerRadius > 0 and/or a partial angular sweep (progress indicators).
   arcData?: { startingAngle: number; endingAngle: number; innerRadius: number };
@@ -398,11 +416,17 @@ const FIG_KIWI_PRELUDE = 'fig-kiwi';
 const ZIP_SIGNATURE = 0x504b; // "PK"
 
 function parseFigKiwiArchive(buffer: Uint8Array): Uint8Array[] {
-  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  const view = new DataView(
+    buffer.buffer,
+    buffer.byteOffset,
+    buffer.byteLength,
+  );
   let offset = 0;
 
   // Read prelude
-  const prelude = String.fromCharCode(...buffer.slice(0, FIG_KIWI_PRELUDE.length));
+  const prelude = String.fromCharCode(
+    ...buffer.slice(0, FIG_KIWI_PRELUDE.length),
+  );
   if (prelude !== FIG_KIWI_PRELUDE) {
     throw new Error(`Invalid fig-kiwi prelude: "${prelude}"`);
   }
@@ -438,23 +462,38 @@ async function extractFromFile(
   const zipImages = new Map<string, Uint8Array>();
 
   // Check if ZIP (modern .fig format)
-  if (bytes.length >= 2 && (bytes[0] << 8 | bytes[1]) === ZIP_SIGNATURE) {
+  if (bytes.length >= 2 && ((bytes[0] << 8) | bytes[1]) === ZIP_SIGNATURE) {
     const zip = await JSZip.loadAsync(buffer);
     const entries = Object.values(zip.files);
-    if (entries.length > limits.maxEntries) throw budgetError('too many ZIP entries');
+    if (entries.length > limits.maxEntries)
+      throw budgetError('too many ZIP entries');
     const advertisedEntries = new Set<string>();
     for (const entry of entries) {
       if (entry.dir) continue;
-      const data = (entry as unknown as { _data?: { compressedSize?: number; uncompressedSize?: number } })._data;
+      const data = (
+        entry as unknown as {
+          _data?: { compressedSize?: number; uncompressedSize?: number };
+        }
+      )._data;
       const compressed = data?.compressedSize;
       const expanded = data?.uncompressedSize;
       if (typeof expanded === 'number') {
         advertisedEntries.add(entry.name);
-        if (expanded > limits.maxEntryExpandedBytes) throw budgetError(`entry ${entry.name} exceeds the expanded-size limit`);
+        if (expanded > limits.maxEntryExpandedBytes)
+          throw budgetError(
+            `entry ${entry.name} exceeds the expanded-size limit`,
+          );
         ledger.expandedBytes += expanded;
-        if (ledger.expandedBytes > limits.maxTotalExpandedBytes) throw budgetError('ZIP expanded-size total exceeds the limit');
-        if (typeof compressed === 'number' && compressed > 0 && expanded / compressed > limits.maxCompressionRatio) {
-          throw budgetError(`entry ${entry.name} exceeds the compression-ratio limit`);
+        if (ledger.expandedBytes > limits.maxTotalExpandedBytes)
+          throw budgetError('ZIP expanded-size total exceeds the limit');
+        if (
+          typeof compressed === 'number' &&
+          compressed > 0 &&
+          expanded / compressed > limits.maxCompressionRatio
+        ) {
+          throw budgetError(
+            `entry ${entry.name} exceeds the compression-ratio limit`,
+          );
         }
       }
     }
@@ -464,7 +503,8 @@ async function extractFromFile(
       if (name.startsWith('images/') && !entry.dir) {
         const hash = name.replace('images/', '');
         const data = await entry.async('uint8array');
-        if (!advertisedEntries.has(name)) accountExpanded(data.length, limits, ledger, `entry ${name}`);
+        if (!advertisedEntries.has(name))
+          accountExpanded(data.length, limits, ledger, `entry ${name}`);
         zipImages.set(hash, data);
       }
     }
@@ -473,7 +513,13 @@ async function extractFromFile(
     const figEntry = zip.file('canvas.fig');
     if (figEntry) {
       const archiveBytes = await figEntry.async('uint8array');
-      if (!advertisedEntries.has('canvas.fig')) accountExpanded(archiveBytes.length, limits, ledger, 'entry canvas.fig');
+      if (!advertisedEntries.has('canvas.fig'))
+        accountExpanded(
+          archiveBytes.length,
+          limits,
+          ledger,
+          'entry canvas.fig',
+        );
       return { archiveBytes, zipImages };
     }
 
@@ -481,8 +527,11 @@ async function extractFromFile(
     for (const name of Object.keys(zip.files)) {
       if (zip.files[name].dir) continue;
       const data = await zip.files[name].async('uint8array');
-      if (!advertisedEntries.has(name)) accountExpanded(data.length, limits, ledger, `entry ${name}`);
-      const pre = String.fromCharCode(...data.slice(0, FIG_KIWI_PRELUDE.length));
+      if (!advertisedEntries.has(name))
+        accountExpanded(data.length, limits, ledger, `entry ${name}`);
+      const pre = String.fromCharCode(
+        ...data.slice(0, FIG_KIWI_PRELUDE.length),
+      );
       if (pre === FIG_KIWI_PRELUDE) {
         return { archiveBytes: data, zipImages };
       }
@@ -492,7 +541,9 @@ async function extractFromFile(
   }
 
   // Check if direct fig-kiwi format
-  const prelude = String.fromCharCode(...bytes.slice(0, FIG_KIWI_PRELUDE.length));
+  const prelude = String.fromCharCode(
+    ...bytes.slice(0, FIG_KIWI_PRELUDE.length),
+  );
   if (prelude === FIG_KIWI_PRELUDE) {
     return { archiveBytes: bytes, zipImages };
   }
@@ -500,12 +551,20 @@ async function extractFromFile(
   throw new Error('Invalid .fig file: unrecognized format');
 }
 
-export async function parseFigFile(file: File, overrides: Partial<FigImportLimits> = {}): Promise<ParsedFigFile> {
+export async function parseFigFile(
+  file: File,
+  overrides: Partial<FigImportLimits> = {},
+): Promise<ParsedFigFile> {
   const limits = { ...DEFAULT_FIG_IMPORT_LIMITS, ...overrides };
   const ledger = createFigImportBudgetLedger();
-  if (file.size > limits.maxInputBytes) throw budgetError('input-size limit exceeded');
+  if (file.size > limits.maxInputBytes)
+    throw budgetError('input-size limit exceeded');
   const buffer = await file.arrayBuffer();
-  const { archiveBytes, zipImages } = await extractFromFile(buffer, limits, ledger);
+  const { archiveBytes, zipImages } = await extractFromFile(
+    buffer,
+    limits,
+    ledger,
+  );
   const files = parseFigKiwiArchive(archiveBytes);
 
   if (files.length < 2) {
@@ -517,7 +576,13 @@ export async function parseFigFile(file: File, overrides: Partial<FigImportLimit
   // Detect compression format and decompress
   function decompress(data: Uint8Array): Uint8Array {
     // Zstandard: magic bytes 28 b5 2f fd
-    if (data.length >= 4 && data[0] === 0x28 && data[1] === 0xb5 && data[2] === 0x2f && data[3] === 0xfd) {
+    if (
+      data.length >= 4 &&
+      data[0] === 0x28 &&
+      data[1] === 0xb5 &&
+      data[2] === 0x2f &&
+      data[3] === 0xfd
+    ) {
       return decompressFigChunk(data, 'zstd', limits, ledger);
     }
     // Zlib: first byte 78 (deflate with zlib header)
@@ -528,7 +593,11 @@ export async function parseFigFile(file: File, overrides: Partial<FigImportLimit
     try {
       return decompressFigChunk(data, 'raw', limits, ledger);
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('This .fig file is too large')) throw error;
+      if (
+        error instanceof Error &&
+        error.message.startsWith('This .fig file is too large')
+      )
+        throw error;
       // Not compressed — return as-is
       return data;
     }
@@ -572,14 +641,21 @@ export function decompressFigChunk(
     const decoder = new ZstdDecompress((chunk) => onData(chunk));
     decoder.push(data, true);
   } else {
-    const decoder = new Inflate({ raw: format === 'raw', chunkSize: 64 * 1024 });
+    const decoder = new Inflate({
+      raw: format === 'raw',
+      chunkSize: 64 * 1024,
+    });
     decoder.onData = onData;
     decoder.push(data, true);
-    if (decoder.err) throw new Error(decoder.msg || 'Invalid compressed .fig data');
+    if (decoder.err)
+      throw new Error(decoder.msg || 'Invalid compressed .fig data');
   }
   const out = new Uint8Array(total);
   let offset = 0;
-  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
   return out;
 }
 

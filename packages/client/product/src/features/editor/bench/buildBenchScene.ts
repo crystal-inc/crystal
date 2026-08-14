@@ -1,18 +1,28 @@
 import { uniformValue } from '@repo/shared';
 import {
-  createNode,
+  createNode as createEngineNode,
+  createInstanceNode,
   buildTextDocFragment,
+  type CreateNodeInit,
+  type NodeType,
   type PathVertex,
   type TextComponent,
+  type TransformComponent,
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { LayoutConfig } from '@repo/engine/layout';
-import { solidFill, type Effect, type Fill, type GradientPaint, type Stroke } from '@repo/paint';
+import {
+  solidFill,
+  type Effect,
+  type Fill,
+  type GradientPaint,
+  type Stroke,
+} from '@repo/paint';
 
 /**
  * Deterministic benchmark scenes (S1–S5) for the renderer perf baseline.
  *
- * Each scene is built on a LIVE engine `SceneGraph` via `graph.addNode(createNode(...))`,
+ * Each scene is built on a LIVE engine `SceneGraph` via `graph.addNode(createBenchNode(...))`,
  * with all randomness sourced from a seeded LCG so a scene is byte-for-byte
  * repeatable across runs. The builders are pure loops — no `Math.random`, no
  * time, no I/O — so two graphs built with the same scene id are structurally
@@ -51,13 +61,28 @@ function place(i: number) {
   return { x: (i % GRID) * 140, y: Math.floor(i / GRID) * 140, width: 100, height: 100 };
 }
 
+type BenchNodeInit = Omit<CreateNodeInit, 'transform'> & {
+  transform: Omit<TransformComponent, 'rotation'> & { rotation?: number };
+};
+
+function createBenchNode(type: NodeType, init: BenchNodeInit) {
+  return createEngineNode(type, {
+    ...init,
+    transform: { ...init.transform, rotation: init.transform.rotation ?? 0 },
+  });
+}
+
 const FONT_SIZES = [12, 16, 24, 32] as const;
 
 /** Three-line paragraph spec for `buildTextDocFragment`, font-size cycling over FONT_SIZES. */
 function threeLineParagraphSpec(i: number) {
   const size = FONT_SIZES[i % FONT_SIZES.length];
-  const marks = [{ type: 'fontSize', attrs: { value: size, variableRef: null } }];
-  return [0, 1, 2].map((line) => ({ runs: [{ text: `Lorem ipsum dolor ${i}-${line}`, marks }] }));
+  const marks = [
+    { type: 'fontSize', attrs: { value: size, variableRef: null } },
+  ];
+  return [0, 1, 2].map((line) => ({
+    runs: [{ text: `Lorem ipsum dolor ${i}-${line}`, marks }],
+  }));
 }
 
 /**
@@ -83,8 +108,17 @@ function straightVertex(x: number, y: number): PathVertex {
   return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' };
 }
 
-function solidStroke(color: { r: number; g: number; b: number; a: number }, width: number): Stroke {
-  return { paint: { type: 'solid', color }, weight: uniformValue(width), opacity: 1, position: 'center', visible: true };
+function solidStroke(
+  color: { r: number; g: number; b: number; a: number },
+  width: number,
+): Stroke {
+  return {
+    paint: { type: 'solid', color },
+    weight: uniformValue(width),
+    opacity: 1,
+    position: 'center',
+    visible: true,
+  };
 }
 
 /**
@@ -100,7 +134,7 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
 
   // Ellipse with a left→right red→blue linear gradient fill.
   graph.addNode(
-    createNode('ellipse', {
+    createBenchNode('ellipse', {
       transform: { x: 0, y, width: 100, height: 100 },
       fills: {
         fills: [
@@ -109,8 +143,16 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
               type: 'linear-gradient',
               angle: 0,
               stops: [
-                { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-                { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+                {
+                  id: 'stop-0',
+                  position: 0,
+                  color: { r: 1, g: 0, b: 0, a: 1 },
+                },
+                {
+                  id: 'stop-1',
+                  position: 1,
+                  color: { r: 0, g: 0, b: 1, a: 1 },
+                },
               ],
             },
             opacity: 1,
@@ -124,7 +166,7 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
 
   // 3-point bent polyline with a solid stroke.
   graph.addNode(
-    createNode('line', {
+    createBenchNode('line', {
       transform: { x: 140, y, width: 100, height: 50 },
       points: { points: [[0, 0], [50, 50], [100, 0]] },
       strokes: { strokes: [solidStroke({ r: 0.2, g: 0.2, b: 0.2, a: 1 }, 4)] },
@@ -135,9 +177,14 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
   // Arrow with BOTH head kinds: arrow wings at the start, a circle dot at the
   // end (circle arrowheads are NEW in v2 — matrix §11 re-baseline).
   graph.addNode(
-    createNode('arrow', {
+    createBenchNode('arrow', {
       transform: { x: 280, y: y + 25, width: 100, height: 0 },
-      points: { points: [[0, 0], [100, 0]] },
+      points: {
+        points: [
+          [0, 0],
+          [100, 0],
+        ],
+      },
       arrowheads: { startArrowhead: 'arrow', endArrowhead: 'circle' },
       strokes: { strokes: [solidStroke({ r: 0.85, g: 0.2, b: 0.2, a: 1 }, 4)] },
     }),
@@ -147,7 +194,7 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
   // Two-subpath even-odd path: outer 100×100 square + inner 25..75 square →
   // the inner region is a HOLE (ring).
   graph.addNode(
-    createNode('path', {
+    createBenchNode('path', {
       transform: { x: 420, y, width: 100, height: 100 },
       fills: { fills: [solidFill({ r: 0.2, g: 0.5, b: 0.9, a: 1 })] },
       strokes: { strokes: [] },
@@ -180,12 +227,12 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
 
   // Section (non-clipping container) with one child rect sticking out past
   // its right edge — pins "section never clips" visually.
-  const section = createNode('section', {
+  const section = createBenchNode('section', {
     transform: { x: 560, y, width: 160, height: 120 },
   });
   graph.addNode(section, null);
   graph.addNode(
-    createNode('rect', {
+    createBenchNode('rect', {
       transform: { x: 120, y: 40, width: 80, height: 40 },
       fills: { fills: [solidFill({ r: 0.9, g: 0.6, b: 0.1, a: 1 })] },
     }),
@@ -201,7 +248,7 @@ function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
       const roll = i % 20; // 14 solid, 3 gradient, 2 text, 1 frame
       if (roll < 14) {
         graph.addNode(
-          createNode('rect', {
+          createBenchNode('rect', {
             transform: t,
             fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
           }),
@@ -209,7 +256,7 @@ function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
         );
       } else if (roll < 17) {
         graph.addNode(
-          createNode('rect', {
+          createBenchNode('rect', {
             transform: t,
             fills: {
               fills: [
@@ -218,8 +265,16 @@ function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
                     type: 'linear-gradient',
                     angle: 45,
                     stops: [
-                      { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-                      { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+                      {
+                        id: 'stop-0',
+                        position: 0,
+                        color: { r: 1, g: 0, b: 0, a: 1 },
+                      },
+                      {
+                        id: 'stop-1',
+                        position: 1,
+                        color: { r: 0, g: 0, b: 1, a: 1 },
+                      },
                     ],
                   },
                   opacity: 1,
@@ -232,19 +287,26 @@ function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
         );
       } else if (roll < 19) {
         graph.addNode(
-          createNode('text', {
+          createBenchNode('text', {
             transform: { ...t, height: 60 },
             text: textComponent(buildTextDocFragment(threeLineParagraphSpec(i))),
           }),
           null,
         );
       } else {
-        const frame = createNode('frame', { transform: { ...t, width: 120, height: 120 } });
+        const frame = createBenchNode('frame', {
+          transform: { ...t, width: 120, height: 120 },
+        });
         graph.addNode(frame, null);
         for (let c = 0; c < 10; c++) {
           graph.addNode(
-            createNode('rect', {
-              transform: { x: (c % 5) * 22, y: Math.floor(c / 5) * 22, width: 20, height: 20 },
+            createBenchNode('rect', {
+              transform: {
+                x: (c % 5) * 22,
+                y: Math.floor(c / 5) * 22,
+                width: 20,
+                height: 20,
+              },
             }),
             frame.id,
           );
@@ -266,20 +328,43 @@ function buildGradients(graph: SceneGraph, count: number, seed = 7): void {
   graph.batchUpdate(() => {
     for (let i = 0; i < count; i++) {
       const stops = [
-        { id: 'stop-0', position: 0, color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } },
-        { id: 'stop-1', position: 1, color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } },
+        {
+          id: 'stop-0',
+          position: 0,
+          color: { r: rnd(), g: rnd(), b: rnd(), a: 1 },
+        },
+        {
+          id: 'stop-1',
+          position: 1,
+          color: { r: rnd(), g: rnd(), b: rnd(), a: 1 },
+        },
       ];
       const kind = i % 4;
       const paint =
         kind === 0
           ? ({ type: 'linear-gradient', stops, angle: 45 } as const)
           : kind === 1
-            ? ({ type: 'radial-gradient', stops, center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 } } as const)
+            ? ({
+                type: 'radial-gradient',
+                stops,
+                center: { x: 0.5, y: 0.5 },
+                radius: { x: 0.5, y: 0.5 },
+              } as const)
             : kind === 2
-              ? ({ type: 'angular-gradient', stops, center: { x: 0.5, y: 0.5 }, angle: 0 } as const)
-              : ({ type: 'diamond-gradient', stops, center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 } } as const);
+              ? ({
+                  type: 'angular-gradient',
+                  stops,
+                  center: { x: 0.5, y: 0.5 },
+                  angle: 0,
+                } as const)
+              : ({
+                  type: 'diamond-gradient',
+                  stops,
+                  center: { x: 0.5, y: 0.5 },
+                  radius: { x: 0.5, y: 0.5 },
+                } as const);
       graph.addNode(
-        createNode('rect', {
+        createBenchNode('rect', {
           transform: place(i),
           fills: { fills: [{ paint, opacity: 1, visible: true }] },
         }),
@@ -294,7 +379,7 @@ function buildRects(graph: SceneGraph, count: number, seed = 2): void {
   graph.batchUpdate(() => {
     for (let i = 0; i < count; i++) {
       graph.addNode(
-        createNode('rect', {
+        createBenchNode('rect', {
           transform: place(i),
           fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
         }),
@@ -308,7 +393,7 @@ function buildText(graph: SceneGraph, count: number): void {
   graph.batchUpdate(() => {
     for (let i = 0; i < count; i++) {
       graph.addNode(
-        createNode('text', {
+        createBenchNode('text', {
           transform: { ...place(i), height: 80 },
           text: textComponent(buildTextDocFragment(threeLineParagraphSpec(i))),
         }),
@@ -341,7 +426,7 @@ function buildEffects(graph: SceneGraph, count: number, seed = 3): void {
     for (let i = 0; i < count; i++) {
       const effect = i % 4 < 2 ? SHADOW : i % 4 === 2 ? BLUR : INNER; // 50/25/25
       graph.addNode(
-        createNode('rect', {
+        createBenchNode('rect', {
           transform: place(i),
           fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
           effects: { effects: [effect] },
@@ -380,20 +465,26 @@ const AUTO_LAYOUT_VERTICAL: LayoutConfig = {
  * mixed-content shape a real document is full of. Returns the node count it
  * added so the caller can hit a target total deterministically.
  */
-function appendRealCard(graph: SceneGraph, ox: number, oy: number, i: number, rnd: () => number): number {
-  const card = createNode('frame', {
+function appendRealCard(
+  graph: SceneGraph,
+  ox: number,
+  oy: number,
+  i: number,
+  rnd: () => number,
+): number {
+  const card = createBenchNode('frame', {
     transform: { x: ox, y: oy, width: 220, height: 260 },
     children: { clipContent: true, layout: AUTO_LAYOUT_VERTICAL },
   });
   graph.addNode(card, null);
 
-  const title = createNode('text', {
+  const title = createBenchNode('text', {
     transform: { x: 0, y: 0, width: 196, height: 40 },
     text: textComponent(buildTextDocFragment(threeLineParagraphSpec(i))),
   });
   graph.addNode(title, card.id);
 
-  const banner = createNode('rect', {
+  const banner = createBenchNode('rect', {
     transform: { x: 0, y: 0, width: 196, height: 80 },
     fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
     effects: {
@@ -411,7 +502,7 @@ function appendRealCard(graph: SceneGraph, ox: number, oy: number, i: number, rn
   });
   graph.addNode(banner, card.id);
 
-  const chip = createNode('rect', {
+  const chip = createBenchNode('rect', {
     transform: { x: 0, y: 0, width: 96, height: 28 },
     fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
     cornerRadius: { cornerRadius: uniformValue(6) },
@@ -421,7 +512,7 @@ function appendRealCard(graph: SceneGraph, ox: number, oy: number, i: number, rn
   // An image node (its src interns to an asset id; no bytes registered in the
   // bench → the decode pre-pass no-ops and it paints the gray placeholder, but
   // the Image-kind walk + asset reference still cross the wire).
-  const img = createNode('image', {
+  const img = createBenchNode('image', {
     transform: { x: 0, y: 0, width: 196, height: 80 },
     image: { src: `bench://card-${i % 8}.png`, fit: 'cover' },
   });
@@ -456,31 +547,40 @@ function buildRealFile(graph: SceneGraph, seed = 7): void {
     // component-system content a real file carries. Placed in a fixed band below
     // the card grid.
     const setY = Math.ceil(TARGET_CARDS / CARD_COLS) * CARD_H + 80;
-    const set = createNode('frame', {
+    const set = createBenchNode('frame', {
       transform: { x: 0, y: setY, width: 140, height: 120 },
       children: {},
     });
     graph.addNode(set, null);
-    graph.updateComponent(set.id, 'component', { isComponent: true });
 
-    const variant = createNode('frame', {
+    const variant = createBenchNode('frame', {
       transform: { x: 0, y: 0, width: 120, height: 100 },
       children: {},
     });
     graph.addNode(variant, set.id);
-    graph.updateComponent(variant.id, 'component', { isComponent: true });
-    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+      variantAxes: [],
+    });
 
-    const variantChild = createNode('rect', {
+    const variantChild = createBenchNode('rect', {
       transform: { x: 10, y: 10, width: 100, height: 80 },
       fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
     });
     graph.addNode(variantChild, variant.id);
 
     for (let k = 0; k < 24; k++) {
-      const instance = createNode('frame', {
-        transform: { x: 200 + (k % 12) * 160, y: setY + Math.floor(k / 12) * 140, width: 120, height: 100 },
-        instance: { mainComponentId: set.id, activeVariantId: variant.id },
+      const instance = createInstanceNode({
+        transform: {
+          x: 200 + (k % 12) * 160,
+          y: setY + Math.floor(k / 12) * 140,
+          width: 120,
+          height: 100,
+          rotation: 0,
+        },
+        componentSetId: set.id,
+        variantId: variant.id,
       });
       graph.addNode(instance, null);
     }
@@ -516,22 +616,26 @@ function buildInstances(graph: SceneGraph, seed = 8): void {
     // The component sets live in a fixed band ABOVE the instance grid (negative y),
     // so the instance grid itself starts at the world origin.
     for (let v = 0; v < VARIANT_COUNT; v++) {
-      const set = createNode('frame', {
+      const set = createBenchNode('frame', {
         transform: { x: v * 180, y: -260, width: 140, height: 120 },
         children: {},
       });
       graph.addNode(set, null);
-      graph.updateComponent(set.id, 'component', { isComponent: true });
 
-      const variant = createNode('frame', {
+      const variant = createBenchNode('frame', {
         transform: { x: 0, y: 0, width: 120, height: 100 },
         children: {},
       });
       graph.addNode(variant, set.id);
-      graph.updateComponent(variant.id, 'component', { isComponent: true });
-      graph.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+      graph.updateComponent(variant.id, 'componentVariant', {
+        coordinates: {},
+      });
+      graph.updateComponent(set.id, 'componentSet', {
+        defaultVariantId: variant.id,
+        variantAxes: [],
+      });
 
-      const variantChild = createNode('rect', {
+      const variantChild = createBenchNode('rect', {
         transform: { x: 10, y: 10, width: 100, height: 80 },
         fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
       });
@@ -543,14 +647,16 @@ function buildInstances(graph: SceneGraph, seed = 8): void {
 
     for (let i = 0; i < INSTANCE_COUNT; i++) {
       const v = i % VARIANT_COUNT;
-      const instance = createNode('frame', {
+      const instance = createInstanceNode({
         transform: {
           x: (i % INSTANCE_COLS) * INSTANCE_PITCH,
           y: Math.floor(i / INSTANCE_COLS) * INSTANCE_PITCH,
           width: 120,
           height: 100,
+          rotation: 0,
         },
-        instance: { mainComponentId: setIds[v], activeVariantId: variantIds[v] },
+        componentSetId: setIds[v],
+        variantId: variantIds[v],
       });
       graph.addNode(instance, null);
     }
@@ -616,7 +722,7 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
       if (roll === 0 || roll === 1) {
         const effect = roll === 0 ? SHADOW : INNER;
         graph.addNode(
-          createNode('rect', {
+          createBenchNode('rect', {
             transform: { x, y, width: BOX, height: BOX },
             fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
             effects: { effects: [effect] },
@@ -625,7 +731,7 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
         );
       } else if (roll === 2) {
         graph.addNode(
-          createNode('rect', {
+          createBenchNode('rect', {
             transform: { x, y, width: BOX, height: BOX },
             fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
             effects: { effects: [BLUR] },
@@ -634,7 +740,7 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
         );
       } else if (roll === 3) {
         graph.addNode(
-          createNode('rect', {
+          createBenchNode('rect', {
             transform: { x, y, width: BOX, height: BOX },
             fills: { fills: [{ paint: gradientPaint, opacity: 1, visible: true }] },
           }),
@@ -642,7 +748,7 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
         );
       } else {
         graph.addNode(
-          createNode('text', {
+          createBenchNode('text', {
             transform: { x, y, width: BOX, height: 60 },
             text: textComponent(buildTextDocFragment(threeLineParagraphSpec(i))),
           }),
@@ -680,7 +786,9 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
  * pattern (dashing is renderer chrome on slice / component-set outlines only), so a
  * dashed stroke is not representable as a scene node here.
  */
-function gradientFill(paint: Exclude<GradientPaint, { type: 'linear-gradient' }>): Fill {
+function gradientFill(
+  paint: Exclude<GradientPaint, { type: 'linear-gradient' }>,
+): Fill {
   return { paint, opacity: 1, visible: true };
 }
 
@@ -694,7 +802,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
   graph.batchUpdate(() => {
     // Radial gradient ellipse.
     graph.addNode(
-      createNode('ellipse', {
+      createBenchNode('ellipse', {
         transform: { x: 0, y: Y, width: 100, height: 100 },
         fills: {
           fills: [
@@ -712,7 +820,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
 
     // Angular gradient rect.
     graph.addNode(
-      createNode('rect', {
+      createBenchNode('rect', {
         transform: { x: 140, y: Y, width: 100, height: 100 },
         fills: {
           fills: [
@@ -730,7 +838,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
 
     // Diamond gradient rect.
     graph.addNode(
-      createNode('rect', {
+      createBenchNode('rect', {
         transform: { x: 280, y: Y, width: 100, height: 100 },
         fills: {
           fills: [
@@ -748,11 +856,19 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
 
     // INSIDE-aligned thick stroke on a solid rect.
     graph.addNode(
-      createNode('rect', {
+      createBenchNode('rect', {
         transform: { x: 420, y: Y, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.9, g: 0.9, b: 0.9, a: 1 })] },
         strokes: {
-          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, weight: uniformValue(12), opacity: 1, position: 'inside', visible: true }],
+          strokes: [
+            {
+              paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } },
+              weight: uniformValue(12),
+              opacity: 1,
+              position: 'inside',
+              visible: true,
+            },
+          ],
         },
       }),
       null,
@@ -760,11 +876,19 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
 
     // OUTSIDE-aligned thick stroke on a solid rect.
     graph.addNode(
-      createNode('rect', {
+      createBenchNode('rect', {
         transform: { x: 560, y: Y, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.9, g: 0.9, b: 0.9, a: 1 })] },
         strokes: {
-          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, weight: uniformValue(12), opacity: 1, position: 'outside', visible: true }],
+          strokes: [
+            {
+              paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } },
+              weight: uniformValue(12),
+              opacity: 1,
+              position: 'outside',
+              visible: true,
+            },
+          ],
         },
       }),
       null,
@@ -772,7 +896,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
 
     // High-cornerSmoothing SQUIRCLE.
     graph.addNode(
-      createNode('rect', {
+      createBenchNode('rect', {
         transform: { x: 0, y: Y + 160, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.2, g: 0.7, b: 0.4, a: 1 })] },
         cornerRadius: { cornerRadius: uniformValue(28) },
@@ -783,12 +907,26 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
 
     // MULTI-FILL node: two stacked semi-transparent fills (fill order + alpha).
     graph.addNode(
-      createNode('rect', {
+      createBenchNode('rect', {
         transform: { x: 140, y: Y + 160, width: 100, height: 100 },
         fills: {
           fills: [
-            { paint: { type: 'solid', color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } }, opacity: 1, visible: true },
-            { paint: { type: 'solid', color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } }, opacity: 0.5, visible: true },
+            {
+              paint: {
+                type: 'solid',
+                color: { r: rnd(), g: rnd(), b: rnd(), a: 1 },
+              },
+              opacity: 1,
+              visible: true,
+            },
+            {
+              paint: {
+                type: 'solid',
+                color: { r: rnd(), g: rnd(), b: rnd(), a: 1 },
+              },
+              opacity: 0.5,
+              visible: true,
+            },
           ],
         },
       }),
@@ -796,14 +934,14 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
     );
 
     // CLIPPED frame whose child overflows the right + bottom edge.
-    const clipped = createNode('frame', {
+    const clipped = createBenchNode('frame', {
       transform: { x: 280, y: Y + 160, width: 100, height: 100 },
       children: { clipContent: true },
       fills: { fills: [solidFill({ r: 0.95, g: 0.95, b: 0.85, a: 1 })] },
     });
     graph.addNode(clipped, null);
     graph.addNode(
-      createNode('rect', {
+      createBenchNode('rect', {
         transform: { x: 60, y: 60, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.85, g: 0.3, b: 0.2, a: 1 })] },
       }),
@@ -812,7 +950,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
 
     // IMAGE node (gray placeholder until the asset-push wiring registers bytes).
     graph.addNode(
-      createNode('image', {
+      createBenchNode('image', {
         transform: { x: 420, y: Y + 160, width: 140, height: 100 },
         image: { src: 'bench://parity-surface.png', fit: 'cover' },
       }),

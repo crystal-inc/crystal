@@ -230,6 +230,7 @@ describe('renameVariableWithConsumers', () => {
       }),
     );
     expect(report.conflict).toBe(true);
+    if (!report.conflict) throw new Error('expected a conflicting report');
     expect(Object.isFrozen(report)).toBe(true);
     expect(Object.isFrozen(report.failure)).toBe(true);
     if (report.failure.reason === 'VariableNameConflict') {

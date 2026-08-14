@@ -22,11 +22,12 @@ import {
   type Bounds,
 } from '@repo/engine/geometry';
 import { getHitTestConfig } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
+import type { ComponentIndexReader, SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInteraction';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
+import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
 
 /** Brute-force reference: the O(n) scan the index-backed path replaced. */
 function bruteForceSelection(graph: SceneGraph, marquee: Bounds): Set<string> {
@@ -43,22 +44,34 @@ function bruteForceSelection(graph: SceneGraph, marquee: Bounds): Set<string> {
 
 function setup() {
   const graph = createStandaloneSceneGraph();
-  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'a' });
-  graph.addNode({ ...createNode('rect', { transform: { x: 200, y: 200, width: 50, height: 50 } }), id: 'b' });
-  graph.addNode({ ...createNode('rect', { transform: { x: 500, y: 500, width: 40, height: 40 } }), id: 'c' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'a' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 200, y: 200, width: 50, height: 50, rotation: 0 } }), id: 'b' });
+  graph.addNode({ ...createNode('rect', { transform: { x: 500, y: 500, width: 40, height: 40, rotation: 0 } }), id: 'c' });
   // A slice (outlineOnly) to exercise the marqueeOverlapsOutline branch.
-  graph.addNode({ ...createNode('slice', { transform: { x: 0, y: 300, width: 120, height: 80 } }), id: 's' });
+  graph.addNode({ ...createNode('slice', { transform: { x: 0, y: 300, width: 120, height: 80, rotation: 0 } }), id: 's' });
 
   const spatialIndex = new SpatialIndex();
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
 
   const selectedIds = new Set<string>();
+  const components: ComponentIndexReader = {
+    resolveComponentSet: () => undefined,
+    getComponentSet: () => undefined,
+    getVariant: () => undefined,
+    getVariantLayer: () => undefined,
+    getInstances: () => [],
+  };
   const state = {
     getGraph: () => graph,
+    getActivePageId: () => 'page',
+    getComponentIndex: () => components,
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => nodeSelection(selectedIds),
     clearSelection: vi.fn(() => selectedIds.clear()),
-    select: vi.fn((ids: string[]) => { selectedIds.clear(); for (const id of ids) selectedIds.add(id); }),
+    select: vi.fn((targets: Parameters<CanvasStateProvider['select']>[0]) => {
+      selectedIds.clear();
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
+    }),
   } as unknown as CanvasStateProvider;
 
   const ctx = {

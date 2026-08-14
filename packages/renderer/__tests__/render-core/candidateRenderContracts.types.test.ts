@@ -14,7 +14,7 @@ import type {
 } from '../../src/index';
 import type {
   NativeSceneResourceBundleV1,
-  NativeSceneSnapshotV1,
+  NativeSceneSnapshotV3,
 } from '@repo/engine/serialization';
 
 type HasKey<Value, Key extends PropertyKey> = Key extends keyof Value
@@ -190,7 +190,7 @@ describe('candidate render public contracts', () => {
 
     expectTypeOf(readyImage).toMatchTypeOf<ReadyImage>();
     expectTypeOf<CanonicalMaterializationForRenderV1>().toEqualTypeOf<{
-      readonly snapshot: NativeSceneSnapshotV1;
+      readonly snapshot: NativeSceneSnapshotV3;
       readonly resources: NativeSceneResourceBundleV1;
       readonly snapshotHash: string;
     }>();

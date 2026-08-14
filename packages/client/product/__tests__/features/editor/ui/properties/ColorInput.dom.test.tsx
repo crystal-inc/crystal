@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import React from 'react';
+import { useRef, type MouseEvent } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useMountEffect } from '@repo/shared/react';
 
 const gesture = vi.hoisted(() => ({
   activeOwner: null as symbol | null,
@@ -11,28 +12,37 @@ const gesture = vi.hoisted(() => ({
     return owner;
   }),
   end: vi.fn((owner?: symbol) => {
-    if (owner === undefined || owner === gesture.activeOwner) gesture.activeOwner = null;
+    if (owner === undefined || owner === gesture.activeOwner)
+      gesture.activeOwner = null;
   }),
   cancel: vi.fn((owner?: symbol) => {
-    if (owner === undefined || owner === gesture.activeOwner) gesture.activeOwner = null;
+    if (owner === undefined || owner === gesture.activeOwner)
+      gesture.activeOwner = null;
   }),
   write: vi.fn(),
 }));
 const fixture = vi.hoisted(() => ({
-  node: undefined as undefined | { components: { valueSources?: { sources: Record<string, unknown> } } },
+  node: undefined as
+    | undefined
+    | { components: { valueSources?: { sources: Record<string, unknown> } } },
   binding: undefined as undefined | { source: string },
+  imageBytes: null as Uint8Array | null,
 }));
 
 vi.mock('@/features/editor/core/workspace/useLiveEditSession', () => ({
   useLiveEditSession: () => gesture,
   useOwnedLiveEditSession: () => {
-    const owner = React.useRef<symbol | null>(null);
-    React.useEffect(() => () => {
-      if (owner.current) gesture.cancel(owner.current);
-      owner.current = null;
-    }, []);
+    const owner = useRef<symbol | null>(null);
+    useMountEffect(() => {
+      return () => {
+        if (owner.current) gesture.cancel(owner.current);
+        owner.current = null;
+      };
+    });
     return {
-      begin: () => { owner.current = gesture.begin(); },
+      begin: () => {
+        owner.current = gesture.begin();
+      },
       end: () => {
         const token = owner.current;
         owner.current = null;
@@ -48,9 +58,14 @@ vi.mock('@/features/editor/core/workspace/useLiveEditSession', () => ({
   },
 }));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
-  useWorkspaceDoc: () => ({ variableStore: { getResolutionContext: () => ({}) } }),
+  useWorkspaceDoc: () => ({
+    variableStore: { getResolutionContext: () => ({}) },
+    getImage: () => fixture.imageBytes,
+  }),
 }));
-vi.mock('@/features/editor/core/stores/scene', () => ({ useSceneNode: () => fixture.node }));
+vi.mock('@/features/editor/core/stores/scene', () => ({
+  useSceneNode: () => fixture.node,
+}));
 vi.mock('@/features/editor/core/values/hooks', () => ({
   useVariablePicker: () => ({
     binding: fixture.binding,
@@ -62,34 +77,90 @@ vi.mock('@/features/editor/core/values/hooks', () => ({
   }),
 }));
 vi.mock('@repo/ui-kit/color', () => ({
-  ColorSwatch: ({ onClick }: { onClick?: (e: React.MouseEvent) => void }) => (
-    <button aria-label="Open color" onClick={onClick}>open</button>
+  ColorSwatch: ({
+    onClick,
+    imagePreviewSrc,
+  }: {
+    onClick?: (e: MouseEvent) => void;
+    imagePreviewSrc?: string;
+  }) => (
+    <button
+      aria-label='Open color'
+      data-image-preview-src={imagePreviewSrc}
+      onClick={onClick}
+    >
+      open
+    </button>
   ),
   ColorPickerPopover: ({
+    anchorElement,
+    capabilities,
+    documentColors,
+    surface,
     onChange,
     onClose,
     onInteractionStart,
     onInteractionEnd,
     onInteractionCancel,
+    imagePreviewSrc,
   }: {
-    onChange: (paint: typeof paint, opacity: number) => void;
+    anchorElement?: HTMLElement;
+    capabilities?: { placement?: string };
+    documentColors?: readonly unknown[];
+    surface?: {
+      width: number;
+      radius: number;
+      gap: number;
+      viewportPadding: number;
+    };
+    onChange: (next: typeof paint, opacity: number) => void;
     onClose: () => void;
     onInteractionStart: () => void;
     onInteractionEnd: () => void;
     onInteractionCancel: () => void;
+    imagePreviewSrc?: string;
   }) => (
-    <div>
-      <button aria-label="Start color gesture" onClick={onInteractionStart}>start</button>
-      <button aria-label="Change color" onClick={() => onChange(paint, 0.5)}>change</button>
-      <button aria-label="End color gesture" onClick={onInteractionEnd}>end</button>
-      <button aria-label="Cancel color gesture" onClick={onInteractionCancel}>cancel</button>
-      <button aria-label="Close color" onClick={onClose}>close</button>
+    <div
+      data-testid='editor-color-picker'
+      data-anchor-tag={anchorElement?.tagName}
+      data-document-colors={documentColors?.length}
+      data-gap={surface?.gap}
+      data-placement={capabilities?.placement}
+      data-radius={surface?.radius}
+      data-viewport-padding={surface?.viewportPadding}
+      data-width={surface?.width}
+      data-image-preview-src={imagePreviewSrc}
+    >
+      <button aria-label='Start color gesture' onClick={onInteractionStart}>
+        start
+      </button>
+      <button aria-label='Change color' onClick={() => onChange(paint, 0.5)}>
+        change
+      </button>
+      <button aria-label='End color gesture' onClick={onInteractionEnd}>
+        end
+      </button>
+      <button aria-label='Cancel color gesture' onClick={onInteractionCancel}>
+        cancel
+      </button>
+      <button aria-label='Close color' onClick={onClose}>
+        close
+      </button>
     </div>
   ),
 }));
-vi.mock('@/features/editor/ui/values/color/ColorAdvancedSection', () => ({ ColorAdvancedSection: () => null }));
-vi.mock('@/features/editor/ui/values/binding/VariableBindingPill', () => ({ VariableBindingPill: () => null }));
-vi.mock('@/features/variables/picker/components/VariablePicker', () => ({ VariablePicker: () => null }));
+vi.mock('@/features/editor/ui/properties/color/useDocumentColors', () => ({
+  useDocumentColors: () => [],
+}));
+vi.mock('@/features/editor/ui/values/color/ColorAdvancedSection', () => ({
+  ColorAdvancedSection: () => null,
+}));
+vi.mock('@/features/editor/ui/values/binding/VariableBindingPill', () => ({
+  VariableBindingPill: () => null,
+}));
+vi.mock('@/features/variables/picker/components/VariablePicker', () => ({
+  VariablePicker: () => null,
+}));
 
 import { ColorInput } from '@/features/editor/ui/properties/inputs/ColorInput';
 
@@ -100,10 +171,48 @@ beforeEach(() => {
   gesture.activeOwner = null;
   fixture.node = undefined;
   fixture.binding = undefined;
+  fixture.imageBytes = null;
 });
 afterEach(cleanup);
 
 describe('ColorInput live-edit lifecycle', () => {
+  it('passes the workspace image preview to the swatch and open picker', async () => {
+    fixture.imageBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const imagePaint = {
+      type: 'image' as const,
+      imageHash: 'image-hash',
+      scaleMode: 'fill' as const,
+    };
+    const user = userEvent.setup();
+
+    render(
+      <ColorInput paint={imagePaint} opacity={1} onPaintChange={vi.fn()} />,
+    );
+
+    expect(screen.getByLabelText('Open color').dataset.imagePreviewSrc).toBe(
+      'data:image/png;base64,iVBORw==',
+    );
+    await user.click(screen.getByLabelText('Open color'));
+    expect(
+      screen.getByTestId('editor-color-picker').dataset.imagePreviewSrc,
+    ).toBe('data:image/png;base64,iVBORw==');
+  });
+
+  it('opens the editor adapter from the live swatch element with app-shell metrics', async () => {
+    const user = userEvent.setup();
+    render(<ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />);
+
+    await user.click(screen.getByLabelText('Open color'));
+
+    const picker = screen.getByTestId('editor-color-picker');
+    expect(picker.dataset.anchorTag).toBe('BUTTON');
+    expect(picker.dataset.width).toBe('264');
+    expect(picker.dataset.radius).toBe('10');
+    expect(picker.dataset.gap).toBe('12');
+    expect(picker.dataset.viewportPadding).toBe('12');
+    expect(picker.dataset.placement).toBe('inspector-sidecar');
+  });
+
   it('cancels an in-flight gesture when the popover closes', async () => {
     const user = userEvent.setup();
     render(<ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />);
@@ -115,7 +224,9 @@ describe('ColorInput live-edit lifecycle', () => {
 
   it('cancels an in-flight gesture when the owning input unmounts', async () => {
     const user = userEvent.setup();
-    const view = render(<ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />);
+    const view = render(
+      <ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />,
+    );
     await user.click(screen.getByLabelText('Open color'));
     await user.click(screen.getByLabelText('Start color gesture'));
     view.unmount();
@@ -126,8 +237,15 @@ describe('ColorInput live-edit lifecycle', () => {
     const user = userEvent.setup();
     const Inputs = ({ showA }: { showA: boolean }) => (
       <>
-        {showA && <ColorInput key="a" paint={paint} opacity={1} onPaintChange={vi.fn()} />}
-        <ColorInput key="b" paint={paint} opacity={1} onPaintChange={vi.fn()} />
+        {showA && (
+          <ColorInput
+            key='a'
+            paint={paint}
+            opacity={1}
+            onPaintChange={vi.fn()}
+          />
+        )}
+        <ColorInput key='b' paint={paint} opacity={1} onPaintChange={vi.fn()} />
       </>
     );
     const view = render(<Inputs showA />);
@@ -159,7 +277,11 @@ describe('ColorInput live-edit lifecycle', () => {
 
   it('previews binding removal and paint inside the same owned gesture', async () => {
     const user = userEvent.setup();
-    const target = { kind: 'fill' as const, fillKey: 'fill-1', field: 'paint' as const };
+    const target = {
+      kind: 'fill' as const,
+      fillKey: 'fill-1',
+      field: 'paint' as const,
+    };
     const source = { source: 'theme.primary' };
     fixture.binding = source;
     fixture.node = {
@@ -178,7 +300,7 @@ describe('ColorInput live-edit lifecycle', () => {
         paint={paint}
         opacity={1}
         onPaintChange={onPaintChange}
-        nodeId="node-1"
+        nodeId='node-1'
         target={target}
       />,
     );
@@ -188,15 +310,13 @@ describe('ColorInput live-edit lifecycle', () => {
     await user.click(screen.getByLabelText('Change color'));
     await user.click(screen.getByLabelText('End color gesture'));
 
-    expect(gesture.write).toHaveBeenCalledWith('Edit color', [{
-      kind: 'node',
-      id: 'node-1',
-      patch: {
-        valueSources: {
-          sources: { 'transform:width': { source: '100' } },
-        },
+    expect(gesture.write).toHaveBeenCalledWith('Edit color', [
+      {
+        kind: 'clear-binding',
+        target: { kind: 'node', nodeId: 'node-1' },
+        binding: target,
       },
-    }]);
+    ]);
     expect(onPaintChange).toHaveBeenCalledWith(paint, 0.5);
     expect(gesture.end).toHaveBeenCalledTimes(1);
   });

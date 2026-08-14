@@ -14,7 +14,6 @@ import type {
   CandidateRenderRequiredResourceV1,
   CandidateRendererIdentityV1,
 } from './candidateRenderContracts';
-import type { ExportChannel } from './readback/ExportChannel';
 import { createFrozenSceneResourceSource } from './SceneResourceSource';
 import type {
   SceneRasterizerRequestV1,
@@ -655,7 +654,7 @@ interface OwnedSession {
   readonly registerResources: SceneRasterizerHostReadinessV1['registerResources'];
   readonly applySnapshot: SceneRasterizerHostReadinessV1['applySnapshot'];
   readonly settleRender: SceneRasterizerHostReadinessV1['settleRender'];
-  readonly exportNode: ExportChannel['exportNode'];
+  readonly exportNode: SceneRasterizerCaptureV1['exportChannel']['exportNode'];
   readonly composePng: SceneRasterizerCaptureV1['composePng'];
   readonly dispose: SceneRasterizerHostSessionV1['dispose'];
 }
@@ -715,7 +714,7 @@ function snapshotSession(value: unknown): OwnedSession {
     ) as SceneRasterizerHostReadinessV1['settleRender'],
     exportNode: exportNode.bind(
       capture.exportChannel,
-    ) as ExportChannel['exportNode'],
+    ) as SceneRasterizerCaptureV1['exportChannel']['exportNode'],
     composePng: composePng.bind(
       session.capture,
     ) as SceneRasterizerCaptureV1['composePng'],

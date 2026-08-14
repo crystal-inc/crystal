@@ -10,12 +10,25 @@ import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
+import {
+  COMPONENT_LABEL_COLOR,
+  COMPONENT_SELECTION_COLOR,
+} from '../../../src/config';
 
 const VIEWPORT_ID = { x: 0, y: 0, scale: 1 } as const;
 
 describe('computeContainerLabelLayout', () => {
   it('places anchor at the unrotated top-left lifted by GAP (identity viewport)', () => {
-    const layout = computeContainerLabelLayout(100, 200, 50, 30, 0, VIEWPORT_ID, 6);
+    const layout = computeContainerLabelLayout(
+      100,
+      200,
+      50,
+      30,
+      0,
+      0,
+      VIEWPORT_ID,
+      6,
+    );
     expect(layout.x).toBe(100);
     expect(layout.y).toBe(200 - 6);
     expect(layout.maxWidth).toBe(50);
@@ -23,7 +36,12 @@ describe('computeContainerLabelLayout', () => {
 
   it('applies viewport scale + translation', () => {
     const layout = computeContainerLabelLayout(
-      100, 200, 50, 30, 0,
+      100,
+      200,
+      50,
+      30,
+      0,
+      0,
       { x: 10, y: 20, scale: 2 },
       6,
     );
@@ -35,7 +53,16 @@ describe('computeContainerLabelLayout', () => {
   it('uses the rotated top-left corner for rotated frames', () => {
     // 90deg rotation: centre (125, 215). TL local offset (-25, -15) rotates
     // to (15, -25). World rotated TL = (140, 190).
-    const layout = computeContainerLabelLayout(100, 200, 50, 30, 90, VIEWPORT_ID, 0);
+    const layout = computeContainerLabelLayout(
+      100,
+      200,
+      50,
+      30,
+      90,
+      0,
+      VIEWPORT_ID,
+      0,
+    );
     expect(layout.x).toBeCloseTo(140);
     expect(layout.y).toBeCloseTo(190);
   });
@@ -73,13 +100,20 @@ function makeGraph(nodes: Record<string, BaseNode>) {
   };
 }
 
-function makeNode(partial: Partial<BaseNode> & { id: string; type: BaseNode['type']; }): BaseNode {
+function makeNode(
+  partial: Partial<BaseNode> & { id: string; type: BaseNode['type'] },
+): BaseNode {
   return {
     name: partial.id,
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       ...partial.components,
     },
     ...partial,
@@ -88,11 +122,20 @@ function makeNode(partial: Partial<BaseNode> & { id: string; type: BaseNode['typ
 
 describe('eligibleForLabel', () => {
   it('returns true for a visible frame', () => {
-    const node = makeNode({ id: 'f', type: 'frame', components: {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: true },
-    } });
+    const node = makeNode({
+      id: 'f',
+      type: 'frame',
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: true },
+      },
+    });
     expect(eligibleForLabel(node, makeGraph({ f: node }))).toBe(true);
   });
 
@@ -104,104 +147,235 @@ describe('eligibleForLabel', () => {
   it('returns false for a group (box-less container, no label)', () => {
     // A group acceptsChildren but is constraint-less (constrainsChildren: false)
     // — it has no persistent box to anchor a label to, so it must show none.
-    const node = makeNode({ id: 'g', type: 'group', components: {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: false },
-    } });
+    const node = makeNode({
+      id: 'g',
+      type: 'group',
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: false },
+      },
+    });
     expect(eligibleForLabel(node, makeGraph({ g: node }))).toBe(false);
   });
 
   it('returns false for a hidden frame', () => {
-    const node = makeNode({ id: 'f', type: 'frame', components: {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      appearance: { opacity: 1, visible: false, locked: false, blendMode: 'normal' },
-      children: { clipContent: true },
-    } });
+    const node = makeNode({
+      id: 'f',
+      type: 'frame',
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: false,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: true },
+      },
+    });
     expect(eligibleForLabel(node, makeGraph({ f: node }))).toBe(false);
   });
 
   it('returns true for a component set', () => {
-    const set = makeNode({ id: 's', type: 'frame', components: {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: false },
-      componentSet: { defaultVariantId: 'v' },
-      component: { isComponent: true },
-    } });
+    const set = makeNode({
+      id: 's',
+      type: 'frame',
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: false },
+        componentSet: { defaultVariantId: 'v', variantAxes: [] },
+        componentVariant: { coordinates: {} },
+      },
+    });
     expect(eligibleForLabel(set, makeGraph({ s: set }))).toBe(true);
   });
 
   it('returns false for a variant (child of a component set)', () => {
-    const set = makeNode({ id: 's', type: 'frame', parentId: null, components: {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: false },
-      componentSet: { defaultVariantId: 'v' },
-      component: { isComponent: true },
-    } });
-    const variant = makeNode({ id: 'v', type: 'frame', parentId: 's', components: {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: true },
-      component: { isComponent: true },
-    } });
-    expect(eligibleForLabel(variant, makeGraph({ s: set, v: variant }))).toBe(false);
+    const set = makeNode({
+      id: 's',
+      type: 'frame',
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: false },
+        componentSet: { defaultVariantId: 'v', variantAxes: [] },
+        componentVariant: { coordinates: {} },
+      },
+    });
+    const variant = makeNode({
+      id: 'v',
+      type: 'frame',
+      parentId: 's',
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: true },
+        componentVariant: { coordinates: {} },
+      },
+    });
+    expect(eligibleForLabel(variant, makeGraph({ s: set, v: variant }))).toBe(
+      false,
+    );
   });
 
   it('returns false for a frame nested inside another frame', () => {
-    const outer = makeNode({ id: 'outer', type: 'frame', parentId: null, components: {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: true },
-    } });
-    const inner = makeNode({ id: 'inner', type: 'frame', parentId: 'outer', components: {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: true },
-    } });
+    const outer = makeNode({
+      id: 'outer',
+      type: 'frame',
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: true },
+      },
+    });
+    const inner = makeNode({
+      id: 'inner',
+      type: 'frame',
+      parentId: 'outer',
+      components: {
+        transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: true },
+      },
+    });
     expect(eligibleForLabel(inner, makeGraph({ outer, inner }))).toBe(false);
   });
 
   it('returns false for a frame nested inside a group (group hides child labels, like a frame)', () => {
-    const group = makeNode({ id: 'g', type: 'group', parentId: null, components: {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: false },
-    } });
-    const inner = makeNode({ id: 'inner', type: 'frame', parentId: 'g', components: {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: true },
-    } });
+    const group = makeNode({
+      id: 'g',
+      type: 'group',
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: false },
+      },
+    });
+    const inner = makeNode({
+      id: 'inner',
+      type: 'frame',
+      parentId: 'g',
+      components: {
+        transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: true },
+      },
+    });
     expect(eligibleForLabel(inner, makeGraph({ g: group, inner }))).toBe(false);
   });
 
   it('returns true for a frame inside a section (section is organizational)', () => {
-    const section = makeNode({ id: 'sec', type: 'section', parentId: null, components: {
-      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: false },
-    } });
-    const inner = makeNode({ id: 'inner', type: 'frame', parentId: 'sec', components: {
-      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: true },
-    } });
-    expect(eligibleForLabel(inner, makeGraph({ sec: section, inner }))).toBe(true);
+    const section = makeNode({
+      id: 'sec',
+      type: 'section',
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: false },
+      },
+    });
+    const inner = makeNode({
+      id: 'inner',
+      type: 'frame',
+      parentId: 'sec',
+      components: {
+        transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: true },
+      },
+    });
+    expect(eligibleForLabel(inner, makeGraph({ sec: section, inner }))).toBe(
+      true,
+    );
   });
 
   it('returns true for a section nested inside another section', () => {
-    const outer = makeNode({ id: 'outer', type: 'section', parentId: null, components: {
-      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: false },
-    } });
-    const inner = makeNode({ id: 'inner', type: 'section', parentId: 'outer', components: {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-      children: { clipContent: false },
-    } });
+    const outer = makeNode({
+      id: 'outer',
+      type: 'section',
+      parentId: null,
+      components: {
+        transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: false },
+      },
+    });
+    const inner = makeNode({
+      id: 'inner',
+      type: 'section',
+      parentId: 'outer',
+      components: {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        children: { clipContent: false },
+      },
+    });
     expect(eligibleForLabel(inner, makeGraph({ outer, inner }))).toBe(true);
   });
 });
@@ -221,7 +395,12 @@ function lframe(
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0, ...over },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       children: { clipContent: true },
       ...components,
     },
@@ -229,17 +408,26 @@ function lframe(
 }
 
 function lgraph(nodes: Record<string, BaseNode>): SceneGraphLike {
+  const getParent = (id: string): BaseNode | null => {
+    const parentId = nodes[id]?.parentId;
+    return parentId ? (nodes[parentId] ?? null) : null;
+  };
   return {
     getNode: (id: string) => nodes[id],
-    getParent: (id: string) => {
-      const n = nodes[id];
-      return n?.parentId ? (nodes[n.parentId] ?? null) : null;
-    },
+    getParent,
     getChildIds: () => [],
     getRootIds: () => Object.keys(nodes),
     getAllNodes: () => new Map(Object.entries(nodes)),
     getVersion: () => 1,
-    getAncestors: () => [],
+    getAncestors: (id: string) => {
+      const ancestors: BaseNode[] = [];
+      let parent = getParent(id);
+      while (parent) {
+        ancestors.push(parent);
+        parent = getParent(parent.id);
+      }
+      return ancestors;
+    },
   } as unknown as SceneGraphLike;
 }
 
@@ -250,11 +438,22 @@ const lpresence: PresenceProvider = {
   subscribe: () => () => {},
 } as unknown as PresenceProvider;
 
-const COLORS: ContainerLabelColors = { default: 0x555555, selection: 0x0d99ff, component: 0x9747ff };
+const COLORS: ContainerLabelColors = {
+  ordinary: { idle: 0x555555, active: 0x0d99ff },
+  component: {
+    idle: COMPONENT_LABEL_COLOR >>> 8,
+    active: COMPONENT_SELECTION_COLOR >>> 8,
+  },
+};
 // 8px/char wide, height = fontSize.
-const lmeasure = (text: string, fontSize: number) => ({ width: text.length * 8, height: fontSize });
+const lmeasure = (text: string, fontSize: number) => ({
+  width: text.length * 8,
+  height: fontSize,
+});
 
-function layoutInputs(over: Partial<Parameters<typeof layoutContainerLabels>[0]> = {}) {
+function layoutInputs(
+  over: Partial<Parameters<typeof layoutContainerLabels>[0]> = {},
+) {
   return {
     graph: lgraph({}),
     presence: lpresence,
@@ -270,7 +469,9 @@ function layoutInputs(over: Partial<Parameters<typeof layoutContainerLabels>[0]>
 
 describe('layoutContainerLabels', () => {
   it('lays out one label per eligible frame with its world box + screen anchor', () => {
-    const graph = lgraph({ a: lframe('a', 'Frame A', { x: 10, y: 20, width: 200, height: 80 }) });
+    const graph = lgraph({
+      a: lframe('a', 'Frame A', { x: 10, y: 20, width: 200, height: 80 }),
+    });
     const out = layoutContainerLabels(layoutInputs({ graph }));
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({
@@ -284,17 +485,23 @@ describe('layoutContainerLabels', () => {
     const rect = lframe('r', 'R', { width: 50, height: 50 });
     (rect as unknown as { type: string }).type = 'rect';
     delete (rect.components as { children?: unknown }).children;
-    expect(layoutContainerLabels(layoutInputs({ graph: lgraph({ r: rect }) }))).toEqual([]);
+    expect(
+      layoutContainerLabels(layoutInputs({ graph: lgraph({ r: rect }) })),
+    ).toEqual([]);
   });
 
   it('resolves the idle color (gray) when not selected/hovered/component', () => {
     const graph = lgraph({ a: lframe('a', 'F') });
-    expect(layoutContainerLabels(layoutInputs({ graph }))[0]!.color).toBe(0x555555);
+    expect(layoutContainerLabels(layoutInputs({ graph }))[0]!.color).toBe(
+      0x555555,
+    );
   });
 
   it('resolves the selection accent when selected', () => {
     const graph = lgraph({ a: lframe('a', 'F') });
-    const out = layoutContainerLabels(layoutInputs({ graph, selectedIds: new Set(['a']) }));
+    const out = layoutContainerLabels(
+      layoutInputs({ graph, selectedIds: new Set(['a']) }),
+    );
     expect(out[0]!.color).toBe(0x0d99ff);
     expect(out[0]!.selected).toBe(true);
   });
@@ -306,16 +513,57 @@ describe('layoutContainerLabels', () => {
     expect(out[0]!.hovered).toBe(true);
   });
 
-  it('resolves the component purple — overriding selection — for a component node', () => {
+  it('resolves the component selection accent for an active component node', () => {
     const graph = lgraph({
-      c: lframe('c', 'Comp', {}, { component: { isComponent: true } as never }),
+      c: lframe(
+        'c',
+        'Comp',
+        {},
+        { componentVariant: { coordinates: {} } as never },
+      ),
     });
-    const out = layoutContainerLabels(layoutInputs({ graph, selectedIds: new Set(['c']) }));
-    expect(out[0]!.color).toBe(0x9747ff);
+    const out = layoutContainerLabels(
+      layoutInputs({ graph, selectedIds: new Set(['c']) }),
+    );
+    expect(out[0]!.color).toBe(COMPONENT_SELECTION_COLOR >>> 8);
+  });
+
+  it('resolves the component selection accent for an eligible container nested under a component', () => {
+    const component = lframe(
+      'component',
+      'Component',
+      { width: 800, height: 600 },
+      { componentVariant: { coordinates: {} } as never },
+    );
+    const section = {
+      ...lframe('section', 'Section', {
+        x: 300,
+        y: 300,
+        width: 300,
+        height: 200,
+      }),
+      type: 'section' as BaseNode['type'],
+      parentId: component.id,
+    };
+    const child = {
+      ...lframe('child', 'Child', { x: 10, y: 20 }),
+      parentId: section.id,
+    };
+    const graph = lgraph({ component, section, child });
+
+    const out = layoutContainerLabels(
+      layoutInputs({ graph, selectedIds: new Set([child.id]) }),
+    );
+
+    expect(out.find((label) => label.nodeId === child.id)?.color).toBe(
+      COMPONENT_SELECTION_COLOR >>> 8,
+    );
   });
 
   it('truncates a name wider than the box to fit with an ellipsis', () => {
-    const graph = lgraph({ a: lframe('a', 'Very long frame name', { width: 40, height: 30 }) });
+    const graph = lgraph({
+      a: lframe('a', 'Very long frame name', { width: 40, height: 30 }),
+    });
     const out = layoutContainerLabels(layoutInputs({ graph }));
     expect(out[0]!.text.endsWith('…')).toBe(true);
     expect(out[0]!.text.length).toBeLessThan('Very long frame name'.length);

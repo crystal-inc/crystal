@@ -2,7 +2,7 @@ use super::{AssetStore, OverrideTextLayoutCache, TextLayoutCache};
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::{CachedText, TextLayoutProvider};
-use skia_safe::Image;
+use skia_safe::{Image, Rect};
 
 /// A read-only view over the decoded images of an `AssetStore`, handed to the
 /// paint walk for one frame. Built by the `render()` pre-pass AFTER every
@@ -38,12 +38,13 @@ impl ImageProvider for ExportAssets<'_> {
 
 /// A read-only view over the RESOLVED-instance snapshots baked THIS frame (8d.3 +
 /// B.1a), handed to the paint walk. Each entry is the extracted snapshot `Image`
-/// plus the variant's LOCAL `(w, h)` — the bake is zoom-stepped, so the image's
-/// PIXEL size is `w·step × h·step`, NOT the local box; `draw_instance` draws it
-/// into `(0, 0, w, h)`, so the higher-resolution band's pixels resolve sharp.
+/// plus the LOCAL rect it covers — the variant's box grown by its effect reach.
+/// The bake is zoom-stepped, so the image's PIXEL size is that rect × step, NOT
+/// the rect itself; `draw_instance` draws it into the rect, so the
+/// higher-resolution band's pixels resolve sharp.
 ///
 /// Two maps, both built by `snapshot_referenced_variants`:
-/// * `.0` — `(variant_id, props_hash) → (Image, w, h)`: the baked snapshots. An
+/// * `.0` — `(variant_id, props_hash) → (Image, local rect)`: the baked snapshots. An
 ///   override GROUP gets its own entry (distinct `props_hash`); the zero-override
 ///   key (`props_hash == 0`) is shared across every no-override instance of the
 ///   variant (TS parity: one texture per variant).
@@ -55,7 +56,7 @@ impl ImageProvider for ExportAssets<'_> {
 /// the read-only paint provider) — so a per-tile lookup is a pure borrow with no
 /// `&mut` contention.
 pub(super) struct RenderedInstances<'a>(
-    pub(super) &'a std::collections::HashMap<(u32, u64), (Image, f32, f32)>,
+    pub(super) &'a std::collections::HashMap<(u32, u64), (Image, Rect)>,
     pub(super) &'a std::collections::HashMap<u32, u64>,
 );
 
@@ -64,10 +65,10 @@ impl InstanceProvider for RenderedInstances<'_> {
         &self,
         variant_id: u32,
         props_hash: u64,
-    ) -> Option<(&Image, f32, f32)> {
+    ) -> Option<(&Image, Rect)> {
         self.0
             .get(&(variant_id, props_hash))
-            .map(|(img, w, h)| (img, *w, *h))
+            .map(|(img, local)| (img, *local))
     }
 
     fn props_hash(&self, instance_id: u32) -> u64 {
@@ -75,11 +76,19 @@ impl InstanceProvider for RenderedInstances<'_> {
     }
 }
 
-/// A read-only view over the `TextLayoutCache` (`.0`) + the CP-D per-(node,
-/// override-string) `OverrideTextLayoutCache` (`.1`), handed to the paint walk for
-/// one frame (mirrors `DecodedAssets` / `RenderedInstances`). Both pre-passes laid
-/// out their text BEFORE the tile walk, so a lookup is a pure `&CachedText` borrow —
+/// A read-only view over a base-text `TextLayoutCache` (`.0`) + the CP-D
+/// per-(node, effective-occurrence-key) `OverrideTextLayoutCache` (`.1`), handed to the
+/// paint walk (mirrors `DecodedAssets` / `RenderedInstances`). Whoever laid the
+/// text out did so BEFORE the walk, so a lookup is a pure `&CachedText` borrow —
 /// no `&mut` during paint.
+///
+/// The caller chooses which base cache `.0` is, and that choice is load-bearing:
+/// a FRAME passes `state.text_layout` (the viewport-culled cache its pre-pass just
+/// filled), while an OFFSCREEN EXPORT passes its OWN map. An export is not
+/// viewport-culled and — for the raster export — is resumable, so it must neither
+/// read text the frame cache never laid out nor depend on entries the next frame's
+/// pre-pass is free to evict. Passing the frame cache as a fallback would
+/// reintroduce exactly that dependency, which is why there is no such fallback.
 pub(super) struct TextLayouts<'a>(
     pub(super) &'a TextLayoutCache,
     pub(super) &'a OverrideTextLayoutCache,
@@ -90,37 +99,15 @@ impl TextLayoutProvider for TextLayouts<'_> {
         self.0.get(&node_id)
     }
 
-    /// CP-D — the override layout for `(node_id, text_hash)`, baked by
+    /// CP-D — the occurrence layout for `(node_id, text_hash)`, baked by
     /// `layout_override_text_nodes`. `None` (a miss) makes the walk fall back to the
     /// node's own base text — so an un-overridden node paints exactly as before.
-    fn layout_override(&self, node_id: u32, text_hash: u64) -> Option<&CachedText> {
-        self.1.get(&(node_id, text_hash))
-    }
-}
-
-/// A read-only text provider for the OFFSCREEN EXPORT (`RenderState::export_node`).
-/// Unlike the per-frame `TextLayouts`, `layout(id)` consults a LOCAL map FIRST
-/// (`.0`) — the export subtree's text, laid out ON DEMAND regardless of viewport
-/// visibility — then falls back to the frame cache (`.1`). The render pre-pass
-/// (`layout_text_nodes`) lays out + caches ONLY on-screen text and EVICTS the rest,
-/// so an export of a node whose text is scrolled off-screen would otherwise find no
-/// cached layout and paint the shape with NO glyphs; the local map fills exactly
-/// that gap while a still-hot on-screen node reuses the frame cache for free.
-/// `layout_override` delegates to the frame override cache (`.2`), so an exported
-/// instance's characters override still paints when it was baked this frame.
-pub(super) struct ExportTextLayouts<'a>(
-    pub(super) &'a std::collections::HashMap<u32, CachedText>,
-    pub(super) &'a TextLayoutCache,
-    pub(super) &'a OverrideTextLayoutCache,
-);
-
-impl TextLayoutProvider for ExportTextLayouts<'_> {
-    fn layout(&self, node_id: u32) -> Option<&CachedText> {
-        self.0.get(&node_id).or_else(|| self.1.get(&node_id))
-    }
-
-    fn layout_override(&self, node_id: u32, text_hash: u64) -> Option<&CachedText> {
-        self.2.get(&(node_id, text_hash))
+    fn layout_override(
+        &self,
+        node_id: u32,
+        key: crate::render::text::OccurrenceTextLayoutKey,
+    ) -> Option<&CachedText> {
+        self.1.get(&(node_id, key))
     }
 }
 
@@ -128,7 +115,9 @@ impl TextLayoutProvider for ExportTextLayouts<'_> {
 mod tests {
     use super::*;
     use crate::render::engine::assets::AssetEntry;
+    use crate::render::engine::resources::pinned_assets::AssetRegistration;
     use skia_safe::surfaces;
+    use std::sync::Arc;
 
     #[test]
     fn export_assets_use_native_cpu_source_when_viewport_texture_is_missing_or_downsampled() {
@@ -142,7 +131,7 @@ mod tests {
         assets.insert(
             7,
             AssetEntry {
-                bytes: vec![],
+                registration: Arc::new(AssetRegistration::rgba(vec![0; 4], 1, 1)),
                 cpu_source: Some(cpu),
                 gpu_texture: Some(gpu),
                 mipmapped: true,

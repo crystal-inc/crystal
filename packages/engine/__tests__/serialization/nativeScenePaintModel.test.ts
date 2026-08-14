@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BLEND_MODES, createColorStop } from '@repo/paint';
-import { createNode } from '../../src/nodes';
-import { createStandaloneSceneGraph } from '../../src/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode as createNode,
+} from '../../src/testing';
 import {
   encodeNativeSceneSnapshot,
   hashNativeSceneSnapshot,
@@ -281,23 +283,28 @@ describe('native scene snapshot — current paint model', () => {
 
   it('leaves a component property definition id in the hash', () => {
     const build = (definitionId: string) => {
-      const { graph, id } = rectWith(
-        {
-          component: { isComponent: true },
-          componentPropertyDefs: {
-            definitions: [
-              {
-                id: definitionId,
-                name: 'Visible',
-                type: 'boolean',
-                defaultValue: true,
-              },
-            ],
-          },
+      const graph = createStandaloneSceneGraph();
+      const set = createNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+        componentPropertyDefs: {
+          definitions: [
+            {
+              id: definitionId,
+              name: 'Visible',
+              type: 'boolean',
+              defaultValue: true,
+            },
+          ],
         },
-        'component',
-      );
-      return encodeNativeSceneSnapshot(graph, [id]);
+      });
+      set.id = 'set';
+      graph.addNode(set);
+      const variant = createNode('frame', {
+        componentVariant: { coordinates: {} },
+      });
+      variant.id = 'variant';
+      graph.addNode(variant, set.id);
+      return encodeNativeSceneSnapshot(graph, [set.id]);
     };
 
     expect(hashNativeSceneSnapshot(build('def-b'))).not.toBe(

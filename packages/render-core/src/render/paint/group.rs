@@ -3,8 +3,8 @@
 //! per-drawable, ≥2 = isolate the subtree into one layer).
 
 use crate::scene::paint_data::BlendMode;
-use crate::scene::shape::Kind;
-use crate::scene::shapes_pool::ShapesPool;
+use crate::scene::shape::{Kind, Shape};
+use crate::scene::shapes_pool::ShapeSource;
 
 /// Recursion-depth cap for `effective_drawables_at` (P0 #13, defense-in-depth) —
 /// same rationale and value as `walk::MAX_PAINT_DEPTH`: this recurses through
@@ -35,11 +35,43 @@ const MAX_DRAWABLES_DEPTH: usize = 10_000;
 /// only possible error is a NEEDLESS `save_layer` (slow but correct), never an
 /// elided layer that was needed (the leak).
 #[inline]
-pub(super) fn effective_drawables(pool: &ShapesPool, id: u32) -> usize {
+pub(super) fn effective_drawables(pool: &dyn ShapeSource, id: u32) -> usize {
     effective_drawables_at(pool, id, 0)
 }
 
-fn effective_drawables_at(pool: &ShapesPool, id: u32, depth: usize) -> usize {
+/// A `ShapeSource` that answers for one id with a caller-supplied shape and
+/// delegates everything else.
+///
+/// An instance's appearance override replaces the collections of its resolved
+/// variant root for the duration of one paint, which changes how many drawables
+/// that root contributes. Expressing it as a source keeps the substitution in
+/// the vocabulary the rest of the walk already speaks, instead of threading an
+/// "and also, this node is different" parameter through the recursion.
+pub(super) struct WithSubstitutedShape<'a> {
+    pub inner: &'a dyn ShapeSource,
+    pub id: u32,
+    pub shape: &'a Shape,
+}
+
+impl ShapeSource for WithSubstitutedShape<'_> {
+    fn get(&self, id: u32) -> Option<&Shape> {
+        if id == self.id {
+            Some(self.shape)
+        } else {
+            self.inner.get(id)
+        }
+    }
+
+    fn children_of(&self, parent: u32) -> &[u32] {
+        self.inner.children_of(parent)
+    }
+
+    fn text_version(&self, id: u32) -> u64 {
+        self.inner.text_version(id)
+    }
+}
+
+fn effective_drawables_at(pool: &dyn ShapeSource, id: u32, depth: usize) -> usize {
     // Defense-in-depth cycle guard (P0 #13) — see `MAX_DRAWABLES_DEPTH`.
     // Returning the cap (not 0) preserves the function's documented
     // one-directional bias: an unresolved depth can only force a needless
@@ -100,7 +132,8 @@ fn effective_drawables_at(pool: &ShapesPool, id: u32, depth: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::paint_data::{ImageFit, ImageRef};
+    use crate::scene::paint_data::{BlendMode, Fill, ImageFit, ImageRef, Paint};
+    use crate::scene::shapes_pool::ShapesPool;
     use crate::scene::shape::Shape;
 
     fn leaf(id: u32, parent: u32, kind: Kind) -> Shape {
@@ -116,6 +149,34 @@ mod tests {
 
     fn image_ref() -> Option<ImageRef> {
         Some(ImageRef { asset_id: 1, fit: ImageFit::Fill, ..Default::default() })
+    }
+
+    fn fill(rgba: u32) -> Fill {
+        Fill {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            opacity: 1.0,
+            paint: Paint::Solid { rgba },
+        }
+    }
+
+    #[test]
+    fn a_substituted_root_shape_drives_the_drawable_count() {
+        let mut pool = ShapesPool::new();
+        let mut base = leaf(1, 0, Kind::Frame);
+        base.fills = vec![fill(0xFF0000FF)];
+        pool.upsert(base.clone());
+        let mut effective = base;
+        effective.fills.push(fill(0x00FF00FF));
+
+        assert_eq!(effective_drawables(&pool, 1), 1);
+        assert_eq!(
+            effective_drawables(
+                &WithSubstitutedShape { inner: &pool, id: 1, shape: &effective },
+                1,
+            ),
+            2,
+        );
     }
 
     // P0 AUDIT FIX #3: `effective_drawables` counted only fills/strokes, so an

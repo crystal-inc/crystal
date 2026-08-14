@@ -1,6 +1,7 @@
 import type { ToolId } from '@/features/editor/core/types/tools';
 import type { ModifierKey } from '@/shared/utils/keyboard';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
+import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 
@@ -13,10 +14,23 @@ export interface Shortcut {
   action?: boolean;
 }
 
+/**
+ * The `SHORTCUT_KEYS` id the instance menu reads the detach hint by.
+ *
+ * Shared with the table entry below rather than spelled out at both ends: the
+ * id is a plain string, so a rename on one side compiles and the menu quietly
+ * renders no hint at all. One constant makes it one edit.
+ */
+export const DETACH_INSTANCE_SHORTCUT_ID = 'detach-instance';
+
 export const SHORTCUTS: Shortcut[] = [
   { key: 'v', tool: 'move', subTool: 'move' },
   { key: 'h', tool: 'move', subTool: 'hand' },
-  { key: 'f', tool: 'frame' },
+  // `subTool` is REQUIRED here, not redundant: without it `useToolShortcuts`
+  // calls plain `setTool('frame')`, which early-returns while the tool is
+  // already 'frame' — so after `s` (Slice, same family) `f` could never get
+  // back to the Frame sub-tool.
+  { key: 'f', tool: 'frame', subTool: 'frame' },
   { key: 's', tool: 'frame', subTool: 'slice' },
   { key: 'r', tool: 'shapes', subTool: 'rect' },
   { key: 'o', tool: 'shapes', subTool: 'ellipse' },
@@ -32,13 +46,18 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'p', modifiers: ['shift'], tool: 'pen', subTool: 'pencil' },
   { key: 'c', tool: 'comment' },
   { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker, action: true },
-  { key: 's', modifiers: ['shift'], tool: 'section' },
+  { key: 's', modifiers: ['shift'], tool: 'frame', subTool: 'section' },
   // Cmd/Ctrl+G WRAPS the selection in a new group (selection becomes children) —
   // NOT an in-place type flip. Cmd/Ctrl+Shift+G ungroups (group is `unwrappable`),
   // mirroring the existing Cmd/Ctrl+Backspace ungroup.
   { key: 'g', modifiers: ['ctrl'], tool: 'move', subTool: 'group', onSelect: () => wrapInContainerFromSelection('group'), action: true },
   { key: 'g', modifiers: ['ctrl', 'shift'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
   { key: 'backspace', modifiers: ['ctrl'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
+  // Detach is a selection action, like wrap/unwrap above — it needs no engine
+  // context, so it belongs in this table rather than the renderer's.
+  // `subTool` is the key SHORTCUT_KEYS indexes by; the instance menu reads its
+  // hint from there so the shortcut and its label have one source.
+  { key: 'b', modifiers: ['ctrl', 'alt'], tool: 'move', subTool: DETACH_INSTANCE_SHORTCUT_ID, onSelect: detachInstanceFromSelection, action: true },
 ];
 
 /** Shortcut display keys indexed by tool/subTool ID — e.g. SHORTCUT_KEYS['rect'] → ['R'] */

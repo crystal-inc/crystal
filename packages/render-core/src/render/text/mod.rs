@@ -17,7 +17,7 @@
 //! every later Part-B task builds on it.
 //!
 //! TWIN INVARIANT: the cached `Paragraph` is a Skia handle, so `CachedText`
-//! lives in the render-side cache (`wasm_api.rs` `RenderState.text_layout`),
+//! lives in the render-side cache (`RenderState.text_layout`),
 //! NEVER in `scene/` (the scene mirror stays Skia-free).
 
 use skia_safe::{textlayout::Paragraph, Color};
@@ -37,6 +37,9 @@ mod textcase;
 mod tests;
 
 pub use layout::{effective_layout_box, layout_text, layout_width};
+pub(crate) use layout::{
+    text_layout_working_bytes, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep,
+};
 pub use paint::{paint_text, paint_text_shadows};
 pub use readback::{caret_rect_for, pm_pos_at_point, selection_rects_for, text_extents};
 pub use snapshot::{serialize_layout_snapshot, LAYOUT_SNAPSHOT_VERSION};
@@ -66,6 +69,127 @@ pub fn override_text_hash(s: &str) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.hash(&mut h);
     h.finish()
+}
+
+/// Stable key for an effective text occurrence. Text content alone is not a
+/// layout identity: instance overrides can change the wrapping box or glyph
+/// stroke without changing `characters`. The pre-pass and paint walk both use
+/// this key, so geometry-only occurrences cannot accidentally reuse base text.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum OccurrenceComponentValuesSource {
+    Shape { owner: u32 },
+    Record { owner: u32, record: u32 },
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum OccurrenceTextSource {
+    Base {
+        node: u32,
+    },
+    Normalized {
+        owner: u32,
+        record: u32,
+    },
+    Component {
+        values: OccurrenceComponentValuesSource,
+        definition: u32,
+    },
+}
+
+/// Collision-safe identity of one effective text layout. The scene revision and
+/// source location identify the exact authored payload; geometry and stroke are
+/// represented by their wire bits rather than a digest.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct OccurrenceTextLayoutKey {
+    pub revision: u64,
+    pub source: OccurrenceTextSource,
+    pub box_w: u32,
+    pub box_h: u32,
+    pub stroke: Option<(u32, u32, u8)>,
+}
+
+impl OccurrenceTextLayoutKey {
+    pub fn new(
+        revision: u64,
+        source: OccurrenceTextSource,
+        box_w: f32,
+        box_h: f32,
+        stroke: Option<TextStroke>,
+    ) -> Self {
+        let stroke = stroke.map(|stroke| {
+            let position = match stroke.position {
+                StrokePosition::Center => 0,
+                StrokePosition::Inside => 1,
+                StrokePosition::Outside => 2,
+            };
+            (stroke.width.to_bits(), stroke.color, position)
+        });
+        Self {
+            revision,
+            source,
+            box_w: box_w.to_bits(),
+            box_h: box_h.to_bits(),
+            stroke,
+        }
+    }
+}
+
+pub(crate) enum TextStrokeSelectionStep {
+    Inspected,
+    Complete(Option<TextStroke>),
+}
+
+pub(crate) struct TextStrokeSelectionCursor {
+    index: usize,
+    selected: Option<TextStroke>,
+    complete: bool,
+}
+
+impl TextStrokeSelectionCursor {
+    pub(crate) fn new() -> Self {
+        Self {
+            index: 0,
+            selected: None,
+            complete: false,
+        }
+    }
+
+    pub(crate) fn advance(
+        &mut self,
+        strokes: &[crate::scene::paint_data::Stroke],
+    ) -> TextStrokeSelectionStep {
+        use crate::scene::paint_data::Paint;
+        if self.complete {
+            return TextStrokeSelectionStep::Complete(self.selected);
+        }
+        let Some(stroke) = strokes.get(self.index) else {
+            self.complete = true;
+            return TextStrokeSelectionStep::Complete(self.selected);
+        };
+        self.index += 1;
+        if stroke.visible && stroke.width > 0.0 {
+            self.selected = match &stroke.paint {
+                Paint::Solid { rgba } => Some(TextStroke {
+                    width: stroke.width,
+                    color: *rgba,
+                    position: stroke.position,
+                }),
+                _ => None,
+            };
+            self.complete = true;
+        }
+        TextStrokeSelectionStep::Inspected
+    }
+}
+
+pub fn text_stroke(strokes: &[crate::scene::paint_data::Stroke]) -> Option<TextStroke> {
+    let mut cursor = TextStrokeSelectionCursor::new();
+    loop {
+        match cursor.advance(strokes) {
+            TextStrokeSelectionStep::Inspected => {}
+            TextStrokeSelectionStep::Complete(stroke) => return stroke,
+        }
+    }
 }
 
 /// CP-D — build the override `TextData` a characters-overridden text node lays out
@@ -276,16 +400,16 @@ pub trait TextLayoutProvider {
     /// paint walk ONLY inside an instance's variant subtree, when a text node's
     /// `characters` ref resolves an override string (`OverrideContext::resolve_text`)
     /// whose `override_text_hash` keys this lookup. A miss falls back to `layout`
-    /// (the node's own base text) — so an un-overridden instance and the snapshot
-    /// path (which never bakes override text) are unaffected. Default `None` keeps
+    /// (the node's own base text) — so an un-overridden instance is unaffected,
+    /// on the tile walk and in the bake alike. Default `None` keeps
     /// `EmptyTextLayoutProvider` + every non-frame provider correct without change.
-    fn layout_override(&self, _node_id: u32, _text_hash: u64) -> Option<&CachedText> {
+    fn layout_override(&self, _node_id: u32, _key: OccurrenceTextLayoutKey) -> Option<&CachedText> {
         None
     }
 }
 
-/// A `TextLayoutProvider` that always misses — for tests / snapshots that don't
-/// drive a layout cache (text in an instance snapshot is deferred).
+/// A `TextLayoutProvider` that always misses — for callers with no layout cache
+/// to offer, which in production is a test surface rather than a paint path.
 pub struct EmptyTextLayoutProvider;
 
 impl TextLayoutProvider for EmptyTextLayoutProvider {

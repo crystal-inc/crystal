@@ -57,7 +57,7 @@ describe('LocalScene invariants (property-based)', () => {
     const graph = createStandaloneSceneGraph();
     const reals: BaseNode[] = [];
     for (let i = 0; i < setup.realCount; i++) {
-      const n = createNode('rect');
+      const n = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(n);
       reals.push(n);
     }
@@ -69,7 +69,7 @@ describe('LocalScene invariants (property-based)', () => {
       try {
         switch (op.kind) {
           case 'addGhost': {
-            const g = createNode('rect');
+            const g = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
             const parent = op.parentSlot >= 0 && op.parentSlot < reals.length ? reals[op.parentSlot]!.id : null;
             local.forOwner('test').addGhost(g, parent);
             ghosts.push(g);
@@ -120,7 +120,7 @@ describe('LocalScene invariants (property-based)', () => {
     const graph = createStandaloneSceneGraph();
     const reals: BaseNode[] = [];
     for (let i = 0; i < setup.realCount; i++) {
-      const n = createNode('rect');
+      const n = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
       graph.addNode(n);
       reals.push(n);
     }
@@ -129,7 +129,7 @@ describe('LocalScene invariants (property-based)', () => {
       try {
         switch (op.kind) {
           case 'addGhost': {
-            const g = createNode('rect');
+            const g = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
             const parent = op.parentSlot >= 0 && op.parentSlot < reals.length ? reals[op.parentSlot]!.id : null;
             local.forOwner('test').addGhost(g, parent);
             break;

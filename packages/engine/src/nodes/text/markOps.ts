@@ -7,6 +7,7 @@ import {
   prosemirrorJSONToYXmlFragment,
 } from 'y-prosemirror';
 import { textSchema } from './schema';
+import { canonicalizeTextFontSize } from './textCreationProperties';
 
 /**
  * Read the active mark of `type` at the current PM selection.
@@ -106,11 +107,18 @@ export function applyMarkToYFragment(
     throw new Error(`applyMarkToYFragment: unknown mark "${markName}"`);
   }
 
+  let canonicalValue = value;
+  if (markName === 'fontSize') {
+    const fontSize = canonicalizeTextFontSize(value);
+    if (fontSize === null) return;
+    canonicalValue = fontSize;
+  }
+
   const json = yXmlFragmentToProsemirrorJSON(yFragment);
   const doc = textSchema.nodeFromJSON(json);
   const range = options.range ?? { from: 0, to: doc.content.size };
   const mark = markSpec.create({
-    value,
+    value: canonicalValue,
     variableRef: options.variableRef ?? null,
   });
   const tr = EditorState.create({ schema: textSchema, doc }).tr.addMark(
@@ -178,7 +186,14 @@ export function applyListKindToYFragment(
 
   // Selection that spans the affected paragraph range; wrapInList /
   // liftListItem both operate on the current selection.
-  const selectionAnchor = TextSelection.create(initialDoc, range.from, range.to);
+  const selectionAnchor =
+    options.range === undefined
+      ? TextSelection.create(
+          initialDoc,
+          Math.min(1, initialDoc.content.size),
+          Math.max(1, initialDoc.content.size - 1),
+        )
+      : TextSelection.create(initialDoc, range.from, range.to);
   let state = EditorState.create({ schema: textSchema, doc: initialDoc, selection: selectionAnchor });
 
   /** Run a PM command on the current state, swap state with the result if

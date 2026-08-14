@@ -220,7 +220,7 @@ class ProjectedNodeWritePort implements ValueSourceWritePort {
   private node: BaseNode;
 
   constructor(node: BaseNode) {
-    this.node = cloneNode(node);
+    this.node = cloneNode(node, 'variant');
   }
 
   getNode(id: string): BaseNode | undefined {

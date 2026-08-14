@@ -3,7 +3,7 @@ import {
   createNativeSceneResourceBundle,
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneResourceBundleV1,
-  type NativeSceneSnapshotV1,
+  type NativeSceneSnapshotV3,
 } from '@repo/engine/serialization';
 /*
  * Hierarchy and component dependency closure is owned by the native snapshot
@@ -79,9 +79,11 @@ export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   image: 'image',
   path: 'none',
   exportSettings: 'none',
-  component: 'none',
   componentSet: 'component-reference',
+  componentVariant: 'component-reference',
+  componentLayer: 'component-reference',
   instance: 'component-reference',
+  instanceOverrides: 'component-reference',
   componentPropertyDefs: 'component-reference',
   componentPropertyRefs: 'component-reference',
   componentProperties: 'component-reference',
@@ -240,7 +242,7 @@ function addVariableReference(
 }
 
 function scanNodeVariableSources(
-  node: NativeSceneSnapshotV1['nodes'][number],
+  node: NativeSceneSnapshotV3['nodes'][number],
   references: VariableReferenceV1[],
   identities: VariableReferenceIdentityIndexV1,
 ): void {
@@ -370,7 +372,7 @@ function imageHeight(image: SelectedImageResourceV1): number {
 }
 
 function collectSceneResourcesWithOwnership(
-  snapshot: NativeSceneSnapshotV1,
+  snapshot: NativeSceneSnapshotV3,
   bundle: NativeSceneResourceBundleV1,
   selection: CandidateRenderRootSelectionV1,
   ownership: CollectionOwnershipV1,
@@ -774,7 +776,7 @@ function collectSceneResourcesWithOwnership(
 }
 
 export function collectSceneResources(
-  snapshot: NativeSceneSnapshotV1,
+  snapshot: NativeSceneSnapshotV3,
   bundle: NativeSceneResourceBundleV1,
   selection: CandidateRenderRootSelectionV1,
 ): CollectedSceneResourcesV1 {
@@ -788,7 +790,7 @@ export function collectSceneResources(
 
 /** Internal path for a bundle freshly owned and deep-frozen by the native codec. */
 export function collectOwnedSceneResources(
-  snapshot: NativeSceneSnapshotV1,
+  snapshot: NativeSceneSnapshotV3,
   bundle: NativeSceneResourceBundleV1,
   selection: CandidateRenderRootSelectionV1,
 ): CollectedSceneResourcesV1 {

@@ -5,6 +5,7 @@
 // via `use super::*`.
 
 mod component_props;
+mod instance_overrides;
 mod sections;
 mod validation;
 
@@ -76,7 +77,7 @@ impl CoreSpec {
     }
 }
 
-/// Build the fixed 64-byte CORE block from a spec via the generated offsets.
+/// Build the fixed `UPSERT_CORE_SIZE`-byte CORE block via generated offsets.
 fn core_bytes(spec: &CoreSpec) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&spec.id.to_le_bytes());
@@ -151,6 +152,18 @@ fn fill_linear_bytes(opacity: f32, stops: &[(f32, u32)], angle: f32) -> Vec<u8> 
     }
     b.extend_from_slice(&angle.to_le_bytes());
     b.push(0); // hasTransform = 0 (axis-aligned)
+    b
+}
+
+/// One FILL item with an image paint (8 B header + kind + 8 B ImageRef).
+fn fill_image_bytes(asset_id: u32, fit: u8) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.push(1); // visible
+    b.push(BLEND_NORMAL);
+    b.extend_from_slice(&[0u8; 2]); // pad
+    b.extend_from_slice(&1f32.to_le_bytes());
+    b.push(6); // PAINT_IMAGE
+    b.extend_from_slice(&image_section(asset_id, fit));
     b
 }
 
@@ -295,10 +308,7 @@ fn component_prop_refs(visible: u32, characters: u32, main_component: u32) -> Ve
 /// A full INSTANCE componentProps section (CP-E): the refs prefix (u32×3, a
 /// nested instance's `mainComponent` binding — `0,0,0` for an outer instance)
 /// followed by the values portion.
-fn instance_component_props(
-    refs: (u32, u32, u32),
-    values: &[(u32, u8, Vec<u8>)],
-) -> Vec<u8> {
+fn instance_component_props(refs: (u32, u32, u32), values: &[(u32, u8, Vec<u8>)]) -> Vec<u8> {
     let mut b = component_prop_refs(refs.0, refs.1, refs.2);
     b.extend_from_slice(&component_props_values(values));
     b

@@ -125,7 +125,7 @@ impl DetachedHost for RenderHost {
         flags: u8,
     ) -> Result<(), String> {
         host_dead(RenderHost::register_font(
-            self, id, bytes, weight, style, flags,
+            self, id, id, bytes, weight, style, flags,
         ))
     }
 

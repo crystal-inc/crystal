@@ -1,41 +1,44 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { WorkspaceTesting } from '@repo/workspace/testing'
-import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc'
-import { useSceneStore } from '@/features/editor/core/stores/scene'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createTestNode } from '@repo/engine/testing'
 import { updateNode } from '@/features/editor/core/operations/updateNode'
 import { replaceCollectionItems } from '@/features/editor/core/operations/replaceCollectionItems'
+import { openEditorDoc } from '../../../_editorDoc'
+
+const cleanups: Array<() => void> = []
+
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+})
 
 describe('canonical plugin write operations', () => {
-  const graph = {
-    getNode: vi.fn(),
-    updateNode: vi.fn(),
-    replaceCollectionItems: vi.fn(),
-  }
+  it('renames one node', async () => {
+    const { doc, graph, cleanup } = await openEditorDoc('plugin-rename')
+    cleanups.push(cleanup)
+    await doc.atomic('seed', () => {
+      graph.addNode({ ...createTestNode('rect'), id: 'node', name: 'Original' })
+    })
 
-  beforeEach(async () => {
-    vi.clearAllMocks()
-    graph.getNode.mockReturnValue({ id: 'node', type: 'rect' })
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` })
-    setCurrentDoc(doc)
-    useSceneStore.setState({ graph } as never)
-  })
-
-  it('renames one node through SceneGraph.updateNode', async () => {
     const result = await updateNode({ nodeId: 'node', patch: { name: 'Renamed' } })
 
     expect(result.ok).toBe(true)
-    expect(graph.updateNode).toHaveBeenCalledWith('node', { name: 'Renamed' })
+    expect(graph.getNode('node')!.name).toBe('Renamed')
   })
 
-  it('replaces a complete typed collection through SceneGraph.replaceCollectionItems', async () => {
+  it('replaces a complete typed collection', async () => {
+    const { doc, graph, cleanup } = await openEditorDoc('plugin-collection')
+    cleanups.push(cleanup)
+    await doc.atomic('seed', () => {
+      graph.addNode({ ...createTestNode('rect'), id: 'node' })
+    })
     const fills = [{
       paint: { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } },
       opacity: 1,
       visible: true,
     }]
+
     const result = await replaceCollectionItems({ nodeId: 'node', collection: 'fills', items: fills })
 
     expect(result.ok).toBe(true)
-    expect(graph.replaceCollectionItems).toHaveBeenCalledWith('node', 'fills', fills)
+    expect(graph.getNode('node')!.components.fills!.fills).toEqual(fills)
   })
 })

@@ -1,23 +1,29 @@
-import { getParentingConfig, type NodeComponents } from "@repo/engine/nodes";
-import type { LayoutConfig } from "@repo/engine/layout";
+import { getParentingConfig, type NodeComponents } from '@repo/engine/nodes';
+import {
+  EditIntentRejectedError,
+  editIntentKey,
+  planEditIntents,
+  type LayoutEditIntent,
+} from '@repo/engine/operations';
 import type {
+  ComponentIndexReader,
   LocalScene,
   OverlayOwner,
   OwnedLocalScene,
   SceneGraphLike,
-} from "@repo/engine/scene";
-import type { NodeComponentOverride } from "../core/PresenceProvider";
-import type { CanvasStateProvider } from "../types";
-import type { DirtyFlags } from "../types";
-import type { SharedEngineContext } from "../core/EnginePlugin";
-import type { EngineSystem } from "./SystemLayer";
+} from '@repo/engine/scene';
+import type { CanvasStateProvider } from '../types';
+import type { DirtyFlags } from '../types';
+import type { SharedEngineContext } from '../core/EnginePlugin';
+import type { EngineSystem } from './SystemLayer';
 import {
   LiveEditSession,
   type LiveEditProjection,
-} from "../interactions/LiveEditSession";
-import { committedConstraintSizeToken } from "../interactions/constraintCommitCoordinator";
-import { DEFAULT_GEOMETRY_STAGES } from "./sceneGeometry/defaultStages";
-import type { GeometryProjectionEnvironment } from "../geometry-projection/environment";
+} from '../interactions/LiveEditSession';
+import { committedConstraintSizeToken } from '../interactions/constraintCommitCoordinator';
+import { projectPlannedEditIntents } from '../interactions/projectPlannedEditIntents';
+import { DEFAULT_GEOMETRY_STAGES } from './sceneGeometry/defaultStages';
+import type { GeometryProjectionEnvironment } from '../geometry-projection/environment';
 import {
   collectGeometryInvalidation,
   geometryPlansEqual,
@@ -27,7 +33,7 @@ import {
   mergeGeometryPlans,
   patchedGeometryRead,
   writeGeometryPlan,
-} from "./sceneGeometry/readPlan";
+} from './sceneGeometry/readPlan';
 import type {
   GeometryProjectionDiagnostic,
   GeometryProjectionOptions,
@@ -36,7 +42,7 @@ import type {
   GeometrySize,
   GeometryStage,
   SceneGeometryPlan,
-} from "./sceneGeometry/types";
+} from './sceneGeometry/types';
 
 export type {
   GeometryProjectionDiagnostic,
@@ -47,9 +53,9 @@ export type {
   GeometryStage,
   GeometryStageContext,
   SceneGeometryPlan,
-} from "./sceneGeometry/types";
+} from './sceneGeometry/types';
 
-const ALL_SENTINEL = "__all__";
+const ALL_SENTINEL = '__all__';
 
 /** Pure coordinator for geometry derived from an effective scene read. */
 export class SceneGeometryProjection {
@@ -100,6 +106,7 @@ export class SceneGeometryProjection {
           affectedIds,
           previousContainerSizes,
           environment: this.environment,
+          activeTextCreationProperties: options.activeTextCreationProperties,
         });
         patches = mergeDesiredGeometry(read, patches, desired);
         if (!geometryPlansEqual(beforeStage, patches))
@@ -115,7 +122,7 @@ export class SceneGeometryProjection {
       passes,
       diagnostics: [
         {
-          kind: "non-convergence",
+          kind: 'non-convergence',
           passes,
           stages: changingStages,
           affectedIds: [...affectedIds].sort(
@@ -129,7 +136,7 @@ export class SceneGeometryProjection {
 
 /** The sole production writer for derived scene geometry. */
 export class SceneGeometrySystem implements EngineSystem {
-  readonly name = "sceneGeometry";
+  readonly name = 'sceneGeometry';
   private context!: SharedEngineContext;
   private readonly projection: SceneGeometryProjection;
   private graph: SceneGraphLike | null = null;
@@ -167,9 +174,18 @@ export class SceneGeometrySystem implements EngineSystem {
     }
     const invalidatedIds =
       !dirty || dirty.nodes.has(ALL_SENTINEL) ? undefined : [...dirty.nodes];
+    const editingNodeId = this.context.state.getEditingState().nodeId;
     const result = this.projection.project(graphGeometryRead(graph), {
       invalidatedIds,
       previousContainerSizes: previousSizes,
+      ...(editingNodeId
+        ? {
+            activeTextCreationProperties: {
+              nodeId: editingNodeId,
+              value: this.context.state.getCreationProperties('text'),
+            },
+          }
+        : {}),
     });
     this.diagnostics = result.diagnostics;
 
@@ -231,42 +247,38 @@ export class SceneGeometrySystem implements EngineSystem {
   }
 }
 
-export interface LayoutLiveEditUpdate {
-  readonly id: string;
-  readonly layout: Partial<LayoutConfig>;
-  readonly detachSourceKeys?: readonly string[];
-}
-
-interface LayoutLiveEditIntent {
-  readonly updates: readonly LayoutLiveEditUpdate[];
+interface LayoutEditRead {
+  readonly pageId: string;
+  readonly graph: SceneGraphLike;
+  readonly components: ComponentIndexReader;
 }
 
 interface LayoutCommitPlan {
   readonly overrides: SceneGeometryPlan;
+  readonly sourcePlanCount: number;
 }
 
 class LayoutLiveEditProjection implements LiveEditProjection<
-  LayoutLiveEditIntent,
+  readonly LayoutEditIntent[],
   undefined,
-  SceneGraphLike,
+  LayoutEditRead,
   LayoutCommitPlan,
   SceneGraphLike
 > {
   private readonly localScene: LocalScene;
-  private readonly geometryOwner = Symbol("scene-geometry-projection");
+  private readonly readLatest: () => LayoutEditRead;
+  private readonly geometryOwner = Symbol('scene-geometry-projection');
   private readonly geometry = new SceneGeometryProjection();
   private sourceOwner: OverlayOwner | null = null;
   private source: OwnedLocalScene | null = null;
   private derived: OwnedLocalScene | null = null;
-  private readonly updates = new Map<
-    string,
-    { layout: Partial<LayoutConfig>; detachSourceKeys: Set<string> }
-  >();
+  private readonly intentsByKey = new Map<string, LayoutEditIntent>();
   private sourceIds = new Set<string>();
   private derivedIds = new Set<string>();
 
-  constructor(localScene: LocalScene) {
+  constructor(localScene: LocalScene, readLatest: () => LayoutEditRead) {
     this.localScene = localScene;
+    this.readLatest = readLatest;
   }
 
   capture(): undefined {
@@ -279,55 +291,65 @@ class LayoutLiveEditProjection implements LiveEditProjection<
     this.derived = this.localScene.forOwner(this.geometryOwner);
   }
 
-  preview(_owner: OverlayOwner, intent: LayoutLiveEditIntent): void {
-    for (const update of intent.updates) {
-      const current = this.updates.get(update.id) ?? {
-        layout: {},
-        detachSourceKeys: new Set<string>(),
-      };
-      Object.assign(current.layout, update.layout);
-      for (const key of update.detachSourceKeys ?? [])
-        current.detachSourceKeys.add(key);
-      this.updates.set(update.id, current);
+  preview(_owner: OverlayOwner, intents: readonly LayoutEditIntent[]): void {
+    const next = new Map(this.intentsByKey);
+    for (const intent of intents) {
+      next.set(editIntentKey(intent), intent);
     }
-    this.refresh();
+    this.buildSourcePlan(this.readLatest(), [...next.values()]);
+    this.intentsByKey.clear();
+    for (const [key, intent] of next) this.intentsByKey.set(key, intent);
+    this.refresh(true);
   }
 
-  refresh(): boolean {
+  refresh(rejectInvalid = false): boolean {
     if (
       !this.sourceOwner ||
       !this.source ||
       !this.derived ||
-      this.updates.size === 0
+      this.intentsByKey.size === 0
     )
       return false;
-    const sourcePlan = this.buildSourcePlan(
-      localGeometryRead(this.localScene, this.sourceOwner),
-    );
-    this.applyPreview(this.source, this.sourceIds, sourcePlan);
+    let source: ReturnType<LayoutLiveEditProjection['buildSourcePlan']>;
+    try {
+      source = this.buildSourcePlan(this.readLatest());
+    } catch (error) {
+      if (rejectInvalid || !(error instanceof EditIntentRejectedError)) {
+        throw error;
+      }
+      return false;
+    }
+    this.applyPreview(this.source, this.sourceIds, source.patches);
     const derived = this.geometry.project(
       localGeometryRead(this.localScene, this.geometryOwner),
-      { invalidatedIds: [...this.updates.keys()] },
+      { invalidatedIds: source.affectedNodeIds },
     );
     if (derived.diagnostics.length > 0) return false;
     this.applyPreview(this.derived, this.derivedIds, derived.patches);
-    return sourcePlan.size > 0;
+    return source.planCount > 0;
   }
 
   prepareCommit(
-    _intent: LayoutLiveEditIntent,
+    _intent: readonly LayoutEditIntent[],
     _snapshot: undefined,
-    latest: SceneGraphLike,
+    latest: LayoutEditRead,
   ): LayoutCommitPlan {
-    const sourcePlan = this.buildSourcePlan(graphGeometryRead(latest));
+    const source = this.buildSourcePlan(latest);
     const geometry = this.geometry.project(
-      patchedGeometryRead(graphGeometryRead(latest), sourcePlan),
-      { invalidatedIds: [...this.updates.keys()] },
+      patchedGeometryRead(graphGeometryRead(latest.graph), source.patches),
+      { invalidatedIds: source.affectedNodeIds },
     );
     if (geometry.diagnostics.length > 0) {
-      throw new Error("Scene geometry projection did not converge");
+      throw new Error('Scene geometry projection did not converge');
     }
-    return { overrides: mergeGeometryPlans(sourcePlan, geometry.patches) };
+    return {
+      overrides: mergeGeometryPlans(source.patches, geometry.patches),
+      sourcePlanCount: source.planCount,
+    };
+  }
+
+  shouldCommit(plan: LayoutCommitPlan): boolean {
+    return plan.sourcePlanCount > 0;
   }
 
   applyCommit(plan: LayoutCommitPlan, graph: SceneGraphLike): void {
@@ -342,28 +364,31 @@ class LayoutLiveEditProjection implements LiveEditProjection<
     this.sourceOwner = null;
     this.sourceIds.clear();
     this.derivedIds.clear();
-    this.updates.clear();
+    this.intentsByKey.clear();
   }
 
   private buildSourcePlan(
-    read: GeometryReadView,
-  ): Map<string, NodeComponentOverride> {
-    const plan = new Map<string, NodeComponentOverride>();
-    for (const [id, update] of this.updates) {
-      const node = read.getNode(id);
-      const currentLayout = node?.components.children?.layout;
-      if (!node || !currentLayout) continue;
-      const patch: NodeComponentOverride = {
-        children: { layout: { ...currentLayout, ...update.layout } },
-      };
-      if (update.detachSourceKeys.size > 0) {
-        const sources = { ...node.components.valueSources?.sources };
-        for (const key of update.detachSourceKeys) delete sources[key];
-        patch.valueSources = { sources };
-      }
-      plan.set(id, patch);
+    read: LayoutEditRead,
+    intents: readonly LayoutEditIntent[] = [...this.intentsByKey.values()],
+  ): {
+    readonly patches: SceneGeometryPlan;
+    readonly affectedNodeIds: readonly string[];
+    readonly planCount: number;
+  } {
+    const result = planEditIntents(read, intents);
+    if (!result.ok) {
+      throw new EditIntentRejectedError(result.intent, result.decision);
     }
-    return plan;
+    const affectedNodeIds = new Set<string>();
+    for (const plan of result.plans) {
+      if ('nodeId' in plan.write) affectedNodeIds.add(plan.write.nodeId);
+      if ('instanceId' in plan.write) affectedNodeIds.add(plan.write.instanceId);
+    }
+    return {
+      patches: projectPlannedEditIntents(result.plans),
+      affectedNodeIds: [...affectedNodeIds],
+      planCount: result.plans.length,
+    };
   }
 
   private applyPreview(
@@ -387,9 +412,9 @@ export class LayoutLiveEditSession {
   private readonly state: CanvasStateProvider;
   private unsubscribe: (() => void) | null = null;
   private readonly session: LiveEditSession<
-    LayoutLiveEditIntent,
+    readonly LayoutEditIntent[],
     undefined,
-    SceneGraphLike,
+    LayoutEditRead,
     LayoutCommitPlan,
     SceneGraphLike
   >;
@@ -400,11 +425,19 @@ export class LayoutLiveEditSession {
     readonly owner?: OverlayOwner;
   }) {
     this.state = options.state;
-    this.projection = new LayoutLiveEditProjection(options.localScene);
+    const readLatest = (): LayoutEditRead => ({
+      pageId: options.state.getActivePageId(),
+      graph: options.state.getGraph(),
+      components: options.state.getComponentIndex(),
+    });
+    this.projection = new LayoutLiveEditProjection(
+      options.localScene,
+      readLatest,
+    );
     this.session = new LiveEditSession({
-      owner: options.owner ?? Symbol("layout-live-edit"),
+      owner: options.owner ?? Symbol('layout-live-edit'),
       projection: this.projection,
-      readLatest: () => options.state.getGraph(),
+      readLatest,
       getCommitIdentity: () => options.state.getGraph(),
       runAction: (label, action) => options.state.commit(label, action),
     });
@@ -417,8 +450,8 @@ export class LayoutLiveEditSession {
         if (!this.projection.refresh()) this.cancel();
       }) ?? null;
   }
-  preview(updates: readonly LayoutLiveEditUpdate[]): void {
-    this.session.preview({ updates });
+  preview(intents: readonly LayoutEditIntent[]): void {
+    this.session.preview(intents);
   }
   commit(label: string): Promise<void> {
     this.stopObserving();

@@ -52,8 +52,8 @@ describe("candidate-patch placement", () => {
       // under it must be refused even though authority permits touching it.
       seedBaseNode(page, "base-instance", (node) => {
         node.components.instance = {
-          mainComponentId: "some-set",
-          activeVariantId: "some-variant",
+          componentSetId: "some-set",
+          variantId: "some-variant",
         };
       });
 

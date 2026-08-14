@@ -1,0 +1,139 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { SelectionHandler } from '@repo/renderer';
+import { createTestNode } from '@repo/engine/testing';
+import { WorldTransformCache, type Point } from '@repo/engine/geometry';
+import { nodeSceneTargets } from '@repo/engine/scene';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import {
+  interactionContext,
+  pointer,
+  rotatePoint,
+} from './_stateProviderInteractionDomFixtures';
+
+afterEach(() => {
+  setCurrentDoc(null);
+  useActivePageStore.getState().setActivePageId(null);
+  useSelectionStore.getState().clearSelection();
+});
+
+describe('CanvasStateProvider transform notifications — real canvas gestures', () => {
+  it('publishes one final graph snapshot for a multi-member rotation', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'state-provider-rotate',
+    });
+    const page = doc.getPages()[0]!;
+    page.sceneGraph.batchUpdate(() => {
+      page.sceneGraph.addNode({
+        ...createTestNode('rect', {
+          transform: { x: 0, y: 0, width: 100, height: 60 },
+        }),
+        id: 'left',
+      });
+      page.sceneGraph.addNode({
+        ...createTestNode('rect', {
+          transform: { x: 220, y: 90, width: 80, height: 140 },
+        }),
+        id: 'lower-right',
+      });
+    });
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    setCurrentDoc(doc);
+    useActivePageStore.getState().setActivePageId(page.id);
+    useSelectionStore
+      .getState()
+      .setSelection(nodeSceneTargets(['left', 'lower-right']));
+    const state = createStateProvider();
+    const context = interactionContext(
+      state,
+      page.sceneGraph,
+      new WorldTransformCache(),
+    );
+    const handler = new SelectionHandler();
+    handler.init(context);
+    const transformInteraction = (
+      handler as unknown as {
+        transformInteraction: {
+          state: { rotatePivot: Point | null } | null;
+          hitTestSelectionHandles(
+            x: number,
+            y: number,
+          ): {
+            geometry: {
+              corners: Array<{
+                pos: Point;
+                outX: number;
+                outY: number;
+              }>;
+            };
+          };
+        };
+      }
+    ).transformInteraction;
+    const rotationControl = (): Point => {
+      const corner = transformInteraction.hitTestSelectionHandles(
+        Number.NEGATIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+      ).geometry.corners[0];
+      if (!corner) throw new Error('selection has no rotation corner');
+      return {
+        x: corner.pos.x + corner.outX * 8,
+        y: corner.pos.y + corner.outY * 8,
+      };
+    };
+    const firstControl = rotationControl();
+    const notifications: number[][] = [];
+    const unsubscribe = state.subscribe(() => {
+      const rotations = ['left', 'lower-right'].map(
+        (id) => page.sceneGraph.getNode(id)!.components.transform.rotation,
+      );
+      if (rotations.some((rotation) => rotation !== 0)) {
+        notifications.push(rotations);
+      }
+    });
+
+    handler.onPointerDown(pointer('pointerdown', firstControl), context.canvas);
+    const stablePivot = structuredClone(
+      transformInteraction.state?.rotatePivot,
+    );
+    if (!stablePivot) throw new Error('rotation did not capture a pivot');
+    const firstTarget = rotatePoint(firstControl, stablePivot, 37);
+    handler.onPointerMove(pointer('pointermove', firstTarget), context.canvas);
+    await handler.onPointerUp(
+      pointer('pointerup', firstTarget),
+      context.canvas,
+    );
+    unsubscribe();
+
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]![0]).not.toBe(0);
+    expect(notifications[0]![1]).toBeCloseTo(notifications[0]![0]!, 9);
+
+    const secondControl = rotationControl();
+    handler.onPointerDown(
+      pointer('pointerdown', secondControl),
+      context.canvas,
+    );
+    expect(transformInteraction.state?.rotatePivot?.x).toBeCloseTo(
+      stablePivot.x,
+      9,
+    );
+    expect(transformInteraction.state?.rotatePivot?.y).toBeCloseTo(
+      stablePivot.y,
+      9,
+    );
+    await handler.onPointerUp(
+      pointer('pointercancel', secondControl),
+      context.canvas,
+    );
+
+    handler.destroy();
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+});

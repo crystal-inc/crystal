@@ -14,19 +14,33 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as layoutGridsChromeModule from '../../../src/render-core/chrome/collectLayoutGridsChrome';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
-import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode, type NodeComponents } from '@repo/engine/nodes';
+import {
+  LocalScene,
+  type ComponentIndexReader,
+  type SceneGraph,
+} from '@repo/engine/scene';
+import {
+  createTestNode,
+  createStandaloneSceneGraph,
+} from '@repo/engine/testing';
+import type { NodeComponents } from '@repo/engine/nodes';
 import type { SnapLine } from '@repo/engine/snapping';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import type { DirtyFlags } from '../../../src/types';
-import type { PresenceProvider } from '../../../src/core/PresenceProvider';
+import type {
+  GesturePresence,
+  PresenceProvider,
+} from '../../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../../src/types';
 import type { MarqueeState } from '../../../src/interactions/gestures/MarqueeInteraction';
 import type { PenPreviewState } from '../../../src/render-core/chrome/penChromeTypes';
 import { ChromeProducer } from '../../../src/render-core/chrome/ChromeProducer';
+import { nodeSelection } from '../../_sceneSelection';
 import { FULL_DETAIL } from '../../../src/core/lod';
-import { CONTAINER_LABEL_COLOR_LIGHT, CONTAINER_LABEL_GAP_PX } from '../../../src/config';
+import {
+  CONTAINER_LABEL_COLOR_LIGHT,
+  CONTAINER_LABEL_GAP_PX,
+} from '../../../src/config';
 import { computeContainerLabelLayout } from '../../../src/rendering/helpers/containerLabelLayout';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 
@@ -38,18 +52,31 @@ interface Plugins {
 
 interface ContextOptions {
   graph?: SceneGraph;
+  componentIndex?: ComponentIndexReader;
   selectedIds?: Set<string>;
   hoveredId?: string | null;
   lodFlags?: SharedEngineContext['lodFlags'];
   /** A live viewport getter so a test can mutate pan / scale between builds. */
   getViewport?: () => { x: number; y: number; scale: number };
+  localPresence?: GesturePresence | null;
 }
 
-function makeContext(plugins: Plugins = {}, opts: ContextOptions = {}): SharedEngineContext {
+const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
+  resolveComponentSet: () => undefined,
+  getComponentSet: () => undefined,
+  getVariant: () => undefined,
+  getVariantLayer: () => undefined,
+  getInstances: () => [],
+};
+
+function makeContext(
+  plugins: Plugins = {},
+  opts: ContextOptions = {},
+): SharedEngineContext {
   const graph = opts.graph ?? createStandaloneSceneGraph();
 
   const presence: PresenceProvider = {
-    getLocalPresence: () => null,
+    getLocalPresence: () => opts.localPresence ?? null,
     getRemotePresences: () => new Map(),
     setLocalPresence: () => {},
     subscribe: () => () => {},
@@ -57,14 +84,12 @@ function makeContext(plugins: Plugins = {}, opts: ContextOptions = {}): SharedEn
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds: opts.selectedIds ?? new Set<string>(),
-      hoveredId: opts.hoveredId ?? null,
-      dropTargetFrameId: null,
-    }),
+    getActivePageId: () => 'page',
+    getComponentIndex: () => opts.componentIndex ?? EMPTY_COMPONENT_INDEX,
+    getSelection: () => nodeSelection(opts.selectedIds, opts.hoveredId ?? null),
     getViewport: opts.getViewport ?? (() => ({ x: 0, y: 0, scale: 1 })),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
-    getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff, primaryColor: 0xff00ffff }),
+    getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
     getEditingPathId: () => null,
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;
@@ -80,7 +105,11 @@ function makeContext(plugins: Plugins = {}, opts: ContextOptions = {}): SharedEn
     state,
     presence,
     keyboard: {} as never,
-    dirtyTracker: { flush: () => ({}) as never, markAll: () => {}, markNode: () => {} },
+    dirtyTracker: {
+      flush: () => ({}) as never,
+      markAll: () => {},
+      markNode: () => {},
+    },
     getPlugin: <T>(name: string): T | undefined => {
       if (name === 'selection') return selection as unknown as T;
       if (name === 'snap') return snap as unknown as T;
@@ -107,7 +136,9 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
 
   it('includes the marquee rect (min corner + abs size) from the active marquee', () => {
     const chrome = new ChromeProducer(
-      makeContext({ marquee: { startX: 50, startY: 80, currentX: 10, currentY: 20 } }),
+      makeContext({
+        marquee: { startX: 50, startY: 80, currentX: 10, currentY: 20 },
+      }),
     ).build();
     // start (50,80) → current (10,20): normalized to top-left (10,20), size (40,60).
     expect(chrome.marquee).toEqual({ x: 10, y: 20, w: 40, h: 60 });
@@ -118,7 +149,9 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
       { axis: 'x', value: 100, sourceId: 's1' },
       { axis: 'y', value: 250, sourceId: 's2' },
     ];
-    const chrome = new ChromeProducer(makeContext({ snapGuides: guides })).build();
+    const chrome = new ChromeProducer(
+      makeContext({ snapGuides: guides }),
+    ).build();
     expect(chrome.snapLines).toEqual([
       { axis: 0, value: 100 },
       { axis: 1, value: 250 },
@@ -129,7 +162,13 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
     const pen: PenPreviewState = {
       vertices: [
         { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
-        { x: 40, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+        {
+          x: 40,
+          y: 0,
+          handleIn: null,
+          handleOut: null,
+          vertexType: 'straight',
+        },
       ],
       completedSubPaths: [],
       cursorWorld: { x: 80, y: 30 },
@@ -141,6 +180,278 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
     // One rubber-band guide: last vertex (40,0) → cursor (80,30).
     const rubber = chrome.penGuides.find((g) => g.isRubberBand);
     expect(rubber).toMatchObject({ x1: 40, y1: 0, x2: 80, y2: 30 });
+  });
+});
+
+describe('ChromeProducer — persistent Component Set outlines', () => {
+  function addComponentSet(graph: SceneGraph, variantCount: number) {
+    const set = createTestNode('frame', {
+      transform: { x: 10, y: 20, width: 300, height: 180, rotation: 0 },
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+    });
+    graph.addNode(set);
+    for (let index = 0; index < variantCount; index++) {
+      const variant = createTestNode('frame', {
+        componentVariant: { coordinates: {} },
+      });
+      graph.addNode(variant, set.id);
+      if (index === 0) {
+        graph.updateComponent(set.id, 'componentSet', {
+          defaultVariantId: variant.id,
+        });
+      }
+    }
+    return set;
+  }
+
+  it('emits a rectangular wrapper only when a Component Set has at least two variants', () => {
+    const oneVariantGraph = createStandaloneSceneGraph();
+    addComponentSet(oneVariantGraph, 1);
+    expect(
+      new ChromeProducer(makeContext({}, { graph: oneVariantGraph })).build()
+        .componentSetOutlines,
+    ).toEqual([]);
+
+    const twoVariantGraph = createStandaloneSceneGraph();
+    const set = addComponentSet(twoVariantGraph, 2);
+    expect(
+      new ChromeProducer(makeContext({}, { graph: twoVariantGraph })).build()
+        .componentSetOutlines,
+    ).toEqual([{ x: 10, y: 20, w: 300, h: 180 }]);
+
+    twoVariantGraph.removeNode(twoVariantGraph.getChildIds(set.id)[1]!);
+    expect(
+      new ChromeProducer(makeContext({}, { graph: twoVariantGraph })).build()
+        .componentSetOutlines,
+    ).toEqual([]);
+  });
+
+  it('projects a Component Set wrapper through its live transform override', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = addComponentSet(graph, 2);
+    const localPresence: GesturePresence = {
+      gestureId: 'component-set-live-resize',
+      kind: 'resize',
+      nodeIds: [set.id],
+      overrides: new Map([
+        [
+          set.id,
+          {
+            transform: {
+              ...set.components.transform,
+              x: 110,
+              y: 220,
+              width: 450,
+              height: 270,
+            },
+          },
+        ],
+      ]),
+    };
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, localPresence }),
+    ).build();
+
+    expect(chrome.componentSetOutlines).toEqual([
+      { x: 110, y: 220, w: 450, h: 270 },
+    ]);
+  });
+
+  it('invalidates the committed Component Set wrapper cache on a live presence frame', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = addComponentSet(graph, 2);
+    const opts: ContextOptions = { graph, localPresence: null };
+    const producer = new ChromeProducer(makeContext({}, opts));
+
+    expect(producer.build(emptyDirty()).componentSetOutlines).toEqual([
+      { x: 10, y: 20, w: 300, h: 180 },
+    ]);
+
+    opts.localPresence = {
+      gestureId: 'component-set-cached-live-resize',
+      kind: 'resize',
+      nodeIds: [set.id],
+      overrides: new Map([
+        [
+          set.id,
+          {
+            transform: {
+              ...set.components.transform,
+              x: 110,
+              y: 220,
+              width: 450,
+              height: 270,
+            },
+          },
+        ],
+      ]),
+    };
+
+    expect(
+      producer.build({ ...emptyDirty(), isEmpty: false, presence: true })
+        .componentSetOutlines,
+    ).toEqual([{ x: 110, y: 220, w: 450, h: 270 }]);
+  });
+
+  it('projects the auto-fit wrapper from a variant live drag before commit', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = addComponentSet(graph, 2);
+    const [firstId, secondId] = graph.getChildIds(set.id);
+    graph.updateComponent(firstId!, 'transform', {
+      x: 20,
+      y: 20,
+      width: 100,
+      height: 80,
+      rotation: 0,
+    });
+    graph.updateComponent(secondId!, 'transform', {
+      x: 160,
+      y: 20,
+      width: 100,
+      height: 80,
+      rotation: 0,
+    });
+    graph.updateComponent(set.id, 'transform', {
+      x: 10,
+      y: 20,
+      width: 280,
+      height: 120,
+      rotation: 0,
+    });
+
+    const second = graph.getNode(secondId!)!;
+    const localPresence: GesturePresence = {
+      gestureId: 'component-set-variant-live-drag',
+      kind: 'drag',
+      nodeIds: [second.id],
+      overrides: new Map([
+        [
+          second.id,
+          {
+            transform: {
+              ...second.components.transform,
+              // World x/y: move the second variant +100 along the set's X axis.
+              x: 270,
+              y: 40,
+            },
+          },
+        ],
+      ]),
+    };
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, localPresence }),
+    ).build();
+
+    // The committed auto-fit pass will grow the wrapper from 280 to 380.
+    // Live chrome must already show that final box, without a pointerup jump.
+    expect(chrome.componentSetOutlines).toEqual([
+      { x: 10, y: 20, w: 380, h: 120 },
+    ]);
+  });
+
+  it('fails the live auto-fit wrapper closed when any variant transform is non-finite', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = addComponentSet(graph, 2);
+    const [firstId] = graph.getChildIds(set.id);
+    const first = graph.getNode(firstId!)!;
+    const localPresence: GesturePresence = {
+      gestureId: 'component-set-invalid-variant-live-drag',
+      kind: 'drag',
+      nodeIds: [first.id],
+      overrides: new Map([
+        [
+          first.id,
+          {
+            transform: {
+              ...first.components.transform,
+              x: Number.POSITIVE_INFINITY,
+              y: first.components.transform.y,
+            },
+          },
+        ],
+      ]),
+    };
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, localPresence }),
+    ).build();
+
+    expect(chrome.componentSetOutlines).toEqual([]);
+  });
+
+  it('keeps auto-fit stable when a live drag carries the set and its variants together', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = addComponentSet(graph, 2);
+    const [firstId, secondId] = graph.getChildIds(set.id);
+    graph.updateComponent(firstId!, 'transform', {
+      x: 20,
+      y: 20,
+      width: 100,
+      height: 80,
+      rotation: 0,
+    });
+    graph.updateComponent(secondId!, 'transform', {
+      x: 160,
+      y: 20,
+      width: 100,
+      height: 80,
+      rotation: 0,
+    });
+    graph.updateComponent(set.id, 'transform', {
+      x: 10,
+      y: 20,
+      width: 280,
+      height: 120,
+      rotation: 0,
+    });
+
+    const localPresence: GesturePresence = {
+      gestureId: 'component-set-carried-live-drag',
+      kind: 'drag',
+      nodeIds: [set.id, firstId!, secondId!],
+      overrides: new Map([
+        [
+          set.id,
+          {
+            transform: {
+              ...set.components.transform,
+              x: 110,
+              y: 220,
+            },
+          },
+        ],
+        [
+          firstId!,
+          {
+            transform: {
+              ...graph.getNode(firstId!)!.components.transform,
+              x: 130,
+              y: 240,
+            },
+          },
+        ],
+        [
+          secondId!,
+          {
+            transform: {
+              ...graph.getNode(secondId!)!.components.transform,
+              x: 270,
+              y: 240,
+            },
+          },
+        ],
+      ]),
+    };
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, localPresence }),
+    ).build();
+
+    expect(chrome.componentSetOutlines).toEqual([
+      { x: 110, y: 220, w: 280, h: 120 },
+    ]);
   });
 });
 
@@ -166,13 +477,72 @@ function addFrame(
   transform: { x: number; y: number; width: number; height: number },
   parentId: string | null = null,
 ): string {
-  const node = createNode('frame', { transform });
+  const node = createTestNode('frame', { transform });
   node.name = name;
   graph.addNode(node, parentId);
   return node.id;
 }
 
 describe('ChromeProducer — container labels (frame names)', () => {
+  it('uses the effective semantic name of an instance root', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    set.name = 'Source card';
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    source.addNode(set);
+    source.addNode(variant, set.id);
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: {
+        properties: [
+          {
+            layerPath: [],
+            property: { kind: 'node-field', field: 'name' },
+            value: { kind: 'value', value: 'Renamed instance' },
+          },
+        ],
+      },
+    });
+    instance.id = 'instance';
+    instance.name = 'Stale instance';
+    graph.addNode(instance);
+    const componentIndex: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page' && nodeId === set.id
+          ? {
+              address: { pageId: 'components', nodeId },
+              node: set,
+              scene: source,
+            }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'components' && nodeId === set.id ? set : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'components' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? variant
+          : undefined,
+      getVariantLayer: () => undefined,
+      getInstances: () => [],
+    };
+
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, componentIndex }),
+    ).build();
+
+    expect(chrome.labels.map(({ text }) => text)).toEqual([
+      'Renamed instance',
+    ]);
+  });
+
   it('emits a label for a top-level frame carrying its world box + name', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
@@ -190,14 +560,26 @@ describe('ChromeProducer — container labels (frame names)', () => {
       text: 'Frame 1',
     });
     // Idle (unselected, unhovered) → theme-default gray, opaque (0xRRGGBBAA).
-    expect(chrome.labels[0]!.color).toBe(((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0);
+    expect(chrome.labels[0]!.color).toBe(
+      ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
+    );
     expect(chrome.labels[0]!.selected).toBe(false);
   });
 
   it('HIDES the label of a frame nested inside another frame (nested-hide)', () => {
     const graph = createStandaloneSceneGraph();
-    const outerId = addFrame(graph, 'Outer', { x: 0, y: 0, width: 400, height: 400 });
-    addFrame(graph, 'Inner', { x: 20, y: 20, width: 100, height: 100 }, outerId);
+    const outerId = addFrame(graph, 'Outer', {
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 400,
+    });
+    addFrame(
+      graph,
+      'Inner',
+      { x: 20, y: 20, width: 100, height: 100 },
+      outerId,
+    );
 
     const chrome = new ChromeProducer(makeContext({}, { graph })).build();
 
@@ -210,7 +592,10 @@ describe('ChromeProducer — container labels (frame names)', () => {
     addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
 
     const chrome = new ChromeProducer(
-      makeContext({}, { graph, lodFlags: { ...FULL_DETAIL, showContainerLabels: false } }),
+      makeContext(
+        {},
+        { graph, lodFlags: { ...FULL_DETAIL, showContainerLabels: false } },
+      ),
     ).build();
 
     expect(chrome.labels).toEqual([]);
@@ -218,7 +603,12 @@ describe('ChromeProducer — container labels (frame names)', () => {
 
   it('flags a selected frame label as selected (color resolution covered by the layout suite)', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'Picked', { x: 0, y: 0, width: 300, height: 150 });
+    const id = addFrame(graph, 'Picked', {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 150,
+    });
 
     const idle = new ChromeProducer(makeContext({}, { graph })).build();
     const picked = new ChromeProducer(
@@ -241,17 +631,32 @@ describe('ChromeProducer — container labels (frame names)', () => {
  */
 describe('ChromeProducer — container-label hit test (click-to-select)', () => {
   // Deterministic measurer (jsdom has no canvas 2d): 8px/char wide, height = fontSize.
-  const hitMeasure = (text: string, fontSize: number) => ({ width: text.length * 8, height: fontSize });
+  const hitMeasure = (text: string, fontSize: number) => ({
+    width: text.length * 8,
+    height: fontSize,
+  });
 
   function producerWithFrame() {
     const graph = createStandaloneSceneGraph();
     // Frame far wider (300) than its 7-char name (56px) — so a click past the
     // text but still within the frame width proves the hit area is the TEXT.
-    const id = addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
+    const id = addFrame(graph, 'Frame 1', {
+      x: 10,
+      y: 20,
+      width: 300,
+      height: 150,
+    });
     const producer = new ChromeProducer(makeContext({}, { graph }), hitMeasure);
     // Label anchor (text bottom-left) in screen space at scale 1, no pan.
     const anchor = computeContainerLabelLayout(
-      10, 20, 300, 150, 0, { x: 0, y: 0, scale: 1 }, CONTAINER_LABEL_GAP_PX,
+      10,
+      20,
+      300,
+      150,
+      0,
+      0,
+      { x: 0, y: 0, scale: 1 },
+      CONTAINER_LABEL_GAP_PX,
     );
     const textWidth = 'Frame 1'.length * 8; // 56
     return { producer, id, anchor, textWidth };
@@ -280,11 +685,21 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
     const producer = new ChromeProducer(
-      makeContext({}, { graph, lodFlags: { ...FULL_DETAIL, showContainerLabels: false } }),
+      makeContext(
+        {},
+        { graph, lodFlags: { ...FULL_DETAIL, showContainerLabels: false } },
+      ),
       hitMeasure,
     );
     const anchor = computeContainerLabelLayout(
-      10, 20, 300, 150, 0, { x: 0, y: 0, scale: 1 }, CONTAINER_LABEL_GAP_PX,
+      10,
+      20,
+      300,
+      150,
+      0,
+      0,
+      { x: 0, y: 0, scale: 1 },
+      CONTAINER_LABEL_GAP_PX,
     );
     expect(producer.hitTestLabel(anchor.x + 2, anchor.y - 2)).toBeNull();
   });
@@ -320,27 +735,44 @@ function emptyDirty(): DirtyFlags {
 describe('ChromeProducer — container-label caching (#6)', () => {
   it('reuses the cached layout until a label-relevant input changes', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'Frame 1', { x: 0, y: 0, width: 300, height: 150 });
+    const id = addFrame(graph, 'Frame 1', {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 150,
+    });
     const producer = new ChromeProducer(makeContext({}, { graph }));
 
-    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual(['Frame 1']);
+    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual([
+      'Frame 1',
+    ]);
 
     // Rename WITHOUT signalling a node-dirty: the cache must hold (the STALE label is
     // the proof it did not re-walk the scene). The real engine always signals a rename.
     graph.updateNode(id, { name: 'Renamed' });
-    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual(['Frame 1']);
+    expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual([
+      'Frame 1',
+    ]);
 
     // Signal the node change (a rename lands the id in `dirty.nodes` with no component
     // touch → structural) → the layout re-runs and reflects it.
-    const renamed: DirtyFlags = { ...emptyDirty(), isEmpty: false, nodes: new Set([id]) };
-    expect(producer.build(renamed).labels.map((l) => l.text)).toEqual(['Renamed']);
+    const renamed: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+    };
+    expect(producer.build(renamed).labels.map((l) => l.text)).toEqual([
+      'Renamed',
+    ]);
   });
 
   it('keeps the cache on a pure pan and a fill-only edit', () => {
     const graph = createStandaloneSceneGraph();
     const id = addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
     let viewport = { x: 0, y: 0, scale: 1 };
-    const producer = new ChromeProducer(makeContext({}, { graph, getViewport: () => viewport }));
+    const producer = new ChromeProducer(
+      makeContext({}, { graph, getViewport: () => viewport }),
+    );
     producer.build(emptyDirty());
     graph.updateNode(id, { name: 'STALE' }); // only a re-run would surface this
 
@@ -354,7 +786,9 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       ...emptyDirty(),
       isEmpty: false,
       nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['fills'])]]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
+        [id, new Set(['fills'])],
+      ]),
     };
     expect(producer.build(fill).labels.map((l) => l.text)).toEqual(['F']);
   });
@@ -363,14 +797,18 @@ describe('ChromeProducer — container-label caching (#6)', () => {
     const graph = createStandaloneSceneGraph();
     const id = addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
     let viewport = { x: 0, y: 0, scale: 1 };
-    const producer = new ChromeProducer(makeContext({}, { graph, getViewport: () => viewport }));
+    const producer = new ChromeProducer(
+      makeContext({}, { graph, getViewport: () => viewport }),
+    );
     producer.build(emptyDirty());
 
     // SCALE change (ellipsis + min-width gate + collision scale with zoom) → rebuild.
     graph.updateNode(id, { name: 'S' });
     viewport = { x: 0, y: 0, scale: 2 };
     expect(
-      producer.build({ ...emptyDirty(), isEmpty: false, viewport: true }).labels.map((l) => l.text),
+      producer
+        .build({ ...emptyDirty(), isEmpty: false, viewport: true })
+        .labels.map((l) => l.text),
     ).toEqual(['S']);
 
     // TRANSFORM touch (move / resize) → rebuild.
@@ -379,14 +817,18 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       ...emptyDirty(),
       isEmpty: false,
       nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['transform'])]]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
+        [id, new Set(['transform'])],
+      ]),
     };
     expect(producer.build(move).labels.map((l) => l.text)).toEqual(['T']);
 
     // SELECTION change (label color is selection-aware) → rebuild.
     graph.updateNode(id, { name: 'X' });
     expect(
-      producer.build({ ...emptyDirty(), isEmpty: false, selection: true }).labels.map((l) => l.text),
+      producer
+        .build({ ...emptyDirty(), isEmpty: false, selection: true })
+        .labels.map((l) => l.text),
     ).toEqual(['X']);
 
     // COMPONENT-marker touch (it recolors the label to the purple component color) →
@@ -396,9 +838,23 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       ...emptyDirty(),
       isEmpty: false,
       nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['component'])]]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
+        [id, new Set(['componentVariant'])],
+      ]),
     };
     expect(producer.build(comp).labels.map((l) => l.text)).toEqual(['C']);
+
+    // INSTANCE-marker touch can add or remove the light-purple label role.
+    graph.updateNode(id, { name: 'I' });
+    const instance: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
+        [id, new Set(['instance'])],
+      ]),
+    };
+    expect(producer.build(instance).labels.map((l) => l.text)).toEqual(['I']);
   });
 });
 
@@ -420,7 +876,7 @@ function addGridFrame(
   transform: { x: number; y: number; width: number; height: number },
   grid: { count: number; size: number; gutter: number },
 ): string {
-  const node = createNode('frame', {
+  const node = createTestNode('frame', {
     transform,
     layoutGrids: {
       grids: [
@@ -445,7 +901,11 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
   it('reuses the cached bands until a grid-relevant change (STALE proof)', () => {
     const graph = createStandaloneSceneGraph();
     // count 1, size 40 → exactly ONE band.
-    const id = addGridFrame(graph, { x: 0, y: 0, width: 200, height: 100 }, { count: 1, size: 40, gutter: 0 });
+    const id = addGridFrame(
+      graph,
+      { x: 0, y: 0, width: 200, height: 100 },
+      { count: 1, size: 40, gutter: 0 },
+    );
     const producer = new ChromeProducer(makeContext({}, { graph }));
 
     expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
@@ -454,7 +914,16 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
     // the cache must hold at 1 (proof it did not re-walk the scene).
     graph.updateComponent(id, 'layoutGrids', {
       grids: [
-        { pattern: 'columns', visible: true, color: { r: 1, g: 0, b: 0, a: 0.2 }, count: 2, size: 40, gutter: 20, margin: 0, alignment: 'min' },
+        {
+          pattern: 'columns',
+          visible: true,
+          color: { r: 1, g: 0, b: 0, a: 0.2 },
+          count: 2,
+          size: 40,
+          gutter: 20,
+          margin: 0,
+          alignment: 'min',
+        },
       ],
     });
     expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
@@ -464,35 +933,54 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       ...emptyDirty(),
       isEmpty: false,
       nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['layoutGrids'])]]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
+        [id, new Set(['layoutGrids'])],
+      ]),
     };
     expect(producer.build(gridEdit).layoutGrids).toHaveLength(2);
   });
 
   it('keeps the cache on a pure pan/zoom and a fill-only edit (grids are pan/zoom-invariant)', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addGridFrame(graph, { x: 0, y: 0, width: 200, height: 100 }, { count: 1, size: 40, gutter: 0 });
+    const id = addGridFrame(
+      graph,
+      { x: 0, y: 0, width: 200, height: 100 },
+      { count: 1, size: 40, gutter: 0 },
+    );
     let viewport = { x: 0, y: 0, scale: 1 };
-    const producer = new ChromeProducer(makeContext({}, { graph, getViewport: () => viewport }));
+    const producer = new ChromeProducer(
+      makeContext({}, { graph, getViewport: () => viewport }),
+    );
     producer.build(emptyDirty());
 
     // Re-grid to 2 columns; only a re-walk would surface it.
     graph.updateComponent(id, 'layoutGrids', {
       grids: [
-        { pattern: 'columns', visible: true, color: { r: 1, g: 0, b: 0, a: 0.2 }, count: 2, size: 40, gutter: 20, margin: 0, alignment: 'min' },
+        {
+          pattern: 'columns',
+          visible: true,
+          color: { r: 1, g: 0, b: 0, a: 0.2 },
+          count: 2,
+          size: 40,
+          gutter: 20,
+          margin: 0,
+          alignment: 'min',
+        },
       ],
     });
 
     // Pure PAN (viewport flag, scale unchanged) → grids are pan-invariant world rects → cache holds.
     viewport = { x: -500, y: 200, scale: 1 };
     expect(
-      producer.build({ ...emptyDirty(), isEmpty: false, viewport: true }).layoutGrids,
+      producer.build({ ...emptyDirty(), isEmpty: false, viewport: true })
+        .layoutGrids,
     ).toHaveLength(1);
 
     // ZOOM (scale change) → grids carry NO scale-dependent layout (unlike labels) → cache holds.
     viewport = { x: -500, y: 200, scale: 2.5 };
     expect(
-      producer.build({ ...emptyDirty(), isEmpty: false, viewport: true }).layoutGrids,
+      producer.build({ ...emptyDirty(), isEmpty: false, viewport: true })
+        .layoutGrids,
     ).toHaveLength(1);
 
     // FILL-only edit → not grid-relevant (DENY-list) → cache holds.
@@ -500,14 +988,20 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       ...emptyDirty(),
       isEmpty: false,
       nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['fills'])]]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
+        [id, new Set(['fills'])],
+      ]),
     };
     expect(producer.build(fill).layoutGrids).toHaveLength(1);
   });
 
   it('rebuilds on a transform touch (the world box the bands ride)', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addGridFrame(graph, { x: 0, y: 0, width: 200, height: 100 }, { count: 1, size: 40, gutter: 0 });
+    const id = addGridFrame(
+      graph,
+      { x: 0, y: 0, width: 200, height: 100 },
+      { count: 1, size: 40, gutter: 0 },
+    );
     const producer = new ChromeProducer(makeContext({}, { graph }));
     expect(producer.build(emptyDirty()).layoutGrids[0]).toMatchObject({ x: 0 });
 
@@ -517,7 +1011,9 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
       ...emptyDirty(),
       isEmpty: false,
       nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['transform'])]]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
+        [id, new Set(['transform'])],
+      ]),
     };
     expect(producer.build(move).layoutGrids[0]).toMatchObject({ x: 300 });
   });
@@ -547,7 +1043,11 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
 
   it('DOES re-invoke the grid collector on a presence frame when the scene has grids (bands follow a drag)', () => {
     const graph = createStandaloneSceneGraph();
-    addGridFrame(graph, { x: 0, y: 0, width: 200, height: 100 }, { count: 1, size: 40, gutter: 0 });
+    addGridFrame(
+      graph,
+      { x: 0, y: 0, width: 200, height: 100 },
+      { count: 1, size: 40, gutter: 0 },
+    );
 
     const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
     const producer = new ChromeProducer(makeContext({}, { graph }));

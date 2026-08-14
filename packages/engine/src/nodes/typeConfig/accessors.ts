@@ -10,42 +10,60 @@ import {
   INERT_COMPONENTS,
   PARENT_RESTRICTING_COMPONENTS,
 } from './componentRegistry';
-import { NODE_TYPE_CONFIG } from './typeRegistry';
+import { NODE_TYPE_DEFINITIONS } from './nodeDefinitions';
+import type {
+  CreationPropertiesFor,
+  NodeCreationPropertySnapshot,
+  NodeCreationContentByType,
+  NodeDefaultsDefinition,
+  WrappingDefinition,
+} from './creationPropertyTypes';
 import type {
   AccessibilityConfig,
   AutoLayoutConfig,
   CleanupConfig,
   ComponentSystemConfig,
-  CreationConfig,
+  CreationDefinition,
   DisplayConfig,
   EditingConfig,
+  ExportConfig,
   GeometryConfig,
   HitTestConfig,
   ParentingConfig,
   SelectionConfig,
+  SelectionCapabilityVisibility,
   SelectionVisualState,
+  ValidatorFn,
 } from './types';
 
-// ── NodeTypeConfig accessors ────────────────────────────────────
+// ── Node type definition accessors ──────────────────────────────
 
 export function getAccessibilityConfig(node: BaseNode): AccessibilityConfig {
-  return NODE_TYPE_CONFIG[node.type].accessibility;
+  return NODE_TYPE_DEFINITIONS[node.type].accessibility;
 }
 
 export function getHitTestConfig(node: BaseNode): HitTestConfig {
-  return NODE_TYPE_CONFIG[node.type].hitTest;
+  return NODE_TYPE_DEFINITIONS[node.type].hitTest;
 }
 
 export function getParentingConfig(node: BaseNode): ParentingConfig {
-  return NODE_TYPE_CONFIG[node.type].parenting;
+  return NODE_TYPE_DEFINITIONS[node.type].parenting;
 }
 
 export function getGeometryConfig(node: BaseNode): GeometryConfig {
-  return NODE_TYPE_CONFIG[node.type].geometry;
+  return NODE_TYPE_DEFINITIONS[node.type].geometry;
+}
+
+export function getExportConfig(node: BaseNode): ExportConfig {
+  return NODE_TYPE_DEFINITIONS[node.type].exporting;
+}
+
+export function getGeometryConfigByType(type: NodeType): GeometryConfig {
+  return NODE_TYPE_DEFINITIONS[type].geometry;
 }
 
 export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
-  return NODE_TYPE_CONFIG[node.type].autoLayout;
+  return NODE_TYPE_DEFINITIONS[node.type].autoLayout;
 }
 
 /**
@@ -56,27 +74,129 @@ export function getAutoLayoutConfig(node: BaseNode): AutoLayoutConfig {
  * `node.type` in the caller.
  */
 export function shouldAlwaysPixelSnap(node: BaseNode): boolean {
-  return NODE_TYPE_CONFIG[node.type].geometry.alwaysPixelSnaps;
+  return NODE_TYPE_DEFINITIONS[node.type].geometry.alwaysPixelSnaps;
+}
+
+export function shouldWriteExactTransform(node: BaseNode): boolean {
+  return getGeometryConfig(node).transformWritePrecision === 'exact';
+}
+
+export function shouldWriteExactTransformByType(type: NodeType): boolean {
+  return getGeometryConfigByType(type).transformWritePrecision === 'exact';
 }
 
 export function getAutoLayoutConfigByType(type: NodeType): AutoLayoutConfig {
-  return NODE_TYPE_CONFIG[type].autoLayout;
+  return NODE_TYPE_DEFINITIONS[type].autoLayout;
 }
 
-export function getCreationConfigByType(type: NodeType): CreationConfig {
-  return NODE_TYPE_CONFIG[type].creation;
+export function getNodeDefaultsDefinition<Type extends NodeType>(
+  type: Type,
+): NodeDefaultsDefinition<Type> {
+  return NODE_TYPE_DEFINITIONS[type].defaults as NodeDefaultsDefinition<Type>;
+}
+
+export function getCreationDefinitionByType<Type extends NodeType>(
+  type: Type,
+): CreationDefinition<Type> {
+  return NODE_TYPE_DEFINITIONS[type].creation as CreationDefinition<Type>;
+}
+
+export function resolveCreationPropertiesForType<Type extends NodeType>(
+  type: Type,
+  properties: CreationPropertiesFor<Type> | undefined,
+): CreationPropertiesFor<Type>;
+export function resolveCreationPropertiesForType(
+  type: NodeType,
+  properties: CreationPropertiesFor<NodeType> | undefined,
+): CreationPropertiesFor<NodeType> {
+  const propertyMemory = NODE_TYPE_DEFINITIONS[type].creation.propertyMemory;
+  if (propertyMemory === null) return null;
+  return properties ?? propertyMemory.baseline;
+}
+
+export function snapshotCreationPropertiesForType<Type extends NodeType>(
+  type: Type,
+  properties: CreationPropertiesFor<Type>,
+): CreationPropertiesFor<Type>;
+export function snapshotCreationPropertiesForType(
+  type: NodeType,
+  properties: CreationPropertiesFor<NodeType>,
+): CreationPropertiesFor<NodeType> {
+  const propertyMemory = NODE_TYPE_DEFINITIONS[type].creation.propertyMemory;
+  if (propertyMemory === null) return null;
+  if (typeof properties !== 'object' || properties === null) {
+    throw new Error(`Invalid creation properties for node type "${type}"`);
+  }
+
+  const snapshot: Record<PropertyKey, unknown> = {};
+  const fields = Object.values(propertyMemory.fields) as Array<{
+    readonly key: PropertyKey;
+    parse(value: unknown): unknown;
+  }>;
+
+  for (const field of fields) {
+    const parsed = field.parse(Reflect.get(properties, field.key));
+    if (parsed === null) {
+      throw new Error(
+        `Invalid creation property "${String(field.key)}" for node type "${type}"`,
+      );
+    }
+    Reflect.set(snapshot, field.key, parsed);
+  }
+
+  return snapshot as unknown as CreationPropertiesFor<NodeType>;
+}
+
+export function snapshotCreationPropertiesForNode(
+  node: BaseNode,
+): NodeCreationPropertySnapshot | null {
+  const propertyMemory = NODE_TYPE_DEFINITIONS[node.type].creation.propertyMemory;
+  if (
+    propertyMemory === null ||
+    propertyMemory.capture.kind !== 'node-snapshot'
+  ) {
+    return null;
+  }
+  const properties = propertyMemory.capture.snapshot(node);
+  return { type: node.type, properties } as NodeCreationPropertySnapshot;
+}
+
+export function parseNodeCreationContent<Type extends NodeType>(
+  type: Type,
+  value: unknown,
+): NodeCreationContentByType[Type] | undefined;
+export function parseNodeCreationContent(
+  type: NodeType,
+  value: unknown,
+): NodeCreationContentByType[NodeType] | undefined {
+  const definition = NODE_TYPE_DEFINITIONS[type].defaults.creationContent;
+  if (definition.kind === 'none') {
+    if (value !== undefined) {
+      throw new Error(
+        `Creation content is not supported for node type "${type}"`,
+      );
+    }
+    return undefined;
+  }
+  return definition.parse(value);
+}
+
+export function getWrappingDefinitionByType(
+  type: NodeType,
+): WrappingDefinition {
+  return NODE_TYPE_DEFINITIONS[type].wrapping;
 }
 
 export function getEditingConfig(node: BaseNode): EditingConfig {
-  return NODE_TYPE_CONFIG[node.type].editing;
+  return NODE_TYPE_DEFINITIONS[node.type].editing;
 }
 
 export function getEditingConfigByType(type: NodeType): EditingConfig {
-  return NODE_TYPE_CONFIG[type].editing;
+  return NODE_TYPE_DEFINITIONS[type].editing;
 }
 
 export function getParentingConfigByType(type: NodeType): ParentingConfig {
-  return NODE_TYPE_CONFIG[type].parenting;
+  return NODE_TYPE_DEFINITIONS[type].parenting;
 }
 
 /**
@@ -85,10 +205,9 @@ export function getParentingConfigByType(type: NodeType): ParentingConfig {
  * component flags:
  *
  * - Component-anchored overrides (`COMPONENT_CONFIG[*].hoverBehaviorOverride`)
- *   force the result when present (e.g. `instance` → `'body'`,
- *   `component` → `'body'`). A sibling `suppressesHoverOverride` flag
- *   (carried by `componentSet`) carves out the componentSet root so it falls
- *   through to the type-config rule instead.
+ *   force the result when present (currently `instance` → `'body'`). A
+ *   sibling `suppressesHoverOverride` flag (carried by `componentSet`) carves
+ *   out the component-set root so it falls through to the type-config rule.
  * - Otherwise, use `getParentingConfig(node).hoverBehavior`:
  *     - `'body'`        → always body.
  *     - `'label-only'`  → always label (sections at any depth).
@@ -109,7 +228,10 @@ export function getHoverBehavior(
 ): 'body' | 'label-only' {
   let overrideSuppressed = false;
   for (const key of COMPONENTS_SUPPRESSING_HOVER_OVERRIDE) {
-    if (hasComponent(node, key)) { overrideSuppressed = true; break; }
+    if (hasComponent(node, key)) {
+      overrideSuppressed = true;
+      break;
+    }
   }
   if (!overrideSuppressed) {
     for (const key of COMPONENTS_WITH_HOVER_OVERRIDE) {
@@ -127,20 +249,22 @@ export function getHoverBehavior(
   return node.parentId === null ? 'label-only' : 'body';
 }
 
-export function getComponentSystemConfig(node: BaseNode): ComponentSystemConfig {
-  return NODE_TYPE_CONFIG[node.type].componentSystem;
+export function getComponentSystemConfig(
+  node: BaseNode,
+): ComponentSystemConfig {
+  return NODE_TYPE_DEFINITIONS[node.type].componentSystem;
 }
 
 export function getSelectionConfig(node: BaseNode): SelectionConfig {
-  return NODE_TYPE_CONFIG[node.type].selection;
+  return NODE_TYPE_DEFINITIONS[node.type].selection;
 }
 
 export function getCleanupConfig(node: BaseNode): CleanupConfig {
-  return NODE_TYPE_CONFIG[node.type].cleanup;
+  return NODE_TYPE_DEFINITIONS[node.type].cleanup;
 }
 
 export function getDisplayConfig(node: BaseNode): DisplayConfig {
-  return NODE_TYPE_CONFIG[node.type].display;
+  return NODE_TYPE_DEFINITIONS[node.type].display;
 }
 
 // ── Derived predicates ──────────────────────────────────────────
@@ -233,21 +357,15 @@ export function isTextEditable(node: BaseNode | null | undefined): boolean {
 }
 
 /**
- * High-level predicate: should the selection renderer SKIP drawing resize
- * handles for this node right now?
- *
- * Reads through `getSelectionConfig` and evaluates the optional
- * `hideHandles` callback against the supplied runtime state. Returns
- * `false` (show handles) when no callback is registered — so all node
- * types that don't set `hideHandles` keep their current behaviour with
- * no code changes in the renderer.
- *
- * Pattern mirrors `isTextEditable` — a thin adapter over the declarative
- * typeConfig so renderers never branch on `node.type` directly.
+ * Presentation-only capability visibility supplied by the node-type policy.
+ * Missing keys retain the renderer's default visibility and never change
+ * whether the underlying domain operation is enabled.
  */
-export function shouldHideSelectionHandles(state: SelectionVisualState): boolean {
+export function getSelectionCapabilityVisibility(
+  state: SelectionVisualState,
+): SelectionCapabilityVisibility {
   const cfg = getSelectionConfig(state.node);
-  return cfg.hideHandles?.(state) ?? false;
+  return cfg.capabilityVisibility?.(state) ?? {};
 }
 
 /**
@@ -258,7 +376,10 @@ export function shouldHideSelectionHandles(state: SelectionVisualState): boolean
  * that intentionally skip relational checks (rare).
  */
 export function canAcceptChildInGraph(
-  graph: { getAncestors(id: string): BaseNode[]; getDescendants(id: string): BaseNode[] },
+  graph: {
+    getAncestors(id: string): BaseNode[];
+    getDescendants(id: string): BaseNode[];
+  },
   parent: BaseNode,
   child: BaseNode,
 ): boolean {
@@ -283,6 +404,25 @@ export function canParentAcceptAnyChild(parent: BaseNode): boolean {
   return true;
 }
 
+function componentValidatorBlocks<Key extends keyof NodeComponents>(
+  key: Key,
+  parent: BaseNode,
+  child: BaseNode,
+  getAncestors?: () => BaseNode[],
+  getDescendants?: (id: string) => BaseNode[],
+): boolean {
+  const validate = COMPONENT_CONFIG[key].validate as ValidatorFn<Key> | null;
+  return (
+    validate?.({
+      component: key,
+      parent,
+      child,
+      getAncestors,
+      getDescendants,
+    }) ?? false
+  );
+}
+
 export function canAcceptChild(
   parent: BaseNode,
   child: BaseNode,
@@ -298,7 +438,9 @@ export function canAcceptChild(
 
   // 2. Component-anchored validators (insertion rules + relational checks)
   for (const key of COMPONENTS_WITH_VALIDATORS) {
-    if (COMPONENT_CONFIG[key].validate!({ parent, child, getAncestors, getDescendants })) {
+    if (
+      componentValidatorBlocks(key, parent, child, getAncestors, getDescendants)
+    ) {
       return false;
     }
   }

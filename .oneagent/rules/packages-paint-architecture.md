@@ -215,5 +215,5 @@ No subpath exports — everything comes from the top-level barrel.
 
 ```bash
 pnpm paint:test
-pnpm paint:test:watch
+pnpm --filter @repo/paint test:watch
 ```

@@ -1,5 +1,20 @@
-export { type BindingTarget, bindingTargetKey, parseBindingTargetKey, narrowBindingTarget } from './targets';
-export { canBindVariable, expectedTypeForTarget } from './scoping';
+export {
+  type BindingTarget,
+  bindingTargetKey,
+  bindingTargetToPropertyTarget,
+  propertyTargetToBindingTarget,
+  parseBindingTargetKey,
+  narrowBindingTarget,
+} from './targets';
+export {
+  canBindVariable,
+  expectedTypeForTarget,
+  resolveBindingEditDecision,
+} from './scoping';
+export {
+  resolveNumericBindingSource,
+  type ResolvedNumericBindingSource,
+} from './resolveNumericBindingSource';
 export {
   writeResolvedValue,
   resolveAndWriteSource,
@@ -13,6 +28,7 @@ export {
   clearValueSourceEntries,
 } from './valueSourceEntries';
 export {
+  bindingTargetCollection,
   targetCollectionLocator,
   readCollection,
 } from './collection';

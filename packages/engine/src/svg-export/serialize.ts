@@ -1,6 +1,7 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
+import { getExportConfig } from '../nodes/typeConfig';
 import {
   approximatedOutcome,
   createExportReportBuilder,
@@ -8,16 +9,56 @@ import {
   omittedOutcome,
   vectorOutcome,
   type ExportDegradation,
-  type ExportReport,
 } from '../export';
-import type { SerializeSvgOptions } from './types';
-import { createIdGen, type DegradationKind, type SerializeContext } from './context';
+import {
+  concatAffine,
+  IDENTITY_AFFINE,
+  invertAffine,
+  mapAffinePoint,
+  nodeLocalAffine,
+  nodeWorldAffine,
+  type Affine2D,
+} from '../geometry/affine';
+import type {
+  SerializeSvgOptions,
+  SvgSerializationResult,
+  TextGeometryOccurrence,
+  TextGeometryProvider,
+} from './types';
+import {
+  createIdGen,
+  type DegradationKind,
+  type SerializeContext,
+} from './context';
 import { nodeTransformAttr } from './svgTransform';
-import { emitShapeBody } from './emitShape';
+import { emitShapeBody, emitShapeSilhouette } from './emitShape';
 import { emitEffectsFilter } from './emitEffects';
-import { fmt } from './format';
+import { coef, fmt } from './format';
+import { emitMarkupTree, type MarkupTreeNode } from './emitMarkupTree';
+import { emitRegionScene } from './emitRegionScene';
+import { SvgSceneWalkBudget, SvgSceneWalkFailure } from './walkSafety';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function memoizedTextGeometryProvider(
+  provider: TextGeometryProvider,
+): TextGeometryProvider {
+  const cache = new Map<
+    string,
+    ReturnType<TextGeometryProvider['getPositionedText']>
+  >();
+  return {
+    getPositionedText(nodeId, occurrence) {
+      const key = occurrence
+        ? `occurrence:${occurrence.key}`
+        : `node:${nodeId}`;
+      if (!cache.has(key)) {
+        cache.set(key, provider.getPositionedText(nodeId, occurrence));
+      }
+      return cache.get(key) ?? null;
+    },
+  };
+}
 
 /**
  * The CSS `mix-blend-mode` keywords (the 16 separable / non-separable blend
@@ -77,17 +118,22 @@ export function serializeNodeToSvg(
   graph: SceneGraphLike,
   rootId: string,
   options: SerializeSvgOptions = {},
-): { svg: string; report: ExportReport } {
+): SvgSerializationResult {
   const precision = options.precision ?? 3;
   const reportBuilder = createExportReportBuilder();
   // Degradations recorded by the emitters for the node CURRENTLY being emitted,
   // each tagged with the outcome KIND it drains to; `recordOutcome` drains +
   // clears this after each node.
-  let nodeDegradations: Array<{ degradation: ExportDegradation; kind: DegradationKind }> = [];
+  let nodeDegradations: Array<{
+    degradation: ExportDegradation;
+    kind: DegradationKind;
+  }> = [];
   const ctx: SerializeContext = {
     defs: [],
     precision,
-    provider: options.text,
+    provider: options.text
+      ? memoizedTextGeometryProvider(options.text)
+      : undefined,
     nextId: createIdGen(),
     addDegradation(code, detail, kind = 'omitted') {
       nodeDegradations.push({ degradation: degradation(code, detail), kind });
@@ -116,42 +162,126 @@ export function serializeNodeToSvg(
   const root = graph.getNode(rootId);
   if (!root) {
     return {
+      ok: true,
       svg: `<svg xmlns="${SVG_NS}" width="0" height="0" viewBox="0 0 0 0"/>`,
       report: reportBuilder.build(),
     };
   }
 
-  const body = emitTree(graph, root, ctx, recordOutcome);
+  const budget = new SvgSceneWalkBudget();
+  const walkFailure = (error: SvgSceneWalkFailure): SvgSerializationResult => ({
+    ok: false,
+    svg: '',
+    error:
+      error.kind === 'limit'
+        ? { kind: 'resource-limit', limit: 'scene', detail: error.message }
+        : { kind: 'failed', detail: error.message },
+    report: reportBuilder.build(),
+  });
 
-  const contentsOnly = options.contentsOnly ?? true;
-  const vb: ViewBox = contentsOnly
-    ? { x: 0, y: 0, w: root.components.transform.width, h: root.components.transform.height }
-    : unionBounds(graph, root);
+  if (getExportConfig(root).framing === 'document-region') {
+    const t = root.components.transform;
+    const cropId = ctx.nextId('slice-crop');
+    ctx.defs.push(
+      `<clipPath id="${cropId}"><rect x="0" y="0" width="${fmt(t.width, precision)}" height="${fmt(t.height, precision)}"/></clipPath>`,
+    );
+    let scene: string;
+    try {
+      scene = emitRegionScene(
+        graph,
+        options,
+        ctx,
+        recordOutcome,
+        (node, overrides) =>
+          emitOneNodeParts(graph, node, false, ctx, overrides),
+        budget,
+      );
+    } catch (error) {
+      if (!(error instanceof SvgSceneWalkFailure)) throw error;
+      return walkFailure(error);
+    }
+    const documentToSlice = affineTransformAttr(
+      invertAffine(nodeWorldAffine(graph, root.id)),
+      precision,
+    );
+    const body = `<g clip-path="url(#${cropId})"><g transform="${documentToSlice}">${scene}</g></g>`;
+    const defs = `<defs>${ctx.defs.join('')}</defs>`;
+    const f = (n: number) => fmt(n, precision);
+    return {
+      ok: true,
+      svg: `<svg xmlns="${SVG_NS}" width="${f(t.width)}" height="${f(t.height)}" viewBox="0 0 ${f(t.width)} ${f(t.height)}">${defs}${body}</svg>`,
+      report: reportBuilder.build(),
+    };
+  }
+
+  let body: string;
+  let vb: ViewBox;
+  try {
+    body = emitTree(graph, root, ctx, recordOutcome, budget);
+    const contentsOnly = options.contentsOnly ?? true;
+    vb = contentsOnly
+      ? {
+          x: 0,
+          y: 0,
+          w: root.components.transform.width,
+          h: root.components.transform.height,
+        }
+      : unionBounds(graph, root, budget);
+  } catch (error) {
+    if (!(error instanceof SvgSceneWalkFailure)) throw error;
+    return walkFailure(error);
+  }
 
   const defs = ctx.defs.length > 0 ? `<defs>${ctx.defs.join('')}</defs>` : '';
   const f = (n: number) => fmt(n, precision);
   const svg = `<svg xmlns="${SVG_NS}" width="${f(vb.w)}" height="${f(vb.h)}" viewBox="${f(vb.x)} ${f(vb.y)} ${f(vb.w)} ${f(vb.h)}">${defs}${body}</svg>`;
 
-  return { svg, report: reportBuilder.build() };
+  return { ok: true, svg, report: reportBuilder.build() };
 }
 
-interface NodeMarkupParts { prefix: string; suffix: string; visible: boolean }
+interface NodeMarkupParts {
+  prefix: string;
+  suffix: string;
+  visible: boolean;
+}
+
+function affineTransformAttr(matrix: Affine2D, precision: number): string {
+  return `matrix(${coef(matrix.a)} ${coef(matrix.b)} ${coef(matrix.c)} ${coef(matrix.d)} ${fmt(matrix.tx, precision)} ${fmt(matrix.ty, precision)})`;
+}
 
 function emitOneNodeParts(
   graph: SceneGraphLike,
   node: BaseNode,
   isRoot: boolean,
   ctx: SerializeContext,
+  overrides: {
+    readonly transform?: Affine2D;
+    readonly childCount?: number;
+    readonly effectBounds?: {
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+    };
+    readonly clipDescendantsOnly?: boolean;
+    readonly textOccurrence?: TextGeometryOccurrence;
+    readonly omitBody?: true;
+  } = {},
 ): NodeMarkupParts {
   const appearance = node.components.appearance;
   if (!appearance.visible) return { prefix: '', suffix: '', visible: false };
 
   const attrs: string[] = [];
 
-  const transform = isRoot ? null : nodeTransformAttr(node.components.transform, ctx.precision);
+  const transform = isRoot
+    ? null
+    : overrides.transform
+      ? affineTransformAttr(overrides.transform, ctx.precision)
+      : nodeTransformAttr(node.components.transform, ctx.precision);
   if (transform) attrs.push(`transform="${transform}"`);
 
-  if (appearance.opacity < 1) attrs.push(`opacity="${fmt(appearance.opacity, ctx.precision)}"`);
+  if (appearance.opacity < 1)
+    attrs.push(`opacity="${fmt(appearance.opacity, ctx.precision)}"`);
 
   // Most engine blend modes are valid CSS `mix-blend-mode` keywords ('normal' is
   // the no-op we omit); the render-core-only modes (linear-dodge / linear-burn)
@@ -161,32 +291,56 @@ function emitOneNodeParts(
     if (CSS_MIX_BLEND_MODES.has(blendMode)) {
       attrs.push(`style="mix-blend-mode:${blendMode}"`);
     } else {
-      ctx.addDegradation('blend-mode-unsupported', `node blend mode "${blendMode}" has no CSS equivalent`);
+      ctx.addDegradation(
+        'blend-mode-unsupported',
+        `node blend mode "${blendMode}" has no CSS equivalent`,
+      );
     }
   }
 
   if (hasComponent(node, 'effects')) {
-    const filter = emitEffectsFilter(node.components.effects.effects, ctx);
+    const filter = emitEffectsFilter(
+      node.components.effects.effects,
+      ctx,
+      overrides.effectBounds,
+    );
     if (filter) attrs.push(`filter="${filter}"`);
   }
 
+  const childCount = overrides.childCount ?? graph.getChildIds(node.id).length;
+  let descendantClip = '';
   if (hasComponent(node, 'children') && node.components.children.clipContent) {
     const clipId = ctx.nextId('clip');
     const t = node.components.transform;
-    ctx.defs.push(
-      `<clipPath id="${clipId}"><rect x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}"/></clipPath>`,
-    );
-    attrs.push(`clip-path="url(#${clipId})"`);
+    const silhouette = overrides.clipDescendantsOnly
+      ? emitShapeSilhouette(node, ctx)
+      : `<rect x="0" y="0" width="${fmt(t.width, ctx.precision)}" height="${fmt(t.height, ctx.precision)}"/>`;
+    ctx.defs.push(`<clipPath id="${clipId}">${silhouette}</clipPath>`);
+    const clip = `clip-path="url(#${clipId})"`;
+    if (overrides.clipDescendantsOnly) descendantClip = clip;
+    else attrs.push(clip);
   }
 
-  const childIds = graph.getChildIds(node.id);
-
-  const inner = emitShapeBody(node, ctx);
+  const inner = overrides.omitBody
+    ? ''
+    : emitShapeBody(
+        node,
+        overrides.textOccurrence
+          ? { ...ctx, textOccurrence: overrides.textOccurrence }
+          : ctx,
+      );
 
   // A leaf with an identity transform (e.g. the root) needs no group wrapper.
-  if (attrs.length === 0 && childIds.length === 0) return { prefix: inner, suffix: '', visible: true };
+  if (attrs.length === 0 && childCount === 0 && !descendantClip)
+    return { prefix: inner, suffix: '', visible: true };
   const open = attrs.length > 0 ? `<g ${attrs.join(' ')}>` : '<g>';
-  return { prefix: open + inner, suffix: '</g>', visible: true };
+  const childOpen = descendantClip ? `<g ${descendantClip}>` : '';
+  const childClose = descendantClip ? '</g>' : '';
+  return {
+    prefix: open + inner + childOpen,
+    suffix: childClose + '</g>',
+    visible: true,
+  };
 }
 
 /** Iterative post-order traversal: valid deeply nested documents must not rely
@@ -198,129 +352,154 @@ function emitTree(
   root: BaseNode,
   ctx: SerializeContext,
   recordOutcome: (nodeId: string) => void,
+  budget: SvgSceneWalkBudget,
 ): string {
   // First pass is pre-order, matching the former recursive serializer's
   // parent-before-children id/defs allocation. Each map value is constant-size
   // node-local markup; no parent retains or recopies a descendant's full string.
   const parts = new Map<string, NodeMarkupParts>();
-  const stack: Array<{ node: BaseNode; isRoot: boolean }> = [
-    { node: root, isRoot: true },
+  const childrenById = new Map<string, readonly BaseNode[]>();
+  const active = new Set<string>();
+  const stack: Array<{
+    readonly node: BaseNode;
+    readonly isRoot: boolean;
+    entered: boolean;
+    children: readonly BaseNode[];
+    nextChild: number;
+  }> = [
+    { node: root, isRoot: true, entered: false, children: [], nextChild: 0 },
   ];
   while (stack.length > 0) {
-    const frame = stack.pop()!;
-    if (!frame.node.components.appearance.visible) {
-      parts.set(frame.node.id, { prefix: '', suffix: '', visible: false });
+    const frame = stack[stack.length - 1]!;
+    if (!frame.entered) {
+      budget.visit();
+      if (active.has(frame.node.id)) throw new SvgSceneWalkFailure('cycle');
+      active.add(frame.node.id);
+      frame.entered = true;
+      if (!frame.node.components.appearance.visible) {
+        parts.set(frame.node.id, { prefix: '', suffix: '', visible: false });
+        childrenById.set(frame.node.id, []);
+        active.delete(frame.node.id);
+        stack.pop();
+        continue;
+      }
+      const childIds = graph.getChildIds(frame.node.id);
+      budget.allocate(childIds.length);
+      frame.children = childIds.flatMap((id) => {
+        const child = graph.getNode(id);
+        return child ? [child] : [];
+      });
+      childrenById.set(frame.node.id, frame.children);
+      parts.set(
+        frame.node.id,
+        emitOneNodeParts(graph, frame.node, frame.isRoot, ctx, {
+          childCount: frame.children.length,
+        }),
+      );
+      recordOutcome(frame.node.id);
       continue;
     }
-    parts.set(frame.node.id, emitOneNodeParts(graph, frame.node, frame.isRoot, ctx));
-    recordOutcome(frame.node.id);
-    const ids = graph.getChildIds(frame.node.id);
-    for (let i = ids.length - 1; i >= 0; i--) {
-      const child = graph.getNode(ids[i]!);
-      if (child) stack.push({ node: child, isRoot: false });
+    if (frame.nextChild < frame.children.length) {
+      const child = frame.children[frame.nextChild]!;
+      frame.nextChild += 1;
+      stack.push({
+        node: child,
+        isRoot: false,
+        entered: false,
+        children: [],
+        nextChild: 0,
+      });
+      continue;
     }
+    active.delete(frame.node.id);
+    stack.pop();
   }
 
   // Second pass emits one flat token array in document order: node shape first,
   // then children, then the group's close tag. One final join is linear in the
   // output size even for a many-thousand-level chain.
-  const tokens: string[] = [];
-  const output: Array<{ kind: 'node'; node: BaseNode } | { kind: 'token'; value: string }> = [
-    { kind: 'node', node: root },
-  ];
-  while (output.length > 0) {
-    const item = output.pop()!;
-    if (item.kind === 'token') {
-      tokens.push(item.value);
-      continue;
-    }
-    const nodeParts = parts.get(item.node.id);
-    if (!nodeParts?.visible) continue;
-    if (nodeParts.suffix) output.push({ kind: 'token', value: nodeParts.suffix });
-    const ids = graph.getChildIds(item.node.id);
-    for (let i = ids.length - 1; i >= 0; i--) {
-      const child = graph.getNode(ids[i]!);
-      if (child) output.push({ kind: 'node', node: child });
-    }
-    if (nodeParts.prefix) output.push({ kind: 'token', value: nodeParts.prefix });
+  const markupNodes = new Map<string, MarkupTreeNode<BaseNode>>();
+  for (const nodeId of parts.keys()) {
+    const node = graph.getNode(nodeId);
+    if (!node) continue;
+    markupNodes.set(nodeId, {
+      key: nodeId,
+      node,
+      children: () => {
+        const children = childrenById.get(nodeId) ?? [];
+        budget.allocate(children.length);
+        return children.flatMap((child) => {
+          const markup = markupNodes.get(child.id);
+          return markup ? [markup] : [];
+        });
+      },
+    });
   }
-  return tokens.join('');
+  const rootMarkup = markupNodes.get(root.id);
+  return rootMarkup ? emitMarkupTree([rootMarkup], parts, budget) : '';
 }
 
 /**
  * Axis-aligned union of the subtree's transformed node boxes in root-local
- * coordinates. The export strips the root transform, so descendant world
- * positions/rotations are made relative to that root before their four corners
- * are projected through the shared transformed-box helper.
+ * coordinates. The export strips the root transform, so each descendant's local
+ * matrix is composed onto its parent's — one pass over the subtree, one matrix
+ * per node — before its four corners are projected.
+ *
+ * Every matrix here comes from `nodeLocalAffine`, the canonical converter. This
+ * file used to carry its own copy of that formula, built from `Math.cos`/`sin`
+ * and blind to `skew`; a sheared node therefore contributed the bounds of an
+ * unsheared box, silently and with no error. A private converter cannot be kept
+ * in step with the shared one, which is why there is now only the shared one.
  */
-function unionBounds(graph: SceneGraphLike, root: BaseNode): ViewBox {
+function unionBounds(
+  graph: SceneGraphLike,
+  root: BaseNode,
+  budget: SvgSceneWalkBudget,
+): ViewBox {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
 
-  const identity: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
-  const stack: Array<{ node: BaseNode; matrix: Affine }> = [{ node: root, matrix: identity }];
+  const stack: Array<{ node: BaseNode; matrix: Affine2D }> = [
+    { node: root, matrix: IDENTITY_AFFINE },
+  ];
   while (stack.length > 0) {
     const { node, matrix } = stack.pop()!;
+    budget.visit();
     if (!node.components.appearance.visible) continue;
     const t = node.components.transform;
-    for (const point of [[0, 0], [t.width, 0], [t.width, t.height], [0, t.height]] as const) {
-      const x = matrix.a * point[0] + matrix.c * point[1] + matrix.e;
-      const y = matrix.b * point[0] + matrix.d * point[1] + matrix.f;
+    for (const point of [
+      [0, 0],
+      [t.width, 0],
+      [t.width, t.height],
+      [0, t.height],
+    ] as const) {
+      const { x, y } = mapAffinePoint(matrix, { x: point[0], y: point[1] });
       minX = Math.min(minX, x);
       minY = Math.min(minY, y);
       maxX = Math.max(maxX, x);
       maxY = Math.max(maxY, y);
     }
-    for (const id of graph.getChildIds(node.id)) {
+    const childIds = graph.getChildIds(node.id);
+    budget.preflight(childIds.length);
+    for (const id of childIds) {
       const child = graph.getNode(id);
-      if (child) stack.push({ node: child, matrix: multiplyAffine(matrix, nodeLocalAffine(child)) });
+      if (child)
+        stack.push({
+          node: child,
+          matrix: concatAffine(matrix, nodeLocalAffine(child)),
+        });
     }
   }
 
   if (!Number.isFinite(minX)) {
-    return { x: 0, y: 0, w: root.components.transform.width, h: root.components.transform.height };
+    return {
+      x: 0,
+      y: 0,
+      w: root.components.transform.width,
+      h: root.components.transform.height,
+    };
   }
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
-}
-
-interface Affine { a: number; b: number; c: number; d: number; e: number; f: number }
-
-function nodeLocalAffine(node: BaseNode): Affine {
-  const t = node.components.transform;
-  const apply = (x: number, y: number) => {
-    const cx = t.width / 2;
-    const cy = t.height / 2;
-    const px = t.flipHorizontal ? t.width - x : x;
-    const rad = (t.rotation * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    return {
-      x: t.x + cx + (px - cx) * cos - (y - cy) * sin,
-      y: t.y + cy + (px - cx) * sin + (y - cy) * cos,
-    };
-  };
-  const origin = apply(0, 0);
-  const xBasis = apply(1, 0);
-  const yBasis = apply(0, 1);
-  return {
-    a: xBasis.x - origin.x,
-    b: xBasis.y - origin.y,
-    c: yBasis.x - origin.x,
-    d: yBasis.y - origin.y,
-    e: origin.x,
-    f: origin.y,
-  };
-}
-
-function multiplyAffine(parent: Affine, local: Affine): Affine {
-  return {
-    a: parent.a * local.a + parent.c * local.b,
-    b: parent.b * local.a + parent.d * local.b,
-    c: parent.a * local.c + parent.c * local.d,
-    d: parent.b * local.c + parent.d * local.d,
-    e: parent.a * local.e + parent.c * local.f + parent.e,
-    f: parent.b * local.e + parent.d * local.f + parent.f,
-  };
 }

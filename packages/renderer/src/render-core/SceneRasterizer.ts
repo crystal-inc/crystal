@@ -1,7 +1,7 @@
 import type {
   NativeSceneResourceDecodeLimitDetails,
   NativeSceneResourceBundleV1,
-  NativeSceneSnapshotV1,
+  NativeSceneSnapshotV3,
 } from '@repo/engine/serialization';
 import {
   decodeNativeSceneResourceBundle,
@@ -74,7 +74,7 @@ export type SceneRasterizerBoundaryFailureV1 =
   | CandidateRasterizerFailureV1;
 
 export interface PreparedSceneRasterizerRequestV1 {
-  readonly snapshot: NativeSceneSnapshotV1;
+  readonly snapshot: NativeSceneSnapshotV3;
   readonly resources: NativeSceneResourceBundleV1;
   readonly selectedResources: NativeSceneResourceBundleV1;
   readonly snapshotHash: string;

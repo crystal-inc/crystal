@@ -1,12 +1,19 @@
-import type { CreateInstanceInput, OperationResult } from '@repo/workspace/operations';
+import type {
+  CreateInstanceInput,
+  OperationResult,
+} from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
-import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneStore,
+  requireGraph,
+} from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { createNode, hasComponent } from '@repo/engine/nodes';
-import { isInsideComponent } from '@repo/engine/scene';
+import { createInstanceNode, hasComponent } from '@repo/engine/nodes';
+import { isValidInstanceParent } from '@repo/engine/scene';
 import { insertAtWorldPoint } from '@repo/engine/operations';
+import { nodeSceneTarget } from '@repo/engine/scene';
 
 /**
  * Canonical createInstance — exported in TWO forms because the renderer's
@@ -34,44 +41,57 @@ export function createInstanceSync(
 
     const setNode = graph.getNode(input.componentSetId);
     if (!setNode || !hasComponent(setNode, 'componentSet')) {
-      return { ok: false, error: { code: 'not-component-set', message: 'node is not a component set' } };
+      return {
+        ok: false,
+        error: {
+          code: 'not-component-set',
+          message: 'node is not a component set',
+        },
+      };
     }
 
-    const activeVariantId = input.variantId ?? setNode.components.componentSet.defaultVariantId;
-    const variant = graph.getNode(activeVariantId);
+    const variantId =
+      input.variantId ?? setNode.components.componentSet.defaultVariantId;
+    const variant = graph.getNode(variantId);
     if (!variant) {
-      return { ok: false, error: { code: 'no-variant', message: 'variant not found' } };
+      return {
+        ok: false,
+        error: { code: 'no-variant', message: 'variant not found' },
+      };
     }
 
     const { width, height } = variant.components.transform;
 
-    const instance = createNode('frame', {
-      transform: { x: input.position.x, y: input.position.y, width, height },
-      fills: { fills: [] },
+    const instance = createInstanceNode({
+      transform: {
+        x: input.position.x,
+        y: input.position.y,
+        width,
+        height,
+        rotation: 0,
+      },
+      componentSetId: input.componentSetId,
+      variantId,
     });
 
     // Instances must not parent into component sets, components, or anything
     // descended from a component — would create a self-reference cycle.
     insertAtWorldPoint(graph, instance, input.position.x, input.position.y, {
       parentPredicate: (parent) =>
-        !hasComponent(parent, 'componentSet')
-        && !hasComponent(parent, 'component')
-        && !isInsideComponent(graph, parent.id),
-    });
-
-    scene.updateComponent(instance.id, 'instance', {
-      mainComponentId: input.componentSetId,
-      activeVariantId,
+        isValidInstanceParent(parent, (id) => graph.getNode(id)),
     });
 
     scene.updateNode(instance.id, { name: setNode.name });
-    selection.setSelection([instance.id]);
+    selection.setSelection([nodeSceneTarget(instance.id)]);
 
     return { ok: true, data: { instanceId: instance.id as NodeId } };
   } catch (e) {
     return {
       ok: false,
-      error: { code: 'create-instance-failed', message: e instanceof Error ? e.message : String(e) },
+      error: {
+        code: 'create-instance-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
     };
   }
 }
@@ -86,7 +106,12 @@ export async function createInstance(
 ): Promise<OperationResult<{ instanceId: NodeId }>> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Create instance', () => createInstanceSync(input));
+  return runWorkspaceAction(doc, 'Create instance', () =>
+    createInstanceSync(input),
+  );
 }

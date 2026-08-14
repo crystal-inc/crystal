@@ -1,8 +1,9 @@
 //! The render-thread message enum — a 1:1 mirror of the wasm export surface
-//! (`wasm_api.rs`). Every export that mutates or queries `RenderState` gets one
-//! variant. Value-returning exports carry a `Reply<T>` one-shot channel; the
-//! host method blocks on it (request-reply). Fire-and-forget exports carry no
-//! reply (the host method returns as soon as the message is queued).
+//! (`wasm_api`). Every export that mutates or queries `RenderState` gets one
+//! variant. Ordinary value calls carry one `Reply<T>`. Raster begin messages
+//! carry a short acceptance reply plus an addressed terminal-outcome reply, so
+//! waiting never monopolises the host handle. Fire-and-forget exports carry no
+//! reply.
 //!
 //! Exports WITHOUT a twin here (by design). This list is the allow-list the
 //! `tests/native_api_parity.rs` guard exempts (its `EXPORTS_WITHOUT_MSG_TWIN`);
@@ -12,16 +13,62 @@
 //!   * `render` — the loop OWNS rendering (render-on-demand); TS never calls it.
 //!   * the `*_len` companions (`selection_rects_len`, …) — the reply `Vec<u8>`
 //!     already carries its own length, so no separate length message is needed.
+//!   * `export_step` / `export_status` / `export_take` — the render loop owns
+//!     stepping and terminal publication,
+//!     for the same reason it owns rendering: the thread advances its own job
+//!     between frames and sends each explicit outcome to the request's ticket.
+//!     A later request never displaces an earlier one — `RenderState` queues them, so
+//!     every `ExportNode` / `ExportRegion` gets its own turn and its own reply.
+//!     A per-step message would be a thread round-trip per few milliseconds of
+//!     work, and there is nothing left to take afterwards.
 //!   * `unregister_font` — a wasm no-op stub (no removal API on
 //!     `TypefaceFontProvider` in v1; a re-register replaces). It mutates no
 //!     `RenderState`, so there's nothing to marshal onto the render thread —
 //!     unlike `unregister_asset`, which DOES evict and so carries `UnregisterAsset`.
+//!
+//! And the one VARIANT with no export twin (besides the lifecycle-only
+//! `Shutdown`): `FrameCommit`. It is a native TRANSPORT concern — the wasm host's
+//! calls are already atomic within one JS tick, so it has nothing to batch.
+//! `tests/native_api_parity.rs` exempts it explicitly.
 
 use std::sync::mpsc::SyncSender;
+
+use crate::export::pdf::PdfExportFailure;
+use crate::render::engine::{
+    ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
+};
 
 /// A one-shot reply channel for a request-reply export. Built with
 /// `mpsc::sync_channel(1)` per call; the handler sends exactly one value.
 pub(crate) type Reply<T> = SyncSender<T>;
+
+/// One vector-PDF export: the bytes, and what the emit had to give up producing
+/// them. Carried together because a degradation the caller never receives is a
+/// silent export — the never-silent contract lives or dies at this boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PdfExport {
+    pub bytes: Vec<u8>,
+    /// The report as JSON, ready to hand to the application layer.
+    pub report_json: String,
+}
+
+/// The terminal result of one synchronous native PDF export. Unlike the old
+/// empty-`PdfExport` sentinel, this retains the exact typed renderer failure so
+/// the native/Tauri adapters can publish the same terminal vocabulary as WASM.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PdfExportOutcome {
+    Completed(PdfExport),
+    Failed(PdfExportFailure),
+}
+
+impl From<Result<PdfExport, PdfExportFailure>> for PdfExportOutcome {
+    fn from(result: Result<PdfExport, PdfExportFailure>) -> Self {
+        match result {
+            Ok(export) => Self::Completed(export),
+            Err(error) => Self::Failed(error),
+        }
+    }
+}
 
 /// One variant per wasm export (see the module doc for the exclusions).
 pub(crate) enum Msg {
@@ -42,7 +89,8 @@ pub(crate) enum Msg {
         id: u32,
     },
     RegisterFont {
-        id: u32,
+        family_id: u32,
+        face_id: u32,
         bytes: Vec<u8>,
         weight: u32,
         style: u8,
@@ -87,6 +135,8 @@ pub(crate) enum Msg {
         w: f32,
         h: f32,
         rotation: f32,
+        skew: f32,
+        flip_horizontal: bool,
     },
     SetModifierCorner {
         id: u32,
@@ -95,6 +145,16 @@ pub(crate) enum Msg {
     CleanModifiers,
 
     // ── mutations that return a status code (request-reply) ──────────────────
+    /// NATIVE-ONLY (no wasm twin — see the module doc's exclusion list): one
+    /// engine frame's whole command log, applied indivisibly. The wasm host needs
+    /// no equivalent because its calls already land inside a single synchronous JS
+    /// tick; here they would otherwise be separate messages the loop can paint
+    /// BETWEEN, making a half-applied frame observable. Replies with the frame's
+    /// delta status (see `frame_commit::apply_frame`).
+    FrameCommit {
+        buf: Vec<u8>,
+        reply: Reply<i32>,
+    },
     ApplyDeltas {
         buf: Vec<u8>,
         reply: Reply<i32>,
@@ -150,17 +210,23 @@ pub(crate) enum Msg {
         reply: Reply<f32>,
     },
     ExportNode {
-        id: u32,
-        scale: f32,
-        format: u32,
-        quality: u32,
-        contents_only: bool,
-        reply: Reply<Vec<u8>>,
+        request: NodeExportRequest,
+        accepted: Reply<ExportRequestId>,
+        outcome: Reply<ExportOutcome>,
     },
     ExportNodePdf {
         id: u32,
         contents_only: bool,
-        reply: Reply<Vec<u8>>,
+        reply: Reply<PdfExportOutcome>,
+    },
+    ExportRegion {
+        request: RegionExportRequest,
+        accepted: Reply<ExportRequestId>,
+        outcome: Reply<ExportOutcome>,
+    },
+    ExportCancel {
+        id: ExportRequestId,
+        reply: Reply<bool>,
     },
     NodeExportGeometry {
         id: u32,
@@ -188,9 +254,18 @@ impl Msg {
     /// BEFORE answering these when the state is dirty — that is what makes the
     /// integration tests deterministic without a `wait_idle` API.
     ///
-    /// `ApplyDeltas` / `ResizeSurface` are NOT read-backs: they mutate and reply
-    /// with a status code IMMEDIATELY (before the render pass), matching the wasm
-    /// contract where the caller gets the code synchronously.
+    /// `FrameCommit` / `ApplyDeltas` / `ResizeSurface` are NOT read-backs: they
+    /// mutate and reply with a status code IMMEDIATELY (before the render pass),
+    /// matching the wasm contract where the caller gets the code synchronously.
+    /// Listing `FrameCommit` would additionally force a render-until-`Full` of the
+    /// PREVIOUS frame ahead of every commit — a whole drain per engine frame, for
+    /// a status that does not read the surface.
+    ///
+    /// Raster export begins are not surface read-backs. Message ordering already
+    /// applies every earlier scene/resource mutation, and acceptance snapshots
+    /// that revision directly. Draining the on-screen schedule here would delay
+    /// the short acceptance reply behind unrelated canvas work. Direct PDF still
+    /// reads synchronous render caches and therefore retains the drain.
     pub(crate) fn is_readback(&self) -> bool {
         matches!(
             self,
@@ -203,7 +278,6 @@ impl Msg {
                 | Msg::TextExtents { .. }
                 | Msg::SamplePixels { .. }
                 | Msg::MeasureLabel { .. }
-                | Msg::ExportNode { .. }
                 | Msg::ExportNodePdf { .. }
         )
     }

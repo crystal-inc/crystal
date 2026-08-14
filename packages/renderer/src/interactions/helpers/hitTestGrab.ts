@@ -11,7 +11,12 @@ import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
 
 /** Inflate an axis-aligned box by `pad` world units on every side. */
 function inflate(b: Bounds, pad: number): Bounds {
-  return { x: b.x - pad, y: b.y - pad, width: b.width + pad * 2, height: b.height + pad * 2 };
+  return {
+    x: b.x - pad,
+    y: b.y - pad,
+    width: b.width + pad * 2,
+    height: b.height + pad * 2,
+  };
 }
 
 /**
@@ -32,8 +37,11 @@ function distanceToBounds(p: Point, b: Bounds): number {
 /**
  * The BODY grab resolver — the counterpart to a container's `hitTestLabel`.
  *
- * Every way of grabbing a node on the canvas — select, drag-to-move, hover —
- * funnels through here, so the grab affordance lives in ONE place. It widens
+ * Every way of grabbing a node BY POINTING AT IT — select, drag-to-move, hover —
+ * funnels through here, so the grab affordance lives in ONE place. (The drawn
+ * selection box is the one grab that does not ask this question: its interior
+ * moves the whole selection whatever lies under the pointer, so it is claimed
+ * from its own geometry — see `hitTestSelectionScopeBoxes`.) It widens
  * each element's visual bounds by `GRAB_HIT_PADDING` SCREEN px (converted to
  * world via the viewport scale, so the reach is constant at any zoom): a
  * pointer within that reach of an element still grabs it, which keeps thin
@@ -65,6 +73,7 @@ export function hitTestGrab(
   viewport: ViewportState,
   spatialIndex: SpatialIndex,
   selectedIds: ReadonlySet<string>,
+  nodeBounds: (id: string) => Bounds = (id) => getNodeVisualBounds(graph, id),
 ): string | null {
   const pad = screenDistanceToWorld(GRAB_HIT_PADDING, viewport);
   const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
@@ -86,7 +95,7 @@ export function hitTestGrab(
   const boundsOf = (id: string): Bounds => {
     let b = boundsById.get(id);
     if (b === undefined) {
-      b = getNodeVisualBounds(graph, id);
+      b = nodeBounds(id);
       boundsById.set(id, b);
     }
     return b;

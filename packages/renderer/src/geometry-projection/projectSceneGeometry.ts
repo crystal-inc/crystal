@@ -107,7 +107,7 @@ function createClosedRead(
   for (const id of allowedNodeIds) {
     const source = graph.getNode(id);
     if (!source) throw new Error(`allowed node is missing: ${id}`);
-    const node = cloneNode(source);
+    const node = cloneNode(source, 'variant');
     if (node.parentId !== null && !allowed.has(node.parentId)) {
       node.parentId = null;
     }

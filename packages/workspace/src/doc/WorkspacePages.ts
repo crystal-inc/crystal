@@ -29,6 +29,7 @@ import {
 } from '@repo/engine/scene';
 import { WorkspacePage } from './WorkspacePage';
 import { clonePageInto } from './pageClone';
+import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
 import type { Undo } from '../undo/Undo';
 import type { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import type { ComponentRegistry } from '../indexes/ComponentRegistry';
@@ -45,6 +46,7 @@ export interface WorkspacePagesHost {
   readonly valueSourceIndex: ValueSourceIndex;
   readonly componentRegistry: ComponentRegistry;
   readonly pluginData: PluginDataStore;
+  registerAtomicRollback(callback: () => void): void;
 }
 
 export class WorkspacePages {
@@ -58,8 +60,9 @@ export class WorkspacePages {
   private readonly pages = new Map<string, WorkspacePage>();
   private pageObserver: (() => void) | null = null;
   /**
-   * Per-page shallow observers for SYS_NAME / SYS_INDEX changes. Attached in
-   * `bootstrapPage`, detached in `reconcilePages` when a page is removed.
+   * Per-page shallow observers for metadata changes (name, order, first-use
+   * state). Attached in `bootstrapPage`, detached in `reconcilePages` when a
+   * page is removed.
    * Must be `observe` (not `observeDeep`) on each yPage — using `observeDeep`
    * on the yPages registry poisons the SceneGraph's `yNodes.observeDeep` by
    * turning its event paths into absolute paths (Yjs quirk: when an ancestor
@@ -71,7 +74,10 @@ export class WorkspacePages {
   private readonly pageListListeners = new Set<() => void>();
   private _undo: Undo | null = null;
 
-  constructor(host: WorkspacePagesHost, getYPages: () => Y.Map<Y.Map<unknown>>) {
+  constructor(
+    host: WorkspacePagesHost,
+    getYPages: () => Y.Map<Y.Map<unknown>>,
+  ) {
     this.host = host;
     this.ydoc = host.ydoc;
     this.getYPages = getYPages;
@@ -94,14 +100,15 @@ export class WorkspacePages {
 
   // --- CRUD ---
 
-  addPage(name: string): string {
+  addPage(name: string, index?: string): string {
     const id = `page-${crypto.randomUUID()}`;
     transact(this.ydoc, this.host, () => {
       const yPage = new Y.Map<unknown>();
       yPage.set(SYS_ID, id);
       yPage.set(SYS_NAME, name);
-      yPage.set(SYS_INDEX, indexAfter(this.lastPageIndex()));
+      yPage.set(SYS_INDEX, index ?? indexAfter(this.lastPageIndex()));
       yPage.set(SYS_VERSION, 1);
+      yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
       yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
       this.yPages.set(id, yPage);
     });
@@ -148,12 +155,17 @@ export class WorkspacePages {
    *
    * Node ids are regenerated via `crypto.randomUUID()` and `SYS_PARENT_ID`
    * plus any cross-node references (`componentSet.defaultVariantId`,
-   * `instance.mainComponentId` / `activeVariantId`) are remapped through the
+   * `instance.componentSetId` / `variantId`) are remapped through the
    * `oldId → newId` map so the new page's hierarchy is self-contained.
    *
    * Returns the new page id.
    */
-  duplicatePage(id: string, newName?: string): string {
+  duplicatePage(
+    id: string,
+    newName?: string,
+    index?: string,
+    groupId: string | null = null,
+  ): string {
     const newPageId = `page-${crypto.randomUUID()}`;
     transact(this.ydoc, this.host, () => {
       clonePageInto({
@@ -161,7 +173,8 @@ export class WorkspacePages {
         sourceId: id,
         newPageId,
         newName,
-        lastPageIndex: this.lastPageIndex(),
+        index: index ?? indexAfter(this.lastPageIndex()),
+        groupId,
       });
     });
     return newPageId;
@@ -187,8 +200,14 @@ export class WorkspacePages {
    */
   bootstrapInitial(): void {
     this.yPages.forEach((yPage, id) => {
-      this.bootstrapPage(id, yPage);
+      this.bootstrapPage(id, yPage, false);
     });
+    this.host.componentRegistry.rebuildPages(
+      [...this.pages.values()].map((page) => ({
+        pageId: page.id,
+        graph: page.sceneGraph,
+      })),
+    );
 
     // Observe page add/remove at the registry level ONLY. Per-page name/index
     // changes are observed via shallow `observe` on each individual yPage.
@@ -246,8 +265,14 @@ export class WorkspacePages {
 
   // --- Internals ---
 
-  private bootstrapPage(id: string, yPage: Y.Map<unknown>): void {
-    const page = new WorkspacePage(this.ydoc, yPage, this.host);
+  private bootstrapPage(
+    id: string,
+    yPage: Y.Map<unknown>,
+    rebuildComponentRegistry = true,
+  ): void {
+    const page = new WorkspacePage(this.ydoc, yPage, this.host, (callback) =>
+      this.host.registerAtomicRollback(callback),
+    );
     this.pages.set(id, page);
     // Register the page's yNodes as an undo scope before any hooks run. For
     // the constructor path, `this._undo` isn't assigned yet — initial pages
@@ -263,15 +288,25 @@ export class WorkspacePages {
     yPage.observe(metaObserver);
     this.pageMetaObservers.set(id, metaObserver);
     // Merge per-page hooks from both cross-page indexes.
-    const valueSourceHooks = this.host.valueSourceIndex.createHooksForPage(id, () => page.sceneGraph);
-    const registryHooks = this.host.componentRegistry.createHooksForPage(id, () => page.sceneGraph);
+    const valueSourceHooks = this.host.valueSourceIndex.createHooksForPage(
+      id,
+      () => page.sceneGraph,
+    );
+    const registryHooks = this.host.componentRegistry.createHooksForPage(
+      id,
+      () => page.sceneGraph,
+    );
     const pluginDataHooks: NodeLifecycleHooks = {
       onNodeRemoved: (nodeId) => this.host.pluginData.removeTarget(nodeId),
     };
-    page.setHooks(mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks));
+    page.setHooks(
+      mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks),
+    );
     // Rebuild indexes against any pre-existing content (cold-loaded pages).
     this.host.valueSourceIndex.rebuildPage(id, page.sceneGraph);
-    this.host.componentRegistry.rebuildPage(id, page.sceneGraph);
+    if (rebuildComponentRegistry) {
+      this.host.componentRegistry.rebuildPage(id, page.sceneGraph);
+    }
   }
 
   private notifyPageListListeners(): void {
@@ -309,7 +344,10 @@ export class WorkspacePages {
   }
 }
 
-function mergeHooks(a: NodeLifecycleHooks, b: NodeLifecycleHooks): NodeLifecycleHooks {
+function mergeHooks(
+  a: NodeLifecycleHooks,
+  b: NodeLifecycleHooks,
+): NodeLifecycleHooks {
   return {
     onNodeAdded: (node) => {
       a.onNodeAdded?.(node);
@@ -322,6 +360,10 @@ function mergeHooks(a: NodeLifecycleHooks, b: NodeLifecycleHooks): NodeLifecycle
     onComponentChanged: (id, key) => {
       a.onComponentChanged?.(id, key);
       b.onComponentChanged?.(id, key);
+    },
+    onNodeReparented: (id, previousParentId, parentId) => {
+      a.onNodeReparented?.(id, previousParentId, parentId);
+      b.onNodeReparented?.(id, previousParentId, parentId);
     },
   };
 }

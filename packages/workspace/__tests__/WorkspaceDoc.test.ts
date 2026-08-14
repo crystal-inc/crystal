@@ -6,7 +6,11 @@ import { WorkspacePersistenceError } from '../src/persistence/types';
 import { WorkspaceSchemaVersionError } from '../src/doc/workspaceSchema';
 import { WorkspaceTesting } from '../src/testing';
 
-function makeRect(id: string, parentId: string | null = null, name = 'Rect'): BaseNode {
+function makeRect(
+  id: string,
+  parentId: string | null = null,
+  name = 'Rect',
+): BaseNode {
   return {
     id,
     type: 'rect',
@@ -14,7 +18,12 @@ function makeRect(id: string, parentId: string | null = null, name = 'Rect'): Ba
     parentId,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
@@ -27,44 +36,58 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
     parentId,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       children: { clipContent: false },
     },
   };
 }
 
 describe('WorkspaceDoc', () => {
-  it('writes exactly schema version 1 for a fresh workspace', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'fresh-schema-version' });
+  it('writes exactly schema version 3 for a fresh workspace', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'fresh-schema-version',
+    });
 
-    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(1);
+    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(3);
     await doc.destroy();
   });
 
   it.each([
     ['missing', undefined],
     ['different', 99],
-  ] as const)('rejects a %s schema version without changing persisted state', async (_label, version) => {
-    const source = new Y.Doc();
-    const meta = source.getMap<unknown>('meta');
-    meta.set('workspaceId', 'schema-failure');
-    if (version !== undefined) meta.set('storeVersion', version);
-    const diagnostic = await WorkspaceTesting.inspectUpdateGate(
-      { workspaceId: `schema-${String(version)}` },
-      Y.encodeStateAsUpdate(source),
-    );
+  ] as const)(
+    'rejects a %s schema version without changing persisted state',
+    async (_label, version) => {
+      const source = new Y.Doc();
+      const meta = source.getMap<unknown>('meta');
+      meta.set('workspaceId', 'schema-failure');
+      if (version !== undefined) meta.set('storeVersion', version);
+      const diagnostic = await WorkspaceTesting.inspectUpdateGate(
+        { workspaceId: `schema-${String(version)}` },
+        Y.encodeStateAsUpdate(source),
+      );
 
-    expect(diagnostic.error).toBeInstanceOf(WorkspaceSchemaVersionError);
-    expect((diagnostic.error as WorkspaceSchemaVersionError).version).toBe(version);
-    expect(diagnostic.stateChanged).toBe(false);
-    expect(diagnostic.stateVectorChanged).toBe(false);
-    expect(diagnostic.afterFailure).toEqual(diagnostic.beforeGate);
-  });
+      expect(diagnostic.error).toBeInstanceOf(WorkspaceSchemaVersionError);
+      expect((diagnostic.error as WorkspaceSchemaVersionError).version).toBe(
+        version,
+      );
+      expect(diagnostic.stateChanged).toBe(false);
+      expect(diagnostic.stateVectorChanged).toBe(false);
+      expect(diagnostic.afterFailure).toEqual(diagnostic.beforeGate);
+    },
+  );
 
   it('fails closed when the requested persistence provider constructor throws', async () => {
     const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(
       { workspaceId: 'persistence-constructor-failure' },
-      () => { throw new Error('constructor failed'); },
+      () => {
+        throw new Error('constructor failed');
+      },
     );
 
     expect(diagnostic.error).toBeInstanceOf(WorkspacePersistenceError);
@@ -133,7 +156,9 @@ describe('WorkspaceDoc', () => {
 
   it('preserves the primary schema error while completing teardown when provider destroy rejects', async () => {
     const cleanupFailure = new Error('provider cleanup failed');
-    const destroy = vi.fn(async () => { throw cleanupFailure; });
+    const destroy = vi.fn(async () => {
+      throw cleanupFailure;
+    });
     const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(
       { workspaceId: 'persistence-schema-and-cleanup-failure' },
       (_dbName, ydoc) => ({
@@ -149,8 +174,9 @@ describe('WorkspaceDoc', () => {
     expect(diagnostic.error).toBeInstanceOf(WorkspaceSchemaVersionError);
     expect(destroy).toHaveBeenCalledOnce();
     expect(diagnostic.ydocDestroyed).toBe(true);
-    expect((diagnostic.error as Error & { cleanupErrors?: unknown[] }).cleanupErrors)
-      .toContain(cleanupFailure);
+    expect(
+      (diagnostic.error as Error & { cleanupErrors?: unknown[] }).cleanupErrors,
+    ).toContain(cleanupFailure);
   });
 
   it('open() creates a doc with a seeded default page and a default global variable set', async () => {
@@ -168,6 +194,96 @@ describe('WorkspaceDoc', () => {
     expect(doc.getPages()).toHaveLength(2);
     doc.renamePage(id, 'Renamed');
     expect(doc.getPage(id)?.name).toBe('Renamed');
+    await doc.destroy();
+  });
+
+  it('starts the first page and every newly added page in the empty-canvas intro', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'empty-intro-pages',
+    });
+    const firstPage = doc.getPages()[0]!;
+    const secondPageId = doc.addPage('Page 2');
+
+    expect(firstPage.emptyCanvasIntroPending).toBe(true);
+    expect(doc.getPage(secondPageId)?.emptyCanvasIntroPending).toBe(true);
+
+    await doc.destroy();
+  });
+
+  it('consumes the empty-canvas intro permanently when the first node is created', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'empty-intro-consumed',
+    });
+    const page = doc.getPages()[0]!;
+    const onPagesChanged = vi.fn();
+    const unsubscribe = doc.subscribePages(onPagesChanged);
+
+    page.sceneGraph.addNode(makeRect('first-node'));
+
+    expect(page.emptyCanvasIntroPending).toBe(false);
+    expect(onPagesChanged).toHaveBeenCalled();
+
+    await doc.undo.undoAsync();
+    expect(page.sceneGraph.getRootIds()).toHaveLength(0);
+    expect(page.emptyCanvasIntroPending).toBe(false);
+
+    page.sceneGraph.addNode(makeRect('later-node'));
+    page.sceneGraph.removeNode('later-node');
+    expect(page.sceneGraph.getRootIds()).toHaveLength(0);
+    expect(page.emptyCanvasIntroPending).toBe(false);
+
+    unsubscribe();
+    await doc.destroy();
+  });
+
+  it('keeps the empty-canvas intro when first-node creation rolls back', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'empty-intro-atomic-rollback',
+    });
+    const page = doc.getPages()[0]!;
+
+    await expect(
+      doc.atomic('Rejected first node', () => {
+        page.sceneGraph.addNode(makeRect('rolled-back-first-node'));
+        throw new Error('reject first node');
+      }),
+    ).rejects.toMatchObject({ rolledBack: true });
+
+    expect(page.sceneGraph.getRootIds()).toHaveLength(0);
+    expect(page.emptyCanvasIntroPending).toBe(true);
+
+    await doc.destroy();
+  });
+
+  it('consumes the empty-canvas intro independently for each page', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'empty-intro-independent',
+    });
+    const firstPage = doc.getPages()[0]!;
+    const secondPageId = doc.addPage('Page 2');
+    const secondPage = doc.getPage(secondPageId)!;
+
+    firstPage.sceneGraph.addNode(makeRect('first-page-node'));
+
+    expect(firstPage.emptyCanvasIntroPending).toBe(false);
+    expect(secondPage.emptyCanvasIntroPending).toBe(true);
+
+    await doc.destroy();
+  });
+
+  it('shows the intro for an empty page duplicate but not for a duplicate with content', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'empty-intro-duplicates',
+    });
+    const source = doc.getPages()[0]!;
+
+    const emptyCopyId = doc.duplicatePage(source.id);
+    expect(doc.getPage(emptyCopyId)?.emptyCanvasIntroPending).toBe(true);
+
+    source.sceneGraph.addNode(makeRect('source-node'));
+    const populatedCopyId = doc.duplicatePage(source.id);
+    expect(doc.getPage(populatedCopyId)?.emptyCanvasIntroPending).toBe(false);
+
     await doc.destroy();
   });
 
@@ -189,7 +305,12 @@ describe('WorkspaceDoc', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
       },
     });
     expect(page.sceneGraph.getNode('n1')).toBeDefined();
@@ -290,10 +411,18 @@ describe('WorkspaceDoc', () => {
     const page = doc.getPages()[0]!;
     await doc.atomic('Add rect', () => {
       page.sceneGraph.addNode({
-        id: 'n1', type: 'rect', name: 'R', parentId: null,
+        id: 'n1',
+        type: 'rect',
+        name: 'R',
+        parentId: null,
         components: {
           transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
         },
       });
     });
@@ -307,9 +436,17 @@ describe('WorkspaceDoc', () => {
     const firstId = doc.getPages()[0]!.id;
     const secondId = doc.addPage('Second');
     const thirdId = doc.addPage('Third');
-    expect(doc.getPages().map((p) => p.id)).toEqual([firstId, secondId, thirdId]);
+    expect(doc.getPages().map((p) => p.id)).toEqual([
+      firstId,
+      secondId,
+      thirdId,
+    ]);
     doc.reorderPages([thirdId, firstId, secondId]);
-    expect(doc.getPages().map((p) => p.id)).toEqual([thirdId, firstId, secondId]);
+    expect(doc.getPages().map((p) => p.id)).toEqual([
+      thirdId,
+      firstId,
+      secondId,
+    ]);
     await doc.destroy();
   });
 
@@ -343,7 +480,9 @@ describe('WorkspaceDoc', () => {
     expect(rootFrame?.type).toBe('frame');
     const childIds = newPage.sceneGraph.getChildIds(rootIds[0]!);
     expect(childIds).toHaveLength(2);
-    const childNames = childIds.map((id) => newPage.sceneGraph.getNode(id)?.name).sort();
+    const childNames = childIds
+      .map((id) => newPage.sceneGraph.getNode(id)?.name)
+      .sort();
     expect(childNames).toEqual(['A', 'B']);
 
     await doc.destroy();
@@ -360,19 +499,35 @@ describe('WorkspaceDoc', () => {
     const page = doc.getPages()[0]!;
     await doc.atomic('first', () => {
       page.sceneGraph.addNode({
-        id: 'a', type: 'rect', name: 'A', parentId: null,
+        id: 'a',
+        type: 'rect',
+        name: 'A',
+        parentId: null,
         components: {
           transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
         },
       });
     });
     await doc.atomic('second', () => {
       page.sceneGraph.addNode({
-        id: 'b', type: 'rect', name: 'B', parentId: null,
+        id: 'b',
+        type: 'rect',
+        name: 'B',
+        parentId: null,
         components: {
           transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
         },
       });
     });
@@ -385,7 +540,9 @@ describe('WorkspaceDoc', () => {
   });
 
   it('destroy() clears the local editing-session slot to prevent unbounded accumulation', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `w-edit-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `w-edit-${crypto.randomUUID()}`,
+    });
     const clientID = String(doc.ydoc.clientID);
 
     await doc.atomic('Enter editing', () => {

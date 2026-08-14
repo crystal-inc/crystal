@@ -311,10 +311,10 @@ fn rect_family_rings(shape: &Shape, eff: &EffectiveLocal, width: f32) -> Option<
     Some((outer, inner))
 }
 
-/// Whether the shape's silhouette is a closed contour. Rect family + ellipse
-/// are closed by construction; line/arrow polylines are open; a bezier path
-/// is closed iff it has sub-paths and ALL of them are closed (documented
-/// simplification — see the module's OPEN PATHS note).
+/// Whether the shape's silhouette is a closed contour. Rect family, ellipse,
+/// polygon, and star are closed by construction; line/arrow polylines are open;
+/// an authored bezier path is closed iff it has sub-paths and ALL of them are
+/// closed (documented simplification — see the module's OPEN PATHS note).
 /// `pub(crate)`: the drop-shadow stroke-ring builder (`render/effects.rs`,
 /// C.1) applies the same open-contour degradation rule.
 pub(crate) fn silhouette_is_closed(shape: &Shape) -> bool {
@@ -334,9 +334,8 @@ pub(crate) fn silhouette_is_closed(shape: &Shape) -> bool {
         | Kind::Text
         | Kind::Group => true,
         Kind::Line | Kind::Arrow => false,
-        // Polygon / star (task 4.3) render off the SAME path section; their
-        // radial contour is always closed, so this is the path rule verbatim.
-        Kind::Path | Kind::Polygon | Kind::Star => shape
+        Kind::Polygon | Kind::Star => true,
+        Kind::Path => shape
             .path
             .as_ref()
             .is_some_and(|p| !p.sub_paths.is_empty() && p.sub_paths.iter().all(|sp| sp.closed)),
@@ -350,6 +349,7 @@ mod tests {
         BlendMode, FillRule, GradientStop, Paint as PaintData, PathData, PathVertex, PointsData,
         Stroke, StrokeCap, SubPath, VertexType,
     };
+    use crate::scene::shape::RadialShapeData;
     use crate::scene::paint_data::ArrowheadKind;
     use skia_safe::{surfaces, Color, Surface};
 
@@ -473,6 +473,35 @@ mod tests {
             vertex_type: VertexType::Straight,
         };
         SubPath::new(true, vec![v(l, t), v(r, t), v(r, b), v(l, b)])
+    }
+
+    #[test]
+    fn radial_contours_are_closed_without_changing_authored_path_rules() {
+        for (kind, inner_ratio) in [(Kind::Polygon, None), (Kind::Star, Some(0.382))] {
+            let shape = Shape {
+                kind,
+                radial: Some(RadialShapeData {
+                    point_count: 5,
+                    inner_ratio,
+                }),
+                ..Shape::default()
+            };
+            assert!(silhouette_is_closed(&shape));
+        }
+
+        let authored_closed = Shape {
+            kind: Kind::Path,
+            path: Some(PathData {
+                fill_rule: FillRule::NonZero,
+                sub_paths: vec![rect_sub_path(0.0, 0.0, 10.0, 10.0)],
+            }),
+            ..Shape::default()
+        };
+        assert!(silhouette_is_closed(&authored_closed));
+
+        let mut authored_open = authored_closed;
+        authored_open.path.as_mut().unwrap().sub_paths[0].closed = false;
+        assert!(!silhouette_is_closed(&authored_open));
     }
 
     /// A per-side stroke whose engine-transported border contour is `[outer,

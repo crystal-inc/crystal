@@ -22,12 +22,11 @@ function addNode(
 function referenceSurfaceSnapshot() {
   const graph = createStandaloneSceneGraph();
   addNode(graph, 'instance', {
-    instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+    instance: { componentSetId: 'set', variantId: 'variant' },
     componentProperties: { values: { swap: 'override-set' } },
   });
   addNode(graph, 'set', {
-    component: { isComponent: true },
-    componentSet: { defaultVariantId: 'variant' },
+    componentSet: { defaultVariantId: 'variant', variantAxes: [] },
     componentPropertyDefs: {
       definitions: [
         {
@@ -49,7 +48,7 @@ function referenceSurfaceSnapshot() {
   addNode(
     graph,
     'variant',
-    { component: { isComponent: true } },
+    { componentVariant: { coordinates: {} } },
     'set',
   );
   addNode(
@@ -60,13 +59,15 @@ function referenceSurfaceSnapshot() {
   );
   for (const prefix of ['default', 'preferred', 'override'] as const) {
     addNode(graph, `${prefix}-set`, {
-      component: { isComponent: true },
-      componentSet: { defaultVariantId: `${prefix}-variant` },
+      componentSet: {
+        defaultVariantId: `${prefix}-variant`,
+        variantAxes: [],
+      },
     });
     addNode(
       graph,
       `${prefix}-variant`,
-      { component: { isComponent: true } },
+      { componentVariant: { coordinates: {} } },
       `${prefix}-set`,
     );
   }

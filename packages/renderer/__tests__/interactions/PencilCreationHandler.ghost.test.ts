@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { hasComponent } from '@repo/engine/nodes';
 import { PencilCreationHandler } from '../../src/interactions/handlers/PencilCreationHandler';
+import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
+import type { EscapeContext } from '../../src/interactions/InteractionLayer';
 import type { CanvasStateProvider } from '../../src/types';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
@@ -26,6 +28,7 @@ function makeHarness() {
     localScene,
     keyboard: { onKeydown: vi.fn(() => vi.fn()) },
     getPlugin: vi.fn(() => undefined),
+    interactionTasks: new InteractionTaskScope(),
   };
 
   return { ctx, graph, localScene, state };
@@ -40,6 +43,13 @@ function canvasWithRect(): HTMLCanvasElement {
     height: 600,
   } as DOMRect);
   return canvas;
+}
+
+function escapeContext(canvas: HTMLCanvasElement, x: number, y: number): EscapeContext {
+  return {
+    canvas,
+    pointerEvent: new PointerEvent('pointerup', { clientX: x, clientY: y }),
+  };
 }
 
 describe('PencilCreationHandler — LocalScene ghost preview', () => {
@@ -97,8 +107,11 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     expect(hasComponent(real, 'path')).toBe(true);
     expect(real.components.path!.subPaths[0]!.vertices.length).toBeGreaterThanOrEqual(2);
 
-    expect(harness.state.select).toHaveBeenCalledWith([real.id]);
+    expect(harness.state.select).toHaveBeenCalledWith([
+      nodeSceneTarget(real.id),
+    ]);
     expect(harness.state.commit).toHaveBeenCalledTimes(1);
+    expect(harness.state.setActiveTool).toHaveBeenCalledWith('move');
   });
 
   it('clears the ghost without creating a node when the stroke is a single point', () => {
@@ -107,6 +120,32 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
 
     expect([...harness.localScene.ghostIds()]).toHaveLength(0);
     expect(harness.graph.getAllNodes().size).toBe(0);
+  });
+
+  it('Escape commits a sampled Pencil stroke once and leaves Pencil active', async () => {
+    handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
+    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 20, clientY: 30 }), canvas);
+
+    const resolution = handler.onEscape(escapeContext(canvas, 20, 30));
+    await resolution.task;
+    handler.onPointerMove(new PointerEvent('pointermove', { clientX: 60, clientY: 70 }), canvas);
+
+    expect(harness.graph.getAllNodes().size).toBe(1);
+    expect(harness.state.commit).toHaveBeenCalledTimes(1);
+    expect(harness.state.setActiveTool).not.toHaveBeenCalled();
+    expect(harness.localScene.isEmpty()).toBe(true);
+  });
+
+  it('Escape drops a one-sample Pencil draft without a document write', async () => {
+    handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
+
+    const resolution = handler.onEscape(escapeContext(canvas, 10, 10));
+    await resolution.task;
+
+    expect(harness.graph.getAllNodes().size).toBe(0);
+    expect(harness.state.commit).not.toHaveBeenCalled();
+    expect(harness.state.setActiveTool).not.toHaveBeenCalled();
+    expect(harness.localScene.isEmpty()).toBe(true);
   });
 
   it.each(['pointer-cancel', 'lost-capture', 'context-changed', 'destroy'] as const)(

@@ -1,4 +1,4 @@
-import { viewportPoint, type ViewportPoint } from "./sequence.ts";
+import { viewportPoint, type ViewportPoint } from "./program.ts";
 
 export interface Point {
   readonly x: number;

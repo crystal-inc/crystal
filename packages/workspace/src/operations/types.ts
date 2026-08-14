@@ -10,8 +10,17 @@
  * consumers. The interpreter that walks an `Operation` and applies it to a
  * `LocalScene` overlay lives here too (see `./applyOpToLocalScene`).
  */
-import type { BaseNode, NodeComponents, NodeId, ListKind, ComponentPropertyType } from '@repo/engine/nodes';
+import type {
+  BaseNode,
+  ComponentPropertyType,
+  ListKind,
+  NodeComponents,
+  NodeId,
+  TransformComponent,
+  InsertPointTransformGeometry,
+} from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
+import type { CollectionItem, CollectionKey } from '@repo/engine/scene';
 import type { Variable, VariableId, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
 
 /**
@@ -25,16 +34,36 @@ export interface OperationResult<T = unknown> {
 }
 
 // ── Per-kind input shapes ──────────────────────────────────────
+export type InsertNodeComponents = Partial<
+  Omit<NodeComponents, 'transform'>
+> & {
+  transform: TransformComponent;
+};
+
+export type InsertNodeAtPointGeometry = InsertPointTransformGeometry;
+
+type InsertNodeSpec<Components> = Omit<
+  Partial<BaseNode>,
+  'components' | 'type'
+> & {
+  type: BaseNode['type'];
+  components: Components;
+};
+
 export interface InsertNodeInput {
   parentId: string | null;
-  node: Omit<Partial<BaseNode>, 'components'> & { type: BaseNode['type']; components?: Partial<NodeComponents> };
+  node: InsertNodeSpec<InsertNodeComponents>;
   index?: number;
 }
 
 export interface InsertNodeAtPointInput {
   worldX: number;
   worldY: number;
-  node: Omit<Partial<BaseNode>, 'components'> & { type: BaseNode['type']; components?: Partial<NodeComponents> };
+  node: InsertNodeSpec<
+    Partial<Omit<NodeComponents, 'transform'>> & {
+      transform: InsertNodeAtPointGeometry;
+    }
+  >;
 }
 
 export interface CreatePresetFrameInput {
@@ -52,9 +81,10 @@ export interface WrapInContainerInput {
   nodeIds: readonly NodeId[];
   // 'group' is the Cmd+G wrap path. The engine's `wrapInContainer` accepts all
   // three container types, and the LocalScene preview interpreter
-  // (`applyOpToLocalScene`) builds the ghost via `createNode(type)`, so a group
-  // wrap previews generically. This is a TS-only Operation shape — it never
-  // crosses the delta wire to render-core, so widening it has no Rust impact.
+  // (`applyOpToLocalScene`) builds the ghost with explicit bbox geometry, so a
+  // group wrap previews generically. This is a TS-only Operation shape — it
+  // never crosses the delta wire to render-core, so widening it has no Rust
+  // impact.
   type?: 'frame' | 'section' | 'group';
 }
 
@@ -78,48 +108,42 @@ export interface ReorderChildrenInput {
 
 export interface UpdateComponentInput {
   nodeId: NodeId;
-  /** Component key, e.g. 'transform' | 'appearance' | 'cornerRadius' | 'layoutChild'. */
   key: keyof BaseNode['components'];
-  /** Partial of that component; merged onto current values. */
   patch: Record<string, unknown>;
 }
 
 export interface UpdateNodeInput {
   nodeId: NodeId;
-  patch: Partial<Pick<BaseNode, 'name' | 'type'>>;
+  patch: Partial<Pick<BaseNode, 'name'>>;
 }
-
-/** Collection components that hold an ordered array of items. */
-export type CollectionKind = 'fills' | 'strokes' | 'effects';
 
 export interface InsertCollectionItemInput {
   nodeId: NodeId;
-  collection: CollectionKind;
+  collection: CollectionKey;
   item: Record<string, unknown>;
   index?: number;
 }
 
 export interface UpdateCollectionItemInput {
   nodeId: NodeId;
-  collection: CollectionKind;
+  collection: CollectionKey;
   index: number;
   patch: Record<string, unknown>;
 }
 
 export interface RemoveCollectionItemInput {
   nodeId: NodeId;
-  collection: CollectionKind;
+  collection: CollectionKey;
   index: number;
 }
 
-type FillItem = NonNullable<NodeComponents['fills']>['fills'][number];
-type StrokeItem = NonNullable<NodeComponents['strokes']>['strokes'][number];
-type EffectItem = NonNullable<NodeComponents['effects']>['effects'][number];
-
-export type ReplaceCollectionItemsInput =
-  | { nodeId: NodeId; collection: 'fills'; items: readonly FillItem[] }
-  | { nodeId: NodeId; collection: 'strokes'; items: readonly StrokeItem[] }
-  | { nodeId: NodeId; collection: 'effects'; items: readonly EffectItem[] };
+export type ReplaceCollectionItemsInput = {
+  [K in CollectionKey]: {
+    nodeId: NodeId;
+    collection: K;
+    items: readonly CollectionItem<K>[];
+  };
+}[CollectionKey];
 
 export interface SetTextContentInput {
   nodeId: NodeId;
@@ -236,11 +260,10 @@ export interface WrapVariantInComponentSetInput {
 }
 
 /**
- * Set a single typed property value on a component instance. `defId` is a
- * `ComponentPropertyDef.id` (for VARIANT axes, the `variant:<axisName>` key
- * derived from the set's variant child names). For a variant def, the op also
- * recomputes the instance's `activeVariantId` via the combo→variant resolver so
- * the renderer swaps the snapshot.
+ * Set a single component property value on an instance. `defId` is either a
+ * stable `VariantAxis.id` or a typed `ComponentPropertyDef.id`. Axis writes
+ * resolve the explicit coordinates to a variant; typed writes update the
+ * instance's component-property values.
  */
 export interface SetInstancePropertyInput {
   instanceId: NodeId;
@@ -250,8 +273,8 @@ export interface SetInstancePropertyInput {
 
 /**
  * Author a NEW typed component property on a component set. `type` is a typed
- * kind (`'boolean'` today; `'text'`/`'instanceSwap'` ride CP-D/E) — `'variant'`
- * axes are derived from variant child names, never authored here. The op mints a
+ * kind (`'boolean'` today; `'text'`/`'instanceSwap'` ride CP-D/E). Variant axes
+ * use `componentSet.variantAxes` and are not authored through this operation. The op mints a
  * stable generated `def.id` (NOT a name suffix), so a later rename never re-keys
  * the refs that point at it.
  */

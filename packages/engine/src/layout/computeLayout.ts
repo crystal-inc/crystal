@@ -5,6 +5,7 @@ import type {
   LayoutChildConfig,
   PrimaryAxisAlign,
 } from './types';
+import { DEFAULT_LAYOUT_CHILD_CONFIG } from './defaults';
 
 export interface LayoutResult {
   x: number;
@@ -26,12 +27,6 @@ export interface LayoutChildInput {
    */
   baselineOffset?: number;
 }
-
-const DEFAULT_CHILD: LayoutChildConfig = {
-  sizingAlongPrimary: 'fixed',
-  sizingAlongCross: 'fixed',
-  isAbsolute: false,
-};
 
 /** Clamp a size to `[min, max]`; `undefined` bounds are "no clamp". `max` is
  *  applied before `min` so a `min > max` config resolves to `min` (min wins,
@@ -259,7 +254,7 @@ export function computeLayout(
   // Split children into flow vs absolute
   const flowChildren: LayoutChildInput[] = [];
   for (const child of children) {
-    const config = child.layoutChild ?? DEFAULT_CHILD;
+    const config = child.layoutChild ?? DEFAULT_LAYOUT_CHILD_CONFIG;
     if (config.isAbsolute) {
       const t = child.transform;
       results.set(child.id, {
@@ -282,7 +277,7 @@ export function computeLayout(
   const resolved: Resolved[] = [];
 
   for (const child of flowChildren) {
-    const config = child.layoutChild ?? DEFAULT_CHILD;
+    const config = child.layoutChild ?? DEFAULT_LAYOUT_CHILD_CONFIG;
     const t = child.transform;
     const measuredPrimary = isHorizontal ? t.width : t.height;
     const measuredCross = isHorizontal ? t.height : t.width;
@@ -410,7 +405,7 @@ export function computeHugSize(
 ): { width: number; height: number } {
   const isHorizontal = layout.mode === 'horizontal';
   const flowChildren = children.filter(
-    (c) => !(c.layoutChild ?? DEFAULT_CHILD).isAbsolute,
+    (c) => !(c.layoutChild ?? DEFAULT_LAYOUT_CHILD_CONFIG).isAbsolute,
   );
 
   if (flowChildren.length === 0) {
@@ -426,7 +421,7 @@ export function computeHugSize(
   // A hug frame respects each child's absolute min/max clamp (a min-width child
   // widens the hug; a max caps it), so measure from the CLAMPED sizes.
   const measured: Resolved[] = flowChildren.map((child) => {
-    const config = child.layoutChild ?? DEFAULT_CHILD;
+    const config = child.layoutChild ?? DEFAULT_LAYOUT_CHILD_CONFIG;
     const t = child.transform;
     const minPrimary = isHorizontal ? config.minWidth : config.minHeight;
     const maxPrimary = isHorizontal ? config.maxWidth : config.maxHeight;

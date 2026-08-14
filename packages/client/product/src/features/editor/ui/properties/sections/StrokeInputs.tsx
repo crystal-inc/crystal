@@ -1,10 +1,16 @@
 import { sideValueAt, uniformValue, type Side } from '@repo/shared';
 import { useState, type JSX } from 'react';
-import { strokeScalarWidth, type Stroke, type BlendMode, type Paint, type RGBA } from '@repo/paint';
+import {
+  strokeScalarWidth,
+  type Stroke,
+  type BlendMode,
+  type Paint,
+} from '@repo/paint';
 import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
 import { PropertyInput, PaintRow, MixedPaintRow } from '../inputs';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import {
@@ -15,11 +21,12 @@ import {
   PaddingRightIcon,
   PaddingBottomIcon,
   PaddingLeftIcon,
+  MoreHorizontal,
 } from '@repo/ui-kit/icons';
-import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
+import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /** Per-side stroke-width inputs, ordered + iconed to mirror the padding grid
  *  (top / right / bottom / left → a 2×2 grid). */
@@ -65,39 +72,58 @@ function dashStyleOf(stroke: Stroke): DashStyle {
 
 // The stroke "+" seeds when collapsing a mixed selection — a black solid,
 // matching `useStroke`'s own `newStroke` paint.
-const DEFAULT_STROKE_PAINT: Paint = { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } };
+const DEFAULT_STROKE_PAINT: Paint = {
+  type: 'solid',
+  color: { r: 0, g: 0, b: 0, a: 1 },
+};
 
-export function StrokeInputs({ ids }: { ids: readonly string[] }) {
+export function StrokeInputs({
+  selection,
+}: {
+  selection: PropertyPanelSelection;
+}) {
   const {
-    strokes, mixed, supportsPerSide,
-    addStroke, removeStroke, updateStroke, toggleStrokeVisibility,
-    setStrokeSide, toggleStrokeWeightMode, collapseTo, clearAll,
-  } = useStroke(ids);
-  const nodeId = ids.length === 1 ? ids[0] : '';
+    strokes,
+    mixed,
+    supportsPerSide,
+    addStroke,
+    removeStroke,
+    updateStroke,
+    toggleStrokeVisibility,
+    setStrokeSide,
+    toggleStrokeWeightMode,
+    collapseTo,
+    clearAll,
+  } = useStroke(selection.targets);
+  const nodeId = selection.bindingNodeId ?? '';
 
   // Keep the Mixed row mounted while its collapse picker is open (see FillInputs).
   const [collapsing, setCollapsing] = useState(false);
   const showMixed = mixed || collapsing;
+  const hasContent = showMixed || strokes.length > 0;
 
   return (
     <Properties.Section
-      label="Stroke"
+      label='Stroke'
+      showDisclosure={hasContent}
+      empty={!hasContent}
       action={
-        ids.length >= 1 ? (
+        selection.targets.length >= 1 ? (
           <SectionAddButton
             label={mixed ? 'Replace mixed strokes' : 'Add stroke'}
-            onClick={mixed ? () => collapseTo(DEFAULT_STROKE_PAINT, 1) : addStroke}
+            onClick={
+              mixed ? () => collapseTo(DEFAULT_STROKE_PAINT, 1) : addStroke
+            }
           />
         ) : null
       }
     >
-      <Properties.Stack gap="1.5">
+      <Properties.Stack gap='1'>
         {showMixed ? (
           <MixedPaintRow
             onCollapse={collapseTo}
             onClearAll={clearAll}
             onPickerOpenChange={setCollapsing}
-            extraPickerTabs={<DocumentColors onSelect={(color) => collapseTo({ type: 'solid', color }, 1)} />}
           />
         ) : (
           <>
@@ -115,22 +141,24 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
                 nodeId={nodeId}
                 stroke={stroke}
                 supportsPerSide={supportsPerSide}
-                onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
+                onPaintChange={(paint, opacity) =>
+                  updateStroke(i, { paint, opacity })
+                }
                 onOpacityChange={(opacity) => updateStroke(i, { opacity })}
-                onWidthChange={(width) => updateStroke(i, { weight: uniformValue(width) })}
+                onWidthChange={(width) =>
+                  updateStroke(i, { weight: uniformValue(width) })
+                }
                 onSideChange={(side, v) => setStrokeSide(i, side, v)}
                 onToggleWeightMode={() => toggleStrokeWeightMode(i)}
                 onPositionChange={(position) => updateStroke(i, { position })}
-                onBlendModeChange={(blendMode) => updateStroke(i, { blendMode })}
+                onBlendModeChange={(blendMode) =>
+                  updateStroke(i, { blendMode })
+                }
                 onToggleVisibility={() => toggleStrokeVisibility(i)}
                 onRemove={() => removeStroke(i)}
-                onPickColor={(color) => updateStroke(i, { paint: { type: 'solid', color } })}
                 onPatch={(patch) => updateStroke(i, patch)}
               />
             ))}
-            {strokes.length === 0 && (
-              <div className="flex items-center h-7 text-label text-foreground-muted italic opacity-60">No strokes</div>
-            )}
           </>
         )}
       </Properties.Stack>
@@ -143,10 +171,20 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
  * (see `FillInputs` for the same pattern).
  */
 function StrokeRow({
-  index, nodeId, stroke, supportsPerSide,
-  onPaintChange, onOpacityChange, onWidthChange, onSideChange, onToggleWeightMode,
-  onPositionChange, onBlendModeChange,
-  onToggleVisibility, onRemove, onPickColor, onPatch,
+  index,
+  nodeId,
+  stroke,
+  supportsPerSide,
+  onPaintChange,
+  onOpacityChange,
+  onWidthChange,
+  onSideChange,
+  onToggleWeightMode,
+  onPositionChange,
+  onBlendModeChange,
+  onToggleVisibility,
+  onRemove,
+  onPatch,
 }: {
   /** This stroke's position in `strokes[]` — passed to the write-back as
    * `itemIndex` so a commit targets THIS stroke even when several strokes are
@@ -165,13 +203,29 @@ function StrokeRow({
   onBlendModeChange: (blendMode: BlendMode) => void;
   onToggleVisibility: () => void;
   onRemove: () => void;
-  onPickColor: (color: RGBA) => void;
   onPatch: (patch: Partial<Stroke>) => void;
 }) {
   const strokeKey = useStableTargetKey(stroke.referenceId);
-  const paintTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'paint', itemIndex: index };
-  const opacityTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'opacity', itemIndex: index };
-  const widthTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'width', itemIndex: index };
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const paintTarget: BindingTarget = {
+    kind: 'stroke',
+    strokeKey,
+    field: 'paint',
+    itemIndex: index,
+  };
+  const opacityTarget: BindingTarget = {
+    kind: 'stroke',
+    strokeKey,
+    field: 'opacity',
+    itemIndex: index,
+  };
+  const widthTarget: BindingTarget = {
+    kind: 'stroke',
+    strokeKey,
+    field: 'width',
+    itemIndex: index,
+  };
+  const position = index + 1;
 
   const perSide = stroke.weight.kind === 'per-side';
   const showPerSide = supportsPerSide && perSide;
@@ -183,31 +237,29 @@ function StrokeRow({
       nodeId={nodeId}
       target={widthTarget}
       label={<StrokeWidthIcon />}
-      ariaLabel="Stroke width"
+      ariaLabel={`Stroke ${position} width`}
       value={strokeScalarWidth(stroke.weight)}
       onChange={onWidthChange}
       min={0}
-      variant="inline"
-      className="!w-14 !px-1"
     />
   );
   const positionSelect = (
     <Select
-      aria-label="Stroke position"
+      aria-label={`Stroke ${position} position`}
       value={stroke.position}
       onChange={(v) => onPositionChange(v as Stroke['position'])}
       options={POSITION_OPTIONS}
-      className="flex-1"
+      className='min-w-0 w-full'
     />
   );
   // The link/unlink toggle — reuses the per-corner icons (same "corner radius
   // and stroke are essentially the same" gesture), shown only for rect strokes.
   const perSideToggle = supportsPerSide ? (
     <button
-      type="button"
+      type='button'
       onClick={onToggleWeightMode}
       title={perSide ? 'Uniform stroke width' : 'Per-side stroke width'}
-      className="flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
+      className='flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer shrink-0'
     >
       {perSide ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
     </button>
@@ -229,129 +281,144 @@ function StrokeRow({
         break;
       case 'dotted':
         // A zero-length dash with a round cap paints dots.
-        onPatch({ dashPattern: [0, Math.max(2, Math.round(strokeScalarWidth(stroke.weight) * 2))], dashCap: 'round' });
+        onPatch({
+          dashPattern: [
+            0,
+            Math.max(2, Math.round(strokeScalarWidth(stroke.weight) * 2)),
+          ],
+          dashCap: 'round',
+        });
         break;
       case 'custom':
         onPatch({
-          dashPattern: stroke.dashPattern?.length ? [...stroke.dashPattern] : [...DASHED_PATTERN],
+          dashPattern: stroke.dashPattern?.length
+            ? [...stroke.dashPattern]
+            : [...DASHED_PATTERN],
         });
         break;
     }
   };
 
-  return (
-    <Properties.Stack>
-      <PaintRow
-        nodeId={nodeId}
-        paint={stroke.paint}
-        opacity={stroke.opacity}
-        visible={stroke.visible}
-        paintTarget={paintTarget}
-        opacityTarget={opacityTarget}
-        onPaintChange={onPaintChange}
-        onOpacityChange={onOpacityChange}
-        onToggleVisibility={onToggleVisibility}
-        onRemove={onRemove}
-        extraPickerTabs={<DocumentColors onSelect={onPickColor} />}
-      />
-      {supportsPerSide ? (
+  const styleSelect = (
+    <Select
+      aria-label={`Stroke ${position} style`}
+      value={dashStyle}
+      onChange={(v) => onDashStyleChange(v as DashStyle)}
+      options={DASH_STYLE_OPTIONS}
+      className='min-w-0 w-full'
+    />
+  );
+  const primaryControls = (
+    <Properties.Field
+      gutter={
         <>
-          <Properties.Field className={showPerSide ? '!items-start' : undefined} gutter={perSideToggle}>
-            {showPerSide ? (
-              <Properties.Grid>
-                {STROKE_SIDES.map(({ side, Icon }) => (
-                  <PropertyInput
-                    key={side}
-                    nodeId={nodeId}
-                    target={{ kind: 'borderSide', side, aspect: 'width' }}
-                    label={<Icon />}
-                    ariaLabel={`Stroke width ${side}`}
-                    value={sideValueAt(stroke.weight, side)}
-                    onChange={(v) => onSideChange(side, v)}
-                    min={0}
-                  />
-                ))}
-              </Properties.Grid>
-            ) : (
-              <InputRow className="group">
-                {widthInput}
-                {positionSelect}
-              </InputRow>
-            )}
-          </Properties.Field>
-          {showPerSide && (
-            <Properties.Field>
-              <InputRow className="group">{positionSelect}</InputRow>
-            </Properties.Field>
-          )}
-        </>
-      ) : (
-        <Properties.Field>
-          <InputRow className="group">
-            {widthInput}
-            {positionSelect}
-          </InputRow>
-        </Properties.Field>
-      )}
-      <Properties.Field>
-        <InputRow className="group">
-          <Select
-            aria-label="Stroke style"
-            value={dashStyle}
-            onChange={(v) => onDashStyleChange(v as DashStyle)}
-            options={DASH_STYLE_OPTIONS}
-            className="flex-1"
+          {perSideToggle ?? <span aria-hidden className='size-5' />}
+          <IconButton
+            icon={MoreHorizontal}
+            variant='compact'
+            size={14}
+            ariaLabel='More stroke options'
+            ariaPressed={advancedOpen}
+            onClick={() => setAdvancedOpen((open) => !open)}
           />
-        </InputRow>
-      </Properties.Field>
-      {dashStyle === 'custom' && (
-        <Properties.Field>
-          <InputRow className="group">
-            <PropertyInput
-              nodeId={nodeId}
-              label="Dash"
-              ariaLabel="Dash length"
-              value={dashLen}
-              onChange={(d) => onPatch({ dashPattern: [d, dashGap] })}
-              min={0}
-              variant="inline"
-              className="!w-14 !px-1"
-            />
-            <PropertyInput
-              nodeId={nodeId}
-              label="Gap"
-              ariaLabel="Dash gap"
-              value={dashGap}
-              onChange={(g) => onPatch({ dashPattern: [dashLen, g] })}
-              min={0}
-              variant="inline"
-              className="!w-14 !px-1"
-            />
-            <PropertyInput
-              nodeId={nodeId}
-              label="Offset"
-              ariaLabel="Dash offset"
-              value={dashOffset}
-              onChange={(o) => onPatch({ dashOffset: o })}
-              variant="inline"
-              className="!w-14 !px-1"
-            />
-          </InputRow>
-        </Properties.Field>
-      )}
-      {stroke.blendMode && stroke.blendMode !== 'normal' && (
-        <Properties.Field>
-          <InputRow>
-            <Select
-              aria-label="Stroke blend mode"
-              value={stroke.blendMode}
-              onChange={(v) => onBlendModeChange(v as BlendMode)}
-              options={BLEND_OPTIONS}
-              className="text-caption flex-1"
-            />
-          </InputRow>
-        </Properties.Field>
-      )}
-    </Properties.Stack>
+        </>
+      }
+    >
+      <div
+        data-stroke-primary-row=''
+        className='grid min-w-0 grid-cols-2 items-center gap-1.5'
+      >
+        {showPerSide ? <span aria-hidden /> : widthInput}
+        {positionSelect}
+      </div>
+    </Properties.Field>
+  );
+
+  return (
+    <div role='group' aria-label={`Stroke ${position}`}>
+      <Properties.Stack gap='1.5'>
+        <PaintRow
+          nodeId={nodeId}
+          paint={stroke.paint}
+          opacity={stroke.opacity}
+          visible={stroke.visible}
+          paintTarget={paintTarget}
+          opacityTarget={opacityTarget}
+          onPaintChange={onPaintChange}
+          onOpacityChange={onOpacityChange}
+          onToggleVisibility={onToggleVisibility}
+          onRemove={onRemove}
+          rowLabel={`Stroke ${position}`}
+          kind='stroke'
+          position={position}
+        />
+        {primaryControls}
+        {showPerSide && (
+          <Properties.Grid>
+            {STROKE_SIDES.map(({ side, Icon }) => (
+              <PropertyInput
+                key={side}
+                nodeId={nodeId}
+                target={{ kind: 'borderSide', side, aspect: 'width' }}
+                label={<Icon />}
+                ariaLabel={`Stroke ${position} width ${side}`}
+                value={sideValueAt(stroke.weight, side)}
+                onChange={(v) => onSideChange(side, v)}
+                min={0}
+              />
+            ))}
+          </Properties.Grid>
+        )}
+        {advancedOpen && <Properties.Field>{styleSelect}</Properties.Field>}
+        {advancedOpen && dashStyle === 'custom' && (
+          <Properties.Field>
+            <InputRow className='group'>
+              <PropertyInput
+                nodeId={nodeId}
+                label='Dash'
+                ariaLabel={`Stroke ${position} dash length`}
+                value={dashLen}
+                onChange={(d) => onPatch({ dashPattern: [d, dashGap] })}
+                min={0}
+                variant='inline'
+                className='!w-14 !px-1'
+              />
+              <PropertyInput
+                nodeId={nodeId}
+                label='Gap'
+                ariaLabel={`Stroke ${position} dash gap`}
+                value={dashGap}
+                onChange={(g) => onPatch({ dashPattern: [dashLen, g] })}
+                min={0}
+                variant='inline'
+                className='!w-14 !px-1'
+              />
+              <PropertyInput
+                nodeId={nodeId}
+                label='Offset'
+                ariaLabel={`Stroke ${position} dash offset`}
+                value={dashOffset}
+                onChange={(o) => onPatch({ dashOffset: o })}
+                variant='inline'
+                className='!w-14 !px-1'
+              />
+            </InputRow>
+          </Properties.Field>
+        )}
+        {advancedOpen && stroke.blendMode && stroke.blendMode !== 'normal' && (
+          <Properties.Field>
+            <InputRow>
+              <Select
+                aria-label={`Stroke ${position} blend mode`}
+                value={stroke.blendMode}
+                onChange={(v) => onBlendModeChange(v as BlendMode)}
+                options={BLEND_OPTIONS}
+                className='text-caption flex-1'
+              />
+            </InputRow>
+          </Properties.Field>
+        )}
+      </Properties.Stack>
+    </div>
   );
 }

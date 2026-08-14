@@ -1,13 +1,18 @@
 import { useId, type ReactNode } from 'react';
 import { Braces } from '@repo/ui-kit/icons';
 import { Input } from '@repo/ui-kit/inputs/Input';
-import { asPureReference, type BindingTarget } from '@repo/engine/variables';
+import {
+  asPureReference,
+  bindingTargetKey,
+  type BindingTarget,
+} from '@repo/engine/variables';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useVariablePicker } from '@/features/editor/core/values/hooks';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
 import type { NumberEditBinding } from './NumberEditBinding';
+import type { SceneTarget } from '@repo/engine/scene';
 
 interface PropertyInputProps {
   label?: ReactNode;
@@ -22,6 +27,7 @@ interface PropertyInputProps {
   variant?: 'default' | 'inline';
   className?: string;
   nodeId?: string;
+  sceneTarget?: SceneTarget;
   target?: BindingTarget;
   /** Multi-selection: render empty value with `"Mixed"` placeholder. */
   mixed?: boolean;
@@ -38,19 +44,40 @@ interface PropertyInputProps {
 }
 
 export function PropertyInput({
-  label, value, onChange, suffix, min, max, step, precision,
-  readOnly, variant, className, nodeId, target, mixed, mixedDetails,
+  label,
+  value,
+  onChange,
+  suffix,
+  min,
+  max,
+  step,
+  precision,
+  readOnly,
+  variant,
+  className,
+  nodeId,
+  sceneTarget,
+  target,
+  mixed,
+  mixedDetails,
   ariaLabel,
   editBinding,
 }: PropertyInputProps) {
   const inputId = useId();
-  const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
-    useVariablePicker(nodeId, target);
+  const {
+    binding,
+    anchorRect,
+    openPicker,
+    closePicker,
+    bind,
+    detach: detachBinding,
+  } = useVariablePicker(nodeId, target);
   const { begin, end, cancel } = useOwnedLiveEditSession();
   const stringLabel = typeof label === 'string' ? label : undefined;
-  const inputAriaLabel = ariaLabel !== undefined && ariaLabel !== stringLabel
-    ? ariaLabel
-    : undefined;
+  const inputAriaLabel =
+    ariaLabel !== undefined && ariaLabel !== stringLabel
+      ? ariaLabel
+      : undefined;
 
   // A field is "sourceable" only when it carries both a node id and a binding
   // target — then advanced values (math, units, refs) + the variable picker
@@ -58,6 +85,9 @@ export function PropertyInput({
   // the plain-number fast path stays.
   const sourceable = !!(nodeId && target);
   const boundPath = binding ? asPureReference(binding.source) : null;
+  const bindingAccessibleName = `Variable binding: ${
+    ariaLabel ?? stringLabel ?? (target ? bindingTargetKey(target) : 'property')
+  }`;
 
   // The variable picker affordance — a pill when a pure-reference binding
   // exists, else a hover-only `Braces` trigger. Rendered INSIDE the input row
@@ -65,11 +95,20 @@ export function PropertyInput({
   // via the `affordance` prop; the plain path renders it directly).
   const affordance =
     boundPath !== null ? (
-      <Input.Action onClick={openPicker} className="max-w-[60px]">
+      <Input.Action
+        aria-label={bindingAccessibleName}
+        value={boundPath}
+        onClick={openPicker}
+        className='max-w-[60px]'
+      >
         <VariableBindingPill path={boundPath} />
       </Input.Action>
     ) : (
-      <Input.HoverAction onClick={openPicker}>
+      <Input.HoverAction
+        aria-label={bindingAccessibleName}
+        value='unbound'
+        onClick={openPicker}
+      >
         <Braces size={10} />
       </Input.HoverAction>
     );
@@ -97,6 +136,7 @@ export function PropertyInput({
       <>
         <SourceablePropertyInput
           nodeId={nodeId}
+          sceneTarget={sceneTarget ?? { kind: 'node', nodeId }}
           target={target}
           value={value}
           onChange={onChange}
@@ -140,7 +180,9 @@ export function PropertyInput({
       >
         <Input.Root variant={variant} className={className}>
           {label && (
-            <Input.DragLabel htmlFor={stringLabel === undefined ? undefined : inputId}>
+            <Input.DragLabel
+              htmlFor={stringLabel === undefined ? undefined : inputId}
+            >
               {label}
             </Input.DragLabel>
           )}

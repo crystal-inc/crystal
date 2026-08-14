@@ -20,7 +20,7 @@ const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
  * mirrors the `writeBack.test.ts` fixture pattern.
  */
 function addRect(graph: SceneGraph, extras: { fills?: Fill[] } = {}) {
-  const node = createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50 } });
+  const node = createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } });
   if (extras.fills) node.components.fills = { fills: extras.fills };
   graph.addNode(node);
   return node.id;
@@ -126,6 +126,25 @@ describe('clearValueSourceEntries', () => {
     const node = graph.getNode(id)!;
     expect(node.components.valueSources!.sources['transform:width']).toBeUndefined();
     expect(node.components.valueSources!.sources['transform:height']).toEqual({ source: '{h}' });
+  });
+
+  it('composes sequential clears inside one outer transaction', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addRect(graph);
+    writeValueSourceEntries(graph, id, [
+      { target: { kind: 'transform', field: 'width' }, source: '{w}' },
+      { target: { kind: 'transform', field: 'height' }, source: '{h}' },
+      { target: { kind: 'transform', field: 'x' }, source: '{x}' },
+    ]);
+
+    graph.batchUpdate(() => {
+      clearValueSourceEntry(graph, id, 'transform:width');
+      clearValueSourceEntry(graph, id, 'transform:height');
+    });
+
+    expect(graph.getNode(id)!.components.valueSources?.sources).toEqual({
+      'transform:x': { source: '{x}' },
+    });
   });
 
   it('drops the valueSources component when the last entry is removed', () => {

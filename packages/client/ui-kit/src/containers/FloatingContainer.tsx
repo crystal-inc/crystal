@@ -1,4 +1,9 @@
-import { type CSSProperties, type ReactNode } from 'react';
+import {
+  type ComponentPropsWithoutRef,
+  type CSSProperties,
+  type Ref,
+  type ReactNode,
+} from 'react';
 import { cn } from '../utils/cn';
 
 /**
@@ -22,8 +27,10 @@ const TONE_STYLE: Record<FloatingTone, CSSProperties> = {
   },
 };
 
-interface FloatingContainerProps {
+interface FloatingContainerProps
+  extends Omit<ComponentPropsWithoutRef<'div'>, 'children'> {
   children: ReactNode;
+  elementRef?: Ref<HTMLElement>;
   tone?: FloatingTone;
   /** Element to render. Use a landmark (`aside`, `section`) when the container
    *  IS the region, so the surface doesn't cost a semantic wrapper. */
@@ -55,6 +62,7 @@ interface FloatingContainerProps {
  */
 export function FloatingContainer({
   children,
+  elementRef,
   tone = 'light',
   as: Element = 'div',
   radius = 12,
@@ -63,9 +71,14 @@ export function FloatingContainer({
   style,
   id,
   'aria-label': ariaLabel,
+  ...props
 }: FloatingContainerProps) {
   return (
     <Element
+      // JSX resolves the polymorphic intrinsic to the default div's narrower
+      // ref type. Every supported `as` target is still an HTMLElement.
+      ref={elementRef as Ref<HTMLDivElement>}
+      {...props}
       id={id}
       aria-label={ariaLabel}
       data-floating-container

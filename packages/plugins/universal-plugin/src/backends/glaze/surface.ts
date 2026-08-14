@@ -206,7 +206,11 @@ export interface GlazeSurface {
     // (`Omit<Partial<BaseNode>, 'components'> & { type; components? }` carries a
     // top-level `name`), so a created node can be named in the same command — it
     // is NOT a component patch.
-    node: { type: string; name?: string; components?: Record<string, unknown> };
+    node: {
+      type: ReadableNodeKind;
+      name?: string;
+      components?: Record<string, unknown>;
+    };
     index?: number;
   }): Promise<GlazeOpResult<{ nodeId: string }>>;
   updateComponent(input: { nodeId: string; key: string; patch: Record<string, unknown> }): Promise<GlazeOpResult>;

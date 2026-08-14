@@ -20,11 +20,55 @@ export {
   type NodeLifecycleHooks,
 } from '@repo/engine/scene';
 
-export type { UserId } from './types';
+export type {
+  CreateProjectInput,
+  CreateWorkspaceInput,
+  DraftWorkspaceLocation,
+  DraftWorkspaceQuery,
+  LocalIdentity,
+  MoveWorkspaceInput,
+  Project,
+  ProjectId,
+  ProjectWorkspaceLocation,
+  ProjectWorkspaceQuery,
+  RecentWorkspaceQuery,
+  RenameWorkspaceInput,
+  Team,
+  TeamId,
+  ThumbnailReference,
+  UserId,
+  Workspace,
+  WorkspaceCatalog,
+  WorkspaceId,
+  WorkspaceLocation,
+  WorkspaceQuery,
+  WorkspaceSummary,
+  WorkspaceVisit,
+  WorkspacePreviewRepository,
+} from './catalog';
+
+export {
+  createLocalWorkspaceCatalog,
+  type LocalWorkspaceCatalogOptions,
+} from './catalog';
+export {
+  WorkspacePreviewCodecError,
+  decodeWorkspacePreviewManifest,
+  parseWorkspacePreviewLease,
+} from './preview';
+export type {
+  WorkspacePreviewAsset,
+  WorkspacePreviewLease,
+  WorkspacePreviewManifest,
+  WorkspacePreviewPreset,
+  WorkspacePreviewStatus,
+} from './preview';
 
 export {
   WorkspaceDoc,
   type WorkspaceDocOptions,
+  type WorkspaceDocumentSnapshot,
+  type WorkspaceFontResource,
 } from './doc/WorkspaceDoc';
 export {
   workspaceDbName,
@@ -37,7 +81,25 @@ export {
   WorkspaceSchemaVersionError,
 } from './doc/workspaceSchema';
 export { WorkspacePage } from './doc/WorkspacePage';
-export { ValueSourceIndex, type BoundNodeRef } from './indexes/ValueSourceIndex';
+export {
+  PAGE_GROUP_COLORS,
+  buildPageStripEntries,
+  flattenPageStrip,
+  groupMembers,
+  lastRootIndex,
+  nextUnusedGroupColor,
+  rootSiblings,
+  type PageGroupColor,
+  type PageStripAnchor,
+  type PageStripEntry,
+  type PageStripGroup,
+  type PageStripPage,
+  type PageStripSibling,
+} from './doc/pageStripOrder';
+export {
+  ValueSourceIndex,
+  type BoundNodeRef,
+} from './indexes/ValueSourceIndex';
 export { ComponentRegistry } from './indexes/ComponentRegistry';
 export {
   Undo,
@@ -48,11 +110,6 @@ export {
   type UndoStackItem,
 } from './undo/Undo';
 export { Persistence } from './persistence/Persistence';
-export {
-  createWorkspaceIndex,
-  type WorkspaceIndex,
-  type WorkspaceIndexEntry,
-} from './doc/WorkspaceIndex';
 export { AtomicError } from './atomic/AtomicError';
 export {
   WorkspaceActionRunner,
@@ -72,6 +129,19 @@ export {
 } from './plugin-data/PluginDataStore';
 export { atomicWithStackItemMeta } from './atomic/atomicWithStackItemMeta';
 export * from './operations/candidate';
+export {
+  applyEditIntents,
+  type ApplyEditIntentsInput,
+} from './operations/applyEditIntents';
+export {
+  planResetInstanceTargets,
+  resetInstanceTargets,
+  type PlanResetInstanceTargetsInput,
+  type ResetInstanceTargetRequest,
+  type ResetInstanceTargetUpdate,
+  type ResetInstanceTargetsPlan,
+} from './operations/resetInstanceTargets';
+export { resolveSetInstancePropertyIntent } from './operations/resolveSetInstancePropertyIntent';
 export * from './snapshots';
 export {
   propagateValueSources,

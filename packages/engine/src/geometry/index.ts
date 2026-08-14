@@ -1,13 +1,36 @@
 export * from './types';
 export { DEFAULT_VIEWPORT } from './defaults';
 export {
+  affineBoxTransform,
+  affineBoxCenter,
+  isFiniteAffineBox,
+  transformComponentFromAffine,
+  type AffineBox,
+} from './affineBox';
+export {
   IDENTITY_AFFINE,
+  isFiniteAffine,
+  transformAffine,
+  translateAffine,
+  rotationAffine,
+  scaleAffine,
   nodeLocalAffine,
   nodeWorldAffine,
+  concatAffine,
+  decomposeAffine,
   mapAffinePoint,
+  mapAffineVector,
+  invertAffine,
+  wrapSignedDegrees,
   type Affine2D,
+  type AffineDecomposition,
 } from './affine';
-export { getWorldTransform, getParentWorldOffset } from './worldTransform';
+export {
+  getWorldTransform,
+  getParentWorldOffset,
+  localPositionUnderParent,
+} from './worldTransform';
+export { getNodeWorldCorners } from './worldCorners';
 export { WorldTransformCache } from './WorldTransformCache';
 export {
   DROP_OVERLAP_THRESHOLD,
@@ -20,21 +43,20 @@ export {
   getEffectPadding,
   getNodeRotatedVisualBounds,
   getUnionWorldBounds,
+  unionBounds,
   marqueeOverlapsOutline,
 } from './bounds';
-export { screenToWorld, worldToScreen, screenDistanceToWorld } from './coordinates';
+export {
+  screenToWorld,
+  worldToScreen,
+  screenDistanceToWorld,
+} from './coordinates';
 export {
   computeCombinedBounds,
   boundsFromPoints,
   boundsForTransformedBox,
   getNodeBoundsRelativeToAncestor,
   getRotatedCornersWorld,
-  computeResize,
-  computeResizeSingle,
-  computeScale,
-  computeScaleSingle,
-  computeRotate,
-  collectDescendantSnapshots,
 } from './transform';
 export {
   flipTransform,
@@ -53,11 +75,21 @@ export {
 } from './zoom';
 export { SpatialIndex } from './SpatialIndex';
 export {
+  pathEditVerticesFromAffine,
   pathEditVerticesWorld,
   type WorldPoint,
   type PathEditVertexWorld,
   type PathEditWorldFrame,
 } from './pathEditGeometry';
+export {
+  canonicalLinearSegment,
+  getNodePointBoundsInParent,
+  type CanonicalLinearSegment,
+} from './linearSegment';
+export {
+  getNodePositionBoundsInParent,
+  getNodePositionBoundsInWorld,
+} from './positionBounds';
 export {
   roundedRectContour,
   borderRegion,

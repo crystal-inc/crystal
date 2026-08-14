@@ -1,150 +1,183 @@
-import { useState, type ComponentType } from 'react';
-import { generateId } from '@repo/shared';
-import { ChatAdd, Store, type IconProps } from '@repo/ui-kit/icons';
+import { useRef, useState } from 'react';
+import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
+import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
+import { useSceneRootIds } from '@/features/editor/core/hooks';
 import { Layers } from '@/features/editor/ui/layers';
-import { usePrimaryNav } from './PrimaryNavContext';
+import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
+import {
+  AppShell,
+  CONTROL_HEIGHT,
+  CONTROL_ROW_INSET,
+  PROPERTIES_PANEL_DEFAULT_WIDTH,
+  RIGHT_PANEL_MODULE_RADIUS,
+  WORK_SURFACE_GUTTER,
+} from '@/shared/app-shell';
+import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
+import { useWorkSpace } from './WorkSpaceContext';
 
 /** How many tasks the list shows before the "Show more" affordance appears. */
 const COLLAPSED_TASK_COUNT = 5;
 
+const ACTION_CONTROL_CLASS =
+  'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
+
 /**
  * Default left-panel view: workspace actions, the task list, and the layer
- * tree. The task list is local, in-memory placeholder state until chats get a
- * persistence seam of their own.
+ * tree. Tasks belong to the shared workspace model, so this remains in step
+ * with the primary workspace panel.
+ *
+ * Every row here speaks the `content` menu emphasis rather than the shell's
+ * `chrome` one, so the actions and tasks match the layer rows they sit above
+ * instead of introducing a second type scale and a second grey in one column.
  */
 export function SidebarHomeView() {
-  const { setView } = usePrimaryNav();
-  const [chats, setChats] = useState<
-    ReadonlyArray<{ id: string; title: string }>
-  >([]);
-  const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
-  const [showAllChats, setShowAllChats] = useState(false);
-  const visibleChats = showAllChats
-    ? chats
-    : chats.slice(0, COLLAPSED_TASK_COUNT);
-
-  const createChat = () => {
-    const id = `chat-${generateId()}`;
-    setChats((current) => [{ id, title: 'Untitled chat' }, ...current]);
-    setSelectedChatId(id);
-  };
+  const workSpace = useWorkSpace();
+  const rootLayerIds = useSceneRootIds();
+  const layersScrollContainerRef = useRef<HTMLDivElement>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [showAllTasks, setShowAllTasks] = useState(false);
+  const visibleTasks = showAllTasks
+    ? workSpace.tasks
+    : workSpace.tasks.slice(0, COLLAPSED_TASK_COUNT);
+  const hasLayers = rootLayerIds.length > 0;
 
   return (
-    <Layers.Provider>
-      {/* Only the layer tree scrolls. The actions and the task list are a fixed
-          header above it, so scrolling a deep tree never pushes them out of
-          reach — and the tree keeps the full remaining height to itself. */}
-      <div className='flex min-h-0 flex-1 flex-col'>
-        <div className='shrink-0'>
-          <nav
-            aria-label='Workspace actions'
-            className='flex flex-col gap-0.5 px-1 pb-1'
+    <Layers.Provider scrollContainerRef={layersScrollContainerRef}>
+      <div
+        className='pointer-events-none absolute bottom-20 z-40 flex flex-col'
+        style={{
+          left: WORK_SURFACE_GUTTER,
+          top: CONTROL_ROW_INSET,
+          gap: CONTROL_ROW_INSET,
+          width: PROPERTIES_PANEL_DEFAULT_WIDTH,
+        }}
+      >
+        <div
+          role='group'
+          aria-label='Workspace actions'
+          className='pointer-events-auto flex shrink-0 items-center gap-2'
+        >
+          <button
+            type='button'
+            aria-label='Variables'
+            aria-pressed={workSpace.open && workSpace.view.kind === 'variables'}
+            className={ACTION_CONTROL_CLASS}
+            style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
+            onClick={workSpace.showVariables}
           >
-            <SidebarAction
-              Icon={ChatAdd}
-              label='New chat'
-              onClick={createChat}
-            />
-            <SidebarAction
-              Icon={Store}
-              label='Marketplace'
-              onClick={() => setView('assets')}
-            />
-          </nav>
+            <ColorsIcon aria-hidden='true' size={16} strokeWidth={1.5} />
+          </button>
 
-          <SidebarSectionLabel>Tasks</SidebarSectionLabel>
-          <div className='flex flex-col gap-0.5 px-1'>
-            {visibleChats.length === 0 ? (
-              <p className='px-2 py-1 text-section-label font-normal leading-4 text-foreground-muted'>
-                No tasks yet
-              </p>
-            ) : (
-              visibleChats.map((chat) => {
-                const active = chat.id === selectedChatId;
-
-                return (
-                  <button
-                    key={chat.id}
-                    type='button'
-                    onClick={() => setSelectedChatId(chat.id)}
-                    className={`flex h-[30px] min-w-0 items-center rounded-[10px] px-2 text-left text-section-label font-normal leading-[1.3] transition-[color,background-color] ${
-                      active
-                        ? 'bg-editor-control-hover text-foreground'
-                        : 'text-foreground-secondary hover:bg-editor-row-hover hover:text-foreground'
-                    }`}
-                  >
-                    <span className='truncate'>{chat.title}</span>
-                  </button>
-                );
-              })
-            )}
-
-            {chats.length > COLLAPSED_TASK_COUNT && (
-              <button
-                type='button'
-                onClick={() => setShowAllChats((current) => !current)}
-                className='h-[30px] rounded-[10px] px-2 text-left text-section-label font-normal text-foreground-muted transition-colors hover:text-foreground-secondary'
-              >
-                {showAllChats ? 'Show less' : 'Show more'}
-              </button>
-            )}
-          </div>
-
-          <SidebarSectionLabel>Layers</SidebarSectionLabel>
+          <button
+            type='button'
+            className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium`}
+            style={{ height: CONTROL_HEIGHT }}
+            onClick={workSpace.createTask}
+          >
+            <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
+            <span className='truncate text-foreground-subtle font-medium'>
+              New task
+            </span>
+          </button>
         </div>
 
-        <ScrollArea className='min-h-0 flex-1'>
-          {/* The sidebar runs its rows one tier larger than the layers
-              compound's own default. TODO: replace this descendant override
-              with a size prop on `Layers.Tree` once a second caller needs it. */}
-          <div className='pb-4 [&_.text-label]:!text-section-label'>
-            <Layers.Tree />
-          </div>
-        </ScrollArea>
+        {visibleTasks.length > 0 ? (
+          <FloatingContainer
+            as='section'
+            aria-label='Tasks'
+            radius={RIGHT_PANEL_MODULE_RADIUS}
+            className='pointer-events-auto shrink-0 px-1 py-2'
+          >
+            <div
+              role='heading'
+              aria-level={2}
+              className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+            >
+              Tasks
+            </div>
+
+            <div className='flex flex-col gap-0.5 px-1'>
+              {/* The menu stays mounted and only its CHILD swaps for the
+                  rename input. Unmounting the menu instead makes its
+                  focus-return land on whatever is left, which blurs the
+                  freshly-focused input and drops straight back out of edit
+                  mode. */}
+              {visibleTasks.map((task) => (
+                <RenameDuplicateDeleteMenu
+                  key={task.id}
+                  onRename={() => setEditingTaskId(task.id)}
+                  onDuplicate={() => workSpace.duplicateTask(task.id)}
+                  onDelete={() => {
+                    workSpace.removeTask(task.id);
+                    setEditingTaskId((current) =>
+                      current === task.id ? null : current,
+                    );
+                  }}
+                >
+                  {task.id === editingTaskId ? (
+                    <TaskNameInput
+                      title={task.title}
+                      onRename={(title) => workSpace.renameTask(task.id, title)}
+                      onFinish={() => setEditingTaskId(null)}
+                    />
+                  ) : (
+                    <AppShell.Menu.Button
+                      emphasis='content'
+                      pressed={
+                        workSpace.open &&
+                        workSpace.view.kind === 'chat' &&
+                        workSpace.view.taskId === task.id
+                      }
+                      onClick={() => workSpace.selectTask(task.id)}
+                      onDoubleClick={() => setEditingTaskId(task.id)}
+                    >
+                      <span className='truncate'>{task.title}</span>
+                    </AppShell.Menu.Button>
+                  )}
+                </RenameDuplicateDeleteMenu>
+              ))}
+
+              {workSpace.tasks.length > COLLAPSED_TASK_COUNT && (
+                <AppShell.Menu.Button
+                  emphasis='content'
+                  onClick={() => setShowAllTasks((current) => !current)}
+                  className='text-foreground-muted'
+                >
+                  {showAllTasks ? 'Show less' : 'Show more'}
+                </AppShell.Menu.Button>
+              )}
+            </div>
+          </FloatingContainer>
+        ) : null}
+
+        {hasLayers ? (
+          <FloatingContainer
+            as='section'
+            aria-labelledby='sidebar-layers-heading'
+            radius={RIGHT_PANEL_MODULE_RADIUS}
+            className='pointer-events-auto flex h-fit min-h-0 max-h-full flex-col px-1 py-2'
+          >
+            <div
+              id='sidebar-layers-heading'
+              role='heading'
+              aria-level={2}
+              className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+            >
+              Layers
+            </div>
+
+            <ScrollArea
+              ref={layersScrollContainerRef}
+              className='min-h-0 flex-1'
+            >
+              <div className='pb-2'>
+                <Layers.Tree />
+              </div>
+            </ScrollArea>
+          </FloatingContainer>
+        ) : null}
       </div>
     </Layers.Provider>
-  );
-}
-
-function SidebarAction({
-  Icon,
-  label,
-  onClick,
-}: {
-  Icon: ComponentType<IconProps>;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type='button'
-      onClick={onClick}
-      className='flex h-[32px] items-center gap-2.5 rounded-[10px] px-2 text-left text-section-label font-normal text-foreground-secondary transition-[color,background-color] hover:bg-editor-control-hover hover:text-foreground'
-    >
-      <Icon
-        aria-hidden='true'
-        className='shrink-0'
-        size={16}
-        strokeWidth={1.5}
-      />
-      <span className='truncate'>{label}</span>
-    </button>
-  );
-}
-
-function SidebarSectionLabel({
-  children,
-  className = '',
-}: {
-  children: string;
-  className?: string;
-}) {
-  return (
-    <div
-      className={`px-2 pb-2 pt-4 text-section-label font-normal leading-[1.3] text-editor-label-muted ${className}`}
-    >
-      {children}
-    </div>
   );
 }

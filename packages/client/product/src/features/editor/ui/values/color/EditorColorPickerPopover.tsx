@@ -1,0 +1,101 @@
+import type { ReactNode } from 'react';
+import {
+  ColorPickerPopover,
+  type ColorPickerCapabilities,
+  type ColorPickerPopoverProps,
+} from '@repo/ui-kit/color';
+import {
+  PROPERTIES_PANEL_DEFAULT_WIDTH,
+  RIGHT_PANEL_MODULE_RADIUS,
+  RIGHT_PANEL_OFFSET,
+} from '@/shared/app-shell/metrics';
+import { useDocumentColors } from '@/features/editor/ui/properties/color/useDocumentColors';
+import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
+
+export const EDITOR_COLOR_PICKER_SURFACE = {
+  width: PROPERTIES_PANEL_DEFAULT_WIDTH,
+  radius: RIGHT_PANEL_MODULE_RADIUS,
+  gap: RIGHT_PANEL_OFFSET,
+  viewportPadding: RIGHT_PANEL_OFFSET,
+} as const;
+
+export const FULL_PAINT_PICKER: ColorPickerCapabilities = {
+  paintTypes: [
+    'solid',
+    'linear-gradient',
+    'radial-gradient',
+    'angular-gradient',
+    'diamond-gradient',
+    'image',
+  ],
+  solidOpacity: 'paint-opacity',
+  documentColors: true,
+  advanced: true,
+  placement: 'inspector-sidecar',
+};
+
+export const MIXED_PAINT_PICKER: ColorPickerCapabilities = {
+  ...FULL_PAINT_PICKER,
+  advanced: false,
+};
+
+export const CANVAS_COLOR_PICKER = {
+  paintTypes: ['solid'],
+  solidOpacity: 'none',
+  documentColors: false,
+  advanced: false,
+  placement: 'anchor',
+} satisfies ColorPickerCapabilities;
+
+export const RGBA_COLOR_PICKER = {
+  ...CANVAS_COLOR_PICKER,
+  solidOpacity: 'color-alpha',
+} satisfies ColorPickerCapabilities;
+
+interface EditorColorPickerPopoverProps extends Omit<
+  ColorPickerPopoverProps,
+  | 'advanced'
+  | 'documentColors'
+  | 'imagePreviewSrc'
+  | 'onImageUpload'
+  | 'sidecarBoundaryElement'
+  | 'surface'
+> {
+  advanced?: ReactNode;
+}
+
+export function EditorColorPickerPopover({
+  anchorElement,
+  paint,
+  capabilities,
+  advanced,
+  ...props
+}: EditorColorPickerPopoverProps) {
+  const doc = useWorkspaceDoc();
+  const documentColors = useDocumentColors();
+  const sidecarBoundaryElement =
+    capabilities.placement === 'inspector-sidecar'
+      ? anchorElement.closest<HTMLElement>(
+          '[data-app-shell-right-panel-surface]',
+        )
+      : null;
+
+  return (
+    <ColorPickerPopover
+      {...props}
+      anchorElement={anchorElement}
+      sidecarBoundaryElement={sidecarBoundaryElement}
+      paint={paint}
+      imagePreviewSrc={imagePaintPreviewSrc(doc, paint)}
+      capabilities={capabilities}
+      onImageUpload={(file) => stageImagePaint(doc, file)}
+      documentColors={capabilities.documentColors ? documentColors : []}
+      advanced={
+        paint.type === 'solid' && capabilities.advanced ? advanced : undefined
+      }
+      surface={EDITOR_COLOR_PICKER_SURFACE}
+    />
+  );
+}

@@ -1,11 +1,3 @@
-// Floating UI's `FloatingList` REQUIRES `elementsRef`/`labelsRef` ref objects as
-// PROPS, and `useMergeRefs` forwards callback-ref handles — neither is a
-// `.current` read for rendering, but the React Compiler's `react-hooks/refs`
-// heuristic mis-flags passing ref objects as props during render. It cannot be
-// avoided with FloatingList's API, so it's suppressed file-wide here. (Simpler
-// overlays like Popover/ColorPickerPopover stay clean by consuming useOverlay's
-// destructured `setFloating` callback instead.)
-/* eslint-disable react-hooks/refs */
 import {
   createContext,
   use,
@@ -47,6 +39,15 @@ import { overlayMiddleware } from '../overlayMiddleware';
 import { cn } from '../../utils/cn';
 
 const SUBMENU_MIN_WIDTH = 200;
+const AVAILABLE_MENU_ITEM_SELECTOR =
+  '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])';
+
+/**
+ * Hover grace before a submenu opens. Exported so a test asserting that a
+ * submenu did NOT open can wait this out by name — retuning the delay then
+ * retunes the wait instead of silently gutting the negative assertion.
+ */
+export const SUBMENU_HOVER_OPEN_DELAY_MS = 75;
 
 /** Glass-surface styling shared by the root menu + every submenu panel. */
 const MENU_SURFACE_STYLE: CSSProperties = {
@@ -58,6 +59,9 @@ const MENU_SURFACE_STYLE: CSSProperties = {
 };
 
 type GetProps = (userProps?: Record<string, unknown>) => Record<string, unknown>;
+
+/** Which end of a menu's item list takes focus. */
+type MenuItemFocusEnd = 'first' | 'last';
 
 // ---------------------------------------------------------------------------
 // Per-level menu context.
@@ -92,6 +96,21 @@ interface MenuLevelValue {
   labelsRef: React.MutableRefObject<Array<string | null>>;
   /** Root-only: place the menu at the cursor point on right-click. */
   openAt?: (e: React.MouseEvent) => void;
+  /**
+   * Root-only: register the element of a `ButtonTrigger`, so dismiss can ignore
+   * it. A setter rather than the ref itself — the level owns the ref and is the
+   * only place that writes it.
+   */
+  setButtonTrigger?: (node: HTMLElement | null) => void;
+  /**
+   * Root-only: which end of the list should take focus when the panel next
+   * mounts, or `null` for "leave focus alone". A keyboard-opened `ButtonTrigger`
+   * records the intent here because the items do not exist yet at key-press
+   * time — `Content` reads it back as the panel mounts.
+   */
+  openFocusEnd?: MenuItemFocusEnd | null;
+  /** Root-only: record the focus intent above. */
+  setOpenFocusEnd?: (end: MenuItemFocusEnd | null) => void;
 }
 
 const MenuLevelCtx = createContext<MenuLevelValue | null>(null);
@@ -128,14 +147,19 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
 
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [openFocusEnd, setOpenFocusEnd] = useState<MenuItemFocusEnd | null>(null);
 
   const elementsRef = useRef<Array<HTMLButtonElement | null>>([]);
   const labelsRef = useRef<Array<string | null>>([]);
 
   const handleOpenChange = useCallback(
-    (next: boolean) => {
+    (next: boolean, event?: Event, reason?: string) => {
+      if (!next && reason === 'escape-key') event?.stopPropagation();
       setOpen(next);
-      if (!next) setActiveIndex(null);
+      if (!next) {
+        setActiveIndex(null);
+        setOpenFocusEnd(null);
+      }
       if (next && !isRoot && tree) {
         tree.events.emit('menuopen', { parentId, nodeId });
       }
@@ -180,13 +204,25 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
     activeIndex,
     onMatch: setActiveIndex,
   });
-  const dismiss = useDismiss(context, { bubbles: true });
+  // A ButtonTrigger is INSIDE the trigger area but OUTSIDE the floating panel,
+  // so an outside-press dismiss would fire on pointerdown and the button's own
+  // click would reopen the menu it just closed. Registering the element lets
+  // dismiss skip it and leaves the toggle to the button.
+  const buttonTriggerRef = useRef<HTMLElement | null>(null);
+  const setButtonTrigger = useCallback((node: HTMLElement | null) => {
+    buttonTriggerRef.current = node;
+  }, []);
+  const dismiss = useDismiss(context, {
+    bubbles: true,
+    outsidePress: (event) =>
+      !buttonTriggerRef.current?.contains(event.target as Node),
+  });
   const role = useRole(context, { role: 'menu' });
   // Submenus open on hover (with a safe-polygon grace area) AND on click of
   // the SubTrigger. The root menu opens only via right-click (`openAt`).
   const hover = useHover(context, {
     enabled: !isRoot,
-    delay: { open: 75 },
+    delay: { open: SUBMENU_HOVER_OPEN_DELAY_MS },
     handleClose: safePolygon({ blockPointerEvents: true }),
   });
   const click = useClick(context, {
@@ -219,8 +255,23 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
       elementsRef,
       labelsRef,
       openAt: isRoot ? openAt : undefined,
+      setButtonTrigger: isRoot ? setButtonTrigger : undefined,
+      openFocusEnd: isRoot ? openFocusEnd : null,
+      setOpenFocusEnd: isRoot ? setOpenFocusEnd : undefined,
     }),
-    [isRoot, open, refs, context, floatingStyles, nodeId, interactions, activeIndex, openAt],
+    [
+      isRoot,
+      open,
+      refs,
+      context,
+      floatingStyles,
+      nodeId,
+      interactions,
+      activeIndex,
+      openAt,
+      setButtonTrigger,
+      openFocusEnd,
+    ],
   );
 
   // Tree coordination: collapse this level when an item is selected anywhere
@@ -230,6 +281,7 @@ function MenuLevel({ children }: { children: ReactNode }): JSX.Element {
   const close = useCallback(() => {
     setOpen(false);
     setActiveIndex(null);
+    setOpenFocusEnd(null);
   }, []);
   useTreeCoordination(tree, nodeId, parentId, close);
 
@@ -285,6 +337,32 @@ function Root({ children }: { children: ReactNode }): JSX.Element {
 // Trigger — the right-click surface for the root menu.
 // ---------------------------------------------------------------------------
 
+/**
+ * Move DOM focus to the first / last non-disabled item of an ALREADY-OPEN
+ * level. Reports whether an item took focus, so a caller can leave the key
+ * event alone when the panel has nothing focusable in it.
+ *
+ * Shared by both triggers: the panel is portalled away from either of them, so
+ * "step into the list" is the same job whichever opened it.
+ */
+function focusAvailableItem(level: MenuLevelValue, end: MenuItemFocusEnd): boolean {
+  const availableItems = level.elementsRef.current.filter(
+    (item): item is HTMLButtonElement => item !== null && !item.disabled,
+  );
+  const target =
+    end === 'first' ? availableItems[0] : availableItems[availableItems.length - 1];
+  if (!target) return false;
+  target.focus();
+  return true;
+}
+
+/** ArrowDown steps to the top of the list, ArrowUp to the bottom. */
+function arrowFocusEnd(key: string): MenuItemFocusEnd | null {
+  if (key === 'ArrowDown') return 'first';
+  if (key === 'ArrowUp') return 'last';
+  return null;
+}
+
 function Trigger({
   children,
   className,
@@ -293,28 +371,153 @@ function Trigger({
   className?: string;
 }): JSX.Element {
   const level = useMenuLevel();
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const end = arrowFocusEnd(event.key);
+    if (!level.open || !end) return;
+    if (focusAvailableItem(level, end)) event.preventDefault();
+  };
+
   return (
-    <div className={className} onContextMenu={level.openAt}>
+    <div
+      className={className}
+      onContextMenu={level.openAt}
+      onKeyDown={handleKeyDown}
+    >
       {children}
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
+// ButtonTrigger — the left-click surface for the root menu.
+// ---------------------------------------------------------------------------
+
+/**
+ * A menu opened by a left click on a button — the three-dots affordance.
+ *
+ * A separate component rather than a mode on `Trigger`: the two anchor
+ * differently (a cursor point versus the button itself) and respond to
+ * different events, so one component with a flag would branch on it everywhere.
+ */
+function ButtonTrigger({
+  children,
+  label,
+  className,
+}: {
+  children: ReactNode;
+  label: string;
+  className?: string;
+}): JSX.Element {
+  const level = useMenuLevel();
+  const { setButtonTrigger } = level;
+  const setRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      setButtonTrigger?.(node);
+    },
+    [setButtonTrigger],
+  );
+
+  /** Anchor the menu to the button and open it, focusing `end` of the list. */
+  const openMenu = (button: HTMLButtonElement, end: MenuItemFocusEnd | null) => {
+    level.setOpenFocusEnd?.(end);
+    level.floatingRefs.setPositionReference(button);
+    level.floatingContext.onOpenChange(true);
+  };
+
+  return (
+    <button
+      type='button'
+      ref={setRef}
+      aria-haspopup='menu'
+      aria-expanded={level.open}
+      aria-label={label}
+      className={className}
+      onClick={(event) => {
+        if (level.open) {
+          level.floatingContext.onOpenChange(false);
+          return;
+        }
+        // A click synthesized by Enter / Space (or by assistive tech) reports
+        // `detail: 0`; a real pointer click reports 1. Only the keyboard should
+        // pull focus into the menu — a mouse user keeps focus on the button.
+        openMenu(event.currentTarget, event.detail === 0 ? 'first' : null);
+      }}
+      onKeyDown={(event) => {
+        const end = arrowFocusEnd(event.key);
+        if (!end) return;
+        event.preventDefault();
+        // Already open means it was opened by mouse, so focus is still on the
+        // button and the items exist — step straight into them.
+        if (level.open) focusAvailableItem(level, end);
+        else openMenu(event.currentTarget, end);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * Resolve one end of the panel's available items as the panel mounts, so
+ * `FloatingFocusManager` can take initial focus there. The query runs in the
+ * callback ref, where the items are already in the DOM — no assumption about
+ * when the FloatingList registers them.
+ */
+function useAvailableItemFocus(level: MenuLevelValue, end: MenuItemFocusEnd) {
+  const itemRef = useRef<HTMLButtonElement | null>(null);
+  const setFloating = useCallback(
+    (node: HTMLElement | null) => {
+      level.floatingRefs.setFloating(node);
+      const items = node
+        ? Array.from(
+            node.querySelectorAll<HTMLButtonElement>(AVAILABLE_MENU_ITEM_SELECTOR),
+          )
+        : [];
+      itemRef.current =
+        (end === 'first' ? items[0] : items[items.length - 1]) ?? null;
+    },
+    [level.floatingRefs, end],
+  );
+
+  return { itemRef, setFloating };
+}
+
+// ---------------------------------------------------------------------------
 // Content — the root menu panel (portalled, positioned at the cursor point).
 // ---------------------------------------------------------------------------
 
-function Content({ children }: { children: ReactNode }): JSX.Element | null {
+function Content({
+  children,
+  initialFocus,
+}: {
+  children: ReactNode;
+  /**
+   * Native right-click preserves trigger focus by default. A
+   * keyboard-triggered surface can focus its first available compound action
+   * without depending on a leaf/list index.
+   */
+  initialFocus?: 'first-item';
+}): JSX.Element | null {
   const level = useMenuLevel();
   const tree = useFloatingTree();
+  // An explicit `initialFocus` wins. Otherwise a keyboard-opened ButtonTrigger
+  // says which end to focus, and anything else (right-click, mouse click on the
+  // button) focuses nothing and leaves the caret where the user left it.
+  const focusEnd: MenuItemFocusEnd | null =
+    initialFocus === 'first-item' ? 'first' : (level.openFocusEnd ?? null);
+  const { itemRef, setFloating } = useAvailableItemFocus(level, focusEnd ?? 'first');
 
   if (!level.open) return null;
 
   return (
     <FloatingPortal>
-      <FloatingFocusManager context={level.floatingContext} modal={false} initialFocus={-1}>
+      <FloatingFocusManager
+        context={level.floatingContext}
+        modal={false}
+        initialFocus={focusEnd ? itemRef : -1}
+      >
         <div
-          ref={level.floatingRefs.setFloating}
+          ref={setFloating}
           data-context-menu-content
           data-context-menu-portal=""
           className="z-50 min-w-[160px] py-1 rounded-lg outline-none"
@@ -336,39 +539,107 @@ function Content({ children }: { children: ReactNode }): JSX.Element | null {
 }
 
 // ---------------------------------------------------------------------------
+// Menu row — the treatment every row in a menu wears, whether it selects
+// something (`Item`) or opens a submenu (`SubTrigger`). The two differ in what
+// they DO; a reader scanning the menu cannot tell them apart, so the look, the
+// list registration and the disabled state are stated once here.
+// ---------------------------------------------------------------------------
+
+const MENU_ROW_BASE =
+  'flex w-full items-center px-3 py-1.5 text-label text-left outline-none';
+const MENU_ROW_DISABLED = 'text-foreground-muted cursor-default';
+const MENU_ROW_ENABLED =
+  'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default';
+const MENU_ROW_DESTRUCTIVE =
+  'text-red-400 hover:bg-foreground/8 focus:bg-foreground/8 cursor-default';
+/** Lit because list navigation is on it — or, for a trigger, because the
+ *  submenu it owns is open. A disabled row is never lit. */
+const MENU_ROW_HIGHLIGHTED = 'bg-foreground/8';
+
+function menuRowClass(options: {
+  disabled?: boolean;
+  destructive?: boolean;
+  highlighted: boolean;
+}): string {
+  return cn(
+    MENU_ROW_BASE,
+    options.disabled
+      ? MENU_ROW_DISABLED
+      : options.destructive
+        ? MENU_ROW_DESTRUCTIVE
+        : MENU_ROW_ENABLED,
+    !options.disabled && options.highlighted && MENU_ROW_HIGHLIGHTED,
+  );
+}
+
+/**
+ * Register a row with the menu it is an item OF, and report whether list
+ * navigation is currently on it.
+ *
+ * `owningLevel` differs between the two rows and is the reason this is a
+ * parameter: an `Item` belongs to the level it renders in, while a `SubTrigger`
+ * renders inside the level it OPENS and belongs to the one around it.
+ */
+function useMenuRow(
+  owningLevel: MenuLevelValue | null,
+  children: ReactNode,
+  disabled: boolean | undefined,
+): { ref: (node: HTMLElement | null) => void; isActive: boolean } {
+  // A composed child leaves the row without a typeahead label — see `ItemProps`.
+  const label = typeof children === 'string' ? children : undefined;
+  // `null` keeps a disabled row out of typeahead and list navigation.
+  const { ref, index } = useListItem({ label: disabled ? null : label });
+  return { ref, isActive: owningLevel?.activeIndex === index };
+}
+
+/** The two attributes a disabled row carries — the DOM one that stops the
+ *  click, and the data one styling and tests read it by. */
+function disabledRowProps(disabled: boolean | undefined) {
+  return { 'data-disabled': disabled || undefined, disabled };
+}
+
+// ---------------------------------------------------------------------------
 // Item — a selectable leaf. Registers with its level's FloatingList.
 // ---------------------------------------------------------------------------
 
 interface ItemProps {
+  /**
+   * Keep this a string. The typeahead label is derived from
+   * `typeof children === 'string'`, so a composed child element would silently
+   * disable menu typeahead — which is why the shortcut is a slot, not a child.
+   */
   children: ReactNode;
   onSelect: () => void;
   destructive?: boolean;
   disabled?: boolean;
+  /**
+   * A keyboard-shortcut hint painted at the trailing edge of the row. Purely
+   * decorative: it is hidden from the accessibility tree so the row keeps being
+   * called by its command name, and so a screen reader doesn't read the
+   * modifier glyphs out as text.
+   */
+  shortcut?: ReactNode;
 }
 
-function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Element {
+function Item({
+  children,
+  onSelect,
+  destructive,
+  disabled,
+  shortcut,
+}: ItemProps): JSX.Element {
   const level = useMenuLevel();
   const tree = useFloatingTree();
-  const label = typeof children === 'string' ? children : undefined;
-  const { ref, index } = useListItem({ label: disabled ? null : label });
-  const isActive = level.activeIndex === index;
+  // An Item belongs to the level it renders in.
+  const { ref, isActive } = useMenuRow(level, children, disabled);
 
   return (
     <button
       type="button"
       ref={ref}
       role="menuitem"
-      data-disabled={disabled || undefined}
-      disabled={disabled}
-      className={cn(
-        'flex w-full items-center px-3 py-1.5 text-label text-left outline-none',
-        disabled
-          ? 'text-foreground-muted cursor-default'
-          : destructive
-            ? 'text-red-400 hover:bg-foreground/8 focus:bg-foreground/8 cursor-default'
-            : 'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default',
-        isActive && !disabled && 'bg-foreground/8',
-      )}
+      {...disabledRowProps(disabled)}
+      className={menuRowClass({ disabled, destructive, highlighted: isActive })}
       tabIndex={isActive ? 0 : -1}
       {...level.getItemProps({
         onClick: () => {
@@ -381,6 +652,11 @@ function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Ele
       })}
     >
       {children}
+      {shortcut !== undefined && (
+        <span className="ml-auto pl-6 text-foreground-muted" aria-hidden>
+          {shortcut}
+        </span>
+      )}
     </button>
   );
 }
@@ -405,18 +681,34 @@ function Sub({ children }: { children: ReactNode }): JSX.Element {
   return <MenuLevel>{children}</MenuLevel>;
 }
 
-function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
+function SubTrigger({
+  children,
+  disabled,
+}: {
+  children: ReactNode;
+  /** Nothing inside to offer — the row is shown, greyed and unopenable. */
+  disabled?: boolean;
+}): JSX.Element {
   const level = useMenuLevel(); // this Sub's own level (the submenu it opens)
   const parentLevel = useParentLevel(); // the menu this trigger is an item of
-  const label = typeof children === 'string' ? children : undefined;
-  const item = useListItem({ label });
-  const isActive = parentLevel?.activeIndex === item.index;
+  // A SubTrigger renders inside the level it OPENS but belongs to the one
+  // around it, so the parent is what decides whether navigation is on this row.
+  const { ref: listItemRef, isActive } = useMenuRow(parentLevel, children, disabled);
 
-  const ref = useMergeRefs([level.floatingRefs.setReference, item.ref]);
+  // A disabled trigger is not this level's floating reference at all. Both
+  // halves of "opens the submenu" have to go: `useClick` arrives through the
+  // reference PROPS, but `useHover` attaches its mouseenter listeners straight
+  // to the reference ELEMENT, so withholding the props alone would leave a
+  // greyed row that still opens on hover. `useMergeRefs` skips null entries,
+  // and the array keeps its length so its ref-callback deps stay stable.
+  const ref = useMergeRefs([
+    disabled ? null : level.floatingRefs.setReference,
+    listItemRef,
+  ]);
 
   // Compose the parent's item props (roving focus, list nav) with this level's
-  // reference props (hover/click to open its submenu).
-  const referenceProps = level.getReferenceProps();
+  // reference props (click to open its submenu).
+  const referenceProps = disabled ? {} : level.getReferenceProps();
   const mergedProps = parentLevel
     ? parentLevel.getItemProps(referenceProps)
     : referenceProps;
@@ -427,12 +719,14 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
       ref={ref}
       role="menuitem"
       aria-haspopup="menu"
-      aria-expanded={level.open}
+      aria-expanded={disabled ? undefined : level.open}
+      {...disabledRowProps(disabled)}
       tabIndex={isActive ? 0 : -1}
+      // A trigger also stays lit while the submenu it owns is open, and reserves
+      // the trailing edge for its chevron.
       className={cn(
-        'flex w-full items-center justify-between px-3 py-1.5 text-label text-left outline-none',
-        'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default',
-        (isActive || level.open) && 'bg-foreground/8',
+        menuRowClass({ disabled, highlighted: isActive || level.open }),
+        'justify-between',
       )}
       {...mergedProps}
     >
@@ -444,14 +738,19 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
 
 function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
   const level = useMenuLevel();
+  const { itemRef, setFloating } = useAvailableItemFocus(level, 'first');
 
   if (!level.open) return null;
 
   return (
     <FloatingPortal>
-      <FloatingFocusManager context={level.floatingContext} modal={false} initialFocus={0}>
+      <FloatingFocusManager
+        context={level.floatingContext}
+        modal={false}
+        initialFocus={itemRef}
+      >
         <div
-          ref={level.floatingRefs.setFloating}
+          ref={setFloating}
           role="menu"
           data-context-menu-portal=""
           className="z-50 py-1 rounded-lg outline-none"
@@ -477,6 +776,7 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
 
 export const ContextMenu = Object.assign(Root, {
   Trigger,
+  ButtonTrigger,
   Content,
   Item,
   Separator,

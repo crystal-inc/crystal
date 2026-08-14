@@ -1,0 +1,56 @@
+import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import { resolvedTargetCornerGeometry } from '../../selection/cornerGeometry';
+import { resolvedTargetSelectionBox } from '../../selection/resolvedSelectionGeometry';
+import { cornerGeometryToChrome } from './collectCornerHandlesChrome';
+import {
+  type FlatChromeBox,
+  type FlatCornerHandles,
+  type FlatChromeHover,
+  type FlatChromeSelection,
+} from './encodeChrome';
+
+function resolvedTargetBox(target: ResolvedSceneTarget): FlatChromeBox {
+  const projection = resolvedTargetSelectionBox(target);
+  if (projection === null) {
+    return { x: 0, y: 0, w: 0, h: 0, rotation: 0, skew: 0 };
+  }
+  const { box } = projection;
+  return {
+    x: box.x,
+    y: box.y,
+    w: box.width,
+    h: box.height,
+    rotation: (box.rotation * Math.PI) / 180,
+    skew: (box.skew * Math.PI) / 180,
+  };
+}
+
+export function resolvedTargetCornerHandlesChrome(
+  target: ResolvedSceneTarget,
+  scale: number,
+): FlatCornerHandles | null {
+  const geometry = resolvedTargetCornerGeometry(target, scale);
+  return geometry === null ? null : cornerGeometryToChrome(geometry);
+}
+
+export function resolvedTargetSelectionChrome(
+  target: ResolvedSceneTarget,
+  isPrimary: boolean,
+): FlatChromeSelection {
+  return {
+    bbox: resolvedTargetBox(target),
+    usesComponentAccent: true,
+    isPrimary,
+    showHandles: false,
+    isDropTarget: false,
+    handleMask: 0,
+  };
+}
+
+export function resolvedTargetHoverChrome(
+  target: ResolvedSceneTarget,
+  selected: boolean,
+): FlatChromeHover | null {
+  if (selected || !target.node.components.appearance.visible) return null;
+  return { ...resolvedTargetBox(target), usesComponentAccent: true };
+}

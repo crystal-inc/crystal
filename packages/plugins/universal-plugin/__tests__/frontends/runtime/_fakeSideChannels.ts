@@ -114,7 +114,7 @@ export function makeFakeFontPort(families: FontFamilyStyles[] = [{ family: 'Inte
 
 /**
  * Fake EXPORT port (layer D). Records every `(id, opts)` and returns a deterministic
- * payload per neutral format: `svg` → a `<svg …>` STRING carrying the id; `png`/`jpg`
+ * payload per neutral format: `svg` → a `<svg …>` STRING carrying the id; encoded formats
  * → a tiny BYTE buffer tagged with the format's ASCII code — so a test asserts both
  * the string/bytes split AND that the façade's per-host settings mapping crossed.
  */
@@ -128,8 +128,8 @@ export function makeFakeExportPort(): FakeExportPort {
     exportNode: async (id, opts): Promise<Uint8Array | string> => {
       calls.push({ id, opts });
       if (opts.format === 'svg') return `<svg data-id="${id}" data-scale="${opts.scale ?? ''}"></svg>`;
-      // png/jpg → 3 bytes: format tag + scale + a marker, enough to assert non-empty bytes.
-      return new Uint8Array([opts.format === 'png' ? 0x50 : 0x4a, Math.round((opts.scale ?? 1) * 10), 0xff]);
+      const tag = { png: 0x50, jpg: 0x4a, pdf: 0x44 }[opts.format];
+      return new Uint8Array([tag, Math.round((opts.scale ?? 1) * 10), 0xff]);
     },
   };
 }

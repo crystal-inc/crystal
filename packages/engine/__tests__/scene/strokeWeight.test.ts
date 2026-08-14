@@ -16,7 +16,7 @@ import type { NodeType } from '../../src/nodes/types';
 const BLACK = { r: 0, g: 0, b: 0, a: 1 };
 
 function rectWithStroke(stroke: Stroke) {
-  const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50 } });
+  const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 } });
   node.components.strokes = { strokes: [stroke] };
   return node;
 }
@@ -94,7 +94,7 @@ describe('cloneNode preserves stroke weight independently', () => {
       position: 'inside',
       visible: true,
     });
-    const clone = cloneNode(node);
+    const clone = cloneNode(node, 'variant');
     expect(clone.components.strokes?.strokes[0]?.weight).toEqual(weight);
     const cloneWeight = clone.components.strokes!.strokes[0]!.weight;
     const sourceWeight = node.components.strokes!.strokes[0]!.weight;
@@ -123,14 +123,14 @@ describe('stroke outset reads through the scalar reducer', () => {
 
 describe('supportsPerSideStroke — rectangular-only eligibility', () => {
   it('is true ONLY for rect', () => {
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(supportsPerSideStroke(rect)).toBe(true);
   });
 
   it('is false for every other stroke-bearing node type', () => {
     const nonRect: NodeType[] = ['ellipse', 'frame', 'text', 'line', 'arrow', 'image', 'path', 'section', 'polygon', 'star'];
     for (const type of nonRect) {
-      expect(supportsPerSideStroke(createNode(type))).toBe(false);
+      expect(supportsPerSideStroke(createNode(type, { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }))).toBe(false);
     }
   });
 });

@@ -55,12 +55,14 @@ function freezeComponentSetInto(
 ): CandidateImmutableResourceContext {
   const set = createNode("frame");
   set.id = setId;
-  set.components.component = { isComponent: true };
-  set.components.componentSet = { defaultVariantId: variantId };
+  set.components.componentSet = {
+    defaultVariantId: variantId,
+    variantAxes: [],
+  };
   const variant = createNode("frame");
   variant.id = variantId;
   variant.parentId = setId;
-  variant.components.component = { isComponent: true };
+  variant.components.componentVariant = { coordinates: {} };
   page.sceneGraph.addNode(set, null);
   page.sceneGraph.addNode(variant, setId);
   return createCandidateImmutableResourceContext({

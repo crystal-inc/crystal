@@ -23,7 +23,7 @@ import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneNodeSnapshot,
-  type NativeSceneSnapshotV1,
+  type NativeSceneSnapshotV3,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
 import {
@@ -37,7 +37,7 @@ export {
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneNodeSnapshot,
   type NativeSceneReadonly,
-  type NativeSceneSnapshotV1,
+  type NativeSceneSnapshotV3,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
 
@@ -50,7 +50,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV1 {
+function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV3 {
   const input = cloneCanonicalJson(candidate, {
     label: 'snapshot',
     maxBytes: NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes,
@@ -70,7 +70,7 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV1 {
     new Set(['schemaVersion', 'nodes', 'rootIds']),
     'snapshot',
   );
-  if (input.schemaVersion !== 1)
+  if (input.schemaVersion !== 3)
     throw new Error('Unsupported native scene snapshot schemaVersion');
   if (!Array.isArray(input.nodes) || !Array.isArray(input.rootIds))
     throw new Error('snapshot nodes/rootIds must be arrays');
@@ -116,7 +116,7 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV1 {
       const parent = byId.get(root.parentId);
       if (
         !parent?.components.componentSet ||
-        root.components.component?.isComponent !== true ||
+        !root.components.componentVariant ||
         rootIds.includes(root.parentId)
       ) {
         throw new Error(`Non-canonical root "${rootId}" has a parent`);
@@ -179,6 +179,12 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV1 {
 
   const permitted = new Set<string>();
   const dependencyQueue = [...(rootIds as string[])];
+  for (const rootId of rootIds as string[]) {
+    const root = byId.get(rootId)!;
+    const parent = root.parentId ? byId.get(root.parentId) : undefined;
+    if (root.components.componentVariant && parent?.components.componentSet)
+      dependencyQueue.push(parent.id);
+  }
   const enqueueDependencyRoot = (targetId: string): void => {
     const target = byId.get(targetId)!;
     const parent = target.parentId ? byId.get(target.parentId) : undefined;
@@ -250,7 +256,7 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV1 {
     );
   }
 
-  return deepFreeze(input as unknown as NativeSceneSnapshotV1);
+  return deepFreeze(input as unknown as NativeSceneSnapshotV3);
 }
 
 function dependencyRoot(graph: SceneGraph, id: string): string {
@@ -259,7 +265,7 @@ function dependencyRoot(graph: SceneGraph, id: string): string {
 }
 
 export function collectNativeSceneSelectedNodeIds(
-  snapshot: NativeSceneSnapshotV1,
+  snapshot: NativeSceneSnapshotV3,
   rootIds: readonly string[],
 ): readonly string[] {
   if (rootIds.length === 0)
@@ -327,7 +333,7 @@ export function collectNativeSceneSelectedNodeIds(
 export function encodeNativeSceneSnapshot(
   graph: SceneGraph,
   rootIds: readonly string[],
-): NativeSceneSnapshotV1 {
+): NativeSceneSnapshotV3 {
   if (rootIds.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots)
     throw new Error('Too many snapshot roots');
   const selected = new Set<string>();
@@ -364,8 +370,7 @@ export function encodeNativeSceneSnapshot(
     let current = graph.getNode(snapshotNode.id);
     while (current) {
       if (
-        (current.components.component?.isComponent === true ||
-          current.components.componentSet) &&
+        current.components.componentSet &&
         current.components.componentPropertyDefs?.definitions.some(
           ({ id }) => id === definitionId,
         )
@@ -376,8 +381,7 @@ export function encodeNativeSceneSnapshot(
     }
     const detachedOwners = [...graph.getAllNodes().values()].filter(
       (candidate) =>
-        (candidate.components.component?.isComponent === true ||
-          candidate.components.componentSet) &&
+        candidate.components.componentSet &&
         candidate.components.componentPropertyDefs?.definitions.some(
           ({ id }) => id === definitionId,
         ),
@@ -419,6 +423,13 @@ export function encodeNativeSceneSnapshot(
     };
     walk(rootId, 0);
   };
+  for (const rootId of rootIds) {
+    const owningComponentSetId = dependencyRoot(graph, rootId);
+    if (owningComponentSetId !== rootId) {
+      dependencyCandidates.add(owningComponentSetId);
+      pending.push(owningComponentSetId);
+    }
+  }
   let pendingCursor = 0;
   while (pendingCursor < pending.length) {
     includeSubtree(pending[pendingCursor++]!);
@@ -447,7 +458,7 @@ export function encodeNativeSceneSnapshot(
     const runtime = graph.getNode(id)!;
     const parent = graph.getParent(id);
     const retainedDependencyRoot =
-      runtime.components.component?.isComponent === true &&
+      runtime.components.componentVariant !== undefined &&
       parent?.components.componentSet &&
       [parent, ...graph.getAncestors(parent.id)].find((candidate) =>
         dependencyIds.has(candidate.id),
@@ -482,7 +493,7 @@ export function encodeNativeSceneSnapshot(
   for (const id of dependencies) emit(id, null);
 
   return validateAndCloneSnapshot({
-    schemaVersion: 1,
+    schemaVersion: 3,
     nodes,
     rootIds: [...rootIds],
   });
@@ -594,7 +605,7 @@ function paintItemWithoutStopIdentity(item: NativeScenePaintItem): unknown {
  * `referenceId`s, component ids and every other identifier reach the hash
  * untouched.
  */
-function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV1): unknown {
+function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV3): unknown {
   return {
     ...snapshot,
     nodes: snapshot.nodes.map((node) => {
@@ -669,6 +680,6 @@ export function hashNativeSceneSnapshot(input: unknown): string {
 
 export function parseNativeSceneSnapshot(
   input: unknown,
-): NativeSceneSnapshotV1 {
+): NativeSceneSnapshotV3 {
   return validateAndCloneSnapshot(input);
 }

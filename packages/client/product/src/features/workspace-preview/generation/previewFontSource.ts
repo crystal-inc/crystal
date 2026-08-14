@@ -1,0 +1,93 @@
+import {
+  getAllRegistered,
+  isBundledFont,
+  isCodepointCovered,
+} from '@repo/renderer';
+import { fontTupleKey, scanDocFontUsages } from '@repo/engine/nodes';
+import type { WorkspacePage } from '@repo/workspace';
+import {
+  ensureDocumentFontsResident,
+  getSharedFontLoader,
+} from '@/features/editor/core/fonts/bootstrapWebFonts';
+
+/**
+ * Where a preview bake gets its font bytes.
+ *
+ * One port with two operations rather than a bag of injectable lookups: making
+ * a document's fonts resident is one act, and reading the bytes back is
+ * another. A host that renders previews differently supplies its own.
+ */
+export interface PreviewFontSource {
+  /** Best effort — a face that cannot be loaded falls back to a bundled one. */
+  ensureResident(page: Pick<WorkspacePage, 'sceneGraph'>): Promise<void>;
+  /** Every resident physical face for one logical tuple. */
+  findAll(
+    family: string,
+    weight: number,
+    italic: boolean,
+  ): readonly PreviewFontFace[];
+}
+
+export interface PreviewFontFace {
+  bytes: Uint8Array;
+  subsetTag?: string;
+}
+
+/**
+ * The browser source, backed by the SAME residency operation the editor uses.
+ *
+ * Reimplementing it here would skip the IndexedDB font cache — a preview would
+ * re-fetch faces already on disk — which is exactly what a second copy of a
+ * loading strategy costs.
+ */
+export const editorPreviewFontSource: PreviewFontSource = {
+  async ensureResident(page) {
+    const loader = getSharedFontLoader();
+    await ensureDocumentFontsResident(page, loader);
+
+    // The canonical/eager face is not enough for scripts hosted in deferred
+    // Fontsource subsets. Preview baking has no live editor observer of its
+    // own, so wait for every missing subset the cloned page actually uses.
+    const loads: Promise<void>[] = [];
+    for (const font of scanDocFontUsages(page.sceneGraph)) {
+      if (isBundledFont(font.family, font.weight, font.italic)) continue;
+      for (const codepoint of font.codepoints) {
+        if (
+          isCodepointCovered(font.family, font.weight, font.italic, codepoint)
+        ) {
+          continue;
+        }
+        loads.push(
+          loader
+            .ensureSubsetForCodepoint(
+              font.family,
+              font.weight,
+              font.italic,
+              codepoint,
+            )
+            .catch((error) => {
+              console.warn(
+                `[workspacePreview] subset load failed for ${font.family} ${font.weight}${font.italic ? ' italic' : ''} U+${codepoint.toString(16).toUpperCase()}`,
+                error,
+              );
+            }),
+        );
+      }
+    }
+    await Promise.all(loads);
+  },
+  findAll(family, weight, italic) {
+    const key = fontTupleKey(family, weight, italic);
+    return getAllRegistered()
+      .filter(
+        (font) => fontTupleKey(font.family, font.weight, font.italic) === key,
+      )
+      .map((font) => ({
+        bytes: new Uint8Array(font.buffer.slice(0)),
+        ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
+      }))
+      .sort((left, right) =>
+        (left.subsetTag ?? '').localeCompare(right.subsetTag ?? ''),
+      );
+  },
+};

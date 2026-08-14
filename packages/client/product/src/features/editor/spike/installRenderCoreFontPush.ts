@@ -12,8 +12,9 @@
  * THE ONE ALIAS SCHEME (write ↔ register ↔ resolve all agree):
  *   - WRITE   — `DeltaSerializerV2.fontIdFor` assigns a numeric id N per
  *     `(family, weight, italic)` and writes it into every span of that tuple.
- *   - REGISTER— `registerFont(N, bytes, { weight, italic })` → the Rust core
- *     keys the decoded face on the alias `N-{weight}-{style}` (`font_alias`).
+ *   - REGISTER— `registerFont(N, faceId, bytes, { weight, italic })` → the Rust
+ *     core associates that physical face with the logical alias
+ *     `N-{weight}-{style}` (`font_alias`).
  *   - RESOLVE — a wire span carrying `fontId=N` resolves its family to the SAME
  *     `N-{weight}-{style}` alias (`apply_delta_v2.rs::font_alias`).
  * The serializer is the SOURCE OF TRUTH for N — this module asks it via
@@ -40,32 +41,35 @@ import {
   type RegisteredFont,
 } from '@repo/renderer';
 import type { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
-import type { LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
+import type { LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
 
 /** The render-core surface this module needs (subset of `LoadedRenderCore`). */
 type FontPushTarget = Pick<LoadedRenderCore, 'registerFont'>;
 
 /** The serializer surface this module needs — the wire-id source of truth. */
-type FontIdSource = Pick<DeltaSerializerV2, 'resolveFontId'>;
+type FontIdSource = Pick<DeltaSerializerV2, 'resolveFontId' | 'resolveFontFaceId'>;
 
 /**
- * Push one registered face's bytes into render-core under the serializer's
- * fontId for its `(family, weight, italic)` tuple. The CROSS-CHECK: we register
- * the face under the id resolved for THIS face's own weight/style, so the wire
- * span carrying that id resolves back to exactly this face. A subset entry
- * (`subsetTag` set) and the canonical entry share a slot → both register under
- * the same id; a re-register REPLACES, so the canonical (full-coverage) face,
- * pushed last in the initial sweep order or via a later registration, is the
- * one render-core keeps. v1 accepts last-write-wins here — render-core resolves
- * a slot to ONE face (no per-codepoint subset selection yet).
+ * Push one registered face's bytes into render-core under two serializer-owned
+ * identities. `familyId` is the logical `(family, weight, italic)` tuple carried
+ * by wire spans; `faceId` identifies the canonical binary or one unicode subset
+ * implementing that family. Keeping those identities separate lets render-core
+ * retain every physical subset and resolve missing glyphs through the family's
+ * face chain without making network completion order observable.
  */
 function pushFace(
   core: FontPushTarget,
   fontIds: FontIdSource,
   entry: RegisteredFont,
 ): void {
-  const id = fontIds.resolveFontId(entry.family, entry.weight, entry.italic);
-  core.registerFont(id, new Uint8Array(entry.buffer), {
+  const familyId = fontIds.resolveFontId(entry.family, entry.weight, entry.italic);
+  const faceId = fontIds.resolveFontFaceId(
+    entry.family,
+    entry.weight,
+    entry.italic,
+    entry.subsetTag,
+  );
+  core.registerFont(familyId, faceId, new Uint8Array(entry.buffer), {
     weight: entry.weight,
     italic: entry.italic,
     // INTER is the curated per-character fallback (the same single-family

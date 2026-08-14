@@ -4,9 +4,8 @@
  * These paths were previously UNTESTED — the presence-reading suites
  * (modifiers / groupScale / constraintReflow / snapBypass / forkHandleGrab)
  * never call `onPointerUp`, so they'd stay green even if the commit regressed.
- * The migration to `NodeLiveEditSession` routes commit through
- * `gesture.commit(label, finalize)`, where the `finalize` REPLACES the default
- * `writeOverridesToGraph`. That distinction is load-bearing here:
+ * The node-overlay lifecycle routes commit through
+ * `gesture.commit(label, finalize)`. The explicit finalize is load-bearing:
  *
  *  - The gesture PREVIEWS constraint-frame children live (presence), but the
  *    committed set is `lastUpdates` — which EXCLUDES those children. Writing them
@@ -21,38 +20,51 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { LocalScene } from '@repo/engine/scene';
+import { LocalScene, type SceneTarget } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { WorldTransformCache } from '@repo/engine/geometry';
+import {
+  canonicalLinearSegment,
+  mapAffinePoint,
+  nodeLocalAffine,
+  WorldTransformCache,
+} from '@repo/engine/geometry';
 import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
-import type { CanvasStateProvider } from '../../src/types';
 import type { DirtyFlags } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
+import { nodeSelection } from '../_sceneSelection';
+import { testCanvasStateProvider } from './_testCanvasStateProvider';
 
-function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedIds: Set<string>) {
+function makeCtx(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  selectedIds: Set<string>,
+) {
   let lastPresence: unknown = null;
   const commits: string[] = [];
+  const captures: Array<readonly SceneTarget[]> = [];
 
-  const state = {
+  const state = testCanvasStateProvider(graph, {
     getGraph: () => graph,
-    getSelection: () => ({
-      selectedIds,
-      hoveredId: null,
-      dropTargetFrameId: null,
-    }),
+    getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
     // Runs the commit body synchronously against the real graph (mirrors
     // doc.atomic's one-batch semantics closely enough for these assertions) and
     // records the label so "one undo entry" is a length-1 check.
-    commit: async (label: string, fn: (scene: typeof graph) => void): Promise<void> => {
+    commit: async (
+      label: string,
+      fn: (scene: typeof graph) => void,
+    ): Promise<void> => {
       commits.push(label);
       fn(graph);
     },
+    createCreationPropertyCapture: () =>
+      (targets: readonly SceneTarget[]) => {
+        captures.push(targets);
+      },
     commitEphemeral: (write: () => void) => write(),
-  } as unknown as CanvasStateProvider;
+  });
 
   const ctx = {
     state,
@@ -65,22 +77,30 @@ function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedI
         lastPresence = p;
       },
     },
-    getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+    getPlugin: (name: string) =>
+      name === 'snap'
+        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        : undefined,
   } as unknown as SharedEngineContext;
 
-  return { ctx, getPresence: () => lastPresence, commits };
+  return { ctx, getPresence: () => lastPresence, commits, captures };
 }
 
 const RECT = { left: 0, top: 0 } as DOMRect;
 
-function ptr(type: string, screenX: number, screenY: number): PointerEvent {
+function ptr(
+  type: string,
+  screenX: number,
+  screenY: number,
+  mod = false,
+): PointerEvent {
   return {
     clientX: screenX,
     clientY: screenY,
     shiftKey: false,
     altKey: false,
-    metaKey: false,
-    ctrlKey: false,
+    metaKey: mod,
+    ctrlKey: mod,
     type,
   } as unknown as PointerEvent;
 }
@@ -106,14 +126,14 @@ describe('TransformInteraction commit — constraint children are NOT double-app
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('frame', {
-        transform: { x: 0, y: 0, width: 100, height: 100 },
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       }),
       id: 'f',
     });
     graph.addNode(
       {
         ...createNode('rect', {
-          transform: { x: 60, y: 10, width: 20, height: 20 },
+          transform: { x: 60, y: 10, width: 20, height: 20, rotation: 0 },
         }),
         id: 'a',
       },
@@ -132,6 +152,7 @@ describe('TransformInteraction commit — constraint children are NOT double-app
     system.init({
       state: {
         getGraph: () => graph,
+        getEditingState: () => ({ nodeId: null }),
         commitEphemeral: (write: () => void) => write(),
       },
     } as never);
@@ -162,7 +183,7 @@ describe('TransformInteraction commit — sizing-mode side effects', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('frame', {
-        transform: { x: 0, y: 0, width: 100, height: 100 },
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       }),
       id: 'af',
     });
@@ -186,7 +207,7 @@ describe('TransformInteraction commit — sizing-mode side effects', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('text', {
-        transform: { x: 0, y: 0, width: 100, height: 40 },
+        transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
       }),
       id: 't',
     });
@@ -210,12 +231,15 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
-        transform: { x: 100, y: 50, width: 100, height: 80 },
+        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
       }),
       id: 'a',
     });
 
-    const { ctx, commits, getPresence } = makeCtx(graph, new Set(['a']));
+    const { ctx, commits, getPresence, captures } = makeCtx(
+      graph,
+      new Set(['a']),
+    );
     const t = new TransformInteraction(ctx);
     // Grab the E handle at world (200,90), widen +50 → width 150.
     t.onPointerDown(ptr('pointerdown', 200, 90), { x: 200, y: 90 }, RECT);
@@ -224,6 +248,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
 
     // ONE undo entry, the committed width, presence cleared.
     expect(commits).toEqual(['Resize']);
+    expect(captures).toEqual([[{ kind: 'node', nodeId: 'a' }]]);
     expect(graph.getNode('a')!.components.transform.width).toBe(150);
     expect(getPresence()).toBeNull();
   });
@@ -232,12 +257,15 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
-        transform: { x: 100, y: 50, width: 100, height: 80 },
+        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
       }),
       id: 'a',
     });
 
-    const { ctx, commits, getPresence } = makeCtx(graph, new Set(['a']));
+    const { ctx, commits, getPresence, captures } = makeCtx(
+      graph,
+      new Set(['a']),
+    );
     const t = new TransformInteraction(ctx);
     // Grab the SE corner at world (200,130), drag, then CANCEL.
     t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
@@ -245,6 +273,7 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
     await t.onPointerUp(ptr('pointercancel', 300, 200));
 
     expect(commits).toEqual([]);
+    expect(captures).toEqual([]);
     // Node snaps back to its pre-gesture transform (never committed).
     expect(graph.getNode('a')!.components.transform).toMatchObject({
       x: 100,
@@ -259,18 +288,22 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
-        transform: { x: 100, y: 50, width: 100, height: 80 },
+        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
       }),
       id: 'a',
     });
 
-    const { ctx, commits, getPresence } = makeCtx(graph, new Set(['a']));
+    const { ctx, commits, getPresence, captures } = makeCtx(
+      graph,
+      new Set(['a']),
+    );
     const t = new TransformInteraction(ctx);
     t.onPointerDown(ptr('pointerdown', 200, 90), { x: 200, y: 90 }, RECT);
     await t.onPointerUp(ptr('pointerup', 200, 90));
 
     // No preview → no atomic → no undo entry; the begin() seed is cleared.
     expect(commits).toEqual([]);
+    expect(captures).toEqual([]);
     expect(getPresence()).toBeNull();
     expect(graph.getNode('a')!.components.transform).toMatchObject({
       x: 100,
@@ -278,5 +311,302 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
       width: 100,
       height: 80,
     });
+  });
+
+  it.each([
+    { mode: 'resize', mod: false, expectedLabel: 'Resize' },
+    { mode: 'scale', mod: true, expectedLabel: 'Scale' },
+  ])(
+    'an out-and-back $mode preserves commit semantics without capturing properties',
+    async ({ mod, expectedLabel }) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
+        }),
+        id: 'a',
+      });
+      const before = structuredClone(graph.getNode('a'));
+      const { ctx, commits, captures, getPresence } = makeCtx(
+        graph,
+        new Set(['a']),
+      );
+      const interaction = new TransformInteraction(ctx);
+
+      interaction.onPointerDown(
+        ptr('pointerdown', 200, 130, mod),
+        { x: 200, y: 130 },
+        RECT,
+      );
+      interaction.onPointerMove(
+        ptr('pointermove', 260, 180, mod),
+        { x: 260, y: 180 },
+        RECT,
+      );
+      interaction.onPointerMove(
+        ptr('pointermove', 200, 130, mod),
+        { x: 200, y: 130 },
+        RECT,
+      );
+      await interaction.onPointerUp(ptr('pointerup', 200, 130, mod));
+
+      expect(commits).toEqual([expectedLabel]);
+      expect(captures).toEqual([]);
+      expect(graph.getNode('a')).toEqual(before);
+      expect(getPresence()).toBeNull();
+    },
+  );
+});
+
+describe('TransformInteraction commit — transform write precision policy', () => {
+  it.each(['line', 'arrow'] as const)(
+    'preserves exact canonical %s geometry through a diagonal resize',
+    async (type) => {
+      const graph = createStandaloneSceneGraph();
+      const start = { x: 10.25, y: 20.75 };
+      const end = { x: 110.75, y: 80.25 };
+      const geometry = canonicalLinearSegment(start, end);
+      graph.addNode({
+        ...createNode(type, {
+          transform: geometry.transform,
+          points: { points: geometry.points },
+        }),
+        id: 'linear',
+      });
+
+      const { ctx, commits, getPresence } = makeCtx(graph, new Set(['linear']));
+      const interaction = new TransformInteraction(ctx);
+      const lengthDelta = 25.375;
+      const unit = {
+        x: (end.x - start.x) / geometry.transform.width,
+        y: (end.y - start.y) / geometry.transform.width,
+      };
+      const target = {
+        x: end.x + unit.x * lengthDelta,
+        y: end.y + unit.y * lengthDelta,
+      };
+      // HAND-DERIVED, from the fixture's own geometry rather than from any
+      // resize implementation. An oracle that called one would pin this to
+      // whichever routine happens to run the gesture today, and would go on
+      // agreeing with it after both had drifted.
+      //
+      // `canonicalLinearSegment` lays the segment's local points on its
+      // horizontal centre line, at x = 0 and x = width, so the WEST-edge
+      // midpoint of the element's box is exactly `start` — and that is the point
+      // an east-handle drag holds still. A lone element's box is drawn turned
+      // with it, so a drag ALONG the segment lengthens it by exactly that much
+      // and leaves its angle and its 1px height alone:
+      //
+      //     width'  = width + lengthDelta
+      //     centre' = start + (width'/2)·(cos θ, sin θ)
+      //     origin' = centre' − (width'/2, height/2)
+      const radians = (geometry.transform.rotation * Math.PI) / 180;
+      const grownWidth = geometry.transform.width + lengthDelta;
+      const expected = {
+        width: grownWidth,
+        height: geometry.transform.height,
+        x: start.x + (grownWidth / 2) * Math.cos(radians) - grownWidth / 2,
+        y:
+          start.y +
+          (grownWidth / 2) * Math.sin(radians) -
+          geometry.transform.height / 2,
+      };
+
+      expect(
+        interaction.onPointerDown(ptr('pointerdown', end.x, end.y), end, RECT),
+      ).toBe(true);
+      interaction.onPointerMove(
+        ptr('pointermove', target.x, target.y),
+        target,
+        RECT,
+      );
+
+      const preview = (
+        getPresence() as {
+          overrides: Map<string, { transform?: typeof geometry.transform }>;
+        }
+      ).overrides.get('linear')!.transform!;
+      expect(preview.x).toBeCloseTo(expected.x, 12);
+      expect(preview.y).toBeCloseTo(expected.y, 12);
+      expect(preview.width).toBeCloseTo(expected.width, 12);
+      expect(preview.height).toBeCloseTo(expected.height, 12);
+
+      await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+
+      expect(commits).toEqual(['Resize']);
+      const updated = graph.getNode('linear')!;
+      expect(updated.components.transform.x).toBeCloseTo(expected.x, 12);
+      expect(updated.components.transform.y).toBeCloseTo(expected.y, 12);
+      expect(updated.components.transform.width).toBeCloseTo(
+        expected.width,
+        12,
+      );
+      expect(updated.components.transform.height).toBeCloseTo(
+        expected.height,
+        12,
+      );
+      const points = updated.components.points?.points;
+      if (!points || !points[0] || !points[1]) {
+        throw new Error('Canonical linear geometry must keep two endpoints');
+      }
+      expect(points[1][0]).toBeCloseTo(expected.width, 12);
+      const affine = nodeLocalAffine(updated);
+      const visibleStart = mapAffinePoint(affine, {
+        x: points[0][0],
+        y: points[0][1],
+      });
+      const visibleEnd = mapAffinePoint(affine, {
+        x: points[1][0],
+        y: points[1][1],
+      });
+      expect(visibleStart.x).toBeCloseTo(start.x, 10);
+      expect(visibleStart.y).toBeCloseTo(start.y, 10);
+      expect(visibleEnd.x).toBeCloseTo(target.x, 10);
+      expect(visibleEnd.y).toBeCloseTo(target.y, 10);
+    },
+  );
+
+  it.each(['line', 'arrow'] as const)(
+    'preserves exact canonical %s transforms through rotation',
+    async (type) => {
+      const graph = createStandaloneSceneGraph();
+      const geometry = canonicalLinearSegment(
+        { x: 18.25, y: 31.75 },
+        { x: 137.5, y: 92.125 },
+      );
+      graph.addNode({
+        ...createNode(type, {
+          transform: geometry.transform,
+          points: { points: geometry.points },
+        }),
+        id: 'linear',
+      });
+      const { ctx, commits, getPresence } = makeCtx(graph, new Set(['linear']));
+      const interaction = new TransformInteraction(ctx);
+      const affine = nodeLocalAffine(graph.getNode('linear')!);
+      const center = mapAffinePoint(affine, {
+        x: geometry.transform.width / 2,
+        y: geometry.transform.height / 2,
+      });
+      const nw = mapAffinePoint(affine, { x: 0, y: 0 });
+      const outward = { x: nw.x - center.x, y: nw.y - center.y };
+      const outwardLength = Math.hypot(outward.x, outward.y);
+      const startCursor = {
+        x: nw.x + (outward.x / outwardLength) * 8.5,
+        y: nw.y + (outward.y / outwardLength) * 8.5,
+      };
+      const startAngle = Math.atan2(
+        startCursor.y - center.y,
+        startCursor.x - center.x,
+      );
+      const sweptDeg = 17.35;
+      const targetAngle = startAngle + (sweptDeg * Math.PI) / 180;
+      const radius = Math.hypot(
+        startCursor.x - center.x,
+        startCursor.y - center.y,
+      );
+      const target = {
+        x: center.x + Math.cos(targetAngle) * radius,
+        y: center.y + Math.sin(targetAngle) * radius,
+      };
+      /**
+       * Hand-derived, NOT taken from the routine this path replaced — an oracle
+       * that calls the old implementation pins the new one to it and can only
+       * ever agree.
+       *
+       * A lone element is a one-member scope, so the pivot the gesture derives
+       * is the centre of that member's own box. Turning a box about its own
+       * centre moves the centre nowhere, and `x`/`y` are the origin the size
+       * extends from BEFORE rotation is applied about that centre — so the
+       * stored origin is untouched and only the angle moves, by exactly the
+       * swept amount (no Shift, so nothing snaps).
+       */
+      const expected = {
+        x: geometry.transform.x,
+        y: geometry.transform.y,
+        rotation: geometry.transform.rotation + sweptDeg,
+      };
+
+      expect(
+        interaction.onPointerDown(
+          ptr('pointerdown', startCursor.x, startCursor.y),
+          startCursor,
+          RECT,
+        ),
+      ).toBe(true);
+      interaction.onPointerMove(
+        ptr('pointermove', target.x, target.y),
+        target,
+        RECT,
+      );
+
+      const preview = (
+        getPresence() as {
+          overrides: Map<string, { transform?: typeof geometry.transform }>;
+        }
+      ).overrides.get('linear')!.transform!;
+      expect(preview.x).toBeCloseTo(expected.x, 12);
+      expect(preview.y).toBeCloseTo(expected.y, 12);
+      expect(preview.width).toBeCloseTo(geometry.transform.width, 12);
+      expect(preview.height).toBeCloseTo(geometry.transform.height, 12);
+      expect(preview.rotation).toBeCloseTo(expected.rotation, 12);
+
+      await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+
+      expect(commits).toEqual(['Rotate']);
+      const updated = graph.getNode('linear')!;
+      expect(updated.components.transform.x).toBeCloseTo(expected.x, 12);
+      expect(updated.components.transform.y).toBeCloseTo(expected.y, 12);
+      expect(updated.components.transform.width).toBeCloseTo(
+        geometry.transform.width,
+        12,
+      );
+      expect(updated.components.transform.height).toBeCloseTo(
+        geometry.transform.height,
+        12,
+      );
+      expect(updated.components.transform.rotation).toBeCloseTo(
+        expected.rotation,
+        12,
+      );
+      expect(updated.components.points).toEqual({ points: geometry.points });
+      const [first, second] = updated.components.points!.points;
+      expect(
+        Math.hypot(second![0] - first![0], second![1] - first![1]),
+      ).toBeCloseTo(updated.components.transform.width, 12);
+    },
+  );
+
+  it('retains integer rounding for ordinary rectangle resize writes', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
+      }),
+      id: 'rect',
+    });
+    const { ctx, getPresence } = makeCtx(graph, new Set(['rect']));
+    const interaction = new TransformInteraction(ctx);
+    const target = { x: 225.4, y: 90 };
+
+    interaction.onPointerDown(
+      ptr('pointerdown', 200, 90),
+      { x: 200, y: 90 },
+      RECT,
+    );
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+    const preview = (
+      getPresence() as {
+        overrides: Map<string, { transform?: { width: number } }>;
+      }
+    ).overrides.get('rect')!.transform!;
+    expect(preview.width).toBe(125);
+
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+    expect(graph.getNode('rect')!.components.transform.width).toBe(125);
   });
 });

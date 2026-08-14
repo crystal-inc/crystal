@@ -10,15 +10,15 @@ import { DEFAULT_LAYOUT_CONFIG } from '../../src/layout/defaults';
 describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
   // 3.1
   it('boolean → appearance-visibility', () => {
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(compatibleTargetsForVariable(rect, 'boolean')).toEqual([
       { kind: 'appearance-visibility' },
     ]);
   });
 
   it('boolean → appearance-visibility on any node type', () => {
-    const text = createNode('text');
-    const frame = createNode('frame');
+    const text = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(compatibleTargetsForVariable(text, 'boolean')).toEqual([
       { kind: 'appearance-visibility' },
     ]);
@@ -29,7 +29,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
 
   // 3.2
   it('borderRadius → all + 4 corners on rect with cornerRadius', () => {
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const targets = compatibleTargetsForVariable(rect, 'borderRadius');
     expect(targets).toEqual([
       { kind: 'cornerRadius', field: 'all' },
@@ -41,13 +41,14 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
   });
 
   it('borderRadius → empty on node without cornerRadius (ellipse)', () => {
-    const ellipse = createNode('ellipse');
+    const ellipse = createNode('ellipse', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(compatibleTargetsForVariable(ellipse, 'borderRadius')).toEqual([]);
   });
 
   // 3.3
   it('spacing → layout fields when auto-layout present', () => {
     const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
     });
     expect(compatibleTargetsForVariable(frame, 'spacing')).toEqual([
@@ -60,31 +61,31 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
   });
 
   it('spacing → empty when no auto-layout', () => {
-    const frame = createNode('frame');
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(compatibleTargetsForVariable(frame, 'spacing')).toEqual([]);
   });
 
   it('spacing → empty for non-frame nodes', () => {
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(compatibleTargetsForVariable(rect, 'spacing')).toEqual([]);
   });
 
   // 3.4
   it('string → text.content on text node', () => {
-    const text = createNode('text');
+    const text = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(compatibleTargetsForVariable(text, 'string')).toEqual([
       { kind: 'text', field: 'content' },
     ]);
   });
 
   it('string → empty on non-text node', () => {
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     expect(compatibleTargetsForVariable(rect, 'string')).toEqual([]);
   });
 
   // 3.5
   it('dimension umbrella covers expected slots on rect', () => {
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const targets = compatibleTargetsForVariable(rect, 'dimension');
     expect(targets).toContainEqual({ kind: 'transform', field: 'width' });
     expect(targets).toContainEqual({ kind: 'transform', field: 'height' });
@@ -100,7 +101,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
   });
 
   it('dimension umbrella excludes layout fields when no auto-layout', () => {
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const targets = compatibleTargetsForVariable(rect, 'dimension');
     expect(targets).not.toContainEqual({ kind: 'layout', field: 'gap' });
     expect(targets).not.toContainEqual({ kind: 'layout', field: 'paddingTop' });
@@ -108,6 +109,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
 
   it('dimension umbrella includes layout fields when auto-layout present', () => {
     const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
     });
     const targets = compatibleTargetsForVariable(frame, 'dimension');
@@ -119,13 +121,14 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
   });
 
   it('dimension umbrella excludes cornerRadius targets when node lacks cornerRadius (ellipse)', () => {
-    const ellipse = createNode('ellipse');
+    const ellipse = createNode('ellipse', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const targets = compatibleTargetsForVariable(ellipse, 'dimension');
     expect(targets).not.toContainEqual({ kind: 'cornerRadius', field: 'all' });
   });
 
   it('dimension umbrella includes stroke width target when strokes exist', () => {
     const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       strokes: {
         strokes: [{
           referenceId: 'stroke-1',
@@ -143,6 +146,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
 
   it('dimension umbrella includes background-blur effect radius when present', () => {
     const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       effects: {
         effects: [{
           referenceId: 'effect-bg',
@@ -158,7 +162,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
 
   // 3.6
   it('number umbrella = dimension umbrella + rotation', () => {
-    const rect = createNode('rect');
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
     const dim = compatibleTargetsForVariable(rect, 'dimension');
     const num = compatibleTargetsForVariable(rect, 'number');
     expect(num).toEqual([...dim, { kind: 'transform', field: 'rotation' }]);
@@ -166,6 +170,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
 
   it('number umbrella on auto-layout frame includes layout + rotation', () => {
     const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
     });
     const targets = compatibleTargetsForVariable(frame, 'number');

@@ -1,0 +1,63 @@
+import { useState } from 'react';
+import { notify } from '@repo/ui-kit/feedback/notify';
+import type { WorkspaceSummary } from '@repo/workspace';
+import { useTrashWorkspaceMutation } from '@/features/workspace-catalog';
+import { useNavigation } from '@/navigation/RouterProvider';
+import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
+import type {
+  OpenWorkspaceDialog,
+  WorkspaceActionItemsModel,
+  WorkspaceActionSurface,
+} from '../types';
+
+export function useWorkspaceActions(
+  workspace: WorkspaceSummary,
+  surface: WorkspaceActionSurface,
+) {
+  const [openDialog, setOpenDialog] = useState<OpenWorkspaceDialog>(null);
+  const { navigate } = useNavigation();
+  const { confirm, element: confirmation } = useConfirmDialog();
+  const trashMutation = useTrashWorkspaceMutation();
+  const canShowProject =
+    surface.kind === 'recent' && workspace.location.kind === 'project';
+
+  const handleShowProject = () => {
+    if (workspace.location.kind !== 'project') return;
+    navigate({
+      screen: 'project',
+      projectId: workspace.location.projectId,
+    });
+  };
+  const handleTrash = () => {
+    void confirm({
+      title: 'Move workspace to trash?',
+      message: `Move “${workspace.name}” to trash? Its document content will be preserved.`,
+      confirmLabel: 'Move to trash',
+      destructive: true,
+    }).then((confirmed) => {
+      if (!confirmed) return;
+      void trashMutation.mutateAsync(workspace.id).then(
+        () => notify(`Moved ${workspace.name} to trash.`),
+        () =>
+          notify("Couldn't move workspace to trash. Try again.", {
+            error: true,
+          }),
+      );
+    });
+  };
+  const actionItems: WorkspaceActionItemsModel = {
+    canShowProject,
+    trashPending: trashMutation.isPending,
+    onRename: () => setOpenDialog('rename'),
+    onMove: () => setOpenDialog('move'),
+    onShowProject: handleShowProject,
+    onTrash: handleTrash,
+  };
+
+  return {
+    actionItems,
+    closeDialog: () => setOpenDialog(null),
+    confirmation,
+    openDialog,
+  };
+}

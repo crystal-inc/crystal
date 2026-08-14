@@ -18,7 +18,6 @@
  * Assertions read `doc.scene` directly, never callback spies (Trophy, not Pyramid).
  */
 import { describe, expect, it, afterEach } from 'vitest';
-import React from 'react';
 import { screen, cleanup, waitFor } from '@testing-library/react';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -26,23 +25,34 @@ import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { ComponentSection } from '@/features/editor/ui/properties/sections/ComponentSection';
-import { resolveInstanceSwapTarget } from '@repo/engine/scene';
+import { nodeSceneTarget, resolveInstanceSwapTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderWithDoc } from '../../../_test-utils';
+import {
+  PropertyPanelSelectionHarness,
+  resolveTestSceneTarget,
+} from '../../../_sceneTargetTestUtils';
 
 afterEach(cleanup);
 
-async function makeSet(name: string): Promise<{ setId: string; variantId: string }> {
+async function makeSet(
+  name: string,
+): Promise<{ setId: string; variantId: string }> {
   const f = await insertNode({
     parentId: null,
     node: {
       type: 'frame',
       name,
-      components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+      components: {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      },
     } as never,
   });
   const c = await createComponent({ nodeIds: [f.data!.nodeId] });
-  return { setId: c.data!.setId as string, variantId: c.data!.variantIds[0] as string };
+  return {
+    setId: c.data!.setId as string,
+    variantId: c.data!.variantIds[0] as string,
+  };
 }
 
 async function seed(doc: WorkspaceDoc) {
@@ -63,15 +73,21 @@ async function seed(doc: WorkspaceDoc) {
       name: 'Nested',
       components: {
         transform: { x: 10, y: 10, width: 40, height: 40, rotation: 0 },
-        instance: { mainComponentId: alpha.setId, activeVariantId: alpha.variantId },
+        instance: { componentSetId: alpha.setId, variantId: alpha.variantId },
       },
     } as never,
   });
   const nestedId = nested.data!.nodeId as string;
 
   // Two placed instances of S.
-  const ia = await createInstance({ componentSetId: source.setId, position: { x: 300, y: 0 } });
-  const ib = await createInstance({ componentSetId: source.setId, position: { x: 500, y: 0 } });
+  const ia = await createInstance({
+    componentSetId: source.setId,
+    position: { x: 300, y: 0 },
+  });
+  const ib = await createInstance({
+    componentSetId: source.setId,
+    position: { x: 500, y: 0 },
+  });
 
   return {
     alpha,
@@ -84,7 +100,8 @@ async function seed(doc: WorkspaceDoc) {
 }
 
 const defsOf = (doc: WorkspaceDoc, setId: string) =>
-  doc.getPages()[0]!.sceneGraph.getNode(setId)!.components.componentPropertyDefs?.definitions ?? [];
+  doc.getPages()[0]!.sceneGraph.getNode(setId)!.components.componentPropertyDefs
+    ?.definitions ?? [];
 
 describe('CP-E — instance-swap component property', () => {
   it('author on set → apply to nested instance → swap per instance → delete cascades', async () => {
@@ -94,40 +111,76 @@ describe('CP-E — instance-swap component property', () => {
     const page = doc.getPages()[0]!;
 
     // 1. Create the instance-swap property on the SOURCE set (default target = Alpha).
-    rendered.rerender(<ComponentSection nodeId={sourceSetId} />);
-    await user.click(await screen.findByRole('button', { name: '+ Instance-swap property' }));
-    await user.type(await screen.findByRole('textbox', { name: 'Swap property name' }), 'Icon');
-    await user.click(await screen.findByRole('combobox', { name: 'Default target component' }));
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[sourceSetId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: '+ Instance-swap property' }),
+    );
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Swap property name' }),
+      'Icon',
+    );
+    await user.click(
+      await screen.findByRole('combobox', { name: 'Default target component' }),
+    );
     await user.click(await screen.findByRole('option', { name: 'Alpha' }));
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() => {
-      expect(defsOf(doc, sourceSetId).find((d) => d.type === 'instanceSwap')).toBeTruthy();
+      expect(
+        defsOf(doc, sourceSetId).find((d) => d.type === 'instanceSwap'),
+      ).toBeTruthy();
     });
-    const def = defsOf(doc, sourceSetId).find((d) => d.type === 'instanceSwap')!;
-    expect(def).toMatchObject({ name: 'Icon', type: 'instanceSwap', defaultValue: alpha.setId });
+    const def = defsOf(doc, sourceSetId).find(
+      (d) => d.type === 'instanceSwap',
+    )!;
+    expect(def).toMatchObject({
+      name: 'Icon',
+      type: 'instanceSwap',
+      defaultValue: alpha.setId,
+    });
     const defId = def.id;
 
     // 2. Apply the swap property to the NESTED instance's identity.
-    rendered.rerender(<ComponentSection nodeId={nestedId} />);
-    await user.click(await screen.findByRole('combobox', { name: 'Apply instance-swap property' }));
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[nestedId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('combobox', {
+        name: 'Apply instance-swap property',
+      }),
+    );
     await user.click(await screen.findByRole('option', { name: 'Icon' }));
 
     await waitFor(() => {
-      expect(page.sceneGraph.getNode(nestedId)!.components.componentPropertyRefs?.mainComponent).toBe(
-        defId,
-      );
+      expect(
+        page.sceneGraph.getNode(nestedId)!.components.componentPropertyRefs
+          ?.mainComponent,
+      ).toBe(defId);
     });
 
     // 3. On instance A, the component picker swaps the nested instance to Beta.
-    rendered.rerender(<ComponentSection nodeId={iaId} />);
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[iaId]}
+        component={ComponentSection}
+      />,
+    );
     await user.click(await screen.findByRole('combobox', { name: 'Icon' }));
     await user.click(await screen.findByRole('option', { name: 'Beta' }));
 
     await waitFor(() => {
-      expect(page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[defId]).toBe(
-        beta.setId,
-      );
+      expect(
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+          .componentProperties?.values[defId],
+      ).toBe(beta.setId);
     });
 
     // 4. A's nested instance resolves to Beta's default variant; B (untouched)
@@ -135,22 +188,43 @@ describe('CP-E — instance-swap component property', () => {
     const defs = defsOf(doc, sourceSetId);
     const nested = page.sceneGraph.getNode(nestedId)!;
     expect(
-      resolveInstanceSwapTarget(page.sceneGraph.getNode(iaId)!, nested, defs, page.sceneGraph),
+      resolveInstanceSwapTarget(
+        resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node,
+        nested,
+        defs,
+        page.sceneGraph,
+      ),
     ).toBe(beta.variantId);
     expect(
-      resolveInstanceSwapTarget(page.sceneGraph.getNode(ibId)!, nested, defs, page.sceneGraph),
+      resolveInstanceSwapTarget(
+        resolveTestSceneTarget(doc, nodeSceneTarget(ibId)).node,
+        nested,
+        defs,
+        page.sceneGraph,
+      ),
     ).toBe(alpha.variantId);
 
     // 5. Delete the property → nested ref + instance value cascade away.
-    rendered.rerender(<ComponentSection nodeId={sourceSetId} />);
-    await user.click(await screen.findByRole('button', { name: 'Delete Icon' }));
+    rendered.rerender(
+      <PropertyPanelSelectionHarness
+        ids={[sourceSetId]}
+        component={ComponentSection}
+      />,
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Delete Icon' }),
+    );
 
     await waitFor(() => {
       expect(defsOf(doc, sourceSetId).some((d) => d.id === defId)).toBe(false);
     });
     expect(
-      page.sceneGraph.getNode(nestedId)!.components.componentPropertyRefs?.mainComponent,
+      page.sceneGraph.getNode(nestedId)!.components.componentPropertyRefs
+        ?.mainComponent,
     ).toBeUndefined();
-    expect(page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[defId]).toBeUndefined();
+    expect(
+      resolveTestSceneTarget(doc, nodeSceneTarget(iaId)).node.components
+        .componentProperties?.values[defId],
+    ).toBeUndefined();
   });
 });

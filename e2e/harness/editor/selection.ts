@@ -1,16 +1,23 @@
 import {
+  findAllElements,
   isRetryableElementLookupError,
   readAccessibleName,
   selectorForSelectedMarker,
-} from "../core/accessibility/element.ts";
-import type { E2ETarget } from "../core/runtime/target.ts";
+} from '../core/accessibility/element.ts';
+import type { E2ETarget } from '../core/runtime/target.ts';
+import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import {
   observedValue,
   retryableObservation,
   waitUntilValue,
   type WaitObservation,
-} from "../core/wait.ts";
-import { resolveCanvasRoot } from "./canvas.ts";
+} from '../core/wait.ts';
+import { findCanvasRoot } from './canvas.ts';
+
+export interface SelectionSnapshot {
+  readonly names: readonly string[];
+  readonly elementIds: readonly string[];
+}
 
 /**
  * How the product's accessibility mirror marks a selected scene node.
@@ -22,68 +29,75 @@ import { resolveCanvasRoot } from "./canvas.ts";
  * This is real accessible state — never the diagnostic-only `data-node-id`.
  */
 
-interface WdioQuery {
-  getElements(): PromiseLike<{
-    readonly length: number;
-    readonly [index: number]: WebdriverIO.Element;
-  }>;
-}
-
-function isWdioQuery(query: unknown): query is WdioQuery {
-  return typeof query === "object" && query !== null && "getElements" in query;
-}
-
-async function queryAll(
-  root: WebdriverIO.Element,
-  selector: string,
-): Promise<readonly WebdriverIO.Element[]> {
-  const query = root.$$(selector);
-  const matches = isWdioQuery(query) ? await query.getElements() : await query;
-  return Array.from(matches);
-}
-
 async function readName(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   element: WebdriverIO.Element,
 ): Promise<string> {
   try {
-    return await readAccessibleName(target, element);
+    return await readAccessibleName(target, automationProfile, element);
   } catch (error: unknown) {
     if (
       error instanceof Error &&
-      error.message === "Element is missing its accessible name"
+      error.message === 'Element is missing its accessible name'
     ) {
-      throw new Error("A selected scene node is missing its accessible name");
+      throw new Error('A selected scene node is missing its accessible name');
     }
+    throw error;
+  }
+}
+
+async function observeSelectionSnapshot(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<WaitObservation<SelectionSnapshot>> {
+  let root: WebdriverIO.Element;
+  let marked: readonly WebdriverIO.Element[];
+  try {
+    root = await findCanvasRoot(target, automationProfile);
+    marked = await findAllElements(
+      root,
+      selectorForSelectedMarker(target, automationProfile),
+    );
+  } catch (error: unknown) {
+    if (isRetryableElementLookupError(error))
+      return retryableObservation(error);
+    throw error;
+  }
+
+  try {
+    const selected = await Promise.all(
+      marked.map(async (element) => ({
+        name: await readName(target, automationProfile, element),
+        elementId: element.elementId,
+      })),
+    );
+    selected.sort(
+      (left, right) =>
+        left.name.localeCompare(right.name) ||
+        left.elementId.localeCompare(right.elementId),
+    );
+    return observedValue(
+      Object.freeze({
+        names: Object.freeze(selected.map(({ name }) => name)),
+        elementIds: Object.freeze(selected.map(({ elementId }) => elementId)),
+      }),
+    );
+  } catch (error: unknown) {
+    if (isRetryableElementLookupError(error))
+      return retryableObservation(error);
     throw error;
   }
 }
 
 async function observeSelectedNames(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<WaitObservation<readonly string[]>> {
-  let root: WebdriverIO.Element;
-  let marked: readonly WebdriverIO.Element[];
-  try {
-    root = await resolveCanvasRoot(target);
-    marked = await queryAll(root, selectorForSelectedMarker(target));
-  } catch (error: unknown) {
-    if (isRetryableElementLookupError(error))
-      return retryableObservation(error);
-    throw error;
-  }
-
-  try {
-    const names = await Promise.all(
-      marked.map((element) => readName(target, element)),
-    );
-    // Sorted so the result is independent of AX enumeration order.
-    return observedValue(Object.freeze([...names].sort()));
-  } catch (error: unknown) {
-    if (isRetryableElementLookupError(error))
-      return retryableObservation(error);
-    throw error;
-  }
+  const snapshot = await observeSelectionSnapshot(target, automationProfile);
+  return snapshot.kind === 'retryable'
+    ? snapshot
+    : observedValue(snapshot.value.names);
 }
 
 /**
@@ -93,12 +107,70 @@ async function observeSelectedNames(
  */
 export async function readSelectedNames(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<readonly string[]> {
   return waitUntilValue(
-    () => observeSelectedNames(target),
+    () => observeSelectedNames(target, automationProfile),
     () => true,
     {
-      description: "canvas selection",
+      description: 'canvas selection',
+    },
+  );
+}
+
+/**
+ * Captures the currently selected accessible elements, including their driver
+ * identities. Consumers can use it to wait for a selection-changing UI action
+ * even when the old and new elements have the same accessible name.
+ */
+export async function readSelectionSnapshot(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<SelectionSnapshot> {
+  return waitUntilValue(
+    () => observeSelectionSnapshot(target, automationProfile),
+    () => true,
+    { description: 'canvas selection snapshot' },
+  );
+}
+
+function selectionChanged(
+  previous: SelectionSnapshot,
+  current: SelectionSnapshot,
+): boolean {
+  return (
+    previous.elementIds.length !== current.elementIds.length ||
+    previous.elementIds.some(
+      (elementId, index) => elementId !== current.elementIds[index],
+    )
+  );
+}
+
+export async function waitForSelectionChange(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  previous: SelectionSnapshot,
+): Promise<void> {
+  await waitUntilValue(
+    () => observeSelectionSnapshot(target, automationProfile),
+    (current) => selectionChanged(previous, current),
+    { description: 'canvas selection to change' },
+  );
+}
+
+export async function waitForSelectedNames(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  expected: readonly string[],
+): Promise<void> {
+  const expectedNames = [...expected].sort();
+  await waitUntilValue(
+    () => observeSelectedNames(target, automationProfile),
+    (actual) =>
+      actual.length === expectedNames.length &&
+      actual.every((name, index) => name === expectedNames[index]),
+    {
+      description: `canvas selection ${JSON.stringify(expectedNames)}`,
     },
   );
 }

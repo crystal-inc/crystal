@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
 import {
+  beginDragGesture,
   clickGesture,
   doubleClickGesture,
   dragAndCancelGesture,
@@ -16,8 +18,15 @@ import {
   wheelGesture,
   type ClickOptions,
 } from "../../../../harness/core/input/gesture.ts";
+import {
+  encodeW3cHeldInputProgram,
+  encodeW3cInputProgram,
+} from "../../../../harness/core/input/encoding/w3c.ts";
 import { createInput } from "../../../../harness/core/input/input.ts";
-import { viewportPoint } from "../../../../harness/core/input/sequence.ts";
+import {
+  requiredCapabilities,
+  viewportPoint,
+} from "../../../../harness/core/input/program.ts";
 import {
   APPROACH_DURATION_MS,
   DOUBLE_CLICK_PAUSE_MS,
@@ -34,6 +43,10 @@ import {
   MACOS_TARGET,
   WEB_TARGET,
 } from "../../../../harness/core/runtime/target.ts";
+import {
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../../harness/core/runtime/automationProfile.ts";
 
 const START = viewportPoint(140, 220);
 const END = viewportPoint(260, 300);
@@ -46,11 +59,26 @@ const W3C_KEY = Object.freeze({
   Escape: "\uE00C",
 });
 
+test("builds gestures from canonical program ticks and explicit wait ticks", () => {
+  const source = readFileSync(
+    new URL("../../../../harness/core/input/gesture.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(source, /from "\.\/program\.ts"/);
+  assert.match(source, /\bcreateInputProgram\b/);
+  assert.match(source, /\bwaitTick\(DOUBLE_CLICK_PAUSE_MS\)/);
+  assert.match(source, /\bwaitTick\(LONG_PRESS_HOLD_MS\)/);
+});
+
 function source(
-  sequence: ReturnType<typeof clickGesture>,
+  program: ReturnType<typeof clickGesture>,
   type: "key" | "pointer" | "wheel",
+  held = false,
 ) {
-  const result = sequence.sources.find((candidate) => candidate.type === type);
+  const result = (
+    held ? encodeW3cHeldInputProgram(program) : encodeW3cInputProgram(program)
+  ).find((candidate) => candidate.type === type);
   assert.ok(result, `missing ${type} source`);
   return result;
 }
@@ -76,10 +104,10 @@ test("locks the named-gesture motion profile and clamps total drag duration", ()
 });
 
 test("movePointerGesture approaches without pressing a button", () => {
-  const sequence = movePointerGesture(START);
+  const program = movePointerGesture(START);
 
-  assert.deepEqual(sequence.requiredCapabilities, ["pointer"]);
-  assert.deepEqual(source(sequence, "pointer").actions, [
+  assert.deepEqual(requiredCapabilities(program), ["pointer"]);
+  assert.deepEqual(source(program, "pointer").actions, [
     {
       type: "pointerMove",
       origin: "viewport",
@@ -152,6 +180,29 @@ test("drag supports arbitrary viewport points, delta motion, and the middle butt
   );
 });
 
+test("beginDragGesture holds the pointer button and modifiers after the final move", () => {
+  const program = beginDragGesture(START, END, {
+    whileHolding: ["Shift", "Control"],
+  });
+
+  assert.equal(program.id, "held-drag");
+  assert.throws(() => encodeW3cInputProgram(program), /still down/);
+  assert.deepEqual(source(program, "pointer", true).actions, [
+    { type: "pause", duration: 0 },
+    { type: "pause", duration: 0 },
+    { type: "pointerMove", origin: "viewport", x: 140, y: 220, duration: 120 },
+    { type: "pointerDown", button: 0 },
+    { type: "pointerMove", origin: "viewport", x: 260, y: 300, duration: 288 },
+  ]);
+  assert.deepEqual(source(program, "key", true).actions, [
+    { type: "keyDown", value: W3C_KEY.Shift },
+    { type: "keyDown", value: W3C_KEY.Control },
+    { type: "pause", duration: 0 },
+    { type: "pause", duration: 0 },
+    { type: "pause", duration: 0 },
+  ]);
+});
+
 for (const heldKey of ["Shift", "Alt", "Meta", "Control", "Space"] as const) {
   test(`${heldKey} stays held throughout click, drag, and wheel sequences`, () => {
     for (const sequence of [
@@ -170,7 +221,7 @@ for (const heldKey of ["Shift", "Alt", "Meta", "Control", "Space"] as const) {
         key.actions.length,
         source(
           sequence,
-          sequence.sources.some((item) => item.type === "wheel")
+          requiredCapabilities(sequence).includes("scrollWheel")
             ? "wheel"
             : "pointer",
         ).actions.length,
@@ -339,7 +390,7 @@ test("modifier-wheel zoom compiles one synchronized key and wheel sequence", () 
     whileHolding: ["Meta"],
   });
 
-  assert.deepEqual(sequence.requiredCapabilities, ["keyboard", "scrollWheel"]);
+  assert.deepEqual(requiredCapabilities(sequence), ["keyboard", "scrollWheel"]);
   assert.deepEqual(source(sequence, "wheel").actions, [
     { type: "pause", duration: 0 },
     {
@@ -369,8 +420,11 @@ test("named gesture options do not expose timing overrides", () => {
 test("pinch throws a typed capability error on a mouse-keyboard target", async () => {
   _setGlobal("browser", { isBidi: true }, false);
 
-  for (const target of [WEB_TARGET, MACOS_TARGET]) {
-    const input = createInput(target);
+  for (const [target, automationProfile] of [
+    [WEB_TARGET, WEB_CHROMIUM_PROFILE],
+    [MACOS_TARGET, MACOS_MAC2_PROFILE],
+  ] as const) {
+    const input = createInput(target, automationProfile);
     await assert.rejects(
       input.pinch({ x: 100, y: 200, width: 80, height: 40 }),
       (error: unknown) => {
