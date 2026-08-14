@@ -22,6 +22,7 @@ import {
 } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
 import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
+import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
 import type { CanvasStateProvider } from '../../../src/types';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
@@ -144,6 +145,7 @@ function makeHarness(options: HarnessOptions = {}) {
     localScene,
     spatialIndex,
     textEditing,
+    interactionTasks: new InteractionTaskScope(),
   };
   const handler = new CreationHandler(options.nodeFactory);
   handler.init(ctx as never);

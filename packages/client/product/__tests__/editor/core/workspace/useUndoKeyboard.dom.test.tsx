@@ -1,4 +1,4 @@
-import { act, cleanup, waitFor } from '@testing-library/react';
+import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useUndoKeyboard } from '@/features/editor/core/workspace/useUndoKeyboard';
@@ -24,6 +24,8 @@ function UndoKeyboardHarness() {
   return null;
 }
 
+const META = navigator.platform.startsWith('Mac') ? 'Meta' : 'Control';
+
 afterEach(() => {
   publishCurrentCanvasEngine(null);
   cleanup();
@@ -31,11 +33,14 @@ afterEach(() => {
 
 describe('useUndoKeyboard', () => {
   it.each([
-    { name: 'undoAsync', key: 'z', shiftKey: false },
-    { name: 'redoAsync', key: 'z', shiftKey: true },
+    { name: 'undoAsync', shortcut: `{${META}>}z{/${META}}` },
+    {
+      name: 'redoAsync',
+      shortcut: `{Shift>}{${META}>}z{/${META}}{/Shift}`,
+    },
   ] as const)(
     'waits for active canvas settlement before $name',
-    async ({ name, key, shiftKey }) => {
+    async ({ name, shortcut }) => {
       const settlement = deferred();
       const historySettlement = deferred();
       const engine: CanvasEngineResetPort = {
@@ -50,16 +55,7 @@ describe('useUndoKeyboard', () => {
         .spyOn(rendered.doc.undo, name)
         .mockImplementation(() => historySettlement.promise);
 
-      act(() => {
-        window.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            key,
-            ctrlKey: true,
-            shiftKey,
-            bubbles: true,
-          }),
-        );
-      });
+      await rendered.user.keyboard(shortcut);
       for (let index = 0; index < 5; index += 1) {
         await Promise.resolve();
       }
@@ -71,16 +67,7 @@ describe('useUndoKeyboard', () => {
       await waitFor(() => expect(history).toHaveBeenCalledTimes(1));
       expect(engine.endReset).not.toHaveBeenCalled();
 
-      act(() => {
-        window.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            key,
-            ctrlKey: true,
-            shiftKey,
-            bubbles: true,
-          }),
-        );
-      });
+      await rendered.user.keyboard(shortcut);
       expect(history).toHaveBeenCalledTimes(1);
 
       historySettlement.resolve();

@@ -21,10 +21,11 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import {
-  applyPreparedSiblingAbsorption,
+  applyReversibleSiblingAbsorption,
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
-  prepareSiblingAbsorption,
+  prepareReversibleSiblingAbsorption,
+  revertReversibleSiblingAbsorption,
 } from '@repo/engine/operations';
 import type {
   CanvasHistoryReceipt,
@@ -433,7 +434,7 @@ export class CreationHandler extends BaseInputHandler {
       },
     );
     lifecycle.insertion = task;
-    const tracked = this.context.interactionTasks?.track?.(task) ?? task;
+    const tracked = this.context.interactionTasks.track(task);
     void tracked.catch((error: unknown) => {
       lifecycle.gesture.cancel();
       if (this.authoredCreation === lifecycle) this.reset();
@@ -509,13 +510,9 @@ export class CreationHandler extends BaseInputHandler {
     try {
       const receipt = await task;
       let absorptionPrepared = false;
-      let prepared: ReturnType<typeof prepareSiblingAbsorption> = null;
-      let originals: Array<{
-        id: string;
-        parentId: string | null;
-        index: number;
-        transform: BaseNode['components']['transform'];
-      }> = [];
+      let reversible: ReturnType<
+        typeof prepareReversibleSiblingAbsorption
+      > = null;
       receipt.amend({
         apply: () => {
           if (!graph.getNode(nodeId)) return;
@@ -524,35 +521,16 @@ export class CreationHandler extends BaseInputHandler {
             graph.updateComponent(nodeId, 'points', patch.points);
           }
           if (!absorptionPrepared) {
-            prepared = prepareSiblingAbsorption(graph, nodeId);
+            reversible = prepareReversibleSiblingAbsorption(graph, nodeId);
             absorptionPrepared = true;
-            originals =
-              prepared?.children.flatMap(({ id }) => {
-                const child = graph.getNode(id);
-                if (!child) return [];
-                const siblings = [...graph.getChildIds(child.parentId)];
-                return [
-                  {
-                    id,
-                    parentId: child.parentId,
-                    index: siblings.indexOf(id),
-                    transform: { ...child.components.transform },
-                  },
-                ];
-              }) ?? [];
           }
-          if (prepared) applyPreparedSiblingAbsorption(graph, prepared);
+          if (reversible) {
+            applyReversibleSiblingAbsorption(graph, reversible);
+          }
         },
         revert: () => {
-          for (const original of originals) {
-            const child = graph.getNode(original.id);
-            if (!child || child.parentId !== nodeId) continue;
-            graph.moveNode(original.id, original.parentId, original.index);
-            graph.updateComponent(
-              original.id,
-              'transform',
-              original.transform,
-            );
+          if (reversible) {
+            revertReversibleSiblingAbsorption(graph, reversible);
           }
         },
       });
@@ -971,7 +949,7 @@ export class CreationHandler extends BaseInputHandler {
         creationProperties:
           session?.type === 'text' ? session.properties : undefined,
       });
-      const tracked = this.context.interactionTasks?.track?.(task) ?? task;
+      const tracked = this.context.interactionTasks.track(task);
       void tracked.catch((error: unknown) => {
         console.error('[CreationHandler] destruction settlement failed', error);
       });

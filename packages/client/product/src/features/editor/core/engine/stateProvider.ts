@@ -55,6 +55,21 @@ export type AppCanvasStateProvider = Omit<CanvasStateProvider, 'getGraph'> & {
   getGraph(): ReturnType<typeof requireGraph>;
 };
 
+function requireActiveWorkspaceScene() {
+  const graph = requireGraph();
+  const doc = getCurrentDoc();
+  if (!doc) {
+    throw new Error('Cannot commit without an active workspace document');
+  }
+  const page = findScenePage(doc, graph);
+  if (!page) {
+    throw new Error(
+      'Active scene graph does not belong to the current workspace document',
+    );
+  }
+  return { doc, graph, page };
+}
+
 export function createStateProvider(): AppCanvasStateProvider {
   const providerId = devTraceId('state-provider');
   devTrace('state-provider.created', () => ({ providerId }));
@@ -172,8 +187,7 @@ export function createStateProvider(): AppCanvasStateProvider {
     // owned by the active workspace action, so the full edit becomes one undo
     // entry carrying `label`.
     commit: async (label, fn) => {
-      const doc = getCurrentDoc();
-      const graph = requireGraph();
+      const { doc, graph, page } = requireActiveWorkspaceScene();
       devTrace('state-provider.commit.requested', () => ({
         providerId,
         label,
@@ -181,29 +195,6 @@ export function createStateProvider(): AppCanvasStateProvider {
         graph: devTraceObjectId(graph, 'graph'),
         activePageId: useActivePageStore.getState().activePageId,
       }));
-      if (!doc) {
-        devTrace('state-provider.commit.rejected-no-doc', () => ({
-          providerId,
-          label,
-        }));
-        throw new Error('Cannot commit without an active workspace document');
-      }
-      const page = findScenePage(doc, graph);
-      if (!page) {
-        devTrace('state-provider.commit.rejected-foreign-graph', () => ({
-          providerId,
-          label,
-          doc: devTraceObjectId(doc, 'doc'),
-          graph: devTraceObjectId(graph, 'graph'),
-          docGraphs: doc.getPages().map((candidate) => ({
-            pageId: candidate.id,
-            graph: devTraceObjectId(candidate.sceneGraph, 'graph'),
-          })),
-        }));
-        throw new Error(
-          'Active scene graph does not belong to the current workspace document',
-        );
-      }
       try {
         await runWorkspaceAction(doc, label, (mutation) => {
           const mutationScene = mutation.scene(page.id);
@@ -233,17 +224,7 @@ export function createStateProvider(): AppCanvasStateProvider {
     },
 
     commitWithHistoryReceipt: async (label, fn) => {
-      const doc = getCurrentDoc();
-      const graph = requireGraph();
-      if (!doc) {
-        throw new Error('Cannot commit without an active workspace document');
-      }
-      const page = findScenePage(doc, graph);
-      if (!page) {
-        throw new Error(
-          'Active scene graph does not belong to the current workspace document',
-        );
-      }
+      const { doc, page } = requireActiveWorkspaceScene();
       const { receipt } = await runWorkspaceActionWithReceipt(
         doc,
         label,
