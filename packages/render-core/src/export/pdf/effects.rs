@@ -18,7 +18,8 @@ use crate::render::effects::{
 };
 use crate::render::instances::snapshot_base_matrix;
 use crate::render::text::{
-    override_text_data, override_text_hash, text_extent_height, CachedText, TextLayoutProvider,
+    effective_layout_box, occurrence_text_layout_hash, override_text_data, override_text_hash,
+    text_extent_height, text_stroke, CachedText, TextLayoutProvider,
 };
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
@@ -658,7 +659,7 @@ impl<'a> EffectSubtreeProjection<'a> {
                 continue;
             }
 
-            let text_hash = if let Some(lens) = job.overrides.as_ref() {
+            let text_identity = if let Some(lens) = job.overrides.as_ref() {
                 override_plan
                     .normalized_text_hash(lens, job.source_id)?
                     .or_else(|| {
@@ -681,8 +682,6 @@ impl<'a> EffectSubtreeProjection<'a> {
                     effective.text = override_text_data(base_text, value);
                 }
             }
-            text_keys.insert(job.projected_id, (job.source_id, text_hash));
-
             let effective_local = modifiers.effective_local(&effective);
             effective.x = effective_local.x;
             effective.y = effective_local.y;
@@ -692,6 +691,18 @@ impl<'a> EffectSubtreeProjection<'a> {
             effective.skew = effective_local.skew;
             effective.flip_horizontal = effective_local.flip_horizontal;
             effective.corner_radius = effective_local.corner_radius;
+
+            let text_hash = effective.text.as_ref().map(|text| {
+                let (box_w, box_h) =
+                    effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
+                occurrence_text_layout_hash(
+                    text_identity.unwrap_or_else(|| pool.text_version(job.source_id)),
+                    box_w,
+                    box_h,
+                    text_stroke(effective.strokes.as_slice()),
+                )
+            });
+            text_keys.insert(job.projected_id, (job.source_id, text_hash));
 
             let structural_children = pool.children_of(job.source_id);
             let variant = if matches!(effective.kind, Kind::Instance) {
@@ -854,7 +865,8 @@ impl TextLayoutProvider for EffectSubtreeProjection<'_> {
     fn layout(&self, node_id: u32) -> Option<&CachedText> {
         let (source, override_hash) = self.text_keys.get(&node_id)?;
         override_hash
-            .and_then(|hash| self.text.layout_override(*source, hash))
+            .and_then(|hash| self.text.layout_override(node_id, hash))
+            .or_else(|| override_hash.and_then(|hash| self.text.layout_override(*source, hash)))
             .or_else(|| self.text.layout(*source))
     }
 }

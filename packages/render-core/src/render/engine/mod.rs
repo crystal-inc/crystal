@@ -169,13 +169,11 @@ const FAST_MODE_IDLE_FRAMES: u32 = 4;
 type TextLayoutCache = std::collections::HashMap<u32, CachedText>;
 
 
-/// CP-D — per-(text node, override-string) laid-out TEXT OVERRIDE, keyed
-/// `(node_id, override_text_hash)`. The `render()` pre-pass `layout_override_text_nodes`
-/// lays out each characters-overridden text node's OVERRIDE string ONCE (in the node's
-/// base style), so the per-tile paint walk (inside an instance's variant subtree) blits
-/// the cached paragraphs via `TextLayouts::layout_override` and never lays out. Two
-/// instances overriding the same node with the same string SHARE one entry (the string
-/// hash keys it); pruned to the working set each frame like `text_layout`.
+/// CP-D — per-(text node, effective occurrence) laid-out text, keyed by content
+/// identity plus effective wrapping box and stroke. The pre-pass lays each distinct
+/// occurrence once, so the paint walk can blit without layout while geometry-only
+/// instance overrides still reflow correctly. Identical effective inputs share an
+/// entry; the map is pruned to the working set each frame like `text_layout`.
 type OverrideTextLayoutCache = std::collections::HashMap<(u32, u64), CachedText>;
 
 

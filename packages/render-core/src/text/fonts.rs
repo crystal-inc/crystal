@@ -164,11 +164,52 @@ impl FontStore {
     /// Exact sfnt-table bytes reachable by the supplied authored families,
     /// including registered subset faces and the global fallback chain. Each
     /// physical face is counted once per export.
+    #[cfg(test)]
     pub(crate) fn layout_font_table_bytes<'a>(
         &'a self,
         aliases: impl IntoIterator<Item = &'a str>,
     ) -> Option<usize> {
         let mut physical = HashSet::new();
+        for alias in aliases {
+            physical.insert(alias);
+            if let Some(family) = self.family_faces.get(alias) {
+                if let Some(canonical) = family.canonical.as_deref() {
+                    physical.insert(canonical);
+                }
+                physical.extend(family.secondary.iter().map(String::as_str));
+            }
+        }
+        physical.extend(self.fallback_aliases.iter().map(String::as_str));
+        if let Some(emoji) = self.emoji_alias.as_deref() {
+            physical.insert(emoji);
+        }
+        physical.into_iter().try_fold(0usize, |total, alias| {
+            total.checked_add(self.face_table_bytes.get(alias).copied().unwrap_or(0))
+        })
+    }
+
+    pub(crate) fn layout_font_alias_slots(&self, alias: &str) -> Option<usize> {
+        let family = self.family_faces.get(alias);
+        1usize
+            .checked_add(usize::from(
+                family.and_then(|faces| faces.canonical.as_ref()).is_some(),
+            ))?
+            .checked_add(family.map(|faces| faces.secondary.len()).unwrap_or(0))
+    }
+
+    pub(crate) fn layout_global_font_alias_slots(&self) -> Option<usize> {
+        self.fallback_aliases
+            .len()
+            .checked_add(usize::from(self.emoji_alias.is_some()))
+    }
+
+    pub(crate) fn layout_font_table_bytes_bounded<'a>(
+        &'a self,
+        aliases: impl IntoIterator<Item = &'a str>,
+        max_slots: usize,
+    ) -> Option<usize> {
+        let mut physical = HashSet::new();
+        physical.try_reserve(max_slots).ok()?;
         for alias in aliases {
             physical.insert(alias);
             if let Some(family) = self.family_faces.get(alias) {

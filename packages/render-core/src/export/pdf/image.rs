@@ -119,8 +119,13 @@ struct PdfRgbaImage {
 impl Hash for PdfRgbaImage {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.size.hash(state);
+        // Krilla uses this hash as the custom-image dedup identity. The legacy
+        // 128-bit fingerprint remains a cheap discriminator, but it cannot be
+        // the equality proof: a collision must never alias two pixel payloads.
         self.fingerprint[0].hash(state);
         self.fingerprint[1].hash(state);
+        self.rgb.hash(state);
+        self.alpha.hash(state);
     }
 }
 
@@ -242,6 +247,13 @@ impl PdfImageResolver for NoImages {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::hash_map::DefaultHasher;
+
+    fn custom_image_hash(image: &PdfRgbaImage) -> u64 {
+        let mut state = DefaultHasher::new();
+        image.hash(&mut state);
+        state.finish()
+    }
 
     #[test]
     fn custom_image_rejects_malformed_rgba() {
@@ -252,5 +264,23 @@ mod tests {
     #[test]
     fn custom_image_accepts_exact_rgba() {
         assert!(image_from_rgba8(vec![20, 40, 60, 80, 1, 2, 3, 4].into(), 2, 1).is_some());
+    }
+
+    #[test]
+    fn custom_image_identity_survives_a_legacy_fingerprint_collision() {
+        let first = PdfRgbaImage {
+            rgb: vec![1, 2, 3].into(),
+            alpha: vec![4].into(),
+            size: (1, 1),
+            fingerprint: [7, 11],
+        };
+        let second = PdfRgbaImage {
+            rgb: vec![9, 8, 7].into(),
+            alpha: vec![6].into(),
+            size: (1, 1),
+            fingerprint: [7, 11],
+        };
+
+        assert_ne!(custom_image_hash(&first), custom_image_hash(&second));
     }
 }

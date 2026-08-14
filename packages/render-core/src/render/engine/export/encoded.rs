@@ -547,7 +547,7 @@ impl RenderState {
                                 nid,
                                 shape,
                                 occurrence.normalized_text_hash,
-                                occurrence.component_text.as_deref(),
+                                occurrence.component_text,
                             )
                         {
                             let key = (text_job.node, text_job.hash);

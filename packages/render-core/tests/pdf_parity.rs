@@ -1203,14 +1203,21 @@ struct RasterizeEffects<'a> {
 
 struct RasterizeEffectsWithText<'a> {
     pool: &'a ShapesPool,
-    text: &'a dyn render_core::render::text::TextLayoutProvider,
+    bounds_text: &'a dyn render_core::render::text::TextLayoutProvider,
+    paint_text: &'a dyn render_core::render::text::TextLayoutProvider,
     scale: f32,
 }
 
 impl PdfEffectRasterizer for RasterizeEffectsWithText<'_> {
     fn rasterize(&self, id: u32) -> Option<RasterIsland> {
         let modifiers = Modifiers::new();
-        let geo = effect_subtree_island_geometry(self.pool, &modifiers, id, self.text, self.scale)?;
+        let geo = effect_subtree_island_geometry(
+            self.pool,
+            &modifiers,
+            id,
+            self.bounds_text,
+            self.scale,
+        )?;
         let mut surface = surfaces::raster_n32_premul((geo.dev_w, geo.dev_h))?;
         paint_export_subtree(
             surface.canvas(),
@@ -1219,7 +1226,7 @@ impl PdfEffectRasterizer for RasterizeEffectsWithText<'_> {
             &EmptyImageProvider,
             &EmptyInstanceProvider,
             &FontStore::with_bundled(),
-            self.text,
+            self.paint_text,
             id,
             &geo.base,
             self.scale,
@@ -1615,6 +1622,17 @@ struct OverrideMapTextLayout {
     overrides: HashMap<(u32, u64), render_core::render::text::CachedText>,
 }
 
+/// Negative-control lens: retain base text but deliberately erase the effective
+/// occurrence layout. Bounds built through this lens model the pre-fix behavior
+/// without weakening the independent paint oracle.
+struct WithoutOccurrenceTextLayout<'a>(&'a OverrideMapTextLayout);
+
+impl render_core::render::text::TextLayoutProvider for WithoutOccurrenceTextLayout<'_> {
+    fn layout(&self, node_id: u32) -> Option<&render_core::render::text::CachedText> {
+        self.0.base.get(&node_id)
+    }
+}
+
 impl render_core::render::text::TextLayoutProvider for OverrideMapTextLayout {
     fn layout(&self, node_id: u32) -> Option<&render_core::render::text::CachedText> {
         self.base.get(&node_id)
@@ -1757,9 +1775,15 @@ fn instance_island_projection_uses_override_text_extent() {
     let override_layout =
         render_core::render::text::layout_text(&fonts, &override_data, 80.0, 10.0, 1, None);
     assert!(override_layout.total_height > base_layout.total_height + 30.0);
+    let override_occurrence_key = render_core::render::text::occurrence_text_layout_hash(
+        123,
+        80.0,
+        10.0,
+        None,
+    );
     let provider = OverrideMapTextLayout {
         base: HashMap::from([(11, base_layout)]),
-        overrides: HashMap::from([((11, 123), override_layout)]),
+        overrides: HashMap::from([((11, override_occurrence_key), override_layout)]),
     };
 
     let mut pool = ShapesPool::new();
@@ -1785,9 +1809,11 @@ fn instance_island_projection_uses_override_text_extent() {
     pool.upsert(base_shape(2, Kind::Slice, 0.0, 0.0, 110.0, 120.0));
 
     let projected = ProjectedRasterizeEffects::new(&pool, pool.roots(), &provider, 3.0);
+    let without_occurrence_text = WithoutOccurrenceTextLayout(&provider);
     let legacy = RasterizeEffectsWithText {
         pool: &pool,
-        text: &provider,
+        bounds_text: &without_occurrence_text,
+        paint_text: &provider,
         scale: 3.0,
     };
     let modifiers = Modifiers::new();

@@ -138,6 +138,17 @@ fn estimate_projection_text_bytes(
     projection: &EffectSubtreeProjection<'_>,
     occurrences: &[(u32, u32, Option<u64>)],
     fonts: &crate::text::fonts::FontStore,
+    max_bytes: usize,
+) -> Result<usize, PdfExportError> {
+    estimate_projection_text_bytes_with(projection, occurrences, fonts, max_bytes, || {})
+}
+
+fn estimate_projection_text_bytes_with(
+    projection: &EffectSubtreeProjection<'_>,
+    occurrences: &[(u32, u32, Option<u64>)],
+    fonts: &crate::text::fonts::FontStore,
+    max_bytes: usize,
+    before_face_set_allocation: impl FnOnce(),
 ) -> Result<usize, PdfExportError> {
     // Admit layout from the actual authored document shape: occurrence count,
     // paragraph/run tables, UTF-8 inputs, and a structural per-input-byte upper
@@ -152,7 +163,17 @@ fn estimate_projection_text_bytes(
             std::mem::size_of::<CachedText>() + std::mem::size_of::<(u32, u32, Option<u64>)>(),
         )
         .ok_or(PdfExportError::ResourceBytes)?;
-    let mut aliases = Vec::new();
+    let mut alias_slots = fonts
+        .layout_global_font_alias_slots()
+        .ok_or(PdfExportError::ResourceBytes)?;
+    let admit = |bytes: usize| {
+        if bytes > max_bytes {
+            Err(PdfExportError::ResourceBytes)
+        } else {
+            Ok(bytes)
+        }
+    };
+    bytes = admit(bytes)?;
     for &(projected, _, _) in occurrences {
         let Some(text) = projection
             .get(projected)
@@ -182,6 +203,7 @@ fn estimate_projection_text_bytes(
                 )
             })
             .ok_or(PdfExportError::ResourceBytes)?;
+        bytes = admit(bytes)?;
         for paragraph in &text.paragraphs {
             bytes = bytes
                 .checked_add(
@@ -192,8 +214,15 @@ fn estimate_projection_text_bytes(
                         .ok_or(PdfExportError::ResourceBytes)?,
                 )
                 .ok_or(PdfExportError::ResourceBytes)?;
+            bytes = admit(bytes)?;
             for span in &paragraph.spans {
-                aliases.push(span.font_alias.as_str());
+                alias_slots = alias_slots
+                    .checked_add(
+                        fonts
+                            .layout_font_alias_slots(span.font_alias.as_str())
+                            .ok_or(PdfExportError::ResourceBytes)?,
+                    )
+                    .ok_or(PdfExportError::ResourceBytes)?;
                 let input = span
                     .text
                     .len()
@@ -210,17 +239,39 @@ fn estimate_projection_text_bytes(
                 bytes = bytes
                     .checked_add(payload)
                     .ok_or(PdfExportError::ResourceBytes)?;
+                bytes = admit(bytes)?;
             }
         }
     }
+    // Reserve the alias/face set before constructing it. Four pointer-sized
+    // words per possible slot conservatively cover HashSet bucket/control data;
+    // duplicate aliases intentionally over-admit rather than allocate first.
     bytes = bytes
         .checked_add(
-            fonts
-                .layout_font_table_bytes(aliases)
+            alias_slots
+                .checked_mul(std::mem::size_of::<usize>() * 4)
                 .ok_or(PdfExportError::ResourceBytes)?,
         )
         .ok_or(PdfExportError::ResourceBytes)?;
-    Ok(bytes)
+    bytes = admit(bytes)?;
+    let aliases = occurrences.iter().flat_map(|(projected, _, _)| {
+        projection
+            .get(*projected)
+            .and_then(|shape| shape.text.as_ref())
+            .into_iter()
+            .flat_map(|text| text.paragraphs.iter())
+            .flat_map(|paragraph| paragraph.spans.iter())
+            .map(|span| span.font_alias.as_str())
+    });
+    before_face_set_allocation();
+    bytes = bytes
+        .checked_add(
+            fonts
+                .layout_font_table_bytes_bounded(aliases, alias_slots)
+                .ok_or(PdfExportError::ResourceBytes)?,
+        )
+        .ok_or(PdfExportError::ResourceBytes)?;
+    admit(bytes)
 }
 
 impl RenderState {
@@ -308,6 +359,7 @@ impl RenderState {
             &projection,
             &collections.text_occurrences,
             &self.fonts,
+            image_budget.remaining_bytes(),
         )?;
         if !image_budget.reserve_bytes(text_allowance) {
             return Err(PdfExportError::ResourceBytes.into());
@@ -320,9 +372,11 @@ impl RenderState {
             ) {
                 if let Some(text) = projection.get(projected_id).and_then(|s| s.text.as_ref()) {
                     let layout = layout_text(&self.fonts, text, box_w, box_h, version, stroke);
-                    if let Some(hash) = text_hash {
+                    if projection.projected_id(source_id) == Some(projected_id) {
+                        text_layouts.entry(source_id).or_insert(layout);
+                    } else if let Some(hash) = text_hash {
                         override_text_layouts
-                            .entry((source_id, hash))
+                            .entry((projected_id, hash))
                             .or_insert(layout);
                     } else {
                         text_layouts.entry(source_id).or_insert(layout);
@@ -757,13 +811,89 @@ impl PdfImageResolver for MapImageResolver {
 
 #[cfg(test)]
 mod island_budget_tests {
+    use std::cell::Cell;
     use std::sync::Arc;
 
-    use crate::export::pdf::PdfImageMemoryBudget;
+    use crate::export::pdf::{EffectSubtreeProjection, PdfImageMemoryBudget};
+    use crate::render::text::EmptyTextLayoutProvider;
     use crate::render::engine::assets::AssetEntry;
     use crate::render::engine::resources::pinned_assets::AssetRegistration;
+    use crate::scene::modifiers::Modifiers;
+    use crate::scene::paint_data::{
+        LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase, TextDecoration,
+    };
+    use crate::scene::shape::{Kind, Shape};
+    use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
 
-    use super::{prepare_pdf_asset, PreparedPdfAsset};
+    use super::{estimate_projection_text_bytes_with, prepare_pdf_asset, PreparedPdfAsset};
+
+    #[test]
+    fn tiny_text_budget_rejects_before_face_set_allocation() {
+        let span = TextSpan {
+            font_id: 0,
+            font_alias: "inter-400-normal".to_string(),
+            pm_start: 0,
+            text: String::new(),
+            font_size: 16.0,
+            font_weight: 400,
+            color: 0x000000ff,
+            letter_spacing: 0.0,
+            letter_spacing_unit: LetterSpacingUnit::default(),
+            line_height: 0.0,
+            line_height_unit: LineHeightUnit::default(),
+            italic: false,
+            text_case: TextCase::default(),
+            decoration: TextDecoration::default(),
+            decoration_style: 0,
+            decoration_color: 0,
+            decoration_thickness: 0.0,
+            decoration_offset: 0.0,
+        };
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 1,
+            parent: ROOT_PARENT,
+            kind: Kind::Text,
+            visible: true,
+            w: 32.0,
+            h: 32.0,
+            text: Some(TextData {
+                paragraphs: vec![TextParagraph {
+                    align: TextAlign::default(),
+                    list_style: ListStyle::default(),
+                    paragraph_spacing: 0.0,
+                    paragraph_indent: 0.0,
+                    list_level: 0,
+                    spans: vec![span; 10_000],
+                }],
+                ..TextData::default()
+            }),
+            ..Shape::default()
+        });
+        let projection = EffectSubtreeProjection::build(
+            &pool,
+            &Modifiers::new(),
+            &[1],
+            &EmptyTextLayoutProvider,
+        )
+        .unwrap();
+        let occurrences: Vec<_> = projection
+            .occurrences()
+            .map(|(projected, source, hash, _)| (projected, source, hash))
+            .collect();
+        let allocated = Cell::new(false);
+        let result = estimate_projection_text_bytes_with(
+            &projection,
+            &occurrences,
+            &FontStore::new(),
+            128,
+            || allocated.set(true),
+        );
+        assert_eq!(result, Err(crate::export::pdf::PdfExportError::ResourceBytes));
+        assert!(!allocated.get());
+    }
 
     #[test]
     fn resource_collections_are_admitted_before_allocating_wide_asset_fanout() {
