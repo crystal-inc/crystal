@@ -18,6 +18,7 @@ import type {
   GesturePresence,
   PresenceProvider,
 } from '../../src/core/PresenceProvider';
+import { getActiveAuthoredEditProjection } from '../../src/core/AuthoredEditProjection';
 
 describe('SceneLiveEditSession', () => {
   it('commits semantic edits when no visual preview surface is available', async () => {
@@ -192,10 +193,15 @@ describe('SceneLiveEditSession', () => {
       presence.getLocalPresence()?.overrides.get(fixture.childId)?.cornerRadius
         ?.cornerRadius,
     ).toEqual({ kind: 'uniform', value: 12 });
+    expect(
+      getActiveAuthoredEditProjection(presence)?.overrides.get(fixture.childId)
+        ?.cornerRadius?.cornerRadius,
+    ).toEqual({ kind: 'uniform', value: 12 });
     expect(fixture.localScene.isEmpty()).toBe(true);
 
     session.cancel();
     expect(presence.getLocalPresence()).toBeNull();
+    expect(getActiveAuthoredEditProjection(presence)).toBeNull();
   });
 });
 

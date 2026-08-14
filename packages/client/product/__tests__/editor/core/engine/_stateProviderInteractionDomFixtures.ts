@@ -46,6 +46,7 @@ export function interactionContext(
   state: ReturnType<typeof createStateProvider>,
   graph: SceneGraph,
   cache: WorldTransformCache,
+  presence?: SharedEngineContext['presence'],
 ): SharedEngineContext {
   let localPresence: ReturnType<
     SharedEngineContext['presence']['getLocalPresence']
@@ -55,7 +56,7 @@ export function interactionContext(
   return {
     canvas,
     state,
-    presence: {
+    presence: presence ?? {
       getLocalPresence: () => localPresence,
       setLocalPresence: (next) => {
         localPresence = next;
