@@ -19,7 +19,11 @@ import {
   nodeWorldAffine,
   type Affine2D,
 } from '../geometry/affine';
-import type { SerializeSvgOptions, SvgSerializationResult } from './types';
+import type {
+  SerializeSvgOptions,
+  SvgSerializationResult,
+  TextGeometryProvider,
+} from './types';
 import {
   createIdGen,
   type DegradationKind,
@@ -34,6 +38,23 @@ import { emitRegionScene } from './emitRegionScene';
 import { SvgSceneWalkBudget, SvgSceneWalkFailure } from './walkSafety';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function memoizedTextGeometryProvider(
+  provider: TextGeometryProvider,
+): TextGeometryProvider {
+  const cache = new Map<
+    string,
+    ReturnType<TextGeometryProvider['getPositionedText']>
+  >();
+  return {
+    getPositionedText(nodeId) {
+      if (!cache.has(nodeId)) {
+        cache.set(nodeId, provider.getPositionedText(nodeId));
+      }
+      return cache.get(nodeId) ?? null;
+    },
+  };
+}
 
 /**
  * The CSS `mix-blend-mode` keywords (the 16 separable / non-separable blend
@@ -106,7 +127,9 @@ export function serializeNodeToSvg(
   const ctx: SerializeContext = {
     defs: [],
     precision,
-    provider: options.text,
+    provider: options.text
+      ? memoizedTextGeometryProvider(options.text)
+      : undefined,
     nextId: createIdGen(),
     addDegradation(code, detail, kind = 'omitted') {
       nodeDegradations.push({ degradation: degradation(code, detail), kind });
@@ -147,7 +170,7 @@ export function serializeNodeToSvg(
     svg: '',
     error:
       error.kind === 'limit'
-        ? { kind: 'resource-limit', limit: 'time', detail: error.message }
+        ? { kind: 'resource-limit', limit: 'scene', detail: error.message }
         : { kind: 'failed', detail: error.message },
     report: reportBuilder.build(),
   });

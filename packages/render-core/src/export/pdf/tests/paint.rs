@@ -26,9 +26,9 @@ struct SolidImage {
     h: u32,
 }
 impl PdfImageResolver for SolidImage {
-    fn resolve(&self, _asset_id: u32) -> Option<(Vec<u8>, u32, u32)> {
+    fn resolve(&self, _asset_id: u32) -> Option<(std::sync::Arc<[u8]>, u32, u32)> {
         Some((
-            self.rgba.repeat((self.w * self.h) as usize),
+            self.rgba.repeat((self.w * self.h) as usize).into(),
             self.w,
             self.h,
         ))

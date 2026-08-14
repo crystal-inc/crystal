@@ -7,6 +7,72 @@ use std::sync::Arc;
 
 use krilla::image::{BitsPerComponent, CustomImage, Image, ImageColorspace};
 
+/// Aggregate image working-set ceiling for one PDF export. The reservation is
+/// shared by regular document assets and effect/instance islands. Its charge
+/// covers the largest of the real overlapping phases: bake surface + readback +
+/// retained input; retained input + planar split + encoded streams; and retained
+/// input + encoded streams + PDF chunk/final-output copies. A per-image allowance
+/// covers XObject dictionaries, xref entries and stored-zlib block headers.
+pub(crate) const MAX_PDF_IMAGE_WORKING_BYTES: u64 = 192 * 1024 * 1024;
+const CONSERVATIVE_DEFLATE_BLOCK: u64 = 16 * 1024;
+const PDF_IMAGE_OBJECT_ALLOWANCE: u64 = 1024;
+
+pub(crate) struct PdfImageMemoryBudget {
+    remaining: u64,
+}
+
+impl PdfImageMemoryBudget {
+    pub(crate) fn production() -> Self {
+        Self {
+            remaining: MAX_PDF_IMAGE_WORKING_BYTES,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_bytes(remaining: u64) -> Self {
+        Self { remaining }
+    }
+
+    pub(crate) fn required_bytes(width: i32, height: i32) -> Option<u64> {
+        let pixels = u64::try_from(width)
+            .ok()?
+            .checked_mul(u64::try_from(height).ok()?)?;
+        if pixels == 0 {
+            return None;
+        }
+        let rgba = pixels.checked_mul(4)?;
+        let rgb_stream = stored_stream_upper_bound(pixels.checked_mul(3)?)?;
+        let alpha_stream = stored_stream_upper_bound(pixels)?;
+        let encoded = rgb_stream.checked_add(alpha_stream)?;
+        let bake_peak = rgba.checked_mul(3)?;
+        let encode_peak = rgba.checked_mul(2)?.checked_add(encoded)?;
+        let output_peak = rgba.checked_add(encoded.checked_mul(2)?)?;
+        bake_peak
+            .max(encode_peak)
+            .max(output_peak)
+            .checked_add(PDF_IMAGE_OBJECT_ALLOWANCE)
+    }
+
+    pub(crate) fn reserve_rgba(&mut self, width: i32, height: i32) -> bool {
+        let Some(required) = Self::required_bytes(width, height) else {
+            return false;
+        };
+        if required > self.remaining {
+            return false;
+        }
+        self.remaining -= required;
+        true
+    }
+}
+
+fn stored_stream_upper_bound(raw_bytes: u64) -> Option<u64> {
+    let blocks =
+        raw_bytes.checked_add(CONSERVATIVE_DEFLATE_BLOCK - 1)? / CONSERVATIVE_DEFLATE_BLOCK;
+    // zlib header + stored-block headers + payload + Adler-32.
+    6u64.checked_add(blocks.max(1).checked_mul(5)?)?
+        .checked_add(raw_bytes)
+}
+
 /// A cheap-to-clone/hash custom-image adapter. Krilla's Emscripten-only patch
 /// applies its safe stored-zlib encoder solely at this explicit seam; every
 /// native target and every non-image PDF stream keeps the upstream compressor.
@@ -52,7 +118,7 @@ impl CustomImage for PdfRgbaImage {
     }
 }
 
-pub(super) fn image_from_rgba8(rgba: Vec<u8>, width: u32, height: u32) -> Option<Image> {
+pub(super) fn image_from_rgba8(rgba: Arc<[u8]>, width: u32, height: u32) -> Option<Image> {
     if width == 0 || height == 0 {
         return None;
     }
@@ -97,14 +163,14 @@ pub(super) fn image_from_rgba8(rgba: Vec<u8>, width: u32, height: u32) -> Option
 /// static resolver. Keeps the emitter free of the asset-store type (the same
 /// inversion as `ImageProvider` on the raster side).
 pub trait PdfImageResolver {
-    fn resolve(&self, asset_id: u32) -> Option<(Vec<u8>, u32, u32)>;
+    fn resolve(&self, asset_id: u32) -> Option<(Arc<[u8]>, u32, u32)>;
 }
 
 /// A resolver that never resolves — the default when a subtree has no images.
 pub struct NoImages;
 
 impl PdfImageResolver for NoImages {
-    fn resolve(&self, _asset_id: u32) -> Option<(Vec<u8>, u32, u32)> {
+    fn resolve(&self, _asset_id: u32) -> Option<(Arc<[u8]>, u32, u32)> {
         None
     }
 }
@@ -115,12 +181,12 @@ mod tests {
 
     #[test]
     fn custom_image_rejects_malformed_rgba() {
-        assert!(image_from_rgba8(vec![0; 7], 2, 1).is_none());
-        assert!(image_from_rgba8(vec![], 0, 1).is_none());
+        assert!(image_from_rgba8(vec![0; 7].into(), 2, 1).is_none());
+        assert!(image_from_rgba8(Vec::new().into(), 0, 1).is_none());
     }
 
     #[test]
     fn custom_image_accepts_exact_rgba() {
-        assert!(image_from_rgba8(vec![20, 40, 60, 80, 1, 2, 3, 4], 2, 1).is_some());
+        assert!(image_from_rgba8(vec![20, 40, 60, 80, 1, 2, 3, 4].into(), 2, 1).is_some());
     }
 }

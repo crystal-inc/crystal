@@ -163,6 +163,44 @@ describe('createExportChannel', () => {
     ]);
   });
 
+  it.each([
+    [
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core PDF scene walk exceeded its export limit',
+      } as const,
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core PDF scene walk exceeded its export limit',
+      },
+    ],
+    [
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export scene contains a cycle',
+      } as const,
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export scene contains a cycle',
+      },
+    ],
+  ])('publishes typed PDF scene failure %o', async (outcome, expected) => {
+    const fake = fakeTransport(outcome);
+    const channel = createExportChannel(fake.transport, () => ({
+      id: 7,
+      generation: 'doc-a',
+    }));
+
+    const result = await channel.exportNode('node-a', {
+      scale: 1,
+      format: 'pdf',
+    });
+
+    expect(errorOf(result)).toEqual(expected);
+  });
+
   it('rejects an unknown source before transport submission', async () => {
     const fake = fakeTransport({ kind: 'completed', bytes: PNG });
     const channel = createExportChannel(fake.transport, () => undefined);

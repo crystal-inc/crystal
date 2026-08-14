@@ -3,11 +3,51 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 vi.mock('@/features/editor/core/operations/textGeometryProvider', () => ({
-  createTextGeometryProvider: () => ({ getPositionedText: () => null }),
+  createTextGeometryProvider: () => ({
+    getPositionedText: (nodeId: string) =>
+      nodeId === 'fixed-height-text'
+        ? [
+            {
+              x: 0,
+              blockStart: 0,
+              baseline: 15,
+              height: 20,
+              runs: [
+                {
+                  xOffset: 0,
+                  text: 'FIRST',
+                  fontFamily: 'Arial',
+                  fontSize: 16,
+                  fontWeight: 400,
+                  fontStyle: 'normal',
+                  fill: '#000000',
+                },
+              ],
+            },
+            {
+              x: 0,
+              blockStart: 20,
+              baseline: 35,
+              height: 20,
+              runs: [
+                {
+                  xOffset: 0,
+                  text: 'SECOND',
+                  fontFamily: 'Arial',
+                  fontSize: 16,
+                  fontWeight: 400,
+                  fontStyle: 'normal',
+                  fill: '#000000',
+                },
+              ],
+            },
+          ]
+        : null,
+  }),
 }));
 
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { createNode } from '@repo/engine/nodes';
+import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
@@ -64,6 +104,7 @@ function wasmModule(bytes: Uint8Array): RenderCoreExportExports {
     },
     _export_take_len: () => takenLength,
     _export_node_pdf: () => 8,
+    _export_node_pdf_status: () => 3,
     _export_node_pdf_len: () => bytes.length,
     _export_node_pdf_report: () => 0,
     _export_node_pdf_report_len: () => 0,
@@ -391,6 +432,68 @@ describe('Slice public raster exports', () => {
     const outsideFrame = (20 * image.width + 35) * 4;
     expect(image.data[outsideFrame + 3]).toBeGreaterThan(0);
     expect(image.data[outsideFrame + 2]).toBeLessThan(20);
+  });
+
+  it('editor SVG renders fixed-height text below its authored effect box', async () => {
+    const { doc, graph, slice } = await setup(PNG_RED_BLUE, {
+      x: 0,
+      y: 0,
+      width: 80,
+      height: 50,
+      rotation: 0,
+    });
+    const text = {
+      ...createNode('text', {
+        transform: { x: 4, y: 0, width: 72, height: 5, rotation: 0 },
+        effects: {
+          effects: [{ type: 'blur', visible: true, radius: 2 }],
+        },
+      }),
+      id: 'fixed-height-text',
+    };
+    if (!text.components.text) throw new Error('text component missing');
+    text.components.text.autoResize = 'fixed';
+    text.components.text.textTruncation = 'none';
+    text.components.text.doc = buildTextDocFragment([
+      {
+        runs: [
+          {
+            text: 'FIRST',
+            marks: [
+              { type: 'fontSize', attrs: { value: 16 } },
+              { type: 'color', attrs: { value: '#000000' } },
+            ],
+          },
+        ],
+      },
+      {
+        runs: [
+          {
+            text: 'SECOND',
+            marks: [
+              { type: 'fontSize', attrs: { value: 16 } },
+              { type: 'color', attrs: { value: '#000000' } },
+            ],
+          },
+        ],
+      },
+    ]);
+    await doc.atomic('add fixed-height text', () => graph.addNode(text));
+
+    const result = await runExport({
+      nodeId: slice.id,
+      setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+    });
+
+    expect(result.ok).toBe(true);
+    const image = await decodeSvg(result.data!.svg!);
+    let lowerRowsAlpha = 0;
+    for (let y = 20; y < image.height; y += 1) {
+      for (let x = 0; x < image.width; x += 1) {
+        lowerRowsAlpha += image.data[(y * image.width + x) * 4 + 3]!;
+      }
+    }
+    expect(lowerRowsAlpha).toBeGreaterThan(1_000);
   });
 
   it('editor SVG renders descendants through a rounded frame silhouette', async () => {

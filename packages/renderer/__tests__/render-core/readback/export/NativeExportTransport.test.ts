@@ -35,6 +35,38 @@ describe('NativeExportTransport', () => {
     expect(invoke).toHaveBeenCalledWith('await_export', { id: 17 });
   });
 
+  it.each([
+    [
+      {
+        kind: 'resourceLimit',
+        limit: 'scene',
+        detail: 'render-core scene walk exceeded its export limit',
+      },
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core scene walk exceeded its export limit',
+      },
+    ],
+    [
+      {
+        kind: 'sceneCycle',
+        detail: 'render-core export scene contains a cycle',
+      },
+      {
+        kind: 'failed',
+        detail: 'render-core export scene contains a cycle',
+      },
+    ],
+  ])('preserves native terminal scene outcome %o', async (remote, expected) => {
+    const transport = new NativeExportTransport({
+      orderedInvoke: vi.fn().mockResolvedValue(17),
+      invoke: vi.fn().mockResolvedValue(remote),
+    });
+
+    await expect(transport.submit(NODE).result).resolves.toEqual(expected);
+  });
+
   it('cancels the remote request once even while its await is outstanding', async () => {
     let resolveAwait!: (value: unknown) => void;
     const orderedInvoke = vi.fn().mockResolvedValue(23);

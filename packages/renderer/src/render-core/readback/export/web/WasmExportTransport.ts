@@ -30,6 +30,7 @@ export interface RenderCoreExportExports {
   _export_take(id: number): number;
   _export_take_len(): number;
   _export_node_pdf(id: number, contentsOnly: number): number;
+  _export_node_pdf_status(): number;
   _export_node_pdf_len(): number;
   _export_node_pdf_report(): number;
   _export_node_pdf_report_len(): number;
@@ -165,14 +166,40 @@ export class WasmExportTransport implements ExportTransport {
     let outcome: TransportOutcome;
     try {
       const ptr = this.mod._export_node_pdf(request.nodeId, request.contentsOnly ? 1 : 0);
-      const len = this.mod._export_node_pdf_len();
-      const bytes = copyWasmExportBuffer(this.mod, ptr, len);
-      // Read in the same call: the buffer holds the report for the export just
-      // produced, and a later call would describe a different one.
-      const reportJson = this.readReport();
-      outcome = bytes
-        ? { kind: 'completed', bytes, reportJson }
-        : { kind: 'failed', detail: 'render-core produced an empty PDF buffer' };
+      switch (this.mod._export_node_pdf_status()) {
+        case STATUS_COMPLETED: {
+          const len = this.mod._export_node_pdf_len();
+          const bytes = copyWasmExportBuffer(this.mod, ptr, len);
+          // Read in the same call: the buffer holds the report for the export just
+          // produced, and a later call would describe a different one.
+          const reportJson = this.readReport();
+          outcome = bytes
+            ? { kind: 'completed', bytes, reportJson }
+            : { kind: 'failed', detail: 'render-core produced an empty PDF buffer' };
+          break;
+        }
+        case STATUS_RESOURCE_LIMIT:
+          outcome = {
+            kind: 'resource-limit',
+            limit: 'scene',
+            detail: 'render-core PDF scene walk exceeded its export limit',
+          };
+          break;
+        case STATUS_SCENE_CYCLE:
+          outcome = {
+            kind: 'failed',
+            detail: 'render-core PDF export scene contains a cycle',
+          };
+          break;
+        case STATUS_FAILED:
+          outcome = { kind: 'failed', detail: 'render-core PDF export failed' };
+          break;
+        default:
+          outcome = {
+            kind: 'failed',
+            detail: 'render-core PDF export returned an unknown terminal status',
+          };
+      }
     } catch (error) {
       outcome = {
         kind: 'failed',

@@ -17,6 +17,8 @@ function wasmModule() {
   const pdfCalls: Array<{ nodeId: number; contentsOnly: number }> = [];
   let nextId = 4;
   let takeLen = 0;
+  let pdfStatus = 3;
+  let pdfLen = BYTES.length;
   const mod: RenderCoreExportExports = {
     _export_node: () => {
       const id = nextId++;
@@ -51,12 +53,23 @@ function wasmModule() {
       pdfCalls.push({ nodeId, contentsOnly });
       return PTR;
     },
-    _export_node_pdf_len: () => BYTES.length,
+    _export_node_pdf_status: () => pdfStatus,
+    _export_node_pdf_len: () => pdfLen,
     _export_node_pdf_report: () => 0,
     _export_node_pdf_report_len: () => 0,
     HEAPU8: heap,
   };
-  return { mod, statuses, cancelled, taken, pdfCalls };
+  return {
+    mod,
+    statuses,
+    cancelled,
+    taken,
+    pdfCalls,
+    setPdfStatus(status: number) {
+      pdfStatus = status;
+      pdfLen = status === 3 ? BYTES.length : 0;
+    },
+  };
 }
 
 const NODE: ExportRequest = {
@@ -142,6 +155,39 @@ describe('WasmExportTransport', () => {
     });
     expect(host.pdfCalls).toEqual([{ nodeId: 8, contentsOnly: 0 }]);
     expect(schedules).toBe(0);
+  });
+
+  it.each([
+    [
+      7,
+      {
+        kind: 'resource-limit',
+        limit: 'scene',
+        detail: 'render-core PDF scene walk exceeded its export limit',
+      },
+    ],
+    [
+      8,
+      {
+        kind: 'failed',
+        detail: 'render-core PDF export scene contains a cycle',
+      },
+    ],
+  ])('preserves synchronous PDF terminal status %i', async (status, expected) => {
+    const host = wasmModule();
+    host.setPdfStatus(status);
+    const transport = new WasmExportTransport(host.mod, {
+      schedule() {},
+      dispose() {},
+    });
+
+    const ticket = transport.submit({
+      kind: 'pdf',
+      nodeId: 8,
+      contentsOnly: true,
+    });
+
+    await expect(ticket.result).resolves.toEqual(expected);
   });
 
   it.each([

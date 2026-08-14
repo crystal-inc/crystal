@@ -1,3 +1,4 @@
+use render_core::export::pdf::PdfExportError;
 use render_core::render::engine::{
     ExportOutcome, ExportStatus, NodeExportRequest, RegionExportRequest,
 };
@@ -10,6 +11,12 @@ const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
 static mut EXPORT_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_NODE_PDF_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_NODE_PDF_REPORT_BUF: Vec<u8> = Vec::new();
+static mut EXPORT_NODE_PDF_STATUS: i32 = 0;
+
+const PDF_STATUS_COMPLETED: i32 = 3;
+const PDF_STATUS_FAILED: i32 = 6;
+const PDF_STATUS_RESOURCE_LIMIT: i32 = 7;
+const PDF_STATUS_SCENE_CYCLE: i32 = 8;
 
 #[no_mangle]
 pub extern "C" fn export_node(
@@ -109,18 +116,36 @@ pub extern "C" fn export_take_len() -> usize {
 
 #[no_mangle]
 pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
-    let (bytes, report) = with_state_detached(|state| {
-        state
-            .and_then(|state| state.export_node_pdf(id, contents_only != 0).ok())
-            .map(|(bytes, report)| (bytes, report.to_json()))
-            .unwrap_or_else(|| (Vec::new(), String::from("[]")))
+    let (bytes, report, status) = with_state_detached(|state| {
+        let Some(state) = state else {
+            return (Vec::new(), String::from("[]"), PDF_STATUS_FAILED);
+        };
+        match state.export_node_pdf(id, contents_only != 0) {
+            Ok((bytes, report)) => (bytes, report.to_json(), PDF_STATUS_COMPLETED),
+            Err(PdfExportError::SceneWalkLimit) => {
+                (Vec::new(), String::from("[]"), PDF_STATUS_RESOURCE_LIMIT)
+            }
+            Err(PdfExportError::SceneCycle) => {
+                (Vec::new(), String::from("[]"), PDF_STATUS_SCENE_CYCLE)
+            }
+            Err(_) => (Vec::new(), String::from("[]"), PDF_STATUS_FAILED),
+        }
     });
     // The report is published beside the bytes, for the same call. A degradation
     // the emitter recorded and the host dropped is a silent export with extra
     // steps — the never-silent contract is only true if the record leaves here.
     unsafe { EXPORT_NODE_PDF_BUF = bytes };
     unsafe { EXPORT_NODE_PDF_REPORT_BUF = report.into_bytes() };
+    unsafe { EXPORT_NODE_PDF_STATUS = status };
     unsafe { (*(&raw const EXPORT_NODE_PDF_BUF)).as_ptr() }
+}
+
+/// Terminal status for the LAST synchronous `export_node_pdf` call. Uses the
+/// same numeric terminal vocabulary as `export_status` so the JS adapter cannot
+/// silently collapse a bounded scene failure into an empty-buffer error.
+#[no_mangle]
+pub extern "C" fn export_node_pdf_status() -> i32 {
+    unsafe { EXPORT_NODE_PDF_STATUS }
 }
 
 /// The JSON degradation report for the PDF the LAST `export_node_pdf` produced.

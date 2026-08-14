@@ -79,6 +79,7 @@ function createFixture(
       }),
       _export_take_len: vi.fn(() => takeLen.value),
       _export_node_pdf: vi.fn(() => 16),
+      _export_node_pdf_status: vi.fn(() => 3),
       _export_node_pdf_len: vi.fn(() => 4),
       // No degradation report published: a zero pointer + zero length is what
       // render-core reports when an export degraded nothing.

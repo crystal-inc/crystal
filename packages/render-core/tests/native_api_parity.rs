@@ -34,6 +34,9 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // status; the native host publishes the corresponding explicit outcome.
     "export_take_len",
     "export_node_pdf_len",
+    // Synchronous wasm reports its terminal PDF status beside the raw pointer.
+    // Native returns a request/reply value and therefore needs no status getter.
+    "export_node_pdf_status",
     // The PDF degradation report reaches the native host INSIDE the
     // `ExportNodePdf` reply (`PdfExport { bytes, report_json }`), which a
     // request-reply channel can carry in one round trip. The wasm side has no

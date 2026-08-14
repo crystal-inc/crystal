@@ -100,7 +100,7 @@ fn island_map(id: u32, local_rect: (f32, f32, f32, f32)) -> HashMap<u32, RasterI
     map.insert(
         id,
         RasterIsland {
-            rgba: [255u8, 0, 0, 255].repeat(16),
+            rgba: [255u8, 0, 0, 255].repeat(16).into(),
             px_w: 4,
             px_h: 4,
             local_rect,

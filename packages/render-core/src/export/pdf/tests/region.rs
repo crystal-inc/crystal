@@ -85,7 +85,7 @@ fn region_walks_all_non_slice_roots_in_scene_order_and_keeps_limitations_reporte
     islands.insert(
         2,
         RasterIsland {
-            rgba: [0u8, 0, 255, 255].repeat(4),
+            rgba: [0u8, 0, 255, 255].repeat(4).into(),
             px_w: 2,
             px_h: 2,
             local_rect: (0.0, 0.0, 40.0, 30.0),
@@ -122,7 +122,7 @@ fn region_keeps_instances_visible_as_reported_raster_islands() {
     islands.insert(
         2,
         RasterIsland {
-            rgba: [255u8, 0, 0, 255].repeat(4),
+            rgba: [255u8, 0, 0, 255].repeat(4).into(),
             px_w: 2,
             px_h: 2,
             local_rect: (0.0, 0.0, 20.0, 20.0),

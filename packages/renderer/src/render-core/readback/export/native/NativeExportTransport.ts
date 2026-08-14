@@ -54,7 +54,12 @@ function remoteOutcome(value: unknown): TransportOutcome {
       detail: 'native host returned a malformed export outcome',
     };
   }
-  const outcome = value as { kind: unknown; bytes?: unknown; detail?: unknown };
+  const outcome = value as {
+    kind: unknown;
+    bytes?: unknown;
+    limit?: unknown;
+    detail?: unknown;
+  };
   switch (outcome.kind) {
     case 'completed': {
       const bytes = bytesFrom(outcome.bytes);
@@ -76,6 +81,21 @@ function remoteOutcome(value: unknown): TransportOutcome {
           typeof outcome.detail === 'string'
             ? outcome.detail
             : 'native host failed the export request',
+      };
+    case 'resourceLimit':
+      return outcome.limit === 'scene' && typeof outcome.detail === 'string'
+        ? { kind: 'resource-limit', limit: 'scene', detail: outcome.detail }
+        : {
+            kind: 'failed',
+            detail: 'native host returned a malformed resource-limit outcome',
+          };
+    case 'sceneCycle':
+      return {
+        kind: 'failed',
+        detail:
+          typeof outcome.detail === 'string'
+            ? outcome.detail
+            : 'render-core export scene contains a cycle',
       };
     default:
       return {

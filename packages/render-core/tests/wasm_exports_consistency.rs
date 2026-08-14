@@ -126,6 +126,7 @@ fn addressed_export_adapter_signatures_are_exact() {
         ("export_cancel", signature(&["id"], "void")),
         ("export_take", signature(&["id"], "number")),
         ("export_take_len", signature(&[], "number")),
+        ("export_node_pdf_status", signature(&[], "number")),
     ]);
     for (name, expected_signature) in expected {
         assert_eq!(

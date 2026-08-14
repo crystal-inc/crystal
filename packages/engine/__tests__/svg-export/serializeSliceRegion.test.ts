@@ -517,6 +517,73 @@ describe('serializeNodeToSvg — Slice region', () => {
     );
   });
 
+  it('sizes a fixed-height text filter from positioned layout beyond its authored box', () => {
+    const graph = createStandaloneSceneGraph();
+    const text = {
+      ...createNode('text', {
+        transform: { x: 0, y: 0, width: 100, height: 10, rotation: 0 },
+        effects: {
+          effects: [{ type: 'blur', visible: true, radius: 4 }],
+        },
+      }),
+      id: 'fixed-height-text',
+    };
+    if (!text.components.text) throw new Error('text component missing');
+    text.components.text.autoResize = 'fixed';
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(text);
+    graph.addNode(slice);
+    const lines = [
+      {
+        x: 0,
+        blockStart: 0,
+        baseline: 15,
+        height: 20,
+        runs: [
+          {
+            xOffset: 0,
+            text: 'first',
+            fontFamily: 'Inter',
+            fontSize: 16,
+            fontWeight: 400,
+            fontStyle: 'normal' as const,
+            fill: '#000000',
+          },
+        ],
+      },
+      {
+        x: 0,
+        blockStart: 20,
+        baseline: 35,
+        height: 20,
+        runs: [
+          {
+            xOffset: 0,
+            text: 'second',
+            fontFamily: 'Inter',
+            fontSize: 16,
+            fontWeight: 400,
+            fontStyle: 'normal' as const,
+            fill: '#000000',
+          },
+        ],
+      },
+    ];
+
+    const { svg } = serializeNodeToSvg(graph, slice.id, {
+      text: { getPositionedText: () => lines },
+    });
+
+    expect(svg).toContain(
+      'filterUnits="userSpaceOnUse" x="-6" y="-6" width="112" height="52"',
+    );
+  });
+
   it('clips frame descendants to the rounded silhouette and reports squircle approximation once', () => {
     const graph = createStandaloneSceneGraph();
     const frame = {
