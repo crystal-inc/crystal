@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import {
   canonicalLinearSegment,
+  getNodeWorldCorners,
   WorldTransformCache,
 } from '@repo/engine/geometry';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
@@ -78,35 +79,55 @@ function transformIntent(
       return {
         kind: 'set-property',
         target,
-        property: { kind: 'component-field', component: 'transform', path: ['x'] },
+        property: {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['x'],
+        },
         value,
       };
     case 'y':
       return {
         kind: 'set-property',
         target,
-        property: { kind: 'component-field', component: 'transform', path: ['y'] },
+        property: {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['y'],
+        },
         value,
       };
     case 'width':
       return {
         kind: 'set-property',
         target,
-        property: { kind: 'component-field', component: 'transform', path: ['width'] },
+        property: {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['width'],
+        },
         value,
       };
     case 'height':
       return {
         kind: 'set-property',
         target,
-        property: { kind: 'component-field', component: 'transform', path: ['height'] },
+        property: {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['height'],
+        },
         value,
       };
     case 'rotation':
       return {
         kind: 'set-property',
         target,
-        property: { kind: 'component-field', component: 'transform', path: ['rotation'] },
+        property: {
+          kind: 'component-field',
+          component: 'transform',
+          path: ['rotation'],
+        },
         value,
       };
   }
@@ -117,13 +138,7 @@ function publishAuthoredEdit(snapshot: GesturePresence): void {
   const intents: EditIntent[] = [];
   for (const [nodeId, override] of snapshot.overrides) {
     if (override.transform) {
-      for (const field of [
-        'x',
-        'y',
-        'width',
-        'height',
-        'rotation',
-      ] as const) {
+      for (const field of ['x', 'y', 'width', 'height', 'rotation'] as const) {
         const value = override.transform[field];
         if (value === undefined) continue;
         intents.push(transformIntent(nodeId, field, value));
@@ -596,13 +611,21 @@ describe('PropertiesPanel — live authored edits', () => {
     });
   });
 
-  it('keeps a held frame canvas-transparent, then captures a contained sibling in one undo step', async () => {
+  it('captures a transformed sibling through frame creation and frozen undo/redo history', async () => {
     const rendered = await renderWithDoc(<CreationSurfaces />, {
       setup: (doc) => {
         const page = doc.getPages()[0]!;
         page.sceneGraph.addNode({
           ...createTestNode('rect', {
-            transform: { x: 20, y: 20, width: 20, height: 20 },
+            transform: {
+              x: 20,
+              y: 20,
+              width: 20,
+              height: 20,
+              rotation: 17,
+              skew: -12,
+              flipHorizontal: true,
+            },
           }),
           id: 'contained',
         });
@@ -613,6 +636,10 @@ describe('PropertiesPanel — live authored edits', () => {
       },
     });
     const graph = rendered.doc.getPages()[0]!.sceneGraph;
+    const containedTransformBefore = {
+      ...graph.getNode('contained')!.components.transform,
+    };
+    const containedCornersBefore = getNodeWorldCorners(graph, 'contained')!;
     const context = interactionContext(
       createStateProvider(),
       graph,
@@ -677,21 +704,54 @@ describe('PropertiesPanel — live authored edits', () => {
     expect(graph.getNode('contained')?.components.transform).toMatchObject({
       x: 20,
       y: 20,
+      rotation: 17,
+      skew: -12,
+      flipHorizontal: true,
     });
+    const containedCornersAfter = getNodeWorldCorners(graph, 'contained')!;
+    for (let index = 0; index < containedCornersBefore.length; index += 1) {
+      expect(containedCornersAfter[index]!.x).toBeCloseTo(
+        containedCornersBefore[index]!.x,
+        9,
+      );
+      expect(containedCornersAfter[index]!.y).toBeCloseTo(
+        containedCornersBefore[index]!.y,
+        9,
+      );
+    }
     expect(
       context.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
     ).toHaveLength(1);
 
+    await act(async () => {
+      await rendered.doc.atomic('Unrelated later action', () => {
+        graph.addNode({
+          ...createTestNode('rect', {
+            transform: { x: 200, y: 200, width: 20, height: 20 },
+          }),
+          id: 'later-unrelated',
+        });
+      });
+    });
+    await act(async () => rendered.doc.undo.undoAsync());
+    expect(graph.getNode('later-unrelated')).toBeUndefined();
+    expect(graph.getNode(created.id)).toBeDefined();
+    expect(graph.getNode('contained')?.parentId).toBe(created.id);
+
     await act(async () => rendered.doc.undo.undoAsync());
     expect(graph.getNode(created.id)).toBeUndefined();
     expect(graph.getNode('contained')?.parentId).toBeNull();
-    expect(graph.getNode('contained')?.components.transform).toMatchObject({
-      x: 20,
-      y: 20,
-    });
+    expect(graph.getNode('contained')?.components.transform).toEqual(
+      containedTransformBefore,
+    );
 
     await act(async () => rendered.doc.undo.redoAsync());
     expect(graph.getNode(created.id)).toBeDefined();
+    expect(graph.getNode('contained')?.parentId).toBe(created.id);
+    expect(graph.getNode('later-unrelated')).toBeUndefined();
+
+    await act(async () => rendered.doc.undo.redoAsync());
+    expect(graph.getNode('later-unrelated')).toBeDefined();
     expect(graph.getNode('contained')?.parentId).toBe(created.id);
   });
 
@@ -864,9 +924,7 @@ describe('PropertiesPanel — live authored edits', () => {
     await rendered.user.keyboard(`{${META}>}z{/${META}}`);
     await waitFor(() => expect(graph.getNode(createdId)).toBeUndefined());
 
-    await rendered.user.keyboard(
-      `{Shift>}{${META}>}z{/${META}}{/Shift}`,
-    );
+    await rendered.user.keyboard(`{Shift>}{${META}>}z{/${META}}{/Shift}`);
     await waitFor(() => expect(graph.getNode(createdId)).toBeDefined());
     expect(graph.getNode(createdId)?.components.transform).toEqual(
       finalGeometry.transform,
