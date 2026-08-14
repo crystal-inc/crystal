@@ -72,9 +72,7 @@ export function ToolbarButton({
       active={active}
       showIndicator={!isCompact && !isUnifiedHorizontal}
       activeClassName={
-        isUnifiedHorizontal
-          ? 'text-foreground'
-          : 'text-primary [&_svg]:fill-current'
+        isUnifiedHorizontal ? 'text-white' : 'text-primary [&_svg]:fill-current'
       }
       onClick={onClick}
       title={title}

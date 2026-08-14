@@ -80,3 +80,4 @@ export { useAppShellRightOverlayPanelController } from './hooks/useAppShellRight
 export { useAppShellRightTrackPanelController } from './hooks/useAppShellRightTrackPanelController';
 export { useAppShellWorkSpaceController } from './hooks/useAppShellWorkSpaceController';
 export * from './metrics';
+export type { WorkSurfaceTopExtension } from './components/work-surface-frame/contour';

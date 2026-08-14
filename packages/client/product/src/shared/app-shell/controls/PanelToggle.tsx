@@ -11,12 +11,14 @@ interface PanelToggleProps extends Omit<
   side: 'left' | 'right';
   collapsedLabel?: string;
   expandedLabel?: string;
+  surface?: 'stateful' | 'raised';
 }
 
 export function PanelToggle({
   side,
   collapsedLabel,
   expandedLabel,
+  surface = 'stateful',
   ...props
 }: PanelToggleProps) {
   const { state, actions } = useAppShellContext();
@@ -33,9 +35,9 @@ export function PanelToggle({
       aria-label={label}
       className={cn(
         'flex shrink-0 items-center justify-center rounded-xl text-foreground-secondary transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2',
-        collapsed
-          ? 'bg-app-control hover:bg-app-control-hover'
-          : 'bg-app-surface hover:bg-app-surface [box-shadow:var(--app-surface-shadow)]',
+        surface === 'raised' || !collapsed
+          ? 'bg-app-surface hover:bg-app-surface [box-shadow:var(--app-surface-shadow)]'
+          : 'bg-app-control hover:bg-app-control-hover',
       )}
       style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
       onClick={side === 'left' ? actions.toggleLeft : actions.toggleRight}
