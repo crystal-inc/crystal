@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Fill } from '@repo/paint';
+import { uniformValue } from '@repo/shared';
 import { createInstanceNode, createNode } from '../../src/nodes/factory';
 import { componentLayerId } from '../../src/scene/componentIdentity';
 import {
@@ -139,7 +140,10 @@ describe('serializeNodeToSvg — Slice region', () => {
     graph.addNode(instance);
     graph.addNode(slice);
 
-    const { report: missingContextReport } = serializeNodeToSvg(graph, slice.id);
+    const { report: missingContextReport } = serializeNodeToSvg(
+      graph,
+      slice.id,
+    );
 
     expect(missingContextReport.outcomes).toEqual([
       {
@@ -511,5 +515,52 @@ describe('serializeNodeToSvg — Slice region', () => {
     expect(svg).toContain(
       'filterUnits="userSpaceOnUse" x="-6" y="-6" width="132" height="22"',
     );
+  });
+
+  it('clips frame descendants to the rounded silhouette and reports squircle approximation once', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = {
+      ...createNode('frame', {
+        transform: { x: 10, y: 10, width: 40, height: 30, rotation: 0 },
+        fills: { fills: [red] },
+        cornerRadius: { cornerRadius: uniformValue(8) },
+        cornerSmoothing: { cornerSmoothing: 0.6 },
+        children: { clipContent: true },
+      }),
+      id: 'rounded-frame',
+    };
+    const child = {
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 40, height: 30, rotation: 0 },
+        fills: { fills: [blue] },
+      }),
+      id: 'rounded-child',
+    };
+    const slice = {
+      ...createNode('slice', {
+        transform: { x: 0, y: 0, width: 60, height: 50, rotation: 0 },
+      }),
+      id: 'slice',
+    };
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+    graph.addNode(slice);
+
+    const { svg, report } = serializeNodeToSvg(graph, slice.id);
+
+    expect(svg).toMatch(
+      /<clipPath id="clip\d+"><rect x="0" y="0" width="40" height="30" rx="8" ry="8"\/><\/clipPath>/,
+    );
+    expect(report.outcomes).toEqual([
+      {
+        kind: 'approximated',
+        nodeId: frame.id,
+        reason: {
+          code: 'squircle-approximated',
+          detail: 'corner smoothing approximated as rounded corners',
+        },
+      },
+      { kind: 'vector', nodeId: child.id },
+    ]);
   });
 });

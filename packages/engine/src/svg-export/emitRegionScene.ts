@@ -1,6 +1,10 @@
 import { strokeScalarWidth } from '@repo/paint';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { resolveInstanceTree, sceneTargetKey } from '../scene';
+import {
+  resolveEffectiveInstanceBody,
+  resolveInstanceTree,
+  sceneTargetKey,
+} from '../scene';
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
 import { getExportConfig } from '../nodes/typeConfig';
@@ -20,10 +24,7 @@ import {
   type MarkupTreeNode,
   type MarkupTreeParts,
 } from './emitMarkupTree';
-import {
-  expandEffectBounds,
-  type EffectBounds,
-} from './emitEffects';
+import { expandEffectBounds, type EffectBounds } from './emitEffects';
 
 interface RegionNode extends MarkupTreeNode<BaseNode> {
   readonly outcomeNodeId: string;
@@ -43,28 +44,6 @@ type EmitNodeParts = (
   node: BaseNode,
   overrides: RegionNodeOverrides,
 ) => MarkupTreeParts;
-
-function effectiveInstanceBody(
-  resolved: BaseNode,
-  variant: BaseNode | undefined,
-): BaseNode {
-  if (!variant) return resolved;
-  const components = {
-    ...variant.components,
-    ...resolved.components,
-    transform: resolved.components.transform,
-    appearance: resolved.components.appearance,
-    children: variant.components.children,
-    cornerRadius: variant.components.cornerRadius,
-    cornerSmoothing: variant.components.cornerSmoothing,
-  };
-  for (const key of ['fills', 'strokes', 'effects'] as const) {
-    if (resolved.components[key] === undefined) {
-      components[key] = variant.components[key] as never;
-    }
-  }
-  return { ...resolved, components };
-}
 
 function instanceVariant(
   options: SerializeSvgOptions,
@@ -125,7 +104,7 @@ function resolvedInstanceRegionNode(
           ? concatAffine(invertAffine(parentWorld), target.worldAffine)
           : target.worldAffine;
     const node = hasComponent(target.node, 'instance')
-      ? effectiveInstanceBody(
+      ? resolveEffectiveInstanceBody(
           target.node,
           instanceVariant(options, target.node),
         )

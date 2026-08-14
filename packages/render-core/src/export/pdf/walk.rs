@@ -1,11 +1,11 @@
 //! The recursive scene-mirror walk (`emit_node` DFS): pushes each node's local
-//! transform (+ opacity / clip), draws its body (`emit_body`), recurses under the
-//! clip, and unwinds LIFO — exactly as the raster `paint_subtree` composes onto the
-//! canvas CTM. Non-vector effects raster-isolate the smallest safe subtree
+//! transform (+ opacity), draws its body (`emit_body`), applies any descendant
+//! clip, recurses, and unwinds LIFO — exactly as the raster `paint_subtree`
+//! composes onto the canvas CTM. Non-vector effects raster-isolate the smallest safe subtree
 //! (`emit_effect_island`); a backdrop is omitted honestly.
 
-use krilla::geom::{Size, Transform as KTransform};
 use krilla::blend::BlendMode as KBlendMode;
+use krilla::geom::{Size, Transform as KTransform};
 use krilla::image::Image as KImage;
 use krilla::surface::Surface;
 
@@ -21,9 +21,9 @@ use super::report::DegradationCode;
 use super::text::emit_text;
 use super::EmitCtx;
 
-/// Emit one node + its subtree. Pushes the node's local transform (+ opacity /
-/// clip), draws its body (image / fills / strokes / text), recurses into
-/// children UNDER the clip, then unwinds the pushes LIFO. A hidden node (and its
+/// Emit one node + its subtree. Pushes the node's local transform (+ opacity),
+/// draws its body (image / fills / strokes / text), recurses into children under
+/// any authored clip, then unwinds the pushes LIFO. A hidden node (and its
 /// subtree) is skipped, matching the raster walk's `visible` gate.
 pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) {
     let shape = match ctx.pool.get(id) {
@@ -43,8 +43,7 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
     let blend_pushed = push_blend_scope(surface, ctx, shape.blend_mode, id);
     let isolated_pushed = ctx.framing.preserves_scene_compositing()
         && (blend_pushed
-            || (shape.blend_mode == BlendMode::Normal
-                && !ctx.pool.children_of(id).is_empty()));
+            || (shape.blend_mode == BlendMode::Normal && !ctx.pool.children_of(id).is_empty()));
     if isolated_pushed {
         surface.push_isolated();
     }
@@ -95,22 +94,32 @@ pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u3
         opacity_pushed = true;
     }
 
-    // `clip_content` clips this node's body AND all descendants — pushed before
-    // the body and popped after the children.
-    let clip_pushed = if shape.clip_content {
-        silhouette(&shape, &eff)
-            .as_ref()
-            .and_then(path_to_krilla)
-            .map(|clip| {
-                surface.push_clip_path(&clip, &shape_fill_rule(&shape));
-                true
-            })
-            .unwrap_or(false)
-    } else {
-        false
-    };
+    let descendant_clip_only = shape.clip_content && ctx.framing.preserves_scene_compositing();
+    let clip = shape
+        .clip_content
+        .then(|| silhouette(&shape, &eff))
+        .flatten()
+        .as_ref()
+        .and_then(path_to_krilla);
+    let mut clip_pushed = false;
+    if !descendant_clip_only {
+        if let Some(clip) = clip.as_ref() {
+            surface.push_clip_path(clip, &shape_fill_rule(&shape));
+            clip_pushed = true;
+        }
+    }
 
     emit_body(surface, ctx, &shape, &eff, id);
+
+    // A composed document region matches the canvas paint order: the container's
+    // own fill/stroke is painted first, then its silhouette clips descendants.
+    // Ordinary node-subtree PDF keeps its established body-inclusive clipping.
+    if descendant_clip_only {
+        if let Some(clip) = clip.as_ref() {
+            surface.push_clip_path(clip, &shape_fill_rule(&shape));
+            clip_pushed = true;
+        }
+    }
 
     for &child in ctx.pool.children_of(id) {
         if ctx.hard_error.is_some() {

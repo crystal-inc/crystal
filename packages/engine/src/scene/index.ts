@@ -103,6 +103,7 @@ export {
 } from './componentProperties';
 export {
   materializeInstanceCollectionOverride,
+  resolveEffectiveInstanceBody,
   resolveInstanceCollectionItems,
   resolveInstanceCollectionItemsFromSource,
 } from './instanceAppearance';
