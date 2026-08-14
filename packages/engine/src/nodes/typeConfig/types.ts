@@ -214,6 +214,10 @@ export type DirectCreationInteraction<Type extends NodeType = NodeType> =
   | null;
 
 export interface CreationDefinition<Type extends NodeType> {
+  drag: {
+    /** A drawn boundary captures eligible direct siblings it fully contains. */
+    captureContainedSiblings: boolean;
+  };
   interaction: DirectCreationInteraction<Type>;
   propertyMemory: CreationPropertyMemoryFor<Type>;
 }

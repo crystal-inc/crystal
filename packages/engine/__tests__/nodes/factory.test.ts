@@ -404,9 +404,18 @@ describe('createNode', () => {
   it('keeps creation definitions purely declarative', () => {
     for (const type of ALL_NODE_TYPES) {
       expect(Object.keys(getCreationDefinitionByType(type)).sort()).toEqual([
+        'drag',
         'interaction',
         'propertyMemory',
       ]);
+    }
+  });
+
+  it('opts only frames into capturing contained siblings during drag creation', () => {
+    for (const type of ALL_NODE_TYPES) {
+      expect(
+        getCreationDefinitionByType(type).drag.captureContainedSiblings,
+      ).toBe(type === 'frame');
     }
   });
 

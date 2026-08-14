@@ -13,6 +13,14 @@ export {
   type PreparedSiblingAbsorption,
   type ReversibleSiblingAbsorption,
 } from './absorbOverlappingNodes';
+export {
+  applyReversibleContainedSiblingCapture,
+  prepareContainedSiblingCapture,
+  prepareReversibleContainedSiblingCapture,
+  revertReversibleContainedSiblingCapture,
+  type PreparedContainedSiblingCapture,
+  type ReversibleContainedSiblingCapture,
+} from './captureContainedSiblings';
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';
 export {

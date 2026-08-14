@@ -1,5 +1,16 @@
+import { useSyncExternalStore } from 'react';
+import {
+  getActiveAuthoredEditProjection,
+  subscribeActiveAuthoredEditProjection,
+} from '@repo/renderer';
+import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { useEditingPathId, useSceneSelection } from './useSelection';
 import { useActiveTool } from './useTool';
+
+const subscribeAuthoredEdit = (notify: () => void) =>
+  subscribeActiveAuthoredEditProjection(presenceProvider, notify);
+const getAuthoredEdit = () => getActiveAuthoredEditProjection(presenceProvider);
+const getServerAuthoredEdit = () => null;
 
 /**
  * What the right properties panel (the "inspector") should show — the SINGLE
@@ -17,10 +28,12 @@ import { useActiveTool } from './useTool';
  *   - 'selection'     — one or more nodes selected
  *   - 'default'       — nothing to inspect: the document view (page + preferences)
  *
- * Order matters. The frame tool outranks selection: picking the tool is an
- * explicit request for the size list, so it must not be shadowed by whatever
- * happened to be selected beforehand. Path editing outranks both — the vertex
- * editor is a mode the frame tool cannot be entered from.
+ * Order matters. The frame tool ordinarily outranks selection: picking the
+ * tool is an explicit request for the size list, so it must not be shadowed by
+ * whatever happened to be selected beforehand. Once drag creation authors and
+ * selects a node, that active creation projection exposes the ordinary
+ * selection inspector instead. Path editing outranks both — the vertex editor
+ * is a mode the frame tool cannot be entered from.
  *
  * The sub-tool check is NOT redundant — do not simplify it away. Slice is a
  * sub-tool of the frame family (`setSubTool('frame', 'slice')`, shortcut `s`),
@@ -40,12 +53,18 @@ export function useInspectorContent(): InspectorContent {
   const selection = useSceneSelection();
   const editingPathId = useEditingPathId();
   const { activeTool, activeSubTools } = useActiveTool();
+  const authoredEdit = useSyncExternalStore(
+    subscribeAuthoredEdit,
+    getAuthoredEdit,
+    getServerAuthoredEdit,
+  );
 
   const frameToolActive =
     activeTool === 'frame' && (activeSubTools['frame'] ?? 'frame') === 'frame';
 
   if (editingPathId) return 'path';
-  if (frameToolActive) return 'frame-presets';
+  if (frameToolActive && authoredEdit?.kind !== 'creation')
+    return 'frame-presets';
   if (selection.targets.size > 0) return 'selection';
   return 'default';
 }
