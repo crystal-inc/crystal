@@ -1,4 +1,4 @@
-import { useActiveAuthoredEditProjection } from './useAuthoredEditProjection';
+import { useIsAuthoredCreationActive } from './useAuthoredEditProjection';
 import { useEditingPathId, useSceneSelection } from './useSelection';
 import { useActiveTool } from './useTool';
 
@@ -43,14 +43,13 @@ export function useInspectorContent(): InspectorContent {
   const selection = useSceneSelection();
   const editingPathId = useEditingPathId();
   const { activeTool, activeSubTools } = useActiveTool();
-  const authoredEdit = useActiveAuthoredEditProjection();
+  const authoredCreationActive = useIsAuthoredCreationActive();
 
   const frameToolActive =
     activeTool === 'frame' && (activeSubTools['frame'] ?? 'frame') === 'frame';
 
   if (editingPathId) return 'path';
-  if (frameToolActive && authoredEdit?.kind !== 'creation')
-    return 'frame-presets';
+  if (frameToolActive && !authoredCreationActive) return 'frame-presets';
   if (selection.targets.size > 0) return 'selection';
   return 'default';
 }
