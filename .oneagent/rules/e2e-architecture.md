@@ -1,8 +1,8 @@
 ---
 name: 'e2e architecture'
 description: 'Architecture and API docs for e2e'
-globs: 'e2e/**, apps/web/e2e/slice-region-export.spec.ts'
-applyTo: 'e2e/**, apps/web/e2e/slice-region-export.spec.ts'
+globs: 'e2e/**'
+applyTo: 'e2e/**'
 ---
 
 # Glaze E2E
@@ -182,7 +182,6 @@ empty
 text-properties
 component-instance-property-overrides
 selection-transforms
-slice-region-export
 ```
 
 `component-instance-property-overrides` prepares a main component and three
@@ -205,21 +204,6 @@ To add a prepared scene:
 4. cover the positive catalog and reset behavior in framework/product tests.
 
 Builders add only scene data. The reset coordinator owns shared cleanup.
-
-### App-specific browser export gate
-
-`apps/web/e2e/slice-region-export.spec.ts` is the narrow exception to shared
-harness ownership. Browser download events and downloaded bytes are exposed by
-Playwright at the app boundary, but the cross-platform harness has no download
-observation interface. This spec therefore uses the same accessible E2E
-workspace/scenario controls directly, then verifies the real browser download
-and calls the renderer debug readback only to prove the WASM renderer survived.
-Direct scenario setup and the minimum editor actions needed to select the Slice,
-open Export, and trigger the browser download are allowed here solely as
-preconditions for observing the downloaded file and renderer survival. Do not
-assert those editor actions through this exception: reusable editor behavior
-remains owned by the shared harness. Do not widen the harness solely for a
-browser-only file download capability.
 
 ### Opening a scenario by hand
 

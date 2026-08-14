@@ -105,6 +105,13 @@ function wasmModule(bytes: Uint8Array): RenderCoreExportExports {
     },
     _export_take_len: () => takenLength,
     _export_node_pdf: () => 8,
+    _export_node_pdf_begin: () => 8,
+    _export_node_pdf_job_status: () => 3,
+    _export_node_pdf_take: () => {
+      takenLength = bytes.length;
+      return 8;
+    },
+    _export_node_pdf_cancel: () => {},
     _export_node_pdf_status: () => 3,
     _export_node_pdf_len: () => bytes.length,
     _export_node_pdf_report: () => 0,

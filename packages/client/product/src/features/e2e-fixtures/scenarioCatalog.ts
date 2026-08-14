@@ -43,8 +43,7 @@ export type E2EScenarioId =
   | 'empty'
   | 'text-properties'
   | 'component-instance-property-overrides'
-  | 'selection-transforms'
-  | 'slice-region-export';
+  | 'selection-transforms';
 export type E2ESessionStorageMode = 'clear' | 'preserve';
 
 /**
@@ -1078,73 +1077,6 @@ function buildSelectionTransformsScenario(
   }
 }
 
-function buildSliceRegionExportScenario(
-  context: E2EScenarioBuildContext,
-): void {
-  const graph = requirePage(context, MAIN_PAGE.key);
-  const shadowedRectangle = createNode('rect', {
-    transform: { x: 80, y: 80, width: 180, height: 120, rotation: 0 },
-    fills: {
-      fills: [
-        {
-          paint: { type: 'solid', color: { r: 0.9, g: 0.2, b: 0.2, a: 1 } },
-          opacity: 1,
-          visible: true,
-        },
-      ],
-    },
-    effects: {
-      effects: [
-        {
-          type: 'dropShadow',
-          visible: true,
-          color: { r: 0, g: 0, b: 0, a: 0.5 },
-          offset: { x: 12, y: 12 },
-          radius: 12,
-          spread: 4,
-        },
-      ],
-    },
-  });
-  const ellipse = createNode('ellipse', {
-    transform: { x: 220, y: 110, width: 120, height: 100, rotation: 0 },
-    fills: {
-      fills: [
-        {
-          paint: { type: 'solid', color: { r: 0.2, g: 0.4, b: 0.9, a: 1 } },
-          opacity: 1,
-          visible: true,
-        },
-      ],
-    },
-  });
-  const slice = createNode('slice', {
-    transform: { x: 100, y: 90, width: 220, height: 140, rotation: 0 },
-  });
-
-  graph.addNode({
-    ...shadowedRectangle,
-    id: 'e2e-slice-shadow-source',
-    name: 'Slice Shadow Source',
-  });
-  graph.addNode({
-    ...ellipse,
-    id: 'e2e-slice-second-root',
-    name: 'Slice Second Root',
-  });
-  graph.addNode({
-    ...slice,
-    id: 'e2e-slice-region',
-    name: 'Slice PDF Crop',
-    components: {
-      ...slice.components,
-      exportSettings: {
-        settings: [{ format: 'pdf', scale: 1, suffix: '', contentsOnly: true }],
-      },
-    },
-  });
-}
-
 export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
   empty: {
     id: 'empty',
@@ -1173,13 +1105,6 @@ export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 20, y: 20, scale: 0.6 },
     build: buildSelectionTransformsScenario,
-  },
-  'slice-region-export': {
-    id: 'slice-region-export',
-    pages: [MAIN_PAGE],
-    activePageKey: MAIN_PAGE.key,
-    viewport: { x: 0, y: 0, scale: 1 },
-    build: buildSliceRegionExportScenario,
   },
 };
 

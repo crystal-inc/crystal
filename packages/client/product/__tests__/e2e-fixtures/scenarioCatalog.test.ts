@@ -184,14 +184,12 @@ describe('scenarioCatalog', () => {
       'text-properties',
       'component-instance-property-overrides',
       'selection-transforms',
-      'slice-region-export',
     ]);
     expect(E2E_SCENARIO_ENTRIES).toEqual([
       INITIAL_E2E_SCENARIO,
       E2E_SCENARIOS['text-properties'],
       E2E_SCENARIOS['component-instance-property-overrides'],
       expect.objectContaining({ id: 'selection-transforms' }),
-      expect.objectContaining({ id: 'slice-region-export' }),
     ]);
     expect(INITIAL_E2E_SCENARIO).toMatchObject({
       id: 'empty',
@@ -224,42 +222,6 @@ describe('scenarioCatalog', () => {
       pages: [{ key: 'main', name: 'Page 1' }],
       viewport: { x: 20, y: 20, scale: 0.6 },
     });
-    expect(E2E_SCENARIOS['slice-region-export']).toMatchObject({
-      id: 'slice-region-export',
-      activePageKey: 'main',
-      pages: [{ key: 'main', name: 'Page 1' }],
-      viewport: { x: 0, y: 0, scale: 1 },
-    });
-  });
-
-  it('builds the Slice export scene with independent roots and PDF settings', () => {
-    const graph = createStandaloneSceneGraph();
-    E2E_SCENARIOS['slice-region-export'].build({
-      pages: new Map([['main', graph]]),
-      variables: createStandaloneVariableStore(),
-    });
-
-    const nodesByName = new Map(
-      [...graph.getAllNodes().values()].map((node) => [node.name, node]),
-    );
-    expect([...nodesByName.keys()]).toEqual([
-      'Slice Shadow Source',
-      'Slice Second Root',
-      'Slice PDF Crop',
-    ]);
-    expect(
-      [...nodesByName.values()].every((node) => node.parentId === null),
-    ).toBe(true);
-    expect(
-      nodesByName.get('Slice Shadow Source')?.components.effects?.effects,
-    ).toEqual([
-      expect.objectContaining({ type: 'dropShadow', spread: 4 }),
-    ]);
-    expect(
-      nodesByName.get('Slice PDF Crop')?.components.exportSettings?.settings,
-    ).toEqual([
-      { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
-    ]);
   });
 
   it('builds the empty scenario deterministically without product nodes', () => {
