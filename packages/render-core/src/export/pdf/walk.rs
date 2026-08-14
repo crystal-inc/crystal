@@ -1,8 +1,12 @@
-//! The recursive scene-mirror walk (`emit_node` DFS): pushes each node's local
-//! transform (+ opacity), draws its body (`emit_body`), applies any descendant
-//! clip, recurses, and unwinds LIFO — exactly as the raster `paint_subtree`
-//! composes onto the canvas CTM. Non-vector effects raster-isolate the smallest safe subtree
-//! (`emit_effect_island`); a backdrop is omitted honestly.
+//! The iterative scene-mirror walk: pushes each node's local transform (+
+//! opacity), draws its body (`emit_body`), applies any descendant clip, walks
+//! children in scene order, and unwinds LIFO — exactly as the raster
+//! `paint_subtree` composes onto the canvas CTM. Non-vector effects
+//! raster-isolate the smallest safe subtree (`emit_effect_island`); a backdrop
+//! is omitted honestly. A cumulative visit budget and active-path cycle guard
+//! reject malformed graphs without recursion or partial output.
+
+use std::collections::HashSet;
 
 use krilla::blend::BlendMode as KBlendMode;
 use krilla::geom::{Size, Transform as KTransform};
@@ -17,124 +21,195 @@ use crate::scene::shape::{Kind, Shape};
 use super::convert::{matrix_to_krilla, norm, path_to_krilla};
 use super::effects::{effect_disposition, EffectDisposition};
 use super::paint::{build_fill, build_stroke, shape_fill_rule};
-use super::report::DegradationCode;
+use super::report::{DegradationCode, PdfExportError};
 use super::text::emit_text;
 use super::EmitCtx;
 
-/// Emit one node + its subtree. Pushes the node's local transform (+ opacity),
-/// draws its body (image / fills / strokes / text), recurses into children under
-/// any authored clip, then unwinds the pushes LIFO. A hidden node (and its
-/// subtree) is skipped, matching the raster walk's `visible` gate.
-pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) {
-    let shape = match ctx.pool.get(id) {
-        Some(s) if s.visible => s.clone(),
-        _ => return,
-    };
-    // A Slice is editor chrome, not artwork. Region export walks every root, so
-    // both its target Slice and every overlapping Slice guide arrive here.
-    if !ctx.framing.paints(&shape.kind) {
-        return;
+pub(super) const MAX_SCENE_WALK_VISITS: usize = 100_000;
+
+#[derive(Clone, Copy)]
+struct OpenScopes {
+    clip: bool,
+    opacity: bool,
+    isolated: bool,
+    blend: bool,
+}
+
+struct WalkFrame {
+    id: u32,
+    next_child: usize,
+    scopes: Option<OpenScopes>,
+}
+
+impl WalkFrame {
+    fn new(id: u32) -> Self {
+        Self {
+            id,
+            next_child: 0,
+            scopes: None,
+        }
     }
-    let eff = ctx.modifiers.effective_local(&shape);
-    let local = local_matrix(&eff);
+}
 
-    surface.push_transform(&matrix_to_krilla(&local));
+/// Emit ordered roots with an explicit iterator-frame DFS. Only one child is
+/// scheduled at a time, bounding stack memory by active depth rather than total
+/// fan-out. Hidden nodes (and their subtrees) are skipped, matching raster paint.
+pub(super) fn emit_nodes(
+    surface: &mut Surface<'_>,
+    ctx: &mut EmitCtx<'_>,
+    roots: &[u32],
+    max_visits: usize,
+) -> Result<(), PdfExportError> {
+    let mut visits = 0usize;
+    let mut active = HashSet::new();
 
-    let blend_pushed = push_blend_scope(surface, ctx, shape.blend_mode, id);
-    let isolated_pushed = ctx.framing.preserves_scene_compositing()
-        && (blend_pushed
-            || (shape.blend_mode == BlendMode::Normal && !ctx.pool.children_of(id).is_empty()));
-    if isolated_pushed {
-        surface.push_isolated();
-    }
-
-    let mut opacity_pushed = false;
-
-    // EFFECT ISOLATION (Task 5.5). A node carrying a non-vector-representable effect
-    // is not vector-walked: a drop/inner shadow or layer blur raster-isolates the
-    // SMALLEST safe subtree (the node + descendants + effect reach) as ONE embedded
-    // image — its descendants are NOT also vector-emitted (no double-paint); a
-    // backdrop (`backgroundBlur`) is omitted honestly (its frost samples the
-    // composited backdrop beneath, which a minimal subtree bake can't capture).
-    match effect_disposition(&shape) {
-        EffectDisposition::Rasterize => {
-            // A node can carry BOTH: a shadow that rasterizes faithfully and a
-            // backdrop the island cannot reproduce, because an island bakes the
-            // node's own subtree on a transparent surface and a backdrop filter
-            // reads everything outside it. Rasterizing wins the routing — it is
-            // the better picture — but reporting only that would call the export
-            // faithful while the frosting is gone.
-            if shape
-                .effects
-                .iter()
-                .any(|e| e.visible && crate::render::effects::degrades_in_pdf(e))
-            {
-                ctx.report.note(DegradationCode::BackdropUnsupported, id);
+    for &root in roots {
+        let mut stack = vec![WalkFrame::new(root)];
+        while !stack.is_empty() {
+            if ctx.hard_error.is_some() {
+                unwind_frames(surface, &mut stack);
+                return Ok(());
             }
-            if emit_effect_island(surface, ctx, id) {
-                pop_composition(surface, opacity_pushed, isolated_pushed, blend_pushed);
-                surface.pop(); // local
-                return; // the island IS the whole subtree — no vector body/children
+
+            let frame_index = stack.len() - 1;
+            if stack[frame_index].scopes.is_none() {
+                visits = visits.saturating_add(1);
+                if visits > max_visits {
+                    unwind_frames(surface, &mut stack);
+                    return Err(PdfExportError::SceneWalkLimit);
+                }
+
+                let id = stack[frame_index].id;
+                if active.contains(&id) {
+                    unwind_frames(surface, &mut stack);
+                    return Err(PdfExportError::SceneCycle);
+                }
+                let shape = match ctx.pool.get(id) {
+                    Some(s) if s.visible => s.clone(),
+                    _ => {
+                        stack.pop();
+                        continue;
+                    }
+                };
+                // A Slice is editor chrome, not artwork. Region export walks
+                // every root, so target and overlapping Slice guides arrive here.
+                if !ctx.framing.paints(&shape.kind) {
+                    stack.pop();
+                    continue;
+                }
+                active.insert(id);
+
+                let eff = ctx.modifiers.effective_local(&shape);
+                let local = local_matrix(&eff);
+                surface.push_transform(&matrix_to_krilla(&local));
+
+                let blend_pushed = push_blend_scope(surface, ctx, shape.blend_mode, id);
+                let isolated_pushed = ctx.framing.preserves_scene_compositing()
+                    && (blend_pushed
+                        || (shape.blend_mode == BlendMode::Normal
+                            && !ctx.pool.children_of(id).is_empty()));
+                if isolated_pushed {
+                    surface.push_isolated();
+                }
+
+                // A successfully baked effect island replaces the entire
+                // subtree. Failure reports and falls through to vector content.
+                match effect_disposition(&shape) {
+                    EffectDisposition::Rasterize => {
+                        if shape
+                            .effects
+                            .iter()
+                            .any(|e| e.visible && crate::render::effects::degrades_in_pdf(e))
+                        {
+                            ctx.report.note(DegradationCode::BackdropUnsupported, id);
+                        }
+                        if emit_effect_island(surface, ctx, id) {
+                            pop_composition(surface, false, isolated_pushed, blend_pushed);
+                            surface.pop();
+                            active.remove(&id);
+                            stack.pop();
+                            continue;
+                        }
+                        ctx.report
+                            .note(DegradationCode::EffectRasterizationFailed, id);
+                    }
+                    EffectDisposition::VectorWithoutEffect => {
+                        ctx.report.note(DegradationCode::BackdropUnsupported, id);
+                    }
+                    EffectDisposition::Plain => {}
+                }
+
+                let opacity_pushed = shape.opacity < 1.0;
+                if opacity_pushed {
+                    surface.push_opacity(norm(shape.opacity));
+                }
+
+                let descendant_clip_only =
+                    shape.clip_content && ctx.framing.preserves_scene_compositing();
+                let clip = shape
+                    .clip_content
+                    .then(|| silhouette(&shape, &eff))
+                    .flatten()
+                    .as_ref()
+                    .and_then(path_to_krilla);
+                let mut clip_pushed = false;
+                if !descendant_clip_only {
+                    if let Some(clip) = clip.as_ref() {
+                        surface.push_clip_path(clip, &shape_fill_rule(&shape));
+                        clip_pushed = true;
+                    }
+                }
+
+                emit_body(surface, ctx, &shape, &eff, id);
+
+                // Document-region bodies paint before the descendant clip;
+                // ordinary subtree clips remain body-inclusive.
+                if descendant_clip_only {
+                    if let Some(clip) = clip.as_ref() {
+                        surface.push_clip_path(clip, &shape_fill_rule(&shape));
+                        clip_pushed = true;
+                    }
+                }
+
+                stack[frame_index].scopes = Some(OpenScopes {
+                    clip: clip_pushed,
+                    opacity: opacity_pushed,
+                    isolated: isolated_pushed,
+                    blend: blend_pushed,
+                });
+                continue;
             }
-            ctx.report
-                .note(DegradationCode::EffectRasterizationFailed, id);
-        }
-        EffectDisposition::VectorWithoutEffect => {
-            // The body emits as ordinary vector content; only the effect is
-            // lost, and the report says so. Skipping the body would take the
-            // node's fills and strokes with it — the export would show a hole
-            // where a frosted panel is, which is not what "omit the frost"
-            // should ever have meant.
-            ctx.report.note(DegradationCode::BackdropUnsupported, id);
-        }
-        EffectDisposition::Plain => {}
-    }
 
-    // Effect islands are baked through the raster subtree walk and already
-    // contain this node's opacity. Vector content gets the PDF opacity scope.
-    if shape.opacity < 1.0 {
-        surface.push_opacity(norm(shape.opacity));
-        opacity_pushed = true;
-    }
+            let id = stack[frame_index].id;
+            let children = ctx.pool.children_of(id);
+            if stack[frame_index].next_child < children.len() {
+                let child = children[stack[frame_index].next_child];
+                stack[frame_index].next_child += 1;
+                stack.push(WalkFrame::new(child));
+                continue;
+            }
 
-    let descendant_clip_only = shape.clip_content && ctx.framing.preserves_scene_compositing();
-    let clip = shape
-        .clip_content
-        .then(|| silhouette(&shape, &eff))
-        .flatten()
-        .as_ref()
-        .and_then(path_to_krilla);
-    let mut clip_pushed = false;
-    if !descendant_clip_only {
-        if let Some(clip) = clip.as_ref() {
-            surface.push_clip_path(clip, &shape_fill_rule(&shape));
-            clip_pushed = true;
+            let frame = stack.pop().expect("non-empty PDF walk stack");
+            close_scopes(surface, frame.scopes.expect("entered PDF walk frame"));
+            active.remove(&frame.id);
         }
     }
+    Ok(())
+}
 
-    emit_body(surface, ctx, &shape, &eff, id);
-
-    // A composed document region matches the canvas paint order: the container's
-    // own fill/stroke is painted first, then its silhouette clips descendants.
-    // Ordinary node-subtree PDF keeps its established body-inclusive clipping.
-    if descendant_clip_only {
-        if let Some(clip) = clip.as_ref() {
-            surface.push_clip_path(clip, &shape_fill_rule(&shape));
-            clip_pushed = true;
+fn unwind_frames(surface: &mut Surface<'_>, stack: &mut Vec<WalkFrame>) {
+    while let Some(frame) = stack.pop() {
+        if let Some(scopes) = frame.scopes {
+            close_scopes(surface, scopes);
         }
     }
+}
 
-    for &child in ctx.pool.children_of(id) {
-        if ctx.hard_error.is_some() {
-            break;
-        }
-        emit_node(surface, ctx, child);
-    }
-
-    if clip_pushed {
+fn close_scopes(surface: &mut Surface<'_>, scopes: OpenScopes) {
+    if scopes.clip {
         surface.pop();
     }
-    pop_composition(surface, opacity_pushed, isolated_pushed, blend_pushed);
+    pop_composition(surface, scopes.opacity, scopes.isolated, scopes.blend);
     surface.pop();
 }
 
