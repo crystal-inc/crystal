@@ -1,4 +1,4 @@
-use render_core::export::pdf::PdfExportError;
+use render_core::export::pdf::PdfTerminalStatus;
 use render_core::render::engine::{
     ExportOutcome, ExportStatus, NodeExportRequest, RegionExportRequest,
 };
@@ -12,12 +12,6 @@ static mut EXPORT_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_NODE_PDF_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_NODE_PDF_REPORT_BUF: Vec<u8> = Vec::new();
 static mut EXPORT_NODE_PDF_STATUS: i32 = 0;
-
-const PDF_STATUS_COMPLETED: i32 = 3;
-const PDF_STATUS_FAILED: i32 = 6;
-const PDF_STATUS_RESOURCE_LIMIT: i32 = 7;
-const PDF_STATUS_SCENE_CYCLE: i32 = 8;
-const PDF_STATUS_RESOURCE_BYTES: i32 = 9;
 
 #[no_mangle]
 pub extern "C" fn export_node(
@@ -119,19 +113,23 @@ pub extern "C" fn export_take_len() -> usize {
 pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
     let (bytes, report, status) = with_state_detached(|state| {
         let Some(state) = state else {
-            return (Vec::new(), String::from("[]"), PDF_STATUS_FAILED);
+            return (
+                Vec::new(),
+                String::from("[]"),
+                i32::from(PdfTerminalStatus::Failed.code()),
+            );
         };
         match state.export_node_pdf(id, contents_only != 0) {
-            Ok((bytes, report)) => (bytes, report.to_json(), PDF_STATUS_COMPLETED),
-            Err(failure) => {
-                let status = match failure.error {
-                    PdfExportError::SceneWalkLimit => PDF_STATUS_RESOURCE_LIMIT,
-                    PdfExportError::SceneCycle => PDF_STATUS_SCENE_CYCLE,
-                    PdfExportError::ResourceBytes => PDF_STATUS_RESOURCE_BYTES,
-                    _ => PDF_STATUS_FAILED,
-                };
-                (Vec::new(), failure.report.to_json(), status)
-            }
+            Ok((bytes, report)) => (
+                bytes,
+                report.to_json(),
+                i32::from(PdfTerminalStatus::Completed.code()),
+            ),
+            Err(failure) => (
+                Vec::new(),
+                failure.report.to_json(),
+                i32::from(PdfTerminalStatus::for_error(failure.error).code()),
+            ),
         }
     });
     // The report is published beside the bytes, for the same call. A degradation
@@ -144,8 +142,9 @@ pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
 }
 
 /// Terminal status for the LAST synchronous `export_node_pdf` call. Uses the
-/// same numeric terminal vocabulary as `export_status` so the JS adapter cannot
-/// silently collapse a bounded scene failure into an empty-buffer error.
+/// shared [`PdfTerminalStatus`] protocol (whose ordinary terminal codes align
+/// with `export_status`, plus the PDF byte-limit code) so the JS adapter cannot
+/// silently collapse a bounded failure into an empty-buffer error.
 #[no_mangle]
 pub extern "C" fn export_node_pdf_status() -> i32 {
     unsafe { EXPORT_NODE_PDF_STATUS }

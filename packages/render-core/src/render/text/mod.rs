@@ -36,6 +36,7 @@ mod textcase;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use layout::text_layout_working_bytes;
 pub use layout::{effective_layout_box, layout_text, layout_width};
 pub use paint::{paint_text, paint_text_shadows};
 pub use readback::{caret_rect_for, pm_pos_at_point, selection_rects_for, text_extents};

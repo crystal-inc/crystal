@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
-use crate::render::paint::{EffectiveOccurrence, InstanceOverridePath, MAX_PAINT_DEPTH};
+use crate::render::paint::{
+    EffectiveOccurrence, OccurrenceResolver, OccurrenceScope, MAX_PAINT_DEPTH,
+};
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{SceneWalkBudget, SceneWalkError, SceneWalkState, ShapeSource};
 
@@ -11,10 +13,11 @@ pub(in crate::render::engine) enum ExportResourceWalk {
 
 struct Frame {
     id: u32,
-    path: InstanceOverridePath,
+    scope: Option<OccurrenceScope>,
     entered: bool,
     next_child: usize,
     variant: Option<u32>,
+    variant_scope: Option<OccurrenceScope>,
     variant_scheduled: bool,
 }
 
@@ -23,6 +26,7 @@ pub(in crate::render::engine) struct DocumentRegionResourceWalk {
     stack: Vec<Frame>,
     active: HashSet<u32>,
     budget: SceneWalkBudget,
+    resolver: OccurrenceResolver,
 }
 
 pub(super) struct DocumentRegionResourceNode<'a> {
@@ -37,7 +41,13 @@ impl DocumentRegionResourceWalk {
             stack: Vec::new(),
             active: HashSet::new(),
             budget: SceneWalkBudget::production(),
+            resolver: OccurrenceResolver::new(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn resolution_work_units(&self) -> usize {
+        self.resolver.work_units()
     }
 
     pub(super) fn next<'a>(
@@ -51,7 +61,7 @@ impl DocumentRegionResourceWalk {
                     return Ok(None);
                 };
                 self.next_root += 1;
-                self.push(root, InstanceOverridePath::default())?;
+                self.push(root, None)?;
             }
 
             let frame_index = self.stack.len() - 1;
@@ -61,7 +71,9 @@ impl DocumentRegionResourceWalk {
                     self.stack.pop();
                     continue;
                 };
-                let occurrence = self.stack[frame_index].path.resolve(source, id, shape);
+                let occurrence =
+                    self.resolver
+                        .resolve(id, shape, self.stack[frame_index].scope.as_ref())?;
                 if !occurrence.visible {
                     self.stack.pop();
                     continue;
@@ -80,6 +92,20 @@ impl DocumentRegionResourceWalk {
                 }
                 self.stack[frame_index].entered = true;
                 self.stack[frame_index].variant = variant;
+                self.stack[frame_index].variant_scope = if matches!(shape.kind, Kind::Instance) {
+                    match variant {
+                        Some(variant) => self.resolver.nested_scope(
+                            occurrence.shape.as_ref(),
+                            shape,
+                            id,
+                            variant,
+                            self.stack[frame_index].scope.as_ref(),
+                        )?,
+                        None => None,
+                    }
+                } else {
+                    None
+                };
                 return Ok(Some(DocumentRegionResourceNode {
                     source_id: id,
                     occurrence,
@@ -90,8 +116,8 @@ impl DocumentRegionResourceWalk {
             if self.stack[frame_index].next_child < children.len() {
                 let child = children[self.stack[frame_index].next_child];
                 self.stack[frame_index].next_child += 1;
-                let path = self.stack[frame_index].path.clone();
-                self.push(child, path)?;
+                let scope = self.stack[frame_index].scope.clone();
+                self.push(child, scope)?;
                 continue;
             }
 
@@ -102,8 +128,8 @@ impl DocumentRegionResourceWalk {
                     Some(Kind::Instance)
                 ) {
                     if let Some(variant) = self.stack[frame_index].variant {
-                        let path = self.stack[frame_index].path.nested(id, variant);
-                        self.push(variant, path)?;
+                        let scope = self.stack[frame_index].variant_scope.clone();
+                        self.push(variant, scope)?;
                         continue;
                     }
                 }
@@ -114,16 +140,17 @@ impl DocumentRegionResourceWalk {
         }
     }
 
-    fn push(&mut self, id: u32, path: InstanceOverridePath) -> Result<(), SceneWalkError> {
-        if self.stack.len() >= MAX_PAINT_DEPTH || path.depth() > MAX_PAINT_DEPTH {
+    fn push(&mut self, id: u32, scope: Option<OccurrenceScope>) -> Result<(), SceneWalkError> {
+        if self.stack.len() >= MAX_PAINT_DEPTH {
             return Err(SceneWalkError::DepthLimit);
         }
         self.stack.push(Frame {
             id,
-            path,
+            scope,
             entered: false,
             next_child: 0,
             variant: None,
+            variant_scope: None,
             variant_scheduled: false,
         });
         Ok(())
@@ -204,5 +231,73 @@ mod tests {
             visited.push(node.source_id);
         }
         assert_eq!(visited, vec![20, 10, 30, 50, 51]);
+    }
+
+    #[test]
+    fn deep_instance_resolution_is_iterative_and_charged_linearly() {
+        const DEPTH: u32 = 500;
+        const FIRST_VARIANT: u32 = 10_000;
+        const FIRST_INSTANCE: u32 = 20_000;
+        let mut pool = ShapesPool::new();
+        let mut root = shape(1, ROOT_PARENT, Kind::Instance);
+        root.instance_variant = Some(FIRST_VARIANT);
+        pool.upsert(root);
+        for level in 0..DEPTH {
+            let variant = FIRST_VARIANT + level;
+            pool.upsert(shape(variant, ROOT_PARENT, Kind::Frame));
+            if level + 1 < DEPTH {
+                let mut nested = shape(FIRST_INSTANCE + level, variant, Kind::Instance);
+                nested.instance_variant = Some(variant + 1);
+                pool.upsert(nested);
+            }
+        }
+
+        let mut walk = DocumentRegionResourceWalk::new();
+        let mut visited = 0usize;
+        while walk
+            .next(&pool, &[1])
+            .expect("bounded acyclic chain")
+            .is_some()
+        {
+            visited += 1;
+        }
+
+        assert_eq!(visited, usize::try_from(DEPTH * 2).unwrap());
+        assert!(
+            walk.resolution_work_units() <= visited * 12,
+            "override scope resolution must remain linear"
+        );
+    }
+
+    #[test]
+    fn overdeep_instance_resolution_returns_a_typed_limit() {
+        const DEPTH: u32 = 5_100;
+        const FIRST_VARIANT: u32 = 30_000;
+        const FIRST_INSTANCE: u32 = 40_000;
+        let mut pool = ShapesPool::new();
+        let mut root = shape(1, ROOT_PARENT, Kind::Instance);
+        root.instance_variant = Some(FIRST_VARIANT);
+        pool.upsert(root);
+        for level in 0..DEPTH {
+            let variant = FIRST_VARIANT + level;
+            pool.upsert(shape(variant, ROOT_PARENT, Kind::Frame));
+            if level + 1 < DEPTH {
+                let mut nested = shape(FIRST_INSTANCE + level, variant, Kind::Instance);
+                nested.instance_variant = Some(variant + 1);
+                pool.upsert(nested);
+            }
+        }
+
+        let mut walk = DocumentRegionResourceWalk::new();
+        loop {
+            match walk.next(&pool, &[1]) {
+                Ok(Some(_)) => {}
+                Ok(None) => panic!("overdeep chain unexpectedly completed"),
+                Err(error) => {
+                    assert_eq!(error, SceneWalkError::DepthLimit);
+                    break;
+                }
+            }
+        }
     }
 }

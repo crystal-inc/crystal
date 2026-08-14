@@ -121,14 +121,11 @@ function resolvedInstanceRegionNode(
         ? concatAffine(invertAffine(parentWorld), target.worldAffine)
         : target.worldAffine;
     const node = hasComponent(target.node, 'instance')
-      ? resolveEffectiveInstanceBody(
-          target.node,
-          instanceVariant(options, target.node),
-        )
+      ? resolveEffectiveInstanceBody(target.node, target.activeVariant)
       : target.node;
     const nestedInstanceResolutionFailed =
       hasComponent(target.node, 'instance') &&
-      instanceVariant(options, target.node) === undefined;
+      target.activeVariant === undefined;
     const regionNode: RegionNode = {
       key: `${physical.id}:${key}`,
       node,

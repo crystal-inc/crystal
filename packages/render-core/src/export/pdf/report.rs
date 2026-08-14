@@ -33,6 +33,38 @@ pub enum PdfExportError {
     Serialization,
 }
 
+/// Stable terminal-status protocol shared by the native and WASM PDF adapters.
+/// Keep the numeric representation pinned to the TypeScript decoder through
+/// `pdf_terminal_status_consistency.rs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PdfTerminalStatus {
+    Completed = 3,
+    Failed = 6,
+    SceneLimit = 7,
+    SceneCycle = 8,
+    ByteLimit = 9,
+}
+
+impl PdfTerminalStatus {
+    pub const fn for_error(error: PdfExportError) -> Self {
+        match error {
+            PdfExportError::SceneWalkLimit => Self::SceneLimit,
+            PdfExportError::SceneCycle => Self::SceneCycle,
+            PdfExportError::ResourceBytes => Self::ByteLimit,
+            PdfExportError::UnknownNode
+            | PdfExportError::HiddenRoot
+            | PdfExportError::EmptyBounds
+            | PdfExportError::Unsupported(_)
+            | PdfExportError::Serialization => Self::Failed,
+        }
+    }
+
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+}
+
 /// A hard PDF failure together with every degradation observed before the
 /// export aborted. Hosts publish this report even though no partial PDF bytes
 /// are ever returned.
