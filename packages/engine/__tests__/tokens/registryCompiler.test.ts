@@ -26,7 +26,7 @@ describe('compileTokenTypeRegistry', () => {
   it('rejects missing and duplicate type registrations', () => {
     expect(() =>
       compileTokenTypeRegistry([primitive()], { requireAllTypes: true }),
-    ).toThrow(/missing Token type 'color'/);
+    ).toThrow(/exactly 24 Token types/);
     expect(() => compileTokenTypeRegistry([primitive(), primitive()])).toThrow(
       /duplicate Token type 'number'/,
     );
@@ -38,6 +38,21 @@ describe('compileTokenTypeRegistry', () => {
         primitive({ defaultValue: { type: 'number', source: 'nope' } }),
       ]),
     ).toThrow(/Token type 'number'.*defaultValue/);
+
+    expect(() =>
+      compileTokenTypeRegistry([
+        primitive({
+          type: 'opacity',
+          label: 'Opacity',
+          authoring: {
+            kind: 'number-source',
+            units: ['unitless', '%'],
+            functions: ['reference', 'arithmetic'],
+          },
+          defaultValue: { type: 'opacity', source: '10px' },
+        }),
+      ]),
+    ).toThrow(/Token type 'opacity'.*defaultValue/);
   });
 
   it('rejects missing or incompatible Property contracts', () => {
@@ -62,7 +77,11 @@ describe('compileTokenTypeRegistry', () => {
             cardinality: 'one',
             fields: [{ key: 'fontSize', type: 'missing-type', required: true }],
           },
-          authoring: { kind: 'fields', cardinality: 'one' },
+          authoring: {
+            kind: 'fields',
+            cardinality: 'one',
+            functions: ['reference'],
+          },
           appliesTo: [],
           defaultValue: undefined,
         }),

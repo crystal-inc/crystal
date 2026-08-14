@@ -5,6 +5,10 @@ import type {
   PrimitiveVariableType,
   VariableType,
 } from '../variables/types';
+import type {
+  TOKEN_PROPERTY_CONTRACTS,
+  TokenResolvedKind,
+} from './propertyContracts';
 
 /**
  * Canonical Token vocabulary introduced during the CRY-94 expand phase.
@@ -13,6 +17,8 @@ import type {
  * it does not add a persistence adapter or a second wire format. The CRY-55
  * contract/persistence migration slice owns removal of the legacy Variable
  * names after callers have moved to this facade.
+ * Removal contract: CRY-105 deletes this expand bridge before canonical Token
+ * records are persisted.
  */
 export type TokenType = VariableType;
 export type AtomicTokenType = PrimitiveVariableType;
@@ -24,15 +30,8 @@ export type TokenValueFor<Type extends TokenType> = Extract<
 >;
 export type TokenBoxShadowPart = BoxShadowPart;
 
-export type TokenPropertyTarget = string;
-export type TokenResolvedKind =
-  | 'color'
-  | 'number'
-  | 'boolean'
-  | 'string'
-  | 'typography'
-  | 'boxShadow'
-  | 'border';
+export type TokenPropertyTarget = keyof typeof TOKEN_PROPERTY_CONTRACTS;
+export type { TokenResolvedKind };
 
 export type TokenAuthoringFunction =
   | 'reference'
@@ -41,18 +40,32 @@ export type TokenAuthoringFunction =
 export type TokenAuthoringUnit = 'unitless' | 'px' | 'rem' | 'em' | '%';
 
 export type TokenAuthoringSchema =
-  | { readonly kind: 'color' }
+  | {
+      readonly kind: 'color';
+      readonly functions: readonly TokenAuthoringFunction[];
+    }
   | {
       readonly kind: 'number-source';
       readonly units: readonly TokenAuthoringUnit[];
       readonly functions: readonly TokenAuthoringFunction[];
     }
-  | { readonly kind: 'toggle' }
-  | { readonly kind: 'text' }
-  | { readonly kind: 'select'; readonly options: readonly string[] }
+  | {
+      readonly kind: 'toggle';
+      readonly functions: readonly TokenAuthoringFunction[];
+    }
+  | {
+      readonly kind: 'text';
+      readonly functions: readonly TokenAuthoringFunction[];
+    }
+  | {
+      readonly kind: 'select';
+      readonly options: readonly string[];
+      readonly functions: readonly TokenAuthoringFunction[];
+    }
   | {
       readonly kind: 'fields';
       readonly cardinality: 'one' | 'one-or-many';
+      readonly functions: readonly TokenAuthoringFunction[];
     };
 
 export interface TokenAtomicValueSchema {
@@ -65,7 +78,7 @@ export interface TokenAtomicValueSchema {
 
 export interface TokenCompositeField {
   readonly key: string;
-  readonly type: string;
+  readonly type: TokenType;
   readonly required: boolean;
   readonly options?: readonly string[];
 }
@@ -114,7 +127,7 @@ export interface PreparedToken<Type extends TokenType> {
 }
 
 export interface TokenResolutionContext {
-  /** Reserved for the resolution snapshot introduced by the binding-contract slice. */
+  /** Authored Token values addressable by references during preparation. */
   readonly values?: ReadonlyMap<string, TokenValue>;
 }
 

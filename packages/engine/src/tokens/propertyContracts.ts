@@ -1,4 +1,11 @@
-import type { TokenResolvedKind } from './types';
+export type TokenResolvedKind =
+  | 'color'
+  | 'number'
+  | 'boolean'
+  | 'string'
+  | 'typography'
+  | 'boxShadow'
+  | 'border';
 
 export interface TokenPropertyContractDefinition {
   readonly resolvedKind: TokenResolvedKind;

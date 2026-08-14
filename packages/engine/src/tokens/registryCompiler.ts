@@ -5,19 +5,33 @@ import type { AnyVariableValue, VariableType } from '../variables/types';
 import { TOKEN_PROPERTY_CONTRACTS } from './propertyContracts';
 import type {
   TokenAuthoringSchema,
-  TokenResolvedKind,
   TokenStandardMapping,
   TokenType,
   TokenValue,
   TokenValueFor,
   TokenValueSchema,
 } from './types';
+import type { TokenResolvedKind } from './propertyContracts';
+
+type UntrustedTokenValueSchema =
+  | Exclude<TokenValueSchema, { readonly kind: 'composite' }>
+  | {
+      readonly kind: 'composite';
+      readonly resolvedKind: 'typography' | 'boxShadow' | 'border';
+      readonly cardinality: 'one' | 'one-or-many';
+      readonly fields: readonly {
+        readonly key: string;
+        readonly type: string;
+        readonly required: boolean;
+        readonly options?: readonly string[];
+      }[];
+    };
 
 export interface TokenRegistryDefinition {
   readonly type: string;
   readonly label: string;
   readonly iconKey: string;
-  readonly value: TokenValueSchema;
+  readonly value: UntrustedTokenValueSchema;
   readonly authoring: TokenAuthoringSchema;
   readonly appliesTo: readonly string[];
   readonly defaultValue?: TokenValue;
@@ -26,10 +40,12 @@ export interface TokenRegistryDefinition {
 
 export type TokenRegistryDefinitionFor<Type extends TokenType> = Omit<
   TokenRegistryDefinition,
-  'type' | 'defaultValue'
+  'type' | 'defaultValue' | 'value' | 'appliesTo'
 > & {
   readonly type: Type;
   readonly defaultValue?: TokenValueFor<Type>;
+  readonly value: TokenValueSchema;
+  readonly appliesTo: readonly import('./types').TokenPropertyTarget[];
 };
 
 export interface CompileTokenRegistryOptions {
@@ -42,38 +58,17 @@ export interface CompiledTokenRegistry {
   readonly byProperty: ReadonlyMap<string, readonly TokenType[]>;
 }
 
-const REQUIRED_TYPES: readonly TokenType[] = [
-  'color',
-  'number',
-  'boolean',
-  'string',
-  'dimension',
-  'opacity',
-  'sizing',
-  'spacing',
-  'borderRadius',
-  'borderWidth',
-  'fontSize',
-  'lineHeight',
-  'letterSpacing',
-  'paragraphSpacing',
-  'paragraphIndent',
-  'fontFamily',
-  'fontWeight',
-  'textCase',
-  'textDecoration',
-  'asset',
-  'other',
-  'typography',
-  'boxShadow',
-  'border',
-];
+const REQUIRED_TYPE_COUNT = 24;
 
 function fail(type: string, detail: string): never {
   throw new Error(`Token type '${type}': ${detail}`);
 }
 
-function validateAtomicSource(type: string, source: string): boolean {
+function validateAuthoredSource(
+  type: string,
+  source: string,
+  authoring: TokenAuthoringSchema,
+): boolean {
   if (
     source.length === 0 &&
     (type === 'string' ||
@@ -85,8 +80,18 @@ function validateAtomicSource(type: string, source: string): boolean {
   }
   const parsed = parseSource(source, type as VariableType);
   if (parsed.kind === 'invalid') return false;
+  if (parsed.kind === 'reference') {
+    return authoring.functions.includes('reference');
+  }
   if (parsed.kind === 'expression') {
-    return evaluateExpression(parsed.expr, () => 0) !== undefined;
+    return (
+      authoring.functions.includes('arithmetic') &&
+      evaluateExpression(parsed.expr, () => 0) !== undefined
+    );
+  }
+  if (authoring.kind === 'fields') return false;
+  if (authoring.kind === 'number-source' && parsed.value.type === 'dimension') {
+    return authoring.units.includes(parsed.value.unit ?? 'unitless');
   }
   return true;
 }
@@ -107,22 +112,38 @@ function matchesOptions(
 function validateCompositeParts(
   definition: TokenRegistryDefinition,
   value: TokenValue,
+  definitions: ReadonlyMap<string, TokenRegistryDefinition>,
 ): boolean {
   if (!('parts' in value) || value.parts === undefined) return true;
-  const parts = Array.isArray(value.parts) ? value.parts : [value.parts];
+  if (definition.value.kind !== 'composite') return false;
+  const isArray = Array.isArray(value.parts);
+  if (definition.value.cardinality === 'one' && isArray) return false;
+  if (
+    definition.value.cardinality === 'one-or-many' &&
+    isArray &&
+    value.parts.length === 0
+  )
+    return false;
+  const parts = isArray ? value.parts : [value.parts];
+  const allowedFields = new Set(definition.value.fields.map(({ key }) => key));
   for (const part of parts) {
     if (!part || typeof part !== 'object') return false;
-    for (const field of definition.value.kind === 'composite'
-      ? definition.value.fields
-      : []) {
+    if (Object.keys(part).some((key) => !allowedFields.has(key))) return false;
+    for (const field of definition.value.fields) {
       const source = (part as Record<string, unknown>)[field.key];
       if (source === undefined) {
         if (field.required) return false;
         continue;
       }
+      const fieldDefinition = definitions.get(field.type);
       if (
+        !fieldDefinition ||
         typeof source !== 'string' ||
-        !validateAtomicSource(field.type, source) ||
+        !validateAuthoredSource(
+          field.type,
+          source,
+          fieldDefinition.authoring,
+        ) ||
         !matchesOptions(source, field.options)
       )
         return false;
@@ -131,9 +152,49 @@ function validateCompositeParts(
   return true;
 }
 
+function validatesColorModifier(
+  value: TokenValue,
+  authoring: TokenAuthoringSchema,
+): boolean {
+  if (!('modifier' in value) || value.modifier === undefined) return true;
+  if (!authoring.functions.includes('color-modifier')) return false;
+  const modifier = value.modifier as Record<string, unknown>;
+  const expectedKeys =
+    modifier.type === 'mix'
+      ? ['type', 'value', 'space', 'color']
+      : ['type', 'value', 'space'];
+  if (
+    !['lighten', 'darken', 'alpha', 'mix'].includes(String(modifier.type)) ||
+    !['srgb', 'hsl', 'lch', 'p3'].includes(String(modifier.space)) ||
+    Object.keys(modifier).some((key) => !expectedKeys.includes(key)) ||
+    typeof modifier.value !== 'string'
+  ) {
+    return false;
+  }
+  const numericAuthoring: TokenAuthoringSchema = {
+    kind: 'number-source',
+    units: ['unitless', '%'],
+    functions: ['reference', 'arithmetic'],
+  };
+  if (!validateAuthoredSource('number', modifier.value, numericAuthoring)) {
+    return false;
+  }
+  return (
+    modifier.type !== 'mix' ||
+    (typeof modifier.color === 'string' &&
+      validateAuthoredSource('color', modifier.color, {
+        kind: 'color',
+        functions: ['reference'],
+      }))
+  );
+}
+
 export function isValidTokenValue(
   definition: TokenRegistryDefinition,
   value: TokenValue,
+  definitions: ReadonlyMap<string, TokenRegistryDefinition> = new Map([
+    [definition.type, definition],
+  ]),
 ): boolean {
   const structural = validateVariableValue(
     definition.type as VariableType,
@@ -141,12 +202,20 @@ export function isValidTokenValue(
   );
   if (!structural.ok) return false;
   if ('source' in value && typeof value.source === 'string') {
-    if (!validateAtomicSource(definition.type, value.source)) return false;
+    if (
+      !validateAuthoredSource(
+        definition.type,
+        value.source,
+        definition.authoring,
+      ) ||
+      !validatesColorModifier(value, definition.authoring)
+    )
+      return false;
     return definition.authoring.kind !== 'select'
       ? true
       : matchesOptions(value.source, definition.authoring.options);
   }
-  return validateCompositeParts(definition, value);
+  return validateCompositeParts(definition, value, definitions);
 }
 
 function definitionResolvedKind(
@@ -171,13 +240,9 @@ export function compileTokenTypeRegistry(
   }
 
   if (options.requireAllTypes) {
-    for (const type of REQUIRED_TYPES) {
-      if (!byType.has(type))
-        throw new Error(`Registry is missing Token type '${type}'`);
-    }
-    if (byType.size !== REQUIRED_TYPES.length) {
+    if (byType.size !== REQUIRED_TYPE_COUNT) {
       throw new Error(
-        `Registry must contain exactly ${REQUIRED_TYPES.length} Token types`,
+        `Registry must contain exactly ${REQUIRED_TYPE_COUNT} Token types`,
       );
     }
   }
@@ -186,7 +251,7 @@ export function compileTokenTypeRegistry(
   for (const definition of definitions) {
     if (
       definition.defaultValue !== undefined &&
-      !isValidTokenValue(definition, definition.defaultValue)
+      !isValidTokenValue(definition, definition.defaultValue, byType)
     ) {
       fail(
         definition.type,
@@ -195,12 +260,21 @@ export function compileTokenTypeRegistry(
     }
 
     if (definition.value.kind === 'composite') {
+      if (
+        definition.authoring.kind !== 'fields' ||
+        definition.authoring.cardinality !== definition.value.cardinality
+      ) {
+        fail(
+          definition.type,
+          'composite authoring cardinality must match its value schema',
+        );
+      }
       const fieldKeys = new Set<string>();
       for (const field of definition.value.fields) {
         if (fieldKeys.has(field.key))
           fail(definition.type, `duplicate composite field '${field.key}'`);
         fieldKeys.add(field.key);
-        if (!REQUIRED_TYPES.includes(field.type as TokenType)) {
+        if (!byType.has(field.type)) {
           fail(
             definition.type,
             `composite field '${field.key}' references missing Token type '${field.type}'`,

@@ -3,6 +3,7 @@ import {
   TOKEN_DOMAIN,
   type TokenType,
   type TokenTypeSummary,
+  type TokenPropertyTarget,
 } from '@repo/engine/tokens';
 
 const EXPECTED_TYPES = [
@@ -78,6 +79,21 @@ describe('TokenDomain', () => {
     ).toBe(false);
   });
 
+  it('uses the supplied resolution context to validate references', () => {
+    const referenced = {
+      type: 'sizing' as const,
+      value: { type: 'sizing' as const, source: '{size.base}' },
+    };
+    expect(TOKEN_DOMAIN.prepare(referenced, {}).ok).toBe(false);
+    expect(
+      TOKEN_DOMAIN.prepare(referenced, {
+        values: new Map([
+          ['size.base', { type: 'sizing' as const, source: '24px' }],
+        ]),
+      }).ok,
+    ).toBe(true);
+  });
+
   it('derives Property compatibility from appliesTo', () => {
     expect(TOKEN_DOMAIN.forProperty('geometry.width')?.types).toEqual([
       'number',
@@ -85,7 +101,9 @@ describe('TokenDomain', () => {
       'sizing',
     ]);
     expect(TOKEN_DOMAIN.forProperty('text.content')?.types).toEqual(['string']);
-    expect(TOKEN_DOMAIN.forProperty('unknown.property')).toBeNull();
+    expect(
+      TOKEN_DOMAIN.forProperty('unknown.property' as TokenPropertyTarget),
+    ).toBeNull();
   });
 
   it('provides renderer-neutral schemas composed from existing input kinds', () => {
@@ -93,15 +111,22 @@ describe('TokenDomain', () => {
       TOKEN_DOMAIN.types.map((summary) => [summary.type, summary]),
     );
 
-    expect(byType.get('color')?.authoring).toEqual({ kind: 'color' });
+    expect(byType.get('color')?.authoring).toEqual({
+      kind: 'color',
+      functions: ['reference', 'color-modifier'],
+    });
     expect(byType.get('sizing')?.authoring).toMatchObject({
       kind: 'number-source',
       units: ['unitless', 'px', 'rem', 'em', '%'],
     });
-    expect(byType.get('boolean')?.authoring).toEqual({ kind: 'toggle' });
+    expect(byType.get('boolean')?.authoring).toEqual({
+      kind: 'toggle',
+      functions: ['reference'],
+    });
     expect(byType.get('textCase')?.authoring).toEqual({
       kind: 'select',
       options: ['none', 'upper', 'lower', 'title', 'small-caps'],
+      functions: ['reference'],
     });
     expect(byType.get('typography')?.authoring).toMatchObject({
       kind: 'fields',

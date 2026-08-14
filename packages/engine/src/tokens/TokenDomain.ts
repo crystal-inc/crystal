@@ -1,12 +1,15 @@
 import { deepFreeze } from '@repo/shared';
 import { COMPILED_TOKEN_REGISTRY } from './registry';
 import { isValidTokenValue } from './registryCompiler';
+import { resolveVariableValue } from '../variables/resolution';
+import type { Variable } from '../variables/types';
 import type {
   PreparedToken,
   PropertyTokenContract,
   TokenDomain,
   TokenDraft,
   TokenInput,
+  TokenPropertyTarget,
   TokenResolutionContext,
   TokenResult,
   TokenType,
@@ -60,7 +63,42 @@ class EngineTokenDomain implements TokenDomain {
     const definition = COMPILED_TOKEN_REGISTRY.byType.get(input.type);
     if (
       !definition ||
-      !isValidTokenValue(definition, input.value as TokenValue)
+      !isValidTokenValue(
+        definition,
+        input.value as TokenValue,
+        COMPILED_TOKEN_REGISTRY.byType,
+      )
+    ) {
+      return {
+        ok: false,
+        error: {
+          code: 'invalid-source',
+          type: input.type,
+          message: `Invalid authored value for Token type '${input.type}'`,
+        },
+      };
+    }
+    const resolutionContext = new Map<string, Variable>();
+    for (const [path, value] of _context.values ?? []) {
+      resolutionContext.set(path, {
+        name: path,
+        path,
+        type: value.type,
+        value,
+      });
+    }
+    const isEmptyStringValue =
+      'source' in input.value &&
+      typeof input.value.source === 'string' &&
+      input.value.source.length === 0 &&
+      (input.type === 'string' ||
+        input.type === 'fontFamily' ||
+        input.type === 'asset' ||
+        input.type === 'other');
+    if (
+      !isEmptyStringValue &&
+      resolveVariableValue(input.value, input.type, resolutionContext).kind !==
+        'Resolved'
     ) {
       return {
         ok: false,
@@ -77,7 +115,7 @@ class EngineTokenDomain implements TokenDomain {
     };
   }
 
-  forProperty(target: string): PropertyTokenContract | null {
+  forProperty(target: TokenPropertyTarget): PropertyTokenContract | null {
     const types = COMPILED_TOKEN_REGISTRY.byProperty.get(target);
     return types ? { property: target, types } : null;
   }
