@@ -324,10 +324,10 @@ export class InteractionLayer extends EngineLayer {
   }
 
   async beginReset(): Promise<void> {
-    const drain =
-      this.context?.interactionTasks.beginReset() ?? Promise.resolve();
+    const tasks = this.context?.interactionTasks;
+    tasks?.freeze();
     this.cancelActive('reset');
-    await drain;
+    await tasks?.beginReset();
   }
 
   endReset(): void {
