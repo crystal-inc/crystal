@@ -3,7 +3,7 @@ import { COMPILED_TOKEN_REGISTRY } from './registry';
 import { isEmptyTokenSource, isValidTokenValue } from './registryCompiler';
 import { resolveVariableValue } from '../variables/resolution';
 import type { Variable } from '../variables/types';
-import { asPureReference } from '../variables/source/references';
+import { findReferences } from '../variables/source/references';
 import { isGeneralAncestorOf } from '../variables/typeHierarchy';
 import type {
   PreparedToken,
@@ -24,6 +24,19 @@ function cloneValue<Type extends TokenType>(
   value: TokenValueFor<Type>,
 ): TokenValueFor<Type> {
   return structuredClone(value);
+}
+
+function invalidSource<Type extends TokenType>(
+  type: Type,
+): TokenResult<PreparedToken<Type>> {
+  return {
+    ok: false,
+    error: {
+      code: 'invalid-source',
+      type,
+      message: `Invalid authored value for Token type '${type}'`,
+    },
+  };
 }
 
 const summaries: readonly TokenTypeSummary[] = Object.freeze(
@@ -71,14 +84,7 @@ class EngineTokenDomain implements TokenDomain {
         COMPILED_TOKEN_REGISTRY.byType,
       )
     ) {
-      return {
-        ok: false,
-        error: {
-          code: 'invalid-source',
-          type: input.type,
-          message: `Invalid authored value for Token type '${input.type}'`,
-        },
-      };
+      return invalidSource(input.type);
     }
     const resolutionContext = new Map<string, Variable>();
     for (const [path, value] of _context.values ?? []) {
@@ -93,34 +99,53 @@ class EngineTokenDomain implements TokenDomain {
       'source' in input.value && typeof input.value.source === 'string'
         ? input.value.source
         : null;
-    const referencedPath = source === null ? null : asPureReference(source);
-    if (referencedPath !== null) {
-      const referencedValue = _context.values?.get(referencedPath);
-      const referencedDefinition = referencedValue
-        ? COMPILED_TOKEN_REGISTRY.byType.get(referencedValue.type)
-        : undefined;
-      const compatibleType =
-        referencedValue !== undefined &&
-        (referencedValue.type === input.type ||
-          isGeneralAncestorOf(input.type, referencedValue.type));
-      if (
-        !referencedValue ||
-        !referencedDefinition ||
-        !compatibleType ||
-        !isValidTokenValue(
-          referencedDefinition,
-          referencedValue,
-          COMPILED_TOKEN_REGISTRY.byType,
-        )
-      ) {
-        return {
-          ok: false,
-          error: {
-            code: 'invalid-source',
-            type: input.type,
-            message: `Invalid authored value for Token type '${input.type}'`,
-          },
-        };
+    const sourceExpectations: Array<readonly [string, TokenType]> = [];
+    if (source !== null) {
+      sourceExpectations.push([source, input.type]);
+      if ('modifier' in input.value && input.value.modifier) {
+        sourceExpectations.push([input.value.modifier.value, 'number']);
+        if (input.value.modifier.type === 'mix') {
+          sourceExpectations.push([input.value.modifier.color, 'color']);
+        }
+      }
+    } else if (
+      'parts' in input.value &&
+      definition.value.kind === 'composite'
+    ) {
+      const parts = Array.isArray(input.value.parts)
+        ? input.value.parts
+        : [input.value.parts];
+      for (const part of parts) {
+        for (const field of definition.value.fields) {
+          const fieldSource = (part as Record<string, unknown>)[field.key];
+          if (typeof fieldSource === 'string') {
+            sourceExpectations.push([fieldSource, field.type as TokenType]);
+          }
+        }
+      }
+    }
+    for (const [authoredSource, expectedType] of sourceExpectations) {
+      for (const referencedPath of findReferences(authoredSource)) {
+        const referencedValue = _context.values?.get(referencedPath);
+        const referencedDefinition = referencedValue
+          ? COMPILED_TOKEN_REGISTRY.byType.get(referencedValue.type)
+          : undefined;
+        const compatibleType =
+          referencedValue !== undefined &&
+          (referencedValue.type === expectedType ||
+            isGeneralAncestorOf(expectedType, referencedValue.type));
+        if (
+          !referencedValue ||
+          !referencedDefinition ||
+          !compatibleType ||
+          !isValidTokenValue(
+            referencedDefinition,
+            referencedValue,
+            COMPILED_TOKEN_REGISTRY.byType,
+          )
+        ) {
+          return invalidSource(input.type);
+        }
       }
     }
     const isEmptyStringValue =
@@ -132,14 +157,7 @@ class EngineTokenDomain implements TokenDomain {
       resolveVariableValue(input.value, input.type, resolutionContext).kind !==
         'Resolved'
     ) {
-      return {
-        ok: false,
-        error: {
-          code: 'invalid-source',
-          type: input.type,
-          message: `Invalid authored value for Token type '${input.type}'`,
-        },
-      };
+      return invalidSource(input.type);
     }
     return {
       ok: true,
