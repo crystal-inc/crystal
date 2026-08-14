@@ -82,7 +82,6 @@ use crate::render::text::{
 };
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::Paint;
-use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::ShapeSource;
 use crate::scene::versioned::ScenePin;
 use crate::text::fonts::FontStore;
@@ -140,11 +139,6 @@ pub(crate) enum ExportJobFailure {
     SceneCycle,
 }
 
-pub(super) enum RetainedResourceShape {
-    Source(u32),
-    Effective(Box<Shape>),
-}
-
 pub(super) enum ResourceOccurrenceStep {
     InspectedImage(Option<u32>),
     InspectedStroke,
@@ -153,15 +147,14 @@ pub(super) enum ResourceOccurrenceStep {
     Overflow,
 }
 
-/// Continuation inside one effective occurrence. An override-materialized shape
-/// is moved into the job; an unchanged source occurrence retains only its id and
-/// continues borrowing from the pinned scene. No large physical payload is
-/// cloned merely to make the resource scan resumable.
+/// Continuation inside one effective occurrence. Only lightweight field
+/// locators are retained; authored payload remains borrowed from the pinned
+/// scene and is scanned incrementally.
 pub(super) struct ResourceOccurrenceCursor {
     pub source_id: u32,
     pub text_source: OccurrenceTextSource,
     component_text_bytes: usize,
-    shape: RetainedResourceShape,
+    resources: crate::render::paint::EffectiveOccurrenceResources,
     image_slot: usize,
     has_text: bool,
     text_stroke_selection: TextStrokeSelectionCursor,
@@ -174,19 +167,15 @@ impl ResourceOccurrenceCursor {
         source_id: u32,
         text_source: OccurrenceTextSource,
         component_text_bytes: usize,
-        shape: RetainedResourceShape,
+        resources: crate::render::paint::EffectiveOccurrenceResources,
         source: &dyn ShapeSource,
     ) -> Option<Self> {
-        let effective = match &shape {
-            RetainedResourceShape::Source(id) => source.get(*id)?,
-            RetainedResourceShape::Effective(shape) => shape,
-        };
-        let has_text = effective.text.is_some();
+        let has_text = resources.text(source).is_some();
         Some(Self {
             source_id,
             text_source,
             component_text_bytes,
-            shape,
+            resources,
             image_slot: 0,
             has_text,
             text_stroke_selection: TextStrokeSelectionCursor::new(),
@@ -195,11 +184,15 @@ impl ResourceOccurrenceCursor {
         })
     }
 
-    pub(super) fn shape<'a>(&'a self, source: &'a dyn ShapeSource) -> Option<&'a Shape> {
-        match &self.shape {
-            RetainedResourceShape::Source(id) => source.get(*id),
-            RetainedResourceShape::Effective(shape) => Some(shape),
-        }
+    pub(super) fn text<'a>(
+        &self,
+        source: &'a dyn ShapeSource,
+    ) -> Option<&'a crate::text::doc::TextData> {
+        self.resources.text(source)
+    }
+
+    pub(super) fn text_box(&self) -> (f32, f32) {
+        self.resources.text_box()
     }
 
     pub(super) fn component_text_bytes(&self) -> usize {
@@ -212,15 +205,13 @@ impl ResourceOccurrenceCursor {
 
     pub(super) fn advance(&mut self, source: &dyn ShapeSource) -> ResourceOccurrenceStep {
         if self.image_slot == 0 {
-            let asset = self
-                .shape(source)
-                .and_then(|shape| shape.image.as_ref().map(|image| image.asset_id));
+            let asset = self.resources.image(source).map(|image| image.asset_id);
             self.image_slot = 1;
             return ResourceOccurrenceStep::InspectedImage(asset);
         }
         let fill_index = self.image_slot - 1;
-        let fill_asset = self.shape(source).and_then(|shape| {
-            shape.fills.get(fill_index).map(|fill| {
+        let fill_asset = self.resources.fills(source).and_then(|fills| {
+            fills.get(fill_index).map(|fill| {
                 if fill.visible {
                     match &fill.paint {
                         Paint::Image { image } => Some(image.asset_id),
@@ -241,12 +232,7 @@ impl ResourceOccurrenceCursor {
             };
         }
         if self.text_working.is_none() {
-            let strokes = match &self.shape {
-                RetainedResourceShape::Source(id) => {
-                    source.get(*id).map(|shape| shape.strokes.as_slice())
-                }
-                RetainedResourceShape::Effective(shape) => Some(shape.strokes.as_slice()),
-            };
+            let strokes = self.resources.strokes(source);
             let step = strokes.map(|strokes| self.text_stroke_selection.advance(strokes));
             match step {
                 Some(TextStrokeSelectionStep::Inspected) => {
@@ -254,8 +240,7 @@ impl ResourceOccurrenceCursor {
                 }
                 Some(TextStrokeSelectionStep::Complete(stroke)) => {
                     self.text_stroke = stroke;
-                    let Some(text) = self.shape(source).and_then(|shape| shape.text.as_ref())
-                    else {
+                    let Some(text) = self.resources.text(source) else {
                         return ResourceOccurrenceStep::Overflow;
                     };
                     let Some(cursor) = TextLayoutWorkingBytesCursor::new(text, stroke.is_some())
@@ -271,8 +256,8 @@ impl ResourceOccurrenceCursor {
             return ResourceOccurrenceStep::Overflow;
         };
         let step = self
-            .shape(source)
-            .and_then(|shape| shape.text.as_ref())
+            .resources
+            .text(source)
             .and_then(|text| cursor.advance(text));
         self.text_working = Some(cursor);
         match step {

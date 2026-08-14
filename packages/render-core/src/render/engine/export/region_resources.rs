@@ -105,7 +105,7 @@ impl EffectiveOccurrenceResourceWalk {
             if !self.stack[frame_index].entered {
                 if source.get(id).is_none() {
                     self.stack.pop();
-                    continue;
+                    return Ok(EffectiveOccurrenceResourceStep::Inspected);
                 }
                 if self.stack[frame_index].resolve.is_none() {
                     self.stack[frame_index].resolve = Some(self.resolver.begin_resolve(
@@ -128,7 +128,7 @@ impl EffectiveOccurrenceResourceWalk {
                 self.stack[frame_index].resolve = None;
                 if !occurrence.visible {
                     self.stack.pop();
-                    continue;
+                    return Ok(EffectiveOccurrenceResourceStep::Inspected);
                 }
                 let variant = occurrence
                     .variant
@@ -512,7 +512,7 @@ mod tests {
                 Ok(Some(node)) => {
                     if node.source_id == 11 {
                         assert!(
-                            node.occurrence.shape.component_props.is_none(),
+                            node.occurrence.component_text.is_some(),
                             "effective values stay in the borrowed scope lens"
                         );
                     }
@@ -580,5 +580,97 @@ mod tests {
         };
         assert_eq!(error, SceneWalkError::Limit);
         assert!(inspected >= 2_000, "subpath payload admission must resume");
+    }
+
+    #[test]
+    fn each_hidden_occurrence_returns_control_to_the_export_continuation() {
+        const HIDDEN: u32 = 64;
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(10, ROOT_PARENT, Kind::Frame));
+        let mut records = Vec::new();
+        for offset in 0..HIDDEN {
+            let id = 100 + offset;
+            pool.upsert(shape(id, 10, Kind::Frame));
+            records.push(InstanceNodeOverride {
+                source_id: id,
+                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE,
+                visible: false,
+                ..InstanceNodeOverride::default()
+            });
+        }
+        let mut instance = shape(20, ROOT_PARENT, Kind::Instance);
+        instance.instance_variant = Some(10);
+        instance.instance_overrides = Some(InstanceOverrides { hash: 1, records });
+        pool.upsert(instance);
+
+        let mut walk = EffectiveOccurrenceResourceWalk::new();
+        let mut previous_work = 0;
+        let mut visible = Vec::new();
+        loop {
+            match walk.advance(&pool, &[20]).expect("bounded hidden walk") {
+                EffectiveOccurrenceResourceStep::Inspected => {}
+                EffectiveOccurrenceResourceStep::Node(node) => visible.push(node.source_id),
+                EffectiveOccurrenceResourceStep::Complete => break,
+            }
+            let work = walk.resolution_work_units();
+            let delta = work - previous_work;
+            assert!(
+                delta <= 1,
+                "one continuation step resolved {delta} hidden-occurrence work units"
+            );
+            previous_work = work;
+        }
+
+        assert_eq!(visible, vec![20, 10]);
+    }
+
+    #[test]
+    fn normalized_hidden_occurrence_is_pruned_before_source_payload_admission() {
+        use crate::scene::paint_data::{PathData, PathVertex, SubPath, VertexType};
+
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape(10, ROOT_PARENT, Kind::Frame));
+        let mut large_source = shape(11, 10, Kind::Path);
+        large_source.path = Some(PathData {
+            fill_rule: crate::scene::paint_data::FillRule::NonZero,
+            sub_paths: (0..2_000)
+                .map(|index| {
+                    SubPath::new(
+                        true,
+                        vec![PathVertex {
+                            x: index as f32,
+                            y: 0.0,
+                            handle_in: None,
+                            handle_out: None,
+                            vertex_type: VertexType::Straight,
+                        }],
+                    )
+                })
+                .collect(),
+        });
+        pool.upsert(large_source);
+        let mut instance = shape(20, ROOT_PARENT, Kind::Instance);
+        instance.instance_variant = Some(10);
+        instance.instance_overrides = Some(InstanceOverrides {
+            hash: 1,
+            records: vec![InstanceNodeOverride {
+                source_id: 11,
+                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE,
+                visible: false,
+                ..InstanceNodeOverride::default()
+            }],
+        });
+        pool.upsert(instance);
+
+        let mut walk = EffectiveOccurrenceResourceWalk::with_occurrence_memory_limit(8 * 1024);
+        let mut visited = Vec::new();
+        while let Some(node) = walk
+            .next(&pool, &[20])
+            .expect("hidden occurrence must not admit its source payload")
+        {
+            visited.push(node.source_id);
+        }
+
+        assert_eq!(visited, vec![20, 10]);
     }
 }

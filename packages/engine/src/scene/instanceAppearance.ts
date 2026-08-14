@@ -8,11 +8,12 @@ import type { ComponentIndexReader } from './ComponentIndexReader';
 
 /**
  * Resolve the visual body of an instance root from its active variant.
- * Placement, effective visibility, and blend mode remain instance-owned;
- * opacity composes the physical instance with the selected variant root, just
- * as the raster scene walk does. Container silhouette and absent appearance
- * collections remain source-owned. Explicit instance collections, including
- * empty ones, override the source collection.
+ * Placement remains instance-owned, while the selected variant keeps its own
+ * appearance scope. Callers wrap this body in the physical instance appearance
+ * so visibility, opacity, and blend mode compose in the same order as the
+ * raster scene walk. Container silhouette and absent appearance collections
+ * remain source-owned. Explicit instance collections, including empty ones,
+ * override the source collection.
  */
 export function resolveEffectiveInstanceBody(
   resolved: BaseNode,
@@ -23,12 +24,7 @@ export function resolveEffectiveInstanceBody(
     ...variant.components,
     ...resolved.components,
     transform: resolved.components.transform,
-    appearance: {
-      ...resolved.components.appearance,
-      opacity:
-        resolved.components.appearance.opacity *
-        variant.components.appearance.opacity,
-    },
+    appearance: variant.components.appearance,
     children: variant.components.children,
     cornerRadius: variant.components.cornerRadius,
     cornerSmoothing: variant.components.cornerSmoothing,
@@ -39,6 +35,22 @@ export function resolveEffectiveInstanceBody(
     }
   }
   return { ...resolved, components };
+}
+
+/**
+ * Build the outer appearance scope for a resolved instance occurrence.
+ * Geometry, clipping, effects, and appearance collections stay on the selected
+ * variant body; only placement and the physical instance appearance belong to
+ * this wrapper.
+ */
+export function resolveInstanceAppearanceWrapper(resolved: BaseNode): BaseNode {
+  return {
+    ...resolved,
+    components: {
+      transform: resolved.components.transform,
+      appearance: resolved.components.appearance,
+    },
+  };
 }
 
 /**

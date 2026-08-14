@@ -7,8 +7,7 @@ use skia_safe::{gpu, ClipOp, Color, Image, Matrix, Rect};
 
 use super::job::{
     ExportJob, ExportJobFailure, ExportPhase, ResourceOccurrenceCursor, ResourceOccurrenceStep,
-    RetainedResourceShape, EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP,
-    EXPORT_WALK_POPS_PER_CHUNK,
+    EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP, EXPORT_WALK_POPS_PER_CHUNK,
 };
 use super::region_resources::{EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk};
 use super::request::AcceptedExport;
@@ -585,19 +584,13 @@ impl RenderState {
                         return;
                     }
                 };
-                let retained = match node.occurrence.shape {
-                    std::borrow::Cow::Borrowed(_) => RetainedResourceShape::Source(node.source_id),
-                    std::borrow::Cow::Owned(shape) => {
-                        RetainedResourceShape::Effective(Box::new(shape))
-                    }
-                };
                 let component_text_bytes =
                     node.occurrence.component_text.map(str::len).unwrap_or(0);
                 let Some(cursor) = ResourceOccurrenceCursor::new(
                     node.source_id,
                     node.occurrence.text_source,
                     component_text_bytes,
-                    retained,
+                    node.occurrence.resources,
                     pool,
                 ) else {
                     job.failure = Some(ExportJobFailure::ResourceBytes);
@@ -681,9 +674,10 @@ impl RenderState {
                 ResourceOccurrenceStep::Complete { working_bytes } => {
                     let nid = occurrence.source_id;
                     let text_stroke = occurrence.text_stroke();
-                    let Some(shape) = occurrence.shape(pool) else {
+                    let Some(text) = occurrence.text(pool) else {
                         continue;
                     };
+                    let text_box = occurrence.text_box();
                     if let Some(working_bytes) = working_bytes {
                         if matches!(occurrence.text_source, OccurrenceTextSource::Base { .. })
                             && !job.pending_text_keys.contains(&nid)
@@ -722,7 +716,8 @@ impl RenderState {
                         if let Some(occurrence_key) =
                             crate::render::engine::text_overrides::effective_override_text_key(
                                 pool,
-                                shape,
+                                text,
+                                text_box,
                                 occurrence.text_source,
                                 text_stroke,
                             )
@@ -732,7 +727,8 @@ impl RenderState {
                                 let Some(text_job) = crate::render::engine::text_overrides::effective_override_text_job_with_working_bytes(
                                     pool,
                                     nid,
-                                    shape,
+                                    text,
+                                    text_box,
                                     occurrence.text_source,
                                     working_bytes,
                                     occurrence.component_text_bytes(),

@@ -3642,7 +3642,7 @@ fn borrowed_and_indexed_occurrence_adapters_share_layer_and_text_precedence() {
         .nested_scope(
             &pool,
             NestedOccurrenceScope {
-                instance: outer_occurrence.shape.as_ref(),
+                instance: pool.get(outer.id).unwrap(),
                 appearance_source: pool.get(outer.id).unwrap(),
                 source_id: outer.id,
                 root_id: 10,
@@ -3664,7 +3664,7 @@ fn borrowed_and_indexed_occurrence_adapters_share_layer_and_text_precedence() {
         .nested_scope(
             &pool,
             NestedOccurrenceScope {
-                instance: nested_occurrence.shape.as_ref(),
+                instance: pool.get(nested.id).unwrap(),
                 appearance_source: pool.get(nested.id).unwrap(),
                 source_id: nested.id,
                 root_id: root.id,
@@ -3685,8 +3685,10 @@ fn borrowed_and_indexed_occurrence_adapters_share_layer_and_text_precedence() {
 
     assert_eq!(borrowed_shape.opacity, 0.4, "current record wins inherited");
     assert_eq!(borrowed_shape.fills, solid_fills(0xEEAA22FF));
-    assert_eq!(indexed.shape.opacity, borrowed_shape.opacity);
-    assert_eq!(indexed.shape.fills, borrowed_shape.fills);
+    assert_eq!(
+        indexed.resources.fills(&pool),
+        Some(borrowed_shape.fills.as_slice())
+    );
     let expected_source = crate::render::text::OccurrenceTextSource::Component {
         values: crate::render::text::OccurrenceComponentValuesSource::Record {
             owner: nested.id,

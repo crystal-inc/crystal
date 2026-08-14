@@ -47,11 +47,11 @@ use crate::export::framing::ExportFraming;
 use crate::export::pdf::font_embed::PdfFontEmbedder;
 use crate::render::text::CachedText;
 use crate::scene::modifiers::Modifiers;
+use crate::scene::resource_accounting::shape_payload_bytes;
 use crate::scene::shapes_pool::ShapesPool;
 use crate::scene::shapes_pool::{SceneWalk, SceneWalkError, SceneWalkEvent, SceneWalkOptions};
 
 use super::convert::matrix_to_krilla;
-use super::effects::shape_payload_bytes;
 use super::effects::PdfEffectRasterizer;
 use super::image::{PdfImageResolver, MAX_PDF_IMAGE_WORKING_BYTES};
 use super::report::{ExportReport, PdfExportError, PdfExportFailure};

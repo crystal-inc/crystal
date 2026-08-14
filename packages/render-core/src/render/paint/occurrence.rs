@@ -1,13 +1,15 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 
+use crate::delta::generated_layout_v2::{
+    INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT,
+    INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
+    SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_STROKES,
+    SECTION_BIT_TEXT,
+};
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::{SceneWalkError, ShapeSource, SCENE_WALK_VISIT_LIMIT};
 
-use super::{
-    occurrence_text_source, ComponentValueBinding, ComponentValuesSource, OrderedOverridePhase,
-    OverrideRecordLayer, OverrideReduction,
-};
+use super::{occurrence_text_source, ComponentValuesSource, OrderedOverridePhase};
 
 type ScopeId = u32;
 const ROOT_SCOPE: ScopeId = 0;
@@ -31,8 +33,95 @@ pub(crate) struct OccurrenceScope {
     depth: u32,
 }
 
+#[derive(Clone, Copy)]
+enum ResourceFieldLocator {
+    Shape(u32),
+    Record { owner: u32, index: usize },
+}
+
+pub(crate) struct EffectiveOccurrenceResources {
+    image: ResourceFieldLocator,
+    fills: ResourceFieldLocator,
+    strokes: ResourceFieldLocator,
+    text: ResourceFieldLocator,
+    width: f32,
+    height: f32,
+}
+
+impl EffectiveOccurrenceResources {
+    fn source(id: u32, shape: &Shape) -> Self {
+        let source = ResourceFieldLocator::Shape(id);
+        Self {
+            image: source,
+            fills: source,
+            strokes: source,
+            text: source,
+            width: shape.w,
+            height: shape.h,
+        }
+    }
+
+    fn record(
+        pool: &dyn ShapeSource,
+        locator: ResourceFieldLocator,
+    ) -> Option<&crate::scene::shape::InstanceNodeOverride> {
+        let ResourceFieldLocator::Record { owner, index } = locator else {
+            return None;
+        };
+        pool.get(owner)?
+            .instance_overrides
+            .as_ref()?
+            .records
+            .get(index)
+    }
+
+    pub(crate) fn image<'a>(
+        &self,
+        pool: &'a dyn ShapeSource,
+    ) -> Option<&'a crate::scene::paint_data::ImageRef> {
+        match self.image {
+            ResourceFieldLocator::Shape(id) => pool.get(id)?.image.as_ref(),
+            locator => Self::record(pool, locator)?.image.as_ref(),
+        }
+    }
+
+    pub(crate) fn fills<'a>(
+        &self,
+        pool: &'a dyn ShapeSource,
+    ) -> Option<&'a [crate::scene::paint_data::Fill]> {
+        match self.fills {
+            ResourceFieldLocator::Shape(id) => Some(pool.get(id)?.fills.as_slice()),
+            locator => Some(Self::record(pool, locator)?.fills.as_slice()),
+        }
+    }
+
+    pub(crate) fn strokes<'a>(
+        &self,
+        pool: &'a dyn ShapeSource,
+    ) -> Option<&'a [crate::scene::paint_data::Stroke]> {
+        match self.strokes {
+            ResourceFieldLocator::Shape(id) => Some(pool.get(id)?.strokes.as_slice()),
+            locator => Some(Self::record(pool, locator)?.strokes.as_slice()),
+        }
+    }
+
+    pub(crate) fn text<'a>(
+        &self,
+        pool: &'a dyn ShapeSource,
+    ) -> Option<&'a crate::text::doc::TextData> {
+        match self.text {
+            ResourceFieldLocator::Shape(id) => pool.get(id)?.text.as_ref(),
+            locator => Self::record(pool, locator)?.text.as_ref(),
+        }
+    }
+
+    pub(crate) fn text_box(&self) -> (f32, f32) {
+        (self.width, self.height)
+    }
+}
+
 pub(crate) struct EffectiveOccurrence<'a> {
-    pub shape: Cow<'a, Shape>,
+    pub resources: EffectiveOccurrenceResources,
     pub visible: bool,
     pub variant: Option<u32>,
     pub text_source: crate::render::text::OccurrenceTextSource,
@@ -138,10 +227,10 @@ impl PayloadFieldsCursor {
     }
 
     fn advance(&mut self, pool: &dyn ShapeSource) -> Option<PayloadFieldsStep> {
-        use crate::export::pdf::{
+        use crate::scene::resource_accounting::{
             paint_payload_bytes, path_payload_header_bytes, prop_value_payload_bytes,
-            sub_path_payload_bytes, text_paragraph_payload_header_bytes,
-            text_payload_header_bytes, text_span_payload_bytes, vec_storage,
+            sub_path_payload_bytes, text_paragraph_payload_header_bytes, text_payload_header_bytes,
+            text_span_payload_bytes, vec_storage,
         };
         let fields = self.fields(pool)?;
         let (fills, strokes, effects_len, points_len, path, text, values, initial_extra) =
@@ -179,8 +268,12 @@ impl PayloadFieldsCursor {
             self.initialized = true;
             let mut bytes = initial_extra
                 .checked_add(vec_storage::<crate::scene::paint_data::Fill>(fills.len())?)?
-                .checked_add(vec_storage::<crate::scene::paint_data::Stroke>(strokes.len())?)?
-                .checked_add(vec_storage::<crate::scene::paint_data::Effect>(effects_len)?)?;
+                .checked_add(vec_storage::<crate::scene::paint_data::Stroke>(
+                    strokes.len(),
+                )?)?
+                .checked_add(vec_storage::<crate::scene::paint_data::Effect>(
+                    effects_len,
+                )?)?;
             if let Some(points_len) = points_len {
                 bytes = bytes.checked_add(vec_storage::<(f32, f32)>(points_len)?)?;
             }
@@ -255,7 +348,9 @@ impl PayloadFieldsCursor {
         if let Some(values) = values {
             if let Some((_, value)) = values.get(self.value) {
                 self.value += 1;
-                return Some(PayloadFieldsStep::Inspected(prop_value_payload_bytes(value)));
+                return Some(PayloadFieldsStep::Inspected(prop_value_payload_bytes(
+                    value,
+                )));
             }
         }
         Some(PayloadFieldsStep::Complete)
@@ -320,10 +415,9 @@ enum AdmittedOverrideLayer {
 }
 
 enum OccurrenceResolveStage {
-    Collect,
-    SourcePayload,
-    Apply,
-    Finish,
+    CollectCore,
+    ResolveReferences,
+    Payload,
 }
 
 pub(crate) enum OccurrenceResolveStep<'a> {
@@ -337,15 +431,18 @@ pub(crate) struct OccurrenceResolveCursor {
     stage: OccurrenceResolveStage,
     phase: usize,
     binding: usize,
-    pending_layer: Option<AdmittedOverrideLayer>,
     pending_payload: Option<PayloadMeasureCursor>,
     layers: Vec<AdmittedOverrideLayer>,
-    apply: usize,
-    shape: Option<Shape>,
+    payload_layer: usize,
+    source_payload_started: bool,
+    resources: Option<EffectiveOccurrenceResources>,
     values: Option<ComponentValuesSource>,
     normalized_text_source: Option<crate::render::text::OccurrenceTextSource>,
+    component_prop_refs: Option<[Option<u32>; 3]>,
+    core_visible: bool,
+    core_variant: Option<u32>,
     value: usize,
-    visible: Option<bool>,
+    property_visible: Option<bool>,
     swap: Option<u32>,
     component_text: Option<usize>,
 }
@@ -579,17 +676,20 @@ impl OccurrenceResolver {
             id,
             values: scope.as_ref().map(|scope| scope.values),
             scope,
-            stage: OccurrenceResolveStage::Collect,
+            stage: OccurrenceResolveStage::CollectCore,
             phase: 0,
             binding: 0,
-            pending_layer: None,
             pending_payload: None,
             layers: Vec::new(),
-            apply: 0,
-            shape: None,
+            payload_layer: 0,
+            source_payload_started: false,
+            resources: None,
             normalized_text_source: None,
+            component_prop_refs: None,
+            core_visible: true,
+            core_variant: None,
             value: 0,
-            visible: None,
+            property_visible: None,
             swap: None,
             component_text: None,
         }
@@ -598,10 +698,8 @@ impl OccurrenceResolver {
     fn retain_admitted_layer(
         &mut self,
         cursor: &mut OccurrenceResolveCursor,
-        bytes: usize,
+        layer: AdmittedOverrideLayer,
     ) -> Result<(), SceneWalkError> {
-        let layer = cursor.pending_layer.take().ok_or(SceneWalkError::Limit)?;
-        self.reserve_metadata(bytes)?;
         self.reserve_metadata(
             std::mem::size_of::<AdmittedOverrideLayer>() + 3 * std::mem::size_of::<usize>(),
         )?;
@@ -619,37 +717,33 @@ impl OccurrenceResolver {
         cursor: &mut OccurrenceResolveCursor,
     ) -> Result<OccurrenceResolveStep<'a>, SceneWalkError> {
         let source = pool.get(cursor.id).ok_or(SceneWalkError::Limit)?;
+        if cursor.resources.is_none() {
+            cursor.resources = Some(EffectiveOccurrenceResources::source(cursor.id, source));
+            cursor.component_prop_refs = source.component_prop_refs;
+            cursor.core_visible = source.visible;
+            cursor.core_variant = source.instance_variant;
+        }
         let Some(scope) = cursor.scope.as_ref() else {
             self.spend(1)?;
-            return Ok(OccurrenceResolveStep::Complete(Box::new(EffectiveOccurrence {
-                shape: Cow::Borrowed(source),
-                visible: source.visible,
-                variant: matches!(source.kind, Kind::Instance)
-                    .then_some(source.instance_variant)
-                    .flatten(),
-                text_source: crate::render::text::OccurrenceTextSource::Base { node: cursor.id },
-                component_text: None,
-                values: ComponentValuesSource::Shape(cursor.id),
-            })));
+            return Ok(OccurrenceResolveStep::Complete(Box::new(
+                EffectiveOccurrence {
+                    resources: cursor.resources.take().ok_or(SceneWalkError::Limit)?,
+                    visible: source.visible,
+                    variant: matches!(source.kind, Kind::Instance)
+                        .then_some(source.instance_variant)
+                        .flatten(),
+                    text_source: crate::render::text::OccurrenceTextSource::Base {
+                        node: cursor.id,
+                    },
+                    component_text: None,
+                    values: ComponentValuesSource::Shape(cursor.id),
+                },
+            )));
         };
 
-        if matches!(cursor.stage, OccurrenceResolveStage::Collect) {
-            if let Some(payload) = cursor.pending_payload.as_mut() {
-                self.spend(1)?;
-                match payload.advance(pool).ok_or(SceneWalkError::Limit)? {
-                    PayloadMeasureStep::Inspected => {
-                        return Ok(OccurrenceResolveStep::Inspected);
-                    }
-                    PayloadMeasureStep::Complete(bytes) => {
-                        cursor.pending_payload = None;
-                        self.retain_admitted_layer(cursor, bytes)?;
-                        return Ok(OccurrenceResolveStep::Inspected);
-                    }
-                }
-            }
-
+        if matches!(cursor.stage, OccurrenceResolveStage::CollectCore) {
             let Some(&phase) = OrderedOverridePhase::ALL.get(cursor.phase) else {
-                cursor.stage = OccurrenceResolveStage::SourcePayload;
+                cursor.stage = OccurrenceResolveStage::ResolveReferences;
                 return Ok(OccurrenceResolveStep::Inspected);
             };
             if phase == OrderedOverridePhase::Appearance {
@@ -657,9 +751,9 @@ impl OccurrenceResolver {
                 self.spend(1)?;
                 if let Some((root_id, mask, owner)) = scope.appearance {
                     if cursor.id == root_id {
-                        cursor.pending_layer =
-                            Some(AdmittedOverrideLayer::Appearance { owner, mask });
-                        cursor.pending_payload = Some(PayloadMeasureCursor::shape(owner));
+                        let layer = AdmittedOverrideLayer::Appearance { owner, mask };
+                        apply_resource_layer(pool, cursor, &layer)?;
+                        self.retain_admitted_layer(cursor, layer)?;
                     }
                 }
                 return Ok(OccurrenceResolveStep::Inspected);
@@ -669,11 +763,13 @@ impl OccurrenceResolver {
                 OrderedOverridePhase::Inherited | OrderedOverridePhase::Current => {
                     Some((scope.scope, cursor.id))
                 }
-                OrderedOverridePhase::Body => scope.inherited_body.and_then(
-                    |(parent_scope, source_id, root_id)| {
-                        (cursor.id == root_id).then_some((parent_scope, source_id))
-                    },
-                ),
+                OrderedOverridePhase::Body => {
+                    scope
+                        .inherited_body
+                        .and_then(|(parent_scope, source_id, root_id)| {
+                            (cursor.id == root_id).then_some((parent_scope, source_id))
+                        })
+                }
                 OrderedOverridePhase::Appearance => unreachable!(),
             };
             let binding = key
@@ -691,17 +787,15 @@ impl OccurrenceResolver {
                     OrderedOverridePhase::Appearance => false,
                 };
                 if included {
-                    cursor.pending_payload = Some(PayloadMeasureCursor::record(
-                        binding.owner,
-                        binding.index,
-                    ));
-                    cursor.pending_layer = Some(match phase {
+                    let layer = match phase {
                         OrderedOverridePhase::Body => AdmittedOverrideLayer::Body(binding),
                         OrderedOverridePhase::Inherited | OrderedOverridePhase::Current => {
                             AdmittedOverrideLayer::Normalized(binding)
                         }
                         OrderedOverridePhase::Appearance => unreachable!(),
-                    });
+                    };
+                    apply_resource_layer(pool, cursor, &layer)?;
+                    self.retain_admitted_layer(cursor, layer)?;
                 }
                 return Ok(OccurrenceResolveStep::Inspected);
             }
@@ -711,142 +805,198 @@ impl OccurrenceResolver {
             return Ok(OccurrenceResolveStep::Inspected);
         }
 
-        if matches!(cursor.stage, OccurrenceResolveStage::SourcePayload) {
-            if cursor.layers.is_empty() {
-                cursor.stage = OccurrenceResolveStage::Apply;
-                return Ok(OccurrenceResolveStep::Inspected);
-            }
-            if cursor.pending_payload.is_none() {
-                cursor.pending_payload = Some(PayloadMeasureCursor::shape(cursor.id));
-            }
-            self.spend(1)?;
-            match cursor
-                .pending_payload
-                .as_mut()
-                .and_then(|payload| payload.advance(pool))
-                .ok_or(SceneWalkError::Limit)?
-            {
-                PayloadMeasureStep::Inspected => return Ok(OccurrenceResolveStep::Inspected),
-                PayloadMeasureStep::Complete(bytes) => {
-                    cursor.pending_payload = None;
-                    self.reserve_metadata(bytes)?;
-                    cursor.stage = OccurrenceResolveStage::Apply;
-                    return Ok(OccurrenceResolveStep::Inspected);
-                }
-            }
-        }
-
-        if matches!(cursor.stage, OccurrenceResolveStage::Apply) {
-            if let Some(layer) = cursor.layers.get(cursor.apply).cloned() {
-                let values_source = cursor.values.unwrap_or(scope.values);
-                let values = indexed_values(pool, values_source);
-                let mut reduction = OverrideReduction {
-                    shape: cursor.shape.take(),
-                    values: ComponentValueBinding {
-                        source: values_source,
-                        values,
-                    },
-                    normalized_text_source: cursor.normalized_text_source,
-                };
-                match layer {
-                    AdmittedOverrideLayer::Normalized(binding) => reduction.apply_normalized(
-                        Some(source),
-                        OverrideRecordLayer {
-                            owner: binding.owner,
-                            index: binding.index,
-                            record: indexed_record(pool, &binding)?,
-                        },
-                        false,
-                    ),
-                    AdmittedOverrideLayer::Body(binding) => reduction.apply_body(
-                        Some(source),
-                        indexed_record(pool, &binding)?,
-                    ),
-                    AdmittedOverrideLayer::Appearance { owner, mask } => {
-                        let appearance = pool.get(owner).ok_or(SceneWalkError::Limit)?;
-                        reduction.apply_appearance(
-                            Some(source),
-                            mask,
-                            &appearance.fills,
-                            &appearance.strokes,
-                            &appearance.effects,
-                        );
+        if matches!(cursor.stage, OccurrenceResolveStage::ResolveReferences) {
+            let values = cursor.values.unwrap_or(scope.values);
+            let value_slice = indexed_values(pool, values);
+            let visible_definition = cursor.component_prop_refs.and_then(|refs| refs[0]);
+            let text_definition = cursor.component_prop_refs.and_then(|refs| refs[1]);
+            let swap_definition = source.component_prop_refs.and_then(|refs| refs[2]);
+            if let Some((candidate, value)) = value_slice.get(cursor.value) {
+                use crate::scene::shape::PropValue;
+                if cursor.property_visible.is_none() && Some(*candidate) == visible_definition {
+                    if let PropValue::Bool(value) = value {
+                        cursor.property_visible = Some(*value);
                     }
                 }
-                cursor.shape = reduction.shape;
-                cursor.values = Some(reduction.values.source);
-                cursor.normalized_text_source = reduction.normalized_text_source;
-                cursor.apply += 1;
+                if cursor.swap.is_none() && Some(*candidate) == swap_definition {
+                    if let PropValue::Ref(target) = value {
+                        if *target != 0 {
+                            cursor.swap = Some(*target);
+                        }
+                    }
+                }
+                if cursor.normalized_text_source.is_none()
+                    && cursor.component_text.is_none()
+                    && Some(*candidate) == text_definition
+                    && matches!(value, PropValue::Text(_))
+                {
+                    cursor.component_text = Some(cursor.value);
+                }
+                cursor.value += 1;
                 self.spend(1)?;
                 return Ok(OccurrenceResolveStep::Inspected);
             }
-            cursor.stage = OccurrenceResolveStage::Finish;
+
+            self.spend(1)?;
+            let visible = cursor.property_visible.unwrap_or(cursor.core_visible);
+            if !visible {
+                return complete_occurrence(pool, cursor, source, values, false);
+            }
+            cursor.stage = OccurrenceResolveStage::Payload;
             return Ok(OccurrenceResolveStep::Inspected);
         }
 
-        let values = cursor.values.unwrap_or(scope.values);
-        let value_slice = indexed_values(pool, values);
-        let effective = cursor.shape.as_ref().unwrap_or(source);
-        let visible_definition = effective.component_prop_refs.and_then(|refs| refs[0]);
-        let text_definition = effective.component_prop_refs.and_then(|refs| refs[1]);
-        let swap_definition = source.component_prop_refs.and_then(|refs| refs[2]);
-        if let Some((candidate, value)) = value_slice.get(cursor.value) {
-            use crate::scene::shape::PropValue;
-            if cursor.visible.is_none() && Some(*candidate) == visible_definition {
-                if let PropValue::Bool(value) = value {
-                    cursor.visible = Some(*value);
-                }
-            }
-            if cursor.swap.is_none() && Some(*candidate) == swap_definition {
-                if let PropValue::Ref(target) = value {
-                    if *target != 0 {
-                        cursor.swap = Some(*target);
+        if cursor.pending_payload.is_none() {
+            if let Some(layer) = cursor.layers.get(cursor.payload_layer) {
+                cursor.pending_payload = Some(match layer {
+                    AdmittedOverrideLayer::Normalized(binding)
+                    | AdmittedOverrideLayer::Body(binding) => {
+                        PayloadMeasureCursor::record(binding.owner, binding.index)
                     }
-                }
+                    AdmittedOverrideLayer::Appearance { owner, .. } => {
+                        PayloadMeasureCursor::shape(*owner)
+                    }
+                });
+                cursor.payload_layer += 1;
+            } else if !cursor.source_payload_started && !cursor.layers.is_empty() {
+                cursor.pending_payload = Some(PayloadMeasureCursor::shape(cursor.id));
+                cursor.source_payload_started = true;
+            } else {
+                let values = cursor.values.unwrap_or(scope.values);
+                return complete_occurrence(pool, cursor, source, values, true);
             }
-            if cursor.normalized_text_source.is_none()
-                && cursor.component_text.is_none()
-                && Some(*candidate) == text_definition
-                && matches!(value, PropValue::Text(_))
-            {
-                cursor.component_text = Some(cursor.value);
-            }
-            cursor.value += 1;
-            self.spend(1)?;
-            return Ok(OccurrenceResolveStep::Inspected);
         }
         self.spend(1)?;
-        let shape = cursor
-            .shape
-            .take()
-            .map(Cow::Owned)
-            .unwrap_or(Cow::Borrowed(source));
-        let visible = cursor.visible.unwrap_or(shape.visible);
-        let variant = matches!(shape.kind, Kind::Instance)
-            .then(|| cursor.swap.or(shape.instance_variant))
-            .flatten();
-        let component_text = cursor.component_text.and_then(|index| {
-            match &value_slice.get(index)?.1 {
-                crate::scene::shape::PropValue::Text(value) => Some(value.as_str()),
-                _ => None,
+        match cursor
+            .pending_payload
+            .as_mut()
+            .and_then(|payload| payload.advance(pool))
+            .ok_or(SceneWalkError::Limit)?
+        {
+            PayloadMeasureStep::Inspected => Ok(OccurrenceResolveStep::Inspected),
+            PayloadMeasureStep::Complete(bytes) => {
+                cursor.pending_payload = None;
+                self.reserve_metadata(bytes)?;
+                Ok(OccurrenceResolveStep::Inspected)
             }
+        }
+    }
+}
+
+fn apply_resource_layer(
+    pool: &dyn ShapeSource,
+    cursor: &mut OccurrenceResolveCursor,
+    layer: &AdmittedOverrideLayer,
+) -> Result<(), SceneWalkError> {
+    let resources = cursor.resources.as_mut().ok_or(SceneWalkError::Limit)?;
+    match layer {
+        AdmittedOverrideLayer::Normalized(binding) => {
+            let record = indexed_record(pool, binding)?;
+            let locator = ResourceFieldLocator::Record {
+                owner: binding.owner,
+                index: binding.index,
+            };
+            if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE != 0 {
+                cursor.core_visible = record.visible;
+            }
+            if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT != 0 {
+                cursor.core_variant = record.instance_variant;
+            }
+            if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_WIDTH != 0 {
+                resources.width = record.width;
+            }
+            if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT != 0 {
+                resources.height = record.height;
+            }
+            if record.section_mask & SECTION_BIT_IMAGE != 0 {
+                resources.image = locator;
+            }
+            if record.section_mask & SECTION_BIT_FILLS != 0 {
+                resources.fills = locator;
+            }
+            if record.section_mask & SECTION_BIT_STROKES != 0 {
+                resources.strokes = locator;
+            }
+            if record.section_mask & SECTION_BIT_TEXT != 0 {
+                resources.text = locator;
+                if record.text.is_some() {
+                    cursor.normalized_text_source =
+                        Some(crate::render::text::OccurrenceTextSource::Normalized {
+                            owner: binding.owner,
+                            record: u32::try_from(binding.index).unwrap_or(u32::MAX),
+                        });
+                }
+            }
+            if record.section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
+                cursor.component_prop_refs = record.component_prop_refs;
+                cursor.values = Some(ComponentValuesSource::Record {
+                    owner: binding.owner,
+                    index: binding.index,
+                });
+            }
+        }
+        AdmittedOverrideLayer::Body(binding) => {
+            let record = indexed_record(pool, binding)?;
+            let locator = ResourceFieldLocator::Record {
+                owner: binding.owner,
+                index: binding.index,
+            };
+            if record.section_mask & SECTION_BIT_FILLS != 0 {
+                resources.fills = locator;
+            }
+            if record.section_mask & SECTION_BIT_STROKES != 0 {
+                resources.strokes = locator;
+            }
+        }
+        AdmittedOverrideLayer::Appearance { owner, mask } => {
+            pool.get(*owner).ok_or(SceneWalkError::Limit)?;
+            let locator = ResourceFieldLocator::Shape(*owner);
+            if mask & SECTION_BIT_FILLS != 0 {
+                resources.fills = locator;
+            }
+            if mask & SECTION_BIT_STROKES != 0 {
+                resources.strokes = locator;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn complete_occurrence<'a>(
+    pool: &'a dyn ShapeSource,
+    cursor: &mut OccurrenceResolveCursor,
+    source: &'a Shape,
+    values: ComponentValuesSource,
+    visible: bool,
+) -> Result<OccurrenceResolveStep<'a>, SceneWalkError> {
+    let value_slice = indexed_values(pool, values);
+    let text_definition = cursor.component_prop_refs.and_then(|refs| refs[1]);
+    let component_text = cursor
+        .component_text
+        .and_then(|index| match &value_slice.get(index)?.1 {
+            crate::scene::shape::PropValue::Text(value) => Some(value.as_str()),
+            _ => None,
         });
-        let text_source = occurrence_text_source(
-            cursor.id,
-            text_definition,
-            cursor.normalized_text_source,
-            values,
-            component_text.is_some(),
-        );
-        Ok(OccurrenceResolveStep::Complete(Box::new(EffectiveOccurrence {
-            shape,
+    let text_source = occurrence_text_source(
+        cursor.id,
+        text_definition,
+        cursor.normalized_text_source,
+        values,
+        component_text.is_some(),
+    );
+    let variant = matches!(source.kind, Kind::Instance)
+        .then(|| cursor.swap.or(cursor.core_variant))
+        .flatten();
+    Ok(OccurrenceResolveStep::Complete(Box::new(
+        EffectiveOccurrence {
+            resources: cursor.resources.take().ok_or(SceneWalkError::Limit)?,
             visible,
             variant,
             text_source,
             component_text,
             values,
-        })))
-    }
+        },
+    )))
 }
 
 fn indexed_values(

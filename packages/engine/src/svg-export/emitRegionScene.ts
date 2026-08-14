@@ -1,6 +1,9 @@
 import { strokeScalarWidth } from '@repo/paint';
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { resolveEffectiveInstanceBody } from '../scene';
+import {
+  resolveEffectiveInstanceBody,
+  resolveInstanceAppearanceWrapper,
+} from '../scene';
 import { resolveInstanceTreeWithWalkControl } from '../scene/resolvedInstanceTree';
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
@@ -10,6 +13,7 @@ import {
   invertAffine,
   mapAffinePoint,
   nodeLocalAffine,
+  IDENTITY_AFFINE,
   type Affine2D,
 } from '../geometry/affine';
 import { unionBounds as unionGeometryBounds } from '../geometry/bounds';
@@ -31,6 +35,7 @@ import { SvgSceneWalkBudget, SvgSceneWalkFailure } from './walkSafety';
 interface RegionNode extends MarkupTreeNode<BaseNode> {
   readonly outcomeNodeId: string;
   readonly transform: Affine2D;
+  readonly instanceWrapper?: BaseNode;
   readonly instanceResolutionFailed: boolean;
   readonly children: () => readonly RegionNode[];
 }
@@ -49,6 +54,7 @@ export interface RegionNodeOverrides {
   readonly effectBounds: EffectBounds;
   readonly clipDescendantsOnly: true;
   readonly textOccurrence: TextGeometryOccurrence;
+  readonly omitBody?: true;
 }
 
 type EmitNodeParts = (
@@ -128,7 +134,10 @@ function resolvedInstanceRegionNode(
       : parentWorld
         ? concatAffine(invertAffine(parentWorld), target.worldAffine)
         : target.worldAffine;
-    const node = hasComponent(target.node, 'instance')
+    const resolvedInstance =
+      hasComponent(target.node, 'instance') &&
+      target.activeVariant !== undefined;
+    const node = resolvedInstance
       ? resolveEffectiveInstanceBody(target.node, target.activeVariant)
       : target.node;
     const nestedInstanceResolutionFailed =
@@ -137,6 +146,9 @@ function resolvedInstanceRegionNode(
     const regionNode: RegionNode = {
       key: virtualRegionKey(physical.id, key),
       node,
+      instanceWrapper: resolvedInstance
+        ? resolveInstanceAppearanceWrapper(target.node)
+        : undefined,
       outcomeNodeId: isRoot ? physical.id : target.sourceNode.id,
       transform,
       instanceResolutionFailed: nestedInstanceResolutionFailed,
@@ -154,6 +166,13 @@ function resolvedInstanceRegionNode(
     addTarget(target, false);
   }
   return nodes.get(tree.root.key);
+}
+
+function isRegionVisible(node: RegionNode): boolean {
+  return (
+    node.node.components.appearance.visible &&
+    (node.instanceWrapper?.components.appearance.visible ?? true)
+  );
 }
 
 function physicalRegionNode(
@@ -309,7 +328,7 @@ export function emitRegionScene(
       ordered.push(frame.node);
       frame.children =
         getExportConfig(frame.node.node).framing === 'document-region' ||
-        !frame.node.node.components.appearance.visible
+        !isRegionVisible(frame.node)
           ? []
           : frame.node.children();
       childrenByKey.set(frame.node.key, frame.children);
@@ -356,7 +375,7 @@ export function emitRegionScene(
   for (const current of ordered) {
     if (
       getExportConfig(current.node).framing === 'document-region' ||
-      !current.node.components.appearance.visible
+      !isRegionVisible(current)
     ) {
       parts.set(current.key, { prefix: '', suffix: '', visible: false });
       continue;
@@ -370,15 +389,35 @@ export function emitRegionScene(
       );
     }
     const children = childrenByKey.get(current.key) ?? [];
+    const body = emitNodeParts(current.node, {
+      transform: current.instanceWrapper ? IDENTITY_AFFINE : current.transform,
+      childCount: children.length,
+      effectBounds: inputBounds.get(current.key)!,
+      clipDescendantsOnly: true,
+      textOccurrence: { key: current.key, node: current.node },
+    });
+    const wrapper = current.instanceWrapper
+      ? emitNodeParts(current.instanceWrapper, {
+          transform: current.transform,
+          childCount: 1,
+          effectBounds: inputBounds.get(current.key)!,
+          clipDescendantsOnly: true,
+          textOccurrence: {
+            key: current.key,
+            node: current.instanceWrapper,
+          },
+          omitBody: true,
+        })
+      : undefined;
     parts.set(
       current.key,
-      emitNodeParts(current.node, {
-        transform: current.transform,
-        childCount: children.length,
-        effectBounds: inputBounds.get(current.key)!,
-        clipDescendantsOnly: true,
-        textOccurrence: { key: current.key, node: current.node },
-      }),
+      wrapper
+        ? {
+            visible: wrapper.visible && body.visible,
+            prefix: wrapper.prefix + body.prefix,
+            suffix: body.suffix + wrapper.suffix,
+          }
+        : body,
     );
     recordOutcome(current.outcomeNodeId);
   }

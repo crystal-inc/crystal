@@ -104,6 +104,7 @@ export {
 export {
   materializeInstanceCollectionOverride,
   resolveEffectiveInstanceBody,
+  resolveInstanceAppearanceWrapper,
   resolveInstanceCollectionItems,
   resolveInstanceCollectionItemsFromSource,
 } from './instanceAppearance';

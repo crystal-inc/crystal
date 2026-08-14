@@ -265,6 +265,7 @@ function emitOneNodeParts(
     };
     readonly clipDescendantsOnly?: boolean;
     readonly textOccurrence?: TextGeometryOccurrence;
+    readonly omitBody?: true;
   } = {},
 ): NodeMarkupParts {
   const appearance = node.components.appearance;
@@ -320,12 +321,14 @@ function emitOneNodeParts(
     else attrs.push(clip);
   }
 
-  const inner = emitShapeBody(
-    node,
-    overrides.textOccurrence
-      ? { ...ctx, textOccurrence: overrides.textOccurrence }
-      : ctx,
-  );
+  const inner = overrides.omitBody
+    ? ''
+    : emitShapeBody(
+        node,
+        overrides.textOccurrence
+          ? { ...ctx, textOccurrence: overrides.textOccurrence }
+          : ctx,
+      );
 
   // A leaf with an identity transform (e.g. the root) needs no group wrapper.
   if (attrs.length === 0 && childCount === 0 && !descendantClip)
