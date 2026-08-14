@@ -241,7 +241,7 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
       reason,
       state: this.state,
     }));
-    if (this.state === 'idle' || this.state === 'finished') return;
+    if (this.state === 'finished') return;
     this.finish();
   }
 

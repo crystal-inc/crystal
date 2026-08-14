@@ -34,6 +34,12 @@ import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import {
+  publishCurrentCanvasEngine,
+  type CanvasEngineResetPort,
+} from '@/features/editor/core/engine/currentCanvasEngine';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useUndoKeyboard } from '@/features/editor/core/workspace/useUndoKeyboard';
+import {
   interactionContext,
   pointer,
 } from '@test/editor/core/engine/_stateProviderInteractionDomFixtures';
@@ -53,6 +59,7 @@ afterEach(() => {
   useSelectionStore.setState({ selection: createSceneSelection() });
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
   setCurrentLocalScene(null);
+  publishCurrentCanvasEngine(null);
 });
 
 function inputValue(name: string): string {
@@ -77,6 +84,11 @@ function CreationSurfaces() {
       <PrimaryPropertiesPanel />
     </div>
   );
+}
+
+function CreationSurfacesWithUndo() {
+  useUndoKeyboard(useWorkspaceDoc());
+  return <CreationSurfaces />;
 }
 
 describe('PropertiesPanel — live authored edits', () => {
@@ -596,4 +608,81 @@ describe('PropertiesPanel — live authored edits', () => {
       );
     },
   );
+
+  it('settles a held line before keyboard undo and redoes its complete final geometry', async () => {
+    const rendered = await renderWithDoc(<CreationSurfacesWithUndo />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0]!;
+        attachSceneGraph(page.sceneGraph);
+        useActivePageStore.setState({ activePageId: page.id });
+        useViewportStore.setState({ x: 0, y: 0, scale: 1 });
+        useToolStore.getState().setSubTool('shapes', 'line');
+      },
+    });
+    const graph = rendered.doc.getPages()[0]!.sceneGraph;
+    const context = interactionContext(
+      createStateProvider(),
+      graph,
+      new WorldTransformCache(),
+      presenceProvider,
+    );
+    setCurrentLocalScene(context.localScene);
+    const handler = new CreationHandler();
+    activeHandler = handler;
+    handler.init(context);
+    const start = { x: 10, y: 10 };
+    const threshold = { x: 60, y: 80 };
+    const held = { x: 110, y: 130 };
+    const finalGeometry = canonicalLinearSegment(start, held);
+
+    act(() => {
+      handler.onPointerDown(pointer('pointerdown', start), context.canvas);
+      handler.onPointerMove(pointer('pointermove', threshold), context.canvas);
+      handler.onPointerMove(pointer('pointermove', held), context.canvas);
+    });
+    await waitFor(() => expect(graph.getAllNodes().size).toBe(1));
+    const createdId = [...graph.getAllNodes().keys()][0]!;
+    const engine: CanvasEngineResetPort = {
+      id: 'held-creation-engine',
+      beginReset: async () => {
+        await handler.onCancel(
+          'reset',
+          pointer('pointercancel', held),
+          context.canvas,
+        );
+      },
+      endReset: () => undefined,
+      settleApplied: async () => true,
+    };
+    publishCurrentCanvasEngine(engine);
+
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'z',
+          ctrlKey: true,
+          bubbles: true,
+        }),
+      );
+    });
+    await waitFor(() => expect(graph.getNode(createdId)).toBeUndefined());
+
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'z',
+          ctrlKey: true,
+          shiftKey: true,
+          bubbles: true,
+        }),
+      );
+    });
+    await waitFor(() => expect(graph.getNode(createdId)).toBeDefined());
+    expect(graph.getNode(createdId)?.components.transform).toEqual(
+      finalGeometry.transform,
+    );
+    expect(graph.getNode(createdId)?.components.points?.points).toEqual(
+      finalGeometry.points,
+    );
+  });
 });
