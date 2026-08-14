@@ -64,17 +64,13 @@ class NodeLiveEditProjection implements LiveEditProjection<
     readonly overlay?: OverlayBackend;
     readonly gestureId?: string;
     readonly kind?: GestureKind;
-    /** Publish this authored edit even when LocalScene renders its preview. */
-    readonly publishAuthoredEdit?: boolean;
   }) {
     this.presence = options.presence;
     this.localScene = options.localScene;
     this.overlay = options.overlay;
     this.gestureId = options.gestureId ?? generateId();
     this.kind = options.kind ?? 'drag';
-    const publishAuthoredEdit =
-      options.publishAuthoredEdit ?? options.overlay === 'presence';
-    this.authoredEditPublisher = publishAuthoredEdit
+    this.authoredEditPublisher = options.overlay === 'presence'
       ? createAuthoredEditProjectionPublisher(this.presence, this.gestureId)
       : null;
     devTrace('node-projection.created', () => ({
@@ -274,8 +270,6 @@ export class NodeLiveEditSession {
     readonly overlay?: OverlayBackend;
     readonly gestureId?: string;
     readonly kind?: GestureKind;
-    /** Publish this authored edit even when LocalScene renders its preview. */
-    readonly publishAuthoredEdit?: boolean;
     readonly owner?: OverlayOwner;
   }) {
     this.projection = new NodeLiveEditProjection(options);

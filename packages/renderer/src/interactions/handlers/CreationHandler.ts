@@ -9,6 +9,7 @@ import {
   findFrameAtPoint,
   nodeSceneTarget,
   type SceneGraphLike,
+  type SceneTargetKey,
 } from '@repo/engine/scene';
 import {
   canAcceptChildInGraph,
@@ -86,6 +87,7 @@ interface AuthoredCreationLifecycle {
   readonly nodeId: string;
   readonly graph: SceneGraphLike;
   readonly gesture: NodeLiveEditSession;
+  readonly selectionKeysBeforeInsertion: ReadonlySet<SceneTargetKey>;
   insertion: Promise<CanvasHistoryReceipt> | null;
   gestureReady: boolean;
   latestPatch: AuthoredGeometryPatch;
@@ -406,6 +408,9 @@ export class CreationHandler extends BaseInputHandler {
       nodeId,
       graph,
       gesture,
+      selectionKeysBeforeInsertion: new Set(
+        state.getSelection().targets.keys(),
+      ),
       insertion: null,
       gestureReady: false,
       latestPatch: initialPatch,
@@ -416,15 +421,24 @@ export class CreationHandler extends BaseInputHandler {
       `Create ${config.type}`,
       (mutationGraph) => {
         mutationGraph.addNode(authoredNode, parentId ?? undefined);
+        const currentSelection = state.getSelection();
+        const selectionIsUnchanged =
+          currentSelection.targets.size ===
+            lifecycle.selectionKeysBeforeInsertion.size &&
+          [...lifecycle.selectionKeysBeforeInsertion].every((key) =>
+            currentSelection.targets.has(key),
+          );
         if (
           interactionGeneration !== this.interactionGeneration ||
-          this.authoredCreation !== lifecycle
+          state.getGraph() !== graph ||
+          !selectionIsUnchanged
         ) {
           return;
         }
+        state.select([nodeSceneTarget(nodeId)]);
+        if (this.authoredCreation !== lifecycle) return;
         gesture.begin([nodeId]);
         lifecycle.gestureReady = true;
-        state.select([nodeSceneTarget(nodeId)]);
         gesture.preview({
           kind: 'node',
           id: nodeId,

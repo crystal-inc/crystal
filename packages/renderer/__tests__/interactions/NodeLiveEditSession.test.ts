@@ -68,46 +68,6 @@ function setup(commit?: CanvasStateProvider['commit']) {
 }
 
 describe('NodeLiveEditSession', () => {
-  it('publishes an authored edit independently of its LocalScene render backend', () => {
-    const { localScene, presence, state } = setup();
-    const session = new NodeLiveEditSession({
-      presence,
-      state,
-      localScene: localScene.forOwner(Symbol('authored-local-scene')),
-      overlay: 'localScene',
-      publishAuthoredEdit: true,
-      gestureId: 'authored-local-scene',
-      kind: 'drag',
-    });
-
-    session.begin(['rect']);
-    session.preview({
-      kind: 'node',
-      id: 'rect',
-      patch: {
-        appearance: {
-          opacity: 0.25,
-          visible: true,
-          locked: false,
-          blendMode: 'normal',
-        },
-      },
-    });
-
-    expect(presence.getLocalPresence()).toBeNull();
-    expect(getActiveAuthoredEditProjection(presence)).toMatchObject({
-      gestureId: 'authored-local-scene',
-      nodeIds: ['rect'],
-    });
-    expect(
-      getActiveAuthoredEditProjection(presence)?.overrides.get('rect')
-        ?.appearance?.opacity,
-    ).toBe(0.25);
-
-    session.cancel();
-    expect(getActiveAuthoredEditProjection(presence)).toBeNull();
-  });
-
   it('previews through an owned local scene and runs the explicit finalize once', async () => {
     const { graph, localScene, presence, state } = setup();
     const owner = localScene.forOwner(Symbol('opacity'));

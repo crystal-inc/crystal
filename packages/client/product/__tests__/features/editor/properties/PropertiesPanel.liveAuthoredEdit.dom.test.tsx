@@ -6,12 +6,12 @@ import {
 } from '@repo/engine/geometry';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
+import type { EditIntent } from '@repo/engine/operations';
 import {
   CreationHandler,
-  createAuthoredEditProjectionPublisher,
   InteractionLayer,
+  SceneLiveEditSession,
   SelectionHandler,
-  type AuthoredEditProjectionPublisher,
   type GesturePresence,
 } from '@repo/renderer';
 import { ChromeProducer } from '@repo/renderer/render-core/chrome/ChromeProducer';
@@ -46,14 +46,14 @@ import {
 import { renderWithDoc } from '../../../_test-utils';
 
 let activeInteractionLayer: InteractionLayer | null = null;
-let activePublisher: AuthoredEditProjectionPublisher | null = null;
+let activeProjectionSession: SceneLiveEditSession | null = null;
 const META = navigator.platform.startsWith('Mac') ? 'Meta' : 'Control';
 
 afterEach(() => {
   activeInteractionLayer?.destroy();
   activeInteractionLayer = null;
-  activePublisher?.clear();
-  activePublisher = null;
+  activeProjectionSession?.cancel();
+  activeProjectionSession = null;
   cleanup();
   clearLocalPresence();
   useActivePageStore.setState({ activePageId: null });
@@ -67,13 +67,94 @@ function inputValue(name: string): string {
   return (screen.getByLabelText(name) as HTMLInputElement).value;
 }
 
+function transformIntent(
+  nodeId: string,
+  field: 'x' | 'y' | 'width' | 'height' | 'rotation',
+  value: number,
+): EditIntent {
+  const target = nodeSceneTarget(nodeId);
+  switch (field) {
+    case 'x':
+      return {
+        kind: 'set-property',
+        target,
+        property: { kind: 'component-field', component: 'transform', path: ['x'] },
+        value,
+      };
+    case 'y':
+      return {
+        kind: 'set-property',
+        target,
+        property: { kind: 'component-field', component: 'transform', path: ['y'] },
+        value,
+      };
+    case 'width':
+      return {
+        kind: 'set-property',
+        target,
+        property: { kind: 'component-field', component: 'transform', path: ['width'] },
+        value,
+      };
+    case 'height':
+      return {
+        kind: 'set-property',
+        target,
+        property: { kind: 'component-field', component: 'transform', path: ['height'] },
+        value,
+      };
+    case 'rotation':
+      return {
+        kind: 'set-property',
+        target,
+        property: { kind: 'component-field', component: 'transform', path: ['rotation'] },
+        value,
+      };
+  }
+}
+
 function publishAuthoredEdit(snapshot: GesturePresence): void {
-  activePublisher?.clear();
-  activePublisher = createAuthoredEditProjectionPublisher(
-    presenceProvider,
-    snapshot.gestureId,
-  );
-  activePublisher.publish(snapshot);
+  activeProjectionSession?.cancel();
+  const intents: EditIntent[] = [];
+  for (const [nodeId, override] of snapshot.overrides) {
+    if (override.transform) {
+      for (const field of [
+        'x',
+        'y',
+        'width',
+        'height',
+        'rotation',
+      ] as const) {
+        const value = override.transform[field];
+        if (value === undefined) continue;
+        intents.push(transformIntent(nodeId, field, value));
+      }
+    }
+    if (override.cornerRadius?.cornerRadius !== undefined) {
+      intents.push({
+        kind: 'set-property',
+        target: nodeSceneTarget(nodeId),
+        property: {
+          kind: 'component-field',
+          component: 'cornerRadius',
+          path: ['cornerRadius'],
+        },
+        value: override.cornerRadius.cornerRadius,
+      });
+    }
+  }
+  const session = new SceneLiveEditSession({
+    state: createStateProvider(),
+    preview: {
+      kind: 'presence',
+      presence: presenceProvider,
+      gestureKind: snapshot.kind,
+      gestureId: snapshot.gestureId,
+      seedNodeIds: snapshot.nodeIds,
+    },
+  });
+  session.begin();
+  session.preview(intents);
+  activeProjectionSession = session;
 }
 
 function mountCanvasInput(
