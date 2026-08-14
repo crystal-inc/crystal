@@ -6,6 +6,7 @@ import type {
   VariableType,
 } from '../variables/types';
 import type {
+  AtomicPropertySourceDefinition,
   NumericPropertySourceDefinition,
   TOKEN_PROPERTY_CONTRACTS,
   TokenResolvedKind,
@@ -145,7 +146,9 @@ export type TokenResult<Value> =
 export interface PropertyTokenContract {
   readonly property: TokenPropertyTarget;
   readonly types: readonly TokenType[];
-  readonly source?: NumericPropertySourceDefinition;
+  readonly source?:
+    | NumericPropertySourceDefinition
+    | AtomicPropertySourceDefinition;
 }
 
 export interface TokenDomain {

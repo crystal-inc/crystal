@@ -5,7 +5,7 @@ import {
   type PropertySourceTokenSnapshot,
   type TokenValue,
 } from '@repo/engine/tokens';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget, ColorModifier } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations';
 import { applyEditIntents } from '../applyEditIntents';
@@ -17,10 +17,11 @@ export interface SetPropertySourceInput {
   readonly authoredSource: string | null;
   /** Propagation may supply its owner-filtered / mode-aware resolution view. */
   readonly tokenSnapshot?: PropertySourceTokenSnapshot;
+  readonly modifier?: ColorModifier;
 }
 
 /**
- * Prepare and commit one numeric Property source through the canonical edit
+ * Prepare and commit one atomic Property source through the canonical edit
  * planner. Preparation completes before any scene write, so an invalid source
  * cannot leave binding metadata or a materialized value behind.
  */
@@ -42,13 +43,24 @@ export function setPropertySource(
     },
     environment: { baseFontSize: variables.getBaseFontSize() },
     ...(currentNode ? { currentNode } : {}),
+    ...(input.modifier === undefined ? {} : { modifier: input.modifier }),
   });
   if (!prepared.ok) return prepared;
 
-  applyEditIntents(doc, mutation, {
+  const plans = applyEditIntents(doc, mutation, {
     pageId: input.pageId,
     intents: prepared.value.intents,
   });
+  if (plans.length === 0) {
+    return {
+      ok: false,
+      error: {
+        code: 'no-op',
+        propertyTarget: prepared.value.propertyTarget,
+        message: `Property '${prepared.value.propertyTarget}' is already up to date`,
+      },
+    };
+  }
   return prepared;
 }
 

@@ -354,16 +354,25 @@ export function resolveAndWriteSource(
 
   const type = expectedTypeForTarget(target) as VariableType;
   const ctx = makeEvalContext(context, new Set());
-  const res = resolveTokenSource(source, type, ctx);
-  if (res.kind !== 'Resolved') return false;
-
-  let literal = res.value;
+  const pureReference = asPureReference(source);
+  let literal: ParsedLiteral;
+  if (type === 'color' && pureReference !== null) {
+    const resolved = resolveFromContext(pureReference, context);
+    if (resolved.kind !== 'Resolved') return false;
+    const parsed = resolvedValueToParsedLiteral(resolved.value);
+    if (parsed?.type !== 'color') return false;
+    literal = parsed;
+  } else {
+    const res = resolveTokenSource(source, type, ctx);
+    if (res.kind !== 'Resolved') return false;
+    literal = res.value;
+  }
   if (modifier && literal.type === 'color') {
     const modified = applyColorModifier(literal.rgba, modifier, ctx);
     if (!modified) return false;
     literal = { type: 'color', rgba: modified };
   }
 
-  writeResolvedValue(graph, nodeId, target, literal, baseFontSize, asPureReference(source));
+  writeResolvedValue(graph, nodeId, target, literal, baseFontSize, pureReference);
   return true;
 }

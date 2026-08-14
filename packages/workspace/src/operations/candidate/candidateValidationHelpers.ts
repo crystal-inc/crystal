@@ -209,13 +209,6 @@ export function validateBindingTarget(
           `Text binding target requires a text node, received "${nodeType}"`,
         );
       }
-      if (target.field === "content") {
-        throw new CandidateSemanticError(
-          "incompatible-target",
-          index,
-          "Text-content variable bindings are not materialized by the current text model",
-        );
-      }
       return;
     case "layout":
       if (!hasLayout) {

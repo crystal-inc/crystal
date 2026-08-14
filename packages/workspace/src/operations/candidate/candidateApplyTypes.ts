@@ -92,7 +92,7 @@ export interface ValidationPlan {
 
 export type PreparedCandidateBinding =
   | {
-      readonly kind: 'numeric-property-source';
+      readonly kind: 'property-source';
       readonly source: PreparedPropertySource;
     }
   | {

@@ -53,6 +53,30 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
     },
   );
 
+  it('does not advertise color paint targets for gradients or images', () => {
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      fills: {
+        fills: [
+          {
+            referenceId: 'gradient-fill',
+            paint: { type: 'linear-gradient', stops: [], angle: 0 },
+            opacity: 1,
+            visible: true,
+          },
+          {
+            referenceId: 'image-fill',
+            paint: { type: 'image', imageHash: 'hash', scaleMode: 'fill' },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+
+    expect(compatibleTargetsForVariable(rect, 'color')).toEqual([]);
+  });
+
   it.each([
     ['dropShadow', ['color']],
     ['innerShadow', ['color']],

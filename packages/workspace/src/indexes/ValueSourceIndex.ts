@@ -147,11 +147,25 @@ export class ValueSourceIndex {
    * A source that mentions the same path twice (`{a} + {a}`) yields it once;
    * a reference-free source (`1rem`, `25 + 3`) contributes nothing.
    */
-  private referencedPaths(sources: Record<string, { source: string }>): Set<string> {
+  private referencedPaths(
+    sources: Record<
+      string,
+      {
+        source: string;
+        modifier?: { value: string; color?: string };
+      }
+    >,
+  ): Set<string> {
     const paths = new Set<string>();
     for (const entry of Object.values(sources)) {
       for (const path of findReferences(entry.source)) {
         paths.add(path);
+      }
+      if (entry.modifier !== undefined) {
+        for (const path of findReferences(entry.modifier.value)) paths.add(path);
+        if (entry.modifier.color !== undefined) {
+          for (const path of findReferences(entry.modifier.color)) paths.add(path);
+        }
       }
     }
     return paths;

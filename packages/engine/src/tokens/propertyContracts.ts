@@ -23,9 +23,14 @@ export interface NumericPropertySourceDefinition {
   };
 }
 
+export interface AtomicPropertySourceDefinition {
+  readonly kind: 'atomic';
+  readonly options?: readonly string[];
+}
+
 export interface TokenPropertyContractDefinition {
   readonly resolvedKind: TokenResolvedKind;
-  readonly source?: NumericPropertySourceDefinition;
+  readonly source?: NumericPropertySourceDefinition | AtomicPropertySourceDefinition;
 }
 
 const NUMBER_FUNCTIONS = ['reference', 'arithmetic'] as const;
@@ -58,8 +63,15 @@ const opacity = numeric({
   range: { min: 0, max: 1 },
 });
 
-const color = { resolvedKind: 'color' } as const;
-const string = { resolvedKind: 'string' } as const;
+const atomic = (
+  resolvedKind: 'color' | 'boolean' | 'string',
+  options?: readonly string[],
+): TokenPropertyContractDefinition => ({
+  resolvedKind,
+  source: { kind: 'atomic', ...(options ? { options } : {}) },
+});
+const color = atomic('color');
+const string = atomic('string');
 
 export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
   'geometry.x': signedLength,
@@ -81,7 +93,7 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
   'layout.paddingBottom': nonNegativeLength,
   'layout.paddingLeft': nonNegativeLength,
   'appearance.opacity': opacity,
-  'appearance.visible': { resolvedKind: 'boolean' },
+  'appearance.visible': atomic('boolean'),
   'fill.paint': color,
   'fill.opacity': opacity,
   'stroke.paint': color,
@@ -119,8 +131,19 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
   }),
   'text.paragraphSpacing': nonNegativeLength,
   'text.paragraphIndent': signedLength,
-  'text.textCase': string,
-  'text.textDecoration': string,
+  'text.textCase': atomic('string', [
+    'none',
+    'upper',
+    'lower',
+    'title',
+    'small-caps',
+  ]),
+  'text.textDecoration': atomic('string', [
+    'none',
+    'underline',
+    'strike',
+    'underline-strike',
+  ]),
   'text.typography': { resolvedKind: 'typography' },
   'effect.boxShadow': { resolvedKind: 'boxShadow' },
   'border.all': { resolvedKind: 'border' },

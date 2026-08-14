@@ -12,10 +12,14 @@ import { propagateValueSources, WorkspaceActionRunner } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import {
-  setNumericPropertySource,
+  setDirectPropertySource,
   setValueSource,
 } from '@/features/editor/core/operations/values';
-import { addTestSet } from '../../../_variableTestUtils';
+import {
+  addTestSet,
+  getTestVariable,
+  setTestVariable,
+} from '../../../_variableTestUtils';
 import { compatibleTokenTypesForTarget } from '@/features/editor/core/values/autocomplete/filterTokens';
 
 const cleanup: Array<() => void> = [];
@@ -24,7 +28,7 @@ afterEach(() => {
   for (const dispose of cleanup.splice(0)) dispose();
 });
 
-describe('numeric Property-source adapters', () => {
+describe('Property-source adapters', () => {
   it('keeps autocomplete, picker, apply menu, and propagation on the Width catalog', () => {
     const width = { kind: 'transform', field: 'width' } as const;
     const card = createNode('rect', {
@@ -77,29 +81,32 @@ describe('numeric Property-source adapters', () => {
   });
 
   it.each([
-    ['number', 'card.number', '2rem', { kind: 'transform', field: 'width' }],
+    ['number', 'card.number', '2rem', '3rem', { kind: 'transform', field: 'width' }],
     [
       'dimension',
       'card.dimension',
       '2em',
+      '3em',
       { kind: 'transform', field: 'height' },
     ],
-    ['spacing', 'card.spacing', '12px', { kind: 'transform', field: 'x' }],
+    ['spacing', 'card.spacing', '12px', '13px', { kind: 'transform', field: 'x' }],
     [
       'opacity',
       'card.opacity',
       '40%',
+      '50%',
       { kind: 'appearance', field: 'opacity' },
     ],
     [
       'borderRadius',
       'card.radius',
       '6px',
+      '7px',
       { kind: 'cornerRadius', field: 'all' },
     ],
   ] as const)(
     'picker, typed input, and propagation agree for %s',
-    async (type, path, source, target) => {
+    async (type, path, source, propagatedSource, target) => {
       const doc = await WorkspaceTesting.open({
         workspaceId: `property-source-adapters-${crypto.randomUUID()}`,
       });
@@ -125,9 +132,15 @@ describe('numeric Property-source adapters', () => {
       const card = createNode('rect', {
         transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
       });
-      await doc.atomic('Add card', () => page.sceneGraph.addNode(card));
+      const typedCard = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      });
+      await doc.atomic('Add cards', () => {
+        page.sceneGraph.addNode(card);
+        page.sceneGraph.addNode(typedCard);
+      });
 
-      const picker = await setNumericPropertySource({
+      const picker = await setDirectPropertySource({
         doc,
         pageId: page.id,
         sceneTarget: { kind: 'node', nodeId: card.id },
@@ -135,9 +148,14 @@ describe('numeric Property-source adapters', () => {
         text: `{${path}}`,
       });
       const typedInput = await setValueSource({
-        nodeId: card.id,
+        nodeId: typedCard.id,
         target,
         text: `{${path}}`,
+      });
+      const variable = getTestVariable(doc.variableStore, 'tokens', path)!;
+      setTestVariable(doc.variableStore, 'tokens', path, {
+        ...variable,
+        value: { type, source: propagatedSource },
       });
       const propagation = await new WorkspaceActionRunner(doc).run(
         'Propagate card size',
@@ -148,8 +166,119 @@ describe('numeric Property-source adapters', () => {
       expect(typedInput.ok).toBe(true);
       expect(propagation.ok).toBe(true);
       if (!picker.ok || !typedInput.ok || !propagation.ok) return;
-      expect(picker.data).toEqual(typedInput.data);
-      expect(propagation.value).toEqual([{ ok: true, value: picker.data }]);
+      expect(typedInput.data).toMatchObject({
+        propertyTarget: picker.data.propertyTarget,
+        authoredSource: picker.data.authoredSource,
+        resolvedValue: picker.data.resolvedValue,
+        source: picker.data.source,
+      });
+      expect(propagation.value).toHaveLength(2);
+      expect(propagation.value.every((entry) => entry.ok)).toBe(true);
+    },
+  );
+
+  it.each([
+    [
+      'boolean',
+      'atomic.visible',
+      'false',
+      'rect',
+      { kind: 'appearance-visibility' },
+      false,
+    ],
+    [
+      'string',
+      'atomic.content',
+      'Hello',
+      'text',
+      { kind: 'text', field: 'content' },
+      'Hello',
+    ],
+    [
+      'fontFamily',
+      'atomic.family',
+      'Inter',
+      'text',
+      { kind: 'text', field: 'fontFamily' },
+      'Inter',
+    ],
+    [
+      'fontWeight',
+      'atomic.weight',
+      '700',
+      'text',
+      { kind: 'text', field: 'fontWeight' },
+      700,
+    ],
+    [
+      'textCase',
+      'atomic.case',
+      'upper',
+      'text',
+      { kind: 'text', field: 'textCase' },
+      'upper',
+    ],
+    [
+      'textDecoration',
+      'atomic.decoration',
+      'underline',
+      'text',
+      { kind: 'text', field: 'textDecoration' },
+      'underline',
+    ],
+  ] as const)(
+    'picker and typed source share the canonical %s Property adapter',
+    async (type, path, source, nodeType, target, expectedValue) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: `atomic-property-source-adapters-${crypto.randomUUID()}`,
+      });
+      setCurrentDoc(doc);
+      const page = doc.getPages()[0]!;
+      const detachGraph = attachSceneGraph(page.sceneGraph);
+      cleanup.push(() => {
+        detachGraph();
+        setCurrentDoc(null);
+        void doc.destroy();
+      });
+      addTestSet(doc.variableStore, {
+        id: 'atomic',
+        name: 'Atomic',
+        variables: {
+          [path]: {
+            name: path,
+            type,
+            value: { type, source },
+          },
+        },
+      });
+      const pickerNode = createNode(nodeType);
+      const typedNode = createNode(nodeType);
+      await doc.atomic('Add atomic targets', () => {
+        page.sceneGraph.addNode(pickerNode);
+        page.sceneGraph.addNode(typedNode);
+      });
+
+      const picker = await setDirectPropertySource({
+        doc,
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: pickerNode.id },
+        target,
+        text: `{${path}}`,
+      });
+      const typed = await setValueSource({
+        nodeId: typedNode.id,
+        target,
+        text: `{${path}}`,
+      });
+
+      expect(picker).toMatchObject({
+        ok: true,
+        data: { resolvedValue: expectedValue },
+      });
+      expect(typed).toMatchObject({
+        ok: true,
+        data: { resolvedValue: expectedValue },
+      });
     },
   );
 });

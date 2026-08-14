@@ -384,6 +384,17 @@ export function compileTokenTypeRegistry(
           `Property contract '${property}' has no executable numeric source policy`,
         );
       }
+      if (
+        (resolvedKind === 'color' ||
+          resolvedKind === 'boolean' ||
+          resolvedKind === 'string') &&
+        contract.source?.kind !== 'atomic'
+      ) {
+        fail(
+          definition.type,
+          `Property contract '${property}' has no executable atomic source policy`,
+        );
+      }
     }
 
     if (definition.standard) {

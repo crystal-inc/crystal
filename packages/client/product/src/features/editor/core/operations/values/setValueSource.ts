@@ -43,7 +43,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import type { OperationResult } from '@repo/workspace/operations';
 import { setPropertySource as setWorkspacePropertySource } from '@repo/workspace';
 import {
-  isNumericPropertySourceTarget,
+  isPropertySourceTarget,
   type PreparedPropertySource,
   type PropertySourceSceneTarget,
 } from '@repo/engine/tokens';
@@ -63,7 +63,7 @@ interface ResolveEnv {
   baseFontSize: number;
 }
 
-export interface SetNumericPropertySourceInput {
+export interface SetDirectPropertySourceInput {
   readonly doc: WorkspaceDoc;
   readonly pageId: string;
   readonly sceneTarget: PropertySourceSceneTarget;
@@ -71,16 +71,16 @@ export interface SetNumericPropertySourceInput {
   readonly text: string | null;
 }
 
-/** Route every numeric Property through the workspace-owned edit. */
-export async function setNumericPropertySource(
-  input: SetNumericPropertySourceInput,
+/** Route every direct atomic Property through the workspace-owned edit. */
+export async function setDirectPropertySource(
+  input: SetDirectPropertySourceInput,
 ): Promise<OperationResult<PreparedPropertySource>> {
-  if (!isNumericPropertySourceTarget(input.target)) {
+  if (!isPropertySourceTarget(input.target)) {
     return {
       ok: false,
       error: {
         code: 'unsupported-property-source',
-        message: 'This Property has no numeric source contract',
+        message: 'This Property has no executable source contract',
       },
     };
   }
@@ -233,8 +233,8 @@ export async function setValueSource(
   }
   const graph = requireGraph();
   if (
-    isNumericPropertySourceTarget(input.target) &&
-    ownsNumericTargetCollection(graph, input.nodeId, input.target)
+    isPropertySourceTarget(input.target) &&
+    ownsDirectTargetCollection(graph, input.nodeId, input.target)
   ) {
     const pageId = resolveScenePageId(
       doc,
@@ -250,7 +250,7 @@ export async function setValueSource(
         },
       };
     }
-    return setNumericPropertySource({
+    return setDirectPropertySource({
       doc,
       pageId,
       sceneTarget: { kind: 'node', nodeId: input.nodeId },
@@ -273,7 +273,7 @@ export async function setValueSource(
  * virtual instance layer. Direct nodes (and all scalar Properties) use the
  * canonical Property contract immediately.
  */
-function ownsNumericTargetCollection(
+function ownsDirectTargetCollection(
   graph: ReturnType<typeof requireGraph>,
   nodeId: string,
   target: BindingTarget,

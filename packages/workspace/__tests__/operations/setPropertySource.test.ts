@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
+import { readPlainText, setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { parseVariableId } from '@repo/engine/variables';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
@@ -7,6 +8,159 @@ import { setPropertySource } from '../../src/operations/values/setPropertySource
 import { propagateValueSources } from '../../src/operations/values/propagateValueSources';
 
 describe('setPropertySource', () => {
+  it('keeps Color initial apply and propagation identical with Token and Property modifiers', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'atomic-color-modifier-propagation',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const runner = new WorkspaceActionRunner(doc);
+      const first = createTestNode('rect');
+      first.id = 'first';
+      const second = createTestNode('rect');
+      second.id = 'second';
+      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      const tokenId = parseVariableId('brand-token');
+      const token = (source: string) => ({
+        id: tokenId,
+        setId: 'tokens',
+        path: 'brand.value',
+        name: 'brand.value',
+        type: 'color' as const,
+        value: {
+          type: 'color' as const,
+          source,
+          modifier: { type: 'alpha' as const, value: '0.4', space: 'srgb' as const },
+        },
+      });
+      const propertyModifier = {
+        type: 'lighten' as const,
+        value: '0.1',
+        space: 'lch' as const,
+      };
+      doc.variableStore.setVariable('tokens', tokenId, token('#ff0000ff'));
+      await doc.atomic('Add color targets', () => {
+        graph.addNode(first);
+        graph.addNode(second);
+      });
+
+      await runner.run('Bind first color', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: first.id },
+          bindingTarget: {
+            kind: 'fill',
+            fillKey: 'fill-1',
+            field: 'paint',
+            itemIndex: 0,
+          },
+          authoredSource: '{brand.value}',
+          modifier: propertyModifier,
+        }),
+      );
+      const propagated = await runner.run('Update brand color', (mutation) => {
+        mutation.variables().setVariable('tokens', tokenId, token('#0000ffff'));
+        return propagateValueSources(doc, mutation, new Set(['brand.value']));
+      });
+      const fresh = await runner.run('Bind second color', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: second.id },
+          bindingTarget: {
+            kind: 'fill',
+            fillKey: 'fill-1',
+            field: 'paint',
+            itemIndex: 0,
+          },
+          authoredSource: '{brand.value}',
+          modifier: propertyModifier,
+        }),
+      );
+
+      expect(propagated.ok && propagated.value).toMatchObject([{ ok: true }]);
+      expect(fresh.ok && fresh.value.ok).toBe(true);
+      expect(graph.getNode(first.id)?.components.fills?.fills[0]?.paint).toEqual(
+        graph.getNode(second.id)?.components.fills?.fills[0]?.paint,
+      );
+      expect(
+        graph.getNode(first.id)?.components.valueSources?.sources[
+          'fill:fill-1:paint'
+        ],
+      ).toEqual({ source: '{brand.value}', modifier: propertyModifier });
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('owns direct text content through bind, propagation, detach, undo, and redo', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'atomic-string-content-lifecycle',
+    });
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    const runner = new WorkspaceActionRunner(doc);
+    const text = createTestNode('text');
+    text.id = 'copy';
+    setPlainTextOnYFragment(text.components.text!.doc, 'Before');
+    doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+    const tokenId = parseVariableId('copy-token');
+    doc.variableStore.setVariable('tokens', tokenId, {
+      id: tokenId,
+      setId: 'tokens',
+      path: 'copy.value',
+      name: 'copy.value',
+      type: 'string',
+      value: { type: 'string', source: 'First' },
+    });
+    await doc.atomic('Add text', () => graph.addNode(text));
+
+    const bind = await runner.run('Bind copy', (mutation) =>
+      setPropertySource(doc, mutation, {
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: text.id },
+        bindingTarget: { kind: 'text', field: 'content' },
+        authoredSource: '{copy.value}',
+      }),
+    );
+    expect(bind.ok && bind.value.ok).toBe(true);
+    expect(readPlainText(graph.getNode(text.id)?.components.text?.doc)).toBe('First');
+    expect(graph.getNode(text.id)?.components.valueSources?.sources['text:content']).toEqual({
+      source: '{copy.value}',
+    });
+
+    const update = await runner.run('Update copy', (mutation) => {
+      mutation.variables().setVariable('tokens', tokenId, {
+        id: tokenId,
+        setId: 'tokens',
+        path: 'copy.value',
+        name: 'copy.value',
+        type: 'string',
+        value: { type: 'string', source: 'Second' },
+      });
+      return propagateValueSources(doc, mutation, new Set(['copy.value']));
+    });
+    expect(update.ok && update.value).toMatchObject([{ ok: true }]);
+    expect(readPlainText(graph.getNode(text.id)?.components.text?.doc)).toBe('Second');
+
+    const detach = await runner.run('Detach copy', (mutation) =>
+      setPropertySource(doc, mutation, {
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: text.id },
+        bindingTarget: { kind: 'text', field: 'content' },
+        authoredSource: null,
+      }),
+    );
+    expect(detach.ok && detach.value.ok).toBe(true);
+    expect(graph.getNode(text.id)?.components.valueSources).toBeUndefined();
+    await doc.undo.undoAsync();
+    expect(graph.getNode(text.id)?.components.valueSources?.sources['text:content']).toEqual({
+      source: '{copy.value}',
+    });
+    await doc.undo.redoAsync();
+    expect(graph.getNode(text.id)?.components.valueSources).toBeUndefined();
+    await doc.destroy();
+  });
   it('atomically stores Sizing source plus Width/Height values and supports undo/redo', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'sizing-property-source-lifecycle',
