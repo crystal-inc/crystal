@@ -8,10 +8,13 @@
  * the chrome only this surface has.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { TOKEN_DOMAIN, type TokenCompositeField } from '@repo/engine/tokens';
+import { createNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { VariablesSpace } from '@/features/variables/space';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { renderWithDoc } from '../../_test-utils';
 import { setTestVariable } from '../../_variableTestUtils';
 
@@ -74,6 +77,25 @@ function seedOneSet(doc: WorkspaceDoc) {
     name: 'text.case',
     type: 'textCase',
     value: { type: 'textCase', source: 'upper' },
+  });
+}
+
+/** Two Sets and one Theme Group whose two Themes grant them oppositely. */
+function seedThemedSets(doc: WorkspaceDoc) {
+  seedOneSet(doc);
+  doc.variableStore.addSet({ id: 'brand', name: 'brand', variables: {} });
+  doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+  doc.themeStore.createTheme({
+    id: 'light',
+    name: 'Light',
+    groupId: 'scheme',
+    sets: [{ setId: 'core', status: 'enabled' }],
+  });
+  doc.themeStore.createTheme({
+    id: 'dark',
+    name: 'Dark',
+    groupId: 'scheme',
+    sets: [{ setId: 'brand', status: 'enabled' }],
   });
 }
 
@@ -147,6 +169,153 @@ describe('advanced Token manager — Token Set commands', () => {
     }
     // And the copy becomes the Set the workbench is showing.
     expect(screen.getByRole('button', { name: 'core copy' })).toBeTruthy();
+  });
+});
+
+describe('advanced Token manager — Set status, Themes and apply', () => {
+  /**
+   * §10.2: "The same status semantics and actions are available in the basic
+   * panel and advanced manager", and "manually changing any Set status clears
+   * active Themes". The status control here reads and writes canonical Theme
+   * resolution — no local status state, no second precedence rule.
+   */
+  it('clears the active Theme when a Set status is changed by hand', async () => {
+    const { user, doc } = await renderManager(seedThemedSets);
+
+    doc.themeStore.selectTheme('scheme', 'light');
+    await waitFor(() =>
+      expect(doc.themeStore.getActiveThemes().size).toBe(1),
+    );
+
+    await user.click(
+      screen.getAllByRole('button', { name: /^Set status:/ })[0]!,
+    );
+
+    await waitFor(() => expect(doc.themeStore.getActiveThemes().size).toBe(0));
+  });
+
+  /**
+   * §10.2: a status change "propagates affected bindings" — which is the half
+   * only the canonical Workspace command performs. Two Sets define the same
+   * path; disabling the later one has to hand the path back to the earlier one
+   * AND re-materialize every layer bound to it, in the same action.
+   */
+  it('re-resolves bound layers when a Set status is changed by hand', async () => {
+    const { user, doc } = await renderManager((workspace) => {
+      workspace.variableStore.addSet({
+        id: 'core',
+        name: 'core',
+        variables: {},
+      });
+      workspace.variableStore.addSet({
+        id: 'brand',
+        name: 'brand',
+        variables: {},
+      });
+      setTestVariable(workspace.variableStore, 'core', 'size.card', {
+        name: 'size.card',
+        type: 'sizing',
+        value: { type: 'sizing', source: '102' },
+      });
+      setTestVariable(workspace.variableStore, 'brand', 'size.card', {
+        name: 'size.card',
+        type: 'sizing',
+        value: { type: 'sizing', source: '200' },
+      });
+    });
+
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    page.sceneGraph.addNode(rect);
+    act(() => {
+      useSelectionStore.getState().select({ kind: 'node', nodeId: rect.id });
+    });
+
+    // `brand` is later in the cascade, so its Token is the one that binds.
+    await user.click(
+      screen.getByRole('button', { name: 'brand' }),
+    );
+    await user.click(await screen.findByRole('button', { name: /^card/ }));
+    await waitFor(() =>
+      expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
+        200,
+      ),
+    );
+
+    // Disabling `brand` hands `size.card` back to `core` — and the bound layer
+    // has to follow in the same action.
+    const brandStatus = screen
+      .getAllByRole('button', { name: /^Set status:/ })
+      .at(-1)!;
+    await user.click(brandStatus);
+
+    await waitFor(() =>
+      expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
+        102,
+      ),
+    );
+  });
+
+  /**
+   * §10.3: selecting a Theme replaces only the active Theme in its group and
+   * updates the effective Set statuses. The manager's own header drives it.
+   */
+  it('selects a Theme from its header, through the canonical command', async () => {
+    const { user, doc } = await renderManager(seedThemedSets);
+
+    await user.click(screen.getByRole('button', { name: /No theme/ }));
+    await user.click(await screen.findByRole('button', { name: /^✓?\s*Dark$/ }));
+
+    await waitFor(() =>
+      expect(doc.themeStore.getActiveThemes()).toEqual(
+        new Map([['scheme', 'dark']]),
+      ),
+    );
+    // The Theme's own Set selection is what the document now reads.
+    expect(doc.variableStore.getSetStatus('core')).toBe('disabled');
+    expect(doc.variableStore.getSetStatus('brand')).toBe('enabled');
+  });
+
+  /**
+   * §10.4/§7: applying a Token from a row writes a canonical Property source
+   * and the materialized value — the same command the basic panel drives.
+   */
+  it('applies a Token to the canvas selection from a Token row', async () => {
+    const { user, doc } = await renderManager((workspace) => {
+      workspace.variableStore.addSet({
+        id: 'core',
+        name: 'core',
+        variables: {},
+      });
+      setTestVariable(workspace.variableStore, 'core', 'size.card', {
+        name: 'size.card',
+        type: 'sizing',
+        value: { type: 'sizing', source: '102' },
+      });
+    });
+
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    page.sceneGraph.addNode(rect);
+    act(() => {
+      useSelectionStore.getState().select({ kind: 'node', nodeId: rect.id });
+    });
+
+    await user.click(await screen.findByRole('button', { name: /^card/ }));
+
+    await waitFor(() => {
+      const stored = page.sceneGraph.getNode(rect.id);
+      expect(stored?.components.valueSources?.sources).toMatchObject({
+        'transform:width': { source: '{size.card}' },
+      });
+      expect(stored?.components.transform.width).toBe(102);
+    });
   });
 });
 
