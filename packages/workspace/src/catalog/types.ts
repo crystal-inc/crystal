@@ -35,6 +35,11 @@ export interface Team {
  * caller holding a stale id (a Team removed by another client, a restored
  * link), not an exceptional condition. The union is total — `MissingTeam` is
  * the only way the write can be refused, because the id is the only input.
+ *
+ * A row an implementation cannot DECODE is `MissingTeam` too, deliberately
+ * rather than a reason of its own: listing already omits such a row, so it is
+ * absent from every Team a caller could offer, and no consumer could act on
+ * the distinction — the choice simply is not available either way.
  */
 export type SetCurrentTeamResult =
   | { readonly ok: true; readonly team: Team }
