@@ -14,7 +14,7 @@ it.prop([
       sceneTarget: { kind: 'node', nodeId: 'card' },
       bindingTarget: { kind: 'transform', field: 'width' },
       authoredSource: `${amount}${unit}`,
-      tokenSnapshot: { values: new Map() },
+      tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
       environment: { baseFontSize },
     });
 
@@ -63,6 +63,7 @@ it.prop([
             },
           ],
         ]),
+        enabledPaths: new Set(['type.body']),
       },
       environment: { baseFontSize: 16 },
       currentNode: node,
@@ -122,6 +123,7 @@ it.prop([fc.integer({ min: 0, max: 100 }), fc.integer({ min: 0, max: 100 })])(
           ],
           ['alias', { type: 'color', source: '{base}' }],
         ]),
+        enabledPaths: new Set(['base', 'alias']),
       },
       environment: { baseFontSize: 16 },
       currentNode: node,

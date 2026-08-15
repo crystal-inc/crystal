@@ -366,7 +366,9 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     resources.variablePaths.map(({ path }) => path),
   );
   const availableVariables = new Map<string, Variable>();
+  const directlyBindablePaths = new Set<string>();
   const createdVariables = new Map<string, Variable>();
+  const resolutionSnapshot = store.getResolutionSnapshot();
   for (const { setId, path } of resources.variablePaths) {
     const variable = resources.variablesByKey.get(variableKey(setId, path))!;
     if (availableVariables.has(path)) {
@@ -377,6 +379,12 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
       );
     }
     availableVariables.set(path, variable);
+    if (
+      resolutionSnapshot.enabledPaths.has(path) &&
+      resolutionSnapshot.flatContext.get(path)?.setId === setId
+    ) {
+      directlyBindablePaths.add(path);
+    }
   }
   const createdCollections = new Set<string>();
   const createdModes = new Set<string>();
@@ -983,6 +991,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
                   entry.value,
                 ]),
               ),
+              enabledPaths: directlyBindablePaths,
             },
             environment: { baseFontSize: store.getBaseFontSize() },
             currentNode: target,
@@ -1089,6 +1098,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         createdPaths.add(key);
         availablePaths.add(path);
         availableVariables.set(path, definition);
+        directlyBindablePaths.add(path);
         createdVariables.set(key, definition);
         operationNativeIds.push([setId]);
         break;

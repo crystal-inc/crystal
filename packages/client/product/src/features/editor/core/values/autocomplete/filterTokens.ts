@@ -31,6 +31,7 @@ export function filterVariables(
   options: {
     query?: string;
     compatibleTypes?: VariableType[];
+    allowedPaths?: ReadonlySet<string>;
     excludePath?: string;
     limit?: number;
   },
@@ -42,6 +43,7 @@ export function filterVariables(
     for (const variable of set.variables.values()) {
       const path = variable.path ?? variable.name;
       if (path === options.excludePath) continue;
+      if (options.allowedPaths && !options.allowedPaths.has(path)) continue;
       if (
         options.compatibleTypes &&
         !options.compatibleTypes.includes(variable.type)

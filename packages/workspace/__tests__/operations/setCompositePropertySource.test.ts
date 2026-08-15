@@ -442,6 +442,7 @@ describe('setPropertySource composite lifecycle', () => {
                   },
                 ],
               ]),
+              enabledPaths: new Set(['border.invalid']),
             },
           }),
       );
@@ -647,6 +648,7 @@ describe('setPropertySource composite lifecycle', () => {
                 },
               ],
             ]),
+            enabledPaths: new Set(['shadow.orphan']),
           },
         }),
       );

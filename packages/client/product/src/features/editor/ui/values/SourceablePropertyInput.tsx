@@ -385,6 +385,7 @@ export function SourceablePropertyInput({
             onFocus={seedDraftOnFocus}
             variableType={variableType}
             compatibleTypes={[...compatibleTypes]}
+            directBindingOnly
             ariaLabel={inputAriaLabel}
             placeholder={mixed ? 'Mixed' : undefined}
             // The wrapper is the flex child of `Input.Root` — it must grow/shrink

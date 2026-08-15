@@ -42,13 +42,15 @@ export function setPropertySource(
     components: doc.componentIndex,
     target: input.sceneTarget,
   })?.node;
+  const tokenSnapshot = input.tokenSnapshot ?? {
+    values: tokenValues(variables.getFlatContext()),
+    enabledPaths: variables.getEnabledPaths(),
+  };
   const prepared = preparePropertySource({
     sceneTarget: input.sceneTarget,
     bindingTarget: input.bindingTarget,
     authoredSource: input.authoredSource,
-    tokenSnapshot: input.tokenSnapshot ?? {
-      values: tokenValues(variables.getFlatContext()),
-    },
+    tokenSnapshot,
     environment: { baseFontSize: variables.getBaseFontSize() },
     ...(currentNode ? { currentNode } : {}),
     ...(input.modifier === undefined ? {} : { modifier: input.modifier }),

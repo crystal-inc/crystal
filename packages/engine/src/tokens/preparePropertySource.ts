@@ -63,6 +63,8 @@ export type PropertySourceSceneTarget = SceneTarget;
 
 export interface PropertySourceTokenSnapshot {
   readonly values: ReadonlyMap<string, TokenValue>;
+  /** Effective Token paths that may be used by a direct Property source. */
+  readonly enabledPaths: ReadonlySet<string>;
 }
 
 export interface PropertySourceEnvironment {
@@ -197,6 +199,18 @@ function preparePropertySourceWithTypes(
       contract.property,
       'missing-reference',
       `Token '${missingDependency}' does not exist`,
+    );
+  }
+  const referenceOnlyDependency = sourceDependencies.find(
+    (path) =>
+      input.tokenSnapshot.values.has(path) &&
+      !input.tokenSnapshot.enabledPaths.has(path),
+  );
+  if (referenceOnlyDependency !== undefined) {
+    return failure(
+      contract.property,
+      'reference-only',
+      `Token '${referenceOnlyDependency}' belongs to a reference-only Set`,
     );
   }
   const incompatibleDependency = sourceDependencies.find((path) => {

@@ -24,7 +24,8 @@ src/
 │   └── WorkspacePage.ts      — per-page wrapper (owns one SceneGraph)
 │
 ├── indexes/                  — cross-page lookup indexes, kept in sync via NodeLifecycleHooks
-│   ├── ValueSourceIndex.ts   — referenced source path → BoundNodeRef[]
+│   ├── ValueSourceIndex.ts   — referenced source path → exact ConsumerAddress[]
+│   ├── PropertySourceDiagnostics.ts — runtime invalid-binding state by ConsumerAddress
 │   └── ComponentRegistry.ts  — componentSet ids per page
 │
 ├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract consumed by @repo/ai (WorkspaceSurface, events, reads, awareness, actions, plus event/snapshot/view shapes)
@@ -80,17 +81,17 @@ A cold doc gets a default `Page 1` and zero Token Sets. The first Token authored
 
 Barrel exports from `./src/index.ts`:
 
-| Export | Purpose |
-| --- | --- |
-| `WorkspaceDoc`, `WorkspaceDocOptions`, `workspaceDbName(id)`, `WorkspacePage` | document composition |
-| `ValueSourceIndex`, `BoundNodeRef`, `ComponentRegistry` | cross-page indexes |
-| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)` | labeled undo and atomic writes |
-| `Persistence` | IndexedDB persistence |
-| `createLocalWorkspaceCatalog`, `WorkspaceCatalog` | product workspace metadata and visits |
-| `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet` | native snapshot hydration and variable-set resource mapping |
-| `setPropertySource`, `propagateValueSources`, `propagateAllValueSources` | atomic Property-source apply/detach and indexed re-evaluation |
-| candidate-operation parsers, applicators, placement binders, commit contracts, and producers | validated generator-to-workspace contract |
-| `createPostInsertEditCaptureSession`, `parsePostInsertEditBatch`, `POST_INSERT_EDIT_BATCH_CONTRACT_HASH` | consented, bounded post-insert edit summaries |
+| Export                                                                                                   | Purpose                                                                                   |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `WorkspaceDoc`, `WorkspaceDocOptions`, `workspaceDbName(id)`, `WorkspacePage`                            | document composition                                                                      |
+| `ValueSourceIndex`, `ConsumerAddress`, `PropertySourceDiagnostics`, `ComponentRegistry`                  | cross-page source ownership, runtime diagnostics, and component indexes                   |
+| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`                                                    | labeled undo and atomic writes                                                            |
+| `Persistence`                                                                                            | IndexedDB persistence                                                                     |
+| `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                                        | product workspace metadata and visits                                                     |
+| `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet`                  | native snapshot hydration and variable-set resource mapping                               |
+| `createToken`, `setPropertySource`, `propagateValueSources`, `propagateAllValueSources`                  | lazy first-Token creation, atomic Property-source apply/detach, and indexed re-evaluation |
+| candidate-operation parsers, applicators, placement binders, commit contracts, and producers             | validated generator-to-workspace contract                                                 |
+| `createPostInsertEditCaptureSession`, `parsePostInsertEditBatch`, `POST_INSERT_EDIT_BATCH_CONTRACT_HASH` | consented, bounded post-insert edit summaries                                             |
 
 `candidate-place` is the only authority mode that can execute the
 `placeCandidateRoot` operation. Placement is not a parallel mutation path: it
@@ -261,7 +262,7 @@ Apps/web's `atomicWithPreSelectionSnapshot` is a thin specialization of this —
 
 Kept in sync via per-page `NodeLifecycleHooks` (hook contract defined in `@repo/engine/scene`):
 
-- **`ValueSourceIndex`** — `referenced source path → BoundNodeRef[]`. A node's `valueSources` entries each hold a source string; the index keys off every path the source references (`findReferences`), so an expression like `{a} * {b}` registers under both. Used by `propagateValueSources` and rename-with-consumers. Maintains a reverse index `pageId:nodeId → Set<path>` so `onNodeRemoved` is O(k) instead of O(all paths).
+- **`ValueSourceIndex`** — `referenced source path → ConsumerAddress[]`, where each address preserves page, direct-node or instance-override ownership, and the exact binding target. A source is indexed under every referenced path, so `{a} * {b}` registers under both. Exact consumer keys back propagation, diagnostics, and rename-with-consumers; a bounded `page + owner node → Set<consumerKey>` reverse lookup keeps removal O(k) instead of scanning all paths.
 - **`ComponentRegistry`** — `pageId → Set<componentSetId>`. Used by renderer
   scene-geometry projection and component operations.
 

@@ -65,8 +65,23 @@ function AutocompleteHarness() {
       onTextChange={setText}
       onCommit={() => {}}
       compatibleTypes={['sizing']}
-      variableType="sizing"
-      ariaLabel="Token source"
+      variableType='sizing'
+      ariaLabel='Token source'
+    />
+  );
+}
+
+function PropertyAutocompleteHarness() {
+  const [text, setText] = useState('');
+  return (
+    <ValueSourceInput
+      text={text}
+      onTextChange={setText}
+      onCommit={() => {}}
+      compatibleTypes={['sizing']}
+      variableType='sizing'
+      directBindingOnly
+      ariaLabel='Property source'
     />
   );
 }
@@ -115,5 +130,21 @@ describe('Token Set status availability', () => {
       'reference.token',
     ]);
     expect([...doc.variableStore.getEnabledPaths()]).toEqual(['enabled.token']);
+  });
+
+  it('offers only enabled winners in direct Property autocomplete', async () => {
+    const { user } = await renderWithDoc(<PropertyAutocompleteHarness />, {
+      setup: seedStatuses,
+    });
+
+    const input = screen.getByRole('textbox', { name: 'Property source' });
+    await user.click(input);
+    await user.type(input, '{{');
+
+    expect(await screen.findByText('enabled.token')).toBeTruthy();
+    expect(screen.queryByText('reference.token')).toBeNull();
+    expect(screen.queryByText('cascade.token')).toBeNull();
+    expect(screen.queryByText('shadowed.token')).toBeNull();
+    expect(screen.queryByText('disabled.token')).toBeNull();
   });
 });
