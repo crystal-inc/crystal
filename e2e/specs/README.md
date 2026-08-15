@@ -38,7 +38,8 @@ Frame has its own sticky-size creation contract:
 | `CMN-CREATE-005 — a fresh click creates the baseline 100 × 100 frame`                        | a frame click starts at the session baseline size                      |
 | `FRAME-DEF-001 — a preset size survives deselection and becomes the next click-created size` | a chosen frame size remains the click default after clearing selection |
 
-Frame also has one web-only held-pointer capture journey:
+Frame also has a held-pointer capture journey, on the two profiles that observe
+the document itself — web and macOS embedded:
 
 | test                                                                                  | what it checks                                                                                                                                                   |
 | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |

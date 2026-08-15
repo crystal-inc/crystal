@@ -426,15 +426,21 @@ export class SelectionHandler extends BaseInputHandler {
     // shared counter and its window are untouched — but that counter advances
     // on every PRESS, and a press that was cancelled or became a drag is
     // exactly the one this guard refuses to call a click. Reading the count
-    // loosely is what keeps those presses from consuming the pair, and what
-    // makes a third rapid click hold the child instead of bouncing back out to
-    // the parent.
+    // loosely is what keeps those presses from consuming the pair.
     //
     // It also requires the parent to ALREADY hold the selection, which is what
     // a first click leaves behind — by this guard, or by the ordinary drill
     // that bubbles to a group or an instance root. Without it an Alt press,
     // which bypasses to the child and still advances the counter, would leave
     // the very next ordinary click looking like the second half of a pair.
+    //
+    // Together those two say that entering the child ENDS the pair: the child
+    // now holds the selection, so a third click is an ordinary click on a
+    // covering child again and takes the parent, and a fourth enters once more.
+    // Alternating is the rule applied consistently rather than a special case —
+    // every ordinary click takes the parent, including one that lands on the
+    // child it just entered, which is also how the selection box behaves.
+    // Pinned by "hands a third click back to the parent".
     if (
       this.clickCount >= 2 &&
       guarded?.guardedChild != null &&
