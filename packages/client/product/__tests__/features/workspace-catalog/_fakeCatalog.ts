@@ -2,7 +2,6 @@ import { vi } from 'vitest';
 import type {
   LocalIdentity,
   Project,
-  SetCurrentTeamResult,
   Team,
   TeamId,
   UserId,
@@ -14,12 +13,7 @@ import type {
 export const fakeUserId = 'test-user' as UserId;
 export const fakeTeamId = 'test-team' as TeamId;
 
-interface FakeCatalogOptions {
-  /** Extra Teams beside the Default one, in listing order. */
-  extraTeams?: readonly { id: string; name: string }[];
-}
-
-export function createFakeWorkspaceCatalog(options: FakeCatalogOptions = {}) {
+export function createFakeWorkspaceCatalog() {
   const identity: LocalIdentity = { userId: fakeUserId };
   const team: Team = {
     id: fakeTeamId,
@@ -28,19 +22,6 @@ export function createFakeWorkspaceCatalog(options: FakeCatalogOptions = {}) {
     createdAt: 1,
     updatedAt: 1,
   };
-  // A real switching contract: the fake holds the same current-Team pointer the
-  // local adapter persists, so a test that switches observes the switch.
-  const teams: Team[] = [
-    team,
-    ...(options.extraTeams ?? []).map(({ id, name }, index) => ({
-      id: id as TeamId,
-      name,
-      createdBy: fakeUserId,
-      createdAt: 2 + index,
-      updatedAt: 2 + index,
-    })),
-  ];
-  let currentTeamId: TeamId = team.id;
   const workspaces: Workspace[] = [];
   const catalog: WorkspaceCatalog = {
     previews: {
@@ -57,16 +38,7 @@ export function createFakeWorkspaceCatalog(options: FakeCatalogOptions = {}) {
       subscribe: vi.fn(() => () => undefined),
     },
     getLocalIdentity: vi.fn(async () => identity),
-    getCurrentTeam: vi.fn(
-      async () => teams.find(({ id }) => id === currentTeamId) ?? team,
-    ),
-    listTeams: vi.fn(async (): Promise<readonly Team[]> => teams),
-    setCurrentTeam: vi.fn(async (teamId): Promise<SetCurrentTeamResult> => {
-      const found = teams.find(({ id }) => id === teamId);
-      if (!found) return { ok: false, reason: 'MissingTeam', teamId };
-      currentTeamId = found.id;
-      return { ok: true, team: found };
-    }),
+    getCurrentTeam: vi.fn(async () => team),
     listProjects: vi.fn(async (): Promise<readonly Project[]> => []),
     listWorkspaces: vi.fn(async (): Promise<readonly WorkspaceSummary[]> => []),
     createProject: vi.fn(async () => undefined as never),

@@ -4,7 +4,6 @@ import { useOrderedSets } from '@/features/editor/core/variables';
 import { useVariableListActions } from '../shared/hooks';
 import { EditVariableModal } from '../shared/components/EditVariableModal';
 import { ListView } from './views/ListView';
-import { TeamSelector } from './views/TeamSelector';
 import { ThemesSection } from './views/ThemesSection';
 import { TokenSetsSection } from './views/TokenSetsSection';
 
@@ -19,10 +18,9 @@ interface VariablesViewProps {
  * The default Tokens surface: the left editor panel, composed top-to-bottom
  * along the domain hierarchy —
  *
- *   1. Team          — which Team's workspace is open (document-owned Tokens)
- *   2. Themes        — the active Theme per Theme Group, plus Theme CRUD
- *   3. Token Sets    — canonical cascade order, slash tree, status, reorder
- *   4. Tokens        — the selected Set, grouped by concrete registry type
+ *   1. Themes        — the active Theme per Theme Group, plus Theme CRUD
+ *   2. Token Sets    — canonical cascade order, slash tree, status, reorder
+ *   3. Tokens        — the selected Set, grouped by concrete registry type
  *
  * Every section drives the SAME canonical Store commands the advanced manager
  * uses, and every control is an existing primitive: this surface owns
@@ -85,8 +83,6 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
           <X size={14} />
         </button>
       </header>
-
-      <TeamSelector />
 
       <ThemesSection />
 

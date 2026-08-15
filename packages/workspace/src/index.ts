@@ -33,7 +33,6 @@ export type {
   ProjectWorkspaceQuery,
   RecentWorkspaceQuery,
   RenameWorkspaceInput,
-  SetCurrentTeamResult,
   Team,
   TeamId,
   ThumbnailReference,

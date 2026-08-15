@@ -54,12 +54,7 @@ export function applyBootstrap(
 ): void {
   ydoc.transact(() => {
     roots.identity.set(IDENTITY_USER_ID, bootstrap.userId);
-    // SEED, never reset. Bootstrap runs on every open, and the current Team is
-    // mutable state now — rewriting it here would silently undo the user's
-    // choice on the next reload.
-    if (typeof roots.identity.get(IDENTITY_CURRENT_TEAM_ID) !== 'string') {
-      roots.identity.set(IDENTITY_CURRENT_TEAM_ID, bootstrap.team.id);
-    }
+    roots.identity.set(IDENTITY_CURRENT_TEAM_ID, bootstrap.team.id);
     if (!roots.teams.has(bootstrap.team.id)) {
       roots.teams.set(
         bootstrap.team.id,
@@ -75,11 +70,6 @@ export function readIdentity(identity: Y.Map<unknown>): LocalIdentity {
     throw new Error('Local workspace catalog identity is missing');
   }
   return { userId: value as UserId };
-}
-
-/** Point the local identity at `teamId`. The caller owns the transaction. */
-export function writeCurrentTeamId(identity: Y.Map<unknown>, teamId: TeamId): void {
-  identity.set(IDENTITY_CURRENT_TEAM_ID, teamId);
 }
 
 export function readCurrentTeamId(identity: Y.Map<unknown>): TeamId {

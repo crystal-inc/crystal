@@ -87,7 +87,7 @@ Barrel exports from `./src/index.ts`:
 | `ValueSourceIndex`, `ConsumerAddress`, `PropertySourceDiagnostics`, `ComponentRegistry`                  | cross-page source ownership, runtime diagnostics, and component indexes                   |
 | `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`                                                    | labeled undo and atomic writes                                                            |
 | `Persistence`                                                                                            | IndexedDB persistence                                                                     |
-| `createLocalWorkspaceCatalog`, `WorkspaceCatalog`, `SetCurrentTeamResult`                                | product workspace metadata, visits, and the Team-in-context selection contract            |
+| `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                                        | product workspace metadata and visits                                                     |
 | `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet`                  | native snapshot hydration and variable-set resource mapping                               |
 | `createToken`, `setPropertySource`, `propagateValueSources`, `propagateAllValueSources`                  | lazy first-Token creation, atomic Property-source apply/detach, and indexed re-evaluation |
 | candidate-operation parsers, applicators, placement binders, commit contracts, and producers             | validated generator-to-workspace contract                                                 |

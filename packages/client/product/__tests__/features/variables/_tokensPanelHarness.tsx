@@ -37,15 +37,11 @@ interface RenderTokensPanelOptions {
   setup?: (doc: WorkspaceDoc) => void | Promise<void>;
   /** Omit the catalog acquisition to exercise the degraded editor path. */
   withCatalog?: boolean;
-  /** Extra Teams beside the Default one, for the Team selector. */
-  extraTeams?: readonly { id: string; name: string }[];
 }
 
 export async function renderTokensPanel(options: RenderTokensPanelOptions = {}) {
-  const { withCatalog = true, setup, extraTeams } = options;
-  const { catalog } = createFakeWorkspaceCatalog(
-    extraTeams ? { extraTeams } : {},
-  );
+  const { withCatalog = true, setup } = options;
+  const { catalog } = createFakeWorkspaceCatalog();
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -70,5 +66,5 @@ export async function renderTokensPanel(options: RenderTokensPanelOptions = {}) 
     setup ? { setup } : {},
   );
 
-  return { ...handle, catalog };
+  return handle;
 }
