@@ -131,11 +131,8 @@ export function useVariableActions() {
         }),
 
       setVariable: (setId: string | null, path: string, variable: Variable) =>
-        transact('Edit variable', (store, mutation) => {
-          const variableId =
-            variable.id ??
-            (setId === null ? undefined : findVariableId(store, setId, path)) ??
-            createVariableId();
+        transact('Edit variable', (_store, mutation) => {
+          const variableId = variable.id ?? createVariableId();
           const created = createWorkspaceToken(mutation, {
             selectedSetId: setId,
             tokenId: variableId,

@@ -174,6 +174,40 @@ describe('useVariableDraft', () => {
     expect(result.current.name).toBe('message');
   });
 
+  it('fails closed when a same-path owner appears before the Product create action', async () => {
+    const { doc, wrapper } = await setup((workspace) => {
+      setTestVariable(workspace.variableStore, SET_ID, 'message', {
+        name: 'message',
+        type: 'string',
+        value: { type: 'string', source: 'existing owner' },
+      });
+    });
+    const { result } = renderHook(() => useVariableActions(), { wrapper });
+    const baselineUndoDepth = doc.undo.undoStackLength;
+
+    let outcome: Awaited<ReturnType<typeof result.current.setVariable>> | undefined;
+    await act(async () => {
+      outcome = await result.current.setVariable(SET_ID, 'message', {
+        name: 'message',
+        type: 'string',
+        value: { type: 'string', source: 'late create' },
+      });
+    });
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: {
+        code: 'create-token-failed',
+        cause: { reason: 'VariableNameConflict' },
+      },
+    });
+    expect(getTestVariable(doc.variableStore, SET_ID, 'message')?.value).toEqual({
+      type: 'string',
+      source: 'existing owner',
+    });
+    expect(doc.undo.undoStackLength).toBe(baselineUndoDepth);
+  });
+
   // Re-targeting at runtime is a REMOUNT with a fresh init (the modal is keyed on
   // its target — reset-with-key), so seeding is verified by MOUNTING with each
   // init, which is exactly the path a remount takes.
