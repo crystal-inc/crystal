@@ -74,7 +74,7 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
   // is a REMOUNT, not an in-place mutation: the call site keys this modal on its
   // target, so `useVariableDraft` re-seeds from `init` on its own (React's
   // reset-with-key pattern — no effect choreography). See VariablesView /
-  // VariableManager.
+  // VariablesWorkbench.
 
   async function handleSave() {
     const result = await save();

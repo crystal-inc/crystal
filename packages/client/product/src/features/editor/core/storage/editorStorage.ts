@@ -21,7 +21,6 @@ export const EDITOR_STORAGE_KEYS = {
   sidebarCollapsed: 'panelsCollapsed',
   inspectorWidth: 'panel:inspector:width',
   inspectorCollapsed: 'panel:inspector:collapsed',
-  variablesSurface: 'variablesSurface',
   workSpaceWidth: 'panel:workSpace:width',
   workSpaceCollapsed: 'panel:workSpace:collapsed',
   canvasPreferences: 'canvasPreferences',

@@ -105,22 +105,6 @@ vi.mock('@/features/variables/mode-switcher/components/ModeSwitcher', () => ({
   ModeSwitcher: () => null,
 }));
 
-vi.mock('@/features/variables/manager/components/VariableManager', () => ({
-  VariableManager: () => null,
-}));
-
-vi.mock(
-  '@/features/variables/manager/hooks/useVariableManagerVisibility',
-  () => ({
-    VariableManagerVisibilityProvider: ({
-      children,
-    }: {
-      children: React.ReactNode;
-    }) => children,
-    useVariableManagerVisibilityValue: () => ({}),
-  }),
-);
-
 afterEach(() => {
   cleanup();
   localStorage.clear();

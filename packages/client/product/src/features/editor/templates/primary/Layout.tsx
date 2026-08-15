@@ -44,11 +44,6 @@ import {
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
 import { ModeSwitcher } from '@/features/variables/mode-switcher/components/ModeSwitcher';
-import { VariableManager } from '@/features/variables/manager/components/VariableManager';
-import {
-  VariableManagerVisibilityProvider,
-  useVariableManagerVisibilityValue,
-} from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { VariablesSpace } from '@/features/variables/space';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
@@ -143,20 +138,14 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   );
 }
 
-/** Inner component — only mounts after the doc is ready. Wraps the editor
- *  with `VariableManagerVisibilityProvider` so BOTH the sidebar and the
- *  inspector can trigger the manager open/close — without this lift, only the
- *  sidebar could open it. The `<VariableManager />` renders here once (a
- *  portal-mounted dialog, position independent of its render parent). */
+/** Inner component — only mounts after the doc is ready. The advanced Token
+ *  manager is the DOCKED workbench rendered inside the workspace panel below
+ *  (§10.5), so nothing floating is mounted here. */
 function PrimaryEditor({ back, forward }: NavigationActions) {
-  const visibility = useVariableManagerVisibilityValue();
   return (
-    <VariableManagerVisibilityProvider value={visibility}>
-      <PrimaryNavProvider>
-        <PrimaryEditorBody back={back} forward={forward} />
-        <VariableManager />
-      </PrimaryNavProvider>
-    </VariableManagerVisibilityProvider>
+    <PrimaryNavProvider>
+      <PrimaryEditorBody back={back} forward={forward} />
+    </PrimaryNavProvider>
   );
 }
 

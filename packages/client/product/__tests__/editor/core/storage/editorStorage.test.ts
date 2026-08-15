@@ -51,9 +51,9 @@ describe('editorStorage', () => {
   });
 
   it('namespaces every key under the `editor:` prefix', () => {
-    editorStorage.set(EDITOR_STORAGE_KEYS.variablesSurface, 'manager');
-    expect(mock.store.has('editor:variablesSurface')).toBe(true);
-    expect(mock.store.has('variablesSurface')).toBe(false);
+    editorStorage.set(EDITOR_STORAGE_KEYS.sidebarView, 'variables');
+    expect(mock.store.has('editor:sidebarView')).toBe(true);
+    expect(mock.store.has('sidebarView')).toBe(false);
   });
 
   it('stores the canvas accessibility preference under its exact key', () => {
