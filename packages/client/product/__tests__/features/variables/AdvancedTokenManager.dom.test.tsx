@@ -134,6 +134,23 @@ describe('advanced Token manager — the shared registry catalog', () => {
     // The type chooser is one flat registry Select — no general→specialize step.
     expect(within(dialog).getByLabelText('Type')).toBeTruthy();
   });
+
+  /**
+   * §10.5 leaves ONE basic and ONE advanced surface. CRY-102 moved the basic
+   * panel's copy to the Token vocabulary and deliberately left the manager's to
+   * this ticket, so until now the nav read "Variables", the panel it opened read
+   * "Tokens", and the advanced surface read "Variables" again — one product
+   * speaking two vocabularies for one domain.
+   */
+  it('speaks the Token vocabulary, like the basic panel', async () => {
+    await renderManager();
+
+    expect(screen.getByText('Tokens')).toBeTruthy();
+    expect(screen.queryByText('Variables')).toBeNull();
+    expect(
+      screen.getByRole('searchbox', { name: 'Search Tokens' }),
+    ).toBeTruthy();
+  });
 });
 
 describe('advanced Token manager — Token Set commands', () => {

@@ -21,7 +21,7 @@ export function VariablesListToolbar({
   onDeleteAllUnused,
   onShowEmptyGroupsChange,
 }: VariablesListToolbarProps) {
-  const unusedLabel = `${unusedCount} unused variable${unusedCount === 1 ? '' : 's'}`;
+  const unusedLabel = `${unusedCount} unused Token${unusedCount === 1 ? '' : 's'}`;
 
   return (
     <div className='flex shrink-0 items-center gap-1 border-b border-[var(--panel-separator)] px-3 py-2'>
@@ -34,9 +34,9 @@ export function VariablesListToolbar({
         <input
           type='search'
           name='variables-workbench-search'
-          aria-label='Search variables'
+          aria-label='Search Tokens'
           autoComplete='off'
-          placeholder='Search variables…'
+          placeholder='Search Tokens…'
           onChange={(event) => onSearchQueryChange(event.target.value)}
           className='flex-1 bg-transparent text-label text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]'
         />

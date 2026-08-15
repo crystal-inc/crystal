@@ -65,14 +65,14 @@ export function VariablesWorkbenchHeader({
       style={{ background: surfaceBackground }}
     >
       <span className='flex-1 text-title font-medium text-[var(--foreground)]'>
-        Variables
+        Tokens
       </span>
 
       <ModeSelector />
       <BaseFontSizeInput />
       {activeSetId ? (
         <VariablesToolbarButton
-          title='Bulk remap — replace paths across the active set'
+          title='Bulk remap — replace paths across the active Set'
           onClick={onBulkRemap}
         >
           <Replace aria-hidden='true' size={14} />

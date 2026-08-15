@@ -29,7 +29,7 @@ describe('<VariablesSpace>', () => {
     await renderSpace();
 
     expect(
-      screen.getByRole('searchbox', { name: 'Search variables' }),
+      screen.getByRole('searchbox', { name: 'Search Tokens' }),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Import' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Export' })).toBeTruthy();
@@ -70,12 +70,12 @@ describe('<VariablesSpace>', () => {
   it('uses one opaque app surface behind the header and split panes', async () => {
     await renderSpace();
 
-    const title = screen.getByText('Variables');
+    const title = screen.getByText('Tokens');
     const root = title.parentElement?.parentElement;
     const header = title.parentElement;
     const sets = screen.getByText('Sets').parentElement?.parentElement;
     const detail = screen.getByRole('searchbox', {
-      name: 'Search variables',
+      name: 'Search Tokens',
     }).parentElement?.parentElement?.parentElement;
 
     for (const surface of [root, header, sets, detail]) {
