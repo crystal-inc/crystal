@@ -683,6 +683,25 @@ describe('SelectionHandler — a guarded press that never completes as a click',
     expect(s.selectedIds).toEqual(new Set(['group']));
   });
 
+  it('hands a third click back to the parent, and a fourth to the child again', async () => {
+    const s = setup();
+
+    await click(s, PRESS.full);
+    expect(s.selectedIds).toEqual(new Set(['frame']));
+    await click(s, PRESS.full);
+    expect(s.selectedIds).toEqual(new Set(['full']));
+
+    // Entering the child ends the pair. The next press is an ORDINARY click on
+    // a covering child again, and every ordinary click takes the parent —
+    // including the one that lands on the child it just entered. That is the
+    // same rule the selection box obeys, not an exception to it.
+    await click(s, PRESS.full);
+    expect(s.selectedIds).toEqual(new Set(['frame']));
+
+    await click(s, PRESS.full);
+    expect(s.selectedIds).toEqual(new Set(['full']));
+  });
+
   it('re-arms the guard after an abandoned second press', async () => {
     const s = setup();
     await click(s, PRESS.full);

@@ -1,6 +1,6 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import { hasMod } from '@repo/shared';
-import { useKeyDown } from '@repo/shared/react';
+import { useKeyDown, useMountEffect } from '@repo/shared/react';
 import { useCallback, useRef } from 'react';
 import { isTypingInInput } from '@/shared/utils/keyboard';
 import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
@@ -26,6 +26,16 @@ export function useUndoKeyboard(doc: WorkspaceDoc): void {
    * intact: one `beginReset` per `endReset`, never interleaved.
    */
   const historyChain = useRef<Promise<void>>(Promise.resolve());
+  /**
+   * A queue outlives the keydown listener that filled it, so the links still
+   * waiting when this unmounts would run against a torn-down engine and
+   * document — a page switch or a closed workspace is exactly when a burst of
+   * presses is still draining.
+   */
+  const detached = useRef(false);
+  useMountEffect(() => () => {
+    detached.current = true;
+  });
   const runAfterInteractionSettlement = useCallback(
     (action: () => Promise<void>) => {
       const engine = getCurrentCanvasEngine();
@@ -38,6 +48,7 @@ export function useUndoKeyboard(doc: WorkspaceDoc): void {
 
       historyChain.current = historyChain.current
         .then(async () => {
+          if (detached.current) return;
           try {
             await engine.beginReset();
             await action();
