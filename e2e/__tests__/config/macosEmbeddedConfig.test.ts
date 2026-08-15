@@ -22,6 +22,7 @@ import {
 
 const EMBEDDED_EDITOR_SPECS = [
   "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts",
+  "specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts",
   "specs/editor/creation/create-arrow.e2e.ts",
   "specs/editor/creation/create-ellipse.e2e.ts",
   "specs/editor/creation/create-frame.e2e.ts",
