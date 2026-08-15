@@ -44,6 +44,7 @@ import {
   type LocalOrigin,
 } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
+import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
 import {
   assertCurrentWorkspaceSchemaVersion,
   WorkspaceSchemaVersionError,
@@ -236,6 +237,7 @@ export class WorkspaceDoc {
   private stripEntriesCache: readonly PageStripEntry[] | null = null;
   private orderedPagesCache: readonly WorkspacePage[] | null = null;
   private stripCacheCleanup: Array<() => void> = [];
+  private undoDiagnosticsCleanup: (() => void) | null = null;
   private roots: WorkspaceRoots | null = null;
   private get yMeta(): Y.Map<unknown> {
     return this.requireRoots().meta;
@@ -1002,6 +1004,10 @@ export class WorkspaceDoc {
       );
     }
     this.editingSessionsObserver = null;
+    if (this.undoDiagnosticsCleanup) {
+      await attempt(this.undoDiagnosticsCleanup);
+      this.undoDiagnosticsCleanup = null;
+    }
     await attempt(() => this._undo?.destroy());
     this._undo = null;
     await attempt(() => this._variableStore?.destroy());
@@ -1033,8 +1039,8 @@ export class WorkspaceDoc {
   // --- Internals ---
 
   /**
-   * Seeds meta + a default page + a default `global` variable set if (and
-   * only if) the underlying Y.Doc is empty. Idempotent — no-op when pages
+   * Seeds meta + a default page if (and only if) the underlying Y.Doc is
+   * empty. Token Sets stay empty until the first Token is authored. Idempotent — no-op when pages
    * or meta already exist. Implemented by `seedFreshWorkspace` in
    * `./seedWorkspace`; this wrapper keeps the destroyed-guard + threads the
    * bound roots.
@@ -1144,6 +1150,9 @@ export class WorkspaceDoc {
       this.ySetStatuses,
       this,
     );
+    this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
+      reconcileAllPropertySourceDiagnostics(this);
+    });
     this.runtimeInitialized = true;
   }
 

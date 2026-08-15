@@ -81,9 +81,13 @@ export {
   type CreateImportedWorkspaceResult,
 } from './createImportedWorkspace';
 export {
+  createToken,
   propagateValueSources,
   propagateAllValueSources,
   renameVariableWithConsumers,
   setPropertySource,
+  type CreateTokenFailure,
+  type CreateTokenInput,
+  type CreateTokenResult,
   type SetPropertySourceInput,
 } from './values';

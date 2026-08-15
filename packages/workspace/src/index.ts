@@ -149,11 +149,15 @@ export {
 export { resolveSetInstancePropertyIntent } from './operations/resolveSetInstancePropertyIntent';
 export * from './snapshots';
 export {
+  createToken,
   propagateValueSources,
   propagateAllValueSources,
   setPropertySource,
   renameVariableWithConsumers,
   renameVariablesWithConsumersBatch,
+  type CreateTokenFailure,
+  type CreateTokenInput,
+  type CreateTokenResult,
   type VariableConsumersBatchRenameInput,
   type VariableConsumersBatchRenameResult,
   type SetPropertySourceInput,

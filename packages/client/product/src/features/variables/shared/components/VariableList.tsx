@@ -144,8 +144,20 @@ export function VariableList({
 
   if (!setId || !set) {
     return (
-      <div className="flex items-center justify-center flex-1 text-label text-[var(--foreground-muted)]">
-        No variable sets
+      <div className="flex flex-col items-center justify-center flex-1 gap-2 text-label text-[var(--foreground-muted)]">
+        <span>No variable sets</span>
+        {!hideEmptyStateAdd && onCreateVariable && (
+          <button
+            type="button"
+            onClick={(event) =>
+              onCreateVariable('color', anchorBesideTrigger(event.currentTarget))
+            }
+            className="flex items-center gap-1 px-3 py-1.5 hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
+          >
+            <Plus size={12} />
+            Add Variable
+          </button>
+        )}
       </div>
     );
   }

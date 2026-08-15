@@ -1,5 +1,6 @@
-import { ChevronDown, GripVertical } from '@repo/ui-kit/icons';
+import { GripVertical } from '@repo/ui-kit/icons';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
+import { ContextMenu } from '@repo/ui-kit/overlays';
 import type { SetStatus } from '@/features/editor/core/variables';
 
 interface SetRowProps {
@@ -38,21 +39,21 @@ interface SetRowProps {
  * User-facing labels for the three set statuses. Designer-friendly terms
  * that describe the behaviour rather than internal state:
  *
- *   Active   — tokens in this set are used on the canvas
- *   Library  — tokens exist as a reference source for OTHER sets but
+ *   Enabled        — tokens in this set are used on the canvas
+ *   Reference only — tokens exist as a reference source for OTHER sets but
  *              aren't applied directly (e.g. a primitives palette)
- *   Off      — set is ignored entirely
+ *   Disabled       — set is ignored entirely
  */
 const STATUS_LABEL: Record<SetStatus, string> = {
-  enabled: 'Active',
-  source: 'Library',
-  disabled: 'Off',
+  enabled: 'Enabled',
+  'reference-only': 'Reference only',
+  disabled: 'Disabled',
 };
 
 const STATUS_TITLE: Record<SetStatus, string> = {
-  enabled: 'Active — tokens in this set are used on the canvas',
-  source: "Library — tokens are available for other sets to reference, but aren't applied to the canvas directly",
-  disabled: 'Off — this set is ignored completely',
+  enabled: 'Enabled — tokens in this set are used on the canvas',
+  'reference-only': "Reference only — tokens are available for other sets to reference, but aren't applied to the canvas directly",
+  disabled: 'Disabled — this set is ignored completely',
 };
 
 interface StatusIndicatorProps {
@@ -61,10 +62,8 @@ interface StatusIndicatorProps {
 }
 
 /**
- * Inline status dropdown — shows the current status label (`Active` /
- * `Reference` / `Inactive`) and opens a native list on click so users can
- * pick any of the three explicitly. Uses a styled `<select>` so keyboard
- * navigation + accessibility come for free.
+ * Inline status control. A normal click toggles Enabled / Disabled; the
+ * deliberate Reference-only state lives in the control's context menu.
  *
  * `onChange` is optional; when omitted the label renders as a read-only
  * pill (useful for previews).
@@ -76,7 +75,7 @@ function StatusIndicator({ status, onChange }: StatusIndicatorProps) {
   const tone =
     status === 'enabled'
       ? 'text-[var(--primary)] bg-transparent'
-      : status === 'source'
+      : status === 'reference-only'
         ? 'border border-[var(--foreground-muted)] text-[var(--foreground-muted)] bg-transparent'
         : 'border border-[var(--panel-separator)] text-[var(--foreground-muted)] opacity-60 bg-transparent';
 
@@ -88,27 +87,35 @@ function StatusIndicator({ status, onChange }: StatusIndicatorProps) {
     );
   }
 
+  const toggled = status === 'enabled' ? 'disabled' : 'enabled';
   return (
-    <span
-      className={`relative ${base} ${tone} cursor-pointer`}
-      title={STATUS_TITLE[status]}
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <span>{STATUS_LABEL[status]}</span>
-      <ChevronDown size={9} strokeWidth={2.5} />
-      <select
-        value={status}
-        onChange={(e) => onChange(e.target.value as SetStatus)}
-        onClick={(e) => e.stopPropagation()}
-        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-        aria-label="Set status"
-      >
-        <option value="enabled">Active — used on canvas</option>
-        <option value="source">Library — reference only</option>
-        <option value="disabled">Off — ignored</option>
-      </select>
-    </span>
+    <div onContextMenu={(event) => event.stopPropagation()}>
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <button
+            type="button"
+            className={`${base} ${tone} cursor-pointer`}
+            title={STATUS_TITLE[status]}
+            aria-label={`Set status: ${STATUS_LABEL[status]}`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onChange(toggled);
+            }}
+          >
+            {STATUS_LABEL[status]}
+          </button>
+        </ContextMenu.Trigger>
+        <ContextMenu.Content>
+          <ContextMenu.Item
+            disabled={status === 'reference-only'}
+            onSelect={() => onChange('reference-only')}
+          >
+            Reference only
+          </ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu>
+    </div>
   );
 }
 

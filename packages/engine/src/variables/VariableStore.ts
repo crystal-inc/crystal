@@ -16,6 +16,7 @@ import * as Y from 'yjs';
 import type {
   ResolvedValue,
   SetStatus,
+  TokenSetStatus,
   Variable,
   VariableCollection,
   VariableBatchRenameMove,
@@ -51,6 +52,7 @@ import type {
   VariableModeUpdateResult,
   VariableNameConflictState,
   VariableSetCreateResult,
+  VariableSetReorderResult,
   VariableSetUpdateResult,
 } from './conflicts';
 import type {
@@ -353,8 +355,8 @@ export class VariableStore {
     removeSet(this.internals, id);
   }
 
-  reorderSets(newOrder: readonly string[]): void {
-    reorderSets(this.internals, newOrder);
+  reorderSets(newOrder: readonly string[]): VariableSetReorderResult {
+    return reorderSets(this.internals, newOrder);
   }
 
   getSetStatus(id: string): SetStatus {
@@ -363,6 +365,15 @@ export class VariableStore {
 
   setSetStatus(id: string, status: SetStatus): void {
     setSetStatus(this.internals, id, status);
+  }
+
+  getTokenSetStatus(id: string): TokenSetStatus {
+    const status = this.getSetStatus(id);
+    return status === 'source' ? 'reference-only' : status;
+  }
+
+  setTokenSetStatus(id: string, status: TokenSetStatus): void {
+    this.setSetStatus(id, status === 'reference-only' ? 'source' : status);
   }
 
   // --- Variables inside a set ---

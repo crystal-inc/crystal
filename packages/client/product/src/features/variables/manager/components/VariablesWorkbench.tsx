@@ -117,7 +117,7 @@ export function VariablesWorkbench({
   ]);
 
   const showEditModal =
-    (actions.creatingType !== null && activeSetId !== null) ||
+    actions.creatingType !== null ||
     (actions.editingPath !== null &&
       actions.editingVariableId !== null &&
       actions.editingSetId !== null);
@@ -180,7 +180,7 @@ export function VariablesWorkbench({
         </div>
       </div>
 
-      {showEditModal && modalSetId ? (
+      {showEditModal ? (
         <EditVariableModal
           key={JSON.stringify(
             actions.editingVariableId !== null
@@ -198,6 +198,7 @@ export function VariablesWorkbench({
           editPath={actions.editingPath}
           defaultType={actions.creatingType}
           onClose={actions.handleCloseEdit}
+          onCreatedInSet={setActiveSetId}
           anchor={actions.anchor ?? undefined}
         />
       ) : null}

@@ -53,18 +53,19 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 }
 
 interface EditVariableModalProps {
-  setId: string;
+  setId: string | null;
   editSetId: string | null;
   editVariableId: VariableId | null;
   editPath: string | null;
   defaultType: VariableType | null;
   onClose: () => void;
+  onCreatedInSet?: (setId: string) => void;
   /** Trigger-relative point to open beside (Floating UI flips/shifts/sizes it
    *  fully on-screen). Omit → a near-top fallback point. */
   anchor?: { x: number; y: number };
 }
 
-export function EditVariableModal({ setId, editSetId, editVariableId, editPath, defaultType, onClose, anchor }: EditVariableModalProps) {
+export function EditVariableModal({ setId, editSetId, editVariableId, editPath, defaultType, onClose, onCreatedInSet, anchor }: EditVariableModalProps) {
   // All create/edit form logic lives in the shared `useVariableDraft` hook so
   // the panel + the manager drive the SAME funnel/value/scope/validation/save
   // behavior. The modal owns only chrome: overlay positioning, the rendered
@@ -112,6 +113,7 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
 
   async function handleSave() {
     const result = await save();
+    if (result.setId) onCreatedInSet?.(result.setId);
     if (!result.conflict && !result.error) onClose();
   }
 

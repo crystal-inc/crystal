@@ -18,15 +18,14 @@ import { renderWithDoc } from '../../_test-utils';
 import { getTestVariable, setTestVariable } from '../../_variableTestUtils';
 
 /**
- * The active set the view picks is the FIRST set in the store — the seeded
- * `global` set a fresh doc cold-boots with (its id is a random `set-<uuid>`).
- * We capture that real id during setup so assertions read the same set the
- * view renders, then seed a token into it.
+ * The active set the view picks is the FIRST set in the store. Fresh documents
+ * intentionally have no Sets, so this fixture creates one explicitly.
  */
 let activeSetId = '';
 
 function seedSet(doc: WorkspaceDoc) {
-  activeSetId = doc.variableStore.getSets().keys().next().value ?? '';
+  activeSetId = 'variables-view-set';
+  doc.variableStore.addSet({ id: activeSetId, name: 'Tokens', variables: {} });
   setTestVariable(doc.variableStore, activeSetId, 'color.brand', {
     name: 'color.brand',
     type: 'color',
@@ -151,19 +150,31 @@ describe('VariablesView — in-sidebar card + beside-panel edit popup', () => {
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('disables "New variable" when the workspace has no variable set (avoids a silent no-op)', async () => {
-    // Every set deleted → activeSetId is null → the create modal is gated on it,
-    // so a live button would set creatingType and then render nothing.
-    await renderWithDoc(<VariablesView onClose={vi.fn()} onPopOut={vi.fn()} />, {
-      setup: (doc) => {
-        for (const id of [...doc.variableStore.getSets().keys()]) {
-          doc.variableStore.removeSet(id);
-        }
-      },
-    });
+  it('creates the first Token with a lazy Global Set from an empty document', async () => {
+    const { user, doc } = await renderWithDoc(
+      <VariablesView onClose={vi.fn()} onPopOut={vi.fn()} />,
+    );
 
     const btn = screen.getByRole('button', { name: /New variable/i }) as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
+    expect(btn.disabled).toBe(false);
+    await user.click(btn);
+    await screen.findByRole('dialog');
+    await typeName(user, 'brand.primary');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    const sets = [...doc.variableStore.getSets().values()];
+    expect(sets).toHaveLength(1);
+    expect(sets[0]?.name).toBe('Global');
+    expect(getTestVariable(doc.variableStore, sets[0]!.id, 'brand.primary')).toBeDefined();
+    expect(doc.undo.undoStackLength).toBe(1);
+
+    await act(async () => doc.undo.undoAsync());
+    expect(doc.variableStore.getSets().size).toBe(0);
+    expect(screen.getByText('No variable sets')).toBeTruthy();
+
+    await act(async () => doc.undo.redoAsync());
+    expect(doc.variableStore.getSetOrder()).toEqual([sets[0]!.id]);
+    expect(await screen.findByRole('button', { name: /^primary/ })).toBeTruthy();
   });
 
   it('✕ calls onClose; ⤢ calls onPopOut', async () => {

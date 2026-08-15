@@ -179,12 +179,10 @@ describe('WorkspaceDoc', () => {
     ).toContain(cleanupFailure);
   });
 
-  it('open() creates a doc with a seeded default page and a default global variable set', async () => {
+  it('open() creates a doc with a seeded default page and no Token Sets', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     expect(doc.getPages()).toHaveLength(1);
-    const sets = [...doc.variableStore.getSets().values()];
-    expect(sets).toHaveLength(1);
-    expect(sets[0]?.name).toBe('global');
+    expect(doc.variableStore.getSets().size).toBe(0);
     await doc.destroy();
   });
 

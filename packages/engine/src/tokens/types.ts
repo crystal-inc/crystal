@@ -3,6 +3,7 @@ import type {
   BoxShadowPart,
   CompositeVariableType,
   PrimitiveVariableType,
+  TokenSetStatus,
   VariableType,
 } from '../variables/types';
 import type {
@@ -32,6 +33,7 @@ export type TokenValueFor<Type extends TokenType> = Extract<
   { type: Type }
 >;
 export type TokenBoxShadowPart = BoxShadowPart;
+export type { TokenSetStatus };
 
 export type TokenPropertyTarget = keyof typeof TOKEN_PROPERTY_CONTRACTS;
 export type { TokenResolvedKind };

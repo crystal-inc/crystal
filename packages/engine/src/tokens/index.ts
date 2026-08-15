@@ -47,6 +47,7 @@ export type {
   TokenPropertyTarget,
   TokenResolutionContext,
   TokenResult,
+  TokenSetStatus,
   TokenStandardMapping,
   TokenType,
   TokenTypeSummary,

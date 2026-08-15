@@ -18,7 +18,7 @@ import type {
   MaterializedVariableSet,
   VariableMode,
   VariableCollection,
-  SetStatus as EngineSetStatus,
+  TokenSetStatus,
   RemapReport,
   VariableStore,
   VariableId,
@@ -26,6 +26,7 @@ import type {
   VariableLocationResult,
   VariableRemoveResult,
   VariableSetCreateResult,
+  VariableSetReorderResult,
   VariableSetUpdateResult,
   VariableWriteResult,
   VariableModeCreateResult,
@@ -46,6 +47,7 @@ import {
   type WorkspaceMutationContext,
   propagateValueSources,
   propagateAllValueSources,
+  createToken as createWorkspaceToken,
   renameVariableWithConsumers,
   renameVariablesWithConsumersBatch,
 } from '@repo/workspace';
@@ -55,7 +57,7 @@ function freezePublicResult<T extends object>(result: T): T {
   return deepFreeze(result);
 }
 
-export type SetStatus = EngineSetStatus;
+export type SetStatus = TokenSetStatus;
 
 export class VariableEditPreconditionError extends Error {
   readonly code = 'VariableEditPreconditionFailed' as const;
@@ -115,31 +117,35 @@ export function useVariableActions() {
 
       reorderVariableSets: (newOrder: string[]) =>
         transact('Reorder variable sets', (store, mutation) => {
-          store.reorderSets(newOrder);
+          assertMutationSucceeded(store.reorderSets(newOrder));
           propagateAllValueSources(doc, mutation);
         }),
 
       setVariableSetStatus: (id: string, status: SetStatus) =>
         transact('Change set status', (store, mutation) => {
-          store.setSetStatus(id, status);
+          store.setTokenSetStatus(id, status);
           // The canonical Set operation exits Theme context while preserving
           // this manual status (including reference-only `source`).
           propagateAllValueSources(doc, mutation);
         }),
 
-      setVariable: (setId: string, path: string, variable: Variable) =>
+      setVariable: (setId: string | null, path: string, variable: Variable) =>
         transact('Edit variable', (store, mutation) => {
           const variableId =
-            variable.id ?? findVariableId(store, setId, path) ?? createVariableId();
-          assertMutationSucceeded(
-            store.setVariable(setId, variableId, {
-              ...variable,
-              id: variableId,
-              setId,
-              path,
-            }),
-          );
+            variable.id ??
+            (setId === null ? undefined : findVariableId(store, setId, path)) ??
+            createVariableId();
+          const created = createWorkspaceToken(mutation, {
+            selectedSetId: setId,
+            tokenId: variableId,
+            path,
+            token: variable,
+          });
+          if (!created.ok) {
+            throw new Error(`Could not create Token: ${created.error.code}`);
+          }
           propagateValueSources(doc, mutation, new Set([path]));
+          return created;
         }),
 
       removeVariable: (setId: string, path: string) =>
@@ -461,6 +467,7 @@ function assertVariableRemovalSucceeded(result: VariableRemoveResult): void {
 
 type VariableMutationResult =
   | VariableSetCreateResult
+  | VariableSetReorderResult
   | VariableSetUpdateResult
   | VariableWriteResult
   | VariableModeCreateResult
@@ -523,6 +530,10 @@ function formatVariableMutationFailure(failure: VariableMutationFailure): string
     case 'StaleSource':
     case 'DestinationMissing':
       return failure.reason;
+    case 'DuplicateSet':
+    case 'MissingSet':
+    case 'UnknownSet':
+      return `${failure.reason}: ${failure.setIds.join(', ')}`;
     default:
       return assertNever(failure);
   }
@@ -658,12 +669,30 @@ export function useSetOrder(): readonly string[] {
 const selectSetStatuses = (store: VariableStore) => {
   const statuses = new Map<string, SetStatus>();
   for (const setId of store.getSetOrder()) {
-    statuses.set(setId, store.getSetStatus(setId));
+    statuses.set(setId, store.getTokenSetStatus(setId));
   }
   return statuses;
 };
 export function useSetStatuses(): ReadonlyMap<string, SetStatus> {
   return useVariableSnapshot(selectSetStatuses);
+}
+
+/** Sets available to Token aliases/autocomplete (enabled + Reference only). */
+export function useParticipatingVariableSets(): ReadonlyMap<
+  string,
+  MaterializedVariableSet
+> {
+  const sets = useVariableSets();
+  const statuses = useSetStatuses();
+  return useMemo(
+    () =>
+      new Map(
+        [...sets].filter(
+          ([setId]) => (statuses.get(setId) ?? 'enabled') !== 'disabled',
+        ),
+      ),
+    [sets, statuses],
+  );
 }
 
 export function useNodeHasUnresolvedBinding(path: string | undefined): boolean {

@@ -47,17 +47,11 @@ export function ListView({
   return (
     <div className="flex flex-col min-h-0">
       {/* Create — opens the popup beside the panel, anchored at this button.
-       *  Disabled with no active set (a workspace with every set deleted): the
-       *  modal is gated on `activeSetId`, so a live-looking button would be a
-       *  silent no-op. The simple panel can't create a set — that lives in the
-       *  manager (⤢). */}
+       *  With no active Set, saving the first Token lazily creates Global in
+       *  the same workspace action. */}
       <div className="flex items-center px-3 py-2 shrink-0">
         <button
           type="button"
-          disabled={activeSetId == null}
-          title={
-            activeSetId == null ? 'No variable set — create one in the manager (⤢)' : undefined
-          }
           onClick={(e) => onCreateVariable('color', anchorBesideTrigger(e.currentTarget))}
           className="flex items-center gap-1 h-6 px-2 rounded-md text-section-label font-medium text-[var(--foreground-secondary)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40 disabled:pointer-events-none"
         >
