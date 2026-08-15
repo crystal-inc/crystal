@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode, type NodeComponents } from '@repo/engine/nodes';
+import { type NodeComponents } from '@repo/engine/nodes';
+import { createTestNode as createNode } from '@repo/engine/testing';
 import { DEFAULT_LAYOUT_CONFIG, type LayoutConfig } from "@repo/engine/layout";
 import {
   SceneGeometryProjection,

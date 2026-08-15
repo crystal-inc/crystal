@@ -3,17 +3,16 @@ import {
   canAcceptChild,
   canParentAcceptAnyChild,
 } from '../../../src/nodes/typeConfig/accessors';
-import { createNode } from '../../../src/nodes/factory';
 import { createTestNode } from '../../../src/testing';
 
 describe('canParentAcceptAnyChild', () => {
   it('classifies ordinary containers and leaf parents without inspecting a child kind', () => {
-    expect(canParentAcceptAnyChild(createNode('frame'))).toBe(true);
-    expect(canParentAcceptAnyChild(createNode('rect'))).toBe(false);
+    expect(canParentAcceptAnyChild(createTestNode('frame'))).toBe(true);
+    expect(canParentAcceptAnyChild(createTestNode('rect'))).toBe(false);
   });
 
   it('changes when a container becomes a read-only instance', () => {
-    const parent = createNode('frame');
+    const parent = createTestNode('frame');
     expect(canParentAcceptAnyChild(parent)).toBe(true);
 
     parent.components.instance = {

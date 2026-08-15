@@ -1,4 +1,4 @@
-import { createNode } from "@repo/engine/nodes";
+import { createTestNode as createNode } from "@repo/engine/testing";
 import type { SceneGraph } from "@repo/engine/scene";
 import {
   encodeNativeSceneSnapshot,

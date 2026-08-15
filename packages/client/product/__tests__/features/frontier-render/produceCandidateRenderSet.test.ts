@@ -16,7 +16,7 @@ vi.mock('@repo/renderer', async () => {
   };
 });
 
-import { createNode } from '@repo/engine/nodes';
+import { createTestNode as createNode } from '@repo/engine/testing';
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,

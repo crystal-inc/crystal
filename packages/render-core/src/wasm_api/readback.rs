@@ -9,12 +9,12 @@ static mut NODE_EXPORT_GEOMETRY_BUF: [i32; 4] = [0; 4];
 
 #[no_mangle]
 pub extern "C" fn renderer_build_id() -> *const u8 {
-    crate::renderer_build_id().as_ptr()
+    render_core::renderer_build_id().as_ptr()
 }
 
 #[no_mangle]
 pub extern "C" fn renderer_build_id_len() -> usize {
-    crate::renderer_build_id().len()
+    render_core::renderer_build_id().len()
 }
 
 #[no_mangle]
