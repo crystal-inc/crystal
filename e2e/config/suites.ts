@@ -133,8 +133,7 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
     ]),
   ),
   [HELD_FRAME_CAPTURE_SPEC]: {
-    platforms: ["web"],
-    automationProfiles: ["web-chromium"],
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
   },
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts": {
     automationProfiles: ["macos-embedded"],

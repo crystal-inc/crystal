@@ -22,6 +22,7 @@ import {
 import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
+import { requireNativeRuntimeCommand } from '../../services/nativeRuntime/runtimeCommands.ts';
 import {
   createPointerTarget,
   type PointerTargetActions,
@@ -38,6 +39,54 @@ import { matchCanvasVisual } from './visual/matchCanvasVisual.ts';
 import { captureCanvasEvidence } from './visual/captureCanvasEvidence.ts';
 
 const CANVAS_VISIBLE_RECT_NAME = 'E2E canvas visible rect';
+const CENTER_SAMPLE_POINT = Object.freeze({ x: 0.5, y: 0.5 });
+const HELD_CREATION_MIRROR_MAX_EDGE = 4;
+
+function samplePoint(value: CanvasSamplePoint | undefined): CanvasSamplePoint {
+  const point = value ?? CENTER_SAMPLE_POINT;
+  if (
+    !Number.isFinite(point.x) ||
+    !Number.isFinite(point.y) ||
+    point.x < 0 ||
+    point.x > 1 ||
+    point.y < 0 ||
+    point.y > 1
+  ) {
+    throw new Error('Canvas sample point must be inside the 0..1 range');
+  }
+  return point;
+}
+
+async function sampleNativeRendererPixel(
+  rootBounds: Rect,
+  sampleBounds: Rect,
+  at?: CanvasSamplePoint,
+): Promise<CanvasPixel> {
+  const point = samplePoint(at);
+  const dpr = await browser.execute(() => window.devicePixelRatio || 1);
+  if (typeof dpr !== 'number' || !Number.isFinite(dpr) || dpr <= 0) {
+    throw new Error('Native renderer pixel read requires a positive DPR');
+  }
+  const x = Math.round(
+    (sampleBounds.x - rootBounds.x + sampleBounds.width * point.x) * dpr,
+  );
+  const y = Math.round(
+    (sampleBounds.y - rootBounds.y + sampleBounds.height * point.y) * dpr,
+  );
+  requireNativeRuntimeCommand(browser, 'glazeSampleRendererPixel');
+  return await browser.glazeSampleRendererPixel(x, y);
+}
+
+function effectiveHeldCreationBounds(authored: Rect, held: Rect | null): Rect {
+  if (held === null) return authored;
+  const startsAtHeldOrigin =
+    Math.abs(authored.x - held.x) <= HELD_CREATION_MIRROR_MAX_EDGE &&
+    Math.abs(authored.y - held.y) <= HELD_CREATION_MIRROR_MAX_EDGE;
+  const remainsAtThresholdSize =
+    authored.width <= HELD_CREATION_MIRROR_MAX_EDGE &&
+    authored.height <= HELD_CREATION_MIRROR_MAX_EDGE;
+  return startsAtHeldOrigin && remainsAtThresholdSize ? held : authored;
+}
 
 export function parseCanvasVisibleRect(serialized: string): Rect {
   const parsed: unknown = JSON.parse(serialized);
@@ -235,6 +284,36 @@ export function createEditorCanvas(
     () => resolveCanvasRoot(target, automationProfile),
     () => resolveCanvasVisibleBounds(target, automationProfile),
   );
+  const resolveNodeCaptureBounds = async (
+    name: string,
+    padding = 0,
+  ): Promise<
+    Readonly<{ root: WebdriverIO.Element; rootBounds: Rect; nodeBounds: Rect }>
+  > => {
+    const [root, node] = await Promise.all([
+      resolveCanvasRoot(target, automationProfile),
+      resolveCanvasNode(target, automationProfile, name),
+    ]);
+    const [rootBounds, authoredNodeBounds] = await Promise.all([
+      elementBounds(root),
+      elementBounds(node),
+    ]);
+    const heldDragBounds = getActiveHeldDragBounds(input);
+    const effectiveBounds = effectiveHeldCreationBounds(
+      authoredNodeBounds,
+      heldDragBounds,
+    );
+    return Object.freeze({
+      root,
+      rootBounds,
+      nodeBounds: Object.freeze({
+        x: effectiveBounds.x - padding,
+        y: effectiveBounds.y - padding,
+        width: effectiveBounds.width + padding * 2,
+        height: effectiveBounds.height + padding * 2,
+      }),
+    });
+  };
   return Object.freeze({
     ...viewport,
     ...createPointerTarget(viewport.bounds, input),
@@ -275,22 +354,9 @@ export function createEditorCanvas(
       );
     },
     async captureNodePng(name: string, padding = 0): Promise<Buffer> {
-      const [root, node] = await Promise.all([
-        resolveCanvasRoot(target, automationProfile),
-        resolveCanvasNode(target, automationProfile, name),
-      ]);
-      const [rootBounds, authoredNodeBounds, screenshot] = await Promise.all([
-        elementBounds(root),
-        elementBounds(node),
-        browser.takeElementScreenshot(root.elementId),
-      ]);
-      const heldDragBounds = getActiveHeldDragBounds(input);
-      const nodeBounds =
-        authoredNodeBounds.width <= 1 &&
-        authoredNodeBounds.height <= 1 &&
-        heldDragBounds !== null
-          ? heldDragBounds
-          : authoredNodeBounds;
+      const { root, rootBounds, nodeBounds } =
+        await resolveNodeCaptureBounds(name);
+      const screenshot = await browser.takeElementScreenshot(root.elementId);
       return cropPngToRect(
         Buffer.from(screenshot, 'base64'),
         rootBounds,
@@ -302,16 +368,34 @@ export function createEditorCanvas(
       name: string,
       options: { at?: CanvasSamplePoint; padding?: number } = {},
     ): Promise<CanvasPixel> {
+      if (automationProfile.id === 'macos-embedded') {
+        const { rootBounds, nodeBounds } = await resolveNodeCaptureBounds(
+          name,
+          options.padding,
+        );
+        return await sampleNativeRendererPixel(
+          rootBounds,
+          nodeBounds,
+          options.at,
+        );
+      }
       return readCanvasPixel(
         await this.captureNodePng(name, options.padding),
         options.at,
       );
     },
-    async canvasPixel(_at?: CanvasSamplePoint): Promise<CanvasPixel> {
+    async canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel> {
       // Read from the VISIBLE canvas rect, not the full-window canvas element.
       // Floating editor surfaces can cover any requested point, so the modal
       // rendered colour provides the stable bare-canvas reference.
       const root = await resolveCanvasRoot(target, automationProfile);
+      if (automationProfile.id === 'macos-embedded') {
+        const [rootBounds, visible] = await Promise.all([
+          elementBounds(root),
+          viewport.bounds(),
+        ]);
+        return await sampleNativeRendererPixel(rootBounds, visible, at);
+      }
       const [rootBounds, visible, screenshot] = await Promise.all([
         elementBounds(root),
         viewport.bounds(),

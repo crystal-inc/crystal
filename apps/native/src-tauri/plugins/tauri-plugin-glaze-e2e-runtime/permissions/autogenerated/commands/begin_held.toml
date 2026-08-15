@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-begin-held"
+description = "Enables the begin_held command without any pre-configured scope."
+commands.allow = ["begin_held"]
+
+[[permission]]
+identifier = "deny-begin-held"
+description = "Denies the begin_held command without any pre-configured scope."
+commands.deny = ["begin_held"]

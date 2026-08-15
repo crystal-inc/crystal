@@ -26,7 +26,7 @@ import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
 import {
   ALL_PRODUCT_SPECS,
   HELD_FRAME_CAPTURE_SPEC,
-} from './_expectedProductSpecs.ts';
+} from "./_expectedProductSpecs.ts";
 
 test("target eligibility is independent of the automation profile", () => {
   assert.equal(
@@ -97,9 +97,10 @@ test("shape and container creation stays on the embedded macOS profile", () => {
   }
 });
 
-test("held frame capture belongs only to the web BiDi automation profile", () => {
+test("held frame capture uses the embedded pointer profile on macOS", () => {
   assert.deepEqual(automationProfilesForSpec(HELD_FRAME_CAPTURE_SPEC), [
     "web-chromium",
+    "macos-embedded",
   ]);
   assert.equal(
     isSpecProfileEligible(
@@ -111,6 +112,22 @@ test("held frame capture belongs only to the web BiDi automation profile", () =>
   );
   assert.equal(
     isSpecTargetEligible(MACOS_TARGET, HELD_FRAME_CAPTURE_SPEC),
+    true,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      MACOS_TARGET,
+      MACOS_EMBEDDED_PROFILE,
+      HELD_FRAME_CAPTURE_SPEC,
+    ),
+    true,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      MACOS_TARGET,
+      MACOS_MAC2_PROFILE,
+      HELD_FRAME_CAPTURE_SPEC,
+    ),
     false,
   );
 });
