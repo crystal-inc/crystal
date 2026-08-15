@@ -39,7 +39,10 @@ test("canvas root waits through a transient empty accessibility snapshot", async
     "browser",
     {
       async $$(selector: string) {
-        assert.equal(selector, "aria/Canvas");
+        assert.equal(
+          selector,
+          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+        );
         attempts += 1;
         return attempts === 1 ? [] : [canvas];
       },
@@ -77,7 +80,10 @@ test("captureRectPng crops one fixed screen-space region from the canvas root", 
     "browser",
     {
       async $$(selector: string) {
-        assert.equal(selector, "aria/Canvas");
+        assert.equal(
+          selector,
+          '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
+        );
         return [{ elementId: "canvas-root" }];
       },
       async getElementRect(elementId: string) {

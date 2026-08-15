@@ -1,5 +1,6 @@
 import { browser } from "@wdio/globals";
 
+import { findCanvasRoots } from "../core/accessibility/canvasRoot.ts";
 import { findAllByAccessibleName } from "../core/accessibility/element.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
 import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
@@ -23,7 +24,6 @@ declare global {
   }
 }
 
-const CANVAS_ROOT_NAME = "Canvas";
 const MIRROR_NODE_SELECTOR = "[data-node-id]";
 
 /** The engine's chunk budget — no single materialization chunk may exceed it. */
@@ -45,15 +45,10 @@ async function readCanvasBusy(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<"busy" | "ready" | "absent"> {
-  const roots = await findAllByAccessibleName(
-    target,
-    automationProfile,
-    CANVAS_ROOT_NAME,
-    browser,
-  );
+  const roots = await findCanvasRoots(target, automationProfile, browser);
   if (roots.length > 1) {
     throw new Error(
-      `Expected one accessible name ${JSON.stringify(CANVAS_ROOT_NAME)}, found ${roots.length}`,
+      `Expected one canvas accessibility root, found ${roots.length}`,
     );
   }
   const root = roots[0];

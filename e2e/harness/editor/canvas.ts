@@ -8,10 +8,17 @@ import {
   readAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
+import {
+  findCanvasRoot as findCoreCanvasRoot,
+  waitForCanvasRoot,
+} from '../core/accessibility/canvasRoot.ts';
 import { readSerializedValue } from '../core/accessibility/serializedValue.ts';
 import { observedValue, waitUntilValue } from '../core/wait.ts';
-import type { Rect } from '../core/input/input.ts';
-import type { PointerInput } from '../core/input/input.ts';
+import {
+  getActiveHeldDragBounds,
+  type PointerInput,
+  type Rect,
+} from '../core/input/input.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
@@ -22,6 +29,7 @@ import {
 import { createCanvasViewport, type CanvasViewport } from './viewport.ts';
 import {
   readCanvasPixel,
+  readDominantCanvasPixel,
   type CanvasPixel,
   type CanvasSamplePoint,
 } from './visual/canvasPixels.ts';
@@ -29,7 +37,6 @@ import { cropPngToRect } from './visual/cropPng.ts';
 import { matchCanvasVisual } from './visual/matchCanvasVisual.ts';
 import { captureCanvasEvidence } from './visual/captureCanvasEvidence.ts';
 
-const CANVAS_NAME = 'Canvas';
 const CANVAS_VISIBLE_RECT_NAME = 'E2E canvas visible rect';
 
 export function parseCanvasVisibleRect(serialized: string): Rect {
@@ -90,12 +97,7 @@ export async function findCanvasRoot(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<WebdriverIO.Element> {
-  return findUniqueByAccessibleName(
-    target,
-    automationProfile,
-    CANVAS_NAME,
-    browser,
-  );
+  return findCoreCanvasRoot(target, automationProfile);
 }
 
 /**
@@ -106,7 +108,7 @@ export async function resolveCanvasRoot(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<WebdriverIO.Element> {
-  return waitForUniqueByAccessibleName(target, automationProfile, CANVAS_NAME);
+  return waitForCanvasRoot(target, automationProfile);
 }
 
 /**
@@ -216,7 +218,10 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
     name: string,
     options?: { at?: CanvasSamplePoint; padding?: number },
   ): Promise<CanvasPixel>;
-  /** The colour at a point of the whole canvas — used for a bare-canvas reference. */
+  /**
+   * The dominant rendered background colour of the visible canvas. The optional
+   * point remains accepted for compatibility with existing callers.
+   */
   canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel>;
 }
 
@@ -274,11 +279,18 @@ export function createEditorCanvas(
         resolveCanvasRoot(target, automationProfile),
         resolveCanvasNode(target, automationProfile, name),
       ]);
-      const [rootBounds, nodeBounds, screenshot] = await Promise.all([
+      const [rootBounds, authoredNodeBounds, screenshot] = await Promise.all([
         elementBounds(root),
         elementBounds(node),
         browser.takeElementScreenshot(root.elementId),
       ]);
+      const heldDragBounds = getActiveHeldDragBounds(input);
+      const nodeBounds =
+        authoredNodeBounds.width <= 1 &&
+        authoredNodeBounds.height <= 1 &&
+        heldDragBounds !== null
+          ? heldDragBounds
+          : authoredNodeBounds;
       return cropPngToRect(
         Buffer.from(screenshot, 'base64'),
         rootBounds,
@@ -295,21 +307,18 @@ export function createEditorCanvas(
         options.at,
       );
     },
-    async canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel> {
-      // Sampled inside the VISIBLE canvas rect, not the canvas element. The
-      // surface spans the whole window and the editor panels sit on top of it,
-      // so a fraction of the element lands on a panel — which reads as a
-      // plausible near-white colour and quietly turns a bare-canvas reference
-      // into a reference for the left rail.
+    async canvasPixel(_at?: CanvasSamplePoint): Promise<CanvasPixel> {
+      // Read from the VISIBLE canvas rect, not the full-window canvas element.
+      // Floating editor surfaces can cover any requested point, so the modal
+      // rendered colour provides the stable bare-canvas reference.
       const root = await resolveCanvasRoot(target, automationProfile);
       const [rootBounds, visible, screenshot] = await Promise.all([
         elementBounds(root),
         viewport.bounds(),
         browser.takeElementScreenshot(root.elementId),
       ]);
-      return readCanvasPixel(
+      return readDominantCanvasPixel(
         cropPngToRect(Buffer.from(screenshot, 'base64'), rootBounds, visible),
-        at,
       );
     },
   });

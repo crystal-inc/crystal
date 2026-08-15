@@ -186,6 +186,16 @@ export interface HeldPointerGesture {
   release(): Promise<void>;
 }
 
+const ACTIVE_HELD_DRAGS = new WeakMap<
+  object,
+  Readonly<{ token: object; bounds: Rect }>
+>();
+
+/** Harness-only observation of the screen-space box covered by a held drag. */
+export function getActiveHeldDragBounds(input: PointerInput): Rect | null {
+  return ACTIVE_HELD_DRAGS.get(input)?.bounds ?? null;
+}
+
 export interface Input extends PointerInput {
   readonly keyboard: Keyboard;
   releaseAll(): Promise<void>;
@@ -268,8 +278,7 @@ export function createInput(
     const capabilities = requiredCapabilities(program);
     if (
       automationProfile.id === "macos-mac2" &&
-      (capabilities.includes("pointer") ||
-        capabilities.includes("scrollWheel"))
+      (capabilities.includes("pointer") || capabilities.includes("scrollWheel"))
     ) {
       await browser.execute("macos: activateApp", {
         bundleId: MACOS_BUNDLE_ID,
@@ -309,10 +318,14 @@ export function createInput(
     ...(touchBinding === undefined ? {} : { touchBinding }),
   });
 
-  return Object.freeze({
+  const publicInput: Input = Object.freeze({
     keyboard: createKeyboard(executeProgram),
     async releaseAll(): Promise<void> {
-      await releaseAllInputActions(automationProfile, browser);
+      try {
+        await releaseAllInputActions(automationProfile, browser);
+      } finally {
+        ACTIVE_HELD_DRAGS.delete(publicInput);
+      }
     },
     async clickControl(
       element: ControlElement,
@@ -363,7 +376,30 @@ export function createInput(
       options: GestureOptions = {},
     ): Promise<HeldPointerGesture> {
       const start = pointInBounds(bounds);
-      return beginHeldProgram(beginDragByGesture(start, delta, options));
+      const held = await beginHeldProgram(
+        beginDragByGesture(start, delta, options),
+      );
+      const token = {};
+      ACTIVE_HELD_DRAGS.set(publicInput, {
+        token,
+        bounds: {
+          x: Math.min(start.x, start.x + delta.x),
+          y: Math.min(start.y, start.y + delta.y),
+          width: Math.abs(delta.x),
+          height: Math.abs(delta.y),
+        },
+      });
+      return Object.freeze({
+        async release(): Promise<void> {
+          try {
+            await held.release();
+          } finally {
+            if (ACTIVE_HELD_DRAGS.get(publicInput)?.token === token) {
+              ACTIVE_HELD_DRAGS.delete(publicInput);
+            }
+          }
+        },
+      });
     },
     async dragBoundsThrough(
       bounds: Rect,
@@ -419,4 +455,5 @@ export function createInput(
       return createInputComposer(executeProgram);
     },
   });
+  return publicInput;
 }

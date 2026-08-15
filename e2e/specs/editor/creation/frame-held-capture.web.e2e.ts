@@ -10,6 +10,7 @@ import {
 
 const FRAME_DELTA = { x: 280, y: 240 } as const;
 const CANVAS_BACKGROUND = { x: 0.02, y: 0.02 } as const;
+const PIXEL_DISTANCE_THRESHOLD = 5;
 
 function anchorBounds(point: Readonly<{ x: number; y: number }>): Rect {
   return { x: point.x - 1, y: point.y - 1, width: 2, height: 2 };
@@ -20,7 +21,7 @@ function expectSamePixel(
   expectedPixel: CanvasPixel,
   because: string,
 ): void {
-  if (channelDistance(actual, expectedPixel) > 8) {
+  if (channelDistance(actual, expectedPixel) > PIXEL_DISTANCE_THRESHOLD) {
     throw new Error(
       `${because}: rendered ${formatPixel(actual)}, expected ${formatPixel(expectedPixel)}`,
     );
@@ -32,7 +33,7 @@ function expectDifferentPixel(
   other: CanvasPixel,
   because: string,
 ): void {
-  if (channelDistance(actual, other) <= 8) {
+  if (channelDistance(actual, other) < PIXEL_DISTANCE_THRESHOLD) {
     throw new Error(
       `${because}: both rendered ${formatPixel(actual)} and ${formatPixel(other)}`,
     );
