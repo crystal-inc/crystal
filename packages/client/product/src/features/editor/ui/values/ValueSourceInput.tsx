@@ -2,7 +2,7 @@ import { useState, useRef, useMemo } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { useDebouncedCallback } from '@repo/shared/react';
-import { useVariableSets, useVariableVersion } from '@/features/editor/core/variables';
+import { useParticipatingVariableSets, useVariableVersion } from '@/features/editor/core/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import type { VariableType } from '@repo/engine/variables';
 import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';
@@ -70,7 +70,7 @@ export function ValueSourceInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const sets = useVariableSets();
+  const sets = useParticipatingVariableSets();
   const wsVersion = useVariableVersion();
   const doc = useWorkspaceDoc();
 

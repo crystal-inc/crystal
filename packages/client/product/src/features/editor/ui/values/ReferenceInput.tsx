@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo } from 'react';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
-import { useVariableSets } from '@/features/editor/core/variables';
+import { useParticipatingVariableSets } from '@/features/editor/core/variables';
 import { Braces } from '@repo/ui-kit/icons';
 import type { VariableType } from '@repo/engine/variables';
 import { MAX_AUTOCOMPLETE_SUGGESTIONS } from './ValueSourceInput';
@@ -30,7 +30,7 @@ export function ReferenceInput({
   const [query, setQuery] = useState(referencePath ?? '');
   const inputRef = useRef<HTMLInputElement>(null);
   const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
-  const sets = useVariableSets();
+  const sets = useParticipatingVariableSets();
 
   // Compute suggestions
   const suggestions = useMemo(() => {

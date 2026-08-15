@@ -93,7 +93,7 @@ export interface VariableDraft {
   setDescription: (description: string) => void;
   toggleScope: (scope: VariableScope) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
-  save: () => Promise<{ conflict?: boolean; error?: string }>;
+  save: () => Promise<{ conflict?: boolean; error?: string; setId?: string }>;
 }
 
 /**
@@ -114,7 +114,7 @@ export interface VariableDraft {
  * (reset-with-key) — there is no imperative reset path.
  */
 export function useVariableDraft(
-  setId: string,
+  setId: string | null,
   init: DraftInit,
 ): VariableDraft {
   const doc = useWorkspaceDoc();
@@ -171,7 +171,7 @@ export function useVariableDraft(
 
   const initialName = existing?.name ?? editPath ?? '';
   const [name, setName] = useState(initialName);
-  const targetSetId = isEditMode && editSetId !== null ? editSetId : setId;
+  const targetSetId = isEditMode && editSetId !== null ? editSetId : (setId ?? '');
   const destinationLookup = useVariableAtPath(targetSetId, name);
   const [value, setValue] = useState<AnyVariableValue>(
     existing?.value ?? getDefaultVariableValue(type),
@@ -355,6 +355,7 @@ export function useVariableDraft(
   const save = useCallback(async (): Promise<{
     conflict?: boolean;
     error?: string;
+    setId?: string;
   }> => {
     if (!canSave) return {};
     setSaveError(null);
@@ -380,7 +381,8 @@ export function useVariableDraft(
         liveEditRef.current = null;
         await session?.commit('Edit variable');
       } else {
-        await setVariable(setId, name, nextVariable);
+        const created = await setVariable(setId, name, nextVariable);
+        return { setId: created.setId };
       }
       return {};
     } catch {

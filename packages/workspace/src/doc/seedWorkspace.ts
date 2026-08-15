@@ -1,6 +1,6 @@
 /**
- * Cold-start seeding for a workspace document: writes meta + a default page +
- * a default `global` variable set, but ONLY when the doc is empty. Split out of
+ * Cold-start seeding for a workspace document: writes meta + a default page,
+ * but ONLY when the doc is empty. Split out of
  * `WorkspaceDoc` so the lifecycle root stays a thin composition layer.
  */
 
@@ -13,7 +13,6 @@ import {
   SYS_NAME,
   SYS_VERSION,
 } from '@repo/engine/scene';
-import { SET_VARIABLES } from '@repo/engine/variables';
 import { initializeFreshPluginDataRoot } from '../plugin-data/PluginDataStore';
 import { CURRENT_WORKSPACE_SCHEMA_VERSION } from './workspaceSchema';
 import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from './pageKeys';
@@ -42,16 +41,13 @@ export interface SeedFreshWorkspaceParams {
 }
 
 /**
- * Seed meta + a default page + a default `global` variable set if (and only if)
- * the doc is empty. Idempotent — no-op when pages or meta already exist. The
- * `global` set is separately guarded so the hot-start path (this same seeding
- * runs again post-sync) doesn't double-seed when sets already exist.
+ * Seed meta + a default page if (and only if) the doc is empty. Token Sets are
+ * created only by an explicit Set action or atomically with the first Token.
  */
 export function seedFreshWorkspace(params: SeedFreshWorkspaceParams): void {
   const { ydoc, roots, workspaceId, workspaceName } = params;
   if (roots.meta.size > 0 || roots.pages.size > 0) return;
   const pageId = `page-${crypto.randomUUID()}`;
-  const setId = `set-${crypto.randomUUID()}`;
   transact(ydoc, BOOTSTRAP_ORIGIN, () => {
     roots.meta.set(META_WORKSPACE_ID, workspaceId);
     roots.meta.set(META_WORKSPACE_NAME, workspaceName);
@@ -68,16 +64,5 @@ export function seedFreshWorkspace(params: SeedFreshWorkspaceParams): void {
     yPage.set(PAGE_EMPTY_CANVAS_INTRO_PENDING, true);
     yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
     roots.pages.set(pageId, yPage);
-    // Default `global` variable set — gives the variable manager a target to
-    // add tokens to without forcing the user to create a set first.
-    if (roots.sets.size === 0) {
-      const yGlobalSet = new Y.Map<unknown>();
-      yGlobalSet.set(SYS_ID, setId);
-      yGlobalSet.set(SYS_NAME, 'global');
-      yGlobalSet.set(SYS_VERSION, 1);
-      yGlobalSet.set(SYS_INDEX, indexAfter(null));
-      yGlobalSet.set(SET_VARIABLES, new Y.Map<Y.Map<unknown>>());
-      roots.sets.set(setId, yGlobalSet);
-    }
   });
 }

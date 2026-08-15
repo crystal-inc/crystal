@@ -11,6 +11,7 @@ export {
   useActiveVariableModes,
   useSetOrder,
   useSetStatuses,
+  useParticipatingVariableSets,
   useNodeHasUnresolvedBinding,
   useBaseFontSize,
   type SetStatus,

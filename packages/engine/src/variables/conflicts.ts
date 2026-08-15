@@ -81,6 +81,14 @@ export type VariableSetWriteResult =
   | InvalidVariableNameFailure
   | MissingEntityFailure;
 
+export type VariableSetReorderResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason: 'DuplicateSet' | 'MissingSet' | 'UnknownSet';
+      readonly setIds: readonly string[];
+    };
+
 export type VariableCollectionCreateResult =
   | VariableCollectionWriteSuccess
   | NameConflictFailure<'VariableCollectionNameConflict'>

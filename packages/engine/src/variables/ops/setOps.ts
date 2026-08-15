@@ -20,6 +20,7 @@ import { VariableSetPreparationError } from '../types';
 import type {
   NameConflictFailure,
   VariableSetCreateResult,
+  VariableSetReorderResult,
   VariableSetUpdateResult,
 } from '../conflicts';
 import {
@@ -159,8 +160,25 @@ export function removeSet(internals: VariableStoreInternals, id: string): void {
 export function reorderSets(
   internals: VariableStoreInternals,
   newOrder: readonly string[],
-): void {
+): VariableSetReorderResult {
   for (const id of newOrder) assertValidIdentityString(id, 'sets.order');
+  const seen = new Set<string>();
+  const duplicateIds: string[] = [];
+  for (const id of newOrder) {
+    if (seen.has(id) && !duplicateIds.includes(id)) duplicateIds.push(id);
+    seen.add(id);
+  }
+  if (duplicateIds.length > 0) {
+    return freezeResult({ ok: false, reason: 'DuplicateSet', setIds: duplicateIds });
+  }
+  const unknownIds = newOrder.filter((id) => !internals.setStates.has(id));
+  if (unknownIds.length > 0) {
+    return freezeResult({ ok: false, reason: 'UnknownSet', setIds: unknownIds });
+  }
+  const missingIds = [...internals.setStates.keys()].filter((id) => !seen.has(id));
+  if (missingIds.length > 0) {
+    return freezeResult({ ok: false, reason: 'MissingSet', setIds: missingIds });
+  }
   transact(internals.ydoc, internals.origin, () => {
     let prev: string | null = null;
     for (const id of newOrder) {
@@ -171,6 +189,7 @@ export function reorderSets(
       prev = next;
     }
   });
+  return freezeResult({ ok: true });
 }
 
 export function setSetStatus(

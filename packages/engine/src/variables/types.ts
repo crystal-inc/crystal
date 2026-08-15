@@ -619,6 +619,9 @@ export interface VariableCollection {
 
 export type SetStatus = 'enabled' | 'source' | 'disabled';
 
+/** Canonical public Token Set vocabulary; `source` remains storage-only. */
+export type TokenSetStatus = 'enabled' | 'reference-only' | 'disabled';
+
 // --- Scoping ---
 //
 // Scopes restrict where a variable shows up in the canvas-side picker.

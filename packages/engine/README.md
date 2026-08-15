@@ -300,8 +300,9 @@ const store = createStandaloneVariableStore();
 
 // Sets CRUD
 store.addSet(set) / updateSet(id, partial) / removeSet(id);
-store.getSet(id) / getSets() / getSetOrder() / reorderSets(newOrder);
-store.getSetStatus(id) / setSetStatus(id, status);
+store.getSet(id) / getSets() / getSetOrder();
+store.reorderSets(exactPermutation); // structured result; invalid plans write nothing
+store.getTokenSetStatus(id) / setTokenSetStatus(id, status);
 
 // Variables inside a set
 store.setVariable(setId, path, variable);

@@ -18,12 +18,13 @@
  * single narrow inside `writeResolvedValue`; composite path picks `subField`).
  */
 
-import type { SceneGraphLike } from '@repo/engine/scene';
+import { resolveSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
 import type { ValueSource } from '@repo/engine/nodes';
 import {
   compositePropertySourceTargetForBinding,
   compositePropertySourceTargetForToken,
   isPropertySourceTarget,
+  preparePropertySource,
   propertyContractForSourceTarget,
   type PropertySourceResult,
 } from '@repo/engine/tokens';
@@ -144,6 +145,84 @@ export function propagateAllValueSources(
     });
   }
   return propertySourceResults;
+}
+
+/**
+ * Recompute runtime-only Property diagnostics after undo/redo changes Token
+ * participation or cascade order. This is deliberately read-only: Yjs has
+ * already restored every persisted Set and Property value, while diagnostics
+ * live outside history and must be derived again from the exact consumer
+ * index through the same canonical Property preparation pipeline.
+ */
+export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
+  const store = doc.variableStore;
+  for (const address of doc.valueSourceIndex.getAllConsumers()) {
+    const page = doc.getPage(address.pageId);
+    const source = doc.valueSourceIndex.getSource(address);
+    if (!page || !source) continue;
+    const nodeId =
+      address.sceneTarget.kind === 'node'
+        ? address.sceneTarget.nodeId
+        : address.sceneTarget.instanceId;
+    const overrides = collectModeOverrides(page.sceneGraph, nodeId);
+    const snapshot = store.getResolutionSnapshot(
+      overrides ? { modeOverrides: overrides } : {},
+    );
+    const pureRef = asPureReference(source.source);
+    const referencedType =
+      pureRef === null ? undefined : snapshot.flatContext.get(pureRef)?.type;
+    const compositeTarget =
+      source.subField === undefined
+        ? null
+        : referencedType === undefined
+          ? compositePropertySourceTargetForBinding(address.bindingTarget)
+          : compositePropertySourceTargetForToken(referencedType);
+    const propertyTarget =
+      compositeTarget ??
+      (isPropertySourceTarget(address.bindingTarget)
+        ? address.bindingTarget
+        : null);
+    if (!propertyTarget) {
+      doc.propertySourceDiagnostics.resolve(address);
+      continue;
+    }
+    if (
+      pureRef !== null &&
+      snapshot.flatContext.has(pureRef) &&
+      !snapshot.enabledPaths.has(pureRef)
+    ) {
+      const failure = referenceOnlyFailure(
+        propertyContractForSourceTarget(propertyTarget).property,
+        pureRef,
+      );
+      doc.propertySourceDiagnostics.record(address, source, failure.error);
+      continue;
+    }
+    const currentNode = resolveSceneTarget({
+      pageId: address.pageId,
+      graph: page.sceneGraph,
+      components: doc.componentIndex,
+      target: address.sceneTarget,
+    })?.node;
+    const result = preparePropertySource({
+      sceneTarget: address.sceneTarget,
+      bindingTarget: propertyTarget,
+      authoredSource: source.source,
+      tokenSnapshot: {
+        values: new Map(
+          [...snapshot.flatContext].map(([path, variable]) => [
+            path,
+            variable.value,
+          ]),
+        ),
+      },
+      environment: { baseFontSize: store.getBaseFontSize() },
+      ...(currentNode ? { currentNode } : {}),
+      ...(source.modifier === undefined ? {} : { modifier: source.modifier }),
+    });
+    if (result.ok) doc.propertySourceDiagnostics.resolve(address);
+    else doc.propertySourceDiagnostics.record(address, source, result.error);
+  }
 }
 
 /**

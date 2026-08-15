@@ -52,7 +52,7 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   // elsewhere): otherwise the draft's type collapses to 'color' while the value
   // stays non-color and the value input crashes.
   const showEditModal =
-    (actions.creatingType !== null && activeSetId !== null) ||
+    actions.creatingType !== null ||
     (actions.editingPath !== null &&
       actions.editingVariableId !== null &&
       actions.editingSetId !== null);
@@ -101,7 +101,7 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
        *  from the trigger via `useVariableListActions`). Mounted only while
        *  creating/editing; portals to the body, so it sits over the canvas next
        *  to the sidebar, never inside the card. */}
-      {showEditModal && modalSetId && (
+      {showEditModal && (
         <EditVariableModal
           // Key on the target so re-pointing (edit A → edit B, edit → create)
           // remounts + re-seeds the draft — reset-with-key, no effect.
@@ -114,6 +114,7 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
           editPath={actions.editingPath}
           defaultType={actions.creatingType}
           onClose={actions.handleCloseEdit}
+          onCreatedInSet={setSelectedSetId}
           anchor={actions.anchor ?? undefined}
         />
       )}

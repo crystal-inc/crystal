@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { VariableMode, ModeSetConfig } from '@repo/engine/variables';
-import { useOrderedSets, type SetStatus } from '@/features/editor/core/variables';
+import { useOrderedSets } from '@/features/editor/core/variables';
 import { STATUS_CYCLE, STATUS_ICON } from '../../shared/constants';
 import { buildSetsTree } from '../../shared/setsTree';
 
@@ -25,8 +25,8 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
   // the mode (created after the mode, or never configured) default to
   // 'disabled' on read. This keeps the edit form current with the live set
   // list instead of frozen at mode-creation time.
-  const [statuses, setStatuses] = useState<Map<string, SetStatus>>(() => {
-    const map = new Map<string, SetStatus>();
+  const [statuses, setStatuses] = useState<Map<string, ModeSetConfig['status']>>(() => {
+    const map = new Map<string, ModeSetConfig['status']>();
     if (mode) {
       for (const cfg of mode.selectedSets) map.set(cfg.setId, cfg.status);
     }

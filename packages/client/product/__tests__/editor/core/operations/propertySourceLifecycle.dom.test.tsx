@@ -566,7 +566,17 @@ describe('Sizing Property-source public lifecycle', () => {
       40,
     );
     await act(async () => {
-      await actions.result.current.setVariableSetStatus('state', 'source');
+      await actions.result.current.setVariableSetStatus('state', 'disabled');
+    });
+    expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
+      code: 'missing-reference',
+      consumerAddress: address,
+    });
+    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(
+      40,
+    );
+    await act(async () => {
+      await actions.result.current.setVariableSetStatus('state', 'reference-only');
     });
     expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
       code: 'reference-only',
@@ -613,6 +623,94 @@ describe('Sizing Property-source public lifecycle', () => {
       );
     });
     expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
+
+    actions.unmount();
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
+  it('reorders the whole cross-type Token definition with diagnostics and undo recovery atomically', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `token-set-reorder-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.variableStore, {
+      id: 'fallback',
+      name: 'Fallback',
+      variables: {
+        'card.size': {
+          name: 'card.size',
+          type: 'string',
+          value: { type: 'string', source: 'not-a-size' },
+        },
+      },
+    });
+    addTestSet(doc.variableStore, {
+      id: 'override',
+      name: 'Override',
+      variables: {
+        'card.size': {
+          name: 'card.size',
+          type: 'sizing',
+          value: { type: 'sizing', source: '2rem' },
+        },
+      },
+    });
+    doc.variableStore.setTokenSetStatus('fallback', 'enabled');
+    doc.variableStore.setTokenSetStatus('override', 'enabled');
+
+    const page = doc.getPages()[0]!;
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const card = createNode('rect');
+    card.id = 'reorder-card';
+    await doc.atomic('Add reorder card', () => page.sceneGraph.addNode(card));
+    expect(
+      await setValueSource({
+        nodeId: card.id,
+        target: { kind: 'transform', field: 'width' },
+        text: '{card.size}',
+      }),
+    ).toMatchObject({ ok: true });
+    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(32);
+
+    const address = {
+      pageId: page.id,
+      sceneTarget: { kind: 'node', nodeId: card.id },
+      bindingTarget: { kind: 'transform', field: 'width' },
+    } as const;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const actions = renderHook(() => useVariableActions(), { wrapper });
+    const baselineDepth = doc.undo.undoStackLength;
+
+    await act(async () => {
+      await actions.result.current.reorderVariableSets(['override', 'fallback']);
+    });
+    expect(doc.variableStore.getSetOrder()).toEqual(['override', 'fallback']);
+    expect(doc.variableStore.getFlatContext().get('card.size')).toMatchObject({
+      type: 'string',
+      value: { type: 'string', source: 'not-a-size' },
+    });
+    expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
+      code: 'incompatible-type',
+    });
+    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(32);
+    expect(doc.undo.undoStackLength).toBe(baselineDepth + 1);
+
+    await doc.undo.undoAsync();
+    expect(doc.variableStore.getSetOrder()).toEqual(['fallback', 'override']);
+    expect(doc.variableStore.getFlatContext().get('card.size')?.type).toBe('sizing');
+    expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
+    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(32);
+
+    await doc.undo.redoAsync();
+    expect(doc.variableStore.getSetOrder()).toEqual(['override', 'fallback']);
+    expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
+      code: 'incompatible-type',
+    });
 
     actions.unmount();
     detachGraph();
