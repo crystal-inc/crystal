@@ -121,6 +121,44 @@ describe("createWorkspaceFromNativeSnapshot", () => {
     source.destroy();
   });
 
+  it("restores explicit Token Set order and manual fallback statuses", async () => {
+    const source = createStandaloneSceneGraph();
+    const root = createNode("frame");
+    root.id = "root";
+    source.addNode(root);
+    const snapshot = encodeNativeSceneSnapshot(source, [root.id]);
+    const resources = createNativeSceneResourceBundle({
+      schemaVersion: 2,
+      fonts: [],
+      images: [],
+      tokenSets: [
+        { id: "base", name: "Base", tokens: {} },
+        { id: "brand", name: "Brand", tokens: {} },
+      ],
+      tokenSetOrder: ["brand", "base"],
+      tokenSetStatuses: {
+        base: "reference-only",
+        brand: "disabled",
+      },
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
+    });
+
+    const hydrated = await createWorkspaceFromNativeSnapshot(snapshot, resources);
+    expect(hydrated.workspace.variableStore.getSetOrder()).toEqual([
+      "brand",
+      "base",
+    ]);
+    expect(hydrated.workspace.variableStore.getManualSetStatus("base")).toBe(
+      "source",
+    );
+    expect(hydrated.workspace.variableStore.getManualSetStatus("brand")).toBe(
+      "disabled",
+    );
+    await hydrated.dispose();
+  });
+
   it("rejects a resource hash mismatch before creating an observable workspace", async () => {
     const source = createStandaloneSceneGraph();
     const root = createNode("rect");

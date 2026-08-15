@@ -1,4 +1,4 @@
-import { deepFreeze } from '@repo/shared';
+import { canonicalJsonStringify, deepFreeze } from '@repo/shared';
 import type { VariableStore } from '../variables/VariableStore';
 import type { ColorModifier } from '../variables/types';
 import {
@@ -10,11 +10,14 @@ import { isValidTokenValue } from './registryCompiler';
 import {
   prepareTokenStoreImport,
   serializeTokenStore,
+  diagnostic as addDiagnostic,
+  exactKeys,
+  isRecord,
+  type MutableDiagnostic,
   type PersistedToken,
   type PrepareTokenStoreImportResult,
   type SerializedTokenStoreV1,
   type TokenStoreDiagnostic,
-  type TokenStoreDiagnosticCode,
   type TokenStoreImportMode,
 } from './tokenStoreCodec';
 import type { TokenType, TokenValue } from './types';
@@ -71,12 +74,6 @@ export class TokenStoreCodecError extends Error {
 
 function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 }
 
 function extensionFor(token: PersistedToken, ambiguous: boolean): Record<string, unknown> {
@@ -178,38 +175,6 @@ export function serializeTokenStoreToStandard(
     tokenSetStatuses: native.tokenSetStatuses,
     ...(native.metadata ? { metadata: native.metadata } : {}),
   });
-}
-
-type MutableDiagnostic = {
-  code: TokenStoreDiagnosticCode;
-  path: (string | number)[];
-  message: string;
-};
-
-function addDiagnostic(
-  diagnostics: MutableDiagnostic[],
-  code: TokenStoreDiagnosticCode,
-  path: readonly (string | number)[],
-  message: string,
-): void {
-  diagnostics.push({ code, path: [...path], message });
-}
-
-function exactKeys(
-  value: Record<string, unknown>,
-  allowed: ReadonlySet<string>,
-  required: ReadonlySet<string>,
-  path: readonly (string | number)[],
-  diagnostics: MutableDiagnostic[],
-): void {
-  for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) addDiagnostic(diagnostics, 'unknown-field', [...path, key], `Unknown field '${key}'`);
-  }
-  for (const key of required) {
-    if (!Object.prototype.hasOwnProperty.call(value, key)) {
-      addDiagnostic(diagnostics, 'missing-field', [...path, key], `Missing required field '${key}'`);
-    }
-  }
 }
 
 function parseCrystalMetadata(
@@ -347,9 +312,39 @@ function visitStandardTree(
     }
     if (!definition) continue;
     validateCompositeWireValue(rawChild.$value, definition, [...childPath, '$value'], context.diagnostics);
-    let value = metadata?.authoredValue === undefined
-      ? parseVariableValue(rawChild.$value, definition.type as TokenType)
-      : structuredClone(metadata.authoredValue) as TokenValue;
+    const parsedStandardValue = parseVariableValue(
+      rawChild.$value,
+      definition.type as TokenType,
+    );
+    if (
+      !isValidTokenValue(
+        definition,
+        parsedStandardValue,
+        COMPILED_TOKEN_REGISTRY.byType,
+      )
+    ) {
+      addDiagnostic(
+        context.diagnostics,
+        'unsupported-value',
+        [...childPath, '$value'],
+        `Value does not satisfy the '${definition.type}' registry schema`,
+      );
+      continue;
+    }
+    const authoredValue = metadata?.authoredValue;
+    const authoredWireValue =
+      authoredValue === undefined
+        ? undefined
+        : serializeVariableValue(
+            authoredValue as TokenValue,
+            definition.type as TokenType,
+          );
+    let value =
+      authoredValue !== undefined &&
+      canonicalJsonStringify(authoredWireValue) ===
+        canonicalJsonStringify(rawChild.$value)
+        ? (structuredClone(authoredValue) as TokenValue)
+        : parsedStandardValue;
     if (definition.type === 'color' && metadata?.modifier !== undefined) {
       if (!isRecord(metadata.modifier)) {
         addDiagnostic(

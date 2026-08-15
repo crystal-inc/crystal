@@ -752,6 +752,17 @@ function variableModeFixture() {
         ],
       },
       {
+        id: 'mode-secondary',
+        name: 'Secondary',
+        themeGroupName: 'Secondary',
+        tokenSetStatuses: [
+          { tokenSetId: 'set-theme-a', status: 'disabled' },
+          { tokenSetId: 'set-theme-b', status: 'enabled' },
+          { tokenSetId: 'set-extra', status: 'reference-only' },
+          { tokenSetId: 'set-disabled', status: 'disabled' },
+        ],
+      },
+      {
         id: 'mode-other',
         name: 'Other',
         themeGroupName: 'Other',
@@ -767,17 +778,17 @@ function variableModeFixture() {
       {
         id: 'collection-secondary',
         name: 'Secondary',
-        themeIds: ['mode-dark'],
+        themeIds: ['mode-secondary'],
       },
       {
         id: 'collection-unselected',
-        name: 'Unselected',
+        name: 'Other',
         themeIds: ['mode-other'],
       },
     ],
     activeThemes: [
       { themeGroupId: 'collection-theme', themeId: 'mode-light' },
-      { themeGroupId: 'collection-secondary', themeId: 'mode-dark' },
+      { themeGroupId: 'collection-secondary', themeId: 'mode-secondary' },
       { themeGroupId: 'collection-unselected', themeId: 'mode-other' },
     ],
   });
@@ -838,8 +849,8 @@ function overrideModeMembershipMismatchFixture() {
         },
       ],
       themeGroups: [
-        { id: 'collection-a', name: 'Collection A', themeIds: ['mode-a'] },
-        { id: 'collection-b', name: 'Collection B', themeIds: ['mode-b'] },
+        { id: 'collection-a', name: 'A', themeIds: ['mode-a'] },
+        { id: 'collection-b', name: 'B', themeIds: ['mode-b'] },
       ],
       activeThemes: [
         { themeGroupId: 'collection-a', themeId: 'mode-a' },
@@ -891,17 +902,17 @@ function malformedClosureFixture() {
     themeGroups: [
       {
         id: 'collection-broken',
-        name: 'Broken',
-        themeIds: ['mode-valid'],
+        name: 'Theme',
+        themeIds: ['mode-broken'],
       },
       {
         id: 'collection-valid',
-        name: 'Valid',
+        name: 'Theme',
         themeIds: ['mode-valid'],
       },
     ],
     activeThemes: [
-      { themeGroupId: 'collection-broken', themeId: 'mode-valid' },
+      { themeGroupId: 'collection-broken', themeId: 'mode-broken' },
       { themeGroupId: 'collection-valid', themeId: 'mode-valid' },
     ],
   });
@@ -1354,6 +1365,7 @@ describe('collectSceneResources', () => {
     expect(result.resources.themes.map(({ id }) => id)).toEqual([
       'mode-dark',
       'mode-light',
+      'mode-secondary',
     ]);
     expect(result.resources.themeGroups.map(({ id }) => id)).toEqual([
       'collection-secondary',
@@ -1364,7 +1376,7 @@ describe('collectSceneResources', () => {
         ({ themeGroupId, themeId }) => `${themeGroupId}:${themeId}`,
       ),
     ).toEqual([
-      'collection-secondary:mode-dark',
+      'collection-secondary:mode-secondary',
       'collection-theme:mode-light',
     ]);
     expect(result.diagnostics).toEqual([
@@ -1416,6 +1428,15 @@ describe('collectSceneResources', () => {
         kind: 'missing-resource',
         resourceKind: 'variable-mode',
         resourceId: 'missing-mode',
+        referencedBy: {
+          kind: 'variable-collection',
+          id: 'collection-broken',
+        },
+      },
+      {
+        kind: 'missing-resource',
+        resourceKind: 'variable-mode',
+        resourceId: 'mode-broken',
         referencedBy: {
           kind: 'variable-collection',
           id: 'collection-broken',

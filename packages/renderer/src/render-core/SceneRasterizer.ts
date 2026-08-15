@@ -138,6 +138,8 @@ const RESOURCE_BUNDLE_KEYS = new Set([
   'fonts',
   'images',
   'tokenSets',
+  'tokenSetOrder',
+  'tokenSetStatuses',
   'themes',
   'themeGroups',
   'activeThemes',

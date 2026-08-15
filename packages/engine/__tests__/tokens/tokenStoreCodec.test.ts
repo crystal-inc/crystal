@@ -244,6 +244,61 @@ describe('canonical TokenStore persistence', () => {
     expect(prepared.ok).toBe(true);
   });
 
+  it('imports the standard $value as source of truth when Crystal exactness metadata is stale', () => {
+    const source = createStandaloneVariableStore();
+    source.addSet({
+      id: 'set',
+      name: 'Standard',
+      variables: {
+        number: {
+          id: 'number' as VariableId,
+          setId: 'set',
+          path: 'metric.value',
+          name: 'metric.value',
+          type: 'number',
+          value: { type: 'number', source: '12' },
+          scopes: [],
+        },
+      },
+    });
+
+    const edited = structuredClone(serializeTokenStoreToStandard(source));
+    Object.assign(
+      standardEntryAt(edited.tokenSets.set!.tokens, ['metric', 'value']),
+      { $value: 99 },
+    );
+    const target = createStandaloneVariableStore();
+    const prepared = prepareStandardTokenStoreImport(target, edited, 'replace');
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    applyPreparedTokenStoreImport(target, prepared.value);
+    expect(serializeTokenStore(target).tokens.number?.value).toEqual({
+      type: 'number',
+      source: '99',
+    });
+
+    const malformed = structuredClone(edited);
+    Object.assign(
+      standardEntryAt(malformed.tokenSets.set!.tokens, ['metric', 'value']),
+      { $value: {} },
+    );
+    expect(
+      prepareStandardTokenStoreImport(
+        createStandaloneVariableStore(),
+        malformed,
+        'replace',
+      ),
+    ).toEqual({
+      ok: false,
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          code: 'unsupported-value',
+          path: ['tokenSets', 'set', 'tokens', 'metric', 'value', '$value'],
+        }),
+      ]),
+    });
+  });
+
   it('returns structured diagnostics for hostile native and standard inputs', () => {
     const hostile = new Proxy(Object.create(null) as Record<string, unknown>, {
       getPrototypeOf: () => {

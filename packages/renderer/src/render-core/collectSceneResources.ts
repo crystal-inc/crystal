@@ -694,6 +694,14 @@ function collectSceneResourcesWithOwnership(
       validVariableCollectionIds.has(themeGroupId) &&
       validVariableModeIds.has(themeId),
   );
+  const tokenSetOrder = bundle.tokenSetOrder.filter((id) =>
+    selectedVariableSetIds.has(id),
+  );
+  const tokenSetStatuses = Object.freeze(
+    Object.fromEntries(
+      tokenSetOrder.map((id) => [id, bundle.tokenSetStatuses[id]!] as const),
+    ),
+  );
   const resources: NativeSceneResourceBundleV2 =
     ownership === 'owned'
       ? Object.freeze({
@@ -709,6 +717,8 @@ function collectSceneResourcesWithOwnership(
             ),
           ),
           tokenSets: Object.freeze(tokenSets),
+          tokenSetOrder: Object.freeze(tokenSetOrder),
+          tokenSetStatuses,
           themes: Object.freeze(themes),
           themeGroups: Object.freeze(themeGroups),
           activeThemes: Object.freeze(activeThemes),
@@ -732,6 +742,8 @@ function collectSceneResourcesWithOwnership(
             contentHash: image.contentHash,
           })),
           tokenSets,
+          tokenSetOrder,
+          tokenSetStatuses,
           themes,
           themeGroups,
           activeThemes,

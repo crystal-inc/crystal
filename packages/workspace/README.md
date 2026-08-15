@@ -156,17 +156,17 @@ ydoc
 ├── pages              Y.Map<pageId, Y.Map>
 │     └── <pageId>     Y.Map                   — sys:id, sys:name, sys:index, sys:version, nodes
 │           └── nodes  Y.Map<nodeId, Y.Map>    — managed by engine's SceneGraph
-├── sets               Y.Map<setId, Y.Map>     — variable sets
-├── modes              Y.Map<modeId, Y.Map>    — variable modes
-├── collections        Y.Map<collectionId, Y.Map>
-├── activeModes        Y.Map<collectionId, modeId>   — shared theme context
-├── setStatuses        Y.Map<setId, 'enabled' | 'source' | 'disabled'>
+├── tokenSets          Y.Map<tokenSetId, Y.Map> — Token Sets with nested `tokens`
+├── themes             Y.Map<themeId, Y.Map>    — Themes with `tokenSetStatuses`
+├── themeGroups        Y.Map<themeGroupId, Y.Map> — Theme Groups with `themeIds`
+├── activeThemes       Y.Map<themeGroupId, themeId> — shared Theme context
+├── tokenSetStatuses   Y.Map<tokenSetId, 'enabled' | 'reference-only' | 'disabled'>
 └── editingSessions    Y.Map<clientId, nodeId | null>  — per-client text-editing target
 ```
 
 The per-client `editingSessions` slot is what gives entering/exiting text-editing mode an undo entry. Local writes go through `doc.atomic('Enter editing' / 'Exit editing', () => doc.setLocalEditingNodeId(...))`; the matching stack item's selection-sidecar meta is overridden with the PRE-write snapshot (via `atomicWithPreSelectionSnapshot` in `apps/web`) so undo lands back in "no editing" rather than restoring the post-write state. Multiplayer-ready: foreign client slots stay in the map, future awareness UI can read them.
 
-Each page gets its own `SceneGraph` instance scoped to `page.nodes`. The variable store reads the five top-level Y.Maps (`sets` / `modes` / `collections` / `activeModes` / `setStatuses`).
+Each page gets its own `SceneGraph` instance scoped to `page.nodes`. The Token store reads the five canonical top-level Y.Maps (`tokenSets` / `themes` / `themeGroups` / `activeThemes` / `tokenSetStatuses`). Older root names are unsupported schema, not compatibility aliases.
 
 Node layout inside `yNodes.get(nodeId)` is documented in `@repo/engine/scene/keys.ts` — `sys:*` for identity + ordering, per-component prefixes (`transform:`, `appearance:`, `text:`, …) for scalars, bare keys (`fills`, `strokes`, `effects`, `points`, `path`, `bindings`, `variableModeOverrides`) for nested Y types.
 
