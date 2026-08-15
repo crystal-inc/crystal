@@ -5,8 +5,4 @@ export { useApplyVariable, type ApplyResult } from './useApplyVariable';
 export { useVariableListActions, type UseVariableListActions } from './useVariableListActions';
 export { useTokenSetTree } from './useTokenSetTree';
 export { useCreateTokenSet } from './useCreateTokenSet';
-export {
-  useVariableDraft,
-  computeValidationError,
-  type VariableDraft,
-} from './useVariableDraft';
+export { useVariableDraft, type VariableDraft } from './useVariableDraft';
