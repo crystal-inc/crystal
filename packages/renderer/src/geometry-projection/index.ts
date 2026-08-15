@@ -12,3 +12,12 @@ export {
 export { createDefaultGeometryStages } from "../systems/sceneGeometry/defaultStages";
 export { resolveTextFirstLineBaseline } from "./resolveTextFirstLineBaseline";
 export type { GeometryStage } from "../systems/sceneGeometry/types";
+export {
+  createFontTableMeasureContextFactory,
+  preparedFaceCount,
+  MissingFontFaceError,
+  UnusableFontFaceError,
+  FONT_TABLE_MEASURE_PROFILE_ID,
+  FONT_TABLE_MEASURE_PROFILE_VERSION,
+  type MeasurableFontFace,
+} from "./fontTableMeasure";
