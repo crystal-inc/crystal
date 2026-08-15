@@ -2,9 +2,8 @@ import { transformBoxCoverage, type TransformBox } from '@repo/engine/geometry';
 import { hasComponent, isTextEditable, type BaseNode } from '@repo/engine/nodes';
 import {
   resolveSceneTarget,
-  type ComponentIndexReader,
   type ResolvedSceneTarget,
-  type SceneGraphLike,
+  type ResolveSceneTargetInput,
   type SceneTarget,
 } from '@repo/engine/scene';
 import { PARENT_ENTRY_COVERAGE_THRESHOLD } from '../../config';
@@ -27,12 +26,16 @@ export interface GuardedBodyTarget {
   readonly guardedChild: SceneTarget | null;
 }
 
-/** The scene the guard reads — the same one selection and drag resolve against. */
-export interface GuardedBodySceneRead {
-  readonly pageId: string;
-  readonly graph: SceneGraphLike;
-  readonly components: ComponentIndexReader;
-}
+/**
+ * The scene the guard reads — the same one selection and drag resolve against.
+ *
+ * Derived from `resolveSceneTarget`'s own input rather than restated, so the
+ * triple cannot drift away from the function it is handed to.
+ */
+export type GuardedBodySceneRead = Omit<
+  ResolveSceneTargetInput,
+  'target' | 'projection'
+>;
 
 function transformBoxOf(resolved: ResolvedSceneTarget): TransformBox {
   const { width, height } = resolved.node.components.transform;

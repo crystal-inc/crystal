@@ -62,6 +62,45 @@ const PRESS = {
   instanceCover: { x: 900, y: 500 },
   /** …and its top-left corner over the small badge layer painted above. */
   instanceBadge: { x: 830, y: 430 },
+  /** 200×198 of a 200² parent — 0.99 exactly, the first covered ratio. */
+  atThreshold: { x: 100, y: 900 },
+  /** 200×197 of the same — 0.985, the last uncovered one. */
+  underThreshold: { x: 500, y: 900 },
+  /** A full-size PATH child, which spends its own second click. */
+  pathChild: { x: 900, y: 900 },
+  /** A small child painted over a full-size sibling… */
+  front: { x: 40, y: 1240 },
+  /** …and that full-size sibling itself, where the small one does not reach. */
+  back: { x: 100, y: 1300 },
+  /** The component SOURCE: a covering layer inside the Default variant. */
+  variantCover: { x: 2120, y: 2120 },
+} as const;
+
+/** A three-vertex open path, enough to make the node carry `path` semantics. */
+const PATH_GEOMETRY = {
+  subPaths: [
+    {
+      vertices: [
+        { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+        {
+          x: 200,
+          y: 100,
+          handleIn: null,
+          handleOut: null,
+          vertexType: 'straight',
+        },
+        {
+          x: 0,
+          y: 200,
+          handleIn: null,
+          handleOut: null,
+          vertexType: 'straight',
+        },
+      ],
+      closed: false,
+    },
+  ],
+  fillRule: 'nonzero',
 } as const;
 
 function makeProvider(
@@ -129,6 +168,7 @@ function makeProvider(
       );
       return Promise.resolve();
     },
+    commitWithHistoryReceipt: async () => ({ amend: () => {} }),
     commitEditIntents: async () => undefined,
     commitEphemeral: (fn) => fn(),
     select: vi.fn((targets) => setSelection(targets)),
@@ -184,7 +224,7 @@ function setup(initialSelection: string[] = []): Setup {
   const graph = createStandaloneSceneGraph();
   const add = (
     id: string,
-    type: 'frame' | 'rect' | 'group' | 'text',
+    type: 'frame' | 'rect' | 'group' | 'text' | 'path',
     transform: { x: number; y: number; width: number; height: number },
     parentId: string | null = null,
     components: Record<string, unknown> = {},
@@ -217,10 +257,32 @@ function setup(initialSelection: string[] = []): Setup {
   add('middle', 'frame', { x: 0, y: 0, width: 200, height: 200 }, 'outer');
   add('inner', 'rect', { x: 0, y: 0, width: 200, height: 200 }, 'middle');
 
-  // A component source parked far off-canvas (its set is an inert container and
-  // is never pressed) plus one instance of it. `cover` fills the variant, so the
-  // instance's LOGICAL child covers its logical parent exactly as `full` covers
-  // `frame` — the same guard, reached through instance-layer targets.
+  // The threshold's two neighbours, on a 200x200 parent (area 40000):
+  // 200x198 = 39600 is exactly 0.99, and 200x197 = 39400 is 0.985.
+  add('edge', 'frame', { x: 0, y: 800, width: 200, height: 200 });
+  add('atEdge', 'rect', { x: 0, y: 0, width: 200, height: 198 }, 'edge');
+  add('underEdge', 'frame', { x: 400, y: 800, width: 200, height: 200 });
+  add('underEdgeChild', 'rect', { x: 0, y: 0, width: 200, height: 197 }, 'underEdge');
+
+  add('pathFrame', 'frame', { x: 800, y: 800, width: 200, height: 200 });
+  add(
+    'pathChild',
+    'path',
+    { x: 0, y: 0, width: 200, height: 200 },
+    'pathFrame',
+    { path: PATH_GEOMETRY },
+  );
+
+  // `front` is added after `back`, so it paints above it: the hit path reaches
+  // the SMALL child, and the guard must evaluate that one and nothing else.
+  add('stack', 'frame', { x: 0, y: 1200, width: 200, height: 200 });
+  add('back', 'rect', { x: 0, y: 0, width: 200, height: 200 }, 'stack');
+  add('front', 'rect', { x: 20, y: 20, width: 40, height: 40 }, 'stack');
+
+  // A component source parked far off-canvas plus one instance of it. `cover`
+  // fills the variant, so BOTH the variant's own child and the instance's
+  // LOGICAL child cover their parent exactly as `full` covers `frame` — the
+  // same guard, reached through a concrete node and an instance-layer target.
   add('set', 'frame', { x: 2000, y: 2000, width: 240, height: 240 }, null, {
     componentSet: { defaultVariantId: 'variant', variantAxes: [] },
   });
@@ -433,6 +495,33 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     expect(s.selectedIds).toEqual(new Set(['frame']));
   });
 
+  it('keeps a Shift press on the guarded parent when it follows a first click', async () => {
+    const s = setup();
+    await click(s, PRESS.full);
+    expect(s.selectedIds).toEqual(new Set(['frame']));
+
+    // Shift is a selection operation, never an entry: a second Shift press
+    // inside the double-click window toggles the PARENT back off rather than
+    // spending the pair the guard was holding.
+    await click(s, PRESS.full, { shiftKey: true });
+
+    expect(s.state.toggleSelect).toHaveBeenCalledWith(nodeSceneTarget('frame'));
+    expect(s.selectedIds).toEqual(new Set());
+  });
+
+  it('still guards an ordinary click that follows an Alt bypass', async () => {
+    const s = setup();
+
+    // Alt took the child outright. The next ordinary click is a FIRST click
+    // again — the bypass is not half of a double-click.
+    await click(s, PRESS.full, { altKey: true });
+    expect(s.selectedIds).toEqual(new Set(['full']));
+
+    await click(s, PRESS.full);
+
+    expect(s.selectedIds).toEqual(new Set(['frame']));
+  });
+
   it('guards a single-child group the same way, before and after it opens', async () => {
     const s = setup();
 
@@ -459,6 +548,48 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     await click(s, PRESS.label);
 
     expect(s.selectedIds).toEqual(new Set(['label']));
+  });
+
+  it('leaves a full-size path child on its unguarded one-click behaviour', async () => {
+    const s = setup();
+
+    await click(s, PRESS.pathChild);
+
+    expect(s.selectedIds).toEqual(new Set(['pathChild']));
+  });
+
+  it('guards a child at exactly the threshold and not the one below it', async () => {
+    const guarded = setup();
+    await click(guarded, PRESS.atThreshold);
+    expect(guarded.selectedIds).toEqual(new Set(['edge']));
+
+    const ungurded = setup();
+    await click(ungurded, PRESS.underThreshold);
+    expect(ungurded.selectedIds).toEqual(new Set(['underEdgeChild']));
+  });
+
+  it('evaluates the hit child alone, not a full-size sibling behind it', async () => {
+    const s = setup();
+
+    // The small child is on top, so one click takes it — the full-size sibling
+    // underneath is never consulted.
+    await click(s, PRESS.front);
+    expect(s.selectedIds).toEqual(new Set(['front']));
+
+    // And where only the full-size sibling lies, the guard does apply.
+    const behind = setup();
+    await click(behind, PRESS.back);
+    expect(behind.selectedIds).toEqual(new Set(['stack']));
+  });
+
+  it('guards a covering layer inside a component variant', async () => {
+    const s = setup();
+
+    await click(s, PRESS.variantCover);
+    expect(s.selectedIds).toEqual(new Set(['variant']));
+
+    await click(s, PRESS.variantCover);
+    expect(s.selectedIds).toEqual(new Set(['cover']));
   });
 });
 
