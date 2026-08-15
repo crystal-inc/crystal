@@ -202,13 +202,10 @@ export function EditVariableModal({ setId, editSetId, editVariableId, editPath, 
                 </label>
               )}
 
-              {/* Value */}
-              <fieldset className="flex flex-col gap-1.5">
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-label text-[var(--foreground-muted)]">Value</span>
-                  <ValueInputSwitch type={type} value={value} onChange={setValue} editingPath={editPath ?? undefined} />
-                </label>
-              </fieldset>
+              {/* Value — `ValueInputSwitch` brings its own label, because only
+                  the registry knows whether this type authors ONE control or a
+                  group of fields, and those want different markup. */}
+              <ValueInputSwitch type={type} value={value} onChange={setValue} editingPath={editPath ?? undefined} />
 
               {/* Description */}
               <fieldset className="flex flex-col gap-1.5">

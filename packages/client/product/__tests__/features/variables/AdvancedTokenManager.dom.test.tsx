@@ -28,6 +28,12 @@ function registryFields(type: 'typography' | 'boxShadow' | 'border') {
   return summary.value.fields;
 }
 
+/** The Value group of an open create/edit dialog. */
+async function valueGroup() {
+  const dialog = await screen.findByRole('dialog');
+  return within(dialog).getByRole('group', { name: 'Value' });
+}
+
 /**
  * A composite field's control, found by its REGISTRY KEY rather than by the
  * copy the editor happens to render — the contract is "every declared field is
@@ -122,12 +128,12 @@ describe('advanced Token manager — composite value editors', () => {
     await user.click(
       screen.getByRole('button', { name: 'Add Typography token' }),
     );
-    const dialog = await screen.findByRole('dialog');
+    const value = await valueGroup();
 
     const fields = registryFields('typography');
     expect(fields.map((field) => field.key)).toContain('paragraphIndent');
     for (const field of fields) {
-      expect(fieldControl(dialog, field)).toBeTruthy();
+      expect(fieldControl(value, field)).toBeTruthy();
     }
   });
 
@@ -141,12 +147,12 @@ describe('advanced Token manager — composite value editors', () => {
     await user.click(
       screen.getByRole('button', { name: 'Add Box shadow token' }),
     );
-    const dialog = await screen.findByRole('dialog');
+    const value = await valueGroup();
 
     const fields = registryFields('boxShadow');
     expect(fields.map((field) => field.key)).toContain('blendMode');
     for (const field of fields) {
-      expect(fieldControl(dialog, field)).toBeTruthy();
+      expect(fieldControl(value, field)).toBeTruthy();
     }
   });
 
@@ -194,10 +200,11 @@ describe('advanced Token manager — composite value editors', () => {
     await user.keyboard('type.heading');
 
     const fields = registryFields('typography');
+    const value = await valueGroup();
     const byKey = (key: string) => {
       const field = fields.find((entry) => entry.key === key);
       if (!field) throw new Error(`registry lost the ${key} typography field`);
-      return fieldControl(dialog, field);
+      return fieldControl(value, field);
     };
 
     // Units have to survive: line height authored in rem, letter spacing in %.
@@ -228,14 +235,17 @@ describe('advanced Token manager — composite value editors', () => {
 
     // UPDATE — reopen the Token and change one required part. Every other
     // part, optional ones and units included, has to survive that write.
-    const row = await screen.findByRole('button', { name: /\bheading\b/ });
+    // The row's accessible name is the leaf segment concatenated with its
+    // value preview, with no separator — so anchor on the leaf, don't bound it.
+    const row = await screen.findByRole('button', { name: /^heading/ });
     await user.pointer({ keys: '[MouseRight]', target: row });
     await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
     const editDialog = await screen.findByRole('dialog');
+    const editValue = await valueGroup();
     const editField = (key: string) => {
       const field = fields.find((entry) => entry.key === key);
       if (!field) throw new Error(`registry lost the ${key} typography field`);
-      return fieldControl(editDialog, field);
+      return fieldControl(editValue, field);
     };
     await user.clear(editField('fontSize'));
     await user.type(editField('fontSize'), '32');

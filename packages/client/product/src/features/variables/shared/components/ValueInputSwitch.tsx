@@ -1,47 +1,67 @@
-import type { VariableType, AnyVariableValue, PrimitiveVariableValue, CompositeVariableValue } from '@repo/engine/variables';
-import { TEXT_CASE_OPTIONS, TEXT_DECORATION_OPTIONS } from '../constants';
+import type {
+  VariableType,
+  AnyVariableValue,
+  PrimitiveVariableValue,
+} from '@repo/engine/variables';
+import { tokenTypeSummary } from '../domain/tokenAuthoring';
 import {
   ColorValueInput,
   TextValueInput,
   BooleanValueInput,
   SelectValueInput,
-  TypographyValueInput,
-  BoxShadowValueInput,
-  BorderValueInput,
+  CompositeValueInput,
+  type CompositeValue,
 } from './value-inputs';
 
 interface Props {
   type: VariableType;
   value: AnyVariableValue;
   onChange: (value: AnyVariableValue) => void;
-  /** Path of the variable being edited — excluded from autocomplete to prevent self-reference. */
+  /** Path of the Token being edited — excluded from autocomplete to prevent self-reference. */
   editingPath?: string;
 }
 
-export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) {
-  switch (type) {
-    case 'typography':
-      return (
-        <TypographyValueInput
-          value={value as CompositeVariableValue<'typography'>}
-          onChange={onChange as (v: CompositeVariableValue<'typography'>) => void}
-        />
-      );
-    case 'boxShadow':
-      return (
-        <BoxShadowValueInput
-          value={value as CompositeVariableValue<'boxShadow'>}
-          onChange={onChange as (v: CompositeVariableValue<'boxShadow'>) => void}
-        />
-      );
-    case 'border':
-      return (
-        <BorderValueInput
-          value={value as CompositeVariableValue<'border'>}
-          onChange={onChange as (v: CompositeVariableValue<'border'>) => void}
-        />
-      );
+const LABEL_CLASS = 'text-label text-[var(--foreground-muted)]';
 
+/**
+ * The labelled Value editor for one Token, chosen by the registry's NEUTRAL
+ * AUTHORING SCHEMA rather than by the Token's type name.
+ *
+ * `TokenTypeSummary.authoring.kind` is the whole vocabulary — six kinds, closed
+ * in the engine — so adding a Token type to the registry needs no change here
+ * and neither surface can drift into a private per-type list. A custom renderer
+ * exists only where the interaction genuinely differs: a colour swatch, a
+ * checkbox, an enumerated select, and the composite field editor.
+ *
+ * The same schema decides how the region is NAMED, which is why the label lives
+ * here rather than at the call site: a `fields` type renders one control per
+ * registry field, so "Value" names a GROUP; every other kind renders exactly
+ * one control, so "Value" is that control's own label.
+ */
+export function ValueInputSwitch(props: Props) {
+  const { authoring } = tokenTypeSummary(props.type);
+
+  if (authoring.kind === 'fields') {
+    return (
+      <fieldset className='flex flex-col gap-1.5'>
+        <legend className={LABEL_CLASS}>Value</legend>
+        <ValueControl {...props} />
+      </fieldset>
+    );
+  }
+
+  return (
+    <label className='flex flex-col gap-1.5'>
+      <span className={LABEL_CLASS}>Value</span>
+      <ValueControl {...props} />
+    </label>
+  );
+}
+
+function ValueControl({ type, value, onChange, editingPath }: Props) {
+  const { authoring } = tokenTypeSummary(type);
+
+  switch (authoring.kind) {
     case 'color':
       return (
         <ColorValueInput
@@ -50,28 +70,7 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
         />
       );
 
-    case 'dimension':
-    case 'sizing':
-    case 'spacing':
-    case 'borderRadius':
-    case 'borderWidth':
-    case 'fontSize':
-    case 'lineHeight':
-    case 'letterSpacing':
-    case 'paragraphSpacing':
-    case 'paragraphIndent':
-    case 'number':
-    case 'opacity':
-    case 'fontWeight':
-      return <TextValueInput value={value} onChange={onChange} variableType={type} excludePath={editingPath} numeric />;
-
-    case 'string':
-    case 'fontFamily':
-    case 'asset':
-    case 'other':
-      return <TextValueInput value={value} onChange={onChange} variableType={type} excludePath={editingPath} />;
-
-    case 'boolean':
+    case 'toggle':
       return (
         <BooleanValueInput
           value={value as PrimitiveVariableValue<'boolean'>}
@@ -79,13 +78,45 @@ export function ValueInputSwitch({ type, value, onChange, editingPath }: Props) 
         />
       );
 
-    case 'textCase':
-      return <SelectValueInput value={value} onChange={onChange} options={TEXT_CASE_OPTIONS} />;
+    case 'select':
+      return (
+        <SelectValueInput
+          value={value}
+          onChange={onChange}
+          options={authoring.options}
+        />
+      );
 
-    case 'textDecoration':
-      return <SelectValueInput value={value} onChange={onChange} options={TEXT_DECORATION_OPTIONS} />;
+    case 'number-source':
+      return (
+        <TextValueInput
+          value={value}
+          onChange={onChange}
+          variableType={type}
+          excludePath={editingPath}
+          numeric
+        />
+      );
 
-    default:
-      return null;
+    case 'text':
+      return (
+        <TextValueInput
+          value={value}
+          onChange={onChange}
+          variableType={type}
+          excludePath={editingPath}
+        />
+      );
+
+    case 'fields':
+      // The value model stores every composite part as a source string, which
+      // is what `CompositeValue` states; the engine's per-type `parts` shapes
+      // are that same record narrowed per type.
+      return (
+        <CompositeValueInput
+          value={value as unknown as CompositeValue}
+          onChange={onChange as unknown as (v: CompositeValue) => void}
+        />
+      );
   }
 }
