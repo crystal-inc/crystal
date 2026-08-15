@@ -14,8 +14,8 @@
  *    `valueSources` entry holding the raw source string, then resolve it and
  *    write the resulting px into the component. The entry is what lets a later
  *    edit/scrub re-read "this field is `1rem`", not a frozen `16`.
- *  - **Invalid** — no write at all. The caller reverts the field to its prior
- *    value.
+ *  - **Invalid direct Property** — retain the authored binding and its runtime
+ *    diagnostic while keeping the last valid materialized field value.
  *
  * Mirrors the doc/graph/context wiring of `apply.ts` — `requireGraph()` for
  * the scene, `getCurrentDoc()` for the atomic boundary + the flat resolution
@@ -85,7 +85,11 @@ export async function setNumericPropertySource(
     };
   }
   const page = input.doc.getPage(input.pageId);
-  if (!page?.sceneGraph.getNode(input.sceneTarget.nodeId)) {
+  const ownerId =
+    input.sceneTarget.kind === 'node'
+      ? input.sceneTarget.nodeId
+      : input.sceneTarget.instanceId;
+  if (!page?.sceneGraph.getNode(ownerId)) {
     return {
       ok: false,
       error: {

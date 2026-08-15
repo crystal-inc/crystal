@@ -69,9 +69,22 @@ describe('renameVariableWithConsumers', () => {
             locked: false,
             blendMode: 'normal',
           },
+          fills: {
+            fills: [
+              {
+                referenceId: 'fill-1',
+                paint: {
+                  type: 'solid',
+                  color: { r: 1, g: 0, b: 0, a: 1 },
+                },
+                opacity: 1,
+                visible: true,
+              },
+            ],
+          },
           valueSources: {
             sources: {
-              'fills[0].color': {
+              'fill:fill-1:paint': {
                 source: '{colors.primary}',
               },
             },
@@ -112,7 +125,7 @@ describe('renameVariableWithConsumers', () => {
     // Node binding is rewritten.
     const nodeAfter = page.sceneGraph.getNode('rect1');
     const sourcesAfter = nodeAfter?.components.valueSources?.sources;
-    expect(asPureReference(sourcesAfter?.['fills[0].color']?.source ?? '')).toBe(
+    expect(asPureReference(sourcesAfter?.['fill:fill-1:paint']?.source ?? '')).toBe(
       'colors.brand.primary',
     );
 

@@ -14,7 +14,7 @@ import type {
 } from '../operations/editIntents';
 import type { BaseNode, ValueSource } from '../nodes/types';
 import type { LineHeightValue, LetterSpacingValue } from '../nodes/text/schema';
-import type { SceneTarget } from '../scene/targets';
+import { sceneTargetKey, type SceneTarget } from '../scene/targets';
 import {
   bindingTargetKey,
   bindingTargetToPropertyTarget,
@@ -30,7 +30,11 @@ import {
 } from '../variables/narrowing';
 import { makeEvalContext } from '../variables/resolution/context';
 import { applyColorModifier } from '../variables/resolution/modifier';
-import { resolvePrimitiveSourceLiteral } from '../variables/resolution/references';
+import {
+  resolvePrimitiveSourceLiteralResult,
+  resolveVariableValue,
+} from '../variables/resolution/references';
+import type { ResolutionResult } from '../variables/resolution/types';
 import {
   asPureReference,
   findReferences,
@@ -55,10 +59,7 @@ import type {
   TokenValue,
 } from './types';
 
-export type PropertySourceSceneTarget = Extract<
-  SceneTarget,
-  { readonly kind: 'node' }
->;
+export type PropertySourceSceneTarget = SceneTarget;
 
 export interface PropertySourceTokenSnapshot {
   readonly values: ReadonlyMap<string, TokenValue>;
@@ -110,10 +111,14 @@ export interface PreparedPropertySource {
 export interface PropertySourceError {
   readonly code:
     | 'incompatible-property'
+    | 'missing-reference'
+    | 'cycle'
+    | 'incompatible-type'
+    | 'reference-only'
     | 'invalid-source'
     | 'unsupported-unit'
-    | 'missing-percentage-basis'
-    | 'non-finite-result'
+    | 'missing-basis'
+    | 'non-finite'
     | 'out-of-range'
     | 'invalid-option'
     | 'incompatible-target-shape'
@@ -183,21 +188,57 @@ function preparePropertySourceWithTypes(
   const authoredSource = input.authoredSource;
   const sourceDependencies = findReferences(authoredSource);
   const dependencies = valueSourceReferences(sourceMetadata(input));
-  if (
-    !referencesAreCompatible(
-      input,
-      projectedTypes ?? domainContract!.types,
-      sourceDependencies,
-    )
-  ) {
+  const compatibleTypes = projectedTypes ?? domainContract!.types;
+  const missingDependency = sourceDependencies.find(
+    (path) => !input.tokenSnapshot.values.has(path),
+  );
+  if (missingDependency !== undefined) {
     return failure(
       contract.property,
-      'invalid-source',
-      `Cannot prepare '${authoredSource}' for '${contract.property}'`,
+      'missing-reference',
+      `Token '${missingDependency}' does not exist`,
+    );
+  }
+  const incompatibleDependency = sourceDependencies.find((path) => {
+    const value = input.tokenSnapshot.values.get(path);
+    return value !== undefined && !compatibleTypes.includes(value.type);
+  });
+  if (incompatibleDependency !== undefined) {
+    const type = input.tokenSnapshot.values.get(incompatibleDependency)!.type;
+    return failure(
+      contract.property,
+      'incompatible-type',
+      `Token '${incompatibleDependency}' of type '${type}' is incompatible with '${contract.property}'`,
     );
   }
 
   if (policy.kind === 'composite') {
+    const context = variableContext(input.tokenSnapshot.values);
+    for (const path of sourceDependencies) {
+      const value = input.tokenSnapshot.values.get(path);
+      if (value) {
+        const preparedToken = TOKEN_DOMAIN.prepare(
+          { type: value.type, value } as never,
+          {
+            values: input.tokenSnapshot.values,
+          },
+        );
+        if (preparedToken.ok) continue;
+        const resolution = resolveVariableValue(value, value.type, context);
+        if (resolution.kind !== 'Resolved') {
+          return resolutionFailure(
+            contract.property,
+            authoredSource,
+            resolution,
+          );
+        }
+        return failure(
+          contract.property,
+          'invalid-source',
+          `Cannot prepare '${authoredSource}' for '${contract.property}'`,
+        );
+      }
+    }
     return prepareComposite(input, contract.property, dependencies, policy);
   }
 
@@ -212,19 +253,16 @@ function preparePropertySourceWithTypes(
   }
 
   const context = variableContext(input.tokenSnapshot.values);
-  const resolved = resolvePrimitiveSourceLiteral(
+  const resolution = resolvePrimitiveSourceLiteralResult(
     authoredSource,
     resolutionType,
     context,
     input.environment.baseFontSize,
   );
-  if (resolved === null) {
-    return failure(
-      contract.property,
-      'invalid-source',
-      `Cannot resolve '${authoredSource}' for '${contract.property}'`,
-    );
+  if (resolution.kind !== 'Resolved') {
+    return resolutionFailure(contract.property, authoredSource, resolution);
   }
+  const resolved = resolution.value;
 
   if (policy.kind === 'atomic') {
     return prepareAtomic(
@@ -255,7 +293,7 @@ function preparePropertySourceWithTypes(
   if (unit === '%' && policy.percentageBasis === 'none') {
     return failure(
       contract.property,
-      'missing-percentage-basis',
+      'missing-basis',
       `Raw percentages have no basis for '${contract.property}'`,
     );
   }
@@ -270,7 +308,7 @@ function preparePropertySourceWithTypes(
   if (comparable === undefined || !Number.isFinite(comparable)) {
     return failure(
       contract.property,
-      'non-finite-result',
+      'non-finite',
       `Source '${authoredSource}' produced a non-finite value`,
     );
   }
@@ -997,7 +1035,7 @@ function stableCompositeItemId(
   occupied: ReadonlySet<string>,
 ): string {
   const digest = sha256(
-    `${input.sceneTarget.nodeId}\0${input.authoredSource ?? ''}\0${role}`,
+    `${sceneTargetKey(input.sceneTarget)}\0${input.authoredSource ?? ''}\0${role}`,
   ).slice(0, 16);
   const base = `token-${digest}`;
   let candidate = base;
@@ -1150,25 +1188,6 @@ function validateColorTargetShape(
     }
   }
   return null;
-}
-
-function referencesAreCompatible(
-  input: PreparePropertySourceInput,
-  compatibleTypes: readonly string[],
-  dependencies: readonly string[],
-): boolean {
-  for (const path of dependencies) {
-    const value = input.tokenSnapshot.values.get(path);
-    if (!value || !compatibleTypes.includes(value.type)) return false;
-    if (
-      !TOKEN_DOMAIN.prepare({ type: value.type, value } as never, {
-        values: input.tokenSnapshot.values,
-      }).ok
-    ) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function sourceResolutionType(
@@ -1409,4 +1428,38 @@ function failure(
   message: string,
 ): PropertySourceResult {
   return { ok: false, error: { code, propertyTarget, message } };
+}
+
+function resolutionFailure(
+  propertyTarget: TokenPropertyTarget,
+  authoredSource: string,
+  result: Exclude<
+    ResolutionResult<ParsedLiteral>,
+    { readonly kind: 'Resolved' }
+  >,
+): PropertySourceResult {
+  if (result.kind === 'Missing' || result.kind === 'Conflict') {
+    return failure(
+      propertyTarget,
+      'missing-reference',
+      `Cannot resolve Token '${result.path}' for '${propertyTarget}'`,
+    );
+  }
+  if (result.kind === 'Cycle') {
+    return failure(
+      propertyTarget,
+      'cycle',
+      `Token cycle '${result.cycle.join(' -> ')}' prevents '${propertyTarget}'`,
+    );
+  }
+  const code = /finite/i.test(result.reason)
+    ? 'non-finite'
+    : /expected|type/i.test(result.reason)
+      ? 'incompatible-type'
+      : 'invalid-source';
+  return failure(
+    propertyTarget,
+    code,
+    `Cannot resolve '${authoredSource}' for '${propertyTarget}': ${result.reason}`,
+  );
 }

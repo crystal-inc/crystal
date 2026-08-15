@@ -14,6 +14,7 @@
 
 import * as Y from 'yjs';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
+import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import { Persistence } from '../persistence/Persistence';
 import {
@@ -138,6 +139,7 @@ const docPool = createRefCountedPool<WorkspaceDoc>();
 export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
   readonly valueSourceIndex: ValueSourceIndex;
+  readonly propertySourceDiagnostics: PropertySourceDiagnostics;
   readonly componentRegistry: ComponentRegistry;
   /** Engine-facing read-only component lookup capability. */
   get componentIndex(): ComponentIndexReader {
@@ -519,7 +521,10 @@ export class WorkspaceDoc {
     this.workspaceId = opts.workspaceId;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
 
-    this.valueSourceIndex = new ValueSourceIndex();
+    this.propertySourceDiagnostics = new PropertySourceDiagnostics();
+    this.valueSourceIndex = new ValueSourceIndex(
+      this.propertySourceDiagnostics,
+    );
     this.componentRegistry = new ComponentRegistry();
     // The `yPages` registry is bound after schema hydration, so hand the
     // manager a late-bound accessor rather than the Y.Map itself.

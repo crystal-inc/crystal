@@ -1,4 +1,5 @@
 import type { BaseNode } from '../nodes/types';
+import type { BindingTarget } from '../variables/binding/targets';
 import type { VariableType } from '../variables/types';
 import { TOKEN_DOMAIN } from './TokenDomain';
 import {
@@ -26,6 +27,22 @@ export function compositePropertySourceTargetForToken(
     if (propertyContractForSourceTarget(target).source?.kind === 'composite') {
       return target;
     }
+  }
+  return null;
+}
+
+/** Recover composite ownership from one persisted selector leg. */
+export function compositePropertySourceTargetForBinding(
+  binding: BindingTarget,
+): CompositePropertySourceTarget | null {
+  if (binding.kind === 'text') {
+    return { kind: 'composite', property: 'text.typography' };
+  }
+  if (binding.kind === 'stroke') {
+    return { kind: 'composite', property: 'border.all' };
+  }
+  if (binding.kind === 'effect') {
+    return { kind: 'composite', property: 'effect.boxShadow' };
   }
   return null;
 }

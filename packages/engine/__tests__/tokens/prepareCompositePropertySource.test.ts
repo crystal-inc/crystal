@@ -20,6 +20,40 @@ describe('preparePropertySource composite plans', () => {
     }
   });
 
+  it.each([
+    [
+      'missing-reference',
+      new Map([
+        [
+          'type.alias',
+          { type: 'typography' as const, source: '{type.missing}' },
+        ],
+      ]),
+    ],
+    [
+      'cycle',
+      new Map([
+        ['type.alias', { type: 'typography' as const, source: '{type.loop}' }],
+        ['type.loop', { type: 'typography' as const, source: '{type.alias}' }],
+      ]),
+    ],
+  ] as const)(
+    'preserves the structured %s error for composite aliases',
+    (code, values) => {
+      const text = createTestNode('text');
+      expect(
+        preparePropertySource({
+          sceneTarget: { kind: 'node', nodeId: text.id },
+          bindingTarget: { kind: 'composite', property: 'text.typography' },
+          authoredSource: '{type.alias}',
+          tokenSnapshot: { values },
+          environment: { baseFontSize: 16 },
+          currentNode: text,
+        }),
+      ).toMatchObject({ ok: false, error: { code } });
+    },
+  );
+
   it('prepares one complete Typography plan with faithful units and authored optional fields only', () => {
     const text = createTestNode('text');
     text.id = 'headline';
@@ -281,7 +315,7 @@ describe('preparePropertySource composite plans', () => {
 
     expect(result).toMatchObject({
       ok: false,
-      error: { code: 'invalid-source', propertyTarget: 'border.all' },
+      error: { code: 'missing-reference', propertyTarget: 'border.all' },
     });
   });
 });
