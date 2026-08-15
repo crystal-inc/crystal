@@ -1,5 +1,9 @@
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import type { ExportElementOutcome, ExportReport, ExportResult } from '@repo/engine/export';
+import type {
+  ExportElementOutcome,
+  ExportReport,
+  ExportResult,
+} from '@repo/engine/export';
 import {
   type CandidateRendererIdentityV1,
   createRenderCoreExportChannel,
@@ -23,10 +27,7 @@ import {
   createDetachedPngComposer,
   type DetachedPngComposer,
 } from '@repo/renderer/render-core/browserCandidateRuntime';
-import {
-  loadRenderCore,
-  type LoadedRenderCore,
-} from '../loadRenderCore.web';
+import { loadRenderCore, type LoadedRenderCore } from '../loadRenderCore.web';
 
 interface DetachedCoreCallbacks {
   readonly onContextLost?: () => void;
@@ -53,6 +54,7 @@ type DetachedCore = Pick<
 interface DetachedSerializer {
   serializeBulk(): ArrayBuffer;
   resolveFontId(family: string, weight: number, italic: boolean): number;
+  resolveFontFaceId(family: string, weight: number, italic: boolean): number;
   resolveAssetId(id: string): number;
   internedId(id: string): number | undefined;
   dispose(): void;
@@ -92,7 +94,10 @@ const defaultDependencies: DetachedRenderCoreHostDependencies = {
 };
 
 function abortError(): DOMException {
-  return new DOMException('Detached render-core operation aborted.', 'AbortError');
+  return new DOMException(
+    'Detached render-core operation aborted.',
+    'AbortError',
+  );
 }
 
 function asError(error: unknown): Error {
@@ -105,12 +110,14 @@ function awaitAbortable<T>(
   boundaryError: () => Error,
   onLate?: (value: T) => void,
 ): Promise<T> {
-  if (signals.some((signal) => signal.aborted)) return Promise.reject(boundaryError());
+  if (signals.some((signal) => signal.aborted))
+    return Promise.reject(boundaryError());
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     const onAbort = (): void => finishFailure(boundaryError());
     const cleanup = (): void => {
-      for (const signal of signals) signal.removeEventListener('abort', onAbort);
+      for (const signal of signals)
+        signal.removeEventListener('abort', onAbort);
     };
     const finishFailure = (error: unknown): void => {
       if (settled) return;
@@ -131,9 +138,11 @@ function awaitAbortable<T>(
       cleanup();
       resolve(value);
     };
-    for (const signal of signals) signal.addEventListener('abort', onAbort, { once: true });
+    for (const signal of signals)
+      signal.addEventListener('abort', onAbort, { once: true });
     void promise.then(finishSuccess, finishFailure);
-    if (signals.some((signal) => signal.aborted)) finishFailure(boundaryError());
+    if (signals.some((signal) => signal.aborted))
+      finishFailure(boundaryError());
   });
 }
 
@@ -161,12 +170,14 @@ function linkAbortSignals(signals: readonly AbortSignal[]): {
 } {
   const controller = new AbortController();
   const onAbort = (): void => controller.abort();
-  for (const signal of signals) signal.addEventListener('abort', onAbort, { once: true });
+  for (const signal of signals)
+    signal.addEventListener('abort', onAbort, { once: true });
   if (signals.some((signal) => signal.aborted)) controller.abort();
   return {
     signal: controller.signal,
     dispose: () => {
-      for (const signal of signals) signal.removeEventListener('abort', onAbort);
+      for (const signal of signals)
+        signal.removeEventListener('abort', onAbort);
     },
   };
 }
@@ -183,14 +194,21 @@ function cloneOutcome(outcome: ExportElementOutcome): ExportElementOutcome {
 }
 
 function cloneReport(report: ExportReport): ExportReport {
-  return Object.freeze({ outcomes: Object.freeze(report.outcomes.map(cloneOutcome)) });
+  return Object.freeze({
+    outcomes: Object.freeze(report.outcomes.map(cloneOutcome)),
+  });
 }
 
 function reportsMatch(left: ExportReport, right: ExportReport): boolean {
   if (left.outcomes.length !== right.outcomes.length) return false;
   return left.outcomes.every((outcome, index) => {
     const other = right.outcomes[index];
-    if (!other || outcome.kind !== other.kind || outcome.nodeId !== other.nodeId) return false;
+    if (
+      !other ||
+      outcome.kind !== other.kind ||
+      outcome.nodeId !== other.nodeId
+    )
+      return false;
     if (outcome.kind === 'vector' || other.kind === 'vector') {
       return outcome.kind === 'vector' && other.kind === 'vector';
     }
@@ -213,7 +231,8 @@ function viewportsMatch(
     left.maxOutputBytes === right.maxOutputBytes &&
     left.background.kind === right.background.kind &&
     (left.background.kind === 'transparent' ||
-      (right.background.kind === 'solid' && left.background.rgba === right.background.rgba))
+      (right.background.kind === 'solid' &&
+        left.background.rgba === right.background.rgba))
   );
 }
 
@@ -223,7 +242,9 @@ export function createDetachedRenderCoreHost(
   const dependencies = { ...defaultDependencies, ...overrides };
 
   return Object.freeze({
-    async createSession(initialSignal: AbortSignal): Promise<SceneRasterizerHostSessionV1> {
+    async createSession(
+      initialSignal: AbortSignal,
+    ): Promise<SceneRasterizerHostSessionV1> {
       if (initialSignal.aborted) throw abortError();
       const canvas = dependencies.createCanvas();
       let decoder: CandidateResourceDecoder | undefined;
@@ -233,7 +254,8 @@ export function createDetachedRenderCoreHost(
       let terminal: Error | null = null;
       let disposed = false;
       const lifetime = new AbortController();
-      let stage: 'created' | 'resources-ready' | 'snapshot-applied' | 'full' = 'created';
+      let stage: 'created' | 'resources-ready' | 'snapshot-applied' | 'full' =
+        'created';
       let settleUsed = false;
       let resources: DecodedCandidateResources | null = null;
       let serializer: DetachedSerializer | null = null;
@@ -284,7 +306,8 @@ export function createDetachedRenderCoreHost(
         lifetime.abort();
       };
       const callbacks: DetachedCoreCallbacks = {
-        onContextLost: () => markTerminal('Detached render-core context was lost.'),
+        onContextLost: () =>
+          markTerminal('Detached render-core context was lost.'),
         onContextRestored: (ok) => {
           if (!ok) markTerminal('Detached render-core context restore failed.');
         },
@@ -294,7 +317,9 @@ export function createDetachedRenderCoreHost(
         canvas.width = 1;
         canvas.height = 1;
         decoder = dependencies.createResourceDecoder();
-        const pendingCore = Promise.resolve(dependencies.loadCore(canvas, callbacks));
+        const pendingCore = Promise.resolve(
+          dependencies.loadCore(canvas, callbacks),
+        );
         core = await awaitAbortable(
           pendingCore,
           [initialSignal, lifetime.signal],
@@ -305,7 +330,9 @@ export function createDetachedRenderCoreHost(
           throw terminal ?? abortError();
         }
         if (!/^[a-f0-9]{64}$/.test(core.rendererBuildId)) {
-          throw new Error('Detached render-core build id must be exactly 64 lowercase hex digits.');
+          throw new Error(
+            'Detached render-core build id must be exactly 64 lowercase hex digits.',
+          );
         }
       } catch (error) {
         cleanupOwned(error);
@@ -340,7 +367,8 @@ export function createDetachedRenderCoreHost(
       }
 
       const assertLive = (): void => {
-        if (disposed) throw new Error('Detached render-core session is disposed.');
+        if (disposed)
+          throw new Error('Detached render-core session is disposed.');
         if (terminal) throw terminal;
         if (lifetime.signal.aborted) throw abortError();
       };
@@ -355,12 +383,16 @@ export function createDetachedRenderCoreHost(
         }
       };
       const boundaryError = (signal?: AbortSignal): Error => {
-        if (disposed) return new Error('Detached render-core session is disposed.');
+        if (disposed)
+          return new Error('Detached render-core session is disposed.');
         if (terminal) return terminal;
         if (signal?.aborted || lifetime.signal.aborted) return abortError();
         return new Error('Detached render-core operation was interrupted.');
       };
-      const awaitOperation = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> =>
+      const awaitOperation = <T>(
+        promise: Promise<T>,
+        signal?: AbortSignal,
+      ): Promise<T> =>
         awaitAbortable(
           promise,
           signal ? [signal, lifetime.signal] : [lifetime.signal],
@@ -375,7 +407,9 @@ export function createDetachedRenderCoreHost(
 
       const assertReadinessReceiver = (receiver: unknown): void => {
         if (receiver !== readiness) {
-          throw new Error('Detached render-core readiness method has a foreign receiver.');
+          throw new Error(
+            'Detached render-core readiness method has a foreign receiver.',
+          );
         }
       };
 
@@ -387,7 +421,9 @@ export function createDetachedRenderCoreHost(
         assertLive();
         assertSignal(input.signal);
         if (stage !== 'created') {
-          throw new Error('registerResources is only legal once for a created session.');
+          throw new Error(
+            'registerResources is only legal once for a created session.',
+          );
         }
         beginOperation();
         try {
@@ -415,24 +451,34 @@ export function createDetachedRenderCoreHost(
         assertCoreAvailable();
         assertSignal(input.signal);
         if (stage !== 'resources-ready' || resources === null) {
-          throw new Error('applySnapshot requires one successful registerResources call.');
+          throw new Error(
+            'applySnapshot requires one successful registerResources call.',
+          );
         }
         beginOperation();
         try {
           const localScene = dependencies.createLocalScene(input.graph);
-          const nextSerializer = dependencies.createSerializer(input.graph, localScene);
+          const nextSerializer = dependencies.createSerializer(
+            input.graph,
+            localScene,
+          );
           serializer = nextSerializer;
           const bulk = nextSerializer.serializeBulk();
 
           for (const font of resources.fonts) {
             assertCoreAvailable();
             assertSignal(input.signal);
-            const id = nextSerializer.resolveFontId(
+            const familyId = nextSerializer.resolveFontId(
               font.family,
               font.weight,
               font.style === 'italic',
             );
-            sessionCore.registerFont(id, font.bytes, {
+            const faceId = nextSerializer.resolveFontFaceId(
+              font.family,
+              font.weight,
+              font.style === 'italic',
+            );
+            sessionCore.registerFont(familyId, faceId, font.bytes, {
               weight: font.weight,
               italic: font.style === 'italic',
             });
@@ -441,13 +487,20 @@ export function createDetachedRenderCoreHost(
             assertCoreAvailable();
             assertSignal(input.signal);
             const id = nextSerializer.resolveAssetId(image.id);
-            sessionCore.registerAssetRgba(id, image.rgba, image.width, image.height);
+            sessionCore.registerAssetRgba(
+              id,
+              image.rgba,
+              image.width,
+              image.height,
+            );
           }
 
           assertCoreAvailable();
           assertSignal(input.signal);
           const width = Math.ceil(input.viewport.width * input.viewport.scale);
-          const height = Math.ceil(input.viewport.height * input.viewport.scale);
+          const height = Math.ceil(
+            input.viewport.height * input.viewport.scale,
+          );
           canvas.width = width;
           canvas.height = height;
           const resizeStatus = sessionCore.resizeSurface(width, height);
@@ -464,14 +517,17 @@ export function createDetachedRenderCoreHost(
           );
           sessionCore.setBackground(0, 0, 1);
           const applyStatus = sessionCore.applyDeltas(bulk);
-          if (applyStatus !== 0) throw new Error(`applyDeltas returned ${applyStatus}.`);
+          if (applyStatus !== 0)
+            throw new Error(`applyDeltas returned ${applyStatus}.`);
 
           const rootBounds = input.selection.rootIds.map((rootId) => {
             assertCoreAvailable();
             assertSignal(input.signal);
             const internedId = nextSerializer.internedId(rootId);
             if (internedId === undefined) {
-              throw new Error(`Selected root ${rootId} is not present in the serialized scene.`);
+              throw new Error(
+                `Selected root ${rootId} is not present in the serialized scene.`,
+              );
             }
             const geometry = sessionCore.nodeExportGeometry(
               internedId,
@@ -479,7 +535,9 @@ export function createDetachedRenderCoreHost(
               input.viewport.contentsOnly,
             );
             if (!geometry) {
-              throw new Error(`Exact export geometry is unavailable for root ${rootId}.`);
+              throw new Error(
+                `Exact export geometry is unavailable for root ${rootId}.`,
+              );
             }
             retainedGeometry.set(rootId, Object.freeze({ ...geometry }));
             return Object.freeze({
@@ -513,7 +571,9 @@ export function createDetachedRenderCoreHost(
         assertCoreAvailable();
         assertSignal(input.signal);
         if (stage !== 'snapshot-applied' || settleUsed) {
-          throw new Error('settleRender is legal exactly once after applySnapshot.');
+          throw new Error(
+            'settleRender is legal exactly once after applySnapshot.',
+          );
         }
         if (
           !Number.isSafeInteger(input.budget.maxFrames) ||
@@ -521,7 +581,9 @@ export function createDetachedRenderCoreHost(
           !Number.isFinite(input.budget.maxWallTimeMs) ||
           input.budget.maxWallTimeMs <= 0
         ) {
-          throw new Error('Detached render settle budget must be finite and positive.');
+          throw new Error(
+            'Detached render settle budget must be finite and positive.',
+          );
         }
         beginOperation();
         settleUsed = true;
@@ -534,7 +596,9 @@ export function createDetachedRenderCoreHost(
           const readClock = (): number => {
             const value = dependencies.now();
             if (!Number.isFinite(value) || value < previousClock) {
-              throw new Error('Detached render settle clock must be finite and monotonic.');
+              throw new Error(
+                'Detached render settle clock must be finite and monotonic.',
+              );
             }
             previousClock = value;
             return value;
@@ -591,10 +655,14 @@ export function createDetachedRenderCoreHost(
       const assertCaptureReady = (): void => {
         assertCoreAvailable();
         if (stage !== 'full' || appliedViewport === null) {
-          throw new Error('Detached render-core capture requires Full readiness.');
+          throw new Error(
+            'Detached render-core capture requires Full readiness.',
+          );
         }
         if (operationActive) {
-          throw new Error('Another detached render-core capture operation is active.');
+          throw new Error(
+            'Another detached render-core capture operation is active.',
+          );
         }
       };
       const exportNode = async function (
@@ -603,24 +671,35 @@ export function createDetachedRenderCoreHost(
         options: ExportNodeOptions,
       ): Promise<ExportResult> {
         if (this !== exportChannel) {
-          throw new Error('Detached render-core export method has a foreign receiver.');
+          throw new Error(
+            'Detached render-core export method has a foreign receiver.',
+          );
         }
         assertCaptureReady();
-        if (options.signal) assertSignal(options.signal);
+        if (options.format !== 'png') {
+          throw new Error('Detached root export supports PNG only.');
+        }
+        const signal = options.signal;
+        if (signal) assertSignal(signal);
         const viewport = appliedViewport!;
         const geometry = retainedGeometry.get(rootId);
         if (!geometry || !selectedRootIds.includes(rootId)) {
-          throw new Error(`Root ${rootId} was not selected for detached capture.`);
+          throw new Error(
+            `Root ${rootId} was not selected for detached capture.`,
+          );
         }
         if (exportFacts.has(rootId)) {
-          throw new Error(`Root ${rootId} already has a successful detached export.`);
+          throw new Error(
+            `Root ${rootId} already has a successful detached export.`,
+          );
         }
         if (
-          options.format !== 'png' ||
           options.scale !== viewport.scale ||
           (options.contentsOnly ?? true) !== viewport.contentsOnly
         ) {
-          throw new Error('Detached root export options do not match the applied viewport.');
+          throw new Error(
+            'Detached root export options do not match the applied viewport.',
+          );
         }
         const alignedBounds = Object.freeze({
           width: geometry.deviceWidth / viewport.scale,
@@ -631,33 +710,44 @@ export function createDetachedRenderCoreHost(
           options.bounds.width !== alignedBounds.width ||
           options.bounds.height !== alignedBounds.height
         ) {
-          throw new Error('Detached root export bounds do not match exact device geometry.');
+          throw new Error(
+            'Detached root export bounds do not match exact device geometry.',
+          );
         }
 
         beginOperation();
         try {
           typedExportChannel ??= dependencies.createExportChannel(
             sessionCore.rasterExport,
-            (candidateRootId) => serializer?.internedId(candidateRootId),
+            (candidateRootId) => {
+              const generation = serializer;
+              const id = generation?.internedId(candidateRootId);
+              return id === undefined ? undefined : { id, generation };
+            },
           );
           const result = await awaitOperation(
-            Promise.resolve(typedExportChannel.exportNode(rootId, {
-              ...options,
-              bounds: alignedBounds,
-            })),
-            options.signal,
+            Promise.resolve(
+              typedExportChannel.exportNode(rootId, {
+                ...options,
+                bounds: alignedBounds,
+              }),
+            ),
+            signal,
           );
           assertCoreAvailable();
-          if (options.signal) assertSignal(options.signal);
+          if (signal) assertSignal(signal);
           if (!result.ok) return result;
           const bytes = new Uint8Array(result.bytes);
-          if (options.signal) assertSignal(options.signal);
+          if (signal) assertSignal(signal);
           const digest = `sha256:${sha256Bytes(bytes)}`;
-          if (options.signal) assertSignal(options.signal);
-          exportFacts.set(rootId, Object.freeze({
-            digest,
-            report: cloneReport(result.report),
-          }));
+          if (signal) assertSignal(signal);
+          exportFacts.set(
+            rootId,
+            Object.freeze({
+              digest,
+              report: cloneReport(result.report),
+            }),
+          );
           return Object.freeze({ ok: true, bytes, report: result.report });
         } finally {
           operationActive = false;
@@ -666,31 +756,44 @@ export function createDetachedRenderCoreHost(
 
       const composePng = async function (
         this: unknown,
-        roots: Parameters<SceneRasterizerHostSessionV1['capture']['composePng']>[0],
+        roots: Parameters<
+          SceneRasterizerHostSessionV1['capture']['composePng']
+        >[0],
         viewport: SceneRasterizerViewportV1,
         signal: AbortSignal,
       ) {
         if (this !== capture) {
-          throw new Error('Detached render-core compose method has a foreign receiver.');
+          throw new Error(
+            'Detached render-core compose method has a foreign receiver.',
+          );
         }
         assertCaptureReady();
         assertSignal(signal);
-        if (composeUsed) throw new Error('Detached PNG composition is legal exactly once.');
+        if (composeUsed)
+          throw new Error('Detached PNG composition is legal exactly once.');
         if (!viewportsMatch(viewport, appliedViewport!)) {
-          throw new Error('Detached PNG compose viewport does not match the applied viewport.');
+          throw new Error(
+            'Detached PNG compose viewport does not match the applied viewport.',
+          );
         }
         if (roots.length !== selectedRootIds.length) {
-          throw new Error('Detached PNG composition requires every selected root in exact order.');
+          throw new Error(
+            'Detached PNG composition requires every selected root in exact order.',
+          );
         }
         const composerRoots = roots.map((root, index) => {
           const selectedRootId = selectedRootIds[index];
           if (root.rootId !== selectedRootId) {
-            throw new Error('Detached PNG roots do not match exact selected order.');
+            throw new Error(
+              'Detached PNG roots do not match exact selected order.',
+            );
           }
           const fact = exportFacts.get(root.rootId);
           const geometry = retainedGeometry.get(root.rootId);
           if (!fact || !geometry) {
-            throw new Error(`Root ${root.rootId} has no successful export fact.`);
+            throw new Error(
+              `Root ${root.rootId} has no successful export fact.`,
+            );
           }
           assertSignal(signal);
           const bytes = new Uint8Array(root.pngBytes);
@@ -702,7 +805,9 @@ export function createDetachedRenderCoreHost(
             digest !== fact.digest ||
             !reportsMatch(root.report, fact.report)
           ) {
-            throw new Error(`Root ${root.rootId} does not match its successful export fact.`);
+            throw new Error(
+              `Root ${root.rootId} does not match its successful export fact.`,
+            );
           }
           return Object.freeze({
             rootId: root.rootId,
@@ -716,11 +821,13 @@ export function createDetachedRenderCoreHost(
         const linkedSignal = linkAbortSignals([signal, lifetime.signal]);
         try {
           const result = await awaitOperation(
-            Promise.resolve(pngComposer.compose({
-              roots: Object.freeze(composerRoots),
-              viewport,
-              signal: linkedSignal.signal,
-            })),
+            Promise.resolve(
+              pngComposer.compose({
+                roots: Object.freeze(composerRoots),
+                viewport,
+                signal: linkedSignal.signal,
+              }),
+            ),
             signal,
           );
           assertCoreAvailable();
@@ -763,7 +870,11 @@ export function createDetachedRenderCoreHost(
         if (firstError !== undefined) throw firstError;
       };
 
-      const readiness = Object.freeze({ registerResources, applySnapshot, settleRender });
+      const readiness = Object.freeze({
+        registerResources,
+        applySnapshot,
+        settleRender,
+      });
 
       return Object.freeze({
         renderer,
