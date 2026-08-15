@@ -129,8 +129,9 @@ export function getVariableYMap(
 export function getSetStatus(internals: VariableStoreInternals, id: string): SetStatus {
   const themed = deriveActiveThemeSetStatuses(
     internals.setStates.keys(),
-    internals.getActiveModesShadow().values(),
+    internals.getActiveModesShadow().entries(),
     (themeId) => internals.getModeShadow().get(themeId),
+    (groupId) => internals.getCollectionShadow().get(groupId),
   );
   if (themed) return themed.get(id) ?? 'disabled';
   return getManualSetStatus(internals, id);

@@ -21,6 +21,19 @@ import { addTestSet } from '../../../_variableTestUtils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useVariableActions } from '@/features/editor/core/variables/useVariables';
 
+type LegacyThemeAction = Extract<
+  keyof ReturnType<typeof useVariableActions>,
+  | 'addVariableMode'
+  | 'updateVariableMode'
+  | 'removeVariableMode'
+  | 'addVariableCollection'
+  | 'updateVariableCollection'
+  | 'removeVariableCollection'
+  | 'setActiveVariableMode'
+  | 'clearActiveVariableMode'
+>;
+const legacyThemeActionsAreAbsent: [LegacyThemeAction] extends [never] ? true : false = true;
+
 afterEach(() => {
   cleanup();
   clearAllToasts();
@@ -29,6 +42,9 @@ afterEach(() => {
 });
 
 describe('Sizing Property-source public lifecycle', () => {
+  it('exposes only canonical Theme actions on the Product action seam', () => {
+    expect(legacyThemeActionsAreAbsent).toBe(true);
+  });
   it('commits typed sources through the picker hook for every text atomic control', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `text-atomic-picker-source-${crypto.randomUUID()}`,
@@ -591,24 +607,23 @@ describe('Sizing Property-source public lifecycle', () => {
     expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
 
     await act(async () => {
-      await actions.result.current.addVariableMode({
-        id: 'reference-theme',
-        name: 'Reference',
-        group: 'Theme',
-        selectedSets: [{ setId: 'state', status: 'source' }],
-      });
-      await actions.result.current.addVariableMode({
-        id: 'enabled-theme',
-        name: 'Enabled',
-        group: 'Theme',
-        selectedSets: [{ setId: 'state', status: 'enabled' }],
-      });
-      await actions.result.current.addVariableCollection({
+      await actions.result.current.createThemeGroup({
         id: 'theme',
         name: 'Theme',
-        modeIds: ['reference-theme', 'enabled-theme'],
       });
-      await actions.result.current.setActiveVariableMode(
+      await actions.result.current.createTheme({
+        id: 'reference-theme',
+        name: 'Reference',
+        groupId: 'theme',
+        sets: [{ setId: 'state', status: 'reference-only' }],
+      });
+      await actions.result.current.createTheme({
+        id: 'enabled-theme',
+        name: 'Enabled',
+        groupId: 'theme',
+        sets: [{ setId: 'state', status: 'enabled' }],
+      });
+      await actions.result.current.selectTheme(
         'theme',
         'reference-theme',
       );
@@ -617,7 +632,7 @@ describe('Sizing Property-source public lifecycle', () => {
       code: 'reference-only',
     });
     await act(async () => {
-      await actions.result.current.setActiveVariableMode(
+      await actions.result.current.selectTheme(
         'theme',
         'enabled-theme',
       );

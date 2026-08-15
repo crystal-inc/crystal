@@ -1,4 +1,4 @@
-import type { SetStatus, VariableMode } from './types';
+import type { SetStatus, VariableCollection, VariableMode } from './types';
 
 const STATUS_PRIORITY: Readonly<Record<SetStatus, number>> = {
   disabled: 0,
@@ -12,17 +12,25 @@ const STATUS_PRIORITY: Readonly<Record<SetStatus, number>> = {
  */
 export function deriveActiveThemeSetStatuses(
   setIds: Iterable<string>,
-  activeThemes: Iterable<string>,
+  activeThemes: Iterable<readonly [string, string]>,
   getTheme: (themeId: string) => VariableMode | undefined,
+  getGroup: (groupId: string) => VariableCollection | undefined,
 ): ReadonlyMap<string, SetStatus> | null {
-  const activeThemeIds = [...activeThemes];
-  if (activeThemeIds.length === 0) return null;
+  const activeThemeEntries = [...activeThemes];
+  if (activeThemeEntries.length === 0) return null;
 
   const statuses = new Map<string, SetStatus>();
   for (const setId of setIds) statuses.set(setId, 'disabled');
-  for (const themeId of activeThemeIds) {
+  for (const [groupId, themeId] of activeThemeEntries) {
+    const group = getGroup(groupId);
+    if (!group || !group.modeIds.includes(themeId) || !getTheme(themeId)) {
+      return statuses;
+    }
+  }
+  for (const [groupId, themeId] of activeThemeEntries) {
+    const group = getGroup(groupId);
     const theme = getTheme(themeId);
-    if (!theme) continue;
+    if (!group || !theme || !group.modeIds.includes(themeId)) continue;
     for (const configured of theme.selectedSets) {
       const current = statuses.get(configured.setId);
       if (
