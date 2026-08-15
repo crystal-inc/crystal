@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { VariablesSpace } from '@/features/variables/space';
 import { renderWithDoc } from '../../_test-utils';
@@ -34,6 +34,29 @@ describe('<VariablesSpace>', () => {
     expect(screen.getByRole('button', { name: 'Import' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Export' })).toBeTruthy();
     expect(screen.getByText('Colors')).toBeTruthy();
+  });
+
+  /**
+   * §10.2 requires the same actions on both Tokens surfaces, and both now take
+   * creation from one shared unit — so the manager's trigger has to be pinned
+   * too, or half of that unit ships unexecuted.
+   */
+  it('creates a Token Set from the sets sidebar', async () => {
+    const { user, doc } = await renderSpace();
+
+    await user.click(screen.getByRole('button', { name: 'Add set' }));
+    const nameField = await screen.findByLabelText(/name/i);
+    await user.click(nameField);
+    await user.keyboard('semantic');
+    await user.click(screen.getByRole('button', { name: /^Create/ }));
+
+    await waitFor(() =>
+      expect(
+        [...doc.variableStore.getSets().values()].map((set) => set.name),
+      ).toContain('semantic'),
+    );
+    // The dialog closes and the new Set becomes the active one.
+    expect(screen.queryByRole('button', { name: /^Create/ })).toBeNull();
   });
 
   it('drops the chrome that only a floating dialog needs', async () => {

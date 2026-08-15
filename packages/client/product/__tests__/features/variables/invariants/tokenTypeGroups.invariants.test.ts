@@ -10,7 +10,7 @@ import { describe, expect } from 'vitest';
 import { it } from '@fast-check/vitest';
 import { TOKEN_DOMAIN } from '@repo/engine/tokens';
 import { groupTokensByRegistryType } from '@/features/variables/shared/domain/tokenTypeGroups';
-import { REGISTRY_TOKEN_TYPES, tokensArb } from './_arbitraries';
+import { REGISTRY_TOKEN_TYPES, tokensArb } from './_tokenTypeArbitraries';
 
 describe('groupTokensByRegistryType', () => {
   it.prop([tokensArb()])(

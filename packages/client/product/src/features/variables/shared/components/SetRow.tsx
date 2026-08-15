@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { GripVertical } from '@repo/ui-kit/icons';
-import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { ContextMenu } from '@repo/ui-kit/overlays';
+import { InlineRenameInput } from './InlineRenameInput';
 import type { SetStatus } from '@/features/editor/core/variables';
 
 interface SetRowProps {
@@ -146,8 +146,9 @@ export function SetRow({
 }: SetRowProps) {
   if (isRenaming) {
     return (
-      <RenameInput
+      <InlineRenameInput
         name={name}
+        className="px-3 py-1.5"
         onCommit={(next) => {
           if (!next) {
             onRenameDone();
@@ -202,27 +203,5 @@ export function SetRow({
         </div>
       )}
     </div>
-  );
-}
-
-function RenameInput({
-  name,
-  onCommit,
-}: {
-  name: string;
-  onCommit: (next: string) => void;
-}) {
-  const { bindings } = useDraftEditor<string>({
-    external: name,
-    onCommit: (next) => onCommit(next.trim()),
-  });
-
-  return (
-    <input
-      className="w-full h-7 px-3 py-1.5 text-label rounded-md bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
-      autoFocus
-      onFocus={(e) => e.currentTarget.select()}
-      {...bindings}
-    />
   );
 }

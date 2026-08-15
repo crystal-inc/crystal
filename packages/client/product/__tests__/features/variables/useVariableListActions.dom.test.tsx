@@ -50,6 +50,7 @@ function Harness({ activeSetId }: { activeSetId: string | null }) {
     startCreate,
     handleCloseEdit,
     handleDeleteVariable,
+    handleMoveVariable,
     handleRenameGroup,
     handleDuplicateGroup,
     handleDeleteGroup,
@@ -64,6 +65,9 @@ function Harness({ activeSetId }: { activeSetId: string | null }) {
       <div>creatingType: {creatingType ?? 'null'}</div>
       <button type="button" onClick={() => handleDeleteVariable('color.brand')}>
         Delete brand
+      </button>
+      <button type="button" onClick={() => handleMoveVariable('color.brand', SET_ID)}>
+        Move brand to its own set
       </button>
       <button type="button" onClick={() => handleRenameGroup('color', 'palette')}>
         Rename group
@@ -134,6 +138,27 @@ describe('useVariableListActions', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
+  });
+
+  /**
+   * Moving a Token to the Set it is already in is nothing at all, so it must
+   * not reach the document: no write, no undo entry, and the Token stays put.
+   */
+  it('moving a Token to its own Set does not touch the document', async () => {
+    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
+      setup: seedSet,
+    });
+    const before = Y.encodeStateAsUpdate(doc.ydoc);
+    const undoDepth = doc.undo.undoStackLength;
+
+    await user.click(
+      screen.getByRole('button', { name: 'Move brand to its own set' }),
+    );
+
+    expect([...Y.encodeStateAsUpdate(doc.ydoc)]).toEqual([...before]);
+    expect(doc.undo.undoStackLength).toBe(undoDepth);
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
+    expect(getToastsSnapshot()).toHaveLength(0);
   });
 
   it('renaming a group calls through to the store', async () => {
