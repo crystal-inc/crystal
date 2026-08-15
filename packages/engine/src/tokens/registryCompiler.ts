@@ -9,6 +9,7 @@ import { validateVariableValue } from '../variables/validation';
 import type { AnyVariableValue, VariableType } from '../variables/types';
 import {
   TOKEN_PROPERTY_CONTRACTS,
+  type CompositePropertySourceDefinition,
   type TokenPropertyContractDefinition,
   type TokenResolvedKind,
 } from './propertyContracts';
@@ -294,6 +295,69 @@ function definitionResolvedKind(
   return definition.value.resolvedKind;
 }
 
+function validateCompositeProjection(
+  definition: TokenRegistryDefinition,
+  source: CompositePropertySourceDefinition,
+  byType: ReadonlyMap<string, TokenRegistryDefinition>,
+): void {
+  if (definition.value.kind !== 'composite') return;
+  const registeredFields = new Map(
+    definition.value.fields.map((field) => [field.key, field]),
+  );
+  const projectedFields = new Map<string, (typeof source.fields)[number]>();
+  for (const field of source.fields) {
+    if (projectedFields.has(field.key)) {
+      fail(
+        definition.type,
+        `${definition.label} projection duplicates field '${field.key}'`,
+      );
+    }
+    projectedFields.set(field.key, field);
+  }
+  const registeredKeys = [...registeredFields.keys()].sort();
+  const projectedKeys = [...projectedFields.keys()].sort();
+  if (registeredKeys.join('\0') !== projectedKeys.join('\0')) {
+    fail(
+      definition.type,
+      `${definition.label} projection must exactly match its registered fields`,
+    );
+  }
+
+  for (const [key, projection] of projectedFields) {
+    const field = registeredFields.get(key)!;
+    const fieldDefinition = byType.get(field.type)!;
+    const legContract = (
+      TOKEN_PROPERTY_CONTRACTS as Readonly<
+        Record<string, TokenPropertyContractDefinition>
+      >
+    )[projection.property];
+    if (
+      !legContract?.source ||
+      legContract.source.kind === 'composite' ||
+      legContract.resolvedKind !== definitionResolvedKind(fieldDefinition)
+    ) {
+      fail(
+        definition.type,
+        `${definition.label} projection field '${key}' has an incompatible Property leg '${projection.property}'`,
+      );
+    }
+    const registeredOptions = field.options ?? [];
+    const legOptions =
+      legContract.source.kind === 'atomic'
+        ? (legContract.source.options ?? [])
+        : [];
+    if (
+      registeredOptions.length !== legOptions.length ||
+      registeredOptions.some((option, index) => option !== legOptions[index])
+    ) {
+      fail(
+        definition.type,
+        `${definition.label} projection field '${key}' options do not match Property leg '${projection.property}'`,
+      );
+    }
+  }
+}
+
 export function compileTokenTypeRegistry(
   definitions: readonly TokenRegistryDefinition[],
 ): CompiledTokenRegistry {
@@ -405,6 +469,9 @@ export function compileTokenTypeRegistry(
           definition.type,
           `Property contract '${property}' has no executable composite source policy`,
         );
+      }
+      if (contract.source?.kind === 'composite') {
+        validateCompositeProjection(definition, contract.source, byType);
       }
     }
 

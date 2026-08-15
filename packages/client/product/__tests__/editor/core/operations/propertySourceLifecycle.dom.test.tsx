@@ -608,6 +608,10 @@ describe('Sizing Property-source public lifecycle', () => {
       ),
     ).toHaveLength(13);
 
+    await doc.atomic('Remove bound shadow shapes', () =>
+      page.sceneGraph.replaceCollectionItems(card.id, 'effects', []),
+    );
+
     await act(async () => {
       result = await apply.result.current({
         name: 'shadow.card',

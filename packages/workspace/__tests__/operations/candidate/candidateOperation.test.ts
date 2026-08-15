@@ -164,6 +164,17 @@ const collectionCases = [
 ] as const;
 
 describe("CandidateOperation parser", () => {
+  it("accepts signed Paragraph Indent through the public candidate parser", () => {
+    const operation = {
+      kind: "applyParagraphAttr",
+      nodeId: "text-1",
+      paragraphId: "paragraph-1",
+      attr: { type: "paragraphIndent", value: -24 },
+    } as const;
+
+    expect(parseCandidateOperations([operation])).toEqual([operation]);
+  });
+
   it.each(collectionCases)(
     "accepts correlated $collection insert and update values",
     ({ collection, id, value, expectedSpecificValue }) => {
@@ -299,9 +310,7 @@ describe("CandidateOperation parser", () => {
           .variable.definition as { name: string }
       ).name = "mutated";
     }).toThrow();
-    expect(
-      parsed[16],
-    ).toEqual({
+    expect(parsed[16]).toEqual({
       kind: "placeCandidateRoot",
       nodeId: "node-1",
       parentId: null,
@@ -816,8 +825,16 @@ describe("CandidateOperation parser", () => {
               type: "linear-gradient",
               angle: 10_000_001,
               stops: [
-                { id: "stop-0", position: 0, color: { r: 0, g: 0, b: 0, a: 1 } },
-                { id: "stop-1", position: 1, color: { r: 1, g: 1, b: 1, a: 1 } },
+                {
+                  id: "stop-0",
+                  position: 0,
+                  color: { r: 0, g: 0, b: 0, a: 1 },
+                },
+                {
+                  id: "stop-1",
+                  position: 1,
+                  color: { r: 1, g: 1, b: 1, a: 1 },
+                },
               ],
             },
           },

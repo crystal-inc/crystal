@@ -99,7 +99,10 @@ export function useApplyVariable() {
           variable.type,
         );
         if (compositeTarget !== null) {
-          if (nodeAcceptsCompositePropertySource(node, compositeTarget)) {
+          if (
+            nodeAcceptsCompositePropertySource(node, compositeTarget) ||
+            hasCompositeSource(node, variable.name)
+          ) {
             applicable.push({
               nodeId,
               targetOverride: undefined,

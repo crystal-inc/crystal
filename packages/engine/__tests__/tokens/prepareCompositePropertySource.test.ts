@@ -14,7 +14,7 @@ describe('preparePropertySource composite plans', () => {
       'effect.boxShadow',
       'border.all',
     ] as const) {
-      expect(TOKEN_DOMAIN.forProperty(property)?.source).toEqual({
+      expect(TOKEN_DOMAIN.forProperty(property)?.source).toMatchObject({
         kind: 'composite',
       });
     }

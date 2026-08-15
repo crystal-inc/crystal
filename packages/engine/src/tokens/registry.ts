@@ -1,3 +1,4 @@
+import { BLEND_MODES } from '@repo/paint';
 import type { TokenPropertyTarget, TokenType } from './types';
 import {
   compileTokenTypeRegistry,
@@ -294,7 +295,12 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
         { key: 'y', type: 'dimension', required: true },
         { key: 'blur', type: 'dimension', required: true },
         { key: 'spread', type: 'dimension', required: true },
-        { key: 'blendMode', type: 'string', required: false },
+        {
+          key: 'blendMode',
+          type: 'string',
+          required: false,
+          options: BLEND_MODES,
+        },
       ],
     },
     authoring: {

@@ -1,3 +1,4 @@
+import { BLEND_MODES } from '@repo/paint';
 import type { BindingTarget } from '../variables/binding/targets';
 
 export type TokenResolvedKind =
@@ -28,8 +29,35 @@ export interface AtomicPropertySourceDefinition {
   readonly options?: readonly string[];
 }
 
+export type CompositePropertyProjectionTarget =
+  | 'text.fontFamily'
+  | 'text.fontSize'
+  | 'text.fontWeight'
+  | 'text.lineHeight'
+  | 'text.letterSpacing'
+  | 'text.paragraphSpacing'
+  | 'text.paragraphIndent'
+  | 'text.textCase'
+  | 'text.textDecoration'
+  | 'stroke.paint'
+  | 'stroke.width'
+  | 'stroke.style'
+  | 'effect.type'
+  | 'effect.color'
+  | 'effect.offsetX'
+  | 'effect.offsetY'
+  | 'effect.radius'
+  | 'effect.spread'
+  | 'effect.blendMode';
+
+export interface CompositePropertySourceFieldDefinition {
+  readonly key: string;
+  readonly property: CompositePropertyProjectionTarget;
+}
+
 export interface CompositePropertySourceDefinition {
   readonly kind: 'composite';
+  readonly fields: readonly CompositePropertySourceFieldDefinition[];
 }
 
 export type CompositePropertySourceTarget = {
@@ -88,6 +116,9 @@ const atomic = (
 });
 const color = atomic('color');
 const string = atomic('string');
+const composite = (
+  fields: readonly CompositePropertySourceFieldDefinition[],
+): CompositePropertySourceDefinition => ({ kind: 'composite', fields });
 
 export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
   'geometry.x': signedLength,
@@ -122,7 +153,7 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
   'effect.spread': signedLength,
   'effect.offsetX': signedLength,
   'effect.offsetY': signedLength,
-  'effect.blendMode': atomic('string'),
+  'effect.blendMode': atomic('string', BLEND_MODES),
   'cornerRadius.all': nonNegativeLength,
   'cornerRadius.topLeft': nonNegativeLength,
   'cornerRadius.topRight': nonNegativeLength,
@@ -165,13 +196,38 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
   ]),
   'text.typography': {
     resolvedKind: 'typography',
-    source: { kind: 'composite' },
+    source: composite([
+      { key: 'fontFamily', property: 'text.fontFamily' },
+      { key: 'fontSize', property: 'text.fontSize' },
+      { key: 'fontWeight', property: 'text.fontWeight' },
+      { key: 'lineHeight', property: 'text.lineHeight' },
+      { key: 'letterSpacing', property: 'text.letterSpacing' },
+      { key: 'paragraphSpacing', property: 'text.paragraphSpacing' },
+      { key: 'paragraphIndent', property: 'text.paragraphIndent' },
+      { key: 'textCase', property: 'text.textCase' },
+      { key: 'textDecoration', property: 'text.textDecoration' },
+    ]),
   },
   'effect.boxShadow': {
     resolvedKind: 'boxShadow',
-    source: { kind: 'composite' },
+    source: composite([
+      { key: 'type', property: 'effect.type' },
+      { key: 'color', property: 'effect.color' },
+      { key: 'x', property: 'effect.offsetX' },
+      { key: 'y', property: 'effect.offsetY' },
+      { key: 'blur', property: 'effect.radius' },
+      { key: 'spread', property: 'effect.spread' },
+      { key: 'blendMode', property: 'effect.blendMode' },
+    ]),
   },
-  'border.all': { resolvedKind: 'border', source: { kind: 'composite' } },
+  'border.all': {
+    resolvedKind: 'border',
+    source: composite([
+      { key: 'color', property: 'stroke.paint' },
+      { key: 'width', property: 'stroke.width' },
+      { key: 'style', property: 'stroke.style' },
+    ]),
+  },
   // Per-side border paint is not materialized by the current scene model.
   'border.color': { resolvedKind: 'color' },
   'border.width': nonNegativeLength,

@@ -193,7 +193,10 @@ export function validateBindingTarget(
 
   switch (target.kind) {
     case "composite":
-      if (target.property === "text.typography" && nodeType !== "text") {
+      if (
+        target.property === "text.typography" &&
+        !canNodeTypeCarryComponent(nodeType, "text")
+      ) {
         throw new CandidateSemanticError(
           "incompatible-target",
           index,
