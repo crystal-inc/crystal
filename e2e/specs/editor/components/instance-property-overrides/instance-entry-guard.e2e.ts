@@ -1,5 +1,8 @@
 import { waitForSelectedLayerName } from '../../../../harness/editor/layers.ts';
-import { runInstancePropertyOverrideCase } from './_instancePropertyOverridesTestKit.ts';
+import {
+  runInstancePropertyOverrideCase,
+  selectInstance,
+} from './_instancePropertyOverridesTestKit.ts';
 
 /**
  * Low and right of the caption, so the press lands on `Content` alone — the
@@ -25,6 +28,30 @@ describe('editor component instances — entry guard', () => {
         harness.target,
         harness.automationProfile,
         'Content',
+      );
+    });
+  });
+
+  it('CMP-ENTER-002 — an open instance still does not give up its covering layer to one click', async () => {
+    await runInstancePropertyOverrideCase(async (harness) => {
+      // Reached through the Layers panel, so no canvas press precedes the one
+      // under test and nothing can pair with it.
+      await selectInstance(harness, 'Instance A');
+
+      // The instance is open, which is exactly when an ordinary drill hands the
+      // click to the layer inside it.
+      await (await harness.editor.node('Instance A')).click({
+        at: CONTENT_POINT,
+      });
+
+      // Read through the LAYERS panel, not the canvas mirror. The mirror names
+      // a selected logical layer after the instance that renders it, so it
+      // cannot tell "still the instance" from "now the layer inside it" — an
+      // assertion made there passes whether or not the guard exists.
+      await waitForSelectedLayerName(
+        harness.target,
+        harness.automationProfile,
+        'Instance A',
       );
     });
   });

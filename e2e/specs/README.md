@@ -208,6 +208,7 @@ Background and failure-reading:
 | test                                                                                                    | what it checks                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CMP-ENTER-001 — a logical child filling its instance needs a completed double click to enter`          | a layer that covers its instance leaves no instance surface to click, so one click takes the instance and only the second completed click hands over the layer inside it |
+| `CMP-ENTER-002 — an open instance still does not give up its covering layer to one click`               | the case an ordinary drill gets wrong: with the instance already selected, a single click on the covering layer must leave the instance selected rather than enter it   |
 
 ### Rendering — what is actually on the canvas
 
