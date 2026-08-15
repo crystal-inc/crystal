@@ -1,4 +1,7 @@
-import { transformBoxCoverage, type TransformBox } from '@repo/engine/geometry';
+import {
+  transformBoxesCoincide,
+  type TransformBox,
+} from '@repo/engine/geometry';
 import { hasComponent, isTextEditable, type BaseNode } from '@repo/engine/nodes';
 import {
   resolveSceneTarget,
@@ -6,11 +9,10 @@ import {
   type ResolveSceneTargetInput,
   type SceneTarget,
 } from '@repo/engine/scene';
-import { PARENT_ENTRY_COVERAGE_THRESHOLD } from '../../config';
 
 /**
- * What an ordinary body press resolves to, once the parent-coverage entry guard
- * has had its say.
+ * What an ordinary body press resolves to, once the parent-entry guard has had
+ * its say.
  *
  * The two fields are DIFFERENT targets on purpose: a guarded press selects the
  * parent now and owes the child a completed second click, so a caller that
@@ -52,13 +54,20 @@ function ownsItsSecondClick(node: BaseNode): boolean {
 }
 
 /**
- * Apply the parent-coverage entry guard to an already-drilled body hit.
+ * Apply the parent-entry guard to an already-drilled body hit.
  *
- * When a directly hit child's transform box covers at least
- * {@link PARENT_ENTRY_COVERAGE_THRESHOLD} of its direct parent's, there is
- * effectively no exposed parent surface left to grab, so one click can no
- * longer mean both "take the parent" and "take the child". The guard gives the
- * first click to the parent and puts the child behind a completed second one.
+ * When a directly hit child's transform box is EXACTLY its parent's — the same
+ * size, the same turn, the same place — there is no exposed parent surface left
+ * to grab, so one click can no longer mean both "take the parent" and "take the
+ * child". The guard gives the first click to the parent and puts the child
+ * behind a completed second one.
+ *
+ * COINCIDENCE, NOT COVERAGE. A child that merely covers most of its parent, or
+ * one that is LARGER and swallows it, keeps its ordinary single click: it is
+ * the perfectly stacked pair — the full-bleed rectangle in a frame, the single
+ * child of a group, a component layer filling its variant — that leaves the
+ * parent nothing to be clicked on. Anything short of identical leaves a rim, an
+ * overhang or a corner, and those are still the parent's to grab.
  *
  * IT EVALUATES THE HIT IT IS GIVEN AND NOTHING ELSE. There is no scan for a
  * large background sibling: a small foreground child stays one click away even
@@ -66,9 +75,9 @@ function ownsItsSecondClick(node: BaseNode): boolean {
  * that the small one is what the pointer is on.
  *
  * Concrete nodes and logical instance layers come through
- * {@link resolveSceneTarget} together, so both reach the same coverage question
- * with the same geometry — a placed box and its size — and neither can drift
- * onto a rule of its own.
+ * {@link resolveSceneTarget} together, so both reach the same question with the
+ * same geometry — a placed box and its size — and neither can drift onto a rule
+ * of its own.
  */
 export function resolveGuardedBodyTarget(
   hit: SceneTarget,
@@ -83,11 +92,9 @@ export function resolveGuardedBodyTarget(
   const parent = resolveSceneTarget({ ...read, target: child.parentTarget });
   if (parent === undefined) return unguarded;
 
-  const coverage = transformBoxCoverage(
-    transformBoxOf(child),
-    transformBoxOf(parent),
-  );
-  if (coverage < PARENT_ENTRY_COVERAGE_THRESHOLD) return unguarded;
+  if (!transformBoxesCoincide(transformBoxOf(child), transformBoxOf(parent))) {
+    return unguarded;
+  }
 
   return { target: child.parentTarget, guardedChild: hit };
 }

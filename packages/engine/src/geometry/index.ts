@@ -32,9 +32,9 @@ export {
 } from './worldTransform';
 export { getNodeWorldCorners } from './worldCorners';
 export {
-  transformBoxCoverage,
+  transformBoxesCoincide,
   type TransformBox,
-} from './transformBoxCoverage';
+} from './transformBoxesCoincide';
 export { WorldTransformCache } from './WorldTransformCache';
 export {
   DROP_OVERLAP_THRESHOLD,

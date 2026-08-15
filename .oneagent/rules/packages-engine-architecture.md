@@ -570,32 +570,43 @@ getNodeRotatedVisualBounds(graph, id); // full-affine world AABB + stroke outset
 computeCombinedBounds(graph, ids); // AABB of a selection
 
 overlapsFrame(item, frame, threshold); // drop-target helper
-transformBoxCoverage(childBox, parentBox); // fraction of the parent a child covers
+transformBoxesCoincide(childBox, parentBox); // the two are the SAME rectangle
 ```
 
 `WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
 
-`transformBoxCoverage(child, parent)` takes two placed boxes — a `TransformBox`
-is a `width × height` plus the complete `worldAffine` that carries it — and
-returns how much of the PARENT the child covers, in `[0, 1]`. The child's four
-corners are mapped into the parent's LOCAL space, where the parent is the plain
-rectangle `[0, width] × [0, height]`, and the child's convex quad is clipped
-against it. Measuring in the parent's frame is what makes a shared ancestor
-transform drop out of the answer, and what keeps a rotated child from reporting
-the coverage of its bounding box — two congruent squares at 45° cover 0.83, not
-1. Coverage is STRUCTURAL: translation, ancestor transforms, rotation, skew and
-flip count; opacity, contour, clipping, stroke and effects do not. Anything
-unmeasurable — a degenerate or non-finite parent, an affine that cannot be
-inverted — fails closed at 0.
+`transformBoxesCoincide(child, parent)` takes two placed boxes — a
+`TransformBox` is a `width × height` plus the complete `worldAffine` that carries
+it — and answers whether they are the SAME rectangle: the same size, the same
+turn, the same place. Not "mostly", and not "covers": a box one unit short does
+not coincide, and neither does one that is larger, offset, turned, sheared or
+mirrored. A larger box that merely CONTAINS the other is refused too, because
+containing is not being.
+
+The question is asked in the parent's LOCAL space, where the parent is the plain
+rectangle `[0, width] × [0, height]`: the child's four corners are mapped there
+and compared, in order, against the parent's own. Working in the parent's frame
+is what makes a shared ancestor transform drop out — two boxes carried together
+stay coincident wherever they are carried — and comparing corners IN ORDER is
+what refuses a mirror, which lands on the same four points with two exchanged.
+
+Corners match within a half-unit slack. That absorbs the matrix inversion's last
+few ulps, but it is there mostly for AUTHORING NOISE: an import rounded to
+hundredths, an auto-layout size that resolved to a fraction, a rectangle drawn
+onto 199.98. Those are the same rectangle to anyone looking at them.
+
+It is STRUCTURAL: translation, ancestor transforms, rotation, skew and flip
+count; opacity, contour, clipping, stroke and effects do not. Anything
+unmeasurable — a degenerate or non-finite box, an affine that cannot be
+inverted — fails closed at `false`.
 
 It takes boxes rather than node ids because its callers compare things that
 reach geometry by different routes: a concrete node through `nodeWorldAffine`,
 and a logical layer rendered by an instance through its resolved
 `worldAffine` — only one of which has an id in the graph.
 
-Do not confuse it with its neighbour `overlapsFrame(item, frame, threshold)`.
-Both report an overlap ratio, but `overlapsFrame` answers a DROP-TARGET question
-from axis-aligned bounds, while this answers an exact affine one.
+Do not confuse it with its neighbour `overlapsFrame(item, frame, threshold)`,
+which answers a DROP-TARGET question from axis-aligned bounds and a ratio.
 
 `getNodeWorldCorners` maps all four committed local corners directly through `nodeWorldAffine`, preserving the complete ancestor composition, including the axis magnitudes introduced by nested skews. `getNodeRotatedVisualBounds` takes the AABB of those corners and inflates it uniformly by `getNodeStrokeOutset(node) + getEffectPadding(node)`, so committed bounds remain exact under the full affine. `getWorldTransform` and the renderer's compatibility `EffectiveWorldTransform` expose only position, rotation, and skew; secondary chrome that rebuilds geometry from that projection can still omit composed axis scale and should use the committed or effective world-corner APIs when exact geometry matters.
 
