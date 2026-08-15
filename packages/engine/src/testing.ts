@@ -177,11 +177,11 @@ export function createStandaloneVariableStore(): VariableStore {
   const ydoc = new Y.Doc();
   return new VariableStore(
     ydoc,
-    ydoc.getMap<Y.Map<unknown>>('sets'),
-    ydoc.getMap<Y.Map<unknown>>('modes'),
-    ydoc.getMap<Y.Map<unknown>>('collections'),
-    ydoc.getMap<string>('activeModes'),
-    ydoc.getMap<string>('setStatuses'),
+    ydoc.getMap<Y.Map<unknown>>('tokenSets'),
+    ydoc.getMap<Y.Map<unknown>>('themes'),
+    ydoc.getMap<Y.Map<unknown>>('themeGroups'),
+    ydoc.getMap<string>('activeThemes'),
+    ydoc.getMap<string>('tokenSetStatuses'),
     { kind: 'test' },
   );
 }

@@ -40,13 +40,13 @@ function materialization(rootIds: readonly string[]): CanonicalMaterializationFo
   return {
     snapshot,
     resources: createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [],
       images: [],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     }),
     snapshotHash: hashNativeSceneSnapshot(snapshot),
   };

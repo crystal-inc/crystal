@@ -61,6 +61,7 @@ export interface CompiledTokenRegistry {
   readonly definitions: readonly TokenRegistryDefinition[];
   readonly byType: ReadonlyMap<string, TokenRegistryDefinition>;
   readonly byProperty: ReadonlyMap<string, readonly TokenType[]>;
+  readonly byStandardType: ReadonlyMap<string, readonly TokenRegistryDefinition[]>;
 }
 
 function fail(type: string, detail: string): never {
@@ -508,5 +509,8 @@ export function compileTokenTypeRegistry(
     definitions: Object.freeze([...definitions]),
     byType,
     byProperty,
+    byStandardType: new Map(
+      [...standardMappings].map(([type, mapped]) => [type, Object.freeze([...mapped])]),
+    ),
   };
 }

@@ -1,7 +1,7 @@
 import type {
   NativeSceneResourceDecodeLimitDetails,
-  NativeSceneResourceBundleV1,
-  NativeSceneSnapshotV3,
+  NativeSceneResourceBundleV2,
+  NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import {
   decodeNativeSceneResourceBundle,
@@ -74,9 +74,9 @@ export type SceneRasterizerBoundaryFailureV1 =
   | CandidateRasterizerFailureV1;
 
 export interface PreparedSceneRasterizerRequestV1 {
-  readonly snapshot: NativeSceneSnapshotV3;
-  readonly resources: NativeSceneResourceBundleV1;
-  readonly selectedResources: NativeSceneResourceBundleV1;
+  readonly snapshot: NativeSceneSnapshotV4;
+  readonly resources: NativeSceneResourceBundleV2;
+  readonly selectedResources: NativeSceneResourceBundleV2;
   readonly snapshotHash: string;
   readonly selection: CandidateRenderRootSelectionV1;
   readonly viewport: SceneRasterizerViewportV1;
@@ -137,10 +137,10 @@ const RESOURCE_BUNDLE_KEYS = new Set([
   'schemaVersion',
   'fonts',
   'images',
-  'variableSets',
-  'variableModes',
-  'variableCollections',
-  'activeVariableModes',
+  'tokenSets',
+  'themes',
+  'themeGroups',
+  'activeThemes',
 ]);
 const FONT_KEYS = new Set([
   'id',
@@ -470,21 +470,21 @@ export function preflightSceneRasterizerRequest(
         resources.images,
         'request.materialization.resources.images',
       ),
-      variableSets: readArrayLength(
-        resources.variableSets,
-        'request.materialization.resources.variableSets',
+      tokenSets: readArrayLength(
+        resources.tokenSets,
+        'request.materialization.resources.tokenSets',
       ),
-      variableModes: readArrayLength(
-        resources.variableModes,
-        'request.materialization.resources.variableModes',
+      themes: readArrayLength(
+        resources.themes,
+        'request.materialization.resources.themes',
       ),
-      variableCollections: readArrayLength(
-        resources.variableCollections,
-        'request.materialization.resources.variableCollections',
+      themeGroups: readArrayLength(
+        resources.themeGroups,
+        'request.materialization.resources.themeGroups',
       ),
-      activeVariableModes: readArrayLength(
-        resources.activeVariableModes,
-        'request.materialization.resources.activeVariableModes',
+      activeThemes: readArrayLength(
+        resources.activeThemes,
+        'request.materialization.resources.activeThemes',
       ),
     };
     const signal = request.signal;
@@ -545,14 +545,14 @@ export function preflightSceneRasterizerRequest(
     if (
       resourceArrays.fonts > NATIVE_SCENE_RESOURCE_LIMITS.maxFonts ||
       resourceArrays.images > NATIVE_SCENE_RESOURCE_LIMITS.maxImages ||
-      resourceArrays.variableSets >
-        NATIVE_SCENE_RESOURCE_LIMITS.maxVariableSets ||
-      resourceArrays.variableModes >
-        NATIVE_SCENE_RESOURCE_LIMITS.maxVariableModes ||
-      resourceArrays.variableCollections >
-        NATIVE_SCENE_RESOURCE_LIMITS.maxVariableCollections ||
-      resourceArrays.activeVariableModes >
-        NATIVE_SCENE_RESOURCE_LIMITS.maxActiveVariableModes
+      resourceArrays.tokenSets >
+        NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets ||
+      resourceArrays.themes >
+        NATIVE_SCENE_RESOURCE_LIMITS.maxThemes ||
+      resourceArrays.themeGroups >
+        NATIVE_SCENE_RESOURCE_LIMITS.maxThemeGroups ||
+      resourceArrays.activeThemes >
+        NATIVE_SCENE_RESOURCE_LIMITS.maxActiveThemes
     ) {
       throw new SceneRasterizerInputError(
         'request.materialization.resources',
@@ -613,20 +613,20 @@ export function preflightSceneRasterizerRequest(
       'request.materialization.resources.images',
     );
     assertDenseDataArray(
-      resources.variableSets,
-      'request.materialization.resources.variableSets',
+      resources.tokenSets,
+      'request.materialization.resources.tokenSets',
     );
     assertDenseDataArray(
-      resources.variableModes,
-      'request.materialization.resources.variableModes',
+      resources.themes,
+      'request.materialization.resources.themes',
     );
     assertDenseDataArray(
-      resources.variableCollections,
-      'request.materialization.resources.variableCollections',
+      resources.themeGroups,
+      'request.materialization.resources.themeGroups',
     );
     assertDenseDataArray(
-      resources.activeVariableModes,
-      'request.materialization.resources.activeVariableModes',
+      resources.activeThemes,
+      'request.materialization.resources.activeThemes',
     );
     let inputResourceBytes = 0;
     const rawBinaryEntries: Array<{
@@ -696,7 +696,7 @@ export function preflightSceneRasterizerRequest(
     }
 
     const parsedSnapshot = parseNativeSceneSnapshot(materialization.snapshot);
-    let parsedResources: NativeSceneResourceBundleV1;
+    let parsedResources: NativeSceneResourceBundleV2;
     const decodeLimitSentinel = Object.freeze({});
     let decodeLimit: NativeSceneResourceDecodeLimitDetails | undefined;
     try {

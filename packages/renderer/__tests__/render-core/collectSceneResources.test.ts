@@ -53,13 +53,13 @@ function node(
 
 function emptyBundle() {
   return createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [],
     images: [],
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
 }
 
@@ -200,7 +200,7 @@ function fontImageFixture() {
 
   const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
   const bundle = createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [
       {
         id: 'font-inter-400',
@@ -268,10 +268,10 @@ function fontImageFixture() {
         bytes: [26],
       },
     ],
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
 
   return { snapshot, bundle };
@@ -495,7 +495,7 @@ function variableReferenceFixture() {
 
   const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
   const bundle = createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [
       {
         id: 'inter',
@@ -506,11 +506,11 @@ function variableReferenceFixture() {
       },
     ],
     images: [],
-    variableSets: [
+    tokenSets: [
       {
         id: 'set-root-a',
         name: 'Root A',
-        variables: {
+        tokens: {
           'root.color': {
             name: 'Root color',
             type: 'color',
@@ -535,7 +535,7 @@ function variableReferenceFixture() {
       {
         id: 'set-root-b',
         name: 'Root B',
-        variables: {
+        tokens: {
           'root.color': {
             name: 'Alternate root color',
             type: 'color',
@@ -546,7 +546,7 @@ function variableReferenceFixture() {
       {
         id: 'set-deps',
         name: 'Dependencies',
-        variables: {
+        tokens: {
           'dep.color': {
             name: 'Color',
             type: 'color',
@@ -587,7 +587,7 @@ function variableReferenceFixture() {
       {
         id: 'set-composite',
         name: 'Composite',
-        variables: {
+        tokens: {
           'composite.shadow': {
             name: 'Shadow',
             type: 'boxShadow',
@@ -608,7 +608,7 @@ function variableReferenceFixture() {
       {
         id: 'set-start',
         name: 'Start',
-        variables: {
+        tokens: {
           'transitive.start': {
             name: 'Start',
             type: 'number',
@@ -619,7 +619,7 @@ function variableReferenceFixture() {
       {
         id: 'set-middle',
         name: 'Middle',
-        variables: {
+        tokens: {
           'transitive.middle': {
             name: 'Middle',
             type: 'number',
@@ -635,7 +635,7 @@ function variableReferenceFixture() {
       {
         id: 'unused-set',
         name: 'Unused',
-        variables: {
+        tokens: {
           unused: {
             name: 'Unused',
             type: 'number',
@@ -644,9 +644,9 @@ function variableReferenceFixture() {
         },
       },
     ],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
   return { snapshot, bundle };
 }
@@ -668,14 +668,14 @@ function variableModeFixture() {
   );
   const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
   const bundle = createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [],
     images: [],
-    variableSets: [
+    tokenSets: [
       {
         id: 'set-theme-a',
         name: 'Theme A',
-        variables: {
+        tokens: {
           'theme.value': {
             name: 'Theme value A',
             type: 'number',
@@ -686,7 +686,7 @@ function variableModeFixture() {
       {
         id: 'set-theme-b',
         name: 'Theme B',
-        variables: {
+        tokens: {
           'theme.value': {
             name: 'Theme value B',
             type: 'number',
@@ -697,7 +697,7 @@ function variableModeFixture() {
       {
         id: 'set-extra',
         name: 'Extra',
-        variables: {
+        tokens: {
           extra: {
             name: 'Extra',
             type: 'number',
@@ -708,7 +708,7 @@ function variableModeFixture() {
       {
         id: 'set-disabled',
         name: 'Disabled',
-        variables: {
+        tokens: {
           'disabled.start': {
             name: 'Disabled start',
             type: 'number',
@@ -719,7 +719,7 @@ function variableModeFixture() {
       {
         id: 'set-unused',
         name: 'Unused',
-        variables: {
+        tokens: {
           unused: {
             name: 'Unused',
             type: 'number',
@@ -728,57 +728,57 @@ function variableModeFixture() {
         },
       },
     ],
-    variableModes: [
+    themes: [
       {
         id: 'mode-light',
         name: 'Light',
-        group: 'Theme',
-        selectedSets: [
-          { setId: 'set-theme-a', status: 'enabled' },
-          { setId: 'set-theme-b', status: 'disabled' },
-          { setId: 'set-extra', status: 'source' },
-          { setId: 'set-disabled', status: 'disabled' },
+        themeGroupName: 'Theme',
+        tokenSetStatuses: [
+          { tokenSetId: 'set-theme-a', status: 'enabled' },
+          { tokenSetId: 'set-theme-b', status: 'disabled' },
+          { tokenSetId: 'set-extra', status: 'reference-only' },
+          { tokenSetId: 'set-disabled', status: 'disabled' },
         ],
       },
       {
         id: 'mode-dark',
         name: 'Dark',
-        group: 'Theme',
-        selectedSets: [
-          { setId: 'set-theme-a', status: 'disabled' },
-          { setId: 'set-theme-b', status: 'enabled' },
-          { setId: 'set-extra', status: 'source' },
-          { setId: 'set-disabled', status: 'disabled' },
+        themeGroupName: 'Theme',
+        tokenSetStatuses: [
+          { tokenSetId: 'set-theme-a', status: 'disabled' },
+          { tokenSetId: 'set-theme-b', status: 'enabled' },
+          { tokenSetId: 'set-extra', status: 'reference-only' },
+          { tokenSetId: 'set-disabled', status: 'disabled' },
         ],
       },
       {
         id: 'mode-other',
         name: 'Other',
-        group: 'Other',
-        selectedSets: [{ setId: 'set-unused', status: 'enabled' }],
+        themeGroupName: 'Other',
+        tokenSetStatuses: [{ tokenSetId: 'set-unused', status: 'enabled' }],
       },
     ],
-    variableCollections: [
+    themeGroups: [
       {
         id: 'collection-theme',
         name: 'Theme',
-        modeIds: ['mode-light', 'mode-dark'],
+        themeIds: ['mode-light', 'mode-dark'],
       },
       {
         id: 'collection-secondary',
         name: 'Secondary',
-        modeIds: ['mode-dark'],
+        themeIds: ['mode-dark'],
       },
       {
         id: 'collection-unselected',
         name: 'Unselected',
-        modeIds: ['mode-other'],
+        themeIds: ['mode-other'],
       },
     ],
-    activeVariableModes: [
-      { collectionId: 'collection-theme', modeId: 'mode-light' },
-      { collectionId: 'collection-secondary', modeId: 'mode-dark' },
-      { collectionId: 'collection-unselected', modeId: 'mode-other' },
+    activeThemes: [
+      { themeGroupId: 'collection-theme', themeId: 'mode-light' },
+      { themeGroupId: 'collection-secondary', themeId: 'mode-dark' },
+      { themeGroupId: 'collection-unselected', themeId: 'mode-other' },
     ],
   });
   return { snapshot, bundle };
@@ -796,14 +796,14 @@ function overrideModeMembershipMismatchFixture() {
   return {
     snapshot: encodeNativeSceneSnapshot(graph, ['override-membership-root']),
     bundle: createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [],
       images: [],
-      variableSets: [
+      tokenSets: [
         {
           id: 'set-a',
           name: 'Set A',
-          variables: {
+          tokens: {
             a: {
               name: 'A',
               type: 'number',
@@ -814,7 +814,7 @@ function overrideModeMembershipMismatchFixture() {
         {
           id: 'set-b',
           name: 'Set B',
-          variables: {
+          tokens: {
             b: {
               name: 'B',
               type: 'number',
@@ -823,27 +823,27 @@ function overrideModeMembershipMismatchFixture() {
           },
         },
       ],
-      variableModes: [
+      themes: [
         {
           id: 'mode-a',
           name: 'Mode A',
-          group: 'A',
-          selectedSets: [{ setId: 'set-a', status: 'enabled' }],
+          themeGroupName: 'A',
+          tokenSetStatuses: [{ tokenSetId: 'set-a', status: 'enabled' }],
         },
         {
           id: 'mode-b',
           name: 'Mode B',
-          group: 'B',
-          selectedSets: [{ setId: 'set-b', status: 'enabled' }],
+          themeGroupName: 'B',
+          tokenSetStatuses: [{ tokenSetId: 'set-b', status: 'enabled' }],
         },
       ],
-      variableCollections: [
-        { id: 'collection-a', name: 'Collection A', modeIds: ['mode-a'] },
-        { id: 'collection-b', name: 'Collection B', modeIds: ['mode-b'] },
+      themeGroups: [
+        { id: 'collection-a', name: 'Collection A', themeIds: ['mode-a'] },
+        { id: 'collection-b', name: 'Collection B', themeIds: ['mode-b'] },
       ],
-      activeVariableModes: [
-        { collectionId: 'collection-a', modeId: 'mode-a' },
-        { collectionId: 'collection-b', modeId: 'mode-b' },
+      activeThemes: [
+        { themeGroupId: 'collection-a', themeId: 'mode-a' },
+        { themeGroupId: 'collection-b', themeId: 'mode-b' },
       ],
     }),
   };
@@ -858,14 +858,14 @@ function malformedClosureFixture() {
   );
   const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
   const bundle = createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [],
     images: [],
-    variableSets: [
+    tokenSets: [
       {
         id: 'set-valid',
         name: 'Valid',
-        variables: {
+        tokens: {
           'root.value': {
             name: 'Root',
             type: 'number',
@@ -874,53 +874,53 @@ function malformedClosureFixture() {
         },
       },
     ],
-    variableModes: [
+    themes: [
       {
         id: 'mode-broken',
         name: 'Broken',
-        group: 'Theme',
-        selectedSets: [{ setId: 'set-valid', status: 'enabled' }],
+        themeGroupName: 'Theme',
+        tokenSetStatuses: [{ tokenSetId: 'set-valid', status: 'enabled' }],
       },
       {
         id: 'mode-valid',
         name: 'Valid',
-        group: 'Theme',
-        selectedSets: [{ setId: 'set-valid', status: 'enabled' }],
+        themeGroupName: 'Theme',
+        tokenSetStatuses: [{ tokenSetId: 'set-valid', status: 'enabled' }],
       },
     ],
-    variableCollections: [
+    themeGroups: [
       {
         id: 'collection-broken',
         name: 'Broken',
-        modeIds: ['mode-valid'],
+        themeIds: ['mode-valid'],
       },
       {
         id: 'collection-valid',
         name: 'Valid',
-        modeIds: ['mode-valid'],
+        themeIds: ['mode-valid'],
       },
     ],
-    activeVariableModes: [
-      { collectionId: 'collection-broken', modeId: 'mode-valid' },
-      { collectionId: 'collection-valid', modeId: 'mode-valid' },
+    activeThemes: [
+      { themeGroupId: 'collection-broken', themeId: 'mode-valid' },
+      { themeGroupId: 'collection-valid', themeId: 'mode-valid' },
     ],
   });
   const malformed = {
     ...bundle,
-    variableModes: bundle.variableModes.map((mode) =>
+    themes: bundle.themes.map((mode) =>
       mode.id === 'mode-broken'
         ? {
             ...mode,
-            selectedSets: [
-              ...mode.selectedSets,
-              { setId: 'missing-set', status: 'disabled' as const },
+            tokenSetStatuses: [
+              ...mode.tokenSetStatuses,
+              { tokenSetId: 'missing-set', status: 'disabled' as const },
             ],
           }
         : mode,
     ),
-    variableCollections: bundle.variableCollections.map((collection) =>
+    themeGroups: bundle.themeGroups.map((collection) =>
       collection.id === 'collection-broken'
-        ? { ...collection, modeIds: [...collection.modeIds, 'missing-mode'] }
+        ? { ...collection, themeIds: [...collection.themeIds, 'missing-mode'] }
         : collection,
     ),
   };
@@ -981,7 +981,7 @@ function radialCurrentSchemaFixture() {
   return {
     snapshot: encodeNativeSceneSnapshot(graph, ['radial-root']),
     bundle: createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [],
       images: [
         {
@@ -999,11 +999,11 @@ function radialCurrentSchemaFixture() {
           bytes: [1],
         },
       ],
-      variableSets: [
+      tokenSets: [
         {
           id: 'radial-set',
           name: 'Radial controls',
-          variables: {
+          tokens: {
             'radial.polygonPoints': {
               name: 'Polygon points',
               type: 'number',
@@ -1017,9 +1017,9 @@ function radialCurrentSchemaFixture() {
           },
         },
       ],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     }),
   };
 }
@@ -1060,7 +1060,7 @@ function highCardinalityMissingImageFixture(referenceCount: number) {
   return {
     snapshot: encodeNativeSceneSnapshot(graph, ['work-root']),
     bundle: createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [
         {
           id: 'shared-font',
@@ -1071,10 +1071,10 @@ function highCardinalityMissingImageFixture(referenceCount: number) {
         },
       ],
       images: [],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     }),
   };
 }
@@ -1149,10 +1149,10 @@ describe('collectSceneResources', () => {
     expect(result.resources.images.map(({ id }) => id)).toEqual(
       selectedImageIds,
     );
-    expect(result.resources.variableSets).toEqual([]);
-    expect(result.resources.variableModes).toEqual([]);
-    expect(result.resources.variableCollections).toEqual([]);
-    expect(result.resources.activeVariableModes).toEqual([]);
+    expect(result.resources.tokenSets).toEqual([]);
+    expect(result.resources.themes).toEqual([]);
+    expect(result.resources.themeGroups).toEqual([]);
+    expect(result.resources.activeThemes).toEqual([]);
 
     const fontById = new Map(bundle.fonts.map((font) => [font.id, font]));
     const imageById = new Map(bundle.images.map((image) => [image.id, image]));
@@ -1322,7 +1322,7 @@ describe('collectSceneResources', () => {
       rootIds: ['root'],
     });
 
-    expect(result.resources.variableSets.map(({ id }) => id)).toEqual([
+    expect(result.resources.tokenSets.map(({ id }) => id)).toEqual([
       'set-composite',
       'set-deps',
       'set-middle',
@@ -1330,9 +1330,9 @@ describe('collectSceneResources', () => {
       'set-root-b',
       'set-start',
     ]);
-    expect(result.resources.variableModes).toEqual([]);
-    expect(result.resources.variableCollections).toEqual([]);
-    expect(result.resources.activeVariableModes).toEqual([]);
+    expect(result.resources.themes).toEqual([]);
+    expect(result.resources.themeGroups).toEqual([]);
+    expect(result.resources.activeThemes).toEqual([]);
     expect(result.diagnostics).toEqual([]);
   });
 
@@ -1345,23 +1345,23 @@ describe('collectSceneResources', () => {
       rootIds: ['root'],
     });
 
-    expect(result.resources.variableSets.map(({ id }) => id)).toEqual([
+    expect(result.resources.tokenSets.map(({ id }) => id)).toEqual([
       'set-disabled',
       'set-extra',
       'set-theme-a',
       'set-theme-b',
     ]);
-    expect(result.resources.variableModes.map(({ id }) => id)).toEqual([
+    expect(result.resources.themes.map(({ id }) => id)).toEqual([
       'mode-dark',
       'mode-light',
     ]);
-    expect(result.resources.variableCollections.map(({ id }) => id)).toEqual([
+    expect(result.resources.themeGroups.map(({ id }) => id)).toEqual([
       'collection-secondary',
       'collection-theme',
     ]);
     expect(
-      result.resources.activeVariableModes.map(
-        ({ collectionId, modeId }) => `${collectionId}:${modeId}`,
+      result.resources.activeThemes.map(
+        ({ themeGroupId, themeId }) => `${themeGroupId}:${themeId}`,
       ),
     ).toEqual([
       'collection-secondary:mode-dark',
@@ -1397,19 +1397,19 @@ describe('collectSceneResources', () => {
       rootIds: ['root'],
     });
 
-    expect(result.resources.variableSets.map(({ id }) => id)).toEqual([
+    expect(result.resources.tokenSets.map(({ id }) => id)).toEqual([
       'set-valid',
     ]);
-    expect(result.resources.variableModes.map(({ id }) => id)).toEqual([
+    expect(result.resources.themes.map(({ id }) => id)).toEqual([
       'mode-valid',
     ]);
-    expect(result.resources.variableCollections.map(({ id }) => id)).toEqual([
+    expect(result.resources.themeGroups.map(({ id }) => id)).toEqual([
       'collection-valid',
     ]);
-    expect(result.resources.activeVariableModes).toHaveLength(1);
-    expect(result.resources.activeVariableModes[0]).toMatchObject({
-      collectionId: 'collection-valid',
-      modeId: 'mode-valid',
+    expect(result.resources.activeThemes).toHaveLength(1);
+    expect(result.resources.activeThemes[0]).toMatchObject({
+      themeGroupId: 'collection-valid',
+      themeId: 'mode-valid',
     });
     expect(result.diagnostics).toEqual([
       {
@@ -1438,7 +1438,7 @@ describe('collectSceneResources', () => {
       rootIds: ['override-membership-root'],
     });
 
-    expect(result.resources.variableModes.map(({ id }) => id)).toEqual([
+    expect(result.resources.themes.map(({ id }) => id)).toEqual([
       'mode-a',
       'mode-b',
     ]);
@@ -1483,7 +1483,7 @@ describe('collectSceneResources', () => {
       componentPropertyRefs: 'component-reference',
       componentProperties: 'component-reference',
       valueSources: 'variable',
-      variableModeOverrides: 'variable-mode',
+      themeOverrides: 'variable-mode',
     });
     expect(Object.isFrozen(NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1)).toBe(
       true,
@@ -1512,7 +1512,7 @@ describe('collectSceneResources', () => {
       POLYGON_IMAGE_RESOURCE_ID,
       STAR_IMAGE_RESOURCE_ID,
     ]);
-    expect(result.resources.variableSets.map(({ id }) => id)).toEqual([
+    expect(result.resources.tokenSets.map(({ id }) => id)).toEqual([
       'radial-set',
     ]);
     expect(result.requiredResources.map(({ kind, id }) => ({ kind, id })))
@@ -1595,40 +1595,40 @@ describe('collectSceneResources', () => {
         ({ id }) => id === fontImageResult.resources.images[0]?.id,
       ),
     );
-    expect(variableModeResult.resources.variableSets).not.toBe(
-      variableMode.bundle.variableSets,
+    expect(variableModeResult.resources.tokenSets).not.toBe(
+      variableMode.bundle.tokenSets,
     );
-    expect(variableModeResult.resources.variableModes).not.toBe(
-      variableMode.bundle.variableModes,
+    expect(variableModeResult.resources.themes).not.toBe(
+      variableMode.bundle.themes,
     );
-    expect(variableModeResult.resources.variableCollections).not.toBe(
-      variableMode.bundle.variableCollections,
+    expect(variableModeResult.resources.themeGroups).not.toBe(
+      variableMode.bundle.themeGroups,
     );
-    expect(variableModeResult.resources.activeVariableModes).not.toBe(
-      variableMode.bundle.activeVariableModes,
+    expect(variableModeResult.resources.activeThemes).not.toBe(
+      variableMode.bundle.activeThemes,
     );
-    expect(variableModeResult.resources.variableSets[0]).not.toBe(
-      variableMode.bundle.variableSets.find(
-        ({ id }) => id === variableModeResult.resources.variableSets[0]?.id,
+    expect(variableModeResult.resources.tokenSets[0]).not.toBe(
+      variableMode.bundle.tokenSets.find(
+        ({ id }) => id === variableModeResult.resources.tokenSets[0]?.id,
       ),
     );
-    expect(variableModeResult.resources.variableModes[0]).not.toBe(
-      variableMode.bundle.variableModes.find(
-        ({ id }) => id === variableModeResult.resources.variableModes[0]?.id,
+    expect(variableModeResult.resources.themes[0]).not.toBe(
+      variableMode.bundle.themes.find(
+        ({ id }) => id === variableModeResult.resources.themes[0]?.id,
       ),
     );
-    expect(variableModeResult.resources.variableCollections[0]).not.toBe(
-      variableMode.bundle.variableCollections.find(
+    expect(variableModeResult.resources.themeGroups[0]).not.toBe(
+      variableMode.bundle.themeGroups.find(
         ({ id }) =>
-          id === variableModeResult.resources.variableCollections[0]?.id,
+          id === variableModeResult.resources.themeGroups[0]?.id,
       ),
     );
-    expect(variableModeResult.resources.activeVariableModes[0]).not.toBe(
-      variableMode.bundle.activeVariableModes.find(
-        ({ collectionId, modeId }) =>
-          collectionId ===
-            variableModeResult.resources.activeVariableModes[0]?.collectionId &&
-          modeId === variableModeResult.resources.activeVariableModes[0]?.modeId,
+    expect(variableModeResult.resources.activeThemes[0]).not.toBe(
+      variableMode.bundle.activeThemes.find(
+        ({ themeGroupId, themeId }) =>
+          themeGroupId ===
+            variableModeResult.resources.activeThemes[0]?.themeGroupId &&
+          themeId === variableModeResult.resources.activeThemes[0]?.themeId,
       ),
     );
   });

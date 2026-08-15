@@ -6,12 +6,12 @@ import {
   hashNativeSceneResourceEntry,
   hashNativeSceneSnapshot,
   parseNativeSceneSnapshot,
-  type NativeSceneResourceBundleV1,
-  type NativeSceneSnapshotV3,
+  type NativeSceneResourceBundleV2,
+  type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import { canBindVariable, type Variable } from '@repo/engine/variables';
 import { validateNativeSnapshotResourceClosure } from '../../snapshots/createWorkspaceFromNativeSnapshot';
-import { resourceShapeFromSet } from '../../snapshots/variableSetResourceShape';
+import { resourceShapeFromTokenSet } from '../../snapshots/variableSetResourceShape';
 import {
   CandidateSemanticError,
   type ApplyCandidateOperationsInput,
@@ -49,7 +49,7 @@ export interface ValidatedImmutableContext {
   readonly nodeIds: ReadonlySet<string>;
   readonly nodesById: ReadonlyMap<
     string,
-    NativeSceneSnapshotV3['nodes'][number]
+    NativeSceneSnapshotV4['nodes'][number]
   >;
   readonly variableSetIds: ReadonlySet<string>;
   readonly variablePaths: readonly {
@@ -100,8 +100,8 @@ export function validateImmutableContext(
   }
   const graph = input.page.sceneGraph;
   const store = input.workspace.variableStore;
-  let snapshot: NativeSceneSnapshotV3;
-  let resources: NativeSceneResourceBundleV1;
+  let snapshot: NativeSceneSnapshotV4;
+  let resources: NativeSceneResourceBundleV2;
   try {
     snapshot = parseNativeSceneSnapshot(input.resources.snapshot);
     resources = decodeNativeSceneResourceBundle(input.resources.resources);
@@ -133,7 +133,7 @@ export function validateImmutableContext(
   const nodeIds = new Set(snapshot.nodes.map(({ id }) => id));
   const nodesById = new Map(snapshot.nodes.map((node) => [node.id, node]));
   if (options.requireLiveSnapshotMatch && snapshot.rootIds.length > 0) {
-    let actual: NativeSceneSnapshotV3;
+    let actual: NativeSceneSnapshotV4;
     try {
       actual = encodeNativeSceneSnapshot(graph, snapshot.rootIds);
     } catch (cause) {
@@ -152,15 +152,15 @@ export function validateImmutableContext(
     }
   }
 
-  const variableSetIds = new Set(resources.variableSets.map(({ id }) => id));
+  const variableSetIds = new Set(resources.tokenSets.map(({ id }) => id));
   const variableCollectionIds = new Set(
-    resources.variableCollections.map(({ id }) => id),
+    resources.themeGroups.map(({ id }) => id),
   );
-  const variableModeIds = new Set(resources.variableModes.map(({ id }) => id));
+  const variableModeIds = new Set(resources.themes.map(({ id }) => id));
   const variablePaths: { setId: string; path: string }[] = [];
   const variablePathKeys = new Set<string>();
   const variablesByKey = new Map<string, Variable>();
-  for (const set of resources.variableSets) {
+  for (const set of resources.tokenSets) {
     const actual = store.getSet(set.id);
     if (!actual) {
       throw new CandidateSemanticError(
@@ -174,8 +174,8 @@ export function validateImmutableContext(
     // authorized set would read as "changed".
     if (
       hashNativeSceneResourceEntry(
-        'variable-set',
-        omitUndefined(resourceShapeFromSet(actual)),
+        'token-set',
+        omitUndefined(resourceShapeFromTokenSet(actual)),
       ) !== set.contentHash
     ) {
       throw new CandidateSemanticError(
@@ -184,18 +184,26 @@ export function validateImmutableContext(
         `Immutable variable set "${set.id}" has changed`,
       );
     }
-    for (const [path, definition] of Object.entries(set.variables)) {
+    for (const [path, definition] of Object.entries(set.tokens)) {
       const key = variableKey(set.id, path);
       variablePathKeys.add(key);
       variablePaths.push({ setId: set.id, path });
       variablesByKey.set(key, structuredClone(definition) as Variable);
     }
   }
-  for (const mode of resources.variableModes) {
+  for (const mode of resources.themes) {
     const actual = store.getVariableMode(mode.id);
     if (
       !actual ||
-      hashNativeSceneResourceEntry('variable-mode', omitUndefined(actual)) !==
+      hashNativeSceneResourceEntry('theme', omitUndefined({
+        id: actual.id,
+        name: actual.name,
+        themeGroupName: actual.group,
+        tokenSetStatuses: actual.selectedSets.map(({ setId, status }) => ({
+          tokenSetId: setId,
+          status: status === 'source' ? 'reference-only' : status,
+        })),
+      })) !==
         mode.contentHash
     ) {
       throw new CandidateSemanticError(
@@ -205,13 +213,17 @@ export function validateImmutableContext(
       );
     }
   }
-  for (const collection of resources.variableCollections) {
+  for (const collection of resources.themeGroups) {
     const actual = store.getVariableCollection(collection.id);
     if (
       !actual ||
       hashNativeSceneResourceEntry(
-        'variable-collection',
-        omitUndefined(actual),
+        'theme-group',
+        omitUndefined({
+          id: actual.id,
+          name: actual.name,
+          themeIds: actual.modeIds,
+        }),
       ) !== collection.contentHash
     ) {
       throw new CandidateSemanticError(
@@ -221,14 +233,14 @@ export function validateImmutableContext(
       );
     }
   }
-  for (const active of resources.activeVariableModes) {
+  for (const active of resources.activeThemes) {
     if (
-      store.getActiveVariableModes().get(active.collectionId) !== active.modeId
+      store.getActiveVariableModes().get(active.themeGroupId) !== active.themeId
     ) {
       throw new CandidateSemanticError(
         'frozen-definition',
         null,
-        `Immutable active mode for "${active.collectionId}" has changed`,
+        `Immutable active mode for "${active.themeGroupId}" has changed`,
       );
     }
   }

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { BaseNode } from '@repo/engine/nodes';
+import { parseVariableId } from '@repo/engine/variables';
 import { WorkspaceDoc } from '../src/doc/WorkspaceDoc';
 import { WorkspacePersistenceError } from '../src/persistence/types';
 import { WorkspaceSchemaVersionError } from '../src/doc/workspaceSchema';
@@ -48,13 +49,79 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
 }
 
 describe('WorkspaceDoc', () => {
-  it('writes exactly schema version 3 for a fresh workspace', async () => {
+  it('writes exactly schema version 4 for a fresh workspace', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'fresh-schema-version',
     });
 
-    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(3);
+    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(4);
     await doc.destroy();
+  });
+
+  it('persists only the canonical Token, Theme, and Theme Group vocabulary', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'canonical-token-roots' });
+    try {
+      doc.variableStore.addSet({ id: 'brand', name: 'Brand', variables: {} });
+      const tokenId = parseVariableId('brand-color');
+      doc.variableStore.setVariable('brand', tokenId, {
+        id: tokenId,
+        setId: 'brand',
+        path: 'color.brand',
+        name: 'color.brand',
+        type: 'color',
+        scopes: ['ALL_FILLS'],
+        value: { type: 'color', source: '#336699ff' },
+      });
+      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.themeStore.createTheme({
+        id: 'dark',
+        name: 'Dark',
+        groupId: 'scheme',
+        sets: [{ setId: 'brand', status: 'reference-only' }],
+      });
+      doc.themeStore.selectTheme('scheme', 'dark');
+
+      expect([...doc.ydoc.share.keys()]).toEqual(
+        expect.arrayContaining([
+          'tokenSets',
+          'themes',
+          'themeGroups',
+          'activeThemes',
+          'tokenSetStatuses',
+        ]),
+      );
+      for (const legacyRoot of [
+        'sets',
+        'modes',
+        'collections',
+        'activeModes',
+        'setStatuses',
+      ]) {
+        expect(doc.ydoc.share.has(legacyRoot)).toBe(false);
+      }
+
+      const tokenSet = doc.ydoc.getMap<Y.Map<unknown>>('tokenSets').get('brand')!;
+      const token = (tokenSet.get('tokens') as Y.Map<Y.Map<unknown>>).get(tokenId)!;
+      expect(tokenSet.has('variables')).toBe(false);
+      expect(token.has('scopes')).toBe(false);
+
+      const theme = doc.ydoc.getMap<Y.Map<unknown>>('themes').get('dark')!;
+      expect(theme.get('themeGroupName')).toBe('Scheme');
+      expect(theme.get('tokenSetStatuses')).toEqual([
+        { tokenSetId: 'brand', status: 'reference-only' },
+      ]);
+      expect(theme.has('group')).toBe(false);
+      expect(theme.has('selectedSets')).toBe(false);
+
+      const themeGroup = doc.ydoc
+        .getMap<Y.Map<unknown>>('themeGroups')
+        .get('scheme')!;
+      expect(themeGroup.get('themeIds')).toEqual(['dark']);
+      expect(themeGroup.has('modeIds')).toBe(false);
+      expect(doc.ydoc.getMap<string>('activeThemes').get('scheme')).toBe('dark');
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it.each([
@@ -81,6 +148,22 @@ describe('WorkspaceDoc', () => {
       expect(diagnostic.afterFailure).toEqual(diagnostic.beforeGate);
     },
   );
+
+  it('rejects legacy Variable roots even when they forge the current version', async () => {
+    const source = new Y.Doc();
+    source.getMap<unknown>('meta').set('storeVersion', 4);
+    source.getMap<unknown>('pluginData').set('schemaVersion', 1);
+    source.getMap<unknown>('sets').set('legacy', true);
+    const diagnostic = await WorkspaceTesting.inspectUpdateGate(
+      { workspaceId: 'legacy-variable-roots' },
+      Y.encodeStateAsUpdate(source),
+    );
+
+    expect(diagnostic.error).toBeInstanceOf(WorkspaceSchemaVersionError);
+    expect((diagnostic.error as Error).message).toContain('unknown root sets');
+    expect(diagnostic.stateChanged).toBe(false);
+    expect(diagnostic.stateVectorChanged).toBe(false);
+  });
 
   it('fails closed when the requested persistence provider constructor throws', async () => {
     const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(

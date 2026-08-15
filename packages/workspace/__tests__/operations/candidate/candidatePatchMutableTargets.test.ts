@@ -77,37 +77,37 @@ describe("candidate-patch graph-backed mutable targets", () => {
       );
 
       const resources = createCandidateImmutableResourceContext({
-        snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+        snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
         resources: createNativeSceneResourceBundle({
-          schemaVersion: 1,
+          schemaVersion: 2,
           fonts: [],
           images: [],
-          variableSets: [
+          tokenSets: [
             {
               id: "dimensions",
               name: "Dimensions",
-              variables: { "layout.width": width },
+              tokens: { "layout.width": width },
             },
           ],
-          variableModes: [
+          themes: [
             {
               id: "light",
               name: "Light",
-              group: "Scheme",
-              selectedSets: [{ setId: "dimensions", status: "disabled" }],
+              themeGroupName: "Scheme",
+              tokenSetStatuses: [{ tokenSetId: "dimensions", status: "disabled" }],
             },
             {
               id: "dark",
               name: "Dark",
-              group: "Scheme",
-              selectedSets: [{ setId: "dimensions", status: "enabled" }],
+              themeGroupName: "Scheme",
+              tokenSetStatuses: [{ tokenSetId: "dimensions", status: "enabled" }],
             },
           ],
-          variableCollections: [
-            { id: "scheme", name: "Scheme", modeIds: ["light", "dark"] },
+          themeGroups: [
+            { id: "scheme", name: "Scheme", themeIds: ["light", "dark"] },
           ],
-          activeVariableModes: [
-            { collectionId: "scheme", modeId: "light" },
+          activeThemes: [
+            { themeGroupId: "scheme", themeId: "light" },
           ],
         }),
       });
@@ -359,21 +359,21 @@ describe("candidate-patch graph-backed mutable targets", () => {
         variableSetFromPaths("frozen-vars", "Frozen", { brand }),
       );
       const resources = createCandidateImmutableResourceContext({
-        snapshot: { schemaVersion: 1, nodes: [], rootIds: [] },
+        snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
         resources: createNativeSceneResourceBundle({
-          schemaVersion: 1,
+          schemaVersion: 2,
           fonts: [],
           images: [],
-          variableSets: [
+          tokenSets: [
             {
               id: "frozen-vars",
               name: "Frozen",
-              variables: { brand },
+              tokens: { brand },
             },
           ],
-          variableModes: [],
-          variableCollections: [],
-          activeVariableModes: [],
+          themes: [],
+          themeGroups: [],
+          activeThemes: [],
         }),
       });
 

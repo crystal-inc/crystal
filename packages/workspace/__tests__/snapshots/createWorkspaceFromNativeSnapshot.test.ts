@@ -44,7 +44,7 @@ describe("createWorkspaceFromNativeSnapshot", () => {
     source.addNode(child, root.id);
     const snapshot = encodeNativeSceneSnapshot(source, ["root"]);
     const resources = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [
         {
           id: "font-1",
@@ -63,11 +63,11 @@ describe("createWorkspaceFromNativeSnapshot", () => {
           bytes: [137, 80, 78, 71],
         },
       ],
-      variableSets: [
+      tokenSets: [
         {
           id: "set-1",
           name: "theme",
-          variables: {
+          tokens: {
             spacing: {
               name: "spacing",
               type: "dimension",
@@ -76,9 +76,9 @@ describe("createWorkspaceFromNativeSnapshot", () => {
           },
         },
       ],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const resourceHash = hashNativeSceneResourceBundle(resources);
 
@@ -128,19 +128,19 @@ describe("createWorkspaceFromNativeSnapshot", () => {
     source.addNode(root);
     const snapshot = encodeNativeSceneSnapshot(source, ["root"]);
     const resources = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [],
       images: [],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const tampered = structuredClone(resources) as unknown as {
       schemaVersion: number;
       fonts: Array<Record<string, unknown>>;
     } & Record<string, unknown>;
-    tampered.schemaVersion = 1;
+    tampered.schemaVersion = 2;
     tampered.fonts.push({
       id: "font-1",
       family: "Inter",
@@ -164,13 +164,13 @@ describe("createWorkspaceFromNativeSnapshot", () => {
     source.addNode(image);
     const snapshot = encodeNativeSceneSnapshot(source, [image.id]);
     const resources = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [],
       images: [],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
 
     await expect(
@@ -245,7 +245,7 @@ describe("createWorkspaceFromNativeSnapshot", () => {
           const rootIds = ["node-0"];
           const snapshot = encodeNativeSceneSnapshot(source, rootIds);
           const canonicalResources = createNativeSceneResourceBundle({
-            schemaVersion: 1,
+            schemaVersion: 2,
             fonts: [
               {
                 id: "font-generated",
@@ -264,10 +264,10 @@ describe("createWorkspaceFromNativeSnapshot", () => {
                 bytes: [...imageBytes],
               },
             ],
-            variableSets: [],
-            variableModes: [],
-            variableCollections: [],
-            activeVariableModes: [],
+            tokenSets: [],
+            themes: [],
+            themeGroups: [],
+            activeThemes: [],
           });
           const mutableResources = structuredClone(canonicalResources);
           const hydrated = await createWorkspaceFromNativeSnapshot(

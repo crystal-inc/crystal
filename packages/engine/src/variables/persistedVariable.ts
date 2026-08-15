@@ -2,24 +2,18 @@ import * as Y from 'yjs';
 
 import { parseVariableId } from './identity';
 import { isWellFormedUtf16 } from './validation';
-import { VAR_DESCRIPTION, VAR_PATH, VAR_SCOPES, VAR_TYPE, VAR_VALUE } from './keys';
+import { VAR_DESCRIPTION, VAR_PATH, VAR_TYPE, VAR_VALUE } from './keys';
 import type {
   AnyVariableValue,
   BoxShadowPart,
   ColorModifier,
   Variable,
-  VariableScope,
   VariableType,
 } from './types';
 import { COMPILED_TOKEN_REGISTRY } from '../tokens/registry';
-import {
-  isCanonicalVariableScopeSelection,
-  isScopeApplicableToType,
-  isVariableScope,
-} from './scopes';
 
 const VARIABLE_TYPES = COMPILED_TOKEN_REGISTRY.byType;
-const RECORD_FIELDS = new Set([VAR_PATH, VAR_TYPE, VAR_DESCRIPTION, VAR_SCOPES, VAR_VALUE]);
+const RECORD_FIELDS = new Set([VAR_PATH, VAR_TYPE, VAR_DESCRIPTION, VAR_VALUE]);
 const TYPOGRAPHY_FIELDS = new Set([
   'fontFamily',
   'fontSize',
@@ -118,25 +112,9 @@ export function decodePersistedVariableRecord(
     requireString(description, 'description', true);
     accountString(description, options.budget);
   }
-  const rawScopes = record.get(VAR_SCOPES);
-  let preparedScopes: readonly VariableScope[] | undefined;
-  if (rawScopes !== undefined) {
-    const scopes = clonePersistedValue(rawScopes, options.budget);
-    if (!Array.isArray(scopes) || scopes.some((scope) => !isVariableScope(scope))) {
-      fail('invalid scopes');
-    }
-    if (scopes.some((scope) => !isScopeApplicableToType(scope, type))) {
-      fail('scope is not applicable to variable type');
-    }
-    if (!isCanonicalVariableScopeSelection(scopes as VariableScope[])) {
-      fail('exclusive scope cannot be combined with another scope');
-    }
-    preparedScopes = scopes as VariableScope[];
-  }
   return {
     ...variable,
     ...(description === undefined ? {} : { description }),
-    ...(preparedScopes === undefined ? {} : { scopes: preparedScopes }),
   };
 }
 
@@ -157,7 +135,6 @@ export function preparePersistedVariableRecord(
   record.set(VAR_TYPE, variable.type);
   record.set(VAR_VALUE, variable.value);
   if (variable.description !== undefined) record.set(VAR_DESCRIPTION, variable.description);
-  if (variable.scopes !== undefined) record.set(VAR_SCOPES, variable.scopes);
   return decodePersistedVariableRecord(record, {
     setId,
     variableId: variable.id,

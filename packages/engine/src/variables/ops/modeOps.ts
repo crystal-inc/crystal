@@ -18,7 +18,7 @@ import type {
 } from '../conflicts';
 import { freezeResult, invalidNameFailure } from '../variableStoreHelpers';
 import { prepareVariableCollection, prepareVariableMode } from '../preparedEntities';
-import { buildCollectionYMap, buildModeYMap } from '../setState';
+import { buildCollectionYMap, buildModeYMap, encodeTokenSetStatuses } from '../setState';
 import { deepClone } from '../../utils/clone';
 import { COLLECTION_MODE_IDS, MODE_GROUP, MODE_SELECTED_SETS, SYS_NAME } from '../keys';
 import { transact } from '../../crdt/transact';
@@ -119,7 +119,10 @@ export function updateVariableMode(
     if (partial.name !== undefined) yMap.set(SYS_NAME, partial.name);
     if (partial.group !== undefined) yMap.set(MODE_GROUP, partial.group);
     if (partial.selectedSets !== undefined) {
-      yMap.set(MODE_SELECTED_SETS, deepClone(preparedMode.selectedSets));
+      yMap.set(
+        MODE_SELECTED_SETS,
+        deepClone(encodeTokenSetStatuses(preparedMode.selectedSets)),
+      );
     }
   });
   return freezeResult({ ok: true, modeId: id });

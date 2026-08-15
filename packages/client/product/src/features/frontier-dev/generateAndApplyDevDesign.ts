@@ -45,10 +45,10 @@ function installBinaryResources(
 ): void {
   const bundle = resources.resources
   if (
-    bundle.variableSets.length > 0 ||
-    bundle.variableModes.length > 0 ||
-    bundle.variableCollections.length > 0 ||
-    bundle.activeVariableModes.length > 0
+    bundle.tokenSets.length > 0 ||
+    bundle.themes.length > 0 ||
+    bundle.themeGroups.length > 0 ||
+    bundle.activeThemes.length > 0
   ) {
     throw new Error('The development harness does not support generated variables')
   }

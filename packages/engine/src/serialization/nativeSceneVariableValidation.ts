@@ -30,33 +30,6 @@ function string(value: unknown, label: string): asserts value is string {
 // `VariableType` (or promoted to composite) can never leave the snapshot's
 // enumeration behind. Re-listing them here is what made every new type a
 // variable the codec would reject at runtime while compiling clean.
-const VARIABLE_SCOPES = new Set([
-  'CORNER_RADIUS',
-  'WIDTH_HEIGHT',
-  'GAP',
-  'OPACITY',
-  'STROKE_FLOAT',
-  'EFFECT_FLOAT',
-  'FONT_WEIGHT',
-  'FONT_SIZE',
-  'LINE_HEIGHT',
-  'LETTER_SPACING',
-  'PARAGRAPH_SPACING',
-  'PARAGRAPH_INDENT',
-  'ALL_FILLS',
-  'FRAME_FILL',
-  'SHAPE_FILL',
-  'TEXT_FILL',
-  'ALL_STROKES',
-  'STROKE_COLOR',
-  'EFFECT_COLOR',
-  'TEXT_CONTENT',
-  'FONT_FAMILY',
-  'FONT_STYLE',
-  'ALL_SCOPES',
-  'NONE',
-]);
-
 function validateSource(
   source: unknown,
   type: VariableType,
@@ -72,7 +45,7 @@ export function validateVariable(value: unknown, label: string): void {
   object(value, label);
   allowedKeys(
     value,
-    new Set(['name', 'value', 'type', 'description', 'scopes']),
+    new Set(['name', 'value', 'type', 'description']),
     label,
   );
   for (const key of ['name', 'value', 'type'])
@@ -84,14 +57,6 @@ export function validateVariable(value: unknown, label: string): void {
     throw new Error(`${label}.type is invalid`);
   if (value.description !== undefined && typeof value.description !== 'string')
     throw new Error(`${label}.description is invalid`);
-  if (value.scopes !== undefined) {
-    if (!Array.isArray(value.scopes))
-      throw new Error(`${label}.scopes must be an array`);
-    value.scopes.forEach((scope, index) => {
-      if (typeof scope !== 'string' || !VARIABLE_SCOPES.has(scope))
-        throw new Error(`${label}.scopes[${index}] is invalid`);
-    });
-  }
   object(value.value, `${label}.value`);
   const variableValue = value.value;
   if (variableValue.type !== value.type)

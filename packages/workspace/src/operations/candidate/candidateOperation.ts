@@ -746,7 +746,7 @@ function parseNode(input: unknown, label: string): CandidateNodeInput {
     throw new Error(`${label}.components requires transform and appearance`);
   }
   const parsed = parseNativeSceneSnapshot({
-    schemaVersion: 3,
+    schemaVersion: 4,
     nodes: [{ id, type: value.type, name, parentId: null, components }],
     rootIds: [id],
   });
@@ -798,7 +798,7 @@ function parseComponentPatch(
   }
   const defaults = createValidationNodeComponents("frame");
   const parsed = parseNativeSceneSnapshot({
-    schemaVersion: 3,
+    schemaVersion: 4,
     nodes: [
       {
         id: "candidate-component-validation",
@@ -960,7 +960,7 @@ function validateCollectionValue<K extends CollectionKey>(
 ): CollectionItem<K> {
   const defaults = createValidationNodeComponents("frame");
   const parsed = parseNativeSceneSnapshot({
-    schemaVersion: 3,
+    schemaVersion: 4,
     nodes: [
       {
         id: "candidate-collection-validation",
@@ -1094,7 +1094,7 @@ function validateMarkViaNativeText(
     throw new Error(`${label}.value is invalid for ${type}`, { cause });
   }
   parseNativeSceneSnapshot({
-    schemaVersion: 3,
+    schemaVersion: 4,
     nodes: [
       {
         id: "candidate-mark-validation",
@@ -1343,10 +1343,10 @@ function parseVariable(input: unknown, label: string): CandidateVariableInput {
   const setId = declaredId(value.setId, `${label}.setId`);
   const path = nonEmpty(value.path, `${label}.path`);
   const definition = object(value.definition, `${label}.definition`);
-  hashNativeSceneResourceEntry("variable-set", {
+  hashNativeSceneResourceEntry("token-set", {
     id: "candidate-variable-validation",
     name: "validation",
-    variables: { [path]: definition },
+    tokens: { [path]: definition },
   });
   return {
     setId,
@@ -1362,7 +1362,21 @@ function parseVariableMode(
   const value = object(input, label);
   exact(value, ["id", "name", "group", "selectedSets"], label);
   declaredId(value.id, `${label}.id`);
-  hashNativeSceneResourceEntry("variable-mode", value);
+  hashNativeSceneResourceEntry("theme", {
+    id: value.id,
+    name: value.name,
+    themeGroupName: value.group,
+    tokenSetStatuses: Array.isArray(value.selectedSets)
+      ? value.selectedSets.map((selected) => {
+          const entry = object(selected, `${label}.selectedSets`);
+          exact(entry, ['setId', 'status'], `${label}.selectedSets`);
+          return {
+            tokenSetId: entry.setId,
+            status: entry.status === "source" ? "reference-only" : entry.status,
+          };
+        })
+      : value.selectedSets,
+  });
   return cloneJson(value) as unknown as CandidateVariableModeInput;
 }
 

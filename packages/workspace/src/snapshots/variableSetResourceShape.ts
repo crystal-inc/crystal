@@ -24,27 +24,33 @@ import type {
  * resource bundle hashes. Identity fields are dropped, not renamed — the wire
  * shape has no place for them.
  */
-export function resourceVariablesFromSet(
+export function resourceTokensFromSet(
   set: MaterializedVariableSet,
 ): Record<string, Variable> {
-  const variables: Record<string, Variable> = {};
+  const tokens: Record<string, Variable> = {};
   for (const variable of set.variables.values()) {
-    const { id: _id, setId: _setId, path, ...portable } = variable;
-    variables[path] = portable;
+    const {
+      id: _id,
+      setId: _setId,
+      path,
+      scopes: _scopes,
+      ...portable
+    } = variable;
+    tokens[path] = portable;
   }
-  return variables;
+  return tokens;
 }
 
 /** The whole portable set — what `hashNativeSceneResourceEntry` is fed. */
-export function resourceShapeFromSet(set: MaterializedVariableSet): {
+export function resourceShapeFromTokenSet(set: MaterializedVariableSet): {
   id: string;
   name: string;
-  variables: Record<string, Variable>;
+  tokens: Record<string, Variable>;
 } {
   return {
     id: set.id,
     name: set.name,
-    variables: resourceVariablesFromSet(set),
+    tokens: resourceTokensFromSet(set),
   };
 }
 
@@ -52,7 +58,7 @@ export function resourceShapeFromSet(set: MaterializedVariableSet): {
  * Build a store-ready set from the portable, path-keyed record. `variableIds`
  * must hold one caller-allocated id per entry, in `Object.entries` order.
  */
-export function identityKeyedVariableSet(
+export function identityKeyedTokenSet(
   setId: string,
   name: string,
   variablesByPath: Readonly<Record<string, Variable>>,

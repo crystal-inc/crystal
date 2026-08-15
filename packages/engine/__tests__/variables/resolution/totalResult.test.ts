@@ -17,11 +17,11 @@ function openStore(doc = new Y.Doc()): { readonly doc: Y.Doc; readonly store: Va
     doc,
     store: new VariableStore(
       doc,
-      doc.getMap<Y.Map<unknown>>('sets'),
-      doc.getMap<Y.Map<unknown>>('modes'),
-      doc.getMap<Y.Map<unknown>>('collections'),
-      doc.getMap<string>('activeModes'),
-      doc.getMap<string>('setStatuses'),
+      doc.getMap<Y.Map<unknown>>('tokenSets'),
+      doc.getMap<Y.Map<unknown>>('themes'),
+      doc.getMap<Y.Map<unknown>>('themeGroups'),
+      doc.getMap<string>('activeThemes'),
+      doc.getMap<string>('tokenSetStatuses'),
       Symbol('resolution-test'),
     ),
   };

@@ -286,7 +286,7 @@ describe('Native scene serialization properties', () => {
         }),
         (ids, bytes) => {
           const created = createNativeSceneResourceBundle({
-            schemaVersion: 1,
+            schemaVersion: 2,
             fonts: ids.map((id) => ({
               id,
               family: id,
@@ -301,13 +301,13 @@ describe('Native scene serialization properties', () => {
               height: 1,
               bytes,
             })),
-            variableSets:
+            tokenSets:
               ids.length > 0
                 ? [
                     {
                       id: 'generated-set',
                       name: 'Generated',
-                      variables: {
+                      tokens: {
                         [ids[0]!]: {
                           name: ids[0]!,
                           type: 'string' as const,
@@ -317,9 +317,9 @@ describe('Native scene serialization properties', () => {
                     },
                   ]
                 : [],
-            variableModes: [],
-            variableCollections: [],
-            activeVariableModes: [],
+            themes: [],
+            themeGroups: [],
+            activeThemes: [],
           });
           const input = JSON.parse(JSON.stringify(created));
           const decoded = decodeNativeSceneResourceBundle(input);
@@ -722,14 +722,14 @@ describe('Native scene serialization properties', () => {
       fc.property(invalidSourceArb, (source) => {
         expect(() =>
           createNativeSceneResourceBundle({
-            schemaVersion: 1,
+            schemaVersion: 2,
             fonts: [],
             images: [],
-            variableSets: [
+            tokenSets: [
               {
                 id: 'set',
                 name: 'Set',
-                variables: {
+                tokens: {
                   generated: {
                     name: 'Generated',
                     type: 'number',
@@ -738,9 +738,9 @@ describe('Native scene serialization properties', () => {
                 },
               },
             ],
-            variableModes: [],
-            variableCollections: [],
-            activeVariableModes: [],
+            themes: [],
+            themeGroups: [],
+            activeThemes: [],
           }),
         ).toThrow(/source|reference|variable|parse/i);
       }),

@@ -1,6 +1,6 @@
 import type {
-  NativeSceneResourceBundleV1,
-  NativeSceneSnapshotV3,
+  NativeSceneResourceBundleV2,
+  NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import type { PreparedPropertySource } from '@repo/engine/tokens';
 import type { ParsedLiteral, Variable } from '@repo/engine/variables';
@@ -14,9 +14,9 @@ import type { CandidatePlacementFailureCode } from './candidatePlacementExecutio
 import type { PreparedCandidateInstance } from './createCandidateInstance';
 
 export interface CandidateImmutableResourceContext {
-  readonly snapshot: NativeSceneSnapshotV3;
+  readonly snapshot: NativeSceneSnapshotV4;
   readonly snapshotHash: string;
-  readonly resources: NativeSceneResourceBundleV1;
+  readonly resources: NativeSceneResourceBundleV2;
   readonly resourceBundleHash: string;
 }
 

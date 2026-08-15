@@ -12,7 +12,7 @@ import {
 
 function bundle() {
   return createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [
       {
         id: 'font-a',
@@ -31,11 +31,11 @@ function bundle() {
         bytes: [137, 80, 78, 71],
       },
     ],
-    variableSets: [
+    tokenSets: [
       {
         id: 'set-a',
         name: 'Theme',
-        variables: {
+        tokens: {
           'brand.primary': {
             name: 'Primary',
             type: 'color',
@@ -49,22 +49,29 @@ function bundle() {
         },
       },
     ],
-    variableModes: [
+    themes: [
       {
         id: 'mode-a',
         name: 'Light',
-        group: 'Theme',
-        selectedSets: [{ setId: 'set-a', status: 'enabled' }],
+        themeGroupName: 'Theme',
+        tokenSetStatuses: [{ tokenSetId: 'set-a', status: 'enabled' }],
       },
     ],
-    variableCollections: [
-      { id: 'collection-a', name: 'Theme', modeIds: ['mode-a'] },
+    themeGroups: [
+      { id: 'collection-a', name: 'Theme', themeIds: ['mode-a'] },
     ],
-    activeVariableModes: [{ collectionId: 'collection-a', modeId: 'mode-a' }],
+    activeThemes: [{ themeGroupId: 'collection-a', themeId: 'mode-a' }],
   });
 }
 
-describe('NativeSceneResourceBundleV1', () => {
+describe('NativeSceneResourceBundleV2', () => {
+  it('uses only the canonical Token and Theme vocabulary', () => {
+    const value = bundle();
+    expect(value.schemaVersion).toBe(2);
+    expect(JSON.stringify(value)).not.toMatch(
+      /variableSets|variableModes|variableCollections|activeVariableModes|variables|selectedSets|modeIds|collectionId|modeId|scopes/,
+    );
+  });
   it('validates and returns one captured view of a shape-shifting bundle', () => {
     const expected = bundle();
     const mutable = JSON.parse(JSON.stringify(expected));
@@ -175,13 +182,13 @@ describe('NativeSceneResourceBundleV1', () => {
     const descriptorReads = vi.fn(() => {
       throw new Error('variable descriptor must not be read');
     });
-    value.variableSets[0].variables = new Proxy({}, {
+    value.tokenSets[0].tokens = new Proxy({}, {
       ownKeys: () => keys,
       getOwnPropertyDescriptor: descriptorReads,
     });
 
     expect(() => decodeNativeSceneResourceBundle(value)).toThrow(
-      /variables.*count|too many variables/i,
+      /tokens.*count|too many tokens/i,
     );
     expect(descriptorReads).not.toHaveBeenCalled();
   });
@@ -199,8 +206,8 @@ describe('NativeSceneResourceBundleV1', () => {
     expect(value.images[0]!.bytes).toEqual([137, 80, 78, 71]);
     expect(value.fonts[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
     expect(value.images[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
-    expect(value.variableSets[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
-    expect(Object.isFrozen(value.variableSets[0]!.variables)).toBe(true);
+    expect(value.tokenSets[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(Object.isFrozen(value.tokenSets[0]!.tokens)).toBe(true);
     expect(hashNativeSceneResourceBundle(value)).toMatch(
       /^sha256:[a-f0-9]{64}$/,
     );
@@ -232,10 +239,10 @@ describe('NativeSceneResourceBundleV1', () => {
     > = [
       ['font', value.fonts[0]!],
       ['image', value.images[0]!],
-      ['variable-set', value.variableSets[0]!],
-      ['variable-mode', value.variableModes[0]!],
-      ['variable-collection', value.variableCollections[0]!],
-      ['active-variable-mode', value.activeVariableModes[0]!],
+      ['token-set', value.tokenSets[0]!],
+      ['theme', value.themes[0]!],
+      ['theme-group', value.themeGroups[0]!],
+      ['active-theme', value.activeThemes[0]!],
     ];
 
     for (const [kind, entry] of entries)
@@ -330,58 +337,58 @@ describe('NativeSceneResourceBundleV1', () => {
 
     expect(() =>
       createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [
           { id: 'f', family: 'F', weight: 400, style: 'normal', bytes: [256] },
         ],
         images: [],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
     ).toThrow(/byte/i);
-
-    expect(() =>
-      createNativeSceneResourceBundle({
-        schemaVersion: 1,
-        fonts: [],
-        images: [],
-        variableSets: [],
-        variableModes: [
-          {
-            id: 'mode',
-            name: 'Mode',
-            group: 'Group',
-            selectedSets: [{ setId: 'missing', status: 'enabled' }],
-          },
-        ],
-        variableCollections: [],
-        activeVariableModes: [],
-      }),
-    ).toThrow(/missing set/i);
 
     expect(() =>
       createNativeSceneResourceBundle({
         schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
-      } as never),
-    ).toThrow(/schemaVersion/i);
+        tokenSets: [],
+        themes: [
+          {
+            id: 'mode',
+            name: 'Mode',
+            themeGroupName: 'Group',
+            tokenSetStatuses: [{ tokenSetId: 'missing', status: 'enabled' }],
+          },
+        ],
+        themeGroups: [],
+        activeThemes: [],
+      }),
+    ).toThrow(/missing set/i);
 
     expect(() =>
       createNativeSceneResourceBundle({
         schemaVersion: 1,
         fonts: [],
         images: [],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
+      } as never),
+    ).toThrow(/schemaVersion/i);
+
+    expect(() =>
+      createNativeSceneResourceBundle({
+        schemaVersion: 2,
+        fonts: [],
+        images: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
         unexpected: true,
       } as never),
     ).toThrow(/unknown field/i);
@@ -390,7 +397,7 @@ describe('NativeSceneResourceBundleV1', () => {
     sparseBytes[1] = 1;
     expect(() =>
       createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [
           {
             id: 'sparse',
@@ -401,10 +408,10 @@ describe('NativeSceneResourceBundleV1', () => {
           },
         ],
         images: [],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
     ).toThrow(/sparse/i);
 
@@ -415,46 +422,46 @@ describe('NativeSceneResourceBundleV1', () => {
   });
 
   it('preserves JSON-owned __proto__ variable paths and rejects malformed variables', () => {
-    const variables = JSON.parse(
+    const tokens = JSON.parse(
       '{"__proto__":{"name":"Safe","type":"string","value":{"type":"string","source":"safe"}}}',
     );
     const value = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [],
       images: [],
-      variableSets: [{ id: 'set', name: 'Set', variables }],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [{ id: 'set', name: 'Set', tokens }],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
-    expect(Object.hasOwn(value.variableSets[0]!.variables, '__proto__')).toBe(
+    expect(Object.hasOwn(value.tokenSets[0]!.tokens, '__proto__')).toBe(
       true,
     );
 
     expect(() =>
       createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [
-          { id: 'set', name: 'Set', variables: { broken: {} as never } },
+        tokenSets: [
+          { id: 'set', name: 'Set', tokens: { broken: {} as never } },
         ],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
     ).toThrow(/required/i);
 
     expect(() =>
       createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [
+        tokenSets: [
           {
             id: 'set',
             name: 'Set',
-            variables: {
+            tokens: {
               broken: {
                 name: 'Broken',
                 type: 'number',
@@ -467,29 +474,29 @@ describe('NativeSceneResourceBundleV1', () => {
             },
           },
         ],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
     ).toThrow(/only valid for color/i);
   });
 
   it.each([
     ['selected-set mode', []],
-    ['active mode', [{ collectionId: 'collection', modeId: 'mode-cycle' }]],
+    ['active mode', [{ themeGroupId: 'collection', themeId: 'mode-cycle' }]],
   ] as const)(
     'validates duplicate variable paths in the effective %s context',
-    (_label, activeVariableModes) => {
+    (_label, activeThemes) => {
       expect(() =>
         createNativeSceneResourceBundle({
-          schemaVersion: 1,
+          schemaVersion: 2,
           fonts: [],
           images: [],
-          variableSets: [
+          tokenSets: [
             {
               id: 'a-cycle',
               name: 'Cycle',
-              variables: {
+              tokens: {
                 x: {
                   name: 'Cycle',
                   type: 'number',
@@ -500,7 +507,7 @@ describe('NativeSceneResourceBundleV1', () => {
             {
               id: 'z-valid',
               name: 'Valid',
-              variables: {
+              tokens: {
                 x: {
                   name: 'Valid',
                   type: 'number',
@@ -509,25 +516,25 @@ describe('NativeSceneResourceBundleV1', () => {
               },
             },
           ],
-          variableModes: [
+          themes: [
             {
               id: 'mode-cycle',
               name: 'Cycle',
-              group: 'Theme',
-              selectedSets: [
-                { setId: 'a-cycle', status: 'enabled' },
-                { setId: 'z-valid', status: 'disabled' },
+              themeGroupName: 'Theme',
+              tokenSetStatuses: [
+                { tokenSetId: 'a-cycle', status: 'enabled' },
+                { tokenSetId: 'z-valid', status: 'disabled' },
               ],
             },
           ],
-          variableCollections: [
+          themeGroups: [
             {
               id: 'collection',
               name: 'Theme',
-              modeIds: ['mode-cycle'],
+              themeIds: ['mode-cycle'],
             },
           ],
-          activeVariableModes,
+          activeThemes,
         }),
       ).toThrow(/cycle|unresolvable/i);
     },
@@ -553,33 +560,33 @@ describe('NativeSceneResourceBundleV1', () => {
     });
     const createChain = (orderedEntries: typeof entries) =>
       createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [
+        tokenSets: [
           {
             id: 'chain',
             name: 'Chain',
-            variables: Object.fromEntries(orderedEntries),
+            tokens: Object.fromEntries(orderedEntries),
           },
         ],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       });
 
     const dependentFirst = createChain(entries);
     const dependencyFirst = createChain([...entries].reverse());
 
     for (const value of [dependentFirst, dependencyFirst]) {
-      expect(Object.keys(value.variableSets[0]!.variables)).toHaveLength(
+      expect(Object.keys(value.tokenSets[0]!.tokens)).toHaveLength(
         10_000,
       );
-      expect(value.variableSets[0]!.variables.v0000!.value).toEqual({
+      expect(value.tokenSets[0]!.tokens.v0000!.value).toEqual({
         type: 'number',
         source: '{v0001}',
       });
-      expect(value.variableSets[0]!.variables.v9999!.value).toEqual({
+      expect(value.tokenSets[0]!.tokens.v9999!.value).toEqual({
         type: 'number',
         source: '1',
       });
@@ -592,14 +599,14 @@ describe('NativeSceneResourceBundleV1', () => {
   it('rejects a memoized alias whose referenced variable has an incompatible type', () => {
     expect(() =>
       createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [
+        tokenSets: [
           {
             id: 'types',
             name: 'Types',
-            variables: {
+            tokens: {
               text: {
                 name: 'Text',
                 type: 'string',
@@ -613,9 +620,9 @@ describe('NativeSceneResourceBundleV1', () => {
             },
           },
         ],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
     ).toThrow(/unresolvable/i);
   });

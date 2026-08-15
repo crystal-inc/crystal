@@ -3,13 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import {
-  VariableExportConflictError,
   VariableStore,
-  deserializeIntoVariableStore,
   deriveNameConflicts,
   parseVariableId,
-  serializeVariableStore,
-  serializeVariableStoreToDtcg,
   type Variable,
   type MaterializedVariable,
   type MaterializedVariableSet,
@@ -18,6 +14,12 @@ import {
   type VariableId,
   type VariableMode,
 } from '../../src/variables';
+import {
+  VariableExportConflictError,
+  deserializeIntoVariableStore,
+  serializeVariableStore,
+  serializeVariableStoreToDtcg,
+} from '../../src/variables/serialization';
 import { NameOwnershipIndex } from '../../src/variables/NameOwnershipIndex';
 
 const NUMBER_VARIABLE: Variable = {
@@ -43,11 +45,11 @@ function openStore(
     ydoc,
     store: new VariableStore(
       ydoc,
-      ydoc.getMap<Y.Map<unknown>>('sets'),
-      ydoc.getMap<Y.Map<unknown>>('modes'),
-      ydoc.getMap<Y.Map<unknown>>('collections'),
-      ydoc.getMap<string>('activeModes'),
-      ydoc.getMap<string>('setStatuses'),
+      ydoc.getMap<Y.Map<unknown>>('tokenSets'),
+      ydoc.getMap<Y.Map<unknown>>('themes'),
+      ydoc.getMap<Y.Map<unknown>>('themeGroups'),
+      ydoc.getMap<string>('activeThemes'),
+      ydoc.getMap<string>('tokenSetStatuses'),
       Symbol('conflicts-test'),
       { onVariableStoreWork },
     ),
@@ -281,9 +283,9 @@ describe('remote variable identity conflicts', () => {
     );
 
     const rightVariables = right.ydoc
-      .getMap<Y.Map<unknown>>('sets')
+      .getMap<Y.Map<unknown>>('tokenSets')
       .get('right-set')!
-      .get('variables') as Y.Map<Y.Map<unknown>>;
+      .get('tokens') as Y.Map<Y.Map<unknown>>;
     rightVariables.delete(sharedId);
     leftWork.mockClear();
     mergeBoth(left.ydoc, right.ydoc);
