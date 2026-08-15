@@ -8,7 +8,7 @@ import {
 } from '@/features/editor/core/variables';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { ManageModesModal } from './ManageModesModal';
-import { runNotifiedAction } from '../../shared/domain/runNotifiedAction';
+import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
 export function ModeSelector() {
   const modes = useVariableModes();

@@ -96,20 +96,21 @@ async function chooseFromSelect(
   await user.click(await screen.findByRole('option', { name: option }));
 }
 
-/** Document order of the named buttons, as the reader sees them top to bottom. */
-function documentOrderOf(names: readonly (string | RegExp)[]): string[] {
-  const nodes = names.map((name) => ({
-    name: typeof name === 'string' ? name : String(name),
-    node: screen.getByRole('button', { name }),
-  }));
-  return [...nodes]
-    .sort((a, b) =>
-      a.node.compareDocumentPosition(b.node) &
-      Node.DOCUMENT_POSITION_FOLLOWING
-        ? -1
-        : 1,
-    )
-    .map(({ name }) => name);
+/**
+ * True when the button matching `first` precedes the one matching `second` in
+ * the document, i.e. the reader meets `first` higher up the panel.
+ *
+ * Deliberately a PAIRWISE check rather than a sort:
+ * `compareDocumentPosition` gives a relation, and feeding a relation to
+ * `Array.sort` is only sound for two elements. Ordering three rows means
+ * chaining two of these, not extending this helper.
+ */
+function precedes(first: RegExp | string, second: RegExp | string): boolean {
+  const earlier = screen.getByRole('button', { name: first });
+  const later = screen.getByRole('button', { name: second });
+  return Boolean(
+    earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING,
+  );
 }
 
 describe('Tokens panel — Team', () => {
@@ -287,10 +288,7 @@ describe('Tokens panel — Token Sets', () => {
     // `core/primitives` renders as a `core` folder with a `primitives` leaf,
     // and cascade order puts it above `brand`.
     expect(screen.getByRole('button', { name: 'core' })).toBeTruthy();
-    expect(documentOrderOf([/^primitives$/, /^brand$/])).toEqual([
-      String(/^primitives$/),
-      String(/^brand$/),
-    ]);
+    expect(precedes(/^primitives$/, /^brand$/)).toBe(true);
   });
 
   it('selects a Set from its row without changing its status', async () => {
