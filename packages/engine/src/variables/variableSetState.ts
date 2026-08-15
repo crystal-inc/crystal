@@ -13,7 +13,7 @@ import type {
   MaterializedVariableSet,
   VariableId,
 } from './types';
-import { assertMatchingIdentityString, assertValidEntityName } from './validation';
+import { assertMatchingIdentityString, assertValidSetName } from './validation';
 import { SET_VARIABLES, SYS_ID, SYS_NAME } from './keys';
 import { decodePersistedVariableRecord } from './persistedVariable';
 import {
@@ -32,7 +32,7 @@ export interface VariableSetState {
 export function rebuildSetState(ySet: Y.Map<unknown>, setId: string): VariableSetState {
   assertMatchingIdentityString(ySet.get(SYS_ID), setId, 'sets.id');
   const name = ySet.get(SYS_NAME);
-  assertValidEntityName(name, 'sets.name');
+  assertValidSetName(name, 'sets.name');
   const variables: Array<readonly [VariableId, MaterializedVariable]> = [];
   const yVariables = ySet.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
   yVariables?.forEach((yVariable, rawVariableId) => {

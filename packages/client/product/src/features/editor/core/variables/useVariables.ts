@@ -49,6 +49,10 @@ import {
   propagateValueSources,
   propagateAllValueSources,
   createToken as createWorkspaceToken,
+  deleteTokenSet,
+  selectTheme as selectWorkspaceTheme,
+  setManualTokenSetStatus,
+  unselectTheme as unselectWorkspaceTheme,
   renameVariableWithConsumers,
   renameVariablesWithConsumersBatch,
 } from '@repo/workspace';
@@ -98,6 +102,18 @@ export function useVariableActions() {
       runWorkspaceAction(doc, label, (mutation) =>
         fn(mutation.variables(), mutation),
       );
+    const selectTheme = (groupId: string, themeId: string) =>
+      transact('Switch theme', (_store, mutation) =>
+        assertThemeMutationSucceeded(
+          selectWorkspaceTheme(doc, mutation, groupId, themeId),
+        ),
+      );
+    const unselectTheme = (groupId: string) =>
+      transact('Clear theme', (_store, mutation) =>
+        assertThemeMutationSucceeded(
+          unselectWorkspaceTheme(doc, mutation, groupId),
+        ),
+      );
 
     return {
       addVariableSet: (variableSet: VariableSet) =>
@@ -114,7 +130,9 @@ export function useVariableActions() {
         ),
 
       removeVariableSet: (id: string) =>
-        transact('Delete variable set', (store) => store.removeSet(id)),
+        transact('Delete variable set', (_store, mutation) =>
+          assertThemeMutationSucceeded(deleteTokenSet(doc, mutation, id)),
+        ),
 
       reorderVariableSets: (newOrder: string[]) =>
         transact('Reorder variable sets', (store, mutation) => {
@@ -123,12 +141,11 @@ export function useVariableActions() {
         }),
 
       setVariableSetStatus: (id: string, status: SetStatus) =>
-        transact('Change set status', (store, mutation) => {
-          store.setTokenSetStatus(id, status);
-          // The canonical Set operation exits Theme context while preserving
-          // this manual status (including reference-only `source`).
-          propagateAllValueSources(doc, mutation);
-        }),
+        transact('Change set status', (_store, mutation) =>
+          assertThemeMutationSucceeded(
+            setManualTokenSetStatus(doc, mutation, id, status),
+          ),
+        ),
 
       setVariable: (setId: string | null, path: string, variable: Variable) =>
         transact('Edit variable', (_store, mutation) => {
@@ -407,19 +424,10 @@ export function useVariableActions() {
           store.removeVariableCollection(id),
         ),
 
-      setActiveVariableMode: (collectionId: string, modeId: string) =>
-        transact('Switch mode', (store, mutation) => {
-          store.setActiveVariableMode(collectionId, modeId);
-          store.applySetStatusesFromActiveModes();
-          propagateAllValueSources(doc, mutation);
-        }),
-
-      clearActiveVariableMode: (collectionId: string) =>
-        transact('Clear mode', (store, mutation) => {
-          store.clearActiveVariableMode(collectionId);
-          store.applySetStatusesFromActiveModes();
-          propagateAllValueSources(doc, mutation);
-        }),
+      selectTheme,
+      unselectTheme,
+      setActiveVariableMode: selectTheme,
+      clearActiveVariableMode: unselectTheme,
 
       setBaseFontSize: (value: number) =>
         transact('Change base font size', (store, mutation) => {
@@ -428,6 +436,11 @@ export function useVariableActions() {
         }),
     };
   }, [doc]);
+}
+
+function assertThemeMutationSucceeded<T extends { readonly ok: boolean }>(result: T): T {
+  if (!result.ok) throw new Error(`Theme mutation failed: ${JSON.stringify(result)}`);
+  return result;
 }
 
 function findVariableId(store: VariableStore, setId: string, path: string): VariableId | null {

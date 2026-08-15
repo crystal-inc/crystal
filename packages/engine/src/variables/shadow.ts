@@ -29,6 +29,7 @@ import { prepareVariableCollection, prepareVariableMode } from './preparedEntiti
 import {
   assertMatchingIdentityString,
   assertValidEntityName,
+  assertValidSetName,
   assertValidIdentityString,
 } from './validation';
 
@@ -41,7 +42,7 @@ export function rebuildSetShadow(
   else assertMatchingIdentityString(embeddedId, expectedId, 'sets.id');
   const setId = embeddedId;
   const name = ySet.get(SYS_NAME);
-  assertValidEntityName(name, 'sets.name');
+  assertValidSetName(name, 'sets.name');
   const ySetVars = ySet.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
   const variables: Array<readonly [VariableId, ReturnType<typeof rebuildVariable>]> = [];
   if (ySetVars) {

@@ -108,6 +108,18 @@ export function assertValidEntityName(value: unknown, field: string): asserts va
   }
 }
 
+export function assertValidSetName(value: unknown, field: string): asserts value is string {
+  assertValidDataString(value, field);
+  const validation = validateSetName(value);
+  if (!validation.ok) {
+    throw new VariableDataValidationError({
+      reason: 'InvalidRelation',
+      field,
+      value,
+    });
+  }
+}
+
 /** Reject a caller-provided identity tuple that disagrees with its owning lane/key. */
 export function assertMatchingIdentityString(
   value: unknown,
@@ -204,6 +216,26 @@ export function validateName(name: unknown): ValidationResult {
   const trimmed = name.trim();
   if (!trimmed) return { ok: false, reason: 'Name cannot be empty' };
   if (/[{}/\\]/.test(trimmed)) return { ok: false, reason: 'Name cannot contain { } / or \\' };
+  return { ok: true };
+}
+
+/** Validate a Set name, whose `/` separators form derived presentation folders. */
+export function validateSetName(name: unknown): ValidationResult {
+  if (typeof name !== 'string') {
+    return { ok: false, reason: 'Name must be a string' };
+  }
+  if (!isWellFormedUtf16(name)) {
+    return {
+      ok: false,
+      reason: 'Name must be well-formed UTF-16',
+      code: 'MalformedUtf16',
+    };
+  }
+  const segments = name.split('/');
+  if (segments.some((segment) => !segment.trim())) {
+    return { ok: false, reason: 'Set name folder segments cannot be empty' };
+  }
+  if (/[{}\\]/.test(name)) return { ok: false, reason: 'Name cannot contain { } or \\' };
   return { ok: true };
 }
 

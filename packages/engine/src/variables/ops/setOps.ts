@@ -12,7 +12,7 @@ import {
   assertOptionalMatchingIdentityString,
   assertValidIdentityString,
   VariableDataValidationError,
-  validateName,
+  validateSetName,
   validateVariablePath,
 } from '../validation';
 import type { SetStatus, Variable, VariableId, VariableSet } from '../types';
@@ -29,7 +29,14 @@ import {
   variableNameConflictFailure,
 } from '../variableStoreHelpers';
 import { indexAfter, sortedEntriesBySysIndex } from '../../crdt/FractionalIndex';
-import { SET_VARIABLES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from '../keys';
+import {
+  MODE_SELECTED_SETS,
+  SET_VARIABLES,
+  SYS_ID,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_VERSION,
+} from '../keys';
 import { buildVariableYMap, writeSetStatuses } from '../setState';
 import {
   preparePersistedVariableRecord,
@@ -65,7 +72,7 @@ export function findSetNameConflict(
 export function addSet(internals: VariableStoreInternals, set: VariableSet): VariableSetCreateResult {
   assertValidIdentityString(set.id, 'sets.id');
   if (internals.ySets.has(set.id)) return freezeResult({ ok: true, setId: set.id });
-  const validName = invalidNameFailure(validateName(set.name));
+  const validName = invalidNameFailure(validateSetName(set.name));
   if (validName) return validName;
   const setConflict = findSetNameConflict(internals.ownershipIndex, set.name, set.id);
   if (setConflict) return setConflict;
@@ -134,7 +141,7 @@ export function updateSet(
   const current = internals.setStates.get(id);
   if (!current) return freezeResult({ ok: false, reason: 'Missing' });
   if (partial.name !== undefined) {
-    const validName = invalidNameFailure(validateName(partial.name));
+    const validName = invalidNameFailure(validateSetName(partial.name));
     if (validName) return validName;
     if (partial.name !== current.name) {
       const conflict = findSetNameConflict(internals.ownershipIndex, partial.name, id);
@@ -152,6 +159,15 @@ export function updateSet(
 export function removeSet(internals: VariableStoreInternals, id: string): void {
   assertValidIdentityString(id, 'sets.id');
   transact(internals.ydoc, internals.origin, () => {
+    for (const [themeId, theme] of internals.getModeShadow()) {
+      if (!theme.selectedSets.some(({ setId }) => setId === id)) continue;
+      internals.yModes
+        .get(themeId)
+        ?.set(
+          MODE_SELECTED_SETS,
+          theme.selectedSets.filter(({ setId }) => setId !== id),
+        );
+    }
     internals.ySets.delete(id);
     internals.ySetStatuses.delete(id);
   });

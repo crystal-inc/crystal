@@ -10,7 +10,7 @@ export function ModeSwitcher() {
   const collections = useVariableCollections();
   const modes = useVariableModes();
   const activeModes = useActiveVariableModes();
-  const { setActiveVariableMode, clearActiveVariableMode } = useVariableActions();
+  const { selectTheme, unselectTheme } = useVariableActions();
 
   if (collections.size === 0) return null;
 
@@ -32,9 +32,9 @@ export function ModeSwitcher() {
               onChange={(e) => {
                 const v = e.target.value;
                 if (v === '') {
-                  clearActiveVariableMode(collectionId);
+                  unselectTheme(collectionId);
                 } else {
-                  setActiveVariableMode(collectionId, v);
+                  selectTheme(collectionId, v);
                 }
               }}
               className="h-5 px-1 rounded text-caption bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"

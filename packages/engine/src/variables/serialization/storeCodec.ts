@@ -8,6 +8,7 @@ import {
   isWellFormedUtf16,
   VariableDataValidationError,
   validateName,
+  validateSetName,
   validateVariablePath,
 } from '../validation';
 import { specializeDTCGDimension } from '../dtcg-import';
@@ -468,7 +469,7 @@ export function serializeVariableStore(store: VariableStore): SerializedVariable
 
   const setStatuses: Record<string, SetStatus> = Object.create(null);
   for (const setId of [...store.getSets().keys()].sort(compareStrings)) {
-    setStatuses[setId] = store.getSetStatus(setId);
+    setStatuses[setId] = store.getManualSetStatus(setId);
   }
 
   const baseFontSize = store.getBaseFontSize();
@@ -572,7 +573,7 @@ function prepareCanonicalVariableStoreImport(
   const preparedSets: VariableSet[] = [];
   for (const [setId, setData] of Object.entries(data.sets)) {
     if (!replaceExisting && store.getSets().has(setId)) continue;
-    assertValidImportedName(setData.name);
+    assertValidImportedSetName(setData.name);
     const variables: Record<string, Variable> = Object.create(null);
     for (const [recordId, variable] of Object.entries(setData.variables)) {
       assertValidIdentityString(recordId, 'variable.recordId');
@@ -628,7 +629,7 @@ function prepareDtcgVariableStoreImport(
   const flattenedSets = Object.entries(data.sets)
     .filter(([id]) => replaceExisting || !store.getSets().has(id))
     .map(([id, setData]) => {
-      assertValidImportedName(setData.name);
+      assertValidImportedSetName(setData.name);
       return {
         id,
         setData,
@@ -753,6 +754,17 @@ function assertExactSetStatuses(data: SerializedVariableStore): void {
 
 function assertValidImportedName(name: unknown): void {
   const validation = validateName(name);
+  if (!validation.ok) {
+    throw new VariableImportValidationError({
+      kind: 'InvalidName',
+      name: String(name),
+      validationError: validation.reason,
+    });
+  }
+}
+
+function assertValidImportedSetName(name: unknown): void {
+  const validation = validateSetName(name);
   if (!validation.ok) {
     throw new VariableImportValidationError({
       kind: 'InvalidName',

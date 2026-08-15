@@ -13,7 +13,7 @@ export function ModeSelector() {
   const modes = useVariableModes();
   const collections = useVariableCollections();
   const activeModes = useActiveVariableModes();
-  const { setActiveVariableMode, clearActiveVariableMode } = useVariableActions();
+  const { selectTheme, unselectTheme } = useVariableActions();
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
@@ -89,9 +89,9 @@ export function ModeSelector() {
                         // Dropdown stays open — multiple collections may each
                         // need a mode pick in one session.
                         if (isActive) {
-                          clearActiveVariableMode(collection.id);
+                          unselectTheme(collection.id);
                         } else {
-                          setActiveVariableMode(collection.id, modeId);
+                          selectTheme(collection.id, modeId);
                         }
                       }}
                       title={isActive ? 'Click again to deselect' : undefined}

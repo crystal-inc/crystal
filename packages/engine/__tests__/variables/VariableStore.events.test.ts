@@ -74,7 +74,7 @@ describe('VariableStore change events', () => {
     expect(Object.isFrozen(change.affectedPaths)).toBe(true);
   });
 
-  it('reports exact active-mode and set-status context changes', () => {
+  it('reports an active Theme context change without overwriting manual Set statuses', () => {
     const { store } = freshStore();
     store.addSet({ id: 'light-set', name: 'Light', variables: {} });
     store.addSet({ id: 'dark-set', name: 'Dark', variables: {} });
@@ -114,9 +114,7 @@ describe('VariableStore change events', () => {
         modeId: 'dark-mode',
       },
     ]);
-    expect(
-      [...new Set(changes.flatMap((change) => change.changedSetStatusIds))].sort(),
-    ).toEqual(['dark-set', 'light-set']);
+    expect(changes.flatMap((change) => change.changedSetStatusIds)).toEqual([]);
     expect(changes.every((change) => change.resolutionContextChanged)).toBe(true);
     expect(changes.flatMap((change) => change.variableChanges)).toEqual([]);
   });

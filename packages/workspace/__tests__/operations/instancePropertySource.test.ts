@@ -307,6 +307,7 @@ describe('instance Property source ownership', () => {
       const duplicateInstance = createTestNode('frame', {
         instance: { componentSetId: 'set', variantId: 'variant' },
         instanceOverrides: { properties: [] },
+        variableModeOverrides: { overrides: { scheme: 'dark' } },
       });
       duplicateInstance.id = instance.id;
       await doc.atomic('Seed duplicate ID family', () => {
@@ -315,17 +316,47 @@ describe('instance Property source ownership', () => {
         duplicateGraph.addNode(child, variant.id);
         duplicateGraph.addNode(duplicateInstance);
       });
+      doc.variableStore.addSet({ id: 'dark-tokens', name: 'Dark', variables: {} });
       const opacityId = parseVariableId('duplicate-opacity');
       const setOpacity = (source: string) =>
-        doc.variableStore.setVariable('tokens', opacityId, {
+        doc.variableStore.setVariable('dark-tokens', opacityId, {
           id: opacityId,
-          setId: 'tokens',
+          setId: 'dark-tokens',
           path: 'duplicate.opacity',
           name: 'duplicate.opacity',
           type: 'opacity',
           value: { type: 'opacity', source },
         });
-      setOpacity('0.2');
+      const lightOpacityId = parseVariableId('duplicate-light-opacity');
+      doc.variableStore.setVariable('tokens', lightOpacityId, {
+        id: lightOpacityId,
+        setId: 'tokens',
+        path: 'duplicate.opacity',
+        name: 'duplicate.opacity',
+        type: 'opacity',
+        value: { type: 'opacity', source: '0.2' },
+      });
+      setOpacity('0.8');
+      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.themeStore.createTheme({
+        id: 'light',
+        name: 'Light',
+        groupId: 'scheme',
+        sets: [
+          { setId: 'tokens', status: 'enabled' },
+          { setId: 'dark-tokens', status: 'disabled' },
+        ],
+      });
+      doc.themeStore.createTheme({
+        id: 'dark',
+        name: 'Dark',
+        groupId: 'scheme',
+        sets: [
+          { setId: 'tokens', status: 'disabled' },
+          { setId: 'dark-tokens', status: 'enabled' },
+        ],
+      });
+      doc.themeStore.selectTheme('scheme', 'light');
       const runner = new WorkspaceActionRunner(doc);
       await runner.run('Bind duplicate-page descendant', (mutation) =>
         setPropertySource(doc, mutation, {
@@ -339,6 +370,14 @@ describe('instance Property source ownership', () => {
           authoredSource: '{duplicate.opacity}',
         }),
       );
+      expect(
+        getInstancePropertyOverride(
+          duplicateGraph.getNode(instance.id)!.components.instanceOverrides!
+            .properties,
+          [layerId],
+          OPACITY,
+        )?.value,
+      ).toMatchObject({ kind: 'value', value: 0.8 });
       await runner.run('Update duplicate-page descendant', (mutation) => {
         setOpacity('0.65');
         return propagateValueSources(

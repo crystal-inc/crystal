@@ -20,6 +20,7 @@ import type {
   SetStatus,
   Variable,
   VariableId,
+  VariableCollection,
   VariableLocationResult,
   VariableMode,
   VariablePathResult,
@@ -39,6 +40,7 @@ import {
   VariablePreviewStore,
   type VariablePreviewOwner,
 } from './preview/VariablePreviewStore';
+import { deriveActiveThemeSetStatuses } from './themeStatus';
 
 export interface VariableResolutionSnapshotOptions {
   readonly modeOverrides?: Readonly<Record<string, string>>;
@@ -78,6 +80,7 @@ export interface ResolutionSource {
   getActiveModes(): ReadonlyMap<string, string>;
   forEachActiveMode(cb: (modeId: string, collectionId: string) => void): void;
   getMode(modeId: string): VariableMode | undefined;
+  getCollection(collectionId: string): VariableCollection | undefined;
 }
 
 export class ResolutionCache {
@@ -190,6 +193,12 @@ export class ResolutionCache {
     flatContext: ReadonlyMap<string, Variable>;
     enabledPaths: ReadonlySet<string>;
   } {
+    for (const [groupId, themeId] of Object.entries(overrides)) {
+      const group = this.source.getCollection(groupId);
+      if (!group || !group.modeIds.includes(themeId) || !this.source.getMode(themeId)) {
+        return this.buildResolutionValues(() => 'disabled', excludePreviewOwner);
+      }
+    }
     // 1. Compute effective active modes: global overlaid with per-node overrides.
     const effectiveModes = new Map<string, string>();
     this.source.forEachActiveMode((modeId, collectionId) => {
@@ -201,16 +210,14 @@ export class ResolutionCache {
 
     // 2. Derive per-set status from effectiveModes (mirrors
     //    applySetStatusesFromActiveModes, but without touching the Y.Doc).
-    const effectiveStatuses = new Map<string, SetStatus>();
-    for (const id of this.source.setIds()) effectiveStatuses.set(id, 'disabled');
-    for (const modeId of effectiveModes.values()) {
-      const mode = this.source.getMode(modeId);
-      if (!mode) continue;
-      for (const cfg of mode.selectedSets) effectiveStatuses.set(cfg.setId, cfg.status);
-    }
+    const effectiveStatuses = deriveActiveThemeSetStatuses(
+      this.source.setIds(),
+      effectiveModes.values(),
+      (themeId) => this.source.getMode(themeId),
+    );
 
     return this.buildResolutionValues(
-      (setId) => effectiveStatuses.get(setId) ?? 'disabled',
+      (setId) => effectiveStatuses?.get(setId) ?? this.source.getSetStatus(setId),
       excludePreviewOwner,
     );
   }

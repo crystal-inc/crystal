@@ -118,6 +118,7 @@ export function PropertyInput({
   const picker = anchorRect && sourceable && target && (
     <VariablePicker
       target={target}
+      sceneTarget={sceneTarget ?? { kind: 'node', nodeId }}
       anchorRect={anchorRect}
       currentBinding={boundPath ?? undefined}
       currentSource={binding?.source}

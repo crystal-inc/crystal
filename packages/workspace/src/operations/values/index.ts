@@ -18,3 +18,10 @@ export {
   type VariableConsumersBatchRenameInput,
   type VariableConsumersBatchRenameResult,
 } from './renameConsumers';
+export {
+  collectNearestThemeOverrides,
+  collectNearestThemeOverridesFromNodeLookup,
+  getNodeAwareResolutionSnapshot,
+  toPropertySourceTokenSnapshot,
+  type NodeAwareResolutionOptions,
+} from './effectiveTokenSnapshot';

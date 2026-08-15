@@ -64,6 +64,7 @@ export function VariableBindTrigger({
       {anchorRect && (
         <VariablePicker
           target={target}
+          sceneTarget={{ kind: 'node', nodeId }}
           anchorRect={anchorRect}
           currentBinding={boundPath ?? undefined}
           currentSource={binding?.source}

@@ -153,6 +153,7 @@ export {
   propagateValueSources,
   propagateAllValueSources,
   setPropertySource,
+  getNodeAwareResolutionSnapshot,
   renameVariableWithConsumers,
   renameVariablesWithConsumersBatch,
   type CreateTokenFailure,
@@ -161,4 +162,6 @@ export {
   type VariableConsumersBatchRenameInput,
   type VariableConsumersBatchRenameResult,
   type SetPropertySourceInput,
+  type NodeAwareResolutionOptions,
 } from './operations/values';
+export * from './operations/themes';

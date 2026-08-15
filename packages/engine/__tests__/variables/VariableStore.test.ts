@@ -197,7 +197,7 @@ describe('VariableStore', () => {
   });
 
   describe('active modes + derived statuses', () => {
-    it('setActiveVariableMode writes to Y.Doc and derives statuses', () => {
+    it('setActiveVariableMode writes to Y.Doc and derives statuses without replacing manual fallback', () => {
       const { store, yActiveModes, ySetStatuses } = freshStore();
       store.addSet({ id: 'base', name: 'Base', variables: {} });
       store.addSet({ id: 'dark', name: 'Dark', variables: {} });
@@ -217,11 +217,12 @@ describe('VariableStore', () => {
       });
       store.setActiveVariableMode('col', 'light-mode');
       expect(yActiveModes.get('col')).toBe('light-mode');
-      expect(ySetStatuses.get('base')).toBe('enabled');
-      expect(ySetStatuses.get('dark')).toBe('disabled');
+      expect(store.getSetStatus('base')).toBe('enabled');
+      expect(store.getSetStatus('dark')).toBe('disabled');
+      expect(ySetStatuses.size).toBe(0);
     });
 
-    it('clearAllActiveVariableModes wipes both active modes and derived statuses', () => {
+    it('clearAllActiveVariableModes restores manual statuses', () => {
       const { store, yActiveModes } = freshStore();
       store.addSet({ id: 'base', name: 'Base', variables: {} });
       store.addVariableMode({
@@ -234,8 +235,8 @@ describe('VariableStore', () => {
       store.setActiveVariableMode('c', 'm');
       store.clearAllActiveVariableModes();
       expect(yActiveModes.size).toBe(0);
-      // With no active modes, all sets fall back to 'disabled'.
-      expect(store.getSetStatus('base')).toBe('disabled');
+      // The implicit manual status for a Set with no row is enabled.
+      expect(store.getSetStatus('base')).toBe('enabled');
     });
 
     it('setSetStatus (manual override) clears active modes', () => {

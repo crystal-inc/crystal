@@ -238,6 +238,7 @@ export function ColorInput({
       {anchorRect && hasBinding && target && (
         <VariablePicker
           target={target}
+          sceneTarget={{ kind: 'node', nodeId }}
           anchorRect={anchorRect}
           currentBinding={boundPath ?? undefined}
           currentSource={binding?.source}
