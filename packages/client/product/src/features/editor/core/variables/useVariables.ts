@@ -59,6 +59,7 @@ import {
   editTheme as editWorkspaceTheme,
   renameThemeGroup as renameWorkspaceThemeGroup,
   deleteTokenSet,
+  duplicateTokenSet,
   selectTheme as selectWorkspaceTheme,
   setManualTokenSetStatus,
   unselectTheme as unselectWorkspaceTheme,
@@ -141,6 +142,16 @@ export function useVariableActions() {
       removeVariableSet: (id: string) =>
         transact('Delete variable set', (_store, mutation) =>
           assertThemeMutationSucceeded(deleteTokenSet(doc, mutation, id)),
+        ),
+
+      /** §10.4: the ONE duplicate-Set command, shared by both surfaces.
+       *  Answers with the new Set's id so the caller can select it. */
+      duplicateVariableSet: (id: string): Promise<string> =>
+        transact(
+          'Duplicate Token Set',
+          (_store, mutation) =>
+            assertThemeMutationSucceeded(duplicateTokenSet(doc, mutation, id))
+              .setId,
         ),
 
       reorderVariableSets: (newOrder: string[]) =>
@@ -482,9 +493,12 @@ export function useVariableActions() {
   }, [doc]);
 }
 
-function assertThemeMutationSucceeded<T extends { readonly ok: boolean }>(result: T): T {
+/** Narrows to the success arm, so a command that answers with data is usable. */
+function assertThemeMutationSucceeded<T extends { readonly ok: boolean }>(
+  result: T,
+): Extract<T, { readonly ok: true }> {
   if (!result.ok) throw new Error(`Theme mutation failed: ${JSON.stringify(result)}`);
-  return result;
+  return result as Extract<T, { readonly ok: true }>;
 }
 
 function findVariableId(store: VariableStore, setId: string, path: string): VariableId | null {

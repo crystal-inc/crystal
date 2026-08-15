@@ -2,14 +2,13 @@ import { useMemo } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Plus } from '@repo/ui-kit/icons';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
-import { generateId } from '@repo/shared';
 import {
   useVariableSets,
   useVariableActions,
 } from '@/features/editor/core/variables';
 import { TokenSetList } from '../../shared/components/TokenSetList';
 import { useCreateTokenSet } from '../../shared/hooks';
-import { runNotifiedAction } from '@/shared/runNotifiedAction';
+import { runNotifiedActionForValue } from '@/shared/runNotifiedAction';
 
 interface SetsSidebarProps {
   activeSetId: string | null;
@@ -24,7 +23,7 @@ export function SetsSidebar({
   searchMatches,
 }: SetsSidebarProps) {
   const sets = useVariableSets();
-  const { addVariableSet } = useVariableActions();
+  const { duplicateVariableSet } = useVariableActions();
   const createSet = useCreateTokenSet(onActiveSetChange);
 
   // The list itself — cascade order, folder tree, drag reorder, selection,
@@ -43,26 +42,14 @@ export function SetsSidebar({
     if (firstId) onActiveSetChange(firstId);
   });
 
+  // The copy itself is assembled by the canonical `duplicateTokenSet` command
+  // (§10.4), never here: a Token's id is live document state, so an inline
+  // `structuredClone` produces records the Store refuses.
   async function handleDuplicate(setId: string) {
-    const set = sets.get(setId);
-    if (!set) return;
-    const newSet = {
-      id: generateId(),
-      name: `${set.name} copy`,
-      variables: Object.fromEntries(
-        [...set.variables].map(([id, variable]) => [
-          id,
-          structuredClone(variable),
-        ]),
-      ),
-    };
-    if (
-      await runNotifiedAction('duplicate Token Set', () =>
-        addVariableSet(newSet),
-      )
-    ) {
-      onActiveSetChange(newSet.id);
-    }
+    const result = await runNotifiedActionForValue('duplicate Token Set', () =>
+      duplicateVariableSet(setId),
+    );
+    if (result.ok) onActiveSetChange(result.value);
   }
 
   return (
