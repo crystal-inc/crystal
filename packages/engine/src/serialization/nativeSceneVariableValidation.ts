@@ -1,6 +1,8 @@
 import { parseSource } from '../variables/source/parseSource';
 import { isCompositeType, isVariableType } from '../variables/helpers';
 import type { VariableType } from '../variables/types';
+import { COMPILED_TOKEN_REGISTRY } from '../tokens/registry';
+import { isValidTokenValue } from '../tokens/registryCompiler';
 
 function object(
   value: unknown,
@@ -41,6 +43,24 @@ function validateSource(
     throw new Error(`${label} is invalid: ${parsed.error}`);
 }
 
+function validateRegistryValue(
+  value: unknown,
+  type: VariableType,
+  label: string,
+): void {
+  const definition = COMPILED_TOKEN_REGISTRY.byType.get(type);
+  if (
+    !definition ||
+    !isValidTokenValue(
+      definition,
+      value,
+      COMPILED_TOKEN_REGISTRY.byType,
+    )
+  ) {
+    throw new Error(`${label} does not satisfy the Token registry schema`);
+  }
+}
+
 export function validateVariable(value: unknown, label: string): void {
   object(value, label);
   allowedKeys(
@@ -77,6 +97,7 @@ export function validateVariable(value: unknown, label: string): void {
         throw new Error(`${label}.value.modifier is only valid for color`);
       validateColorModifier(variableValue.modifier, `${label}.value.modifier`);
     }
+    validateRegistryValue(variableValue, variableType, `${label}.value`);
     return;
   }
   allowedKeys(
@@ -94,6 +115,7 @@ export function validateVariable(value: unknown, label: string): void {
       variableType,
       `${label}.value.source`,
     );
+    validateRegistryValue(variableValue, variableType, `${label}.value`);
     return;
   }
   if (value.type === 'boxShadow') {
@@ -105,6 +127,7 @@ export function validateVariable(value: unknown, label: string): void {
     shadows.forEach((shadow, index) =>
       validateBoxShadowPart(shadow, `${label}.value.parts[${index}]`),
     );
+    validateRegistryValue(variableValue, variableType, `${label}.value`);
     return;
   }
   object(variableValue.parts, `${label}.value.parts`);
@@ -139,6 +162,7 @@ export function validateVariable(value: unknown, label: string): void {
       : { color: 'color', width: 'borderWidth', style: 'string' };
   for (const [part, source] of Object.entries(variableValue.parts))
     validateSource(source, partTypes[part]!, `${label}.value.parts.${part}`);
+  validateRegistryValue(variableValue, variableType, `${label}.value`);
 }
 
 function validateColorModifier(value: unknown, label: string): void {

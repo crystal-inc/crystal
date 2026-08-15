@@ -311,6 +311,20 @@ function visitStandardTree(
       continue;
     }
     if (!definition) continue;
+    if (metadata?.modifier !== undefined && definition.type !== 'color') {
+      addDiagnostic(
+        context.diagnostics,
+        'unsupported-value',
+        [
+          ...childPath,
+          '$extensions',
+          CRYSTAL_TOKEN_EXTENSION_KEY,
+          'modifier',
+        ],
+        'Crystal color modifier metadata is only valid for Color Tokens',
+      );
+      continue;
+    }
     validateCompositeWireValue(rawChild.$value, definition, [...childPath, '$value'], context.diagnostics);
     const parsedStandardValue = parseVariableValue(
       rawChild.$value,

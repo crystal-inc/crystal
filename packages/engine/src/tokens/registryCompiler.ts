@@ -6,7 +6,7 @@ import {
 } from '../variables/source/hardenedParser';
 import { substituteReferences } from '../variables/source/references';
 import { validateVariableValue } from '../variables/validation';
-import type { AnyVariableValue, VariableType } from '../variables/types';
+import type { VariableType } from '../variables/types';
 import {
   TOKEN_PROPERTY_CONTRACTS,
   type CompositePropertySourceDefinition,
@@ -261,16 +261,26 @@ function contextFreeDefaultResolves(
   );
 }
 
+function hasTokenValueDiscriminator(value: unknown): value is TokenValue {
+  return !(
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    typeof Reflect.get(value, 'type') !== 'string'
+  );
+}
+
 export function isValidTokenValue(
   definition: TokenRegistryDefinition,
-  value: TokenValue,
+  value: unknown,
   definitions: ReadonlyMap<string, TokenRegistryDefinition> = new Map([
     [definition.type, definition],
   ]),
-): boolean {
+): value is TokenValue {
+  if (!hasTokenValueDiscriminator(value)) return false;
   const structural = validateVariableValue(
     definition.type as VariableType,
-    value as AnyVariableValue,
+    value,
   );
   if (!structural.ok) return false;
   if ('source' in value && typeof value.source === 'string') {

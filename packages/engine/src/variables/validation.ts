@@ -1,5 +1,4 @@
-import type { VariableType, AnyVariableValue } from './types';
-import { hasSource, hasParts } from './predicates';
+import type { VariableType } from './types';
 
 export type ValidationResult =
   | { ok: true }
@@ -155,18 +154,22 @@ export function assertOptionalMatchingIdentityString(
  */
 export function validateVariableValue(
   type: VariableType,
-  value: AnyVariableValue,
+  value: unknown,
 ): ValidationResult {
-  if (value.type !== type) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return { ok: false, reason: 'Token value must be an object' };
+  }
+  const valueType = Reflect.get(value, 'type');
+  if (valueType !== type) {
     return {
       ok: false,
-      reason: `Token type '${value.type}' does not match variable type '${type}'`,
+      reason: `Token type '${String(valueType)}' does not match variable type '${type}'`,
     };
   }
 
   if (type === 'typography' || type === 'boxShadow' || type === 'border') {
-    const withSource = hasSource(value);
-    const withParts = hasParts(value);
+    const withSource = typeof Reflect.get(value, 'source') === 'string';
+    const withParts = Reflect.get(value, 'parts') !== undefined;
     if (withSource && withParts) {
       return {
         ok: false,
@@ -182,11 +185,11 @@ export function validateVariableValue(
     return { ok: true };
   }
 
-  if (!hasSource(value)) {
+  if (typeof Reflect.get(value, 'source') !== 'string') {
     return { ok: false, reason: 'Primitive token must have a source string' };
   }
 
-  const modifier = (value as { modifier?: unknown }).modifier;
+  const modifier = Reflect.get(value, 'modifier');
   if (modifier !== undefined && type !== 'color') {
     return {
       ok: false,

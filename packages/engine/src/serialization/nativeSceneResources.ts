@@ -592,6 +592,10 @@ export function decodeNativeSceneResourceBundle(
       NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets,
     ],
     [
+      'resource bundle.tokenSetOrder',
+      NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets,
+    ],
+    [
       'resource bundle.themes',
       NATIVE_SCENE_RESOURCE_LIMITS.maxThemes,
     ],
@@ -664,6 +668,13 @@ export function decodeNativeSceneResourceBundle(
       }
     },
     beforeObjectAllocation: ({ path, keyCount }) => {
+      if (path === 'resource bundle.tokenSetStatuses') {
+        assertNativeSceneLimit(
+          keyCount,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets,
+          `${path} count`,
+        );
+      }
       if (
         /^resource bundle\.tokenSets\[(?:0|[1-9]\d*)\]\.tokens$/.test(
           path,
@@ -867,7 +878,11 @@ export function decodeNativeSceneResourceBundle(
     statuses: ReadonlyMap<string, 'enabled' | 'reference-only' | 'disabled'>,
   ): Map<string, Variable> => {
     const context = new Map<string, Variable>();
-    for (const set of value.tokenSets) {
+    const tokenSetsById = new Map(
+      value.tokenSets.map((set) => [set.id, set] as const),
+    );
+    for (const setId of value.tokenSetOrder) {
+      const set = tokenSetsById.get(setId)!;
       if ((statuses.get(set.id) ?? 'disabled') === 'disabled') continue;
       for (const [path, variable] of Object.entries(set.tokens))
         context.set(path, variable as Variable);
@@ -928,14 +943,7 @@ export function decodeNativeSceneResourceBundle(
         );
     }
   };
-  if (value.themes.length === 0) {
-    validateContext(
-      contextForStatuses(
-        new Map(value.tokenSets.map(({ id }) => [id, 'enabled'] as const)),
-      ),
-      'Resource bundle',
-    );
-  } else {
+  if (value.themes.length > 0) {
     for (const mode of value.themes) {
       validateContext(
         contextForStatuses(
@@ -946,29 +954,35 @@ export function decodeNativeSceneResourceBundle(
         `Theme "${mode.id}"`,
       );
     }
-    if (value.activeThemes.length > 0) {
-      const statuses = new Map<string, 'enabled' | 'reference-only' | 'disabled'>();
-      const statusPriority = {
-        disabled: 0,
-        'reference-only': 1,
-        enabled: 2,
-      } as const;
-      for (const active of value.activeThemes) {
-        const mode = value.themes.find(
-          ({ id }) => id === active.themeId,
-        )!;
-        for (const { tokenSetId, status } of mode.tokenSetStatuses) {
-          const current = statuses.get(tokenSetId);
-          if (
-            current === undefined ||
-            statusPriority[status] > statusPriority[current]
-          ) {
-            statuses.set(tokenSetId, status);
-          }
+  }
+  if (value.activeThemes.length > 0) {
+    const statuses = new Map<
+      string,
+      'enabled' | 'reference-only' | 'disabled'
+    >();
+    const statusPriority = {
+      disabled: 0,
+      'reference-only': 1,
+      enabled: 2,
+    } as const;
+    for (const active of value.activeThemes) {
+      const mode = value.themes.find(({ id }) => id === active.themeId)!;
+      for (const { tokenSetId, status } of mode.tokenSetStatuses) {
+        const current = statuses.get(tokenSetId);
+        if (
+          current === undefined ||
+          statusPriority[status] > statusPriority[current]
+        ) {
+          statuses.set(tokenSetId, status);
         }
       }
-      validateContext(contextForStatuses(statuses), 'Active Themes');
     }
+    validateContext(contextForStatuses(statuses), 'Active Themes');
+  } else {
+    validateContext(
+      contextForStatuses(new Map(Object.entries(value.tokenSetStatuses))),
+      'Manual Token Set fallback',
+    );
   }
 
   return deepFreeze(input as unknown as NativeSceneResourceBundleV2);

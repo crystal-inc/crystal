@@ -299,6 +299,58 @@ describe('canonical TokenStore persistence', () => {
     });
   });
 
+  it('rejects Crystal color modifier metadata on a non-Color standard Token', () => {
+    const source = createStandaloneVariableStore();
+    source.addSet({
+      id: 'set',
+      name: 'Standard',
+      variables: {
+        number: {
+          id: 'number' as VariableId,
+          setId: 'set',
+          path: 'metric.value',
+          name: 'metric.value',
+          type: 'number',
+          value: { type: 'number', source: '12' },
+          scopes: [],
+        },
+      },
+    });
+    const standard = structuredClone(serializeTokenStoreToStandard(source));
+    const metadata = standardEntryAt(
+      standard.tokenSets.set!.tokens,
+      ['metric', 'value'],
+    ).$extensions![CRYSTAL_TOKEN_EXTENSION_KEY]!;
+    Object.assign(metadata, {
+      modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
+    });
+
+    expect(
+      prepareStandardTokenStoreImport(
+        createStandaloneVariableStore(),
+        standard,
+        'replace',
+      ),
+    ).toEqual({
+      ok: false,
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          code: 'unsupported-value',
+          path: [
+            'tokenSets',
+            'set',
+            'tokens',
+            'metric',
+            'value',
+            '$extensions',
+            CRYSTAL_TOKEN_EXTENSION_KEY,
+            'modifier',
+          ],
+        }),
+      ]),
+    });
+  });
+
   it('returns structured diagnostics for hostile native and standard inputs', () => {
     const hostile = new Proxy(Object.create(null) as Record<string, unknown>, {
       getPrototypeOf: () => {
