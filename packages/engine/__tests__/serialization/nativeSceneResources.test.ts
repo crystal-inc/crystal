@@ -68,9 +68,106 @@ describe('NativeSceneResourceBundleV2', () => {
   it('uses only the canonical Token and Theme vocabulary', () => {
     const value = bundle();
     expect(value.schemaVersion).toBe(2);
+    expect(value).toMatchObject({
+      tokenSetOrder: ['set-a'],
+      tokenSetStatuses: { 'set-a': 'enabled' },
+    });
     expect(JSON.stringify(value)).not.toMatch(
       /variableSets|variableModes|variableCollections|activeVariableModes|variables|selectedSets|modeIds|collectionId|modeId|scopes/,
     );
+
+    const incompleteV2 = structuredClone(value);
+    Reflect.deleteProperty(incompleteV2, 'tokenSetStatuses');
+    expect(() => decodeNativeSceneResourceBundle(incompleteV2)).toThrow(
+      /tokenSetStatuses.*required/i,
+    );
+  });
+
+  it('combines active Theme statuses by priority independent of Theme Group order', () => {
+    expect(() =>
+      createNativeSceneResourceBundle({
+        schemaVersion: 2,
+        fonts: [],
+        images: [],
+        tokenSets: [
+          {
+            id: 'alias',
+            name: 'Alias',
+            tokens: {
+              alias: {
+                name: 'Alias',
+                type: 'number',
+                value: { type: 'number', source: '{base}' },
+              },
+            },
+          },
+          {
+            id: 'base',
+            name: 'Base',
+            tokens: {
+              base: {
+                name: 'Base',
+                type: 'number',
+                value: { type: 'number', source: '1' },
+              },
+            },
+          },
+        ],
+        themes: [
+          {
+            id: 'complete',
+            name: 'Complete',
+            themeGroupName: 'A',
+            tokenSetStatuses: [
+              { tokenSetId: 'alias', status: 'enabled' },
+              { tokenSetId: 'base', status: 'enabled' },
+            ],
+          },
+          {
+            id: 'sparse',
+            name: 'Sparse',
+            themeGroupName: 'Z',
+            tokenSetStatuses: [
+              { tokenSetId: 'base', status: 'disabled' },
+            ],
+          },
+        ],
+        themeGroups: [
+          { id: 'a', name: 'A', themeIds: ['complete'] },
+          { id: 'z', name: 'Z', themeIds: ['sparse'] },
+        ],
+        activeThemes: [
+          { themeGroupId: 'a', themeId: 'complete' },
+          { themeGroupId: 'z', themeId: 'sparse' },
+        ],
+      }),
+    ).not.toThrow();
+  });
+
+  it('requires every Theme to have exactly one matching Theme Group owner', () => {
+    const input = {
+      schemaVersion: 2 as const,
+      fonts: [],
+      images: [],
+      tokenSets: [],
+      themes: [
+        {
+          id: 'theme',
+          name: 'Theme',
+          themeGroupName: 'Group',
+          tokenSetStatuses: [],
+        },
+      ],
+      themeGroups: [] as { id: string; name: string; themeIds: string[] }[],
+      activeThemes: [],
+    };
+    expect(() => createNativeSceneResourceBundle(input)).toThrow(/owner|orphan/i);
+
+    input.themeGroups = [
+      { id: 'first', name: 'Group', themeIds: ['theme'] },
+      { id: 'second', name: 'Group', themeIds: ['theme'] },
+    ];
+    expect(() => createNativeSceneResourceBundle(input)).toThrow(/multiple|owner/i);
   });
   it('validates and returns one captured view of a shape-shifting bundle', () => {
     const expected = bundle();

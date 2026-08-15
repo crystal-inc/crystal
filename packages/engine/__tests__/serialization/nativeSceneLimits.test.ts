@@ -272,7 +272,16 @@ describe('native scene locked limit boundaries', () => {
     );
     expect(() =>
       createNativeSceneResourceBundle(
-        emptyResources({ themes: themes.slice(0, -1) }),
+        emptyResources({
+          themes: themes.slice(0, -1),
+          themeGroups: [
+            {
+              id: 'group',
+              name: 'Group',
+              themeIds: themes.slice(0, -1).map(({ id }) => id),
+            },
+          ],
+        }),
       ),
     ).not.toThrow();
     expect(() =>
@@ -283,7 +292,7 @@ describe('native scene locked limit boundaries', () => {
       { length: NATIVE_SCENE_RESOURCE_LIMITS.maxThemeGroups + 1 },
       (_unused, index) => ({
         id: `collection-${index}`,
-        name: 'Collection',
+        name: 'Group',
         themeIds: [],
       }),
     );
@@ -311,7 +320,7 @@ describe('native scene locked limit boundaries', () => {
       { length: atLimitCount },
       (_unused, index) => ({
         id: `collection-${index}`,
-        name: 'Collection',
+        name: 'Group',
         themeIds: [`mode-${index}`],
       }),
     );
@@ -394,6 +403,7 @@ describe('native scene locked limit boundaries', () => {
           themes: [
             { id: 'mode', name: 'Mode', themeGroupName: 'Group', tokenSetStatuses },
           ],
+          themeGroups: [{ id: 'group', name: 'Group', themeIds: ['mode'] }],
         }),
       ),
     ).not.toThrow();
@@ -409,6 +419,7 @@ describe('native scene locked limit boundaries', () => {
               tokenSetStatuses: [...tokenSetStatuses, tokenSetStatuses[0]!],
             },
           ],
+          themeGroups: [{ id: 'group', name: 'Group', themeIds: ['mode'] }],
         }),
       ),
     ).toThrow(/tokenSetStatuses|entries/i);
@@ -428,7 +439,7 @@ describe('native scene locked limit boundaries', () => {
         emptyResources({
           themes: modes,
           themeGroups: [
-            { id: 'collection', name: 'Collection', themeIds },
+            { id: 'collection', name: 'Group', themeIds },
           ],
         }),
       ),
@@ -440,7 +451,7 @@ describe('native scene locked limit boundaries', () => {
           themeGroups: [
             {
               id: 'collection',
-              name: 'Collection',
+              name: 'Group',
               themeIds: [...themeIds, themeIds[0]!],
             },
           ],

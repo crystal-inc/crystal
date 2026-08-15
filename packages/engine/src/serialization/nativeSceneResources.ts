@@ -120,6 +120,10 @@ export interface NativeSceneResourceBundleV2 {
   readonly fonts: readonly NativeSceneFontResourceV1[];
   readonly images: readonly NativeSceneImageResourceV1[];
   readonly tokenSets: readonly NativeSceneTokenSetResourceV2[];
+  readonly tokenSetOrder: readonly string[];
+  readonly tokenSetStatuses: Readonly<
+    Record<string, 'enabled' | 'reference-only' | 'disabled'>
+  >;
   readonly themes: readonly NativeSceneThemeResourceV2[];
   readonly themeGroups: readonly NativeSceneThemeGroupResourceV2[];
   readonly activeThemes: readonly NativeSceneActiveThemeResourceV2[];
@@ -133,6 +137,10 @@ export interface NativeSceneResourceBundleInputV2 {
   readonly fonts: readonly WithoutHash<NativeSceneFontResourceV1>[];
   readonly images: readonly WithoutHash<NativeSceneImageResourceV1>[];
   readonly tokenSets: readonly WithoutHash<NativeSceneTokenSetResourceV2>[];
+  readonly tokenSetOrder?: readonly string[];
+  readonly tokenSetStatuses?: Readonly<
+    Record<string, 'enabled' | 'reference-only' | 'disabled'>
+  >;
   readonly themes: readonly WithoutHash<NativeSceneThemeResourceV2>[];
   readonly themeGroups: readonly WithoutHash<NativeSceneThemeGroupResourceV2>[];
   readonly activeThemes: readonly WithoutHash<NativeSceneActiveThemeResourceV2>[];
@@ -144,6 +152,8 @@ const BUNDLE_KEYS = new Set([
   'fonts',
   'images',
   'tokenSets',
+  'tokenSetOrder',
+  'tokenSetStatuses',
   'themes',
   'themeGroups',
   'activeThemes',
@@ -400,7 +410,7 @@ function validateResourceEntryShape(
       entry.themeIds.forEach((themeId, modeIndex) => {
         string(themeId, `${label}.themeIds[${modeIndex}]`);
         if (themeIds.has(themeId))
-          throw new Error(`${label}.themeIds has duplicate mode "${themeId}"`);
+          throw new Error(`${label}.themeIds has duplicate Theme "${themeId}"`);
         themeIds.add(themeId);
       });
       break;
@@ -470,7 +480,19 @@ export function createNativeSceneResourceBundle(
 ): NativeSceneResourceBundleV2 {
   assertCanonicalJsonValue(input, 'resource bundle input');
   object(input, 'resource bundle input');
-  exactKeys(input, BUNDLE_KEYS, 'resource bundle input');
+  allowedKeys(input, BUNDLE_KEYS, 'resource bundle input');
+  for (const key of [
+    'schemaVersion',
+    'fonts',
+    'images',
+    'tokenSets',
+    'themes',
+    'themeGroups',
+    'activeThemes',
+  ] as const) {
+    if (!(key in input))
+      throw new Error(`resource bundle input.${key} is required`);
+  }
   if (input.schemaVersion !== 2) {
     throw new Error('Unsupported native scene resource bundle schemaVersion');
   }
@@ -492,6 +514,14 @@ export function createNativeSceneResourceBundle(
     tokenSets: input.tokenSets
       .map((entry) => withHash('token-set', entry))
       .sort(byId),
+    tokenSetOrder: [
+      ...(input.tokenSetOrder ?? input.tokenSets.map(({ id }) => id)),
+    ],
+    tokenSetStatuses: Object.fromEntries(
+      input.tokenSetStatuses === undefined
+        ? input.tokenSets.map(({ id }) => [id, 'enabled'] as const)
+        : Object.entries(input.tokenSetStatuses),
+    ),
     themes: input.themes
       .map((entry) => withHash('theme', entry))
       .sort(byId),
@@ -754,6 +784,35 @@ export function decodeNativeSceneResourceBundle(
   const setIds = new Set(value.tokenSets.map(({ id }) => id));
   const themeIds = new Set(value.themes.map(({ id }) => id));
   const themeGroupIds = new Set(value.themeGroups.map(({ id }) => id));
+  if (!Array.isArray(value.tokenSetOrder))
+    throw new Error('resource bundle.tokenSetOrder must be an array');
+  if (
+    value.tokenSetOrder.length !== setIds.size ||
+    new Set(value.tokenSetOrder).size !== value.tokenSetOrder.length ||
+    value.tokenSetOrder.some(
+      (setId) => typeof setId !== 'string' || !setIds.has(setId),
+    )
+  ) {
+    throw new Error(
+      'resource bundle.tokenSetOrder must be an exact Token Set permutation',
+    );
+  }
+  object(value.tokenSetStatuses, 'resource bundle.tokenSetStatuses');
+  if (
+    Object.keys(value.tokenSetStatuses).length !== setIds.size ||
+    [...setIds].some(
+      (setId) =>
+        !Object.hasOwn(value.tokenSetStatuses, setId) ||
+        !['enabled', 'reference-only', 'disabled'].includes(
+          value.tokenSetStatuses[setId] as string,
+        ),
+    ) ||
+    Object.keys(value.tokenSetStatuses).some((setId) => !setIds.has(setId))
+  ) {
+    throw new Error(
+      'resource bundle.tokenSetStatuses must exactly cover every Token Set',
+    );
+  }
   for (const mode of value.themes) {
     for (const selected of mode.tokenSetStatuses)
       if (!setIds.has(selected.tokenSetId))
@@ -765,22 +824,42 @@ export function decodeNativeSceneResourceBundle(
     for (const themeId of collection.themeIds)
       if (!themeIds.has(themeId))
         throw new Error(
-          `Theme Group "${collection.id}" references missing mode "${themeId}"`,
+          `Theme Group "${collection.id}" references missing Theme "${themeId}"`,
         );
+  }
+  const ownerByThemeId = new Map<string, NativeSceneThemeGroupResourceV2>();
+  for (const group of value.themeGroups) {
+    for (const themeId of group.themeIds) {
+      const existingOwner = ownerByThemeId.get(themeId);
+      if (existingOwner)
+        throw new Error(
+          `Theme "${themeId}" has multiple Theme Group owners "${existingOwner.id}" and "${group.id}"`,
+        );
+      ownerByThemeId.set(themeId, group);
+    }
+  }
+  for (const theme of value.themes) {
+    const owner = ownerByThemeId.get(theme.id);
+    if (!owner)
+      throw new Error(`Theme "${theme.id}" is orphaned without a Theme Group owner`);
+    if (owner.name !== theme.themeGroupName)
+      throw new Error(
+        `Theme "${theme.id}" owner name does not match themeGroupName`,
+      );
   }
   for (const active of value.activeThemes) {
     if (!themeGroupIds.has(active.themeGroupId))
       throw new Error(
-        `Active Theme references missing collection "${active.themeGroupId}"`,
+        `Active Theme references missing Theme Group "${active.themeGroupId}"`,
       );
     if (!themeIds.has(active.themeId))
-      throw new Error(`Active Theme references missing mode "${active.themeId}"`);
+      throw new Error(`Active Theme references missing Theme "${active.themeId}"`);
     const collection = value.themeGroups.find(
       ({ id }) => id === active.themeGroupId,
     )!;
     if (!collection.themeIds.includes(active.themeId))
       throw new Error(
-        `Active Theme "${active.themeId}" is not in collection "${active.themeGroupId}"`,
+        `Active Theme "${active.themeId}" is not in Theme Group "${active.themeGroupId}"`,
       );
   }
 
@@ -869,12 +948,24 @@ export function decodeNativeSceneResourceBundle(
     }
     if (value.activeThemes.length > 0) {
       const statuses = new Map<string, 'enabled' | 'reference-only' | 'disabled'>();
+      const statusPriority = {
+        disabled: 0,
+        'reference-only': 1,
+        enabled: 2,
+      } as const;
       for (const active of value.activeThemes) {
         const mode = value.themes.find(
           ({ id }) => id === active.themeId,
         )!;
-        for (const { tokenSetId, status } of mode.tokenSetStatuses)
-          statuses.set(tokenSetId, status);
+        for (const { tokenSetId, status } of mode.tokenSetStatuses) {
+          const current = statuses.get(tokenSetId);
+          if (
+            current === undefined ||
+            statusPriority[status] > statusPriority[current]
+          ) {
+            statuses.set(tokenSetId, status);
+          }
+        }
       }
       validateContext(contextForStatuses(statuses), 'Active Themes');
     }

@@ -126,7 +126,7 @@ function selectionFixture(): {
         const suffix = suffixOf(rootId);
         return {
           id: `collection-${suffix}`,
-          name: `Collection ${suffix}`,
+          name: `Group ${suffix}`,
           themeIds: [`mode-${suffix}`],
         };
       }),

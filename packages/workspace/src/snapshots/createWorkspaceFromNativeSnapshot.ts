@@ -72,7 +72,11 @@ export async function createWorkspaceFromNativeSnapshot(
       for (const image of resources.images) {
         workspace.addImage(image.id, Uint8Array.from(image.bytes));
       }
-      for (const set of resources.tokenSets) {
+      const tokenSetsById = new Map(
+        resources.tokenSets.map((set) => [set.id, set] as const),
+      );
+      for (const setId of resources.tokenSetOrder) {
+        const set = tokenSetsById.get(setId)!;
         // A resource bundle addresses Tokens by path — identity is
         // workspace-local and deliberately absent from the portable, content-
         // hashed wire shape. Hydration therefore allocates one fresh id per
@@ -96,6 +100,10 @@ export async function createWorkspaceFromNativeSnapshot(
             `Native snapshot Token Set "${set.id}" was rejected: ${result.reason}`,
           );
         }
+        workspace.variableStore.setTokenSetStatus(
+          set.id,
+          resources.tokenSetStatuses[set.id]!,
+        );
       }
       for (const mode of resources.themes) {
         workspace.variableStore.addVariableMode({
@@ -173,7 +181,7 @@ export function validateNativeSnapshotResourceClosure(
   };
   const requireVariable = (path: string, nodeId: string): void => {
     if (!variablePaths.has(path)) {
-      throw new Error(`Node "${nodeId}" references missing variable "${path}"`);
+      throw new Error(`Node "${nodeId}" references missing Token "${path}"`);
     }
   };
   const collectTextVariableRefs = (
@@ -220,12 +228,12 @@ export function validateNativeSnapshotResourceClosure(
       const collection = collectionsById.get(collectionId);
       if (!collection) {
         throw new Error(
-          `Node "${node.id}" references missing variable collection "${collectionId}"`,
+          `Node "${node.id}" references missing Theme Group "${collectionId}"`,
         );
       }
       if (!modesById.has(modeId) || !collection.themeIds.includes(modeId)) {
         throw new Error(
-          `Node "${node.id}" references missing variable mode "${modeId}"`,
+          `Node "${node.id}" references missing Theme "${modeId}"`,
         );
       }
     }

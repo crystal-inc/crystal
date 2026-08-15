@@ -118,9 +118,9 @@ src/
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
 ├── serialization/         — portable, content-hashed projections of a scene
-│   ├── nativeSceneSnapshot.ts      — encode / parse / decode NativeSceneSnapshotV1 (+ canonicalize + hash)
+│   ├── nativeSceneSnapshot.ts      — encode / parse / decode NativeSceneSnapshotV4 (+ canonicalize + hash)
 │   ├── nativeSceneSnapshotTypes.ts — closed pure-data counterpart of NodeComponents + the locked limits
-│   ├── nativeSceneResources.ts     — NativeSceneResourceBundleV1 (fonts, images, variable sets/modes/collections)
+│   ├── nativeSceneResources.ts     — NativeSceneResourceBundleV2 (fonts, images, Token Sets/Themes/Theme Groups)
 │   └── nativeScene*Validation.ts   — total validators: components, text, variables, references, limits
 │                                     (canonicalization / hashing: `canonicalJsonStringify` +
 │                                      `hashCanonicalJsonValue` from `@repo/shared`)
@@ -298,7 +298,7 @@ The interpreter that walks a typed `Operation` and applies it to a `LocalScene` 
 
 ## VariableStore
 
-CRDT-backed variable store in `variables/VariableStore.ts`. Mirrors the `SceneGraph` approach — five top-level Y.Maps (`sets`, `modes`, `collections`, `activeModes`, `setStatuses`) with per-record shallow Y.Maps.
+CRDT-backed Token store adapter in `variables/VariableStore.ts`. Mirrors the `SceneGraph` approach — five canonical top-level Y.Maps (`tokenSets`, `themes`, `themeGroups`, `activeThemes`, `tokenSetStatuses`) with per-record shallow Y.Maps. Legacy runtime method names remain internal adapters only; persisted keys use the Token/Theme vocabulary.
 
 ```ts
 // Tests:

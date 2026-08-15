@@ -214,19 +214,19 @@ function unsupportedSchema(value: unknown): PrepareTokenStoreImportResult {
   };
 }
 
-type MutableDiagnostic = {
+export type MutableDiagnostic = {
   code: TokenStoreDiagnosticCode;
   path: (string | number)[];
   message: string;
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
 
-function diagnostic(
+export function diagnostic(
   diagnostics: MutableDiagnostic[],
   code: TokenStoreDiagnosticCode,
   path: readonly (string | number)[],
@@ -235,7 +235,7 @@ function diagnostic(
   diagnostics.push({ code, path: [...path], message });
 }
 
-function exactKeys(
+export function exactKeys(
   value: Record<string, unknown>,
   allowed: ReadonlySet<string>,
   required: ReadonlySet<string>,
