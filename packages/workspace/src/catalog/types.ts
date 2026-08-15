@@ -28,6 +28,22 @@ export interface Team {
   updatedAt: number;
 }
 
+/**
+ * Outcome of switching the current Team.
+ *
+ * Structured rather than thrown: an unknown Team is an ordinary answer for a
+ * caller holding a stale id (a Team removed by another client, a restored
+ * link), not an exceptional condition. The union is total — `MissingTeam` is
+ * the only way the write can be refused, because the id is the only input.
+ */
+export type SetCurrentTeamResult =
+  | { readonly ok: true; readonly team: Team }
+  | {
+      readonly ok: false;
+      readonly reason: 'MissingTeam';
+      readonly teamId: TeamId;
+    };
+
 export interface Project {
   id: ProjectId;
   teamId: TeamId;

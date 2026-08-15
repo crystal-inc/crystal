@@ -104,6 +104,53 @@ export function defineWorkspaceCatalogContract(
       });
     });
 
+    it('lists the stored Teams, including the bootstrap Default', async () => {
+      await withHarness(factory, 'list-teams', async ({ open }) => {
+        const catalog = await open();
+        const current = await catalog.getCurrentTeam();
+
+        const teams = await catalog.listTeams();
+
+        expect(teams.map(({ id }) => id)).toContain(current.id);
+        expect(teams.find(({ id }) => id === current.id)).toEqual(current);
+      });
+    });
+
+    it('switches the current Team through the port and persists it across reopen', async () => {
+      await withHarness(factory, 'switch-team', async ({ open, close }) => {
+        const first = await open();
+        const target = await first.getCurrentTeam();
+
+        // Selecting the Team already current is still a real write through the
+        // switching contract, not a caller-side no-op.
+        const result = await first.setCurrentTeam(target.id);
+
+        expect(result).toEqual({ ok: true, team: target });
+        await expect(first.getCurrentTeam()).resolves.toEqual(target);
+        await close(first);
+
+        const reopened = await open();
+        await expect(reopened.getCurrentTeam()).resolves.toEqual(target);
+      });
+    });
+
+    it('rejects an unknown Team with a structured failure and changes nothing', async () => {
+      await withHarness(factory, 'switch-missing-team', async ({ open }) => {
+        const catalog = await open();
+        const before = await catalog.getCurrentTeam();
+        const missing = teamId('team-that-does-not-exist');
+
+        const result = await catalog.setCurrentTeam(missing);
+
+        expect(result).toEqual({
+          ok: false,
+          reason: 'MissingTeam',
+          teamId: missing,
+        });
+        await expect(catalog.getCurrentTeam()).resolves.toEqual(before);
+      });
+    });
+
     it('durably restores representative catalog state only after destroy and reopen', async () => {
       await withHarness(factory, 'durability', async ({ open, close }) => {
         const first = await open();

@@ -76,6 +76,27 @@ export function nextSortKey(records: Y.Map<Y.Map<unknown>>): string {
   return indexAfter(previous);
 }
 
+/**
+ * Every decodable Team, oldest first and ties broken by id.
+ *
+ * Team rows carry no `sys:index` (bootstrap writes them without one), so the
+ * generic `sortedRecords` order would be arbitrary. Creation order is the one
+ * a reader can predict, and the id keeps it total.
+ */
+export function sortedTeams(teams: Y.Map<Y.Map<unknown>>): Team[] {
+  const decoded: Team[] = [];
+  for (const [key, yMap] of teams.entries()) {
+    try {
+      decoded.push(decodeTeam(readRecord(yMap)));
+    } catch (error) {
+      console.warn(`[LocalWorkspaceCatalog] skipping unreadable team "${key}"`, error);
+    }
+  }
+  return decoded.sort(
+    (a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
 export function requireTeam(teams: Y.Map<Y.Map<unknown>>, id: TeamId): void {
   readRequiredTeam(teams, id);
 }

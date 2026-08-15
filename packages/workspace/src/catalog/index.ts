@@ -38,6 +38,7 @@ export type {
   DraftWorkspaceQuery,
   LocalIdentity,
   MoveWorkspaceInput,
+  SetCurrentTeamResult,
   Project,
   ProjectId,
   ProjectWorkspaceLocation,
