@@ -26,9 +26,67 @@ it.prop([
 );
 
 it.prop([
-  fc.integer({ min: 0, max: 100 }),
-  fc.integer({ min: 0, max: 100 }),
+  fc.record({
+    paragraphSpacing: fc.boolean(),
+    paragraphIndent: fc.boolean(),
+    textCase: fc.boolean(),
+    textDecoration: fc.boolean(),
+  }),
 ])(
+  'creates exactly the authored Typography optional source legs for every combination',
+  (included) => {
+    const node = createTestNode('text');
+    const optionalParts = {
+      ...(included.paragraphSpacing ? { paragraphSpacing: '8px' } : {}),
+      ...(included.paragraphIndent ? { paragraphIndent: '-1rem' } : {}),
+      ...(included.textCase ? { textCase: 'upper' } : {}),
+      ...(included.textDecoration ? { textDecoration: 'underline' } : {}),
+    };
+    const result = preparePropertySource({
+      sceneTarget: { kind: 'node', nodeId: node.id },
+      bindingTarget: { kind: 'composite', property: 'text.typography' },
+      authoredSource: '{type.body}',
+      tokenSnapshot: {
+        values: new Map([
+          [
+            'type.body',
+            {
+              type: 'typography',
+              parts: {
+                fontFamily: 'Inter',
+                fontSize: '1rem',
+                fontWeight: '400',
+                lineHeight: '125%',
+                letterSpacing: '0.01em',
+                ...optionalParts,
+              },
+            },
+          ],
+        ]),
+      },
+      environment: { baseFontSize: 16 },
+      currentNode: node,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const actualFields = result.value.intents.flatMap((intent) =>
+      intent.kind === 'set-binding-source' && intent.binding.kind === 'text'
+        ? [intent.binding.field]
+        : [],
+    );
+    expect(actualFields).toEqual([
+      'fontFamily',
+      'fontSize',
+      'fontWeight',
+      'lineHeight',
+      'letterSpacing',
+      ...Object.keys(optionalParts),
+    ]);
+  },
+);
+
+it.prop([fc.integer({ min: 0, max: 100 }), fc.integer({ min: 0, max: 100 })])(
   'applies every Property Color alpha modifier exactly once after the Token modifier',
   (tokenPercent, propertyPercent) => {
     const node = createTestNode('rect');

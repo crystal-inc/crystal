@@ -288,6 +288,7 @@ function materializeTextField(
     materializeTextOverrideOnYFragment(doc, value.value as string);
   } else if (
     property.field === 'paragraphSpacing' ||
+    property.field === 'paragraphIndent' ||
     property.field === 'textAlign'
   ) {
     applyParagraphAttrToYFragment(doc, property.field, value.value);

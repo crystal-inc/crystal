@@ -1,9 +1,17 @@
 export { TOKEN_DOMAIN } from './TokenDomain';
 export {
+  compositePropertySourceTargetForToken,
+  nodeAcceptsCompositePropertySource,
+} from './compositePropertySourceTarget';
+export {
   propertyContractForBindingTarget,
+  propertyContractForSourceTarget,
   propertyTargetForBindingTarget,
   type ExecutableTokenPropertyContract,
   type AtomicPropertySourceDefinition,
+  type CompositePropertySourceDefinition,
+  type CompositePropertySourceTarget,
+  type PropertySourceTarget,
   type NumericPropertySourceDefinition,
   type NumericPropertyUnit,
 } from './propertyContracts';

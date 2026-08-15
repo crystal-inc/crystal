@@ -20,6 +20,7 @@
 
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
+  compositePropertySourceTargetForToken,
   isPropertySourceTarget,
   type PropertySourceResult,
 } from '@repo/engine/tokens';
@@ -191,6 +192,7 @@ function resolveAndWriteNode(
   });
   const { flatContext: context, enabledPaths } = snapshot;
   const baseFontSize = store.getBaseFontSize();
+  const preparedComposites = new Set<string>();
 
   for (const [key, entry] of Object.entries(
     node.components.valueSources.sources,
@@ -203,9 +205,41 @@ function resolveAndWriteNode(
     // keeps its prior resolved value when an entry can't be applied.
     try {
       const target = parseBindingTargetKey(key);
-      if (
-        isPropertySourceTarget(target) && entry.subField === undefined
-      ) {
+      const pureRef = asPureReference(entry.source);
+      const referencedType =
+        pureRef === null ? undefined : context.get(pureRef)?.type;
+      const compositeTarget =
+        referencedType === undefined
+          ? null
+          : compositePropertySourceTargetForToken(referencedType);
+      if (entry.subField !== undefined && compositeTarget !== null) {
+        if (pureRef !== null && !enabledPaths.has(pureRef)) continue;
+        const compositeKey = `${entry.source}:${compositeTarget.property}`;
+        if (!preparedComposites.has(compositeKey)) {
+          preparedComposites.add(compositeKey);
+          propertySourceResults.push(
+            setPropertySource(doc, mutation, {
+              pageId,
+              sceneTarget: { kind: 'node', nodeId },
+              bindingTarget: compositeTarget,
+              authoredSource: entry.source,
+              tokenSnapshot: {
+                values: new Map(
+                  [...context].map(([path, variable]) => [
+                    path,
+                    variable.value,
+                  ]),
+                ),
+              },
+              ...(entry.modifier === undefined
+                ? {}
+                : { modifier: entry.modifier }),
+            }),
+          );
+        }
+        continue;
+      }
+      if (isPropertySourceTarget(target) && entry.subField === undefined) {
         propertySourceResults.push(
           setPropertySource(doc, mutation, {
             pageId,
@@ -230,7 +264,6 @@ function resolveAndWriteNode(
       // `'source'`-status set is referenceable-but-not-applicable. The numeric
       // contract runs before this gate so a removed Token returns its canonical
       // preparation error while retaining the last materialized value.
-      const pureRef = asPureReference(entry.source);
       if (pureRef !== null && !enabledPaths.has(pureRef)) continue;
       resolveAndWriteSource(
         graph,

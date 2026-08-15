@@ -518,4 +518,110 @@ describe('Sizing Property-source public lifecycle', () => {
     setCurrentDoc(null);
     await doc.destroy();
   });
+
+  it('routes composite apply-menu apply and unbind through the canonical Workspace plan', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `composite-apply-menu-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.variableStore, {
+      id: 'tokens',
+      name: 'Tokens',
+      variables: {
+        'shadow.card': {
+          name: 'shadow.card',
+          type: 'boxShadow',
+          value: {
+            type: 'boxShadow',
+            parts: [
+              {
+                type: 'innerShadow',
+                color: '#ff000080',
+                x: '1',
+                y: '2',
+                blur: '3',
+                spread: '-1',
+                blendMode: 'multiply',
+              },
+              {
+                type: 'dropShadow',
+                color: '#0000ffff',
+                x: '4',
+                y: '5',
+                blur: '6',
+                spread: '0',
+              },
+            ],
+          },
+        },
+      },
+    });
+    const page = doc.getPages()[0]!;
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const card = createNode('rect', {
+      effects: {
+        effects: [
+          {
+            referenceId: 'shadow-a',
+            type: 'dropShadow',
+            color: { r: 0, g: 0, b: 0, a: 0.2 },
+            offset: { x: 0, y: 2 },
+            radius: 4,
+            spread: 0,
+            visible: true,
+          },
+        ],
+      },
+    });
+    await doc.atomic('Add composite target', () =>
+      page.sceneGraph.addNode(card),
+    );
+    useSelectionStore.getState().setSelection([nodeSceneTarget(card.id)]);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const apply = renderHook(() => useApplyVariable(), { wrapper });
+
+    let result: Awaited<ReturnType<typeof apply.result.current>>;
+    await act(async () => {
+      result = await apply.result.current({
+        name: 'shadow.card',
+        type: 'boxShadow',
+      });
+    });
+    expect(result!).toEqual({
+      applied: 1,
+      skipped: 0,
+      total: 1,
+      toggledOff: false,
+    });
+    expect(
+      page.sceneGraph.getNode(card.id)!.components.effects!.effects,
+    ).toMatchObject([
+      { referenceId: 'shadow-a', type: 'innerShadow', radius: 3 },
+      { referenceId: expect.any(String), type: 'dropShadow', radius: 6 },
+    ]);
+    expect(
+      Object.values(
+        page.sceneGraph.getNode(card.id)!.components.valueSources!.sources,
+      ),
+    ).toHaveLength(13);
+
+    await act(async () => {
+      result = await apply.result.current({
+        name: 'shadow.card',
+        type: 'boxShadow',
+      });
+    });
+    expect(result!).toMatchObject({ applied: 1, toggledOff: true });
+    expect(
+      page.sceneGraph.getNode(card.id)!.components.valueSources,
+    ).toBeUndefined();
+
+    apply.unmount();
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
 });

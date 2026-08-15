@@ -28,9 +28,25 @@ export interface AtomicPropertySourceDefinition {
   readonly options?: readonly string[];
 }
 
+export interface CompositePropertySourceDefinition {
+  readonly kind: 'composite';
+}
+
+export type CompositePropertySourceTarget = {
+  readonly kind: 'composite';
+  readonly property: 'text.typography' | 'effect.boxShadow' | 'border.all';
+};
+
+export type PropertySourceTarget =
+  | BindingTarget
+  | CompositePropertySourceTarget;
+
 export interface TokenPropertyContractDefinition {
   readonly resolvedKind: TokenResolvedKind;
-  readonly source?: NumericPropertySourceDefinition | AtomicPropertySourceDefinition;
+  readonly source?:
+    | NumericPropertySourceDefinition
+    | AtomicPropertySourceDefinition
+    | CompositePropertySourceDefinition;
 }
 
 const NUMBER_FUNCTIONS = ['reference', 'arithmetic'] as const;
@@ -99,11 +115,14 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
   'stroke.paint': color,
   'stroke.opacity': opacity,
   'stroke.width': nonNegativeLength,
+  'stroke.style': atomic('string', ['solid', 'dashed', 'dotted']),
+  'effect.type': atomic('string', ['dropShadow', 'innerShadow']),
   'effect.color': color,
   'effect.radius': nonNegativeLength,
   'effect.spread': signedLength,
   'effect.offsetX': signedLength,
   'effect.offsetY': signedLength,
+  'effect.blendMode': atomic('string'),
   'cornerRadius.all': nonNegativeLength,
   'cornerRadius.topLeft': nonNegativeLength,
   'cornerRadius.topRight': nonNegativeLength,
@@ -144,9 +163,15 @@ export const TOKEN_PROPERTY_CONTRACTS = Object.freeze({
     'strike',
     'underline-strike',
   ]),
-  'text.typography': { resolvedKind: 'typography' },
-  'effect.boxShadow': { resolvedKind: 'boxShadow' },
-  'border.all': { resolvedKind: 'border' },
+  'text.typography': {
+    resolvedKind: 'typography',
+    source: { kind: 'composite' },
+  },
+  'effect.boxShadow': {
+    resolvedKind: 'boxShadow',
+    source: { kind: 'composite' },
+  },
+  'border.all': { resolvedKind: 'border', source: { kind: 'composite' } },
   // Per-side border paint is not materialized by the current scene model.
   'border.color': { resolvedKind: 'color' },
   'border.width': nonNegativeLength,
@@ -177,9 +202,12 @@ export function propertyTargetForBindingTarget(
       return target.field === 'paint' ? 'fill.paint' : 'fill.opacity';
     case 'stroke':
       if (target.field === 'paint') return 'stroke.paint';
-      return target.field === 'opacity' ? 'stroke.opacity' : 'stroke.width';
+      if (target.field === 'opacity') return 'stroke.opacity';
+      return target.field === 'width' ? 'stroke.width' : 'stroke.style';
     case 'effect':
       if (target.field === 'color') return 'effect.color';
+      if (target.field === 'type') return 'effect.type';
+      if (target.field === 'blendMode') return 'effect.blendMode';
       return `effect.${target.field}`;
     case 'cornerRadius':
       return `cornerRadius.${target.field}`;
@@ -197,4 +225,16 @@ export function propertyContractForBindingTarget(
 ): ExecutableTokenPropertyContract {
   const property = propertyTargetForBindingTarget(target);
   return { property, ...TOKEN_PROPERTY_CONTRACTS[property] };
+}
+
+export function propertyContractForSourceTarget(
+  target: PropertySourceTarget,
+): ExecutableTokenPropertyContract {
+  if (target.kind !== 'composite') {
+    return propertyContractForBindingTarget(target);
+  }
+  return {
+    property: target.property,
+    ...TOKEN_PROPERTY_CONTRACTS[target.property],
+  };
 }

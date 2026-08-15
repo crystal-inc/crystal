@@ -5,7 +5,7 @@ import {
   type NodeComponents,
 } from "@repo/engine/nodes";
 import { COLLECTION_KEYS, type CollectionKey } from "@repo/engine/scene";
-import type { BindingTarget } from "@repo/engine/variables";
+import type { PropertySourceTarget } from "@repo/engine/tokens";
 import type { WorkspacePage } from "../../doc/WorkspacePage";
 import { CandidateSemanticError } from "./candidateApplyTypes";
 import {
@@ -173,7 +173,7 @@ export function requireParagraph(
 export function validateBindingTarget(
   nodeId: string,
   nodeType: BaseNode["type"],
-  target: BindingTarget,
+  target: PropertySourceTarget,
   collectionItems: ReadonlyMap<string, CollectionKey> | undefined,
   hasLayout: boolean,
   index: number,
@@ -192,6 +192,15 @@ export function validateBindingTarget(
   };
 
   switch (target.kind) {
+    case "composite":
+      if (target.property === "text.typography" && nodeType !== "text") {
+        throw new CandidateSemanticError(
+          "incompatible-target",
+          index,
+          `Typography binding target requires a text node, received "${nodeType}"`,
+        );
+      }
+      return;
     case "fill":
       requireCollectionItem(target.fillKey, "fills");
       return;
@@ -245,7 +254,7 @@ export function validateBindingTarget(
 }
 
 export function validateResolvedBindingValue(
-  target: BindingTarget,
+  target: PropertySourceTarget,
   resolved: unknown,
   index: number,
 ): void {
@@ -265,6 +274,8 @@ export function validateResolvedBindingValue(
   };
 
   switch (target.kind) {
+    case "composite":
+      return;
     case "appearance":
       requireBoundedNumber(0, 1);
       return;

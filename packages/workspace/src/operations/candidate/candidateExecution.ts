@@ -160,6 +160,9 @@ export function executePlan(
           break;
         }
         const variable = prepared.variable;
+        if (operation.binding.target.kind === "composite") {
+          throw new Error("Composite Property source was not prepared");
+        }
         if (!canBindVariable(variable, operation.binding.target)) {
           throw new Error(
             `Variable "${operation.binding.path}" is incompatible with target`,

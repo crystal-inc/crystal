@@ -1,9 +1,16 @@
 import { uniformValue } from '@repo/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import {
+  yXmlFragmentToProsemirrorJSON,
+  prosemirrorJSONToYXmlFragment,
+} from 'y-prosemirror';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  setPropertySource,
+  WorkspaceActionRunner,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { Variable, VariableSet } from '@repo/engine/variables';
 import { asPureReference } from '@repo/engine/variables';
@@ -20,6 +27,7 @@ import {
 } from '@/features/editor/core/operations/values';
 
 import { createTestNode } from '@repo/engine/testing';
+import { compositePropertySourceTargetForToken } from '@repo/engine/tokens';
 
 /**
  * Integration tests for `applyVariable` and friends. Each test boots a
@@ -40,7 +48,9 @@ afterEach(() => {
 });
 
 async function setup() {
-  const doc = await WorkspaceTesting.open({ workspaceId: `ws-${Math.random().toString(36).slice(2)}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `ws-${Math.random().toString(36).slice(2)}`,
+  });
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
   const detachScene = attachSceneGraph(page.sceneGraph);
@@ -80,16 +90,46 @@ async function seedTextRun(
     ],
   };
   prosemirrorJSONToYXmlFragment(textSchema, docJson, tmpFragment);
-  await doc.atomic('seed text', () => graph.updateComponent(nodeId, 'text', { doc: tmpFragment }));
+  await doc.atomic('seed text', () =>
+    graph.updateComponent(nodeId, 'text', { doc: tmpFragment }),
+  );
 }
 
-async function addVariable(doc: WorkspaceDoc, setId: string, variable: Variable) {
+async function addVariable(
+  doc: WorkspaceDoc,
+  setId: string,
+  variable: Variable,
+) {
   await doc.atomic('seed variable', () => {
     if (!doc.variableStore.getSet(setId)) {
       addTestSet(doc.variableStore, makeSet(setId, {}));
     }
     setTestVariable(doc.variableStore, setId, variable.name, variable);
   });
+}
+
+async function applyComposite(
+  doc: WorkspaceDoc,
+  graph: SceneGraph,
+  nodeId: string,
+  variable: { readonly name: string; readonly type: Variable['type'] },
+): Promise<boolean> {
+  const page = doc
+    .getPages()
+    .find((candidate) => candidate.sceneGraph === graph);
+  const target = compositePropertySourceTargetForToken(variable.type);
+  if (!page || !target) return false;
+  const result = await new WorkspaceActionRunner(doc).run(
+    'Apply composite Property source',
+    (mutation) =>
+      setPropertySource(doc, mutation, {
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId },
+        bindingTarget: target,
+        authoredSource: `{${variable.name}}`,
+      }),
+  );
+  return result.ok && result.value.ok;
 }
 
 describe('applyVariable — atomic color → fill paint', () => {
@@ -116,14 +156,23 @@ describe('applyVariable — atomic color → fill paint', () => {
     });
 
     await doc.atomic('apply', () =>
-      expect(applyVariable(node.id, { name: 'brand.primary', type: 'color' }, { variableStore: doc.variableStore })).toBe(true),
+      expect(
+        applyVariable(
+          node.id,
+          { name: 'brand.primary', type: 'color' },
+          { variableStore: doc.variableStore },
+        ),
+      ).toBe(true),
     );
 
     const updated = graph.getNode(node.id)!;
     // Binding entry written under the fill key.
-    expect(asPureReference(updated.components.valueSources?.sources['fill:fill-A:paint']?.source ?? '')).toBe(
-      'brand.primary',
-    );
+    expect(
+      asPureReference(
+        updated.components.valueSources?.sources['fill:fill-A:paint']?.source ??
+          '',
+      ),
+    ).toBe('brand.primary');
     // Resolved RGBA written to the fill's paint.
     const paint = updated.components.fills!.fills[0]!.paint;
     expect(paint).toEqual({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
@@ -155,7 +204,9 @@ describe('applyVariable — atomic color → fill paint', () => {
     expect(canApplyVariable(node.id, ref)).toBe(true);
     expect(isVariableApplied(node.id, ref)).toBe(false);
 
-    await doc.atomic('apply', () => applyVariable(node.id, ref, { variableStore: doc.variableStore }));
+    await doc.atomic('apply', () =>
+      applyVariable(node.id, ref, { variableStore: doc.variableStore }),
+    );
     expect(isVariableApplied(node.id, ref)).toBe(true);
 
     await doc.atomic('remove', () => removeVariable(node.id, ref));
@@ -193,7 +244,7 @@ describe('applyVariable — typography (composite fanout)', () => {
     });
     const ref = { name: 'typo.heading', type: 'typography' } as const;
 
-    await doc.atomic('apply', () => expect(applyVariable(node.id, ref, { variableStore: doc.variableStore })).toBe(true));
+    expect(await applyComposite(doc, graph, node.id, ref)).toBe(true);
 
     const updated = graph.getNode(node.id)!;
     const sources = updated.components.valueSources!.sources;
@@ -208,14 +259,24 @@ describe('applyVariable — typography (composite fanout)', () => {
       'textCase',
       'textDecoration',
     ]) {
-      expect(asPureReference(sources[`text:${field}`]?.source ?? '')).toBe('typo.heading');
+      expect(asPureReference(sources[`text:${field}`]?.source ?? '')).toBe(
+        'typo.heading',
+      );
       expect(sources[`text:${field}`]?.subField).toBe(field);
     }
 
     // Walk the PM JSON to verify resolved values landed in the correct storage layers.
-    type PMNode = { type: string; text?: string; attrs?: Record<string, unknown>; marks?: Array<{ type: string; attrs?: Record<string, unknown> }>; content?: PMNode[] };
+    type PMNode = {
+      type: string;
+      text?: string;
+      attrs?: Record<string, unknown>;
+      marks?: Array<{ type: string; attrs?: Record<string, unknown> }>;
+      content?: PMNode[];
+    };
     type PMDoc = { type: string; content?: PMNode[] };
-    const json = yXmlFragmentToProsemirrorJSON(updated.components.text!.doc) as PMDoc;
+    const json = yXmlFragmentToProsemirrorJSON(
+      updated.components.text!.doc,
+    ) as PMDoc;
     const para = json.content?.[0];
     expect(para?.type).toBe('paragraph');
 
@@ -224,7 +285,9 @@ describe('applyVariable — typography (composite fanout)', () => {
 
     // Run-level marks — find the text run.
     const textRun = para?.content?.find((n) => n.type === 'text');
-    const marksByType = new Map(textRun?.marks?.map((m) => [m.type, m.attrs]) ?? []);
+    const marksByType = new Map(
+      textRun?.marks?.map((m) => [m.type, m.attrs]) ?? [],
+    );
     expect(marksByType.get('fontSize')?.value).toBe(32);
     expect(marksByType.get('fontFamily')?.value).toBe('Inter');
     expect(marksByType.get('fontWeight')?.value).toBe(700);
@@ -234,8 +297,14 @@ describe('applyVariable — typography (composite fanout)', () => {
     // `'120%'` or `'auto'` because the resolved-value roundtrip narrows
     // dimensions before writeBack sees them; tracked as
     // TODO(typography-tagged-units).
-    expect(marksByType.get('lineHeight')?.value).toEqual({ unit: 'px', value: 40 });
-    expect(marksByType.get('letterSpacing')?.value).toEqual({ unit: 'px', value: 0.5 });
+    expect(marksByType.get('lineHeight')?.value).toEqual({
+      unit: 'px',
+      value: 40,
+    });
+    expect(marksByType.get('letterSpacing')?.value).toEqual({
+      unit: 'px',
+      value: 0.5,
+    });
     // textCase mark uses the engine vocabulary — the renderer's `applyTextCase`
     // switch matches `'upper' | 'lower' | 'title' | 'small-caps'`. CSS-style
     // values from variables would silently fall through the switch.
@@ -247,7 +316,9 @@ describe('applyVariable — typography (composite fanout)', () => {
     const { doc, graph } = await setup();
     const rect = createTestNode('rect');
     await doc.atomic('add node', () => graph.addNode(rect));
-    expect(canApplyVariable(rect.id, { name: 'typo.x', type: 'typography' })).toBe(false);
+    expect(
+      canApplyVariable(rect.id, { name: 'typo.x', type: 'typography' }),
+    ).toBe(false);
   });
 
   it('removeVariable unbinds every sub-field', async () => {
@@ -270,7 +341,7 @@ describe('applyVariable — typography (composite fanout)', () => {
     });
     const ref = { name: 't.x', type: 'typography' } as const;
 
-    await doc.atomic('apply', () => applyVariable(node.id, ref, { variableStore: doc.variableStore }));
+    expect(await applyComposite(doc, graph, node.id, ref)).toBe(true);
     expect(isVariableApplied(node.id, ref)).toBe(true);
 
     await doc.atomic('remove', () => removeVariable(node.id, ref));
@@ -311,24 +382,36 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
       } as Variable['value'],
     });
 
-    await doc.atomic('apply', () =>
-      expect(applyVariable(node.id, { name: 'border.thick', type: 'border' }, { variableStore: doc.variableStore })).toBe(true),
-    );
+    expect(
+      await applyComposite(doc, graph, node.id, {
+        name: 'border.thick',
+        type: 'border',
+      }),
+    ).toBe(true);
 
     const stroke = graph.getNode(node.id)!.components.strokes!.strokes[0]!;
-    expect(stroke.paint).toEqual({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
+    expect(stroke.paint).toEqual({
+      type: 'solid',
+      color: { r: 1, g: 0, b: 0, a: 1 },
+    });
     expect(stroke.weight).toEqual(uniformValue(4));
 
     const sources = graph.getNode(node.id)!.components.valueSources!.sources;
-    expect(asPureReference(sources['stroke:stroke-A:paint']?.source ?? '')).toBe('border.thick');
-    expect(asPureReference(sources['stroke:stroke-A:width']?.source ?? '')).toBe('border.thick');
+    expect(
+      asPureReference(sources['stroke:stroke-A:paint']?.source ?? ''),
+    ).toBe('border.thick');
+    expect(
+      asPureReference(sources['stroke:stroke-A:width']?.source ?? ''),
+    ).toBe('border.thick');
   });
 
   it('canApplyVariable returns false on a node with no strokes', async () => {
     const { doc, graph } = await setup();
     const node = createTestNode('rect');
     await doc.atomic('add node', () => graph.addNode(node));
-    expect(canApplyVariable(node.id, { name: 'b', type: 'border' })).toBe(false);
+    expect(canApplyVariable(node.id, { name: 'b', type: 'border' })).toBe(
+      false,
+    );
   });
 });
 
@@ -367,9 +450,12 @@ describe('applyVariable — boxShadow (composite fanout to first effect)', () =>
       } as Variable['value'],
     });
 
-    await doc.atomic('apply', () =>
-      applyVariable(node.id, { name: 'sh.lg', type: 'boxShadow' }, { variableStore: doc.variableStore }),
-    );
+    expect(
+      await applyComposite(doc, graph, node.id, {
+        name: 'sh.lg',
+        type: 'boxShadow',
+      }),
+    ).toBe(true);
 
     const effect = graph.getNode(node.id)!.components.effects!.effects[0]!;
     expect(effect.offset).toEqual({ x: 2, y: 6 });
@@ -401,11 +487,25 @@ describe('clearBindingAt — atomic single-target detach', () => {
       type: 'color',
       value: { type: 'color', source: '#000000ff' } as Variable['value'],
     });
-    await doc.atomic('apply', () => applyVariable(node.id, { name: 'c.x', type: 'color' }, { variableStore: doc.variableStore }));
-    expect(graph.getNode(node.id)!.components.valueSources?.sources['fill:fill-A:paint']).toBeDefined();
+    await doc.atomic('apply', () =>
+      applyVariable(
+        node.id,
+        { name: 'c.x', type: 'color' },
+        { variableStore: doc.variableStore },
+      ),
+    );
+    expect(
+      graph.getNode(node.id)!.components.valueSources?.sources[
+        'fill:fill-A:paint'
+      ],
+    ).toBeDefined();
 
     await doc.atomic('clear', () =>
-      clearBindingAt(node.id, { kind: 'fill', fillKey: 'fill-A', field: 'paint' }),
+      clearBindingAt(node.id, {
+        kind: 'fill',
+        fillKey: 'fill-A',
+        field: 'paint',
+      }),
     );
     expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });

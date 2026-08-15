@@ -9,9 +9,8 @@
  *        width AND height, borderWidth → every stroke, everything else
  *        a single target), or the explicit `opts.target` (used by the
  *        right-click "Apply as …" menu where the user picked one slot)
- *      • composite types (typography, border, boxShadow) → fanout to
- *        per-sub-field bindings via `planCompositeBindings`, with each
- *        sub-value written into the matching slot
+ *      • composite types are intentionally rejected here and routed by the
+ *        Product hook/public operation through Workspace `setPropertySource`
  *  - `removeVariable(nodeId, variable, opts?)` — inverse. Composite finds
  *    every existing sub-binding of this variable on the node and clears
  *    them; atomic clears the default-target binding (or `opts.target`).
@@ -31,7 +30,6 @@ import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import {
   bindingTargetKey,
   defaultTargetsForVariable,
-  isCompositeType,
   asPureReference,
   resolveAndWriteSource,
   writeValueSourceEntries,
@@ -41,7 +39,10 @@ import {
   type VariableStore,
   type VariableType,
 } from '@repo/engine/variables';
-import { planCompositeBindings, type CompositeBindingLeg } from './composite';
+import {
+  compositePropertySourceTargetForToken,
+  nodeAcceptsCompositePropertySource,
+} from '@repo/engine/tokens';
 import { materializeInheritedTargetCollection } from './instanceCollectionOverride';
 
 export interface ApplyOptions {
@@ -66,18 +67,6 @@ interface VariableRef {
   type: VariableType;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-/** Plan the composite fanout for a variable. */
-function planForVariable(node: BaseNode, variable: VariableRef): CompositeBindingLeg[] {
-  if (!isCompositeType(variable.type)) return [];
-  return planCompositeBindings(node, variable.type);
-}
-
 /**
  * Find every existing sub-binding on `node` that points at `variablePath`.
  * Returns the value-source key strings — feed them straight to
@@ -89,11 +78,19 @@ function planForVariable(node: BaseNode, variable: VariableRef): CompositeBindin
  * node-shape changes after the original apply (e.g. user removed a stroke
  * after binding a border token — the orphan entry still cleans up here).
  */
-function findCompositeSubBindingKeys(node: BaseNode, variablePath: string): string[] {
+function findCompositeSubBindingKeys(
+  node: BaseNode,
+  variablePath: string,
+): string[] {
   if (!hasComponent(node, 'valueSources')) return [];
   const keys: string[] = [];
-  for (const [key, entry] of Object.entries(node.components.valueSources.sources)) {
-    if (asPureReference(entry.source) === variablePath && entry.subField !== undefined) {
+  for (const [key, entry] of Object.entries(
+    node.components.valueSources.sources,
+  )) {
+    if (
+      asPureReference(entry.source) === variablePath &&
+      entry.subField !== undefined
+    ) {
       keys.push(key);
     }
   }
@@ -120,75 +117,16 @@ export function applyVariable(
   const context = ctx.variableStore.getFlatContext();
   const baseFontSize = ctx.variableStore.getBaseFontSize();
 
-  if (isCompositeType(variable.type)) {
-    const plan = planForVariable(node, variable);
-    if (plan.length === 0) return false;
-
-    // ─── Write all value-source entries in ONE updateComponent ───────────
-    // Sequential single-entry writes inside one transaction would each
-    // read the same stale `existing` snapshot from the shadow and the
-    // last write would clobber every prior one. Batch via
-    // writeValueSourceEntries. Each leg becomes a `{ source, subField }`
-    // entry — the composite token reference plus the field that picks the
-    // matching sub-value out of it at resolve time.
-    writeValueSourceEntries(
-      graph,
-      nodeId,
-      plan.map((leg) => ({ target: leg.target, source, subField: leg.subField })),
-    );
-
-    // ─── Write resolved sub-values ───────────────────────────────────────
-    // For boxShadow, `offsetX` and `offsetY` writes both touch the same
-    // `effect.offset` field. Two `resolveAndWriteSource` calls in the same
-    // transaction would each read the same stale `effect.offset` from the
-    // shadow and the last axis would clobber the other. Group the offset
-    // axes per `effectKey` and emit one combined updateCollectionItem per
-    // effect; resolve everything else directly through the engine.
-    const compositeResolution = ctx.variableStore.resolve(variable.name);
-    const compositeRecord =
-      compositeResolution.kind === 'Resolved' ? asRecord(compositeResolution.value) : null;
-    const offsetGroups = new Map<string, { x?: number; y?: number }>();
-    for (const leg of plan) {
-      if (
-        leg.target.kind === 'effect' &&
-        (leg.target.field === 'offsetX' || leg.target.field === 'offsetY')
-      ) {
-        const subValue = compositeRecord?.[leg.subField];
-        if (typeof subValue !== 'number') continue;
-        const group = offsetGroups.get(leg.target.effectKey) ?? {};
-        if (leg.target.field === 'offsetX') group.x = subValue;
-        else group.y = subValue;
-        offsetGroups.set(leg.target.effectKey, group);
-      } else {
-        resolveAndWriteSource(
-          graph,
-          nodeId,
-          leg.target,
-          source,
-          context,
-          baseFontSize,
-          undefined,
-          leg.subField,
-        );
-      }
-    }
-
-    for (const [effectKey, axes] of offsetGroups) {
-      const idx = graph.findCollectionItemIndex(nodeId, 'effects', effectKey);
-      if (idx < 0) continue;
-      const cur = node.components.effects?.effects[idx]?.offset ?? { x: 0, y: 0 };
-      graph.updateCollectionItem(nodeId, 'effects', idx, {
-        offset: { x: axes.x ?? cur.x, y: axes.y ?? cur.y },
-      });
-    }
-    return true;
-  }
+  if (compositePropertySourceTargetForToken(variable.type) !== null)
+    return false;
 
   // Atomic. Without an explicit `target` the apply fans out to every
   // default target (e.g. `sizing` → width AND height; `borderWidth` → every
   // stroke). With an explicit target we honour the right-click "Apply as …"
   // selection and bind that single slot.
-  const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
+  const targets = options?.target
+    ? [options.target]
+    : defaultTargetsForVariable(node, variable.type);
   if (targets.length === 0) return false;
 
   // An inheriting instance owns no collection, so there is no fill / stroke /
@@ -226,7 +164,7 @@ export function removeVariable(
   const node = graph.getNode(nodeId);
   if (!node) return false;
 
-  if (isCompositeType(variable.type)) {
+  if (compositePropertySourceTargetForToken(variable.type) !== null) {
     const keys = findCompositeSubBindingKeys(node, variable.name);
     if (keys.length === 0) return false;
     clearValueSourceEntries(graph, nodeId, keys);
@@ -236,7 +174,9 @@ export function removeVariable(
   // Multi-default atomic types (sizing → W+H, borderWidth → every stroke)
   // need every default target's entry cleared in one batch — clearing
   // only the first would leave the variable applied to the rest.
-  const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
+  const targets = options?.target
+    ? [options.target]
+    : defaultTargetsForVariable(node, variable.type);
   if (targets.length === 0) return false;
   clearValueSourceEntries(graph, nodeId, targets.map(bindingTargetKey));
   return true;
@@ -271,8 +211,9 @@ export function canApplyVariable(
   const node = graph.getNode(nodeId);
   if (!node) return false;
 
-  if (isCompositeType(variable.type)) {
-    return planForVariable(node, variable).length > 0;
+  const compositeTarget = compositePropertySourceTargetForToken(variable.type);
+  if (compositeTarget !== null) {
+    return nodeAcceptsCompositePropertySource(node, compositeTarget);
   }
 
   if (options?.target) return true;
@@ -302,19 +243,21 @@ export function isVariableApplied(
   const sources = node.components.valueSources.sources;
   const boundTo = (key: string): boolean => {
     const entry = sources[key];
-    return entry !== undefined && asPureReference(entry.source) === variable.name;
+    return (
+      entry !== undefined && asPureReference(entry.source) === variable.name
+    );
   };
 
-  if (isCompositeType(variable.type)) {
-    const plan = planForVariable(node, variable);
-    if (plan.length === 0) return false;
-    return plan.every((leg) => boundTo(bindingTargetKey(leg.target)));
+  if (compositePropertySourceTargetForToken(variable.type) !== null) {
+    return findCompositeSubBindingKeys(node, variable.name).length > 0;
   }
 
   // Multi-default atomic: ALL fan-out targets must be bound for the toggle
   // to consider the variable "applied" (otherwise click again should bind
   // the missing slot, not unbind the present one).
-  const targets = options?.target ? [options.target] : defaultTargetsForVariable(node, variable.type);
+  const targets = options?.target
+    ? [options.target]
+    : defaultTargetsForVariable(node, variable.type);
   if (targets.length === 0) return false;
   return targets.every((target) => boundTo(bindingTargetKey(target)));
 }

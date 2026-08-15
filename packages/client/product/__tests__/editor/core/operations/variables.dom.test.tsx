@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
-import { useSceneStore, attachSceneGraph } from '@/features/editor/core/stores/scene';
+import {
+  useSceneStore,
+  attachSceneGraph,
+} from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { applyVariable } from '@/features/editor/core/operations/values/applyVariable';
@@ -57,7 +60,11 @@ describe('variables canonical ops', () => {
 
     const setId = 'set-1';
     await doc.atomic('seed', () => {
-      doc.variableStore.addSet({ id: setId, name: 'operation-tokens', variables: {} });
+      doc.variableStore.addSet({
+        id: setId,
+        name: 'operation-tokens',
+        variables: {},
+      });
       setTestVariable(doc.variableStore, setId, 'colors.primary', {
         name: 'colors.primary',
         type: 'color',
@@ -69,7 +76,9 @@ describe('variables canonical ops', () => {
       parentId: null,
       node: {
         type: 'rect',
-        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        },
       } as never,
     });
     expect(f.ok).toBe(true);
@@ -96,7 +105,9 @@ describe('variables canonical ops', () => {
       parentId: null,
       node: {
         type: 'rect',
-        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        },
       } as never,
     });
     expect(f.ok).toBe(true);
@@ -108,6 +119,83 @@ describe('variables canonical ops', () => {
     });
     expect(r.ok).toBe(false);
     expect(r.error?.code).toBe('apply-variable-failed');
+  });
+
+  it('applyVariable routes a multi-shadow Token through the composite Workspace target', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    const detach = attachSceneGraph(page.sceneGraph);
+    setCurrentDoc(doc);
+    cleanups.push(() => {
+      detach();
+      setCurrentDoc(null);
+    });
+    const setId = 'shadow-set';
+    await doc.atomic('seed', () => {
+      doc.variableStore.addSet({ id: setId, name: 'shadows', variables: {} });
+      setTestVariable(doc.variableStore, setId, 'shadow.card', {
+        name: 'shadow.card',
+        type: 'boxShadow',
+        value: {
+          type: 'boxShadow',
+          parts: [
+            {
+              type: 'innerShadow',
+              color: '#ff000080',
+              x: '1',
+              y: '2',
+              blur: '3',
+              spread: '-1',
+              blendMode: 'multiply',
+            },
+            {
+              type: 'dropShadow',
+              color: '#0000ffff',
+              x: '4',
+              y: '5',
+              blur: '6',
+              spread: '0',
+            },
+          ],
+        },
+      } as never);
+    });
+    const inserted = await insertNode({
+      parentId: null,
+      node: {
+        type: 'rect',
+        components: {
+          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+          effects: {
+            effects: [
+              {
+                referenceId: 'shadow-a',
+                type: 'dropShadow',
+                color: { r: 0, g: 0, b: 0, a: 0.2 },
+                offset: { x: 0, y: 2 },
+                radius: 4,
+                spread: 0,
+                visible: true,
+              },
+            ],
+          },
+        },
+      } as never,
+    });
+    expect(inserted.ok).toBe(true);
+
+    const result = await applyVariable({
+      nodeId: inserted.data!.nodeId,
+      variablePath: 'shadow.card',
+      variableSetId: setId,
+    });
+    expect(result.ok).toBe(true);
+    const node = page.sceneGraph.getNode(inserted.data!.nodeId)!;
+    expect(node.components.effects!.effects).toMatchObject([
+      { referenceId: 'shadow-a', type: 'innerShadow', radius: 3 },
+      { referenceId: expect.any(String), type: 'dropShadow', radius: 6 },
+    ]);
+    expect(Object.keys(node.components.valueSources!.sources)).toHaveLength(13);
   });
 
   it('clearVariableBinding returns ok for a node (even with no binding at that target)', async () => {
@@ -124,7 +212,9 @@ describe('variables canonical ops', () => {
       parentId: null,
       node: {
         type: 'rect',
-        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        },
       } as never,
     });
     expect(f.ok).toBe(true);
@@ -160,7 +250,9 @@ describe('variables canonical ops', () => {
       parentId: null,
       node: {
         type: 'rect',
-        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        },
       } as never,
     });
     expect(f.ok).toBe(true);
@@ -201,7 +293,9 @@ describe('variables canonical ops', () => {
       parentId: null,
       node: {
         type: 'rect',
-        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+        components: {
+          transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+        },
       } as never,
     });
     expect(f.ok).toBe(true);

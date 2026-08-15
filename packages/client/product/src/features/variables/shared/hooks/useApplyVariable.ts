@@ -1,11 +1,17 @@
 import { useCallback } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import {
+  asPureReference,
   defaultTargetsForVariable,
   type BindingTarget,
   type VariableType,
 } from '@repo/engine/variables';
-import { isPropertySourceTarget } from '@repo/engine/tokens';
+import {
+  compositePropertySourceTargetForToken,
+  isPropertySourceTarget,
+  nodeAcceptsCompositePropertySource,
+  type PropertySourceTarget,
+} from '@repo/engine/tokens';
 import { setPropertySource } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
@@ -36,6 +42,14 @@ export interface ApplyOptions {
   target?: (node: BaseNode) => BindingTarget | undefined;
   /** Apply several explicit compatible targets in one labeled transaction. */
   targets?: readonly BindingTarget[];
+}
+
+function hasCompositeSource(node: BaseNode, variablePath: string): boolean {
+  return Object.values(node.components.valueSources?.sources ?? {}).some(
+    (entry) =>
+      entry.subField !== undefined &&
+      asPureReference(entry.source) === variablePath,
+  );
 }
 
 /**
@@ -76,22 +90,47 @@ export function useApplyVariable() {
           | ReturnType<NonNullable<typeof explicitTarget>>
           | undefined;
         targets: readonly BindingTarget[] | undefined;
+        propertyTargets: readonly PropertySourceTarget[] | undefined;
       }> = [];
       for (const nodeId of ids) {
         const node = graph.getNode(nodeId);
         if (!node) continue;
+        const compositeTarget = compositePropertySourceTargetForToken(
+          variable.type,
+        );
+        if (compositeTarget !== null) {
+          if (nodeAcceptsCompositePropertySource(node, compositeTarget)) {
+            applicable.push({
+              nodeId,
+              targetOverride: undefined,
+              targets: undefined,
+              propertyTargets: [compositeTarget],
+            });
+          }
+          continue;
+        }
         if (opts?.targets) {
           const targets = opts.targets.filter((target) =>
             canApplyVariable(nodeId, variable, { target }),
           );
           if (targets.length > 0) {
-            applicable.push({ nodeId, targetOverride: undefined, targets });
+            applicable.push({
+              nodeId,
+              targetOverride: undefined,
+              targets,
+              propertyTargets: undefined,
+            });
           }
           continue;
         }
         const targetOverride = explicitTarget?.(node);
         if (canApplyVariable(nodeId, variable, { target: targetOverride })) {
-          applicable.push({ nodeId, targetOverride, targets: undefined });
+          applicable.push({
+            nodeId,
+            targetOverride,
+            targets: undefined,
+            propertyTargets: undefined,
+          });
         }
       }
 
@@ -108,9 +147,12 @@ export function useApplyVariable() {
 
       const allBound =
         opts?.targets === undefined &&
-        applicable.every(({ nodeId, targetOverride }) =>
-          isVariableApplied(nodeId, variable, { target: targetOverride }),
-        );
+        applicable.every(({ nodeId, targetOverride, propertyTargets }) => {
+          const node = graph.getNode(nodeId);
+          return propertyTargets?.some((target) => target.kind === 'composite')
+            ? node !== undefined && hasCompositeSource(node, variable.name)
+            : isVariableApplied(nodeId, variable, { target: targetOverride });
+        });
 
       const label = allBound
         ? `Unbind ${variable.name}`
@@ -124,6 +166,7 @@ export function useApplyVariable() {
             nodeId,
             targetOverride,
             targets: explicitTargets,
+            propertyTargets: preparedPropertyTargets,
           } of applicable) {
             const node = graph.getNode(nodeId);
             const targets =
@@ -133,7 +176,8 @@ export function useApplyVariable() {
                 : node
                   ? defaultTargetsForVariable(node, variable.type)
                   : []);
-            const propertyTargets = targets.filter(isPropertySourceTarget);
+            const propertyTargets =
+              preparedPropertyTargets ?? targets.filter(isPropertySourceTarget);
             if (propertyTargets.length > 0) {
               if (!pageId) {
                 errors.push(
