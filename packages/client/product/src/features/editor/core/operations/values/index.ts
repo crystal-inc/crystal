@@ -6,7 +6,6 @@ export {
   canApplyVariable,
   type ApplyOptions,
 } from './apply';
-export { planCompositeBindings, type CompositeBindingLeg } from './composite';
 export {
   resolveNumericValueSource,
   setNumericPropertySource,

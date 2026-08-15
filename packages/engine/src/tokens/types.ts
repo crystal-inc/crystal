@@ -7,6 +7,7 @@ import type {
 } from '../variables/types';
 import type {
   AtomicPropertySourceDefinition,
+  CompositePropertySourceDefinition,
   NumericPropertySourceDefinition,
   TOKEN_PROPERTY_CONTRACTS,
   TokenResolvedKind,
@@ -148,7 +149,8 @@ export interface PropertyTokenContract {
   readonly types: readonly TokenType[];
   readonly source?:
     | NumericPropertySourceDefinition
-    | AtomicPropertySourceDefinition;
+    | AtomicPropertySourceDefinition
+    | CompositePropertySourceDefinition;
 }
 
 export interface TokenDomain {

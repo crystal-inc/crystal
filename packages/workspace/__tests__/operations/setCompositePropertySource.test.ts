@@ -1,0 +1,508 @@
+import { describe, expect, it } from 'vitest';
+import { createTestNode } from '@repo/engine/testing';
+import { setPlainTextOnYFragment } from '@repo/engine/nodes';
+import { parseVariableId } from '@repo/engine/variables';
+import { uniformValue } from '@repo/shared';
+import { WorkspaceTesting } from '../../src/testing';
+import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
+import type { WorkspaceMutationContext } from '../../src/mutations';
+import { setPropertySource } from '../../src/operations/values/setPropertySource';
+import { propagateValueSources } from '../../src/operations/values/propagateValueSources';
+
+describe('setPropertySource composite lifecycle', () => {
+  it('applies and propagates every Box Shadow with stable identity and one-step undo', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'composite-shadows',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const runner = new WorkspaceActionRunner(doc);
+      const rect = createTestNode('rect', {
+        effects: {
+          effects: [
+            {
+              referenceId: 'shadow-a',
+              type: 'dropShadow',
+              color: { r: 0, g: 0, b: 0, a: 0.2 },
+              offset: { x: 0, y: 2 },
+              radius: 4,
+              spread: 0,
+              visible: true,
+            },
+          ],
+        },
+      });
+      rect.id = 'card';
+      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      const tokenId = parseVariableId('shadow-token');
+      const shadow = (blur: string, secondX: string) => ({
+        id: tokenId,
+        setId: 'tokens',
+        path: 'shadow.card',
+        name: 'shadow.card',
+        type: 'boxShadow' as const,
+        value: {
+          type: 'boxShadow' as const,
+          parts: [
+            {
+              type: 'innerShadow' as const,
+              color: '#ff000080',
+              x: '1',
+              y: '2',
+              blur,
+              spread: '-1',
+              blendMode: 'multiply',
+            },
+            {
+              type: 'dropShadow' as const,
+              color: '#0000ffff',
+              x: secondX,
+              y: '5',
+              blur: '6',
+              spread: '0',
+            },
+          ],
+        },
+      });
+      doc.variableStore.setVariable('tokens', tokenId, shadow('3', '4'));
+      await doc.atomic('Add card', () => graph.addNode(rect));
+
+      const applied = await runner.run('Apply shadows', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: rect.id },
+          bindingTarget: {
+            kind: 'composite',
+            property: 'effect.boxShadow',
+          },
+          authoredSource: '{shadow.card}',
+        }),
+      );
+      expect(applied.ok && applied.value.ok).toBe(true);
+      const afterApply = graph.getNode(rect.id)!.components.effects!.effects;
+      expect(afterApply).toHaveLength(2);
+      expect(afterApply.map(({ referenceId }) => referenceId)).toEqual([
+        'shadow-a',
+        expect.any(String),
+      ]);
+      const secondId = afterApply[1]!.referenceId;
+      expect(afterApply[0]).toMatchObject({
+        type: 'innerShadow',
+        radius: 3,
+        blendMode: 'multiply',
+      });
+
+      const updated = await runner.run('Update shadows', (mutation) => {
+        mutation.variables().setVariable('tokens', tokenId, shadow('9', '12'));
+        return propagateValueSources(doc, mutation, new Set(['shadow.card']));
+      });
+      expect(updated.ok).toBe(true);
+      expect(graph.getNode(rect.id)!.components.effects!.effects).toMatchObject(
+        [
+          { referenceId: 'shadow-a', radius: 9 },
+          { referenceId: secondId, offset: { x: 12, y: 5 } },
+        ],
+      );
+      expect(doc.valueSourceIndex.getNodesForVariable('shadow.card')).toEqual([
+        { pageId: page.id, nodeId: rect.id },
+      ]);
+
+      const reduced = await runner.run('Reduce shadows', (mutation) => {
+        mutation.variables().setVariable('tokens', tokenId, {
+          ...shadow('9', '12'),
+          value: {
+            type: 'boxShadow',
+            parts: [
+              {
+                type: 'dropShadow',
+                color: '#00ff00ff',
+                x: '7',
+                y: '8',
+                blur: '10',
+                spread: '1',
+              },
+            ],
+          },
+        });
+        return propagateValueSources(doc, mutation, new Set(['shadow.card']));
+      });
+      expect(reduced.ok).toBe(true);
+      if (reduced.ok) expect(reduced.value).not.toEqual([]);
+      expect(graph.getNode(rect.id)!.components.effects!.effects).toMatchObject(
+        [{ referenceId: 'shadow-a', radius: 10, offset: { x: 7, y: 8 } }],
+      );
+      const reducedSources = graph.getNode(rect.id)!.components.valueSources!
+        .sources;
+      expect(reducedSources['effect:shadow-a:blendMode']).toBeUndefined();
+      expect(reducedSources[`effect:${secondId}:color`]).toBeUndefined();
+
+      await doc.undo.undoAsync();
+      expect(graph.getNode(rect.id)!.components.effects!.effects).toMatchObject(
+        [
+          { referenceId: 'shadow-a', radius: 9 },
+          { referenceId: secondId, offset: { x: 12, y: 5 } },
+        ],
+      );
+      await doc.undo.undoAsync();
+      expect(graph.getNode(rect.id)!.components.effects!.effects).toMatchObject(
+        [
+          { referenceId: 'shadow-a', radius: 3 },
+          { referenceId: secondId, offset: { x: 4, y: 5 } },
+        ],
+      );
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('applies Typography authored optionals only and Border style in complete plans', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'composite-text-border',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const runner = new WorkspaceActionRunner(doc);
+      const text = createTestNode('text');
+      text.id = 'headline';
+      setPlainTextOnYFragment(text.components.text!.doc, 'Headline');
+      const rect = createTestNode('rect', {
+        strokes: {
+          strokes: [
+            {
+              referenceId: 'outline',
+              paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+              weight: uniformValue(1),
+              opacity: 1,
+              position: 'center',
+              visible: true,
+              dashPattern: [8, 4],
+              dashCap: 'butt',
+            },
+          ],
+        },
+      });
+      rect.id = 'card';
+      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      const typographyId = parseVariableId('type-token');
+      doc.variableStore.setVariable('tokens', typographyId, {
+        id: typographyId,
+        setId: 'tokens',
+        path: 'type.heading',
+        name: 'type.heading',
+        type: 'typography',
+        value: {
+          type: 'typography',
+          parts: {
+            fontFamily: 'Inter',
+            fontSize: '1rem',
+            fontWeight: '700',
+            lineHeight: '125%',
+            letterSpacing: '0.05em',
+            paragraphIndent: '-0.5rem',
+          },
+        },
+      });
+      const borderId = parseVariableId('border-token');
+      doc.variableStore.setVariable('tokens', borderId, {
+        id: borderId,
+        setId: 'tokens',
+        path: 'border.card',
+        name: 'border.card',
+        type: 'border',
+        value: {
+          type: 'border',
+          parts: { color: '#ff0000ff', width: '3', style: 'solid' },
+        },
+      });
+      await doc.atomic('Add targets', () => {
+        graph.addNode(text);
+        graph.addNode(rect);
+      });
+
+      const result = await runner.run('Apply composites', (mutation) => ({
+        typography: setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: text.id },
+          bindingTarget: { kind: 'composite', property: 'text.typography' },
+          authoredSource: '{type.heading}',
+        }),
+        border: setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: rect.id },
+          bindingTarget: { kind: 'composite', property: 'border.all' },
+          authoredSource: '{border.card}',
+        }),
+      }));
+      if (!result.ok) throw result.error.cause;
+      expect(result).toMatchObject({
+        ok: true,
+        value: { typography: { ok: true }, border: { ok: true } },
+      });
+      const textSources = graph.getNode(text.id)!.components.valueSources!
+        .sources;
+      expect(Object.keys(textSources).sort()).toEqual(
+        [
+          'text:fontFamily',
+          'text:fontSize',
+          'text:fontWeight',
+          'text:letterSpacing',
+          'text:lineHeight',
+          'text:paragraphIndent',
+        ].sort(),
+      );
+      expect(textSources['text:paragraphSpacing']).toBeUndefined();
+      expect(
+        graph.getNode(rect.id)!.components.strokes!.strokes[0],
+      ).toMatchObject({
+        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+        weight: uniformValue(3),
+        dashPattern: [],
+        dashCap: 'butt',
+      });
+      expect(
+        graph.getNode(rect.id)!.components.valueSources!.sources[
+          'stroke:outline:style'
+        ],
+      ).toEqual({ source: '{border.card}', subField: 'style' });
+
+      const updatedTypography = await runner.run(
+        'Remove optional Typography part',
+        (mutation) => {
+          mutation.variables().setVariable('tokens', typographyId, {
+            id: typographyId,
+            setId: 'tokens',
+            path: 'type.heading',
+            name: 'type.heading',
+            type: 'typography',
+            value: {
+              type: 'typography',
+              parts: {
+                fontFamily: 'Inter',
+                fontSize: '1rem',
+                fontWeight: '700',
+                lineHeight: '125%',
+                letterSpacing: '0.05em',
+              },
+            },
+          });
+          return propagateValueSources(
+            doc,
+            mutation,
+            new Set(['type.heading']),
+          );
+        },
+      );
+      expect(updatedTypography.ok).toBe(true);
+      expect(
+        graph.getNode(text.id)!.components.valueSources!.sources[
+          'text:paragraphIndent'
+        ],
+      ).toBeUndefined();
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('writes nothing and creates no undo entry when one required composite part is invalid', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'composite-invalid',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const rect = createTestNode('rect', {
+        strokes: {
+          strokes: [
+            {
+              referenceId: 'outline',
+              paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+              weight: uniformValue(1),
+              opacity: 1,
+              position: 'center',
+              visible: true,
+            },
+          ],
+        },
+      });
+      rect.id = 'card';
+      await doc.atomic('Add card', () => graph.addNode(rect));
+      const before = structuredClone(graph.getNode(rect.id));
+      const undoDepth = doc.undo.undoStackLength;
+
+      const result = await new WorkspaceActionRunner(doc).run(
+        'Reject border',
+        (mutation) =>
+          setPropertySource(doc, mutation, {
+            pageId: page.id,
+            sceneTarget: { kind: 'node', nodeId: rect.id },
+            bindingTarget: { kind: 'composite', property: 'border.all' },
+            authoredSource: '{border.invalid}',
+            tokenSnapshot: {
+              values: new Map([
+                [
+                  'border.invalid',
+                  {
+                    type: 'border',
+                    parts: {
+                      color: '{missing.color}',
+                      width: '8',
+                      style: 'dashed',
+                    },
+                  },
+                ],
+              ]),
+            },
+          }),
+      );
+
+      expect(result.ok && result.value).toMatchObject({
+        ok: false,
+        error: { code: 'invalid-source', propertyTarget: 'border.all' },
+      });
+      expect(graph.getNode(rect.id)).toEqual(before);
+      expect(doc.undo.undoStackLength).toBe(undoDepth);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('keeps reference-only composite and Color modifier results identical after propagation', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'composite-parity',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const runner = new WorkspaceActionRunner(doc);
+      const shadowNode = (id: string, shadowId: string) => {
+        const node = createTestNode('rect', {
+          effects: {
+            effects: [
+              {
+                referenceId: shadowId,
+                type: 'dropShadow',
+                color: { r: 0, g: 0, b: 0, a: 1 },
+                offset: { x: 0, y: 0 },
+                radius: 0,
+                spread: 0,
+                visible: true,
+              },
+            ],
+          },
+        });
+        node.id = id;
+        return node;
+      };
+      const existing = shadowNode('existing', 'existing-shadow');
+      const fresh = shadowNode('fresh', 'fresh-shadow');
+      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      const colorId = parseVariableId('shadow-color');
+      const shadowId = parseVariableId('shadow-base');
+      const aliasId = parseVariableId('shadow-alias');
+      doc.variableStore.setVariable('tokens', colorId, {
+        id: colorId,
+        setId: 'tokens',
+        path: 'shadow.color',
+        name: 'shadow.color',
+        type: 'color',
+        value: {
+          type: 'color',
+          source: '#336699ff',
+          modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
+        },
+      });
+      doc.variableStore.setVariable('tokens', shadowId, {
+        id: shadowId,
+        setId: 'tokens',
+        path: 'shadow.base',
+        name: 'shadow.base',
+        type: 'boxShadow',
+        value: {
+          type: 'boxShadow',
+          parts: {
+            type: 'dropShadow',
+            color: '{shadow.color}',
+            x: '1',
+            y: '2',
+            blur: '3',
+            spread: '0',
+          },
+        },
+      });
+      doc.variableStore.setVariable('tokens', aliasId, {
+        id: aliasId,
+        setId: 'tokens',
+        path: 'shadow.alias',
+        name: 'shadow.alias',
+        type: 'boxShadow',
+        value: { type: 'boxShadow', source: '{shadow.base}' },
+      });
+      await doc.atomic('Add parity targets', () => {
+        graph.addNode(existing);
+        graph.addNode(fresh);
+      });
+      const modifier = {
+        type: 'alpha' as const,
+        value: '0.4',
+        space: 'srgb' as const,
+      };
+      const applyTo = (mutation: WorkspaceMutationContext, nodeId: string) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId },
+          bindingTarget: { kind: 'composite', property: 'effect.boxShadow' },
+          authoredSource: '{shadow.alias}',
+          modifier,
+        });
+
+      const initial = await runner.run('Apply alias shadow', (mutation) =>
+        applyTo(mutation, existing.id),
+      );
+      expect(initial.ok && initial.value.ok).toBe(true);
+      expect(
+        graph.getNode(existing.id)!.components.effects!.effects[0]!.color!.a,
+      ).toBeCloseTo(0.4);
+
+      const propagated = await runner.run('Update nested Color', (mutation) => {
+        mutation.variables().setVariable('tokens', colorId, {
+          id: colorId,
+          setId: 'tokens',
+          path: 'shadow.color',
+          name: 'shadow.color',
+          type: 'color',
+          value: {
+            type: 'color',
+            source: '#ff0000ff',
+            modifier: { type: 'alpha', value: '0.75', space: 'srgb' },
+          },
+        });
+        return propagateValueSources(doc, mutation, new Set(['shadow.color']));
+      });
+      expect(propagated.ok).toBe(true);
+      const freshApply = await runner.run(
+        'Fresh apply after update',
+        (mutation) => applyTo(mutation, fresh.id),
+      );
+      expect(freshApply.ok && freshApply.value.ok).toBe(true);
+
+      const withoutId = <T extends { readonly referenceId?: string }>({
+        referenceId: _referenceId,
+        ...effect
+      }: T) => effect;
+      expect(
+        graph.getNode(existing.id)!.components.effects!.effects.map(withoutId),
+      ).toEqual(
+        graph.getNode(fresh.id)!.components.effects!.effects.map(withoutId),
+      );
+      expect(
+        graph.getNode(existing.id)!.components.valueSources!.sources[
+          'effect:existing-shadow:color'
+        ],
+      ).toMatchObject({ source: '{shadow.alias}', modifier });
+    } finally {
+      await doc.destroy();
+    }
+  });
+});

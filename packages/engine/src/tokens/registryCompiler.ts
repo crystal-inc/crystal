@@ -395,6 +395,17 @@ export function compileTokenTypeRegistry(
           `Property contract '${property}' has no executable atomic source policy`,
         );
       }
+      if (
+        (resolvedKind === 'typography' ||
+          resolvedKind === 'boxShadow' ||
+          resolvedKind === 'border') &&
+        contract.source?.kind !== 'composite'
+      ) {
+        fail(
+          definition.type,
+          `Property contract '${property}' has no executable composite source policy`,
+        );
+      }
     }
 
     if (definition.standard) {

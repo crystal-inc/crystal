@@ -35,9 +35,14 @@ export function expectedTypeForTarget(target: BindingTarget): string {
     case 'stroke':
       if (target.field === 'paint') return 'color';
       if (target.field === 'width') return 'borderWidth';
+      if (target.field === 'style') return 'string';
       return 'opacity';
     case 'effect':
-      return target.field === 'color' ? 'color' : 'spacing';
+      if (target.field === 'color') return 'color';
+      if (target.field === 'type' || target.field === 'blendMode') {
+        return 'string';
+      }
+      return 'spacing';
     case 'cornerRadius':
       return 'borderRadius';
     case 'text':

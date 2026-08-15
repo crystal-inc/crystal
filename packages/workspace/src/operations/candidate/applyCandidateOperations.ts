@@ -9,6 +9,7 @@ import { COLLECTION_KEYS, type CollectionKey } from "@repo/engine/scene";
 import {
   isPropertySourceTarget,
   preparePropertySource,
+  TOKEN_DOMAIN,
 } from "@repo/engine/tokens";
 import {
   canBindVariable,
@@ -258,12 +259,7 @@ export function executePreparedCandidateOperations(
   PREPARED_EXECUTIONS.delete(prepared);
   const plan = validateBatch(input);
   options.beforeExecute?.();
-  executePlan(
-    input.workspace,
-    input.page,
-    plan,
-    options.afterOperationApplied,
-  );
+  executePlan(input.workspace, input.page, plan, options.afterOperationApplied);
   return successFromPlan(plan);
 }
 
@@ -953,7 +949,13 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           );
         }
         const resolved = resolution.value;
-        if (!canBindVariable(variable, operation.binding.target)) {
+        const compatible =
+          operation.binding.target.kind === "composite"
+            ? (TOKEN_DOMAIN.forProperty(
+                operation.binding.target.property,
+              )?.types.includes(variable.type) ?? false)
+            : canBindVariable(variable, operation.binding.target);
+        if (!compatible) {
           throw new CandidateSemanticError(
             "incompatible-target",
             index,
@@ -1246,7 +1248,6 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     placement,
   };
 }
-
 
 function failureFrom(cause: unknown): CandidateApplyFailure {
   const diagnostic: CandidateDiagnostic =

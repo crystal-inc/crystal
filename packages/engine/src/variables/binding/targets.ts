@@ -43,9 +43,13 @@ type AppearanceBindingField = Extract<
 type FillBindingField = Extract<CollectionField<'fills'>, 'paint' | 'opacity'>;
 type StrokeBindingField =
   | Extract<CollectionField<'strokes'>, 'paint' | 'opacity'>
-  | 'width';
+  | 'width'
+  | 'style';
 type EffectBindingField =
-  | Extract<CollectionField<'effects'>, 'color' | 'radius' | 'spread'>
+  | Extract<
+      CollectionField<'effects'>,
+      'type' | 'color' | 'radius' | 'spread' | 'blendMode'
+    >
   | 'offsetX'
   | 'offsetY';
 type LayoutBindingField = Extract<
@@ -159,7 +163,12 @@ export function bindingTargetToPropertyTarget(
         kind: 'collection-item-field',
         component: 'strokes',
         itemId: target.strokeKey,
-        field: target.field === 'width' ? 'weight' : target.field,
+        field:
+          target.field === 'width'
+            ? 'weight'
+            : target.field === 'style'
+              ? 'dashPattern'
+              : target.field,
       };
     case 'effect':
       if (target.field === 'offsetX' || target.field === 'offsetY') {
@@ -232,8 +241,11 @@ export function propertyTargetToBindingTarget(
           field: target.field,
         };
       }
-      return target.field === 'weight'
-        ? { kind: 'stroke', strokeKey: target.itemId, field: 'width' }
+      if (target.field === 'weight') {
+        return { kind: 'stroke', strokeKey: target.itemId, field: 'width' };
+      }
+      return target.field === 'dashPattern'
+        ? { kind: 'stroke', strokeKey: target.itemId, field: 'style' }
         : null;
     }
     if ('subField' in target) {
@@ -244,9 +256,11 @@ export function propertyTargetToBindingTarget(
         field: target.subField === 'x' ? 'offsetX' : 'offsetY',
       };
     }
-    return target.field === 'color' ||
+    return target.field === 'type' ||
+      target.field === 'color' ||
       target.field === 'radius' ||
-      target.field === 'spread'
+      target.field === 'spread' ||
+      target.field === 'blendMode'
       ? {
           kind: 'effect',
           effectKey: target.itemId,
@@ -371,13 +385,20 @@ const TRANSFORM_FIELDS = new Set<TransformField>([
 ]);
 const APPEARANCE_FIELDS = new Set<AppearanceField>(['opacity']);
 const FILL_FIELDS = new Set<FillField>(['paint', 'opacity']);
-const STROKE_FIELDS = new Set<StrokeField>(['paint', 'opacity', 'width']);
+const STROKE_FIELDS = new Set<StrokeField>([
+  'paint',
+  'opacity',
+  'width',
+  'style',
+]);
 const EFFECT_FIELDS = new Set<EffectField>([
+  'type',
   'color',
   'radius',
   'offsetX',
   'offsetY',
   'spread',
+  'blendMode',
 ]);
 const CORNER_RADIUS_FIELDS = new Set<CornerRadiusField>([
   'all',

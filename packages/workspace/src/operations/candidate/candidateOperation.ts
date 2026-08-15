@@ -38,6 +38,7 @@ import type {
   Variable,
   VariableMode,
 } from "@repo/engine/variables";
+import type { PropertySourceTarget } from "@repo/engine/tokens";
 import type { PlaceCandidateRootOperation } from "./candidatePlacementContracts";
 type Fill = CollectionItem<"fills">;
 type Stroke = CollectionItem<"strokes">;
@@ -210,6 +211,7 @@ export interface CandidateVariableBinding {
 }
 
 type CandidateBindingTarget =
+  | Extract<PropertySourceTarget, { kind: "composite" }>
   | Exclude<BindingTarget, { kind: "fill" | "stroke" | "effect" }>
   | Omit<Extract<BindingTarget, { kind: "fill" }>, "itemIndex">
   | Omit<Extract<BindingTarget, { kind: "stroke" }>, "itemIndex">
@@ -1160,7 +1162,10 @@ function parseVariableBinding(
   };
 }
 
-function parseBindingTarget(input: unknown, label: string): BindingTarget {
+function parseBindingTarget(
+  input: unknown,
+  label: string,
+): PropertySourceTarget {
   const value = object(input, label);
   const kind = enumeration(
     value.kind,
@@ -1175,10 +1180,21 @@ function parseBindingTarget(input: unknown, label: string): BindingTarget {
       "text",
       "layout",
       "borderSide",
+      "composite",
     ],
     `${label}.kind`,
   );
   switch (kind) {
+    case "composite":
+      exact(value, ["kind", "property"], label);
+      return {
+        kind,
+        property: enumeration(
+          value.property,
+          ["text.typography", "effect.boxShadow", "border.all"],
+          `${label}.property`,
+        ),
+      };
     case "transform":
       exact(value, ["kind", "field"], label);
       return {
@@ -1222,7 +1238,7 @@ function parseBindingTarget(input: unknown, label: string): BindingTarget {
         strokeKey: nonEmpty(value.strokeKey, `${label}.strokeKey`),
         field: enumeration(
           value.field,
-          ["paint", "opacity", "width"],
+          ["paint", "opacity", "width", "style"],
           `${label}.field`,
         ),
       };
@@ -1233,7 +1249,15 @@ function parseBindingTarget(input: unknown, label: string): BindingTarget {
         effectKey: nonEmpty(value.effectKey, `${label}.effectKey`),
         field: enumeration(
           value.field,
-          ["color", "radius", "offsetX", "offsetY", "spread"],
+          [
+            "type",
+            "color",
+            "radius",
+            "offsetX",
+            "offsetY",
+            "spread",
+            "blendMode",
+          ],
           `${label}.field`,
         ),
       };
@@ -1262,6 +1286,7 @@ function parseBindingTarget(input: unknown, label: string): BindingTarget {
             "textCase",
             "textDecoration",
             "paragraphSpacing",
+            "paragraphIndent",
             "content",
           ],
           `${label}.field`,

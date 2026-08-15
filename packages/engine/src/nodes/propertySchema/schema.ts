@@ -148,7 +148,7 @@ export const NODE_PROPERTY_SCHEMA = {
       position: property(STYLE),
       visible: property(STYLE),
       blendMode: property(STYLE),
-      dashPattern: property(STYLE),
+      dashPattern: property(STYLE, true),
       dashCap: property(STYLE),
       dashOffset: property(STYLE),
     }),
@@ -156,7 +156,7 @@ export const NODE_PROPERTY_SCHEMA = {
   effects: fields<EffectsComponent>({ create: () => ({ effects: [] }) })({
     effects: stableCollection<Effect>(STYLE)({
       referenceId: internal(),
-      type: property(STYLE),
+      type: property(STYLE, true),
       visible: property(STYLE),
       color: property(STYLE, true),
       offset: nested<NonNullable<Effect['offset']>>()({
@@ -165,7 +165,7 @@ export const NODE_PROPERTY_SCHEMA = {
       }),
       radius: property(STYLE, true),
       spread: property(STYLE, true),
-      blendMode: property(STYLE),
+      blendMode: property(STYLE, true),
     }),
   }),
   cornerRadius: fields<CornerRadiusComponent>({

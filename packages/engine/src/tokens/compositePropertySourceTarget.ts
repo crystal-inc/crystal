@@ -1,0 +1,49 @@
+import type { BaseNode } from '../nodes/types';
+import type { VariableType } from '../variables/types';
+import { TOKEN_DOMAIN } from './TokenDomain';
+import {
+  propertyContractForSourceTarget,
+  type CompositePropertySourceTarget,
+} from './propertyContracts';
+
+/** Registry-derived canonical source target for a composite Token type. */
+export function compositePropertySourceTargetForToken(
+  type: VariableType,
+): CompositePropertySourceTarget | null {
+  const definition = TOKEN_DOMAIN.types.find(
+    (candidate) => candidate.type === type,
+  );
+  if (definition?.value.kind !== 'composite') return null;
+  for (const property of definition.appliesTo) {
+    if (
+      property !== 'text.typography' &&
+      property !== 'effect.boxShadow' &&
+      property !== 'border.all'
+    ) {
+      continue;
+    }
+    const target = { kind: 'composite' as const, property };
+    if (propertyContractForSourceTarget(target).source?.kind === 'composite') {
+      return target;
+    }
+  }
+  return null;
+}
+
+/** Shape-only preflight; full source validation remains in preparePropertySource. */
+export function nodeAcceptsCompositePropertySource(
+  node: BaseNode,
+  target: CompositePropertySourceTarget,
+): boolean {
+  if (target.property === 'text.typography') {
+    return node.components.text !== undefined;
+  }
+  if (target.property === 'border.all') {
+    return (node.components.strokes?.strokes.length ?? 0) > 0;
+  }
+  return (
+    node.components.effects?.effects.some(
+      (effect) => effect.type === 'dropShadow' || effect.type === 'innerShadow',
+    ) ?? false
+  );
+}

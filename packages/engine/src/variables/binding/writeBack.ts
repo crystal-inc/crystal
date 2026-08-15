@@ -8,6 +8,7 @@ import {
   narrowBoolean,
   narrowRGBA,
   narrowPaint,
+  narrowString,
 } from '../narrowing';
 import {
   applyMarkToYFragment,
@@ -196,6 +197,25 @@ export function writeResolvedValue(
         graph.updateCollectionItem(nodeId, 'strokes', idx, {
           weight: uniformValue(narrowNumber(literal, baseFontSize)),
         });
+      } else if (target.field === 'style') {
+        const style = narrowString(literal);
+        const width =
+          node.components.strokes.strokes[idx]?.weight.kind === 'uniform'
+            ? node.components.strokes.strokes[idx]!.weight.value
+            : 1;
+        graph.updateCollectionItem(
+          nodeId,
+          'strokes',
+          idx,
+          style === 'solid'
+            ? { dashPattern: [], dashCap: 'butt', dashOffset: 0 }
+            : style === 'dotted'
+              ? {
+                  dashPattern: [0, Math.max(2, Math.round(width * 2))],
+                  dashCap: 'round',
+                }
+              : { dashPattern: [8, 4], dashCap: 'butt' },
+        );
       } else {
         graph.updateCollectionItem(nodeId, 'strokes', idx, {
           opacity: narrowNumber(literal, baseFontSize),
@@ -219,6 +239,11 @@ export function writeResolvedValue(
       const cur = node.components.effects.effects[idx];
       if (!cur) break;
       switch (target.field) {
+        case 'type':
+          graph.updateCollectionItem(nodeId, 'effects', idx, {
+            type: narrowString(literal) as 'dropShadow' | 'innerShadow',
+          });
+          break;
         case 'color':
           graph.updateCollectionItem(nodeId, 'effects', idx, {
             color: narrowRGBA(literal),
@@ -248,6 +273,11 @@ export function writeResolvedValue(
         case 'spread':
           graph.updateCollectionItem(nodeId, 'effects', idx, {
             spread: narrowNumber(literal, baseFontSize),
+          });
+          break;
+        case 'blendMode':
+          graph.updateCollectionItem(nodeId, 'effects', idx, {
+            blendMode: narrowString(literal) as never,
           });
           break;
       }

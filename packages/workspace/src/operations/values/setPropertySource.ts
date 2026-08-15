@@ -2,10 +2,11 @@ import {
   preparePropertySource,
   type PropertySourceResult,
   type PropertySourceSceneTarget,
+  type PropertySourceTarget,
   type PropertySourceTokenSnapshot,
   type TokenValue,
 } from '@repo/engine/tokens';
-import type { BindingTarget, ColorModifier } from '@repo/engine/variables';
+import type { ColorModifier } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations';
 import { applyEditIntents } from '../applyEditIntents';
@@ -13,7 +14,7 @@ import { applyEditIntents } from '../applyEditIntents';
 export interface SetPropertySourceInput {
   readonly pageId: string;
   readonly sceneTarget: PropertySourceSceneTarget;
-  readonly bindingTarget: BindingTarget;
+  readonly bindingTarget: PropertySourceTarget;
   readonly authoredSource: string | null;
   /** Propagation may supply its owner-filtered / mode-aware resolution view. */
   readonly tokenSnapshot?: PropertySourceTokenSnapshot;
