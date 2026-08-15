@@ -127,6 +127,7 @@ import {
   allocateVariableIdentities,
   chooseVariableIdentity,
   getNameConflicts,
+  getManualSetStatus,
   getSetStatus,
   getVariable,
   getVariableAtPath,
@@ -221,6 +222,7 @@ export class VariableStore {
         forEachActiveMode: (cb) =>
           this.yActiveModes.forEach((modeId, collectionId) => cb(modeId, collectionId)),
         getMode: (modeId) => this.modeShadow.get(modeId),
+        getCollection: (collectionId) => this.collectionShadow.get(collectionId),
       },
       this.previewStore,
     );
@@ -361,6 +363,11 @@ export class VariableStore {
 
   getSetStatus(id: string): SetStatus {
     return getSetStatus(this.internals, id);
+  }
+
+  /** Persisted manual fallback, independent of active Theme selections. */
+  getManualSetStatus(id: string): SetStatus {
+    return getManualSetStatus(this.internals, id);
   }
 
   setSetStatus(id: string, status: SetStatus): void {

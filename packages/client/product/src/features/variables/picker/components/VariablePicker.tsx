@@ -2,12 +2,14 @@ import { useState, type FormEvent } from 'react';
 import { Search } from '@repo/ui-kit/icons';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import type { BindingTarget, VariableType } from '@repo/engine/variables';
+import type { SceneTarget } from '@repo/engine/scene';
 import { VARIABLE_PICKER_Z_INDEX } from '@/shared/overlays/stacking';
 import { usePickerFilter } from '../hooks/usePickerFilter';
 import { PickerVariableList } from './PickerVariableList';
 
 interface VariablePickerProps {
   target: BindingTarget;
+  sceneTarget?: SceneTarget;
   anchorRect: DOMRect;
   currentBinding?: string;
   onBind: (variable: { name: string; type: VariableType }) => void;
@@ -19,6 +21,7 @@ interface VariablePickerProps {
 
 export function VariablePicker({
   target,
+  sceneTarget,
   anchorRect,
   currentBinding,
   currentSource,
@@ -27,7 +30,7 @@ export function VariablePicker({
   onDetach,
   onClose,
 }: VariablePickerProps) {
-  const { groups, search, setSearch } = usePickerFilter(target);
+  const { groups, search, setSearch } = usePickerFilter(target, sceneTarget);
   const [source, setSource] = useState(currentSource ?? '');
 
   const commitSource = (event: FormEvent<HTMLFormElement>) => {

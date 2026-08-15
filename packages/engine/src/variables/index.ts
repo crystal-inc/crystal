@@ -49,6 +49,19 @@ export {
   type VariableStoreChange,
 } from './VariableStore';
 export {
+  ThemeStore,
+  type Theme,
+  type ThemeGroup,
+  type ThemeGroupCreateResult,
+  type ThemeGroupId,
+  type ThemeId,
+  type ThemeMutationResult,
+  type ThemeSetConfig,
+  type ThemeStoreFailure,
+  type ThemeStoreFailureReason,
+  type ThemeCreateResult,
+} from './ThemeStore';
+export {
   VariablePreviewStore,
   type OwnedVariablePreviewStore,
   type VariablePreviewChange,
@@ -117,6 +130,7 @@ export {
   assertValidIdentityString,
   assertValidDataString,
   assertValidEntityName,
+  assertValidSetName,
   assertMatchingIdentityString,
   assertOptionalMatchingIdentityString,
   isWellFormedUtf16,
@@ -124,6 +138,7 @@ export {
   type VariableDataValidationFailure,
   validateVariableValue,
   validateName,
+  validateSetName,
   validateVariablePath,
   type ValidationResult,
 } from './validation';

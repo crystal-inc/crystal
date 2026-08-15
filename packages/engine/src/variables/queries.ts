@@ -22,6 +22,7 @@ import { allocateVariableIds } from './identity';
 import { SET_VARIABLES } from './keys';
 import type * as Y from 'yjs';
 import type { VariableStoreInternals } from './variableStoreInternals';
+import { deriveActiveThemeSetStatuses } from './themeStatus';
 
 export function getVariableLocation(
   internals: VariableStoreInternals,
@@ -126,6 +127,16 @@ export function getVariableYMap(
 }
 
 export function getSetStatus(internals: VariableStoreInternals, id: string): SetStatus {
+  const themed = deriveActiveThemeSetStatuses(
+    internals.setStates.keys(),
+    internals.getActiveModesShadow().values(),
+    (themeId) => internals.getModeShadow().get(themeId),
+  );
+  if (themed) return themed.get(id) ?? 'disabled';
+  return getManualSetStatus(internals, id);
+}
+
+export function getManualSetStatus(internals: VariableStoreInternals, id: string): SetStatus {
   const status = internals.ySetStatuses.get(id);
   if (status === undefined) return 'enabled';
   if (!isSetStatus(status)) {

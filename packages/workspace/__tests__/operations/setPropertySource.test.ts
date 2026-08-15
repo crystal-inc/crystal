@@ -11,6 +11,139 @@ import {
 } from '../../src/operations/values/propagateValueSources';
 
 describe('setPropertySource', () => {
+  it('fails closed when persisted node data points a Theme Group at another Group Theme', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'cross-group-theme-override' });
+    try {
+      const page = doc.getPages()[0]!;
+      const node = createTestNode('rect', {
+        variableModeOverrides: { overrides: { scheme: 'compact' } },
+      });
+      node.id = 'card';
+      const initialWidth = node.components.transform.width;
+      page.sceneGraph.addNode(node);
+      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      const tokenId = parseVariableId('cross-group-size');
+      doc.variableStore.setVariable('tokens', tokenId, {
+        id: tokenId, setId: 'tokens', path: 'card.size', name: 'card.size',
+        type: 'sizing', value: { type: 'sizing', source: '32px' },
+      });
+      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.themeStore.createGroup({ id: 'density', name: 'Density' });
+      doc.themeStore.createTheme({
+        id: 'light', name: 'Light', groupId: 'scheme',
+        sets: [{ setId: 'tokens', status: 'disabled' }],
+      });
+      doc.themeStore.createTheme({
+        id: 'compact', name: 'Compact', groupId: 'density',
+        sets: [{ setId: 'tokens', status: 'enabled' }],
+      });
+      doc.themeStore.selectTheme('scheme', 'light');
+      const runner = new WorkspaceActionRunner(doc);
+
+      const result = await runner.run('Reject corrupt override', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: node.id },
+          bindingTarget: { kind: 'transform', field: 'width' },
+          authoredSource: '{card.size}',
+        }),
+      );
+
+      expect(result.ok && result.value).toMatchObject({
+        ok: false,
+        error: { code: 'missing-reference' },
+      });
+      expect(page.sceneGraph.getNode(node.id)?.components.transform.width).toBe(initialWidth);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('uses the same nearest node Theme snapshot for initial binding and propagation', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'node-theme-initial-propagation-parity',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const runner = new WorkspaceActionRunner(doc);
+      const frame = createTestNode('frame', {
+        variableModeOverrides: { overrides: { scheme: 'dark' } },
+      });
+      frame.id = 'frame';
+      const card = createTestNode('rect');
+      card.id = 'card';
+
+      doc.variableStore.addSet({ id: 'light-set', name: 'Light', variables: {} });
+      doc.variableStore.addSet({ id: 'dark-set', name: 'Dark', variables: {} });
+      const lightId = parseVariableId('light-size');
+      const darkId = parseVariableId('dark-size');
+      doc.variableStore.setVariable('light-set', lightId, {
+        id: lightId,
+        setId: 'light-set',
+        path: 'card.size',
+        name: 'card.size',
+        type: 'sizing',
+        value: { type: 'sizing', source: '10px' },
+      });
+      doc.variableStore.setVariable('dark-set', darkId, {
+        id: darkId,
+        setId: 'dark-set',
+        path: 'card.size',
+        name: 'card.size',
+        type: 'sizing',
+        value: { type: 'sizing', source: '20px' },
+      });
+      doc.themeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.themeStore.createTheme({
+        id: 'light',
+        name: 'Light',
+        groupId: 'scheme',
+        sets: [
+          { setId: 'light-set', status: 'enabled' },
+          { setId: 'dark-set', status: 'disabled' },
+        ],
+      });
+      doc.themeStore.createTheme({
+        id: 'dark',
+        name: 'Dark',
+        groupId: 'scheme',
+        sets: [
+          { setId: 'light-set', status: 'disabled' },
+          { setId: 'dark-set', status: 'enabled' },
+        ],
+      });
+      doc.themeStore.selectTheme('scheme', 'light');
+      await doc.atomic('Add themed card', () => {
+        graph.addNode(frame);
+        graph.addNode(card, frame.id);
+      });
+
+      const initial = await runner.run('Bind themed card', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: card.id },
+          bindingTarget: { kind: 'transform', field: 'width' },
+          authoredSource: '{card.size}',
+        }),
+      );
+
+      expect(initial.ok && initial.value.ok).toBe(true);
+      expect(graph.getNode(card.id)?.components.transform.width).toBe(20);
+
+      const propagated = await runner.run('Reapply themed card', (mutation) =>
+        propagateAllValueSources(doc, mutation),
+      );
+
+      expect(propagated.ok && propagated.value).toMatchObject([
+        { ok: false, error: { code: 'no-op' } },
+      ]);
+      expect(graph.getNode(card.id)?.components.transform.width).toBe(20);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('rejects direct binding from a Reference-only Set and recovers when enabled', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'reference-only-initial-property-source',

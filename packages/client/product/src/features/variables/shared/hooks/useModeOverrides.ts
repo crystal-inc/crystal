@@ -1,7 +1,11 @@
-import { useMemo } from 'react';
-import { useSceneStore, useSceneNode } from '@/features/editor/core/stores/scene';
+import { useCallback, useMemo } from 'react';
+import { useSceneNode } from '@/features/editor/core/stores/scene';
 import { useVariableCollections, useVariableModes } from '@/features/editor/core/variables';
 import type { VariableMode, VariableCollection } from '@repo/engine/variables';
+import { setNodeThemeOverride } from '@repo/workspace';
+import { useScenePageId } from '@/features/editor/core/hooks';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 interface ModeOverridesResult {
   overrides: Record<string, string>;
@@ -16,6 +20,8 @@ interface ModeOverridesResult {
  * Subscribes per-node via `useSceneNode` for surgical re-renders.
  */
 export function useModeOverrides(nodeId: string): ModeOverridesResult {
+  const doc = useWorkspaceDoc();
+  const pageId = useScenePageId();
   const node = useSceneNode(nodeId);
   const collections = useVariableCollections();
   const modes = useVariableModes();
@@ -25,28 +31,18 @@ export function useModeOverrides(nodeId: string): ModeOverridesResult {
     [node],
   );
 
-  const setOverride = useMemo(() => {
-    return (collectionId: string, modeId: string | null) => {
-      const { getNode, updateComponent, removeComponent } = useSceneStore.getState();
-      const node = getNode(nodeId);
-      if (!node) return;
-
-      const current = node.components.variableModeOverrides?.overrides ?? {};
-      const next = { ...current };
-
-      if (modeId === null) {
-        delete next[collectionId];
-      } else {
-        next[collectionId] = modeId;
-      }
-
-      if (Object.keys(next).length === 0) {
-        removeComponent(nodeId, 'variableModeOverrides');
-      } else {
-        updateComponent(nodeId, 'variableModeOverrides', { overrides: next });
-      }
-    };
-  }, [nodeId]);
+  const setOverride = useCallback((groupId: string, themeId: string | null) => {
+    if (!pageId) return;
+    void runWorkspaceAction(doc, 'Set node theme', (mutation) => {
+      const result = setNodeThemeOverride(doc, mutation, {
+        pageId,
+        sceneTarget: { kind: 'node', nodeId },
+        groupId,
+        themeId,
+      });
+      if (!result.ok) throw new Error(`Theme override failed: ${result.reason}`);
+    });
+  }, [doc, nodeId, pageId]);
 
   return { overrides, collections, modes, setOverride };
 }

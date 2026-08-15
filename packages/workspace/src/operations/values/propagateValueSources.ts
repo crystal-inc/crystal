@@ -40,6 +40,10 @@ import {
 } from '../../indexes/ValueSourceIndex';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
 import { setPropertySource } from './setPropertySource';
+import {
+  getNodeAwareResolutionSnapshot,
+  toPropertySourceTokenSnapshot,
+} from './effectiveTokenSnapshot';
 
 export interface ValueSourcePropagationOptions {
   readonly excludePreviewOwner?: VariablePreviewOwner;
@@ -159,13 +163,10 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
     const page = doc.getPage(address.pageId);
     const source = doc.valueSourceIndex.getSource(address);
     if (!page || !source) continue;
-    const nodeId =
-      address.sceneTarget.kind === 'node'
-        ? address.sceneTarget.nodeId
-        : address.sceneTarget.instanceId;
-    const overrides = collectModeOverrides(page.sceneGraph, nodeId);
-    const snapshot = store.getResolutionSnapshot(
-      overrides ? { modeOverrides: overrides } : {},
+    const snapshot = getNodeAwareResolutionSnapshot(
+      doc,
+      address.pageId,
+      address.sceneTarget,
     );
     const pureRef = asPureReference(source.source);
     const referencedType =
@@ -222,28 +223,6 @@ export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
  * Ported verbatim from the former client propagation helper — the
  * `variableModeOverrides` component is unchanged.
  */
-function collectModeOverrides(
-  graph: SceneGraphLike,
-  nodeId: string,
-): Record<string, string> | null {
-  let merged: Record<string, string> | null = null;
-  let currentId: string | null = nodeId;
-  while (currentId) {
-    const node = graph.getNode(currentId);
-    if (!node) break;
-    const ov = node.components.variableModeOverrides?.overrides;
-    if (ov) {
-      if (!merged) merged = {};
-      // Nearest wins: only set keys not already present from a closer ancestor.
-      for (const [collectionId, modeId] of Object.entries(ov)) {
-        if (!(collectionId in merged)) merged[collectionId] = modeId;
-      }
-    }
-    currentId = node.parentId;
-  }
-  return merged;
-}
-
 function resolveAndWriteConsumer(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
@@ -266,11 +245,12 @@ function resolveAndWriteConsumer(
   // If any ancestor (or this node) carries `variableModeOverrides`, resolve
   // with a per-node context that layers those overrides over the global
   // active modes. Otherwise the cheap cached global context is fine.
-  const overrides = collectModeOverrides(graph, nodeId);
-  const snapshot = store.getResolutionSnapshot({
-    ...options,
-    ...(overrides ? { modeOverrides: overrides } : {}),
-  });
+  const snapshot = getNodeAwareResolutionSnapshot(
+    doc,
+    pageId,
+    address.sceneTarget,
+    options,
+  );
   const { flatContext: context, enabledPaths } = snapshot;
   const baseFontSize = store.getBaseFontSize();
   const target = address.bindingTarget;
@@ -297,12 +277,7 @@ function resolveAndWriteConsumer(
         sceneTarget: address.sceneTarget,
         bindingTarget: compositeTarget,
         authoredSource: entry.source,
-        tokenSnapshot: {
-          values: new Map(
-            [...context].map(([path, variable]) => [path, variable.value]),
-          ),
-          enabledPaths,
-        },
+        tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
         ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
       });
       propertySourceResults.push(result);
@@ -317,12 +292,7 @@ function resolveAndWriteConsumer(
         sceneTarget: address.sceneTarget,
         bindingTarget: target,
         authoredSource: entry.source,
-        tokenSnapshot: {
-          values: new Map(
-            [...context].map(([path, variable]) => [path, variable.value]),
-          ),
-          enabledPaths,
-        },
+        tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
         ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
       }),
     );

@@ -12,7 +12,7 @@ import * as Y from 'yjs';
 import { deepFreeze } from '@repo/shared';
 import type { MaterializedVariable, VariableId } from '../types';
 import { SET_VARIABLES, SYS_INDEX, SYS_NAME } from '../keys';
-import { assertValidEntityName } from '../validation';
+import { assertValidSetName } from '../validation';
 import { decodePersistedVariableRecord } from '../persistedVariable';
 import type { SetOwnershipChange } from '../NameOwnershipIndex';
 import type { MutableVariableRecordChange } from '../storeChanges';
@@ -105,7 +105,7 @@ export function onSetsChanged(
       for (const key of event.changes.keys.keys()) {
         if (key === SYS_NAME) {
           const name = ySet.get(SYS_NAME);
-          assertValidEntityName(name, 'sets.name');
+          assertValidSetName(name, 'sets.name');
           if (name !== state.name) {
             state.name = name;
             state.snapshot = null;

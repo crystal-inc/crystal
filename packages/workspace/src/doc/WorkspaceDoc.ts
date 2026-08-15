@@ -24,7 +24,7 @@ import {
   type WorkspacePersistenceProvider,
 } from '../persistence/types';
 import { Undo } from '../undo/Undo';
-import { VariableStore } from '@repo/engine/variables';
+import { ThemeStore, VariableStore } from '@repo/engine/variables';
 import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
   WorkspacePage,
@@ -147,6 +147,7 @@ export class WorkspaceDoc {
     return this.componentRegistry;
   }
   private _variableStore: VariableStore | null = null;
+  private _themeStore: ThemeStore | null = null;
   private _pluginData: PluginDataStore | null = null;
   /** Canonical runtime store is unavailable until hydration + schema gating finish. */
   get variableStore(): VariableStore {
@@ -156,6 +157,14 @@ export class WorkspaceDoc {
       );
     }
     return this._variableStore;
+  }
+  get themeStore(): ThemeStore {
+    if (!this._themeStore) {
+      throw new Error(
+        'WorkspaceDoc themeStore is unavailable before schema initialization',
+      );
+    }
+    return this._themeStore;
   }
   get pluginData(): PluginDataStore {
     if (!this._pluginData)
@@ -1012,6 +1021,7 @@ export class WorkspaceDoc {
     this._undo = null;
     await attempt(() => this._variableStore?.destroy());
     this._variableStore = null;
+    this._themeStore = null;
     this._pluginData = null;
     await attempt(() => this.persistence?.destroy());
     this.persistence = undefined;
@@ -1150,6 +1160,7 @@ export class WorkspaceDoc {
       this.ySetStatuses,
       this,
     );
+    this._themeStore = new ThemeStore(this._variableStore);
     this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
       reconcileAllPropertySourceDiagnostics(this);
     });

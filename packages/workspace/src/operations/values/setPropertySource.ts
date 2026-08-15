@@ -4,7 +4,6 @@ import {
   type PropertySourceSceneTarget,
   type PropertySourceTarget,
   type PropertySourceTokenSnapshot,
-  type TokenValue,
 } from '@repo/engine/tokens';
 import type { ColorModifier } from '@repo/engine/variables';
 import { resolveSceneTarget } from '@repo/engine/scene';
@@ -13,6 +12,10 @@ import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { ConsumerAddress } from '../../indexes/ValueSourceIndex';
 import type { WorkspaceMutationContext } from '../../mutations';
 import { applyEditIntents } from '../applyEditIntents';
+import {
+  getNodeAwareResolutionSnapshot,
+  toPropertySourceTokenSnapshot,
+} from './effectiveTokenSnapshot';
 
 export interface SetPropertySourceInput {
   readonly pageId: string;
@@ -42,10 +45,15 @@ export function setPropertySource(
     components: doc.componentIndex,
     target: input.sceneTarget,
   })?.node;
-  const tokenSnapshot = input.tokenSnapshot ?? {
-    values: tokenValues(variables.getFlatContext()),
-    enabledPaths: variables.getEnabledPaths(),
-  };
+  const tokenSnapshot =
+    input.tokenSnapshot ??
+    toPropertySourceTokenSnapshot(
+      getNodeAwareResolutionSnapshot(
+        doc,
+        input.pageId,
+        input.sceneTarget,
+      ),
+    );
   const prepared = preparePropertySource({
     sceneTarget: input.sceneTarget,
     bindingTarget: input.bindingTarget,
@@ -115,12 +123,4 @@ function sourceMetadata(input: SetPropertySourceInput): ValueSource {
     source: input.authoredSource!,
     ...(input.modifier === undefined ? {} : { modifier: input.modifier }),
   };
-}
-
-function tokenValues(
-  context: ReadonlyMap<string, { readonly value: TokenValue }>,
-): ReadonlyMap<string, TokenValue> {
-  return new Map(
-    [...context].map(([path, variable]) => [path, variable.value]),
-  );
 }

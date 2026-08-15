@@ -1,13 +1,14 @@
 /**
  * Mode / collection / active-mode ops for `VariableStore` — CRUD for modes and
- * collections plus the active-mode setters (which reapply per-set statuses).
+ * collections plus the active-mode setters. Effective Theme statuses are
+ * derived at read time so manual Set statuses remain an independent fallback.
  * Free functions over `VariableStoreInternals`; the facade keeps thin public
  * delegators. Also holds the mode/collection name-conflict finders. Moved from
  * the facade unchanged; facade state routes through `internals`.
  */
 
 import { assertValidIdentityString, validateName, VariableDataValidationError } from '../validation';
-import type { SetStatus, VariableCollection, VariableMode } from '../types';
+import type { VariableCollection, VariableMode } from '../types';
 import type {
   NameConflictFailure,
   VariableCollectionCreateResult,
@@ -17,7 +18,7 @@ import type {
 } from '../conflicts';
 import { freezeResult, invalidNameFailure } from '../variableStoreHelpers';
 import { prepareVariableCollection, prepareVariableMode } from '../preparedEntities';
-import { buildCollectionYMap, buildModeYMap, writeSetStatuses } from '../setState';
+import { buildCollectionYMap, buildModeYMap } from '../setState';
 import { deepClone } from '../../utils/clone';
 import { COLLECTION_MODE_IDS, MODE_GROUP, MODE_SELECTED_SETS, SYS_NAME } from '../keys';
 import { transact } from '../../crdt/transact';
@@ -25,19 +26,13 @@ import type { NameOwnershipIndex } from '../NameOwnershipIndex';
 import type { VariableStoreInternals } from '../variableStoreInternals';
 
 /**
- * Reapply `setStatuses` from the union of active modes' `selectedSets`.
- * Any set not covered by an active mode falls back to `disabled`.
- * Disabled-in-mode entries force disabled. Call inside a transaction.
+ * Compatibility no-op retained until the legacy mode API is removed in CRY-105.
+ * Effective Theme capability union is derived at the resolution boundary.
  */
 export function applySetStatusesFromActiveModes(internals: VariableStoreInternals): void {
-  const next = new Map<string, SetStatus>();
-  for (const id of internals.setStates.keys()) next.set(id, 'disabled');
-  internals.yActiveModes.forEach((modeId) => {
-    const mode = internals.getModeShadow().get(modeId);
-    if (!mode) return;
-    for (const cfg of mode.selectedSets) next.set(cfg.setId, cfg.status);
-  });
-  writeSetStatuses(internals.ySetStatuses, next);
+  // Effective Theme statuses are derived at read time. The persisted map is
+  // the manual fallback and must survive selecting/unselecting Themes.
+  void internals;
 }
 
 export function findCollectionNameConflict(
@@ -220,7 +215,6 @@ export function setActiveVariableMode(
   }
   transact(internals.ydoc, internals.origin, () => {
     internals.yActiveModes.set(collectionId, modeId);
-    applySetStatusesFromActiveModes(internals);
   });
 }
 
@@ -231,13 +225,11 @@ export function clearActiveVariableMode(
   assertValidIdentityString(collectionId, 'activeModes.collection');
   transact(internals.ydoc, internals.origin, () => {
     internals.yActiveModes.delete(collectionId);
-    applySetStatusesFromActiveModes(internals);
   });
 }
 
 export function clearAllActiveVariableModes(internals: VariableStoreInternals): void {
   transact(internals.ydoc, internals.origin, () => {
     internals.yActiveModes.clear();
-    applySetStatusesFromActiveModes(internals);
   });
 }

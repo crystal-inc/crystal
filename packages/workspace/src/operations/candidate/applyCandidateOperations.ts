@@ -56,6 +56,7 @@ import {
   type PlaceCandidateRootOperation,
 } from "./candidatePlacementContracts";
 import { hashCandidatePlacementOperations } from "./candidatePlacementFingerprints";
+import { collectNearestThemeOverridesFromNodeLookup } from "../values/effectiveTokenSnapshot";
 
 import {
   CandidateSemanticError,
@@ -366,9 +367,10 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     resources.variablePaths.map(({ path }) => path),
   );
   const availableVariables = new Map<string, Variable>();
-  const directlyBindablePaths = new Set<string>();
-  const createdVariables = new Map<string, Variable>();
-  const resolutionSnapshot = store.getResolutionSnapshot();
+  const createdVariables = new Map<
+    string,
+    { readonly path: string; readonly definition: Variable }
+  >();
   for (const { setId, path } of resources.variablePaths) {
     const variable = resources.variablesByKey.get(variableKey(setId, path))!;
     if (availableVariables.has(path)) {
@@ -379,12 +381,6 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
       );
     }
     availableVariables.set(path, variable);
-    if (
-      resolutionSnapshot.enabledPaths.has(path) &&
-      resolutionSnapshot.flatContext.get(path)?.setId === setId
-    ) {
-      directlyBindablePaths.add(path);
-    }
   }
   const createdCollections = new Set<string>();
   const createdModes = new Set<string>();
@@ -930,7 +926,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           );
         }
         const variable =
-          createdVariables.get(key) ??
+          createdVariables.get(key)?.definition ??
           (resources.variablePathKeys.has(key)
             ? resources.variablesByKey.get(key)
             : undefined);
@@ -980,18 +976,43 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         );
         validateResolvedBindingValue(operation.binding.target, resolved, index);
         if (isPropertySourceTarget(operation.binding.target)) {
+          const modeOverrides = collectNearestThemeOverridesFromNodeLookup(
+            (nodeId) => createdNodes.get(nodeId) ?? graph.getNode(nodeId),
+            operation.nodeId,
+          );
+          const targetSnapshot = store.getResolutionSnapshot({
+            ...(modeOverrides ? { modeOverrides } : {}),
+          });
+          const targetValues = new Map(
+            [...targetSnapshot.flatContext].map(([path, entry]) => [
+              path,
+              entry.value,
+            ]),
+          );
+          const targetEnabledPaths = new Set(targetSnapshot.enabledPaths);
+          for (const created of createdVariables.values()) {
+            targetValues.set(created.path, created.definition.value);
+            targetEnabledPaths.add(created.path);
+          }
+          if (
+            !createdVariables.has(key) &&
+            (!targetEnabledPaths.has(operation.binding.path) ||
+              targetSnapshot.flatContext.get(operation.binding.path)?.setId !==
+                operation.binding.setId)
+          ) {
+            throw new CandidateSemanticError(
+              "invalid-operation",
+              index,
+              `Variable "${operation.binding.setId}/${operation.binding.path}" is not enabled for the target Theme snapshot`,
+            );
+          }
           const source = preparePropertySource({
             sceneTarget: { kind: "node", nodeId: operation.nodeId },
             bindingTarget: operation.binding.target,
             authoredSource: `{${operation.binding.path}}`,
             tokenSnapshot: {
-              values: new Map(
-                [...availableVariables].map(([path, entry]) => [
-                  path,
-                  entry.value,
-                ]),
-              ),
-              enabledPaths: directlyBindablePaths,
+              values: targetValues,
+              enabledPaths: targetEnabledPaths,
             },
             environment: { baseFontSize: store.getBaseFontSize() },
             currentNode: target,
@@ -1098,8 +1119,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         createdPaths.add(key);
         availablePaths.add(path);
         availableVariables.set(path, definition);
-        directlyBindablePaths.add(path);
-        createdVariables.set(key, definition);
+        createdVariables.set(key, { path, definition });
         operationNativeIds.push([setId]);
         break;
       }
