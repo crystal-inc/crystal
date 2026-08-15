@@ -116,13 +116,18 @@ export function defineWorkspaceCatalogContract(
       });
     });
 
-    it('switches the current Team through the port and persists it across reopen', async () => {
+    /**
+     * Deliberately the ALREADY-CURRENT Team: the port has no Team-creation
+     * method, so this is the only switch every adapter can make, and the user
+     * requirement is precisely that it still goes through the contract rather
+     * than short-circuiting. Durability of a switch to a DIFFERENT Team needs a
+     * second Team and is covered by the local adapter's own suite.
+     */
+    it('treats selecting the already-current Team as a real write, not a no-op', async () => {
       await withHarness(factory, 'switch-team', async ({ open, close }) => {
         const first = await open();
         const target = await first.getCurrentTeam();
 
-        // Selecting the Team already current is still a real write through the
-        // switching contract, not a caller-side no-op.
         const result = await first.setCurrentTeam(target.id);
 
         expect(result).toEqual({ ok: true, team: target });
