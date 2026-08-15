@@ -703,7 +703,7 @@ export class SelectionHandler extends BaseInputHandler {
 
   onPointerUp(
     event: PointerEvent,
-    _canvas: HTMLCanvasElement,
+    canvas: HTMLCanvasElement,
   ): void | Promise<void> {
     // A pointer stream ignored by the terminal barrier owes no second wait or
     // cleanup. The original task remains tracked by InteractionTaskScope.
@@ -716,6 +716,9 @@ export class SelectionHandler extends BaseInputHandler {
       this.clearPendingShiftState();
       if (event.type !== 'pointercancel') {
         this.context.state.toggleSelect(pendingTarget);
+        // A toggle moves the selection too, so it moves the hover answer with
+        // it — see the note on the same call below.
+        this.refreshHoverInPlace(event, canvas);
       }
       return;
     }
@@ -745,7 +748,38 @@ export class SelectionHandler extends BaseInputHandler {
     } else if (completedClick && deferred !== null) {
       this.applyDeferredBoxClick(deferred);
     }
+
+    // WHAT THE POINTER IS OVER IS A FUNCTION OF WHAT IS SELECTED — the drill
+    // scope opens as the selection moves, so a click that changes the selection
+    // changes the hover answer for a pointer that never moved. Clicking a group
+    // enters it, and the very same point now points at the child inside.
+    //
+    // Only `pointermove` re-derives hover, so until this ran the outline
+    // appeared a nudge late: the user clicked, saw nothing, and had to jiggle
+    // the mouse to be shown what the click had already made reachable. Asking
+    // again here, from the release's own coordinates, lands the click and the
+    // highlight together.
+    //
+    // Gated on the same completed click as the settlements above. A drag is
+    // excluded deliberately: its commit can still be in flight, so hover
+    // resolved now would read geometry the release has not finished moving.
+    if (completedClick) this.refreshHoverInPlace(event, canvas);
     return this.trackTerminalTask(task);
+  }
+
+  /** Re-derive hover for a pointer that has not moved, at its current position. */
+  private refreshHoverInPlace(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void {
+    const canvasRect = canvas.getBoundingClientRect();
+    const canvasX = event.clientX - canvasRect.left;
+    const canvasY = event.clientY - canvasRect.top;
+    this.updateHover(
+      canvasX,
+      canvasY,
+      screenToWorld(canvasX, canvasY, this.context.state.getViewport()),
+    );
   }
 
   private trackTerminalTask(

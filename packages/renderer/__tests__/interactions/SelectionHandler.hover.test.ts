@@ -91,6 +91,7 @@ function makeHarness(
       getViewport: () => ({ x: 0, y: 0, scale: 1 }),
       getTheme: () => ({ selectionColor: 0x0d99ff }),
       getEditingState: () => ({ nodeId: null }),
+      getEditingPathId: () => null,
       getLocks: () => ({
         isEscapeLocked: () => false,
         isEnterLocked: () => false,
@@ -121,6 +122,12 @@ function makeHarness(
       }),
       setEditingPathId: vi.fn(),
       setDropTargetFrame: vi.fn(),
+      setLock: vi.fn(),
+      clearLock: vi.fn(),
+      tryReleaseLock: vi.fn(),
+      setCursor: vi.fn(),
+      commit: vi.fn(async () => undefined),
+      commitEphemeral: (fn: () => void) => fn(),
       subscribe: () => () => {},
     },
     presence: {
@@ -168,6 +175,32 @@ function makeCanvas(): HTMLCanvasElement {
 
 function move(x: number, y: number): PointerEvent {
   return new PointerEvent('pointermove', { clientX: x, clientY: y, button: 0 });
+}
+
+function down(x: number, y: number): PointerEvent {
+  return new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0 });
+}
+
+function up(x: number, y: number): PointerEvent {
+  return new PointerEvent('pointerup', { clientX: x, clientY: y, button: 0 });
+}
+
+function shiftDown(x: number, y: number): PointerEvent {
+  return new PointerEvent('pointerdown', {
+    clientX: x,
+    clientY: y,
+    button: 0,
+    shiftKey: true,
+  });
+}
+
+function shiftUp(x: number, y: number): PointerEvent {
+  return new PointerEvent('pointerup', {
+    clientX: x,
+    clientY: y,
+    button: 0,
+    shiftKey: true,
+  });
 }
 
 describe('SelectionHandler.updateHover (onPointerMove)', () => {
@@ -330,6 +363,59 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     h.selection.selectedIds = new Set([group.id]);
     handler.onPointerMove(move(100, 90), canvas);
 
+    expect(h.selection.hoveredId).toBe(child.id);
+  });
+
+  it('shows the hover the click itself made reachable, with no further movement', async () => {
+    // What the pointer is over depends on WHAT IS SELECTED: a group is atomic
+    // until you enter it. Clicking it opens it, so the answer for this very
+    // point changes — and the pointer never moved to ask again.
+    const graph = createStandaloneSceneGraph();
+    const group = createNode('group', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    graph.addNode(group);
+    const child = createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
+    });
+    graph.addNode(child, group.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    handler.onPointerMove(move(100, 90), canvas);
+    expect(h.selection.hoveredId).toBe(group.id);
+
+    handler.onPointerDown(down(100, 90), canvas);
+    await handler.onPointerUp(up(100, 90), canvas);
+
+    expect(h.selection.selectedIds).toEqual(new Set([group.id]));
+    expect(h.selection.hoveredId).toBe(child.id);
+  });
+
+  it('does the same for a Shift-click, which settles on its own path', async () => {
+    const graph = createStandaloneSceneGraph();
+    const group = createNode('group', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    graph.addNode(group);
+    const child = createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
+    });
+    graph.addNode(child, group.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    handler.onPointerMove(move(100, 90), canvas);
+    expect(h.selection.hoveredId).toBe(group.id);
+
+    handler.onPointerDown(shiftDown(100, 90), canvas);
+    await handler.onPointerUp(shiftUp(100, 90), canvas);
+
+    expect(h.selection.selectedIds).toEqual(new Set([group.id]));
     expect(h.selection.hoveredId).toBe(child.id);
   });
 
