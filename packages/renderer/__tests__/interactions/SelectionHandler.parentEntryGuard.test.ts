@@ -62,10 +62,10 @@ const PRESS = {
   instanceCover: { x: 900, y: 500 },
   /** …and its top-left corner over the small badge layer painted above. */
   instanceBadge: { x: 830, y: 430 },
-  /** 200×198 of a 200² parent — 0.99 exactly, the first covered ratio. */
-  atThreshold: { x: 100, y: 900 },
-  /** 200×197 of the same — 0.985, the last uncovered one. */
-  underThreshold: { x: 500, y: 900 },
+  /** 200×198 in a 200² parent — two units of rim, well past the slack. */
+  shortChild: { x: 100, y: 900 },
+  /** 240² overhanging a 200² parent — covers it, but is not the same box. */
+  overChild: { x: 500, y: 900 },
   /** A full-size PATH child, which spends its own second click. */
   pathChild: { x: 900, y: 900 },
   /** A small child painted over a full-size sibling… */
@@ -257,12 +257,12 @@ function setup(initialSelection: string[] = []): Setup {
   add('middle', 'frame', { x: 0, y: 0, width: 200, height: 200 }, 'outer');
   add('inner', 'rect', { x: 0, y: 0, width: 200, height: 200 }, 'middle');
 
-  // The threshold's two neighbours, on a 200x200 parent (area 40000):
-  // 200x198 = 39600 is exactly 0.99, and 200x197 = 39400 is 0.985.
-  add('edge', 'frame', { x: 0, y: 800, width: 200, height: 200 });
-  add('atEdge', 'rect', { x: 0, y: 0, width: 200, height: 198 }, 'edge');
-  add('underEdge', 'frame', { x: 400, y: 800, width: 200, height: 200 });
-  add('underEdgeChild', 'rect', { x: 0, y: 0, width: 200, height: 197 }, 'underEdge');
+  // The two ways of ALMOST being your parent's box, neither of which counts.
+  // `shortChild` leaves a two-unit rim; `overChild` swallows its parent whole.
+  add('short', 'frame', { x: 0, y: 800, width: 200, height: 200 });
+  add('shortChild', 'rect', { x: 0, y: 0, width: 200, height: 198 }, 'short');
+  add('over', 'frame', { x: 400, y: 800, width: 200, height: 200 });
+  add('overChild', 'rect', { x: -20, y: -20, width: 240, height: 240 }, 'over');
 
   add('pathFrame', 'frame', { x: 800, y: 800, width: 200, height: 200 });
   add(
@@ -558,14 +558,21 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     expect(s.selectedIds).toEqual(new Set(['pathChild']));
   });
 
-  it('guards a child at exactly the threshold and not the one below it', async () => {
-    const guarded = setup();
-    await click(guarded, PRESS.atThreshold);
-    expect(guarded.selectedIds).toEqual(new Set(['edge']));
+  it('leaves a child that only ALMOST fills its parent on one click', async () => {
+    // A two-unit rim is still the parent's to grab, so the guard stays out of
+    // the way — it is for the perfectly stacked pair and nothing else.
+    const short = setup();
+    await click(short, PRESS.shortChild);
+    expect(short.selectedIds).toEqual(new Set(['shortChild']));
+  });
 
-    const ungurded = setup();
-    await click(ungurded, PRESS.underThreshold);
-    expect(ungurded.selectedIds).toEqual(new Set(['underEdgeChild']));
+  it('leaves a child that swallows its parent on one click', async () => {
+    // It covers every pixel of the parent, which the old ratio rule counted as
+    // full coverage. Covering is not being the same box: the overhang is the
+    // child's own, and the parent is still reachable at its edge.
+    const over = setup();
+    await click(over, PRESS.overChild);
+    expect(over.selectedIds).toEqual(new Set(['overChild']));
   });
 
   it('evaluates the hit child alone, not a full-size sibling behind it', async () => {

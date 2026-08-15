@@ -83,18 +83,6 @@ export const LOD_MIN_LABEL = 0.2;
 // Interaction
 export const MIN_SIZE = 1;
 export const MIN_DRAG_THRESHOLD = 1;
-/**
- * How much of its direct parent's transform box a directly hit child must cover
- * before entering it needs a double click instead of a single one.
- *
- * Drilling in with one click is the default and stays the default; at this much
- * coverage there is effectively no exposed parent surface left to grab, so a
- * single click can no longer address both. Structural coverage only — see
- * `transformBoxCoverage` — so a transparent child guards exactly as an opaque
- * one does. THE one place the ratio is stated: click, selection-box click and
- * instance-layer resolution all read it through `resolveGuardedBodyTarget`.
- */
-export const PARENT_ENTRY_COVERAGE_THRESHOLD = 0.99;
 export const FRAME_ENTER_DELAY = 40;
 export { DROP_OVERLAP_THRESHOLD } from '@repo/engine/geometry';
 
