@@ -1397,6 +1397,39 @@ describe('CreationHandler — shape click creation', () => {
     },
   );
 
+  it('keeps click placement discrete independently of the drag interaction config', async () => {
+    const nodeFactory: typeof createNode = (type, init, options = {}) =>
+      type === 'rect'
+        ? createNode('section', init)
+        : createNode(type, init, options);
+    const h = makeHarness({ nodeFactory });
+    const sibling = {
+      ...createNode('rect', {
+        transform: {
+          x: 390,
+          y: 290,
+          width: 20,
+          height: 20,
+          rotation: 0,
+        },
+      }),
+      id: 'overlapping-sibling',
+    };
+    h.graph.addNode(sibling);
+    h.setTool('shapes', 'rect');
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(400, 300), canvas);
+    await h.handler.onPointerUp(up(400, 300), canvas);
+
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.id !== sibling.id,
+    )!;
+    expect(created.type).toBe('section');
+    expect(h.graph.getNode(sibling.id)?.parentId).toBeNull();
+    expect(h.graph.getChildren(created.id)).toEqual([]);
+  });
+
   it('click-creates a frame at the exact sampled remembered size', async () => {
     const h = makeHarness();
     h.setTool('frame');
