@@ -1,19 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Plus } from '@repo/ui-kit/icons';
-import { DragProvider } from '@repo/ui-kit/list/drag';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { generateId } from '@repo/shared';
-import {
-  useVariableSets,
-  useVariableActions,
-  useSetStatuses,
-} from '@/features/editor/core/variables';
-import { SetRow } from '../../shared/components/SetRow';
-import { TokenSetFolderRow } from '../../shared/components/TokenSetFolderRow';
-import { DraggableRow } from '@/shared/components/DraggableRow';
-import { useNotifiedAction, useTokenSetTree } from '../../shared/hooks';
+import { useVariableSets, useVariableActions } from '@/features/editor/core/variables';
 import { CreateSetDialog } from '../../shared/components/CreateSetDialog';
+import { TokenSetList } from '../../shared/components/TokenSetList';
+import { runNotifiedAction } from '../../shared/domain/runNotifiedAction';
 
 interface SetsSidebarProps {
   activeSetId: string | null;
@@ -24,22 +17,17 @@ interface SetsSidebarProps {
 
 export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: SetsSidebarProps) {
   const sets = useVariableSets();
-  const setStatuses = useSetStatuses();
-  const { addVariableSet, updateVariableSet, removeVariableSet, setVariableSetStatus } =
-    useVariableActions();
-  const run = useNotifiedAction();
+  const { addVariableSet } = useVariableActions();
   const [isCreating, setIsCreating] = useState(false);
-  const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
 
-  // The cascade order, the `/`-folder tree, collapse state and both reorder
-  // affordances are shared with the basic panel — one derivation, so the two
-  // surfaces cannot show different orders for the same document.
+  // The list itself — cascade order, folder tree, drag reorder, selection,
+  // rename and the status control — is shared with the basic panel, so the two
+  // surfaces cannot render the same document two ways. Only this sidebar's
+  // chrome and its row-menu contents are local.
   const visibleSetIds = useMemo(
     () => (searchMatches ? new Set(searchMatches.keys()) : undefined),
     [searchMatches],
   );
-  const { setOrder, visibleNodes, isFolderCollapsed, toggleFolder, drag } =
-    useTokenSetTree({ visibleSetIds });
 
   // Auto-select first set on initial mount only
   useMountEffect(() => {
@@ -58,22 +46,14 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
         [...set.variables].map(([id, variable]) => [id, structuredClone(variable)]),
       ),
     };
-    if (await run('duplicate variable set', () => addVariableSet(newSet))) {
+    if (await runNotifiedAction('duplicate Token Set', () => addVariableSet(newSet))) {
       onActiveSetChange(newSet.id);
     }
   }
 
-  async function handleDelete(setId: string) {
-    if (sets.size <= 1) return;
-    if (!(await run('delete variable set', () => removeVariableSet(setId)))) return;
-    if (activeSetId !== setId) return;
-    const remaining = setOrder.filter((id) => id !== setId);
-    onActiveSetChange(remaining[0] ?? null);
-  }
-
   async function handleConfirmCreate(name: string): Promise<boolean> {
     const id = generateId();
-    const created = await run('create variable set', () =>
+    const created = await runNotifiedAction('create Token Set', () =>
       addVariableSet({ id, name, variables: {} }),
     );
     if (!created) return false;
@@ -104,69 +84,30 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
       </div>
 
       <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-0.5">
-        <DragProvider onDragStart={drag.handleDragStart} onDragEnd={drag.handleDragEnd}>
-          {visibleNodes.map((node) => {
-            if (node.kind === 'folder') {
-              return (
-                <TokenSetFolderRow
-                  key={`folder:${node.path}`}
-                  label={node.label}
-                  level={node.level}
-                  collapsed={isFolderCollapsed(node.path)}
-                  onToggle={() => toggleFolder(node.path)}
-                />
-              );
-            }
-            const set = sets.get(node.setId);
-            if (!set) return null;
-            return (
-              <DraggableRow
-                key={set.id}
-                id={set.id}
-                dataAttribute="data-set-id"
-                insertLineBefore={
-                  drag.intent?.type === 'before' && drag.intent.targetId === set.id
-                }
-                insertLineAfter={
-                  drag.intent?.type === 'after' && drag.intent.targetId === set.id
-                }
-              >
-                <SetRow
-                  name={node.label}
-                  level={node.level}
-                  selected={set.id === activeSetId}
-                  isRenaming={renamingSetId === set.id}
-                  onRename={(next) =>
-                    run('rename variable set', () =>
-                      updateVariableSet(set.id, { name: next }),
-                    )
-                  }
-                  onRenameDone={() => setRenamingSetId(null)}
-                  onClick={() => onActiveSetChange(set.id)}
-                  badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}
-                  status={setStatuses.get(set.id)}
-                  onStatusChange={(next) => setVariableSetStatus(set.id, next)}
-                  draggable
-                  // The row menu wraps only the NAME button: a ContextMenu
-                  // nested inside another one's trigger is read as a submenu
-                  // and never opens, which would make the status control's
-                  // own "Reference only" entry unreachable here.
-                  menu={(nameButton) => (
-                    <RenameDuplicateDeleteMenu
-                      className="flex flex-1 min-w-0"
-                      onRename={() => setRenamingSetId(set.id)}
-                      onDuplicate={() => void handleDuplicate(set.id)}
-                      onDelete={() => void handleDelete(set.id)}
-                      disableDelete={sets.size <= 1}
-                    >
-                      {nameButton}
-                    </RenameDuplicateDeleteMenu>
-                  )}
-                />
-              </DraggableRow>
-            );
-          })}
-        </DragProvider>
+        <TokenSetList
+          activeSetId={activeSetId}
+          onSelectSet={onActiveSetChange}
+          onDeleted={(remaining) => onActiveSetChange(remaining[0] ?? null)}
+          visibleSetIds={visibleSetIds}
+          badge={(setId) =>
+            searchMatches ? String(searchMatches.get(setId) ?? 0) : undefined
+          }
+          // The row menu wraps only the NAME button: a ContextMenu nested
+          // inside another one's trigger is read as a submenu and never opens,
+          // which would make the status control's own "Reference only" entry
+          // unreachable here.
+          renderRowMenu={({ setId, setCount, startRename, deleteSet }, nameButton) => (
+              <RenameDuplicateDeleteMenu
+                className="flex flex-1 min-w-0"
+                onRename={startRename}
+                onDuplicate={() => void handleDuplicate(setId)}
+                onDelete={() => void deleteSet()}
+                disableDelete={setCount <= 1}
+            >
+              {nameButton}
+            </RenameDuplicateDeleteMenu>
+          )}
+        />
 
         <CreateSetDialog
           open={isCreating}

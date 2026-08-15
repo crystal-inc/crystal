@@ -321,6 +321,42 @@ describe('Tokens panel — Token type catalog', () => {
     }
   });
 
+  /**
+   * §10.1: "Empty groups remain visible so a new user can discover the
+   * available Token types." A day-zero document has ZERO Token Sets (§5.4), so
+   * that new user is looking at exactly this state.
+   */
+  it('shows the whole catalog on a day-zero document with no Token Sets', async () => {
+    await renderTokensPanel();
+
+    for (const label of REGISTRY_LABELS) {
+      expect(
+        screen.getByRole('button', { name: `Add ${label} token` }),
+      ).toBeTruthy();
+    }
+  });
+
+  it('creates the first Token from a type group, lazily creating Global', async () => {
+    const { user, doc } = await renderTokensPanel();
+
+    await user.click(screen.getByRole('button', { name: 'Add Spacing token' }));
+    await screen.findByRole('dialog');
+    const nameInput = screen.getByLabelText('Name');
+    await user.click(nameInput);
+    await user.keyboard('space.gap');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      const sets = [...doc.variableStore.getSets().values()];
+      expect(sets.map((set) => set.name)).toEqual(['Global']);
+      const found = doc.variableStore.getVariableAtPath(sets[0]!.id, 'space.gap');
+      expect(found.kind).toBe('Found');
+      if (found.kind !== 'Found') return;
+      expect(doc.variableStore.getVariable(found.variableId)?.type).toBe('spacing');
+    });
+    expect(doc.undo.undoStackLength).toBe(1);
+  });
+
   it('seeds the create form with the group whose action was used', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
 
