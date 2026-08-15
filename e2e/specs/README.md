@@ -203,6 +203,12 @@ Background and failure-reading:
 | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CMP-EDIT-001 — instance descendants keep allowed overrides across variants and reset by exact subtree` | instance menus appear only on instance roots and descendants; descendant transform and auto-layout fields are disabled while clip content remains editable; a descendant name override follows the same logical path across a variant switch; exact, subtree, and root resets clear only their documented scopes |
 
+### Entry — how far one click goes
+
+| test                                                                                                    | what it checks                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CMP-ENTER-001 — a logical child filling its instance needs a completed double click to enter`          | a layer that covers its instance leaves no instance surface to click, so one click takes the instance and only the second completed click hands over the layer inside it |
+
 ### Rendering — what is actually on the canvas
 
 Everything above reads the inspector, which describes the model. These sample

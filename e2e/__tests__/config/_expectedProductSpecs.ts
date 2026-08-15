@@ -30,6 +30,7 @@ export const HELD_FRAME_CAPTURE_SPEC =
 
 export const COMPONENT_OVERRIDE_SPECS = [
   'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',
+  'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts',
   'specs/editor/components/instance-property-overrides/instance-property-overrides.collections.e2e.ts',
   'specs/editor/components/instance-property-overrides/instance-property-overrides.lifecycle.e2e.ts',
   'specs/editor/components/instance-property-overrides/instance-property-overrides.presence.e2e.ts',
