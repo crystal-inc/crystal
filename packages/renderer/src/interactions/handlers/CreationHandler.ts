@@ -73,32 +73,7 @@ interface DiscreteCreateOptions {
   returnToMove: boolean;
 }
 
-/**
- * How a creation pointer sequence ended, which is what decides the affordances
- * the settled node earns afterwards.
- *
- * Three states rather than a boolean because Escape sits BETWEEN the other two:
- * it finishes the creation — a text box goes on to open its editor — while
- * deliberately keeping the tool, so the user can draw another. The remaining
- * combination, handing the tool back without having finished, has no meaning.
- *
- * `aborted` is the pointer being taken away: a lost capture, a window blur, a
- * hidden page, a reset. The node itself is already in the document by then and
- * stays, but nothing that belongs to FINISHING may fire — least of all opening
- * an editor into a box the user never released.
- */
-type CreationSettlement = 'released' | 'escaped' | 'aborted';
-
 interface CreationFinishOptions {
-  settlement: CreationSettlement;
-}
-
-/**
- * What the DISCRETE (below-threshold click) paths need. They authored nothing,
- * and a cancelled sequence never reaches them, so the only question left for
- * them is the narrow one they have always asked.
- */
-interface DiscreteFinishOptions {
   returnToMove: boolean;
 }
 
@@ -299,11 +274,16 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): Promise<void> {
-    // Every cancellation reason reaches here as a normalized `pointercancel`
-    // (see BaseInputHandler.onCancel), so this one read covers a lost capture,
-    // a blurred window, a hidden page and a reset alike.
+    // A cancellation settles exactly as Escape does: the node is already in the
+    // document and stays, and a text box goes on to open its editor. The one
+    // thing it does NOT do is hand the tool back — that belongs to finishing a
+    // stroke on purpose, and the pointer here was taken away.
+    //
+    // Every cancellation reason arrives as a normalized `pointercancel` (see
+    // BaseInputHandler.onCancel), so this one read covers a lost capture, a
+    // blurred window, a hidden page and a reset alike.
     return this.finishPointerSequence(event, canvas, {
-      settlement: event.type === 'pointercancel' ? 'aborted' : 'released',
+      returnToMove: event.type !== 'pointercancel',
     });
   }
 
@@ -312,7 +292,7 @@ export class CreationHandler extends BaseInputHandler {
       handled: true,
       releasePointer: true,
       task: this.finishPointerSequence(pointerEvent, canvas, {
-        settlement: 'escaped',
+        returnToMove: false,
       }),
     };
   }
@@ -320,12 +300,8 @@ export class CreationHandler extends BaseInputHandler {
   private async finishPointerSequence(
     event: PointerEvent,
     _canvas: HTMLCanvasElement,
-    { settlement }: CreationFinishOptions,
+    { returnToMove }: CreationFinishOptions,
   ): Promise<void> {
-    // Below the threshold nothing was authored, so the discrete paths below only
-    // ever run for a real release or an Escape — they keep asking the narrower
-    // question they have always asked.
-    const returnToMove = settlement === 'released';
     const config = this.config;
     devTrace('creation.pointer-up', () => ({
       interactionId: this.interactionId,
@@ -347,7 +323,7 @@ export class CreationHandler extends BaseInputHandler {
 
     if (this.authoredCreation !== null) {
       await this.finishAuthoredCreation({
-        settlement,
+        returnToMove,
         creationProperties,
       });
       return;
@@ -557,7 +533,7 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private async finishAuthoredCreation({
-    settlement,
+    returnToMove,
     creationProperties,
   }: CreationFinishOptions & {
     creationProperties?: TextCreationProperties;
@@ -613,10 +589,7 @@ export class CreationHandler extends BaseInputHandler {
       gesture.cancel();
     }
     if (interactionGeneration !== this.interactionGeneration) return;
-    // The node is settled by this point either way. What follows belongs to
-    // FINISHING the creation, and an aborted sequence finished nothing.
-    if (settlement === 'aborted') return;
-    if (settlement === 'released') state.setActiveTool('move');
+    if (returnToMove) state.setActiveTool('move');
     if (textEditable && state.getGraph() === graph) {
       this.context.textEditing?.enterEditing(nodeId, creationProperties);
     }
@@ -751,7 +724,7 @@ export class CreationHandler extends BaseInputHandler {
       StandardDirectCreationInteraction,
       { kind: 'viewport-box' }
     >,
-    finishOptions: DiscreteFinishOptions,
+    finishOptions: CreationFinishOptions,
   ): Promise<void> {
     const interactionId = this.interactionId;
     const view = this.context.canvas.ownerDocument.defaultView;
@@ -808,7 +781,7 @@ export class CreationHandler extends BaseInputHandler {
       StandardDirectCreationInteraction,
       { kind: 'linear-segment' }
     >,
-    finishOptions: DiscreteFinishOptions,
+    finishOptions: CreationFinishOptions,
   ): Promise<void> {
     const interactionId = this.interactionId;
     const { width, height } = interaction.click.size;
@@ -834,7 +807,7 @@ export class CreationHandler extends BaseInputHandler {
 
   /** Text-tool click-to-create: an auto-both text node at the click point. */
   private async clickCreateText(
-    finishOptions: DiscreteFinishOptions,
+    finishOptions: CreationFinishOptions,
   ): Promise<void> {
     const config = this.config;
     if (!config || config.interaction.kind !== 'text-box') {
@@ -1022,7 +995,7 @@ export class CreationHandler extends BaseInputHandler {
     if (this.authoredCreation !== null) {
       const session = this.creationPropertySession;
       const task = this.finishAuthoredCreation({
-        settlement: 'aborted',
+        returnToMove: false,
         creationProperties:
           session?.type === 'text' ? session.properties : undefined,
       });

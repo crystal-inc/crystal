@@ -958,7 +958,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.setActiveTool).not.toHaveBeenCalled();
   });
 
-  it('a cancelled text drag settles its node without returning to move or opening the editor', async () => {
+  it('a cancelled text drag settles exactly as Escape does', async () => {
     const h = makeHarness();
     h.setTool('text');
     const canvas = canvasWithRect();
@@ -970,14 +970,16 @@ describe('CreationHandler — authored viewport-box creation', () => {
     await h.handler.onPointerUp(cancel(110, 60), canvas);
 
     // The node crossed the threshold, so it is already in the document and
-    // stays there — that much a cancelled stream still settles.
+    // stays — and the editor opens on it, exactly as Escape would leave it.
     expect(h.graph.getNode(authored.id)).toBeDefined();
     expect(h.localScene.isEmpty()).toBe(true);
-    // Everything that belongs to FINISHING the gesture must not fire. Opening
-    // the editor is the sharp one: the pointer was taken away, and the user is
-    // left typing into a box they never released.
+    expect(h.enterEditing).toHaveBeenCalledWith(
+      authored.id,
+      DEFAULT_TEXT_CREATION_PROPERTIES,
+    );
+    // Only handing the tool back is withheld: that belongs to finishing a
+    // stroke on purpose, and this pointer was taken away.
     expect(h.setActiveTool).not.toHaveBeenCalled();
-    expect(h.enterEditing).not.toHaveBeenCalled();
   });
 
   it('a plain rectangle click commits a centered dynamic box', async () => {
