@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type { VariableId, VariableType } from '@repo/engine/variables';
 import { useVariableActions } from '@/features/editor/core/variables';
 import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
-import { useNotifiedAction } from './useNotifiedAction';
+import { runNotifiedAction } from '../domain/runNotifiedAction';
 
 /**
  * Cohesive "variable list actions" unit scoped to an active set. Bundles the
@@ -36,7 +36,6 @@ export function useVariableListActions(activeSetId: string | null) {
   } = useVariableActions();
 
   const { confirm, element: confirmDialog } = useConfirmDialog();
-  const runAction = useNotifiedAction();
 
   // Open the CREATE modal for `type`, anchored near the trigger (if provided).
   const startCreate = useCallback((type: VariableType, at?: ModalAnchor) => {
@@ -74,47 +73,47 @@ export function useVariableListActions(activeSetId: string | null) {
         destructive: true,
       });
       if (!ok) return;
-      await runAction('delete Token', () => removeVariable(activeSetId, path));
+      await runNotifiedAction('delete Token', () => removeVariable(activeSetId, path));
     },
-    [activeSetId, removeVariable, confirm, runAction],
+    [activeSetId, removeVariable, confirm],
   );
 
   const handleDuplicateVariable = useCallback(
     async (path: string) => {
       if (!activeSetId) return;
-      await runAction('duplicate Token', () => duplicateVariable(activeSetId, path));
+      await runNotifiedAction('duplicate Token', () => duplicateVariable(activeSetId, path));
     },
-    [activeSetId, duplicateVariable, runAction],
+    [activeSetId, duplicateVariable],
   );
 
   const handleMoveVariable = useCallback(
     async (path: string, toSetId: string) => {
       if (!activeSetId) return;
-      await runAction('move Token', () =>
+      await runNotifiedAction('move Token', () =>
         moveVariableToSet(activeSetId, path, toSetId),
       );
     },
-    [activeSetId, moveVariableToSet, runAction],
+    [activeSetId, moveVariableToSet],
   );
 
   const handleRenameGroup = useCallback(
     async (oldPath: string, newPath: string): Promise<boolean> => {
       if (!activeSetId) return false;
-      return runAction('rename Token group', () => (
+      return runNotifiedAction('rename Token group', () => (
         renameVariableGroup(activeSetId, oldPath, newPath)
       ));
     },
-    [activeSetId, renameVariableGroup, runAction],
+    [activeSetId, renameVariableGroup],
   );
 
   const handleDuplicateGroup = useCallback(
     async (prefix: string): Promise<boolean> => {
       if (!activeSetId) return false;
-      return runAction('duplicate Token group', () => (
+      return runNotifiedAction('duplicate Token group', () => (
         duplicateVariableGroup(activeSetId, prefix)
       ));
     },
-    [activeSetId, duplicateVariableGroup, runAction],
+    [activeSetId, duplicateVariableGroup],
   );
 
   const handleDeleteGroup = useCallback(
@@ -122,14 +121,14 @@ export function useVariableListActions(activeSetId: string | null) {
       if (!activeSetId) return;
       const ok = await confirm({
         title: 'Delete group',
-        message: `Delete group "${prefix}" and every variable under it?`,
+        message: `Delete group "${prefix}" and every Token under it?`,
         confirmLabel: 'Delete group',
         destructive: true,
       });
       if (!ok) return;
-      await runAction('delete Token group', () => deleteVariableGroup(activeSetId, prefix));
+      await runNotifiedAction('delete Token group', () => deleteVariableGroup(activeSetId, prefix));
     },
-    [activeSetId, deleteVariableGroup, confirm, runAction],
+    [activeSetId, deleteVariableGroup, confirm],
   );
 
   return {

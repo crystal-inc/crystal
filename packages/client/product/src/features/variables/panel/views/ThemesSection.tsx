@@ -10,7 +10,7 @@ import {
   useVariableActions,
 } from '@/features/editor/core/variables';
 import { ManageModesModal } from '@/features/variables/modes/components/ManageModesModal';
-import { useNotifiedAction } from '../../shared/hooks';
+import { runNotifiedAction } from '../../shared/domain/runNotifiedAction';
 
 /** Sentinel for "this Theme Group has no active Theme". */
 const NO_THEME = '';
@@ -29,7 +29,6 @@ export function ThemesSection() {
   const activeThemes = useActiveThemes();
   const { selectTheme, unselectTheme, renameThemeGroup, deleteThemeGroup } =
     useVariableActions();
-  const run = useNotifiedAction();
   const [manageOpen, setManageOpen] = useState(false);
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
 
@@ -69,7 +68,7 @@ export function ThemesSection() {
                 name={group.name}
                 onCommit={async (next) => {
                   if (next && next !== group.name) {
-                    await run('rename theme group', () =>
+                    await runNotifiedAction('rename theme group', () =>
                       renameThemeGroup(group.id, next),
                     );
                   }
@@ -101,7 +100,7 @@ export function ThemesSection() {
                   <ContextMenu.Item
                     destructive
                     onSelect={() =>
-                      void run('delete theme group', () =>
+                      void runNotifiedAction('delete theme group', () =>
                         deleteThemeGroup(group.id),
                       )
                     }
@@ -114,7 +113,7 @@ export function ThemesSection() {
               <Select
                 value={activeThemes.get(group.id) ?? NO_THEME}
                 onChange={(next) =>
-                  void run('switch theme', () =>
+                  void runNotifiedAction('switch theme', () =>
                     next === NO_THEME
                       ? unselectTheme(group.id)
                       : selectTheme(group.id, next),

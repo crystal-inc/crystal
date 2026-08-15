@@ -72,6 +72,9 @@ interface VariableListProps {
 const INDENT_BASE = 12;
 const INDENT_STEP = 12;
 
+/** Stable empty map for the no-Set state, so `TreeRows` never sees `undefined`. */
+const EMPTY_VARIABLES: ReadonlyMap<VariableId, Variable> = new Map();
+
 export function VariableList({
   setId,
   onEditVariable,
@@ -151,28 +154,11 @@ export function VariableList({
     });
   }, []);
 
-  if (!setId || !set) {
-    return (
-      <div className="flex flex-col items-center justify-center flex-1 gap-2 text-label text-[var(--foreground-muted)]">
-        <span>No Token Sets</span>
-        {!hideEmptyStateAdd && onCreateVariable && (
-          <button
-            type="button"
-            onClick={(event) =>
-              onCreateVariable(
-                DEFAULT_CREATE_TOKEN_TYPE,
-                anchorBesideTrigger(event.currentTarget),
-              )
-            }
-            className="flex items-center gap-1 px-3 py-1.5 hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
-          >
-            <Plus size={12} />
-            Add Token
-          </button>
-        )}
-      </div>
-    );
-  }
+  // NOTE: no early return for "there is no Set yet". Spec §10.1 keeps empty
+  // groups visible "so a new user can discover the available Token types", and
+  // a day-zero document (§5.4) has ZERO Sets — that new user is looking at
+  // exactly this state. Each group's `+` still creates: saving the first Token
+  // with no Set selected lazily creates `Global` in the same workspace action.
 
   // Registry order throughout — an empty group keeps its registry POSITION
   // rather than being swept to the end, so the catalog reads the same however
@@ -210,7 +196,9 @@ export function VariableList({
   if (visibleTypes.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-2">
-        <span className="text-label text-[var(--foreground-muted)]">No Tokens in this Set</span>
+        <span className="text-label text-[var(--foreground-muted)]">
+          {set ? 'No Tokens in this Set' : 'No Token Sets yet'}
+        </span>
         {!hideEmptyStateAdd && (
           <button
             type="button"
@@ -238,12 +226,12 @@ export function VariableList({
         const collapsed = collapsedTypes.has(type);
 
         const rows =
-          tree.length > 0 ? (
+          setId !== null && tree.length > 0 ? (
             <TreeRows
               setId={setId}
               type={type}
               nodes={tree}
-              allPaths={set.variables}
+              allPaths={set?.variables ?? EMPTY_VARIABLES}
               collapsedFolders={collapsedFolders}
               onToggleFolder={toggleFolder}
               onEditVariable={onEditVariable}
