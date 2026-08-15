@@ -25,6 +25,14 @@ import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { fakeTeamId, fakeUserId } from '../../workspace-catalog/_fakeCatalog';
 
+const FAKE_TEAM = {
+  id: fakeTeamId,
+  name: 'Default',
+  createdBy: fakeUserId,
+  createdAt: 1,
+  updatedAt: 1,
+};
+
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
     <h1>{`Editor ${workspaceId}`}</h1>
@@ -129,13 +137,9 @@ function createStatefulCatalog(options: {
       subscribe: vi.fn(() => () => undefined),
     },
     getLocalIdentity: vi.fn(async () => ({ userId: fakeUserId })),
-    getCurrentTeam: vi.fn(async () => ({
-      id: fakeTeamId,
-      name: 'Default',
-      createdBy: fakeUserId,
-      createdAt: 1,
-      updatedAt: 1,
-    })),
+    getCurrentTeam: vi.fn(async () => FAKE_TEAM),
+    listTeams: vi.fn(async () => [FAKE_TEAM]),
+    setCurrentTeam: vi.fn(async () => ({ ok: true as const, team: FAKE_TEAM })),
     listProjects: vi.fn(async (teamId) =>
       projects.filter((item) => item.teamId === teamId),
     ),

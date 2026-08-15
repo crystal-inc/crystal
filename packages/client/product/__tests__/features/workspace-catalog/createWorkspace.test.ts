@@ -37,6 +37,8 @@ function makeCatalog() {
     previews: {} as WorkspaceCatalog['previews'],
     getLocalIdentity: vi.fn(async () => identity),
     getCurrentTeam: vi.fn(async () => team),
+    listTeams: vi.fn(async () => [team]),
+    setCurrentTeam: vi.fn(async () => ({ ok: true as const, team })),
     listProjects: vi.fn(async (): Promise<readonly Project[]> => []),
     listWorkspaces: vi.fn(async (): Promise<readonly WorkspaceSummary[]> => []),
     createProject: vi.fn(),
