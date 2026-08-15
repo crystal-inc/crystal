@@ -40,6 +40,12 @@ import { captureCanvasEvidence } from './visual/captureCanvasEvidence.ts';
 
 const CANVAS_VISIBLE_RECT_NAME = 'E2E canvas visible rect';
 const CENTER_SAMPLE_POINT = Object.freeze({ x: 0.5, y: 0.5 });
+/**
+ * Screen px below which a held creation's reported box is treated as the
+ * not-yet-projected threshold box rather than real geometry — see
+ * {@link effectiveHeldCreationBounds}. Small enough that any deliberate drag
+ * clears it immediately, and it bounds the origin drift too.
+ */
 const HELD_CREATION_MIRROR_MAX_EDGE = 4;
 
 function samplePoint(value: CanvasSamplePoint | undefined): CanvasSamplePoint {
@@ -77,6 +83,22 @@ async function sampleNativeRendererPixel(
   return await browser.glazeSampleRendererPixel(x, y);
 }
 
+/**
+ * Where to sample a node that is being CREATED under a held pointer.
+ *
+ * While the drag is held the node's live geometry travels through presence, not
+ * the document, so the accessibility mirror can still describe the node at the
+ * threshold box it was authored at — a few pixels. Sampling that box reads a
+ * sliver instead of the shape the user is dragging out, so when the reported
+ * box is still that small AND still sitting at the pointer's origin, the
+ * pointer's own rect is used instead.
+ *
+ * THE COST, stated plainly: a real regression that left an authored node pinned
+ * at threshold size looks exactly like the condition this substitutes for, so
+ * this path would sample the drag rect and find the right pixels anyway. Pixel
+ * assertions taken through a held creation cannot catch that; a spec that wants
+ * to is asserting the node's BOUNDS, not its colour.
+ */
 function effectiveHeldCreationBounds(authored: Rect, held: Rect | null): Rect {
   if (held === null) return authored;
   const startsAtHeldOrigin =
@@ -268,8 +290,20 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
     options?: { at?: CanvasSamplePoint; padding?: number },
   ): Promise<CanvasPixel>;
   /**
-   * The dominant rendered background colour of the visible canvas. The optional
-   * point remains accepted for compatibility with existing callers.
+   * The rendered background colour of the visible canvas.
+   *
+   * HOW IT ARRIVES AT THAT COLOUR DIFFERS BY PROFILE, and a caller has to know
+   * which it is getting. Where the harness reads a SCREENSHOT it takes the
+   * DOMINANT colour of the visible rect and ignores `at` — the canvas paints a
+   * dot grid, so a single-pixel read is one dot away from the wrong answer.
+   * Where it samples the native renderer directly it reads the one point `at`
+   * names (centre by default), because that path has no screenshot to take a
+   * majority over.
+   *
+   * The two agree for the thing this is FOR — an empty stretch of canvas, whose
+   * dominant colour is its background — and stop agreeing the moment a caller
+   * points it at content. For a colour at a specific place, use `nodePixel`,
+   * which honours `at` on every profile.
    */
   canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel>;
 }
