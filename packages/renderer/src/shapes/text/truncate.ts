@@ -1,6 +1,7 @@
 import type { LayoutLine, LayoutOptions, LayoutRun } from './types';
 import { applyTextCase, computeGlyphAdvances, getMeasureContext, measureRunWidth } from './measure';
 import { buildCanvasFontString } from './fontString';
+import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
 
 const ELLIPSIS = '\u2026';
 
@@ -18,6 +19,7 @@ export function applyTruncation(
   lines: LayoutLine[],
   options: LayoutOptions,
   lineAvailableWidth: (line: LayoutLine) => number,
+  environment?: GeometryProjectionEnvironment,
 ): { lines: LayoutLine[]; truncated: boolean } {
   if (options.textTruncation !== 'ending') {
     return { lines, truncated: false };
@@ -33,7 +35,11 @@ export function applyTruncation(
   const last = sliced[lastIdx];
   if (!last) return { lines: sliced, truncated: true };
 
-  const ellipsized = ellipsizeLine(last, lineAvailableWidth(last));
+  const ellipsized = ellipsizeLine(
+    last,
+    lineAvailableWidth(last),
+    environment,
+  );
   sliced[lastIdx] = ellipsized;
   return { lines: sliced, truncated: true };
 }
@@ -82,11 +88,15 @@ interface PendingRun {
  * of the truncated source slice so caret positions near the ellipsis land at
  * the last valid source code unit.
  */
-function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
+function ellipsizeLine(
+  line: LayoutLine,
+  availableWidth: number,
+  environment?: GeometryProjectionEnvironment,
+): LayoutLine {
   if (line.runs.length === 0) {
     return { ...line, isTruncated: true };
   }
-  const ctx = getMeasureContext();
+  const ctx = environment?.createMeasureContext() ?? getMeasureContext();
   // Build pending state: every source run starts with all its graphemes kept.
   const pending: PendingRun[] = line.runs.map((source) => ({
     source,
@@ -113,7 +123,12 @@ function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
       const text = sliceTransformed(run, p.keptGraphemes);
       ctx.font = buildCanvasFontString(run);
       const transformed = applyTextCase(text, run.textCase);
-      w += measureRunWidth(ctx, transformed, run.letterSpacing);
+      w += measureRunWidth(
+        ctx,
+        transformed,
+        run.letterSpacing,
+        environment?.segmentGraphemes,
+      );
       if (extraOnLast && i === rs.length - 1 && extra.length > 0) {
         // Ellipsis is measured against the last run's marks (its tail
         // becomes the ellipsis attachment point). When the run still has a
@@ -123,7 +138,12 @@ function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
         // appended ellipsis. Omitting it under-measured the line by one
         // letterSpacing, so the fit-loop stopped a grapheme too early and the
         // result overflowed the box whenever letter-spacing was non-zero.
-        w += measureRunWidth(ctx, extra, run.letterSpacing);
+        w += measureRunWidth(
+          ctx,
+          extra,
+          run.letterSpacing,
+          environment?.segmentGraphemes,
+        );
         if (p.keptGraphemes > 0) w += run.letterSpacing;
       }
     }
@@ -150,7 +170,7 @@ function ellipsizeLine(line: LayoutLine, availableWidth: number): LayoutLine {
   for (let i = 0; i < pending.length; i++) {
     const { source, keptGraphemes } = pending[i]!;
     const isLast = i === lastPendingIdx;
-    runs.push(rebuildRun(source, keptGraphemes, isLast));
+    runs.push(rebuildRun(source, keptGraphemes, isLast, environment));
   }
 
   const totalInlineSize = runs.reduce((sum, r) => sum + r.inlineSize, 0);
@@ -181,6 +201,7 @@ function rebuildRun(
   source: LayoutRun,
   keptGraphemes: number,
   appendEllipsis: boolean,
+  environment?: GeometryProjectionEnvironment,
 ): LayoutRun {
   // Derive the transformed-text slice + corresponding source-text slice from
   // the kept-grapheme count. Both slices use the source's grapheme maps as
@@ -205,12 +226,13 @@ function rebuildRun(
   // Recompute per-grapheme advances against the FINAL text via the shared
   // metrics walk (same source wrap.ts's buildRunsFromGlyphs uses, so ellipsis
   // geometry stays in lockstep with the laid-out runs).
-  const ctx = getMeasureContext();
+  const ctx = environment?.createMeasureContext() ?? getMeasureContext();
   ctx.font = buildCanvasFontString(source);
   const { graphemeStarts, glyphAdvances, inlineSize } = computeGlyphAdvances(
     ctx,
     finalText,
     source.letterSpacing,
+    environment?.segmentGraphemes,
   );
 
   // graphemeToSourceCodeUnit for the kept graphemes: take a prefix of the

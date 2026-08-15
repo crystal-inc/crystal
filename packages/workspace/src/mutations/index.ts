@@ -8,3 +8,7 @@ export {
   type WorkspaceCommandResult,
 } from './WorkspaceActionRunner';
 export type { WorkspaceMutationContext } from './WorkspaceMutationContext';
+export type {
+  WorkspaceActionRollbackHandler,
+  WorkspaceActionScope,
+} from './WorkspaceActionScope';

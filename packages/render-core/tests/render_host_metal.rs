@@ -3,7 +3,9 @@
 //! device is available (mirrors `golden_metal`'s behavior) so headless CI stays
 //! green. Grown further in Task 7 (the on-screen present loop).
 
-use render_core::native_api::{BuiltTarget, HostConfig, HostDead, OffscreenTarget, RenderHost};
+use render_core::native_api::{
+    BuiltTarget, HostConfig, HostDead, OffscreenTarget, RenderDrivePolicy, RenderHost,
+};
 use render_core::platform::metal;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -117,6 +119,7 @@ fn spawn_offscreen_host() -> Option<RenderHost> {
             viewport: viewport(SIZE as f32, SIZE as f32),
             budget: None,
             frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
         },
     )
     .ok()
@@ -179,6 +182,7 @@ fn host_retries_first_frame_after_a_missing_drawable() {
             viewport: viewport(SIZE as f32, SIZE as f32),
             budget: None,
             frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
         },
     ) else {
         eprintln!("host_retries_first_frame_after_a_missing_drawable: no Metal device; skipping");
@@ -209,6 +213,7 @@ fn spawn_failure_reports_error() {
             viewport: viewport(64.0, 64.0),
             budget: None,
             frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
         },
     );
     assert!(err.is_err());

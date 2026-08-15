@@ -8,7 +8,13 @@ mod r#loop;
 mod messages;
 
 pub use frame_target::{FrameTarget, OffscreenTarget};
-pub use host::{BuiltTarget, ExportTicket, HostConfig, HostDead, RenderHost, ResizeFn, SpawnError};
+pub use host::{
+    BuiltTarget, ExportTicket, HostConfig, HostDead, RenderDrivePolicy, RenderHost,
+    RenderHostCancellation, RenderSettleError, RenderSettleEvidence, RenderSettleStatus, ResizeFn,
+    SpawnError,
+};
+#[cfg(feature = "test-seams")]
+pub use host::RegistrationAckGate;
 pub use messages::{PdfExport, PdfExportOutcome};
 
 #[cfg(test)]
@@ -396,6 +402,7 @@ mod metal_tests {
                 viewport: viewport(HOST_SIZE as f32, HOST_SIZE as f32),
                 budget: None,
                 frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Autonomous,
             },
         )
         .ok()
@@ -422,6 +429,14 @@ mod metal_tests {
                 screen,
                 viewport(HOST_SIZE as f32, HOST_SIZE as f32),
             );
+            let control = Arc::new(host::RenderHostControl {
+                state: std::sync::Mutex::new(host::RenderHostControlState {
+                    cancel_requested: false,
+                    active_work: 0,
+                    thread_alive: true,
+                }),
+                work_finished: std::sync::Condvar::new(),
+            });
             ready_tx.send(true).expect("test observes render state");
             start_rx.recv().expect("test starts the loop");
             run_thread(
@@ -433,7 +448,10 @@ mod metal_tests {
                 }),
                 Box::new(metal::offscreen_surface),
                 0.1,
+                RenderDrivePolicy::Autonomous,
+                None,
                 rx,
+                control,
             );
         });
         if ready_rx.recv() != Ok(true) {

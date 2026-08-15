@@ -716,6 +716,141 @@ pub fn host_platform() -> &'static str {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[derive(Clone, Copy)]
+    enum RegistrationCase {
+        Font,
+        EncodedAsset,
+        Rgba,
+    }
+
+    #[cfg(target_os = "macos")]
+    fn spawn_gated_registration(
+        kind: RegistrationCase,
+        host: Arc<Mutex<Option<RenderHost>>>,
+        id: u32,
+    ) -> std::thread::JoinHandle<Result<(), String>> {
+        std::thread::spawn(move || {
+            tauri::async_runtime::block_on(async move {
+                match kind {
+                    RegistrationCase::Font => {
+                        register_font_on_host(
+                            host,
+                            id,
+                            include_bytes!(
+                                "../../../../packages/render-core/src/text/text_fonts/Inter-Regular.ttf"
+                            )
+                            .to_vec(),
+                            400,
+                            0,
+                            0,
+                        )
+                        .await
+                    }
+                    RegistrationCase::EncodedAsset => {
+                        register_asset_on_host(host, id, vec![137, 80, 78, 71]).await
+                    }
+                    RegistrationCase::Rgba => {
+                        register_asset_rgba_on_host(host, id, vec![255, 0, 0, 255], 1, 1).await
+                    }
+                }
+            })
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn finishes_within<T>(
+        handle: &std::thread::JoinHandle<T>,
+        timeout: std::time::Duration,
+    ) -> bool {
+        let deadline = std::time::Instant::now() + timeout;
+        while std::time::Instant::now() < deadline {
+            if handle.is_finished() {
+                return true;
+            }
+            std::thread::yield_now();
+        }
+        handle.is_finished()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn registration_command_waits_for_real_render_thread_ack_and_propagates_death(
+        kind: RegistrationCase,
+    ) {
+        use render_core::native_api::{
+            HostConfig, OffscreenTarget, RegistrationAckGate, RenderDrivePolicy,
+        };
+        use render_core::render::Viewport;
+        use std::time::Duration;
+
+        let gate = RegistrationAckGate::default();
+        let host = RenderHost::spawn_with_registration_ack_gate(
+            || OffscreenTarget::build_metal(1, 1),
+            HostConfig {
+                viewport: Viewport {
+                    scale: 1.0,
+                    dpr: 1.0,
+                    surface_w: 1.0,
+                    surface_h: 1.0,
+                    ..Viewport::default()
+                },
+                budget: None,
+                frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Explicit,
+            },
+            gate.clone(),
+        )
+        .expect("real Metal render host");
+        let host = Arc::new(Mutex::new(Some(host)));
+
+        let acknowledged = spawn_gated_registration(kind, Arc::clone(&host), 1);
+        assert!(gate.wait_until_entered(1, Duration::from_secs(5)));
+        let acknowledged_early = finishes_within(&acknowledged, Duration::from_millis(100));
+        gate.release_next();
+        let acknowledged_result = acknowledged.join().unwrap();
+        assert!(
+            !acknowledged_early,
+            "visible command returned before render-thread acknowledgement"
+        );
+        assert_eq!(acknowledged_result, Ok(()));
+
+        let dead = spawn_gated_registration(kind, Arc::clone(&host), 2);
+        assert!(gate.wait_until_entered(2, Duration::from_secs(5)));
+        let dead_early = finishes_within(&dead, Duration::from_millis(100));
+        gate.panic_next();
+        let dead_result = dead.join().unwrap();
+        assert!(!dead_early);
+        assert_eq!(dead_result, Err("host dead".to_owned()));
+
+        if let Some(mut host) = host.lock().unwrap_or_else(|error| error.into_inner()).take() {
+            host.shutdown();
+        };
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn register_font_waits_for_real_render_thread_ack_and_propagates_host_dead() {
+        registration_command_waits_for_real_render_thread_ack_and_propagates_death(
+            RegistrationCase::Font,
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn register_encoded_asset_waits_for_real_render_thread_ack_and_propagates_host_dead() {
+        registration_command_waits_for_real_render_thread_ack_and_propagates_death(
+            RegistrationCase::EncodedAsset,
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn register_rgba_waits_for_real_render_thread_ack_and_propagates_host_dead() {
+        registration_command_waits_for_real_render_thread_ack_and_propagates_death(
+            RegistrationCase::Rgba,
+        );
+    }
+
     fn toolbar_rect(role: ToolbarGlassRole, x: f64) -> ToolbarGlassRect {
         ToolbarGlassRect {
             role,

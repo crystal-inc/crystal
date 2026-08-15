@@ -22,4 +22,15 @@ describe('AtomicError', () => {
     expect(err.message).toContain('string-cause');
     expect(err.message).not.toContain('rolled back');
   });
+
+  it('snapshots cleanup failures as immutable diagnostic evidence', () => {
+    const cleanupFailure = new Error('rollback hook failed');
+    const cleanupErrors = [cleanupFailure];
+    const err = new AtomicError('X', new Error('primary'), false, cleanupErrors);
+
+    cleanupErrors.length = 0;
+
+    expect(err.cleanupErrors).toEqual([cleanupFailure]);
+    expect(Object.isFrozen(err.cleanupErrors)).toBe(true);
+  });
 });

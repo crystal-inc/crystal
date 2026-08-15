@@ -25,7 +25,10 @@
     "precheck-types": "bash ../../scripts/ensure-links.sh"
   },
   "dependencies": {
+    "@repo/engine": "workspace:*",
     "@repo/product": "workspace:*",
+    "@repo/render-core": "workspace:*",
+    "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
     "nanoid": "catalog:",
     "react": "catalog:react-19",
@@ -49,6 +52,7 @@
     "eslint": "catalog:eslint-9",
     "eslint-plugin-react-hooks": "catalog:eslint-9",
     "eslint-plugin-react-refresh": "catalog:eslint-9",
+    "fast-check": "catalog:testing",
     "globals": "^17.4.0",
     "jsdom": "catalog:testing",
     "tailwindcss": "catalog:tailwind-4",

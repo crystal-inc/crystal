@@ -66,6 +66,9 @@ export interface ValidatedImmutableContext {
 
 export function validateImmutableContext(
   input: ApplyCandidateOperationsInput,
+  options: { readonly requireLiveSnapshotMatch: boolean } = {
+    requireLiveSnapshotMatch: true,
+  },
 ): ValidatedImmutableContext {
   if (
     !input.resources ||
@@ -129,7 +132,7 @@ export function validateImmutableContext(
 
   const nodeIds = new Set(snapshot.nodes.map(({ id }) => id));
   const nodesById = new Map(snapshot.nodes.map((node) => [node.id, node]));
-  if (snapshot.rootIds.length > 0) {
+  if (options.requireLiveSnapshotMatch && snapshot.rootIds.length > 0) {
     let actual: NativeSceneSnapshotV3;
     try {
       actual = encodeNativeSceneSnapshot(graph, snapshot.rootIds);

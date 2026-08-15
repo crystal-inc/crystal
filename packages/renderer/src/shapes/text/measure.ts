@@ -1,5 +1,6 @@
 import type { LetterSpacingValue, LineHeightValue } from './types';
 import { graphemeBoundaries } from './graphemeBoundaries';
+import type { TextMeasureContext } from '../../geometry-projection/environment';
 
 /**
  * Typographic-default multiplier applied when lineHeight is `{ unit: 'auto' }`.
@@ -68,16 +69,11 @@ export function applyTextCase(text: string, textCase: string): string {
   return text;
 }
 
-interface MeasureContext {
-  font: string;
-  measureText(text: string): { width: number };
-}
-
 /**
  * Estimate text width when no canvas is available (jsdom / SSR). The 0.6
  * coefficient is a reasonable average for proportional fonts at common sizes.
  */
-class EstimatedMeasureContext implements MeasureContext {
+class EstimatedMeasureContext implements TextMeasureContext {
   private _font = '';
   private avgCharWidth = 8;
 
@@ -97,14 +93,14 @@ class EstimatedMeasureContext implements MeasureContext {
 }
 
 let measureCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
-let measureCtx: MeasureContext | null = null;
+let measureCtx: TextMeasureContext | null = null;
 
 /**
  * Lazy-initialized Canvas 2D context used as the text metrics source. Falls
  * back to {@link EstimatedMeasureContext} when neither OffscreenCanvas nor a
  * DOM canvas is available (jsdom without the `canvas` package).
  */
-export function getMeasureContext(): MeasureContext {
+export function getMeasureContext(): TextMeasureContext {
   if (measureCtx) return measureCtx;
   let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
   if (typeof OffscreenCanvas !== 'undefined') {
@@ -138,14 +134,15 @@ export function getMeasureContext(): MeasureContext {
  * the final `inlineSize` baked into each LayoutRun.
  */
 export function measureRunWidth(
-  ctx: MeasureContext,
+  ctx: TextMeasureContext,
   text: string,
   letterSpacing: number,
+  segmentGraphemes?: (text: string) => readonly number[],
 ): number {
   if (text.length === 0) return 0;
   const base = ctx.measureText(text).width;
   if (letterSpacing === 0) return base;
-  const graphemeCount = graphemeBoundaries(text).length;
+  const graphemeCount = graphemeBoundaries(text, segmentGraphemes).length;
   return base + Math.max(0, graphemeCount - 1) * letterSpacing;
 }
 
@@ -164,11 +161,12 @@ export function measureRunWidth(
  * return per-glyph advances directly.
  */
 export function computeGlyphAdvances(
-  ctx: MeasureContext,
+  ctx: TextMeasureContext,
   text: string,
   letterSpacing: number,
+  segmentGraphemes?: (text: string) => readonly number[],
 ): { graphemeStarts: number[]; glyphAdvances: number[]; inlineSize: number } {
-  const graphemeStarts = graphemeBoundaries(text);
+  const graphemeStarts = graphemeBoundaries(text, segmentGraphemes);
   const glyphAdvances: number[] = [];
   let prev = 0;
   let cumWidth = 0;
