@@ -387,7 +387,7 @@ function TreeRows({
               if (wouldCollide) {
                 return {
                   ok: false,
-                  error: `Variables already exist under "${trimmed}"`,
+                  error: `Tokens already exist under "${trimmed}"`,
                 };
               }
               return { ok: true, value: trimmed };

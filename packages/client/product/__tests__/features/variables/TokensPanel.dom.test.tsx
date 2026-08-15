@@ -276,6 +276,44 @@ describe('Tokens panel — Token Sets', () => {
     );
   });
 
+  /**
+   * Deleting a Set the user is not looking at must not move them: only the
+   * ACTIVE Set's removal re-points the selection.
+   */
+  it('keeps the selected Set when a different Set is deleted', async () => {
+    // Three Sets, with the LAST one selected: deleting the first must not
+    // re-point the selection at the new first Set.
+    const { user, doc } = await renderTokensPanel({
+      setup: (workspace) => {
+        seedTwoSets(workspace);
+        workspace.variableStore.addSet({
+          id: 'semantic',
+          name: 'semantic',
+          variables: {},
+        });
+        setTestVariable(workspace.variableStore, 'semantic', 'ui.accent', {
+          name: 'ui.accent',
+          type: 'color',
+          value: { type: 'color', source: '#00ff00ff' },
+        });
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: /^semantic$/ }));
+    expect(await screen.findByRole('button', { name: /^accent/ })).toBeTruthy();
+
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByRole('button', { name: /^primitives$/ }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+
+    await waitFor(() => expect(doc.variableStore.getSet('core')).toBeUndefined());
+    // Still on `semantic`, so its Token is still the one listed.
+    expect(screen.getByRole('button', { name: /^accent/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^gap/ })).toBeNull();
+  });
+
   it('creates a Token Set from the section action', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seedTwoSets });
 

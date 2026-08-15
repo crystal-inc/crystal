@@ -55,7 +55,7 @@ export function TokenSetsSection({
       <TokenSetList
         activeSetId={activeSetId}
         onSelectSet={onSelectSet}
-        onDeleted={(remaining) => {
+        onActiveSetDeleted={(remaining) => {
           if (remaining[0]) onSelectSet(remaining[0]);
         }}
         renderRowMenu={(

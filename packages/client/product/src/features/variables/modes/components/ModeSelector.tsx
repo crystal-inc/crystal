@@ -8,6 +8,7 @@ import {
 } from '@/features/editor/core/variables';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { ManageModesModal } from './ManageModesModal';
+import { runNotifiedAction } from '../../shared/domain/runNotifiedAction';
 
 export function ModeSelector() {
   const modes = useVariableModes();
@@ -88,11 +89,16 @@ export function ModeSelector() {
                         // Click the ACTIVE mode → deselect. Click another → switch.
                         // Dropdown stays open — multiple collections may each
                         // need a mode pick in one session.
-                        if (isActive) {
-                          unselectTheme(collection.id);
-                        } else {
-                          selectTheme(collection.id, modeId);
-                        }
+                        // Reported like every other Token/Theme command — a
+                        // bare floating promise here was an unhandled
+                        // rejection with no feedback.
+                        void runNotifiedAction(
+                          isActive ? 'clear the Theme' : 'switch Theme',
+                          () =>
+                            isActive
+                              ? unselectTheme(collection.id)
+                              : selectTheme(collection.id, modeId),
+                        );
                       }}
                       title={isActive ? 'Click again to deselect' : undefined}
                     >

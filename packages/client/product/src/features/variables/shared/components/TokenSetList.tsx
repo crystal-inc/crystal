@@ -29,8 +29,11 @@ export interface TokenSetRowContext {
 interface TokenSetListProps {
   activeSetId: string | null;
   onSelectSet: (id: string) => void;
-  /** Called after a Set is deleted, with the cascade order minus that Set. */
-  onDeleted?: (remainingSetIds: readonly string[]) => void;
+  /**
+   * Called only when the ACTIVE Set was deleted, with the cascade order minus
+   * that Set — deleting any other Set must not move the selection.
+   */
+  onActiveSetDeleted?: (remainingSetIds: readonly string[]) => void;
   /** Restrict the listing (the advanced manager's search). Omit to list all. */
   visibleSetIds?: ReadonlySet<string> | undefined;
   /** Optional trailing badge per row (the manager's search-match count). */
@@ -56,7 +59,7 @@ interface TokenSetListProps {
 export function TokenSetList({
   activeSetId,
   onSelectSet,
-  onDeleted,
+  onActiveSetDeleted,
   visibleSetIds,
   badge,
   renderRowMenu,
@@ -73,7 +76,9 @@ export function TokenSetList({
     const deleted = await runNotifiedAction('delete Token Set', () =>
       removeVariableSet(setId),
     );
-    if (deleted) onDeleted?.(setOrder.filter((id) => id !== setId));
+    if (deleted && setId === activeSetId) {
+      onActiveSetDeleted?.(setOrder.filter((id) => id !== setId));
+    }
     return deleted;
   };
 
