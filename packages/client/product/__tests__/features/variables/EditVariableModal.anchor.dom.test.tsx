@@ -28,7 +28,7 @@ function renderModal(anchor?: { x: number; y: number }) {
 
 /** The Floating-UI floating element — the positioned ancestor of the heading. */
 function getFloatingContainer(): HTMLElement {
-  let el: HTMLElement | null = screen.getByText('New Variable');
+  let el: HTMLElement | null = screen.getByText('New Token');
   while (el) {
     if (el.style.position === 'absolute' || el.style.position === 'fixed') return el;
     el = el.parentElement;
@@ -48,7 +48,7 @@ describe('EditVariableModal — overlay positioning', () => {
     expect(container.className).not.toContain('items-center');
     // The create flow is fully present and functional.
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Number' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Type' })).toBeTruthy();
   });
 
   it('mounts via the no-anchor fallback (still a positioned floating sheet)', async () => {

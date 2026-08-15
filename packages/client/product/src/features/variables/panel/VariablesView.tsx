@@ -4,39 +4,40 @@ import { useOrderedSets } from '@/features/editor/core/variables';
 import { useVariableListActions } from '../shared/hooks';
 import { EditVariableModal } from '../shared/components/EditVariableModal';
 import { ListView } from './views/ListView';
+import { TeamSelector } from './views/TeamSelector';
+import { ThemesSection } from './views/ThemesSection';
+import { TokenSetsSection } from './views/TokenSetsSection';
 
 interface VariablesViewProps {
-  /** ✕ — leave the variables view (the host returns to the normal sidebar). */
+  /** ✕ — leave the Tokens view (the host returns to the normal sidebar). */
   onClose: () => void;
-  /** ⤢ — open the advanced variable manager. */
+  /** ⤢ — open the advanced Token manager. */
   onPopOut: () => void;
 }
 
 /**
- * The host-agnostic variables card: presents the workspace variables as a flat
- * in-sidebar list (set selector + create + the shared `VariableList`). The
- * SHALLOW counterpart to the `VariableManager` pop-out — no sets sidebar, no
- * JSON/import/export/bulk/modes.
+ * The default Tokens surface: the left editor panel, composed top-to-bottom
+ * along the domain hierarchy —
  *
- * Creating or editing a variable opens the shared `EditVariableModal` as a
- * floating popup anchored BESIDE the panel (just outside the left `<aside>`,
- * never over the card, never centered). The anchor is supplied by the list's
- * row/group triggers via `anchorBesideTrigger` and threaded through
- * `useVariableListActions` (`startCreate` / `startEdit` carry the trigger
- * point; `anchor` feeds the modal). There is no in-card edit drill-down.
+ *   1. Team          — which Team's workspace is open (document-owned Tokens)
+ *   2. Themes        — the active Theme per Theme Group, plus Theme CRUD
+ *   3. Token Sets    — canonical cascade order, slash tree, status, reorder
+ *   4. Tokens        — the selected Set, grouped by concrete registry type
  *
- * Structural note — the view grows to its CONTENT (`flex flex-col`, no fixed
- * height): it expands INLINE inside the sidebar's outer `ScrollArea`. The header
- * is a flat mini-header (title + pop-out + close) matching the rest of the left
- * panel; it has room to grow (search, set switching come next). The body is
- * flush — no bordered card — so the type-group `Section`s read like Pages /
- * Layers.
+ * Every section drives the SAME canonical Store commands the advanced manager
+ * uses, and every control is an existing primitive: this surface owns
+ * information architecture and behavior, not a component system.
+ *
+ * Creating or editing a Token opens the shared `EditVariableModal` as a
+ * floating popup anchored BESIDE the panel. The anchor is supplied by the
+ * list's row/group triggers via `anchorBesideTrigger` and threaded through
+ * `useVariableListActions`. There is no in-card edit drill-down.
  */
 export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   const sets = useOrderedSets();
 
-  // Active set — defaults to the first; falls back when a selected set is
-  // removed.
+  // Selected Set — defaults to the first in cascade order; falls back when a
+  // selected Set is removed. Derived, never synced with an effect.
   const [selectedSetId, setSelectedSetId] = useState<string | null>(null);
   const activeSetId = useMemo(() => {
     const fallback = sets[0]?.id ?? null;
@@ -45,10 +46,10 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   }, [sets, selectedSetId]);
 
   // Edit/create modal state (editingPath / creatingType / anchor) + the
-  // group/variable mutation handlers + the confirm dialog, all scoped to the
-  // active set. The list triggers feed the modal via startEdit / startCreate.
+  // group/token mutation handlers + the confirm dialog, all scoped to the
+  // active Set. The list triggers feed the modal via startEdit / startCreate.
   const actions = useVariableListActions(activeSetId);
-  // Also guards against the edit target vanishing mid-edit (its set deleted
+  // Also guards against the edit target vanishing mid-edit (its Set deleted
   // elsewhere): otherwise the draft's type collapses to 'color' while the value
   // stays non-color and the value input crashes.
   const showEditModal =
@@ -61,11 +62,10 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   return (
     <div className="flex flex-col">
       {/* Mini header — flat chrome (no gradient). Title on the left; pop-out +
-       *  close on the right. Deliberately roomy for what lands here next (a
-       *  search field, set switching). */}
+       *  close on the right. */}
       <header className="flex items-center gap-1 px-3 py-2">
         <span className="flex-1 min-w-0 truncate text-section-label font-medium text-foreground-secondary">
-          Variables
+          Tokens
         </span>
         <button
           type="button"
@@ -86,12 +86,16 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
         </button>
       </header>
 
-      {/* Body — flush, no bordered card: the type-group `Section`s carry their
-       *  own subtle separators, like Pages / Layers. */}
+      <TeamSelector />
+
+      <ThemesSection />
+
+      <TokenSetsSection activeSetId={activeSetId} onSelectSet={setSelectedSetId} />
+
+      {/* Tokens for the selected Set — flush, no bordered card: the type-group
+       *  `Section`s carry their own subtle separators, like Pages / Layers. */}
       <ListView
-        sets={sets}
         activeSetId={activeSetId}
-        onSelectSet={setSelectedSetId}
         onEditVariable={actions.startEdit}
         onCreateVariable={(type, at) => actions.startCreate(type ?? 'color', at)}
         actions={actions}

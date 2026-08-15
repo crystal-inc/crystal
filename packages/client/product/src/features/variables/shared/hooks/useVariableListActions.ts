@@ -28,6 +28,8 @@ export function useVariableListActions(activeSetId: string | null) {
 
   const {
     removeVariable,
+    duplicateVariable,
+    moveVariableToSet,
     duplicateVariableGroup,
     deleteVariableGroup,
     renameVariableGroup,
@@ -89,6 +91,24 @@ export function useVariableListActions(activeSetId: string | null) {
     [activeSetId, removeVariable, confirm, runAction],
   );
 
+  const handleDuplicateVariable = useCallback(
+    async (path: string) => {
+      if (!activeSetId) return;
+      await runAction('duplicate Token', () => duplicateVariable(activeSetId, path));
+    },
+    [activeSetId, duplicateVariable, runAction],
+  );
+
+  const handleMoveVariable = useCallback(
+    async (path: string, toSetId: string) => {
+      if (!activeSetId) return;
+      await runAction('move Token', () =>
+        moveVariableToSet(activeSetId, path, toSetId),
+      );
+    },
+    [activeSetId, moveVariableToSet, runAction],
+  );
+
   const handleRenameGroup = useCallback(
     async (oldPath: string, newPath: string): Promise<boolean> => {
       if (!activeSetId) return false;
@@ -134,6 +154,8 @@ export function useVariableListActions(activeSetId: string | null) {
     startEdit,
     handleCloseEdit,
     handleDeleteVariable,
+    handleDuplicateVariable,
+    handleMoveVariable,
     handleRenameGroup,
     handleDuplicateGroup,
     handleDeleteGroup,

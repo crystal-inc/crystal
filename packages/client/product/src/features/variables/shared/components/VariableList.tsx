@@ -5,16 +5,12 @@ import type { ParseResult } from '@repo/ui-kit/hooks';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
-import { useVariableSet } from '@/features/editor/core/variables';
+import { useOrderedSets, useVariableSet } from '@/features/editor/core/variables';
 import { useUsageIndex } from '../hooks';
 import {
-  VARIABLE_TYPE_ORDER,
-  VARIABLE_TYPE_LABELS,
-  GENERAL_GROUP_ORDER,
-  GENERAL_GROUP_LABELS,
-  GENERAL_GROUP_OF_TYPE,
-  GENERAL_CREATE_TYPE,
-} from '../constants';
+  TOKEN_TYPE_CATALOG,
+  tokenTypeLabel,
+} from '../domain/tokenTypeGroups';
 import { VariableGroupHeader } from './VariableGroupHeader';
 import { FolderRenameInput } from './FolderRenameInput';
 import { VariableRow } from './VariableRow';
@@ -35,6 +31,10 @@ interface VariableListProps {
   ) => void;
   onCreateVariable?: (type: VariableType, anchor?: TriggerAnchor) => void;
   onDeleteVariable?: (path: string) => void;
+  /** Copy one Token beside itself, through the canonical duplicate command. */
+  onDuplicateVariable?: (path: string) => void;
+  /** Move one Token to another Set at the same path. */
+  onMoveVariable?: (path: string, toSetId: string) => void;
   onRenameGroup?: (oldPath: string, newPath: string) => Promise<boolean>;
   onDuplicateGroup?: (prefix: string) => void;
   onDeleteGroup?: (prefix: string) => void;
@@ -58,14 +58,6 @@ interface VariableListProps {
    *     variables panel uses this so it matches Pages / Layers / the right panel.
    */
   groupHeaderVariant?: 'badge' | 'section';
-  /**
-   * Grouping granularity:
-   *   - `'type'` (default) — one group per concrete `VariableType` (manager / picker).
-   *   - `'general'` — collapse types into their broad create-funnel buckets
-   *     (Color / Number / Boolean / Combination / Option / Asset / String). The
-   *     simple panel uses this; variable storage is UNCHANGED, display only.
-   */
-  groupBy?: 'type' | 'general';
 }
 
 const INDENT_BASE = 12;
@@ -76,6 +68,8 @@ export function VariableList({
   onEditVariable,
   onCreateVariable,
   onDeleteVariable,
+  onDuplicateVariable,
+  onMoveVariable,
   onRenameGroup,
   onDuplicateGroup,
   onDeleteGroup,
@@ -84,27 +78,24 @@ export function VariableList({
   showEmptyGroups = true,
   hideEmptyStateAdd = false,
   groupHeaderVariant = 'badge',
-  groupBy = 'type',
 }: VariableListProps) {
   const set = useVariableSet(setId ?? '');
+  const orderedSets = useOrderedSets();
   const usageIndex = useUsageIndex();
   const [collapsedTypes, setCollapsedTypes] = useState<Set<string>>(() => new Set());
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
 
   const lowerQuery = searchQuery.toLowerCase();
 
-  // Grouping axis — concrete type (manager / picker) vs general bucket (panel).
-  const groupOrder: readonly string[] =
-    groupBy === 'general' ? GENERAL_GROUP_ORDER : VARIABLE_TYPE_ORDER;
-  const labelOf = (key: string): string =>
-    groupBy === 'general'
-      ? (GENERAL_GROUP_LABELS[key] ?? VARIABLE_TYPE_LABELS[key as VariableType] ?? key)
-      : (VARIABLE_TYPE_LABELS[key as VariableType] ?? key);
+  // One group per CONCRETE Token type, in the engine registry's order. The
+  // catalog is the registry, never a hand-maintained list and never the types
+  // that happen to be present — that is what keeps empty groups discoverable.
+  const groupOrder: readonly string[] = TOKEN_TYPE_CATALOG.map(
+    (group) => group.type,
+  );
+  const labelOf = tokenTypeLabel;
   /** Concrete type the group's `+` seeds the create modal with. */
-  const createTypeOf = (key: string): VariableType =>
-    groupBy === 'general'
-      ? (GENERAL_CREATE_TYPE[key] ?? (key as VariableType))
-      : (key as VariableType);
+  const createTypeOf = (key: string): VariableType => key as VariableType;
 
   const treesByGroup = useMemo(() => {
     if (!set) return new Map<string, VariablesTreeNode[]>();
@@ -115,15 +106,11 @@ export function VariableList({
       const path = variable.path ?? variable.name;
       if (lowerQuery && !path.toLowerCase().includes(lowerQuery)) continue;
       if (onlyUnused && (usageIndex.get(path)?.total ?? 0) > 0) continue;
-      const key =
-        groupBy === 'general'
-          ? (GENERAL_GROUP_OF_TYPE[variable.type] ?? variable.type)
-          : variable.type;
-      const existing = groups.get(key);
+      const existing = groups.get(variable.type);
       if (existing) {
         existing.push([variable.id, path, variable]);
       } else {
-        groups.set(key, [[variable.id, path, variable]]);
+        groups.set(variable.type, [[variable.id, path, variable]]);
       }
     }
     const trees = new Map<string, VariablesTreeNode[]>();
@@ -131,7 +118,16 @@ export function VariableList({
       trees.set(key, buildVariablesTree(entries));
     }
     return trees;
-  }, [set, lowerQuery, onlyUnused, usageIndex, groupBy]);
+  }, [set, lowerQuery, onlyUnused, usageIndex]);
+
+  // Move destinations: every OTHER Set, in canonical cascade order.
+  const moveTargets = useMemo(
+    () =>
+      orderedSets
+        .filter((candidate) => candidate.id !== setId)
+        .map(({ id, name }) => ({ id, name })),
+    [orderedSets, setId],
+  );
 
   const toggleFolder = useCallback((key: string) => {
     setCollapsedFolders((prev) => {
@@ -145,7 +141,7 @@ export function VariableList({
   if (!setId || !set) {
     return (
       <div className="flex flex-col items-center justify-center flex-1 gap-2 text-label text-[var(--foreground-muted)]">
-        <span>No variable sets</span>
+        <span>No Token Sets</span>
         {!hideEmptyStateAdd && onCreateVariable && (
           <button
             type="button"
@@ -155,28 +151,33 @@ export function VariableList({
             className="flex items-center gap-1 px-3 py-1.5 hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
           >
             <Plus size={12} />
-            Add Variable
+            Add Token
           </button>
         )}
       </div>
     );
   }
 
-  // Non-empty groups first (in order), then — only when showing empty groups —
-  // the empty ones. General grouping can yield a key outside `groupOrder` (the
-  // rare `dimension` / `other` fallbacks); append those so they never vanish.
-  const orderedNonEmpty = groupOrder.filter((k) => treesByGroup.has(k));
-  const extraNonEmpty = [...treesByGroup.keys()].filter((k) => !groupOrder.includes(k));
-  const nonEmptyTypes: string[] = [...orderedNonEmpty, ...extraNonEmpty];
-  const emptyTypes = groupOrder.filter((k) => !treesByGroup.has(k));
-  const orderedTypes = nonEmptyTypes;
+  // Registry order throughout — an empty group keeps its registry position
+  // rather than being swept to the end, so the catalog reads the same however
+  // much of it the document happens to use. A stored type outside the registry
+  // is unreachable (the registry is exhaustive over `VariableType`) but is
+  // appended rather than dropped, so no Token can become invisible.
+  const unregistered = [...treesByGroup.keys()].filter(
+    (key) => !groupOrder.includes(key),
+  );
+  const visibleTypes: string[] = [
+    ...(showEmptyGroups
+      ? groupOrder
+      : groupOrder.filter((key) => treesByGroup.has(key))),
+    ...unregistered,
+  ];
 
   const toggleType = (type: string, altKey: boolean) => {
     if (altKey) {
       setCollapsedTypes((prev) => {
-        const visible: string[] = showEmptyGroups ? [...groupOrder] : nonEmptyTypes;
-        const anyExpanded = visible.some((t) => !prev.has(t));
-        return anyExpanded ? new Set(visible) : new Set();
+        const anyExpanded = visibleTypes.some((t) => !prev.has(t));
+        return anyExpanded ? new Set(visibleTypes) : new Set();
       });
       return;
     }
@@ -191,14 +192,12 @@ export function VariableList({
     });
   };
 
-  const visibleTypes = showEmptyGroups ? [...orderedTypes, ...emptyTypes] : orderedTypes;
-
   // Only the "hide empty groups" mode can land here with nothing to render —
   // the default mode always has every type group visible.
   if (visibleTypes.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-2">
-        <span className="text-label text-[var(--foreground-muted)]">No variables in this set</span>
+        <span className="text-label text-[var(--foreground-muted)]">No Tokens in this Set</span>
         {!hideEmptyStateAdd && (
           <button
             type="button"
@@ -206,7 +205,7 @@ export function VariableList({
             className="flex items-center gap-1 px-3 py-1.5 text-label text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
           >
             <Plus size={12} />
-            Add Variable
+            Add Token
           </button>
         )}
       </div>
@@ -233,6 +232,9 @@ export function VariableList({
               onToggleFolder={toggleFolder}
               onEditVariable={onEditVariable}
               onDeleteVariable={onDeleteVariable}
+              onDuplicateVariable={onDuplicateVariable}
+              onMoveVariable={onMoveVariable}
+              moveTargets={moveTargets}
               onRenameGroup={onRenameGroup}
               onDuplicateGroup={onDuplicateGroup}
               onDeleteGroup={onDeleteGroup}
@@ -254,7 +256,7 @@ export function VariableList({
               bodyClassName="pb-1"
               action={
                 <SectionAddButton
-                  label={`Add ${labelOf(type)} variable`}
+                  label={`Add ${labelOf(type)} token`}
                   onClick={(e) =>
                     onCreateVariable?.(createTypeOf(type), anchorBesideTrigger(e.currentTarget))
                   }
@@ -307,6 +309,12 @@ interface TreeRowsProps {
     anchor?: TriggerAnchor,
   ) => void;
   onDeleteVariable?: (path: string) => void;
+  /** Copy one Token beside itself, through the canonical duplicate command. */
+  onDuplicateVariable?: (path: string) => void;
+  /** Move one Token to another Set at the same path. */
+  onMoveVariable?: (path: string, toSetId: string) => void;
+  /** Other Sets this Token can move to, in canonical cascade order. */
+  moveTargets: readonly { id: string; name: string }[];
   onRenameGroup?: (oldPath: string, newPath: string) => Promise<boolean>;
   onDuplicateGroup?: (prefix: string) => void;
   onDeleteGroup?: (prefix: string) => void;
@@ -321,6 +329,9 @@ function TreeRows({
   onToggleFolder,
   onEditVariable,
   onDeleteVariable,
+  onDuplicateVariable,
+  onMoveVariable,
+  moveTargets,
   onRenameGroup,
   onDuplicateGroup,
   onDeleteGroup,
@@ -438,6 +449,9 @@ function TreeRows({
             }
             withContextMenu
             onDelete={onDeleteVariable}
+            onDuplicate={onDuplicateVariable}
+            onMoveToSet={onMoveVariable}
+            moveTargets={moveTargets}
           />
         );
       })}

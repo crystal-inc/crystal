@@ -13,6 +13,9 @@ interface RenameDuplicateDeleteMenuProps {
    * the parent can't recover from cleanly).
    */
   disableDelete?: boolean;
+  /** Classes for the trigger wrapper — a row that only wraps part of itself
+   *  (e.g. a Set row's name button) needs the wrapper to keep its layout. */
+  className?: string;
 }
 
 /**
@@ -27,10 +30,11 @@ export function RenameDuplicateDeleteMenu({
   onDuplicate,
   onDelete,
   disableDelete = false,
+  className,
 }: RenameDuplicateDeleteMenuProps) {
   return (
     <ContextMenu>
-      <ContextMenu.Trigger>{children}</ContextMenu.Trigger>
+      <ContextMenu.Trigger className={className}>{children}</ContextMenu.Trigger>
       <ContextMenu.Content>
         <ContextMenu.Item onSelect={onRename}>Rename</ContextMenu.Item>
         <ContextMenu.Item onSelect={onDuplicate}>Duplicate</ContextMenu.Item>

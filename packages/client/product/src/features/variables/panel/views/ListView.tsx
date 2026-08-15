@@ -1,8 +1,6 @@
 import { Plus } from '@repo/ui-kit/icons';
-import type { MaterializedVariableSet, VariableId, VariableType } from '@repo/engine/variables';
-import { Select } from '@repo/ui-kit/inputs/Select';
+import type { VariableId, VariableType } from '@repo/engine/variables';
 import { VariableList } from '../../shared/components/VariableList';
-import { buildSetSelectTree } from '../../shared/setsTree';
 import { anchorBesideTrigger } from '@/shared/overlays/modalAnchor';
 import type { UseVariableListActions } from '../../shared/hooks';
 
@@ -10,88 +8,62 @@ import type { UseVariableListActions } from '../../shared/hooks';
 type TriggerAnchor = { x: number; y: number };
 
 interface ListViewProps {
-  sets: readonly MaterializedVariableSet[];
   activeSetId: string | null;
-  onSelectSet: (id: string) => void;
-  /** Open the EDIT popup for an existing variable, anchored at the trigger. */
+  /** Open the EDIT popup for an existing Token, anchored at the trigger. */
   onEditVariable: (
     setId: string,
     variableId: VariableId,
     path: string,
     anchor?: TriggerAnchor,
   ) => void;
-  /** Open the CREATE popup, anchored at the trigger, optionally seeding the type. */
+  /** Open the CREATE popup, anchored at the trigger, seeding the type. */
   onCreateVariable: (type?: VariableType, anchor?: TriggerAnchor) => void;
-  /** Group/variable mutation handlers shared with the manager. */
+  /** Group/token mutation handlers shared with the manager. */
   actions: UseVariableListActions;
 }
 
 /**
- * The BODY of the variables card — set selector + create + the shared
- * `VariableList`, MINUS its own header / title (the host owns the chrome).
+ * The Tokens of the selected Set, grouped by CONCRETE Token type in registry
+ * order — every registered type, empty groups included, each with its own
+ * create action so a new user can discover the full catalog.
  *
- * Edit/create open the `EditVariableModal` popup beside the panel. The list's
- * row/group triggers already compute the beside-panel anchor (via
- * `VariableList`'s `anchorBesideTrigger` call); this view forwards that anchor
- * straight through to the host. The top "New variable" button computes its own
- * anchor from its element.
+ * Set selection lives in the Token Sets section above; this view only renders
+ * what the selected Set holds.
  */
 export function ListView({
-  sets,
   activeSetId,
-  onSelectSet,
   onEditVariable,
   onCreateVariable,
   actions,
 }: ListViewProps) {
   return (
-    <div className="flex flex-col min-h-0">
+    <div className='flex flex-col min-h-0'>
       {/* Create — opens the popup beside the panel, anchored at this button.
        *  With no active Set, saving the first Token lazily creates Global in
        *  the same workspace action. */}
-      <div className="flex items-center px-3 py-2 shrink-0">
+      <div className='flex items-center px-3 py-2 shrink-0'>
         <button
-          type="button"
+          type='button'
           onClick={(e) => onCreateVariable('color', anchorBesideTrigger(e.currentTarget))}
-          className="flex items-center gap-1 h-6 px-2 rounded-md text-section-label font-medium text-[var(--foreground-secondary)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40 disabled:pointer-events-none"
+          className='flex items-center gap-1 h-6 px-2 rounded-md text-section-label font-medium text-[var(--foreground-secondary)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40 disabled:pointer-events-none'
         >
           <Plus size={14} />
-          New variable
+          New token
         </button>
       </div>
 
-      {/* Set selector — only when there's more than one set. The custom Select
-       *  renders sets as a nested tree (grouped by `/`), always on-screen. */}
-      {sets.length > 1 && (
-        <label className="flex items-center gap-2 px-3 py-2 border-b border-[var(--panel-separator)] shrink-0">
-          <span className="text-caption text-[var(--foreground-muted)] shrink-0">Set</span>
-          <Select
-            value={activeSetId ?? ''}
-            onChange={onSelectSet}
-            options={buildSetSelectTree(sets)}
-            aria-label="Set"
-            className="flex-1 min-w-0"
-          />
-        </label>
-      )}
-
-      {/* The shared list, simple view (non-empty type groups only). Edit/create
-       *  open the beside-panel popup; the `anchor` arg the callbacks pass is
-       *  forwarded straight through. The empty state's own "Add Variable" button
-       *  is suppressed — the persistent "New variable" button above is the
-       *  single add affordance here. */}
       <VariableList
         setId={activeSetId}
         onEditVariable={onEditVariable}
         onCreateVariable={onCreateVariable}
         onDeleteVariable={actions.handleDeleteVariable}
+        onDuplicateVariable={actions.handleDuplicateVariable}
+        onMoveVariable={actions.handleMoveVariable}
         onRenameGroup={actions.handleRenameGroup}
         onDuplicateGroup={actions.handleDuplicateGroup}
         onDeleteGroup={actions.handleDeleteGroup}
-        showEmptyGroups={false}
         hideEmptyStateAdd
-        groupHeaderVariant="section"
-        groupBy="general"
+        groupHeaderVariant='section'
       />
     </div>
   );

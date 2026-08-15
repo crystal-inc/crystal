@@ -1,9 +1,9 @@
 /**
  * Unit/DOM test for the `useVariableDraft` hook — the create/edit form logic
- * extracted out of `EditVariableModal`. Covers the type funnel resolution,
- * grouping gating, scope/value reset on type switch, `save` persistence, and
- * `reset` re-targeting. The modal's own DOM test suites remain the integration
- * safety net for the rendered UI; this exercises the hook in isolation.
+ * extracted out of `EditVariableModal`. Covers concrete registry-type
+ * selection, value reset on type switch, `save` persistence, and re-targeting
+ * at mount. The modal's own DOM test suites remain the integration safety net
+ * for the rendered UI; this exercises the hook in isolation.
  */
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -11,7 +11,7 @@ import React, { type ReactNode } from 'react';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import { GENERAL_TYPE_OPTIONS, createVariableId, parseVariableId, type Variable, type VariableId, type VariableType } from '@repo/engine/variables';
+import { createVariableId, parseVariableId, type Variable, type VariableId, type VariableType } from '@repo/engine/variables';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useVariableDraft } from '@/features/variables/shared/hooks/useVariableDraft';
@@ -48,93 +48,56 @@ function renderDraft(
 }
 
 describe('useVariableDraft', () => {
-  it('Number specialized to Spacing resolves type=spacing', async () => {
+  it('starts on the seeded type and switches to any concrete registry type', async () => {
     const { wrapper } = await setup();
     const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
 
-    // Start = first bucket (Color).
-    expect(result.current.generalOption.general).toBe('color');
+    // No seed → the first registry type.
+    expect(result.current.type).toBe('color');
 
     act(() => {
-      result.current.selectGeneral(findGeneral('number'));
-    });
-    act(() => {
-      result.current.selectChild('spacing');
+      result.current.setType('spacing');
     });
 
-    expect(result.current.resolvedType).toBe('spacing');
     expect(result.current.type).toBe('spacing');
   });
 
-  it('unspecialized Number resolves type=number', async () => {
+  it('reaches a composite type directly — there is no grouping to gate on', async () => {
     const { wrapper } = await setup();
     const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
 
     act(() => {
-      result.current.selectGeneral(findGeneral('number'));
-    });
-
-    expect(result.current.childType).toBeNull();
-    expect(result.current.resolvedType).toBe('number');
-    expect(result.current.type).toBe('number');
-  });
-
-  it('a grouping (Combination) has resolvedType null until a child is chosen; canSave gated', async () => {
-    const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
-
-    act(() => {
-      result.current.selectGeneral(findGeneral('combination'));
+      result.current.setType('typography');
     });
     act(() => {
       result.current.setName('heading');
     });
 
-    expect(result.current.resolvedType).toBeNull();
-    // type falls back to 'color' so the value input stays renderable
-    expect(result.current.type).toBe('color');
-    expect(result.current.canSave).toBe(false);
-
-    act(() => {
-      result.current.selectChild('typography');
-    });
-    expect(result.current.resolvedType).toBe('typography');
+    expect(result.current.type).toBe('typography');
     expect(result.current.canSave).toBe(true);
   });
 
-  it('selectGeneral clears scopes and resets the value', async () => {
+  it('setType resets the value to the new type’s registry default', async () => {
     const { wrapper } = await setup();
     const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
 
-    // Move to a numeric type that has scopes, set one.
     act(() => {
-      result.current.selectGeneral(findGeneral('number'));
+      result.current.setType('typography');
     });
-    act(() => {
-      result.current.selectChild('borderWidth');
-    });
-    act(() => {
-      result.current.toggleScope('STROKE_FLOAT');
-    });
-    expect(result.current.scopes).toContain('STROKE_FLOAT');
+    expect(result.current.value).toMatchObject({ type: 'typography' });
 
-    // Switch the general bucket — scopes clear and value resets to the new default.
     act(() => {
-      result.current.selectGeneral(findGeneral('color'));
+      result.current.setType('color');
     });
-    expect(result.current.scopes).toEqual([]);
-    expect(result.current.type).toBe('color');
+    expect(result.current.value).toMatchObject({ type: 'color' });
   });
 
-  it('save (create) writes the variable to the store', async () => {
+  it('save (create) writes the Token to the store', async () => {
     const { doc, wrapper } = await setup();
     const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
 
     act(() => {
-      result.current.selectGeneral(findGeneral('number'));
-    });
-    act(() => {
-      result.current.selectChild('spacing');
+      result.current.setType('spacing');
     });
     act(() => {
       result.current.setName('gap');
@@ -148,6 +111,7 @@ describe('useVariableDraft', () => {
     expect(outcome.conflict).toBeUndefined();
     const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
     expect(stored?.type).toBe('spacing');
+    expect(stored?.scopes).toBeUndefined();
   });
 
   it('awaits a failed create, keeps the draft, and exposes a visible save error', async () => {
@@ -328,10 +292,3 @@ describe('useVariableDraft', () => {
     });
   });
 });
-
-/** Resolve a general bucket's option object from the engine's funnel vocabulary. */
-function findGeneral(general: string) {
-  const opt = GENERAL_TYPE_OPTIONS.find((o) => o.general === general);
-  if (!opt) throw new Error(`unknown general bucket ${general}`);
-  return opt;
-}
