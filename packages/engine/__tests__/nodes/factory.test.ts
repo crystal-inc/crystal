@@ -410,7 +410,7 @@ describe('createNode', () => {
     }
   });
 
-  it('opts only frames into capturing contained siblings during drag creation', () => {
+  it('opts frames and sections into capturing contained siblings during drag creation', () => {
     for (const type of ALL_NODE_TYPES) {
       const interaction = getCreationDefinitionByType(type).interaction;
       expect(
@@ -419,7 +419,7 @@ describe('createNode', () => {
           interaction.kind !== 'asset-placement' &&
           interaction.drag.captureContainedSiblings,
         ),
-      ).toBe(type === 'frame');
+      ).toBe(type === 'frame' || type === 'section');
     }
   });
 
