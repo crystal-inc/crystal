@@ -1,19 +1,25 @@
 import { Select } from '@repo/ui-kit/inputs/Select';
+import { notify } from '@repo/ui-kit/feedback/notify';
+import type { Team, TeamId } from '@repo/workspace';
 import {
   useCurrentTeam,
+  useSetCurrentTeamMutation,
+  useTeams,
   useWorkspaceCatalogState,
 } from '@/features/workspace-catalog';
 
 /**
  * The Tokens panel's Team row.
  *
- * Tokens are owned by the workspace DOCUMENT, not by a Team, so this row says
- * which Team's workspace is open — it never scopes, filters or re-homes Token
- * storage. The workspace catalog is the only Team authority, and its port
- * exposes exactly one current Team (`getCurrentTeam`), so the list this
- * renders is that Team. The control is the shared `Select`, which collapses
- * any number of Teams into a dropdown rather than expanding them inline, so
- * a catalog that later lists more Teams needs no new control here.
+ * Picking a Team switches the Team in CONTEXT through the catalog's real
+ * switching contract — the same one the rest of the product reads its
+ * Team-scoped state from. It never moves content: Tokens are owned by the
+ * workspace document, which keeps the Team it was created under, so switching
+ * here changes what the surrounding surfaces resolve against and leaves the
+ * open document untouched.
+ *
+ * With one Team available the list has one option, and choosing it still goes
+ * through that contract rather than short-circuiting to a no-op.
  */
 export function TeamSelector() {
   const catalog = useWorkspaceCatalogState();
@@ -27,28 +33,46 @@ export function TeamSelector() {
 
 function ReadyTeamSelector() {
   const currentTeam = useCurrentTeam();
-  const team = currentTeam.data;
-  return <TeamSelectRow teams={team ? [team] : []} />;
+  const teams = useTeams();
+  const setCurrentTeam = useSetCurrentTeamMutation();
+
+  // Until the listing lands, the current Team is the one option we can name —
+  // so the control shows the truth it already has instead of going blank.
+  const available = teams.data ?? (currentTeam.data ? [currentTeam.data] : []);
+
+  return (
+    <TeamSelectRow
+      teams={available}
+      selectedTeamId={currentTeam.data?.id ?? null}
+      onSelect={(teamId) => {
+        setCurrentTeam.mutate(teamId, {
+          onSuccess: (result) => {
+            if (!result.ok) notify('That team is no longer available', { error: true });
+          },
+          onError: () => notify('Could not switch team', { error: true }),
+        });
+      }}
+    />
+  );
 }
 
 function TeamSelectRow({
   teams,
+  selectedTeamId = null,
+  onSelect,
 }: {
-  teams: readonly { id: string; name: string }[];
+  teams: readonly Team[];
+  selectedTeamId?: TeamId | null;
+  onSelect?: (teamId: TeamId) => void;
 }) {
-  const value = teams[0]?.id ?? '';
   return (
     <label className='flex items-center gap-2 px-3 py-2 shrink-0'>
       <span className='text-caption text-[var(--foreground-muted)] shrink-0'>
         Team
       </span>
       <Select
-        value={value}
-        // Every option IS the current Team, so a pick is the identity choice.
-        // Switching Teams is a catalog capability that does not exist on the
-        // port today, and inventing one here would make Tokens look
-        // Team-scoped when they are document-scoped.
-        onChange={() => undefined}
+        value={selectedTeamId ?? ''}
+        onChange={(next) => onSelect?.(next as TeamId)}
         options={teams.map((team) => ({ value: team.id, label: team.name }))}
         placeholder={teams.length === 0 ? 'No team' : ''}
         aria-label='Team'

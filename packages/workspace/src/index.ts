@@ -37,6 +37,7 @@ export type {
   TeamId,
   ThumbnailReference,
   UserId,
+  SetCurrentTeamResult,
   Workspace,
   WorkspaceCatalog,
   WorkspaceId,
