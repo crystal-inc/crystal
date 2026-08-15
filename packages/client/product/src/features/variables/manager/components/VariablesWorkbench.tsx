@@ -99,8 +99,8 @@ export function VariablesWorkbench({
     if (unusedPaths.length === 0) return;
 
     const confirmed = await confirm({
-      title: 'Delete unused variables',
-      message: `Delete ${unusedPaths.length} unused variable${unusedPaths.length === 1 ? '' : 's'} from "${activeSet.name}"?`,
+      title: 'Delete unused Tokens',
+      message: `Delete ${unusedPaths.length} unused Token${unusedPaths.length === 1 ? '' : 's'} from "${activeSet.name}"?`,
       confirmLabel: `Delete ${unusedPaths.length}`,
       destructive: true,
     });

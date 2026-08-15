@@ -41,15 +41,15 @@ function presentFailure({ report, affected }: BulkRemapFailureState): BulkRemapF
     case 'InvalidName':
       return { message: report.validationError };
     case 'Missing':
-      return { message: 'A source variable no longer exists.' };
+      return { message: 'A source Token no longer exists.' };
     case 'VariableLocationConflict':
-      return { message: 'A source variable has conflicting locations.' };
+      return { message: 'A source Token has conflicting locations.' };
     case 'StaleSource':
-      return { message: 'A source variable changed before the remap was applied.' };
+      return { message: 'A source Token changed before the remap was applied.' };
     case 'DestinationMissing':
-      return { message: 'The destination variable set no longer exists.' };
+      return { message: 'The destination Token Set no longer exists.' };
     case 'DuplicateVariable':
-      return { message: 'The remap contains the same variable more than once.' };
+      return { message: 'The remap contains the same Token more than once.' };
     default:
       return assertNever(reason);
   }
