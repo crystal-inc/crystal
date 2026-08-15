@@ -12,6 +12,7 @@ export {
   resolveVariableValue,
   resolveFromContext,
   resolvePrimitiveSourceLiteral,
+  resolvePrimitiveSourceLiteralResult,
   resolveCompositeVariableValue,
   evaluateExpression,
   applyColorModifier,

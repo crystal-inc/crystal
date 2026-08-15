@@ -31,7 +31,11 @@ describe('setPropertySource', () => {
         value: {
           type: 'color' as const,
           source,
-          modifier: { type: 'alpha' as const, value: '0.4', space: 'srgb' as const },
+          modifier: {
+            type: 'alpha' as const,
+            value: '0.4',
+            space: 'srgb' as const,
+          },
         },
       });
       const propertyModifier = {
@@ -80,9 +84,9 @@ describe('setPropertySource', () => {
 
       expect(propagated.ok && propagated.value).toMatchObject([{ ok: true }]);
       expect(fresh.ok && fresh.value.ok).toBe(true);
-      expect(graph.getNode(first.id)?.components.fills?.fills[0]?.paint).toEqual(
-        graph.getNode(second.id)?.components.fills?.fills[0]?.paint,
-      );
+      expect(
+        graph.getNode(first.id)?.components.fills?.fills[0]?.paint,
+      ).toEqual(graph.getNode(second.id)?.components.fills?.fills[0]?.paint);
       expect(
         graph.getNode(first.id)?.components.valueSources?.sources[
           'fill:fill-1:paint'
@@ -124,8 +128,12 @@ describe('setPropertySource', () => {
       }),
     );
     expect(bind.ok && bind.value.ok).toBe(true);
-    expect(readPlainText(graph.getNode(text.id)?.components.text?.doc)).toBe('First');
-    expect(graph.getNode(text.id)?.components.valueSources?.sources['text:content']).toEqual({
+    expect(readPlainText(graph.getNode(text.id)?.components.text?.doc)).toBe(
+      'First',
+    );
+    expect(
+      graph.getNode(text.id)?.components.valueSources?.sources['text:content'],
+    ).toEqual({
       source: '{copy.value}',
     });
 
@@ -141,7 +149,9 @@ describe('setPropertySource', () => {
       return propagateValueSources(doc, mutation, new Set(['copy.value']));
     });
     expect(update.ok && update.value).toMatchObject([{ ok: true }]);
-    expect(readPlainText(graph.getNode(text.id)?.components.text?.doc)).toBe('Second');
+    expect(readPlainText(graph.getNode(text.id)?.components.text?.doc)).toBe(
+      'Second',
+    );
 
     const detach = await runner.run('Detach copy', (mutation) =>
       setPropertySource(doc, mutation, {
@@ -154,7 +164,9 @@ describe('setPropertySource', () => {
     expect(detach.ok && detach.value.ok).toBe(true);
     expect(graph.getNode(text.id)?.components.valueSources).toBeUndefined();
     await doc.undo.undoAsync();
-    expect(graph.getNode(text.id)?.components.valueSources?.sources['text:content']).toEqual({
+    expect(
+      graph.getNode(text.id)?.components.valueSources?.sources['text:content'],
+    ).toEqual({
       source: '{copy.value}',
     });
     await doc.undo.redoAsync();
@@ -271,7 +283,7 @@ describe('setPropertySource', () => {
     await doc.destroy();
   });
 
-  it('rejects raw geometry percent before mutation', async () => {
+  it('retains an invalid raw-percent binding without changing its materialized value', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'sizing-property-source-percent',
     });
@@ -297,11 +309,20 @@ describe('setPropertySource', () => {
     if (!action.ok) throw action.error.cause;
     expect(action.value).toMatchObject({
       ok: false,
-      error: { code: 'missing-percentage-basis' },
+      error: { code: 'missing-basis' },
     });
     expect(graph.getNode(card.id)?.components.transform.width).toBe(100);
-    expect(graph.getNode(card.id)?.components.valueSources).toBeUndefined();
-    expect(doc.undo.undoStackLength).toBe(undoDepth);
+    expect(graph.getNode(card.id)?.components.valueSources?.sources).toEqual({
+      'transform:width': { source: '50%' },
+    });
+    expect(
+      doc.propertySourceDiagnostics.get({
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: card.id },
+        bindingTarget: { kind: 'transform', field: 'width' },
+      }),
+    ).toMatchObject({ code: 'missing-basis' });
+    expect(doc.undo.undoStackLength).toBe(undoDepth + 1);
     await doc.destroy();
   });
 
@@ -431,22 +452,26 @@ describe('setPropertySource', () => {
         authoredSource: '{card.size}',
       }),
     );
-    expect(doc.valueSourceIndex.getNodesForVariable('card.size')).toEqual([
-      { pageId: page.id, nodeId: card.id },
+    expect(doc.valueSourceIndex.getConsumersForVariable('card.size')).toEqual([
+      {
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: card.id },
+        bindingTarget: { kind: 'transform', field: 'width' },
+      },
     ]);
 
     const missing = await runner.run('Remove card size', (mutation) => {
       mutation.variables().removeVariable(tokenId);
-      expect(doc.valueSourceIndex.getNodesForVariable('card.size')).toEqual([
-        { pageId: page.id, nodeId: card.id },
-      ]);
+      expect(
+        doc.valueSourceIndex.getConsumersForVariable('card.size'),
+      ).toHaveLength(1);
       return propagateValueSources(doc, mutation, new Set(['card.size']));
     });
 
     expect(missing.ok).toBe(true);
     if (!missing.ok) throw missing.error.cause;
     expect(missing.value).toMatchObject([
-      { ok: false, error: { code: 'invalid-source' } },
+      { ok: false, error: { code: 'missing-reference' } },
     ]);
     expect(graph.getNode(card.id)?.components.transform.width).toBe(64);
     expect(

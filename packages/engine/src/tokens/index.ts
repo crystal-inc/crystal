@@ -1,5 +1,6 @@
 export { TOKEN_DOMAIN } from './TokenDomain';
 export {
+  compositePropertySourceTargetForBinding,
   compositePropertySourceTargetForToken,
   nodeAcceptsCompositePropertySource,
 } from './compositePropertySourceTarget';

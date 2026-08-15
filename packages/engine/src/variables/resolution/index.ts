@@ -2,6 +2,7 @@ export {
   resolveVariableValue,
   resolveFromContext,
   resolvePrimitiveSourceLiteral,
+  resolvePrimitiveSourceLiteralResult,
   literalToResolvedValue,
   resolvedValueToParsedLiteral,
 } from './references';

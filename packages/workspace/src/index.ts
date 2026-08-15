@@ -97,9 +97,14 @@ export {
   type PageStripSibling,
 } from './doc/pageStripOrder';
 export {
+  consumerAddressKey,
   ValueSourceIndex,
-  type BoundNodeRef,
+  type ConsumerAddress,
 } from './indexes/ValueSourceIndex';
+export {
+  PropertySourceDiagnostics,
+  type PropertySourceDiagnostic,
+} from './indexes/PropertySourceDiagnostics';
 export { ComponentRegistry } from './indexes/ComponentRegistry';
 export {
   Undo,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { parseVariableId } from '@repo/engine/variables';
@@ -92,21 +92,23 @@ describe('setPropertySource composite lifecycle', () => {
         radius: 3,
         blendMode: 'multiply',
       });
+      const getAllConsumers = vi.spyOn(doc.valueSourceIndex, 'getAllConsumers');
 
       const updated = await runner.run('Update shadows', (mutation) => {
         mutation.variables().setVariable('tokens', tokenId, shadow('9', '12'));
         return propagateValueSources(doc, mutation, new Set(['shadow.card']));
       });
       expect(updated.ok).toBe(true);
+      expect(getAllConsumers).not.toHaveBeenCalled();
       expect(graph.getNode(rect.id)!.components.effects!.effects).toMatchObject(
         [
           { referenceId: 'shadow-a', radius: 9 },
           { referenceId: secondId, offset: { x: 12, y: 5 } },
         ],
       );
-      expect(doc.valueSourceIndex.getNodesForVariable('shadow.card')).toEqual([
-        { pageId: page.id, nodeId: rect.id },
-      ]);
+      expect(
+        doc.valueSourceIndex.getConsumersForVariable('shadow.card'),
+      ).toHaveLength(13);
 
       const reduced = await runner.run('Reduce shadows', (mutation) => {
         mutation.variables().setVariable('tokens', tokenId, {
@@ -151,6 +153,93 @@ describe('setPropertySource composite lifecycle', () => {
           { referenceId: secondId, offset: { x: 4, y: 5 } },
         ],
       );
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('retains a composite binding and reports missing-reference when its Token is deleted', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'composite-deleted-token-diagnostic',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const runner = new WorkspaceActionRunner(doc);
+      const rect = createTestNode('rect', {
+        strokes: {
+          strokes: [
+            {
+              referenceId: 'outline',
+              paint: {
+                type: 'solid',
+                color: { r: 0, g: 0, b: 0, a: 1 },
+              },
+              weight: uniformValue(1),
+              opacity: 1,
+              position: 'center',
+              visible: true,
+              dashPattern: [],
+              dashCap: 'butt',
+            },
+          ],
+        },
+      });
+      rect.id = 'card';
+      const tokenId = parseVariableId('border-deleted');
+      doc.variableStore.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      doc.variableStore.setVariable('tokens', tokenId, {
+        id: tokenId,
+        setId: 'tokens',
+        path: 'border.deleted',
+        name: 'border.deleted',
+        type: 'border',
+        value: {
+          type: 'border',
+          parts: { color: '#ff0000ff', width: '3', style: 'solid' },
+        },
+      });
+      await doc.atomic('Add card', () => graph.addNode(rect));
+      await runner.run('Bind border', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: rect.id },
+          bindingTarget: { kind: 'composite', property: 'border.all' },
+          authoredSource: '{border.deleted}',
+        }),
+      );
+
+      const result = await runner.run('Delete border Token', (mutation) => {
+        mutation.variables().removeVariable(tokenId);
+        return propagateValueSources(
+          doc,
+          mutation,
+          new Set(['border.deleted']),
+        );
+      });
+      expect(result.ok && result.value).toMatchObject([
+        { ok: false, error: { code: 'missing-reference' } },
+      ]);
+      expect(
+        graph.getNode(rect.id)!.components.strokes!.strokes[0]!.weight,
+      ).toEqual(uniformValue(3));
+      const address = {
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: rect.id },
+        bindingTarget: {
+          kind: 'stroke',
+          strokeKey: 'outline',
+          field: 'width',
+        },
+      } as const;
+      expect(doc.valueSourceIndex.getSource(address)).toMatchObject({
+        source: '{border.deleted}',
+        subField: 'width',
+      });
+      expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
+        code: 'missing-reference',
+        consumerAddress: address,
+      });
     } finally {
       await doc.destroy();
     }
@@ -359,7 +448,7 @@ describe('setPropertySource composite lifecycle', () => {
 
       expect(result.ok && result.value).toMatchObject({
         ok: false,
-        error: { code: 'invalid-source', propertyTarget: 'border.all' },
+        error: { code: 'missing-reference', propertyTarget: 'border.all' },
       });
       expect(graph.getNode(rect.id)).toEqual(before);
       expect(doc.undo.undoStackLength).toBe(undoDepth);
@@ -585,9 +674,9 @@ describe('setPropertySource composite lifecycle', () => {
       );
       expect(cleared.ok && cleared.value.ok).toBe(true);
       expect(graph.getNode(rect.id)!.components.valueSources).toBeUndefined();
-      expect(doc.valueSourceIndex.getNodesForVariable('shadow.orphan')).toEqual(
-        [],
-      );
+      expect(
+        doc.valueSourceIndex.getConsumersForVariable('shadow.orphan'),
+      ).toEqual([]);
 
       await doc.undo.undoAsync();
       expect(

@@ -73,8 +73,7 @@ class CompositeVariableDependentProjection implements VariableDependentProjectio
   }
 
   preview(plan: VariableDependentPreviewPlan): void {
-    for (const projection of this.projections)
-      projection.preview(plan);
+    for (const projection of this.projections) projection.preview(plan);
   }
 
   commit(
@@ -114,8 +113,15 @@ class VariableDependentNodeProjection implements VariableDependentProjection {
   preview(plan: VariableDependentPreviewPlan): void {
     const nodeIds = new Set<string>();
     for (const path of plan.affectedPaths) {
-      for (const ref of this.doc.valueSourceIndex.getNodesForVariable(path)) {
-        if (ref.pageId === this.pageId) nodeIds.add(ref.nodeId);
+      for (const address of this.doc.valueSourceIndex.getConsumersForVariable(
+        path,
+      )) {
+        if (address.pageId !== this.pageId) continue;
+        nodeIds.add(
+          address.sceneTarget.kind === 'node'
+            ? address.sceneTarget.nodeId
+            : address.sceneTarget.instanceId,
+        );
       }
     }
 

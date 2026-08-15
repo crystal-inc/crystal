@@ -19,6 +19,7 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { addTestSet } from '../../../_variableTestUtils';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useVariableActions } from '@/features/editor/core/variables/useVariables';
 
 afterEach(() => {
   cleanup();
@@ -514,6 +515,106 @@ describe('Sizing Property-source public lifecycle', () => {
       ],
     ).toBeUndefined();
 
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
+  it('routes Set, Theme, and environment actions through exact Property recovery', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `property-state-actions-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.variableStore, {
+      id: 'state',
+      name: 'State',
+      variables: {
+        'state.size': {
+          name: 'state.size',
+          type: 'sizing',
+          value: { type: 'sizing', source: '2rem' },
+        },
+      },
+    });
+    const page = doc.getPages()[0]!;
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const card = createNode('rect');
+    card.id = 'state-card';
+    await doc.atomic('Add state card', () => page.sceneGraph.addNode(card));
+    expect(
+      await setValueSource({
+        nodeId: card.id,
+        target: { kind: 'transform', field: 'width' },
+        text: '{state.size}',
+      }),
+    ).toMatchObject({ ok: true });
+    const address = {
+      pageId: page.id,
+      sceneTarget: { kind: 'node', nodeId: card.id },
+      bindingTarget: { kind: 'transform', field: 'width' },
+    } as const;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const actions = renderHook(() => useVariableActions(), { wrapper });
+
+    await act(async () => {
+      await actions.result.current.setBaseFontSize(20);
+    });
+    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(
+      40,
+    );
+    await act(async () => {
+      await actions.result.current.setVariableSetStatus('state', 'source');
+    });
+    expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
+      code: 'reference-only',
+      consumerAddress: address,
+    });
+    expect(page.sceneGraph.getNode(card.id)?.components.transform.width).toBe(
+      40,
+    );
+    await act(async () => {
+      await actions.result.current.setVariableSetStatus('state', 'enabled');
+    });
+    expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
+
+    await act(async () => {
+      await actions.result.current.addVariableMode({
+        id: 'reference-theme',
+        name: 'Reference',
+        group: 'Theme',
+        selectedSets: [{ setId: 'state', status: 'source' }],
+      });
+      await actions.result.current.addVariableMode({
+        id: 'enabled-theme',
+        name: 'Enabled',
+        group: 'Theme',
+        selectedSets: [{ setId: 'state', status: 'enabled' }],
+      });
+      await actions.result.current.addVariableCollection({
+        id: 'theme',
+        name: 'Theme',
+        modeIds: ['reference-theme', 'enabled-theme'],
+      });
+      await actions.result.current.setActiveVariableMode(
+        'theme',
+        'reference-theme',
+      );
+    });
+    expect(doc.propertySourceDiagnostics.get(address)).toMatchObject({
+      code: 'reference-only',
+    });
+    await act(async () => {
+      await actions.result.current.setActiveVariableMode(
+        'theme',
+        'enabled-theme',
+      );
+    });
+    expect(doc.propertySourceDiagnostics.get(address)).toBeUndefined();
+
+    actions.unmount();
     detachGraph();
     setCurrentDoc(null);
     await doc.destroy();

@@ -98,19 +98,44 @@ export function resolvePrimitiveSourceLiteral(
   context: VariableResolutionContextInput,
   baseFontSize = 16,
 ): ParsedLiteral | null {
+  const result = resolvePrimitiveSourceLiteralResult(
+    source,
+    type,
+    context,
+    baseFontSize,
+  );
+  return result.kind === 'Resolved' ? result.value : null;
+}
+
+/**
+ * Structured counterpart to `resolvePrimitiveSourceLiteral`. Property
+ * bindings use this seam to distinguish a missing Token, a cycle, an invalid
+ * expression and a successful resolution without throwing away provenance.
+ */
+export function resolvePrimitiveSourceLiteralResult(
+  source: string,
+  type: VariableType,
+  context: VariableResolutionContextInput,
+  baseFontSize = 16,
+): ResolutionResult<ParsedLiteral> {
   const pureReference = asPureReference(source);
   if (pureReference !== null && isModifierAwareAtomicType(type)) {
     const resolved = resolveFromContext(pureReference, context);
-    return resolved.kind === 'Resolved'
-      ? resolvedValueToParsedLiteral(resolved.value)
-      : null;
+    if (resolved.kind !== 'Resolved') return resolved;
+    const literal = resolvedValueToParsedLiteral(resolved.value);
+    return literal === null
+      ? freezeResolutionResult({
+          kind: 'Invalid',
+          path: pureReference,
+          reason: `Resolved value is incompatible with '${type}'`,
+        })
+      : freezeResolutionResult({ kind: 'Resolved', value: literal });
   }
-  const result = resolveTokenSource(
+  return resolveTokenSource(
     source,
     type,
     makeEvalContext(context, new Set(), undefined, baseFontSize),
   );
-  return result.kind === 'Resolved' ? result.value : null;
 }
 
 function isModifierAwareAtomicType(type: VariableType): boolean {

@@ -12,6 +12,7 @@ import {
   type PreparePropertySourceInput,
   type TokenPropertyTarget,
   type TokenType,
+  type TokenValue,
 } from '@repo/engine/tokens';
 import { createTestNode } from '@repo/engine/testing';
 import { resolveFromContext, type ColorModifier } from '@repo/engine/variables';
@@ -158,9 +159,7 @@ describe('remaining atomic Property source contracts', () => {
         bindingTarget: target,
         authoredSource: '{brand}',
         tokenSnapshot: {
-          values: new Map([
-            ['brand', { type: 'color', source: '#ff0000ff' }],
-          ]),
+          values: new Map([['brand', { type: 'color', source: '#ff0000ff' }]]),
         },
         environment: { baseFontSize: 16 },
       }),
@@ -174,7 +173,9 @@ describe('remaining atomic Property source contracts', () => {
     bindingTarget: BindingTarget,
     authoredSource: string,
     values: PreparePropertySourceInput['tokenSnapshot']['values'],
-    currentNode = createTestNode(bindingTarget.kind === 'text' ? 'text' : 'rect'),
+    currentNode = createTestNode(
+      bindingTarget.kind === 'text' ? 'text' : 'rect',
+    ),
     modifier?: ColorModifier,
   ) =>
     preparePropertySource({
@@ -237,10 +238,7 @@ describe('remaining atomic Property source contracts', () => {
         value: {
           resolvedValue,
           source: { source: `{${path}}` },
-          intents: [
-            { kind: 'set-property' },
-            { kind: 'set-binding-source' },
-          ],
+          intents: [{ kind: 'set-property' }, { kind: 'set-binding-source' }],
         },
       });
     },
@@ -253,7 +251,11 @@ describe('remaining atomic Property source contracts', () => {
         {
           type: 'color' as const,
           source: '#336699ff',
-          modifier: { type: 'lighten' as const, value: '0.1', space: 'lch' as const },
+          modifier: {
+            type: 'lighten' as const,
+            value: '0.1',
+            space: 'lch' as const,
+          },
         },
       ],
       ['alias', { type: 'color' as const, source: '{base}' }],
@@ -403,7 +405,10 @@ describe('remaining atomic Property source contracts', () => {
         new Map(),
         gradient,
       ),
-    ).toMatchObject({ ok: false, error: { code: 'incompatible-target-shape' } });
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'incompatible-target-shape' },
+    });
 
     const image = structuredClone(solid);
     image.components.fills!.fills[0]!.paint = {
@@ -418,12 +423,20 @@ describe('remaining atomic Property source contracts', () => {
         new Map(),
         image,
       ),
-    ).toMatchObject({ ok: false, error: { code: 'incompatible-target-shape' } });
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'incompatible-target-shape' },
+    });
 
     const blur = createTestNode('rect');
     blur.components.effects = {
       effects: [
-        { referenceId: 'blur-1', type: 'backgroundBlur', visible: true, radius: 8 },
+        {
+          referenceId: 'blur-1',
+          type: 'backgroundBlur',
+          visible: true,
+          radius: 8,
+        },
       ],
     };
     expect(
@@ -433,11 +446,66 @@ describe('remaining atomic Property source contracts', () => {
         new Map(),
         blur,
       ),
-    ).toMatchObject({ ok: false, error: { code: 'incompatible-target-shape' } });
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'incompatible-target-shape' },
+    });
   });
 });
 
 describe('preparePropertySource', () => {
+  it.each([
+    [
+      'missing-reference',
+      '{missing}',
+      { kind: 'transform', field: 'width' },
+      new Map(),
+    ],
+    [
+      'cycle',
+      '{cycle.a}',
+      { kind: 'transform', field: 'width' },
+      new Map([
+        ['cycle.a', { type: 'sizing', source: '{cycle.b}' }],
+        ['cycle.b', { type: 'sizing', source: '{cycle.a}' }],
+      ]),
+    ],
+    [
+      'incompatible-type',
+      '{brand}',
+      { kind: 'transform', field: 'width' },
+      new Map([['brand', { type: 'color', source: '#ff0000ff' }]]),
+    ],
+    [
+      'unsupported-unit',
+      '{angle}',
+      { kind: 'transform', field: 'rotation' },
+      new Map([['angle', { type: 'number', source: '2rem' }]]),
+    ],
+    [
+      'missing-basis',
+      '{size}',
+      { kind: 'transform', field: 'width' },
+      new Map([['size', { type: 'sizing', source: '50%' }]]),
+    ],
+    ['non-finite', '1 / 0', { kind: 'transform', field: 'width' }, new Map()],
+    ['out-of-range', '2', { kind: 'appearance', field: 'opacity' }, new Map()],
+  ] as const)(
+    'maps %s to a stable Property error code',
+    (code, authoredSource, bindingTarget, values) => {
+      expect(
+        preparePropertySource({
+          ...WIDTH_INPUT,
+          bindingTarget,
+          authoredSource,
+          tokenSnapshot: {
+            values: values as ReadonlyMap<string, TokenValue>,
+          },
+        }),
+      ).toMatchObject({ ok: false, error: { code } });
+    },
+  );
+
   it('prepares one canonical materialized Width plan without mutation', () => {
     expect(preparePropertySource(WIDTH_INPUT)).toEqual({
       ok: true,
@@ -524,7 +592,7 @@ describe('preparePropertySource', () => {
       expect(result).toMatchObject({
         ok: false,
         error: {
-          code: 'missing-percentage-basis',
+          code: 'missing-basis',
           propertyTarget: 'geometry.width',
         },
       });

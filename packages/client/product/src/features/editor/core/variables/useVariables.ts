@@ -122,9 +122,8 @@ export function useVariableActions() {
       setVariableSetStatus: (id: string, status: SetStatus) =>
         transact('Change set status', (store, mutation) => {
           store.setSetStatus(id, status);
-          // Manual override exits theme context; clear active modes and
-          // re-derive statuses in a single undoable step.
-          store.clearAllActiveVariableModes();
+          // The canonical Set operation exits Theme context while preserving
+          // this manual status (including reference-only `source`).
           propagateAllValueSources(doc, mutation);
         }),
 

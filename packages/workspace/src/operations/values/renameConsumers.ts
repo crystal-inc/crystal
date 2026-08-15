@@ -14,6 +14,11 @@ import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
 import type { ValueSource } from '@repo/engine/nodes';
 import {
+  consumerAddressKey,
+  type ConsumerAddress,
+} from '../../indexes/ValueSourceIndex';
+import { applyEditIntents } from '../applyEditIntents';
+import {
   rewriteRefsInVariableValue,
   rewriteRefsInVariableValueBatch,
   replaceReference,
@@ -55,7 +60,9 @@ export function renameVariablesWithConsumersBatch(
   );
   if (!renamePreflight.ok) return renamePreflight;
 
-  const paths = new Map(input.moves.map((move) => [move.expectedPath, move.newPath]));
+  const paths = new Map(
+    input.moves.map((move) => [move.expectedPath, move.newPath]),
+  );
   if (input.updateConsumers) {
     for (const move of input.moves) {
       const owner = store.getVariableAtPath(input.setId, move.expectedPath);
@@ -79,14 +86,21 @@ export function renameVariablesWithConsumersBatch(
     for (const [setId, set] of store.getSets()) {
       for (const variable of set.variables.values()) {
         const currentPath = variable.path ?? variable.name;
-        const nextValue = rewriteRefsInVariableValueBatch(variable.value, paths);
+        const nextValue = rewriteRefsInVariableValueBatch(
+          variable.value,
+          paths,
+        );
         if (nextValue === variable.value) continue;
         const nextVariable = {
           ...variable,
           path: currentPath,
           value: nextValue,
         };
-        const writePreflight = store.preflightVariableWrite(setId, variable.id, nextVariable);
+        const writePreflight = store.preflightVariableWrite(
+          setId,
+          variable.id,
+          nextVariable,
+        );
         if (!writePreflight.ok) return writePreflight;
         variableWrites.push({
           setId,
@@ -98,30 +112,29 @@ export function renameVariablesWithConsumersBatch(
     }
   }
 
-  const nodeWrites: Array<{
-    readonly pageId: string;
-    readonly nodeId: string;
-    readonly sources: Record<string, ValueSource>;
+  const consumerWrites: Array<{
+    readonly address: ConsumerAddress;
+    readonly source: ValueSource;
   }> = [];
   if (input.updateConsumers) {
-    const affected = new Map<string, { pageId: string; nodeId: string }>();
+    const affected = new Map<string, ConsumerAddress>();
     for (const oldPath of paths.keys()) {
-      for (const node of doc.valueSourceIndex.getNodesForVariable(oldPath)) {
-        affected.set(`${node.pageId.length}:${node.pageId}${node.nodeId}`, node);
+      for (const address of doc.valueSourceIndex.getConsumersForVariable(
+        oldPath,
+      )) {
+        affected.set(consumerAddressKey(address), address);
       }
     }
-    for (const { pageId, nodeId } of affected.values()) {
-      const sceneGraph = doc.getPage(pageId)?.sceneGraph;
-      const sources = sceneGraph?.getNode(nodeId)?.components.valueSources?.sources;
-      if (!sources) continue;
-      const next: Record<string, ValueSource> = {};
-      let mutated = false;
-      for (const [key, entry] of Object.entries(sources)) {
-        const nextSource = replaceReferences(entry.source, paths);
-        next[key] = nextSource === entry.source ? entry : { ...entry, source: nextSource };
-        mutated ||= nextSource !== entry.source;
+    for (const address of affected.values()) {
+      const source = doc.valueSourceIndex.getSource(address);
+      if (!source) continue;
+      const nextSource = replaceReferences(source.source, paths);
+      if (nextSource !== source.source) {
+        consumerWrites.push({
+          address,
+          source: { ...source, source: nextSource },
+        });
       }
-      if (mutated) nodeWrites.push({ pageId, nodeId, sources: next });
     }
   }
 
@@ -148,9 +161,15 @@ export function renameVariablesWithConsumersBatch(
       failure: renamed,
     });
   }
-  for (const write of nodeWrites) {
-    mutation.scene(write.pageId).updateComponent(write.nodeId, 'valueSources', {
-      sources: write.sources,
+  for (const [pageId, writes] of groupConsumerWrites(consumerWrites)) {
+    applyEditIntents(doc, mutation, {
+      pageId,
+      intents: writes.map(({ address, source }) => ({
+        kind: 'set-binding-source' as const,
+        target: address.sceneTarget,
+        binding: address.bindingTarget,
+        source,
+      })),
     });
   }
 
@@ -162,7 +181,7 @@ export function renameVariablesWithConsumersBatch(
         ...variableWrites.map((write) => write.reportPath),
       ]),
     ]),
-    nodesUpdated: Object.freeze(nodeWrites.map((write) => write.nodeId)),
+    nodesUpdated: Object.freeze(uniqueOwnerIds(consumerWrites)),
   });
 }
 
@@ -184,7 +203,10 @@ export function renameVariableWithConsumers(
     selectedLocation.kind === 'Found' &&
     selectedLocation.location.path === oldPath
   ) {
-    const oldPathOwner = store.getVariableAtPath(selectedLocation.location.setId, oldPath);
+    const oldPathOwner = store.getVariableAtPath(
+      selectedLocation.location.setId,
+      oldPath,
+    );
     if (oldPathOwner.kind === 'VariableNameConflict') {
       return conflictReport(oldPath, newPath, {
         ok: false,
@@ -204,7 +226,11 @@ export function renameVariableWithConsumers(
     });
   }
 
-  const renamePreflight = store.preflightVariableRename(variableId, oldPath, newPath);
+  const renamePreflight = store.preflightVariableRename(
+    variableId,
+    oldPath,
+    newPath,
+  );
   if (!renamePreflight.ok) {
     return conflictReport(oldPath, newPath, renamePreflight);
   }
@@ -219,7 +245,11 @@ export function renameVariableWithConsumers(
     for (const [otherSetId, set] of store.getSets()) {
       for (const variable of set.variables.values()) {
         const path = variable.path ?? variable.name;
-        const nextValue = rewriteRefsInVariableValue(variable.value, oldPath, newPath);
+        const nextValue = rewriteRefsInVariableValue(
+          variable.value,
+          oldPath,
+          newPath,
+        );
         if (nextValue !== variable.value) {
           // Apply a self-reference value rewrite at its current path before
           // the planned rename. Store shadows intentionally stay at their
@@ -249,25 +279,22 @@ export function renameVariableWithConsumers(
     }
   }
 
-  const nodeWrites: Array<{
-    pageId: string;
-    nodeId: string;
-    sources: Record<string, ValueSource>;
+  const consumerWrites: Array<{
+    address: ConsumerAddress;
+    source: ValueSource;
   }> = [];
   if (opts.updateConsumers) {
-    const affected = doc.valueSourceIndex.getNodesForVariable(oldPath);
-    for (const { pageId, nodeId } of affected) {
-      const sources = doc.getPage(pageId)?.sceneGraph.getNode(nodeId)?.components
-        .valueSources?.sources;
-      if (!sources) continue;
-      const next: Record<string, ValueSource> = {};
-      let mutated = false;
-      for (const [key, entry] of Object.entries(sources)) {
-        const nextSource = replaceReference(entry.source, oldPath, newPath);
-        next[key] = nextSource === entry.source ? entry : { ...entry, source: nextSource };
-        mutated ||= nextSource !== entry.source;
+    const affected = doc.valueSourceIndex.getConsumersForVariable(oldPath);
+    for (const address of affected) {
+      const source = doc.valueSourceIndex.getSource(address);
+      if (!source) continue;
+      const nextSource = replaceReference(source.source, oldPath, newPath);
+      if (nextSource !== source.source) {
+        consumerWrites.push({
+          address,
+          source: { ...source, source: nextSource },
+        });
       }
-      if (mutated) nodeWrites.push({ pageId, nodeId, sources: next });
     }
   }
 
@@ -296,25 +323,30 @@ export function renameVariableWithConsumers(
       failure: renamed,
     });
   }
-  for (const write of nodeWrites) {
+  for (const [pageId, writes] of groupConsumerWrites(consumerWrites)) {
     try {
-      mutation
-        .scene(write.pageId)
-        .updateComponent(write.nodeId, 'valueSources', {
-          sources: write.sources,
-        });
+      applyEditIntents(doc, mutation, {
+        pageId,
+        intents: writes.map(({ address, source }) => ({
+          kind: 'set-binding-source' as const,
+          target: address.sceneTarget,
+          binding: address.bindingTarget,
+          source,
+        })),
+      });
     } catch {
+      const first = writes[0]!;
       throw new VariableConsumerApplyInvariantError({
         stage: 'NodeWrite',
-        pageId: write.pageId,
-        nodeId: write.nodeId,
+        pageId,
+        nodeId: ownerNodeId(first.address),
         reason: 'PageMissing',
       });
     }
   }
 
   for (const write of variableWrites) variablesUpdated.push(write.reportPath);
-  for (const write of nodeWrites) nodesUpdated.push(write.nodeId);
+  nodesUpdated.push(...uniqueOwnerIds(consumerWrites));
 
   return freezeRemapReport({
     oldPath,
@@ -323,6 +355,30 @@ export function renameVariableWithConsumers(
     nodesUpdated,
     conflict: false,
   });
+}
+
+function groupConsumerWrites<T extends { readonly address: ConsumerAddress }>(
+  writes: readonly T[],
+): ReadonlyMap<string, readonly T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const write of writes) {
+    const page = grouped.get(write.address.pageId);
+    if (page) page.push(write);
+    else grouped.set(write.address.pageId, [write]);
+  }
+  return grouped;
+}
+
+function ownerNodeId(address: ConsumerAddress): string {
+  return address.sceneTarget.kind === 'node'
+    ? address.sceneTarget.nodeId
+    : address.sceneTarget.instanceId;
+}
+
+function uniqueOwnerIds(
+  writes: readonly { readonly address: ConsumerAddress }[],
+): string[] {
+  return [...new Set(writes.map(({ address }) => ownerNodeId(address)))];
 }
 
 function conflictReport(

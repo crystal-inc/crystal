@@ -340,7 +340,15 @@ function planBindingIntent(
   ) {
     return { ok: true, decision, plan: null };
   }
-  const value = readPropertyValue(effectiveNode, property);
+  // A prior intent in the same composite batch may already have materialized
+  // this exact instance override. Prefer that canonical serialized value when
+  // attaching its source metadata. Text fields are document-backed and do not
+  // have a scalar `readPropertyValue`, so reading only the effective node
+  // would incorrectly turn their value into `undefined`.
+  const value =
+    existing?.value.kind === 'value'
+      ? existing.value.value
+      : readPropertyValue(effectiveNode, property);
   return planPropertyValue(
     context,
     intent,
