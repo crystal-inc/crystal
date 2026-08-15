@@ -30,11 +30,8 @@ import { fileURLToPath } from 'node:url';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
-import {
-  buildTextDocFragment,
-  createInstanceNode,
-  createNode,
-} from '@repo/engine/nodes';
+import { buildTextDocFragment, createInstanceNode } from '@repo/engine/nodes';
+import { createTestNode as createNode } from '@repo/engine/testing';
 import { solidFill } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';

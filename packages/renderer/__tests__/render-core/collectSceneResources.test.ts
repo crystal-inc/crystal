@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
+import { buildTextDocFragment } from '@repo/engine/nodes';
+import { createTestNode as createNode } from '@repo/engine/testing';
 import {
   canonicalizeNativeSceneResourceBundle,
   createNativeSceneResourceBundle,

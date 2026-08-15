@@ -185,6 +185,9 @@ importers:
       '@repo/product':
         specifier: workspace:*
         version: link:../../packages/client/product
+      '@repo/render-core':
+        specifier: workspace:*
+        version: link:../../packages/render-core
       '@repo/renderer':
         specifier: workspace:*
         version: link:../../packages/renderer
@@ -300,15 +303,9 @@ importers:
       '@repo/api-contracts':
         specifier: workspace:*
         version: link:../../packages/server/api-contracts
-      '@repo/engine':
-        specifier: workspace:*
-        version: link:../../packages/engine
       '@repo/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@repo/workspace':
-        specifier: workspace:*
-        version: link:../../packages/workspace
       '@t3-oss/env-core':
         specifier: 'catalog:'
         version: 0.13.11(typescript@5.9.3)(zod@3.25.76)
@@ -663,6 +660,9 @@ importers:
       '@repo/paint':
         specifier: workspace:*
         version: link:../../paint
+      '@repo/render-core':
+        specifier: workspace:*
+        version: link:../../render-core
       '@repo/renderer':
         specifier: workspace:*
         version: link:../../renderer

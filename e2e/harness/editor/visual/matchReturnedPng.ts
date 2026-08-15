@@ -13,11 +13,8 @@ import {
   type FrontierRenderArtifactManifest,
   type FrontierRendererIdentity,
 } from '../../frontier-render/bridge.ts';
-import {
-  assertVisualTag,
-  E2E_ROOT,
-  visualBaselineDirectory,
-} from './baselinePaths.ts';
+import { visualBaselineDirectory } from './baselinePaths.ts';
+import { assertVisualTag, E2E_ROOT } from './visualArtifacts.ts';
 import {
   assertPngMismatchWithinTolerance,
   comparePngs,
@@ -325,11 +322,17 @@ function metadataFor(
   execution: ExecutionContext,
   pngDigest: string = live.artifact.sha256,
 ): ReturnedPngBaselineMetadataV1 {
+  const visualBaselineKey = execution.profile.visualBaselineKey;
+  if (visualBaselineKey === null) {
+    throw new Error(
+      `Execution profile ${JSON.stringify(execution.profile.automationProfileId)} has no visual baseline identity`,
+    );
+  }
   return Object.freeze({
     schemaVersion: 1,
     targetId: target.id,
     executionProfileKey: execution.profile.key,
-    visualBaselineKey: execution.profile.visualBaselineKey,
+    visualBaselineKey,
     renderer: live.artifact.renderer,
     artifact: Object.freeze({
       sourceSnapshotHash: live.artifact.sourceSnapshotHash,

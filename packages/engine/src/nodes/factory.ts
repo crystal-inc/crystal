@@ -21,7 +21,7 @@ import { parseTransformGeometry } from './parseTransformGeometry';
 export type CreateNodeInit = Partial<
   Omit<NodeComponents, 'transform' | 'appearance'>
 > & {
-  transform?: Partial<TransformComponent>;
+  transform: TransformComponent;
   appearance?: Partial<AppearanceComponent>;
 };
 
@@ -45,20 +45,10 @@ const DEFAULT_APPEARANCE: AppearanceComponent = {
 
 export function createNode<Type extends NodeType>(
   type: Type,
-  init: CreateNodeInit = {},
+  init: CreateNodeInit,
   options: CreateNodeOptions<NoInfer<Type>> = {},
 ): BaseNode {
-  const parsedTransform = parseTransformGeometry(
-    {
-      x: 0,
-      y: 0,
-      width: 100,
-      height: 100,
-      rotation: 0,
-      ...init.transform,
-    },
-    'complete',
-  );
+  const parsedTransform = parseTransformGeometry(init?.transform, 'complete');
   if (!parsedTransform.ok) throw new Error(parsedTransform.error.message);
   const completeTransform = parsedTransform.value;
   const normalizedTransform = normalizeTransformForWrite(
