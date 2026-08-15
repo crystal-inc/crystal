@@ -104,58 +104,6 @@ export function defineWorkspaceCatalogContract(
       });
     });
 
-    it('lists the stored Teams, including the bootstrap Default', async () => {
-      await withHarness(factory, 'list-teams', async ({ open }) => {
-        const catalog = await open();
-        const current = await catalog.getCurrentTeam();
-
-        const teams = await catalog.listTeams();
-
-        expect(teams.map(({ id }) => id)).toContain(current.id);
-        expect(teams.find(({ id }) => id === current.id)).toEqual(current);
-      });
-    });
-
-    /**
-     * Deliberately the ALREADY-CURRENT Team: the port has no Team-creation
-     * method, so this is the only switch every adapter can make, and the user
-     * requirement is precisely that it still goes through the contract rather
-     * than short-circuiting. Durability of a switch to a DIFFERENT Team needs a
-     * second Team and is covered by the local adapter's own suite.
-     */
-    it('treats selecting the already-current Team as a real write, not a no-op', async () => {
-      await withHarness(factory, 'switch-team', async ({ open, close }) => {
-        const first = await open();
-        const target = await first.getCurrentTeam();
-
-        const result = await first.setCurrentTeam(target.id);
-
-        expect(result).toEqual({ ok: true, team: target });
-        await expect(first.getCurrentTeam()).resolves.toEqual(target);
-        await close(first);
-
-        const reopened = await open();
-        await expect(reopened.getCurrentTeam()).resolves.toEqual(target);
-      });
-    });
-
-    it('rejects an unknown Team with a structured failure and changes nothing', async () => {
-      await withHarness(factory, 'switch-missing-team', async ({ open }) => {
-        const catalog = await open();
-        const before = await catalog.getCurrentTeam();
-        const missing = teamId('team-that-does-not-exist');
-
-        const result = await catalog.setCurrentTeam(missing);
-
-        expect(result).toEqual({
-          ok: false,
-          reason: 'MissingTeam',
-          teamId: missing,
-        });
-        await expect(catalog.getCurrentTeam()).resolves.toEqual(before);
-      });
-    });
-
     it('durably restores representative catalog state only after destroy and reopen', async () => {
       await withHarness(factory, 'durability', async ({ open, close }) => {
         const first = await open();

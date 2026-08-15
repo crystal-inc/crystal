@@ -13,8 +13,6 @@ import type {
   ProjectWorkspaceQuery,
   RecentWorkspaceQuery,
   RenameWorkspaceInput,
-  SetCurrentTeamResult,
-  Team,
   TeamId,
   UserId,
   Workspace,
@@ -174,43 +172,6 @@ describe('WorkspaceCatalog domain types', () => {
     expectTypeOf<Parameters<WorkspaceCatalog['moveWorkspace']>>().toEqualTypeOf<
       [input: MoveWorkspaceInput]
     >();
-  });
-
-  it('lists Teams and switches the current one through a total contract', () => {
-    expectTypeOf<Parameters<WorkspaceCatalog['listTeams']>>().toEqualTypeOf<[]>();
-    expectTypeOf<ReturnType<WorkspaceCatalog['listTeams']>>().toEqualTypeOf<
-      Promise<readonly Team[]>
-    >();
-
-    expectTypeOf<Parameters<WorkspaceCatalog['setCurrentTeam']>>().toEqualTypeOf<
-      [teamId: TeamId]
-    >();
-    expectTypeOf<
-      ReturnType<WorkspaceCatalog['setCurrentTeam']>
-    >().toEqualTypeOf<Promise<SetCurrentTeamResult>>();
-
-    // Exhaustive over BOTH arms: a caller cannot read `team` without first
-    // narrowing on `ok`, and the only failure carries the id it rejected.
-    expectTypeOf<SetCurrentTeamResult>().toEqualTypeOf<
-      | { readonly ok: true; readonly team: Team }
-      | {
-          readonly ok: false;
-          readonly reason: 'MissingTeam';
-          readonly teamId: TeamId;
-        }
-    >();
-
-    const readResult = (result: SetCurrentTeamResult) => {
-      if (result.ok) {
-        expectTypeOf(result.team).toEqualTypeOf<Team>();
-        expectTypeOf<HasKey<typeof result, 'reason'>>().toEqualTypeOf<false>();
-        return;
-      }
-      expectTypeOf(result.reason).toEqualTypeOf<'MissingTeam'>();
-      expectTypeOf(result.teamId).toEqualTypeOf<TeamId>();
-      expectTypeOf<HasKey<typeof result, 'team'>>().toEqualTypeOf<false>();
-    };
-    expectTypeOf(readResult).parameter(0).toEqualTypeOf<SetCurrentTeamResult>();
   });
 
   it('does not allow a project location to carry Draft ownership', () => {

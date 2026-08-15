@@ -12,7 +12,6 @@ import type userEvent from '@testing-library/user-event';
 import { TOKEN_DOMAIN } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { renderTokensPanel } from './_tokensPanelHarness';
-import { fakeTeamId } from '../workspace-catalog/_fakeCatalog';
 import { setTestVariable } from '../../_variableTestUtils';
 
 const REGISTRY_LABELS = TOKEN_DOMAIN.types.map((summary) => summary.label);
@@ -113,94 +112,32 @@ function precedes(first: RegExp | string, second: RegExp | string): boolean {
   );
 }
 
-describe('Tokens panel — Team', () => {
+/**
+ * §10.1 item 1 was a spec error: it named "Team", but every other level of this
+ * panel is a Token concept and the user corrected it to Theme Group. The panel
+ * therefore has no Team affordance at all — its top level is Theme Groups,
+ * which `ThemesSection` renders.
+ */
+describe('Tokens panel — no Team affordance', () => {
   afterEach(() => cleanup());
 
-  it('selects the Team with the shared Select primitive, fed by the catalog', async () => {
+  it('renders no Team control', async () => {
     await renderTokensPanel({ setup: seedTwoSets });
 
-    const teamSelect = await screen.findByRole('combobox', { name: 'Team' });
-    await waitFor(() => expect(teamSelect.textContent).toContain('Default'));
+    expect(screen.queryByRole('combobox', { name: 'Team' })).toBeNull();
+    expect(screen.queryByText('Team')).toBeNull();
   });
 
-  it('lists every Team the catalog holds', async () => {
-    const { user } = await renderTokensPanel({
-      setup: seedTwoSets,
-      extraTeams: [{ id: 'team-design', name: 'Design' }],
-    });
+  it('opens on Theme Groups as its top level', async () => {
+    await renderTokensPanel({ setup: seedThemes });
 
-    const teamSelect = await screen.findByRole('combobox', { name: 'Team' });
-    await waitFor(() => expect(teamSelect.textContent).toContain('Default'));
-    await user.click(teamSelect);
-
+    // The first control of the panel body belongs to the Themes section.
     expect(
-      (await screen.findAllByRole('option')).map((node) => node.textContent?.trim()),
-    ).toEqual(['Default', 'Design']);
-  });
-
-  it('switches the current Team through the catalog contract', async () => {
-    const { user, catalog } = await renderTokensPanel({
-      setup: seedTwoSets,
-      extraTeams: [{ id: 'team-design', name: 'Design' }],
-    });
-
-    const teamSelect = await screen.findByRole('combobox', { name: 'Team' });
-    await waitFor(() => expect(teamSelect.textContent).toContain('Default'));
-    await user.click(teamSelect);
-    await user.click(await screen.findByRole('option', { name: 'Design' }));
-
-    // The port is what moved, and the control follows the new current Team.
-    await waitFor(() =>
-      expect(catalog.setCurrentTeam).toHaveBeenCalledWith('team-design'),
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByRole('combobox', { name: 'Team' }).textContent,
-      ).toContain('Design'),
-    );
-  });
-
-  it('uses the real switching contract even with a single Team', async () => {
-    const { user, catalog } = await renderTokensPanel({ setup: seedTwoSets });
-
-    const teamSelect = await screen.findByRole('combobox', { name: 'Team' });
-    await waitFor(() => expect(teamSelect.textContent).toContain('Default'));
-    await user.click(teamSelect);
-    await user.click(await screen.findByRole('option', { name: 'Default' }));
-
-    await waitFor(() =>
-      expect(catalog.setCurrentTeam).toHaveBeenCalledWith(fakeTeamId),
-    );
-  });
-
-  it('leaves the document — and therefore its Tokens — alone when the Team changes', async () => {
-    const { user, doc } = await renderTokensPanel({
-      setup: seedTwoSets,
-      extraTeams: [{ id: 'team-design', name: 'Design' }],
-    });
-
-    const before = doc.getRevision();
-    await user.click(await screen.findByRole('combobox', { name: 'Team' }));
-    await user.click(await screen.findByRole('option', { name: 'Design' }));
-    await waitFor(() =>
-      expect(
-        screen.getByRole('combobox', { name: 'Team' }).textContent,
-      ).toContain('Design'),
-    );
-
-    // The document did not move, so neither did its Token Sets or Tokens.
-    expect(doc.getRevision()).toBe(before);
-    expect([...doc.variableStore.getSetOrder()]).toEqual(['core', 'brand']);
-    expect(doc.variableStore.getVariableAtPath('core', 'color.brand').kind).toBe(
-      'Found',
-    );
-  });
-
-  it('degrades without a catalog instead of taking the panel down', async () => {
-    await renderTokensPanel({ setup: seedTwoSets, withCatalog: false });
-
-    expect(screen.getByRole('combobox', { name: 'Team' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add token set' })).toBeTruthy();
+      screen.getByRole('button', { name: 'Theme group: Appearance' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('combobox', { name: 'Appearance theme' }),
+    ).toBeTruthy();
   });
 });
 
