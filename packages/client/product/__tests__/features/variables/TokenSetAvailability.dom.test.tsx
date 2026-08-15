@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import { useState } from 'react';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
@@ -8,24 +8,53 @@ import { renderWithDoc } from '../../_test-utils';
 import { addTestSet } from '../../_variableTestUtils';
 
 function seedStatuses(doc: WorkspaceDoc) {
-  for (const [id, name, path, status] of [
-    ['enabled', 'Enabled', 'enabled.token', 'enabled'],
-    ['reference', 'Reference', 'reference.token', 'reference-only'],
-    ['disabled', 'Disabled', 'disabled.token', 'disabled'],
+  for (const [id, name, variables, status] of [
+    [
+      'enabled',
+      'Enabled',
+      {
+        'enabled.token': sizingToken('enabled.token'),
+        'cascade.token': sizingToken('cascade.token'),
+        'shadowed.token': sizingToken('shadowed.token'),
+      },
+      'enabled',
+    ],
+    [
+      'reference',
+      'Reference',
+      {
+        'reference.token': sizingToken('reference.token'),
+        'cascade.token': sizingToken('cascade.token'),
+        'shadowed.token': {
+          name: 'shadowed.token',
+          type: 'string' as const,
+          value: { type: 'string' as const, source: 'winner' },
+        },
+      },
+      'reference-only',
+    ],
+    [
+      'disabled',
+      'Disabled',
+      { 'disabled.token': sizingToken('disabled.token') },
+      'disabled',
+    ],
   ] as const) {
     addTestSet(doc.variableStore, {
       id,
       name,
-      variables: {
-        [path]: {
-          name: path,
-          type: 'sizing',
-          value: { type: 'sizing', source: '8px' },
-        },
-      },
+      variables,
     });
     doc.variableStore.setTokenSetStatus(id, status);
   }
+}
+
+function sizingToken(path: string) {
+  return {
+    name: path,
+    type: 'sizing' as const,
+    value: { type: 'sizing' as const, source: '8px' },
+  };
 }
 
 function AutocompleteHarness() {
@@ -59,24 +88,30 @@ describe('Token Set status availability', () => {
 
     expect(await screen.findByTitle(/^enabled\.token/)).toBeTruthy();
     expect(screen.queryByTitle(/^reference\.token/)).toBeNull();
+    expect(screen.queryByTitle(/^cascade\.token/)).toBeNull();
+    expect(screen.queryByTitle(/^shadowed\.token/)).toBeNull();
     expect(screen.queryByTitle(/^disabled\.token/)).toBeNull();
   });
 
   it('offers enabled and Reference-only Tokens to alias autocomplete, never disabled', async () => {
-    const { doc } = await renderWithDoc(<AutocompleteHarness />, {
+    const { doc, user } = await renderWithDoc(<AutocompleteHarness />, {
       setup: seedStatuses,
     });
 
-    fireEvent.focus(screen.getByRole('textbox', { name: 'Token source' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Token source' }), {
-      target: { value: '{' },
-    });
+    const input = screen.getByRole('textbox', { name: 'Token source' });
+    await user.click(input);
+    await user.type(input, '{{');
 
     expect(await screen.findByText('enabled.token')).toBeTruthy();
     expect(await screen.findByText('reference.token')).toBeTruthy();
+    expect(await screen.findByText('cascade.token')).toBeTruthy();
+    expect(screen.getAllByText('cascade.token')).toHaveLength(1);
+    expect(screen.queryByText('shadowed.token')).toBeNull();
     expect(screen.queryByText('disabled.token')).toBeNull();
     expect([...doc.variableStore.getFlatContext().keys()]).toEqual([
       'enabled.token',
+      'cascade.token',
+      'shadowed.token',
       'reference.token',
     ]);
     expect([...doc.variableStore.getEnabledPaths()]).toEqual(['enabled.token']);

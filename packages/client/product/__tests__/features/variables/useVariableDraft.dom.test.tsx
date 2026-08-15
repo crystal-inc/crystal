@@ -156,12 +156,20 @@ describe('useVariableDraft', () => {
     act(() => result.current.setName('message'));
     doc.variableStore.removeSet(SET_ID);
 
-    let outcome: { conflict?: boolean; error?: string } = {};
+    let outcome: {
+      conflict?: boolean;
+      error?: string;
+      createFailure?: { readonly code: string; readonly setId?: string };
+    } = {};
     await act(async () => {
       outcome = await result.current.save();
     });
 
     expect(outcome.error).toBeTruthy();
+    expect(outcome.createFailure).toEqual({
+      code: 'missing-set',
+      setId: SET_ID,
+    });
     expect(result.current.saveError).toBe(outcome.error);
     expect(result.current.name).toBe('message');
   });
