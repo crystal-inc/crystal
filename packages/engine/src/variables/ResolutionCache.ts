@@ -131,15 +131,15 @@ export class ResolutionCache {
   ): VariableResolutionSnapshot {
     const scope = options.modeOverrides || options.themeProjection ? 'scoped' : 'global';
     const effectiveModeMap = new Map(this.source.getActiveModes());
+    if (options.themeProjection) {
+      for (const [collectionId, modeId] of options.themeProjection.activeModes) {
+        effectiveModeMap.set(collectionId, modeId);
+      }
+    }
     if (options.modeOverrides) {
       for (const [collectionId, modeId] of Object.entries(
         options.modeOverrides,
       )) {
-        effectiveModeMap.set(collectionId, modeId);
-      }
-    }
-    if (options.themeProjection) {
-      for (const [collectionId, modeId] of options.themeProjection.activeModes) {
         effectiveModeMap.set(collectionId, modeId);
       }
     }
