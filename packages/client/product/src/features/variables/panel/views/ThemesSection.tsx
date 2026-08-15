@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import { useDraftEditor } from '@repo/ui-kit/hooks';
 import {
   useActiveThemes,
   useThemeGroups,
@@ -10,6 +9,7 @@ import {
   useVariableActions,
 } from '@/features/editor/core/variables';
 import { ManageModesModal } from '@/features/variables/modes/components/ManageModesModal';
+import { InlineRenameInput } from '../../shared/components/InlineRenameInput';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
 /** Sentinel for "this Theme Group has no active Theme". */
@@ -63,8 +63,9 @@ export function ThemesSection() {
 
           if (renamingGroupId === group.id) {
             return (
-              <GroupRenameInput
+              <InlineRenameInput
                 key={`rename:${group.id}`}
+                aria-label='Theme group name'
                 name={group.name}
                 onCommit={async (next) => {
                   if (next && next !== group.name) {
@@ -130,28 +131,5 @@ export function ThemesSection() {
 
       <ManageModesModal open={manageOpen} onClose={() => setManageOpen(false)} />
     </Section>
-  );
-}
-
-function GroupRenameInput({
-  name,
-  onCommit,
-}: {
-  name: string;
-  onCommit: (next: string) => void;
-}) {
-  const { bindings } = useDraftEditor<string>({
-    external: name,
-    onCommit: (next) => onCommit(next.trim()),
-  });
-
-  return (
-    <input
-      aria-label='Theme group name'
-      className='h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none'
-      autoFocus
-      onFocus={(event) => event.currentTarget.select()}
-      {...bindings}
-    />
   );
 }

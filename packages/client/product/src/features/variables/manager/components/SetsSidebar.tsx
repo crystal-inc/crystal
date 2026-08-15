@@ -8,7 +8,7 @@ import {
   useVariableActions,
 } from '@/features/editor/core/variables';
 import { TokenSetList } from '../../shared/components/TokenSetList';
-import { useCreateTokenSet } from '../../shared/hooks/useCreateTokenSet';
+import { useCreateTokenSet } from '../../shared/hooks';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 
 interface SetsSidebarProps {

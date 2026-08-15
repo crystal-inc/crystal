@@ -7,7 +7,7 @@ import {
 } from '@/features/editor/core/variables';
 import { DraggableRow } from '@/shared/components/DraggableRow';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
-import { useTokenSetTree } from '../hooks/useTokenSetTree';
+import { useTokenSetTree } from '../hooks';
 import { SetRow } from './SetRow';
 import { TokenSetFolderRow } from './TokenSetFolderRow';
 

@@ -3,7 +3,7 @@ import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { useSetOrder } from '@/features/editor/core/variables';
 import { TokenSetList } from '../../shared/components/TokenSetList';
-import { useCreateTokenSet } from '../../shared/hooks/useCreateTokenSet';
+import { useCreateTokenSet } from '../../shared/hooks';
 
 interface TokenSetsSectionProps {
   activeSetId: string | null;
