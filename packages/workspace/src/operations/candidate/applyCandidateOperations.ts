@@ -1,5 +1,6 @@
 import {
   canAcceptChild,
+  canAcceptChildInGraph,
   type BaseNode,
   type NodeComponents,
 } from "@repo/engine/nodes";
@@ -14,7 +15,10 @@ import {
   type Variable,
 } from "@repo/engine/variables";
 import { AtomicError } from "../../atomic";
-import { WorkspaceActionRunner } from "../../mutations";
+import {
+  isCanonicalWorkspaceActionRunnerFor,
+  WorkspaceActionRunner,
+} from "../../mutations/WorkspaceActionRunner";
 import {
   parseCandidateOperationBodies,
   readCandidateOperationEntries,
@@ -26,12 +30,33 @@ import {
   type PreparedCandidateInstance,
 } from "./createCandidateInstance";
 import { buildCandidateNode } from "./buildCandidateNode";
+import {
+  assertAuthority,
+  CandidateAuthorityError,
+  mutableRegionOfAuthority,
+  parseCandidateAuthority,
+} from "./candidateAuthority";
+import { assertPatchPreconditions } from "./patchPreconditions";
+import {
+  hashCandidateSourceMapProjection,
+  snapshotCandidateSourceMap,
+} from "./candidateSourceMap";
+import {
+  assertCandidatePlacementTarget,
+  CandidatePlacementError,
+} from "./candidatePlacementExecution";
+import {
+  CandidatePlacementContractError,
+  type PlaceCandidateRootOperation,
+} from "./candidatePlacementContracts";
+import { hashCandidatePlacementOperations } from "./candidatePlacementFingerprints";
 
 import {
   CandidateSemanticError,
   type ApplyCandidateOperationsInput,
   type CandidateApplyFailure,
   type CandidateApplyResult,
+  type CandidateApplySuccess,
   type CandidateDiagnostic,
   type CandidateExecutionTestSeam,
   type PreparedCandidateBinding,
@@ -50,7 +75,6 @@ import {
   rejectDuplicateNode,
   requireComponentSupport,
   requireParagraph,
-  requireTextNode,
   undeclaredTargetError,
   validateBindingTarget,
   validateResolvedBindingValue,
@@ -64,31 +88,48 @@ export type {
   CandidateApplyResult,
   CandidateApplySuccess,
   CandidateDiagnostic,
+  CandidateExecutionTestSeam,
   CandidateImmutableResourceContext,
   CreateCandidateImmutableResourceContextInput,
 } from "./candidateApplyTypes";
+
+export interface PreparedCandidateOperationExecution {
+  readonly kind: "prepared-candidate-operation-execution";
+}
+
+export interface ExecutePreparedCandidateOperationsOptions {
+  /** Runs synchronously after fresh validation and before the first write. */
+  readonly beforeExecute?: () => void;
+  readonly afterOperationApplied?: (operationIndex: number) => void;
+}
+
+const PREPARED_EXECUTIONS = new WeakMap<
+  PreparedCandidateOperationExecution,
+  ApplyCandidateOperationsInput
+>();
 
 export async function applyCandidateOperations(
   input: ApplyCandidateOperationsInput,
   testSeam?: CandidateExecutionTestSeam,
 ): Promise<CandidateApplyResult> {
-  let plan: ValidationPlan;
+  let prepared: PreparedCandidateOperationExecution;
   try {
-    plan = validateBatch(input);
+    prepared = await prepareCandidateOperationExecution(input, testSeam);
   } catch (cause) {
     return failureFrom(cause);
   }
 
   try {
-    await verifyPlanOnIsolatedClone(input, plan, testSeam);
     await testSeam?.beforeTargetCommit?.();
   } catch (cause) {
     return failureFrom(
-      new CandidateSemanticError(
-        "apply-failed",
-        null,
-        cause instanceof Error ? cause.message : String(cause),
-      ),
+      cause instanceof CandidatePlacementError
+        ? cause
+        : new CandidateSemanticError(
+            "apply-failed",
+            null,
+            cause instanceof Error ? cause.message : String(cause),
+          ),
     );
   }
 
@@ -97,29 +138,43 @@ export async function applyCandidateOperations(
   // undo step), refuses to nest inside another action, and preserves the
   // original throw on `error.cause` — which is what the diagnostic mapping
   // below unwraps.
+  const selectedRunner = input.runner;
+  if (
+    selectedRunner !== undefined &&
+    !isCanonicalWorkspaceActionRunnerFor(selectedRunner, input.workspace)
+  ) {
+    return failureFrom(
+      new CandidateSemanticError(
+        "invalid-operation",
+        null,
+        "runner must be attached to the supplied workspace",
+      ),
+    );
+  }
   const runner =
-    input.runner ??
+    selectedRunner ??
     new WorkspaceActionRunner(input.workspace, {
       ownerId: "candidate-executor",
     });
+  let applyResult: CandidateApplySuccess | undefined;
   const commit = await runner.run("Apply candidate", () => {
-    const currentPlan = validateBatch(input);
-    executePlan(
-      input.workspace,
-      input.page,
-      currentPlan,
-      testSeam?.afterTargetOperationApplied,
-    );
-    plan = currentPlan;
+    applyResult = executePreparedCandidateOperations(prepared, {
+      afterOperationApplied: testSeam?.afterTargetOperationApplied,
+    });
   });
   if (!commit.ok) {
     const cause = commit.error.cause ?? commit.error;
+    // An authority violation raised by the SECOND validation pass must keep its
+    // own code rather than collapsing into `apply-failed`, so it is unwrapped
+    // from the atomic exactly like a semantic error.
+    const raw = cause instanceof AtomicError ? cause.cause : cause;
     const semanticCause =
-      cause instanceof AtomicError && cause.cause instanceof CandidateSemanticError
-        ? cause.cause
-        : cause instanceof CandidateSemanticError
-          ? cause
-          : null;
+      raw instanceof CandidateSemanticError ||
+      raw instanceof CandidateAuthorityError ||
+      raw instanceof CandidatePlacementError ||
+      raw instanceof CandidatePlacementContractError
+        ? raw
+        : null;
     return failureFrom(
       semanticCause
         ? semanticCause
@@ -131,6 +186,83 @@ export async function applyCandidateOperations(
     );
   }
 
+  if (!applyResult) {
+    return failureFrom(
+      new CandidateSemanticError(
+        "apply-failed",
+        null,
+        "Candidate execution committed without a result",
+      ),
+    );
+  }
+  return applyResult;
+}
+
+/**
+ * Package-internal preparation capability shared by the public P4a executor
+ * and P4b commit CAS. It carries no caller-readable plan: successful creation
+ * proves that the exact live input completed validation and isolated dry-run.
+ */
+export async function prepareCandidateOperationExecution(
+  input: ApplyCandidateOperationsInput,
+  testSeam?: Pick<
+    CandidateExecutionTestSeam,
+    "onDryRunWorkspaceCreated" | "afterDryRunOperationApplied"
+  >,
+): Promise<PreparedCandidateOperationExecution> {
+  const plan = validateBatch(input);
+  try {
+    await verifyPlanOnIsolatedClone(input, plan, testSeam);
+  } catch (cause) {
+    throw cause instanceof CandidatePlacementError
+      ? cause
+      : new CandidateSemanticError(
+          "apply-failed",
+          null,
+          cause instanceof Error ? cause.message : String(cause),
+        );
+  }
+  const prepared: PreparedCandidateOperationExecution = Object.freeze({
+    kind: "prepared-candidate-operation-execution",
+  });
+  // Preserve the original executor's second-live-read semantics: the in-action
+  // pass re-snapshots authority, source map, operations, resources, and target
+  // state. P4b additionally binds those authored values with its commit CAS.
+  PREPARED_EXECUTIONS.set(prepared, input);
+  return prepared;
+}
+
+/**
+ * Package-internal mutation stage. The capability is one-use and identity
+ * checked. Crucially, the dry-run plan is never reused: live workspace,
+ * authority, resources, and operation inputs are all validated again inside
+ * the caller-owned serialized action immediately before writes begin.
+ */
+export function executePreparedCandidateOperations(
+  prepared: PreparedCandidateOperationExecution,
+  options: ExecutePreparedCandidateOperationsOptions = {},
+): CandidateApplySuccess {
+  const input = PREPARED_EXECUTIONS.get(prepared);
+  if (!input) {
+    throw new CandidateSemanticError(
+      "invalid-operation",
+      null,
+      "Prepared candidate operation execution is unknown or already consumed",
+    );
+  }
+  PREPARED_EXECUTIONS.delete(prepared);
+  const plan = validateBatch(input);
+  options.beforeExecute?.();
+  executePlan(
+    input.workspace,
+    input.page,
+    plan,
+    options.afterOperationApplied,
+  );
+  return successFromPlan(plan);
+}
+
+function successFromPlan(plan: ValidationPlan): CandidateApplySuccess {
   return Object.freeze({
     ok: true,
     rootIds: Object.freeze([...plan.rootIds]),
@@ -138,13 +270,26 @@ export async function applyCandidateOperations(
       plan.operationNativeIds.map((ids) => Object.freeze([...ids])),
     ),
     candidateToNativeId: Object.freeze(
-      Object.assign(Object.create(null) as Record<string, string>, plan.candidateToNativeId),
+      Object.assign(
+        Object.create(null) as Record<string, string>,
+        plan.candidateToNativeId,
+      ),
     ),
     diagnostics: Object.freeze([]),
   });
 }
 
 function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
+  if (
+    input.runner !== undefined &&
+    !isCanonicalWorkspaceActionRunnerFor(input.runner, input.workspace)
+  ) {
+    throw new CandidateSemanticError(
+      "invalid-operation",
+      null,
+      "runner must be attached to the supplied workspace",
+    );
+  }
   if (input.workspace.getPage(input.page.id) !== input.page) {
     throw new CandidateSemanticError(
       "invalid-operation",
@@ -158,15 +303,58 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   // checked on the cheap envelope pass first: a batch that can never be legal
   // is rejected before a single body is materialized.
   const entries = readCandidateOperationEntries(input.operations);
-  const resources = validateImmutableContext(input);
+  const envelopes = readCandidateOperationEnvelopes(entries);
+  const authority = parseCandidateAuthority(input.authority);
+  const resources = validateImmutableContext(input, {
+    // `candidate-place` is the late live-commit mode. Its frozen snapshot is
+    // provenance and execution input, while P4b separately compare-and-swaps
+    // the exact placement target. Requiring the entire page to remain equal
+    // here would silently widen that CAS and reject unrelated same-page edits.
+    requireLiveSnapshotMatch: authority.mode !== "candidate-place",
+  });
   const graph = input.page.sceneGraph;
   const store = input.workspace.variableStore;
 
-  assertCandidateReferenceOrder(
-    readCandidateOperationEnvelopes(entries),
-    graph,
-    resources,
-  );
+  // Authority first: it is O(n) over already-extracted ids and decides whether
+  // this batch may touch these nodes AT ALL, so it precedes every check that
+  // assumes the batch is in principle allowed to run.
+  assertAuthority(envelopes, authority, resources.nodeIds);
+  if (authority.mode === "candidate-place") {
+    if (
+      authority.authorization.target.kind === "top-level-canvas" &&
+      (typeof input.logicalPageId !== "string" ||
+        input.logicalPageId.length === 0)
+    ) {
+      throw new CandidatePlacementError(
+        "invalid-placement-contract",
+        "logicalPageId is required for top-level candidate placement",
+      );
+    }
+    assertCandidatePlacementTarget({
+      graph,
+      logicalPageId: input.logicalPageId ?? input.page.id,
+      authorization: authority.authorization,
+    });
+  }
+  if (authority.mode === "candidate-patch") {
+    // Snapshot the caller-owned Map once per validation pass. Both the global
+    // identity and every entry-level precondition below read this same frozen
+    // projection, so an in-pass caller mutation cannot split the two checks.
+    const parentSourceMap = snapshotCandidateSourceMap(
+      input.parentSourceMap ?? new Map(),
+    );
+    if (
+      hashCandidateSourceMapProjection(parentSourceMap) !==
+      authority.parentSourceMapHash
+    ) {
+      throw new CandidateAuthorityError(
+        null,
+        "Candidate patch parent source-map identity does not match the supplied mapping projection",
+      );
+    }
+    assertPatchPreconditions(graph, authority.preconditions, parentSourceMap);
+  }
+  assertCandidateReferenceOrder(envelopes, graph, resources, authority);
   const operations = parseCandidateOperationBodies(entries);
 
   const createdNodes = new Map<string, BaseNode>();
@@ -202,11 +390,87 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   const finalCollectionModeIds = new Map<string, string[]>();
   const preparedInstances = new Map<number, PreparedCandidateInstance>();
   const preparedBindings = new Map<number, PreparedCandidateBinding>();
+  const mutableRegion = mutableRegionOfAuthority(authority);
+  const hydratedGraphTargets = new Set<string>();
 
-  const requireCreatedNode = (nodeId: string, index: number): void => {
-    if (!createdNodes.has(nodeId)) {
+  type CollectionName = "fills" | "strokes" | "effects";
+  type CollectionReference = { readonly referenceId?: string };
+
+  const replaceCollectionValidationState = (
+    nodeId: string,
+    collection: CollectionName,
+    entries: readonly CollectionReference[],
+    index: number,
+  ): void => {
+    const byId = getOrCreate(collectionItems, nodeId, () => new Map());
+    for (const [referenceId, existingCollection] of byId) {
+      if (existingCollection === collection) byId.delete(referenceId);
+    }
+    for (const entry of entries) {
+      if (!entry.referenceId) continue;
+      if (byId.has(entry.referenceId)) {
+        throw new CandidateSemanticError(
+          "duplicate-id",
+          index,
+          `Duplicate collection item id "${entry.referenceId}" on node "${nodeId}"`,
+        );
+      }
+      byId.set(entry.referenceId, collection);
+    }
+  };
+
+  const hydrateGraphTargetState = (node: BaseNode, index: number): void => {
+    if (hydratedGraphTargets.has(node.id)) return;
+    for (const collection of ["fills", "strokes", "effects"] as const) {
+      const component = node.components[collection] as
+        | Record<CollectionName, readonly CollectionReference[]>
+        | undefined;
+      replaceCollectionValidationState(
+        node.id,
+        collection,
+        component?.[collection] ?? [],
+        index,
+      );
+    }
+    createdNodeHasLayout.set(node.id, node.components.children?.layout != null);
+    hydratedGraphTargets.add(node.id);
+  };
+
+  /**
+   * The full-pass counterpart to the envelope authority check. Batch-created
+   * ids resolve from validation state; only graph ids in the parsed mutable
+   * region may fall through to live graph state. Every graph-backed target is
+   * hydrated once into the same collection/layout validation state the batch
+   * maintains for newly created nodes.
+   */
+  const resolveTargetNode = (nodeId: string, index: number): BaseNode => {
+    const created = createdNodes.get(nodeId);
+    if (created) return created;
+    if (authority.mode !== "candidate-patch" || !mutableRegion.has(nodeId)) {
       throw undeclaredTargetError(nodeId, index, resources);
     }
+    const existing = graph.getNode(nodeId);
+    if (!existing) {
+      throw new CandidateSemanticError(
+        "invalid-reference",
+        index,
+        `Authorized mutable node "${nodeId}" does not exist in the target graph`,
+      );
+    }
+    hydrateGraphTargetState(existing, index);
+    return existing;
+  };
+
+  const requireTextTarget = (nodeId: string, index: number): BaseNode => {
+    const node = resolveTargetNode(nodeId, index);
+    if (node.type !== "text") {
+      throw new CandidateSemanticError(
+        "incompatible-target",
+        index,
+        `Text operation target "${nodeId}" must be a text node`,
+      );
+    }
+    return node;
   };
 
   // The batch is a forest linked by `parentId`, and a parent is always created
@@ -219,14 +483,27 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     let parentId = createdNodes.get(nodeId)?.parentId ?? null;
     while (parentId !== null) {
       const parent = createdNodes.get(parentId);
-      if (!parent) break;
+      if (!parent) {
+        // Fell out of the batch. Under `candidate-patch` that means the chain
+        // has reached a PRE-EXISTING parent, and everything above it is real
+        // graph state — so the walk continues there instead of stopping. Ending
+        // here would hand the relational validators a truncated chain for every
+        // insert below the first level, which is the exact hole the graph-wired
+        // placement branch exists to close.
+        const existing = graph.getNode(parentId);
+        if (existing) chain.push(existing, ...graph.getAncestors(parentId));
+        break;
+      }
       chain.push(parent);
       parentId = parent.parentId;
     }
     return chain;
   };
   const batchDescendants = (nodeId: string): BaseNode[] => {
-    const out: BaseNode[] = [];
+    // The batch's own subtree UNION the committed one. Disjoint by
+    // construction: `rejectDuplicateNode` proves no batch id is already in the
+    // graph, and nothing this batch declares is committed until `executePlan`.
+    const out: BaseNode[] = [...graph.getDescendants(nodeId)];
     const queue = [...(childIdsByParent.get(nodeId) ?? [])];
     while (queue.length > 0) {
       const id = queue.pop()!;
@@ -239,26 +516,68 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   };
 
   /**
+   * The node an `insertNode` parents itself to. A parent DECLARED BY THIS BATCH
+   * is not in the graph yet, so it is read from `createdNodes`; a PRE-EXISTING
+   * parent (a `candidate-patch` mutable base node) is read from the graph.
+   *
+   * Reading the graph here grants the batch no reach of its own: `assertAuthority`
+   * has already refused every parent id this batch may not touch, so an id that
+   * gets this far is one the authority approved.
+   */
+  const resolveParentNode = (parentId: string, index: number): BaseNode => {
+    const created = createdNodes.get(parentId);
+    if (created) return created;
+    const existing = graph.getNode(parentId);
+    if (existing) return existing;
+    throw new CandidateSemanticError(
+      "invalid-reference",
+      index,
+      `Node parent "${parentId}" must be created earlier in the batch`,
+    );
+  };
+
+  /**
    * Every placement in the batch goes through the engine's single source of
    * truth for where a node may live. `SceneGraph.addNode` does NOT enforce it
    * (contrary to the engine README), so without this the candidate path would
    * commit structurally illegal documents — a child under a read-only
    * `instance`, a `section` under a `frame`, a root-only `slice` under a
    * container, a child under any leaf type.
+   *
+   * Two ancestor/descendant sources, because the parent comes from two places.
+   * A parent DECLARED BY THIS BATCH is not in the graph yet, so the walk has to
+   * start in the batch; a PRE-EXISTING parent is read from the graph directly.
+   * Either way the chain is COMPLETE — `batchAncestors` continues into
+   * `graph.getAncestors` the moment it falls out of `createdNodes`, and
+   * `batchDescendants` unions the committed subtree — so the relational
+   * validators see the whole path to the root at every depth, not just for a
+   * depth-1 insert. That completeness is the actual guarantee here; which of the
+   * two branches runs is only about where the walk begins.
+   *
+   * Neither branch has a reachable failure through today's contract, and the
+   * reason is worth recording so this is not "simplified away" as dead code:
+   * `instance.validate` is the only validator that consults the getters, it
+   * early-returns unless the CHILD subtree carries an `instance` component, and
+   * `NODE_COMPONENT_KEYS` forbids that component in an `insertNode` payload (a
+   * fresh child also has no descendants under either source). The moment a
+   * candidate operation can introduce an instance-bearing subtree, this is what
+   * stands between a candidate and a component cycle.
    */
   const requireLegalPlacement = (
     parent: BaseNode,
     child: BaseNode,
     index: number,
   ): void => {
-    if (
-      !canAcceptChild(
-        parent,
-        child,
-        () => batchAncestors(parent.id),
-        batchDescendants,
-      )
-    ) {
+    const legal = createdNodes.has(parent.id)
+      ? canAcceptChild(
+          parent,
+          child,
+          () => batchAncestors(parent.id),
+          batchDescendants,
+        )
+      : canAcceptChildInGraph(graph, parent, child);
+
+    if (!legal) {
       throw new CandidateSemanticError(
         "incompatible-target",
         index,
@@ -272,20 +591,15 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
       case "insertNode": {
         const { id, parentId, type } = operation.node;
         rejectDuplicateNode(id, index, graph, createdNodes);
-        if (parentId !== null && !createdNodes.has(parentId)) {
-          throw new CandidateSemanticError(
-            "invalid-reference",
-            index,
-            `Node parent "${parentId}" must be created earlier in the batch`,
-          );
-        }
+        const parent =
+          parentId === null ? null : resolveParentNode(parentId, index);
         const node = buildCandidateNode(operation.node);
         for (const key of Object.keys(node.components)) {
           requireComponentSupport(type, key as keyof NodeComponents, index);
         }
-        if (parentId !== null) {
-          requireLegalPlacement(createdNodes.get(parentId)!, node, index);
-          getOrCreate(childIdsByParent, parentId, () => []).push(id);
+        if (parent !== null) {
+          requireLegalPlacement(parent, node, index);
+          getOrCreate(childIdsByParent, parent.id, () => []).push(id);
         }
         createdNodes.set(id, node);
         validateNodeResourceReferences(operation.node, resources, index);
@@ -304,29 +618,14 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
               }
             | undefined;
           const entries = component?.[collection] ?? [];
-          const byId = getOrCreate(collectionItems, id, () => new Map());
-          for (const entry of entries) {
-            if (!entry.referenceId) continue;
-            if (byId.has(entry.referenceId)) {
-              throw new CandidateSemanticError(
-                "duplicate-id",
-                index,
-                `Duplicate collection item id "${entry.referenceId}" on node "${id}"`,
-              );
-            }
-            byId.set(entry.referenceId, collection);
-          }
+          replaceCollectionValidationState(id, collection, entries, index);
         }
         operationNativeIds.push([id]);
         break;
       }
-      case "updateComponent":
-        requireCreatedNode(operation.nodeId, index);
-        requireComponentSupport(
-          createdNodes.get(operation.nodeId)!.type,
-          operation.patch.component,
-          index,
-        );
+      case "updateComponent": {
+        const target = resolveTargetNode(operation.nodeId, index);
+        requireComponentSupport(target.type, operation.patch.component, index);
         if (operation.patch.component === "children") {
           createdNodeHasLayout.set(
             operation.nodeId,
@@ -338,15 +637,12 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         }
         operationNativeIds.push([operation.nodeId]);
         break;
+      }
       case "insertCollectionItem": {
-        requireCreatedNode(operation.nodeId, index);
+        const target = resolveTargetNode(operation.nodeId, index);
         // Inserting the first item MATERIALIZES the component, so this is a
         // component write and takes the same type gate as `updateComponent`.
-        requireComponentSupport(
-          createdNodes.get(operation.nodeId)!.type,
-          operation.item.collection,
-          index,
-        );
+        requireComponentSupport(target.type, operation.item.collection, index);
         const byId = getOrCreate(
           collectionItems,
           operation.nodeId,
@@ -369,7 +665,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         break;
       }
       case "updateCollectionItem": {
-        requireCreatedNode(operation.nodeId, index);
+        resolveTargetNode(operation.nodeId, index);
         const byId = collectionItems.get(operation.nodeId);
         const collection = byId?.get(operation.itemId);
         if (!collection || collection !== operation.patch.collection) {
@@ -395,7 +691,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         break;
       }
       case "removeCollectionItem": {
-        requireCreatedNode(operation.nodeId, index);
+        resolveTargetNode(operation.nodeId, index);
         const byId = collectionItems.get(operation.nodeId);
         if (!byId?.delete(operation.itemId)) {
           throw new CandidateSemanticError(
@@ -408,12 +704,12 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         break;
       }
       case "setTextContent":
-        requireTextNode(operation.nodeId, index, createdNodes);
+        requireTextTarget(operation.nodeId, index);
         textDocuments.set(operation.nodeId, operation.document);
         operationNativeIds.push([operation.nodeId]);
         break;
       case "applyTextMark": {
-        requireTextNode(operation.nodeId, index, createdNodes);
+        requireTextTarget(operation.nodeId, index);
         const paragraph = requireParagraph(
           textDocuments,
           operation.nodeId,
@@ -470,7 +766,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         break;
       }
       case "applyParagraphAttr":
-        requireTextNode(operation.nodeId, index, createdNodes);
+        requireTextTarget(operation.nodeId, index);
         requireParagraph(
           textDocuments,
           operation.nodeId,
@@ -480,7 +776,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         operationNativeIds.push([operation.nodeId]);
         break;
       case "applyListKind":
-        requireTextNode(operation.nodeId, index, createdNodes);
+        requireTextTarget(operation.nodeId, index);
         {
           const document = textDocuments.get(operation.nodeId)!;
           const ordinals = operation.paragraphIds.map((paragraphId) => {
@@ -546,7 +842,10 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         // Register the INSTANCE node itself, not a bare `frame` — its
         // `instance` component is what makes it read-only, so a later
         // `insertNode` naming it as parent must see the real components bag.
-        createdNodes.set(operation.nodeId, buildCandidateInstanceNode(prepared));
+        createdNodes.set(
+          operation.nodeId,
+          buildCandidateInstanceNode(prepared),
+        );
         createdNodeHasLayout.set(operation.nodeId, false);
         candidateToNativeId[operation.nodeId] = operation.nodeId;
         preparedInstances.set(index, prepared);
@@ -555,7 +854,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         break;
       }
       case "applyVariable": {
-        requireCreatedNode(operation.nodeId, index);
+        const target = resolveTargetNode(operation.nodeId, index);
         const key = variableKey(
           operation.binding.setId,
           operation.binding.path,
@@ -604,7 +903,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         }
         validateBindingTarget(
           operation.nodeId,
-          createdNodes.get(operation.nodeId)!.type,
+          target.type,
           operation.binding.target,
           collectionItems.get(operation.nodeId),
           createdNodeHasLayout.get(operation.nodeId) ?? false,
@@ -795,7 +1094,55 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         }
         operationNativeIds.push([operation.collectionId]);
         break;
+      case "placeCandidateRoot":
+        if (!createdNodes.has(operation.nodeId)) {
+          throw new CandidatePlacementError(
+            "placement-authority-violation",
+            `Placement root "${operation.nodeId}" must be declared by the cumulative batch`,
+            index,
+          );
+        }
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      default:
+        assertNeverCandidateOperation(operation);
     }
+  }
+
+  let placement: ValidationPlan["placement"] = null;
+  if (authority.mode === "candidate-place") {
+    const boundRootIds = authority.guard.rootBindings.map(
+      ({ candidateRootNodeId }) => candidateRootNodeId,
+    );
+    if (
+      rootIds.length !== boundRootIds.length ||
+      rootIds.some((rootId, ordinal) => rootId !== boundRootIds[ordinal])
+    ) {
+      throw new CandidatePlacementError(
+        "invalid-root-binding",
+        "Cumulative batch roots must exactly equal guarded roots in binding order",
+      );
+    }
+    if (rootIds.length > authority.authorization.maxCreatedRoots) {
+      throw new CandidatePlacementError(
+        "invalid-root-binding",
+        "Cumulative batch root count exceeds the authorized maximum",
+      );
+    }
+    const placementOperations = operations.filter(
+      (operation): operation is PlaceCandidateRootOperation =>
+        operation.kind === "placeCandidateRoot",
+    );
+    if (
+      hashCandidatePlacementOperations(placementOperations) !==
+      authority.guard.placementOperationHash
+    ) {
+      throw new CandidatePlacementError(
+        "placement-authority-violation",
+        "Placement operation suffix does not match its guarded hash",
+      );
+    }
+    placement = { authority, operations: placementOperations };
   }
 
   return {
@@ -806,13 +1153,17 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     finalCollectionModeIds,
     preparedInstances,
     preparedBindings,
+    placement,
   };
 }
 
 
 function failureFrom(cause: unknown): CandidateApplyFailure {
   const diagnostic: CandidateDiagnostic =
-    cause instanceof CandidateSemanticError
+    cause instanceof CandidateSemanticError ||
+    cause instanceof CandidateAuthorityError ||
+    cause instanceof CandidatePlacementError ||
+    cause instanceof CandidatePlacementContractError
       ? {
           code: cause.code,
           operationIndex: cause.operationIndex,
@@ -832,6 +1183,14 @@ function failureFrom(cause: unknown): CandidateApplyFailure {
     ),
     diagnostics: Object.freeze([Object.freeze(diagnostic)]),
   });
+}
+
+function assertNeverCandidateOperation(operation: never): never {
+  throw new CandidateSemanticError(
+    "invalid-operation",
+    null,
+    `Unhandled candidate operation kind: ${String(operation)}`,
+  );
 }
 
 function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {

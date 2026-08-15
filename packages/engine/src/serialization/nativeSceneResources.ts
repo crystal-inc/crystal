@@ -7,7 +7,6 @@ import {
 } from '../variables/resolution';
 import {
   assertCanonicalJsonValue,
-  canonicalJsonByteLength,
   canonicalJsonStringify,
   cloneCanonicalJson,
   hashCanonicalJsonValue,
@@ -30,6 +29,38 @@ export const NATIVE_SCENE_RESOURCE_LIMITS = Object.freeze({
   maxImagePixels: 100_000_000,
   maxCanonicalJsonBytes: 256 * 1024 * 1024,
 });
+
+export interface NativeSceneResourceDecodeOptions {
+  readonly maxBinaryResourceCount?: number;
+  readonly maxBinaryResourceBytes?: number;
+  readonly onLimitExceeded?: (
+    details: NativeSceneResourceDecodeLimitDetails,
+  ) => never;
+}
+
+export interface NativeSceneResourceDecodeLimitDetails {
+  readonly limit: 'binary-resource-count' | 'binary-resource-bytes';
+  readonly actual: number;
+  readonly maximum: number;
+}
+
+export class NativeSceneResourceDecodeLimitError extends Error {
+  readonly limit: NativeSceneResourceDecodeLimitDetails['limit'];
+  readonly actual: number;
+  readonly maximum: number;
+
+  constructor(
+    limit: NativeSceneResourceDecodeLimitError['limit'],
+    actual: number,
+    maximum: number,
+  ) {
+    super(`Native scene ${limit} limit exceeded`);
+    this.name = 'NativeSceneResourceDecodeLimitError';
+    this.limit = limit;
+    this.actual = actual;
+    this.maximum = maximum;
+  }
+}
 
 export interface NativeSceneFontResourceV1 {
   readonly id: string;
@@ -476,13 +507,139 @@ function compareCanonicalStrings(a: string, b: string): number {
 }
 
 export function decodeNativeSceneResourceBundle(
-  input: unknown,
+  candidate: unknown,
+  options: NativeSceneResourceDecodeOptions = {},
 ): NativeSceneResourceBundleV1 {
-  canonicalJsonByteLength(
-    input,
-    NATIVE_SCENE_RESOURCE_LIMITS.maxCanonicalJsonBytes,
-    'resource bundle',
+  const validateOptionalLimit = (
+    value: number | undefined,
+    label: string,
+  ): number | undefined => {
+    if (value === undefined) return undefined;
+    if (!Number.isSafeInteger(value) || value < 0)
+      throw new Error(`${label} must be a non-negative safe integer`);
+    return value;
+  };
+  const maxBinaryResourceCount = validateOptionalLimit(
+    options.maxBinaryResourceCount,
+    'maxBinaryResourceCount',
   );
+  const maxBinaryResourceBytes = validateOptionalLimit(
+    options.maxBinaryResourceBytes,
+    'maxBinaryResourceBytes',
+  );
+  if (
+    options.onLimitExceeded !== undefined &&
+    typeof options.onLimitExceeded !== 'function'
+  ) {
+    throw new Error('onLimitExceeded must be a function');
+  }
+  const throwDecodeLimit = (
+    limit: NativeSceneResourceDecodeLimitDetails['limit'],
+    actual: number,
+    maximum: number,
+  ): never => {
+    const details = Object.freeze({ limit, actual, maximum });
+    if (options.onLimitExceeded) {
+      options.onLimitExceeded(details);
+      throw new Error('onLimitExceeded must throw');
+    }
+    throw new NativeSceneResourceDecodeLimitError(limit, actual, maximum);
+  };
+  let observedBinaryResourceCount = 0;
+  let observedBinaryResourceBytes = 0;
+  const topLevelArrayLimits = new Map<string, number>([
+    ['resource bundle.fonts', NATIVE_SCENE_RESOURCE_LIMITS.maxFonts],
+    ['resource bundle.images', NATIVE_SCENE_RESOURCE_LIMITS.maxImages],
+    [
+      'resource bundle.variableSets',
+      NATIVE_SCENE_RESOURCE_LIMITS.maxVariableSets,
+    ],
+    [
+      'resource bundle.variableModes',
+      NATIVE_SCENE_RESOURCE_LIMITS.maxVariableModes,
+    ],
+    [
+      'resource bundle.variableCollections',
+      NATIVE_SCENE_RESOURCE_LIMITS.maxVariableCollections,
+    ],
+    [
+      'resource bundle.activeVariableModes',
+      NATIVE_SCENE_RESOURCE_LIMITS.maxActiveVariableModes,
+    ],
+  ]);
+  const input = cloneCanonicalJson(candidate, {
+    label: 'resource bundle',
+    maxBytes: NATIVE_SCENE_RESOURCE_LIMITS.maxCanonicalJsonBytes,
+    beforeArrayAllocation: ({ path, length }) => {
+      const topLevelMaximum = topLevelArrayLimits.get(path);
+      if (topLevelMaximum !== undefined) {
+        assertNativeSceneLimit(length, topLevelMaximum, `${path} count`);
+      }
+      if (path === 'resource bundle.fonts' || path === 'resource bundle.images') {
+        observedBinaryResourceCount += length;
+        if (
+          maxBinaryResourceCount !== undefined &&
+          observedBinaryResourceCount > maxBinaryResourceCount
+        ) {
+          throwDecodeLimit(
+            'binary-resource-count',
+            observedBinaryResourceCount,
+            maxBinaryResourceCount,
+          );
+        }
+      }
+      if (/^resource bundle\.(?:fonts|images)\[(?:0|[1-9]\d*)\]\.bytes$/.test(path)) {
+        assertNativeSceneLimit(
+          length,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+          `${path} byte bound`,
+        );
+        observedBinaryResourceBytes += length;
+        assertNativeSceneLimit(
+          observedBinaryResourceBytes,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxBundleBytes,
+          'Resource bundle total byte bound',
+        );
+        if (
+          maxBinaryResourceBytes !== undefined &&
+          observedBinaryResourceBytes > maxBinaryResourceBytes
+        ) {
+          throwDecodeLimit(
+            'binary-resource-bytes',
+            observedBinaryResourceBytes,
+            maxBinaryResourceBytes,
+          );
+        }
+      }
+      if (/^resource bundle\.variableModes\[(?:0|[1-9]\d*)\]\.selectedSets$/.test(path)) {
+        assertNativeSceneLimit(
+          length,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxVariableSets,
+          `${path} count`,
+        );
+      }
+      if (/^resource bundle\.variableCollections\[(?:0|[1-9]\d*)\]\.modeIds$/.test(path)) {
+        assertNativeSceneLimit(
+          length,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxVariableModes,
+          `${path} count`,
+        );
+      }
+    },
+    beforeObjectAllocation: ({ path, keyCount }) => {
+      if (
+        /^resource bundle\.variableSets\[(?:0|[1-9]\d*)\]\.variables$/.test(
+          path,
+        )
+      ) {
+        assertNativeSceneLimit(
+          keyCount,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxVariablesPerSet,
+          `${path} count`,
+        );
+      }
+    },
+  });
   object(input, 'resource bundle');
   exactKeys(input, BUNDLE_KEYS, 'resource bundle');
   if (input.schemaVersion !== 1)
@@ -716,9 +873,7 @@ export function decodeNativeSceneResourceBundle(
     }
   }
 
-  return deepFreeze(
-    cloneCanonicalJson(input) as unknown as NativeSceneResourceBundleV1,
-  );
+  return deepFreeze(input as unknown as NativeSceneResourceBundleV1);
 }
 
 export function canonicalizeNativeSceneResourceBundle(input: unknown): string {

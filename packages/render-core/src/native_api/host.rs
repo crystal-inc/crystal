@@ -1,7 +1,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
+#[cfg(feature = "test-seams")]
+use std::time::Duration;
 
 use skia_safe::gpu::DirectContext;
 use skia_safe::Surface;
@@ -21,6 +23,158 @@ pub struct HostConfig {
     pub viewport: Viewport,
     pub budget: Option<crate::budget::VramBudget>,
     pub frame_budget_ms: f64,
+    pub render_drive: RenderDrivePolicy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderDrivePolicy {
+    Autonomous,
+    Explicit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderSettleStatus {
+    Full,
+    Exhausted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderSettleEvidence {
+    pub status: RenderSettleStatus,
+    pub frames: u32,
+    pub elapsed_ms: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderSettleError {
+    InvalidBudget,
+    BackgroundUnready,
+    Cancelled,
+    HostDead,
+    WrongDrivePolicy,
+}
+
+#[cfg(feature = "test-seams")]
+#[derive(Clone, Default)]
+pub struct RegistrationAckGate {
+    inner: Arc<(Mutex<RegistrationAckGateState>, Condvar)>,
+}
+
+#[cfg(feature = "test-seams")]
+#[derive(Clone, Copy)]
+enum RegistrationAckAction {
+    Continue,
+    Panic,
+}
+
+#[cfg(feature = "test-seams")]
+#[derive(Default)]
+struct RegistrationAckGateState {
+    entered: usize,
+    actions: Vec<RegistrationAckAction>,
+}
+
+#[cfg(feature = "test-seams")]
+impl RegistrationAckGate {
+    pub fn wait_until_entered(&self, count: usize, timeout: Duration) -> bool {
+        let (mutex, changed) = &*self.inner;
+        let state = mutex.lock().unwrap_or_else(|error| error.into_inner());
+        let (state, _) = changed
+            .wait_timeout_while(state, timeout, |state| state.entered < count)
+            .unwrap_or_else(|error| error.into_inner());
+        state.entered >= count
+    }
+
+    pub fn release_next(&self) {
+        self.push_action(RegistrationAckAction::Continue);
+    }
+
+    pub fn panic_next(&self) {
+        self.push_action(RegistrationAckAction::Panic);
+    }
+
+    fn push_action(&self, action: RegistrationAckAction) {
+        let (mutex, changed) = &*self.inner;
+        let mut state = mutex.lock().unwrap_or_else(|error| error.into_inner());
+        state.actions.push(action);
+        changed.notify_all();
+    }
+
+    fn block_after_registration(&self) {
+        let (mutex, changed) = &*self.inner;
+        let mut state = mutex.lock().unwrap_or_else(|error| error.into_inner());
+        let action_index = state.entered;
+        state.entered += 1;
+        changed.notify_all();
+        while state.actions.len() <= action_index {
+            state = changed
+                .wait(state)
+                .unwrap_or_else(|error| error.into_inner());
+        }
+        let action = state.actions[action_index];
+        drop(state);
+        match action {
+            RegistrationAckAction::Continue => {}
+            RegistrationAckAction::Panic => panic!("injected registration acknowledgement panic"),
+        }
+    }
+}
+
+pub(crate) type RegistrationAckHook = Option<Arc<dyn Fn() + Send + Sync>>;
+
+#[derive(Debug)]
+pub(crate) struct RenderHostControlState {
+    pub(crate) cancel_requested: bool,
+    pub(crate) active_work: usize,
+    pub(crate) thread_alive: bool,
+}
+
+#[derive(Debug)]
+pub(crate) struct RenderHostControl {
+    pub(crate) state: Mutex<RenderHostControlState>,
+    pub(crate) work_finished: Condvar,
+}
+
+pub(crate) fn control_state(
+    control: &RenderHostControl,
+) -> MutexGuard<'_, RenderHostControlState> {
+    control
+        .state
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
+
+#[derive(Clone, Debug)]
+pub struct RenderHostCancellation {
+    control: Arc<RenderHostControl>,
+}
+
+impl RenderHostCancellation {
+    pub fn request_cancel(&self) {
+        let mut state = control_state(&self.control);
+        state.cancel_requested = true;
+        self.control.work_finished.notify_all();
+    }
+
+    pub fn wait_until_quiescent(&self) {
+        let mut state = control_state(&self.control);
+        while state.active_work > 0 && state.thread_alive {
+            state = self
+                .control
+                .work_finished
+                .wait(state)
+                .unwrap_or_else(|error| error.into_inner());
+        }
+    }
+
+    pub fn cancel_and_wait(&self) {
+        self.request_cancel();
+        self.wait_until_quiescent();
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        control_state(&self.control).cancel_requested
+    }
 }
 
 pub struct BuiltTarget {
@@ -54,6 +208,8 @@ pub struct RenderHost {
     join: Mutex<Option<JoinHandle<()>>>,
     lifecycle: Mutex<()>,
     dead: AtomicBool,
+    control: Arc<RenderHostControl>,
+    render_drive: RenderDrivePolicy,
 }
 
 impl RenderHost {
@@ -61,8 +217,43 @@ impl RenderHost {
     where
         F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
     {
+        Self::spawn_inner(build, config, None)
+    }
+
+    #[cfg(feature = "test-seams")]
+    pub fn spawn_with_registration_ack_gate<F>(
+        build: F,
+        config: HostConfig,
+        gate: RegistrationAckGate,
+    ) -> Result<RenderHost, SpawnError>
+    where
+        F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
+    {
+        let hook: Arc<dyn Fn() + Send + Sync> =
+            Arc::new(move || gate.block_after_registration());
+        Self::spawn_inner(build, config, Some(hook))
+    }
+
+    fn spawn_inner<F>(
+        build: F,
+        config: HostConfig,
+        registration_ack: RegistrationAckHook,
+    ) -> Result<RenderHost, SpawnError>
+    where
+        F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
+    {
         let (tx, rx) = mpsc::channel::<Msg>();
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), SpawnError>>(1);
+        let control = Arc::new(RenderHostControl {
+            state: Mutex::new(RenderHostControlState {
+                cancel_requested: false,
+                active_work: 0,
+                thread_alive: false,
+            }),
+            work_finished: Condvar::new(),
+        });
+        let thread_control = Arc::clone(&control);
+        let render_drive = config.render_drive;
 
         let join = std::thread::Builder::new()
             .name("render-core".to_string())
@@ -86,8 +277,26 @@ impl RenderHost {
                     ),
                     None => crate::render::RenderState::new(ctx.clone(), screen, config.viewport),
                 };
+                {
+                    let mut control = control_state(&thread_control);
+                    control.thread_alive = true;
+                }
                 let _ = ready_tx.send(Ok(()));
-                run_thread(state, ctx, target, resize, config.frame_budget_ms, rx);
+                run_thread(
+                    state,
+                    ctx,
+                    target,
+                    resize,
+                    config.frame_budget_ms,
+                    config.render_drive,
+                    registration_ack,
+                    rx,
+                    Arc::clone(&thread_control),
+                );
+                let mut control = control_state(&thread_control);
+                control.thread_alive = false;
+                control.active_work = 0;
+                thread_control.work_finished.notify_all();
             })
             .map_err(|_| SpawnError)?;
 
@@ -97,6 +306,8 @@ impl RenderHost {
                 join: Mutex::new(Some(join)),
                 lifecycle: Mutex::new(()),
                 dead: AtomicBool::new(false),
+                control,
+                render_drive,
             }),
             Ok(Err(error)) => {
                 let _ = join.join();
@@ -122,7 +333,7 @@ impl RenderHost {
             .lifecycle
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if self.is_dead() {
+        if self.is_dead() || control_state(&self.control).cancel_requested {
             return Err(HostDead);
         }
         self.tx.send(msg).map_err(|_| {
@@ -166,7 +377,7 @@ impl RenderHost {
     }
 
     pub fn register_asset(&self, id: u32, bytes: Vec<u8>) -> Result<(), HostDead> {
-        self.send(Msg::RegisterAsset { id, bytes })
+        self.request(|reply| Msg::RegisterAsset { id, bytes, reply })
     }
 
     pub fn register_asset_rgba(
@@ -176,11 +387,12 @@ impl RenderHost {
         width: u32,
         height: u32,
     ) -> Result<(), HostDead> {
-        self.send(Msg::RegisterAssetRgba {
+        self.request(|reply| Msg::RegisterAssetRgba {
             id,
             rgba,
             width,
             height,
+            reply,
         })
     }
 
@@ -197,13 +409,14 @@ impl RenderHost {
         style: u8,
         flags: u8,
     ) -> Result<(), HostDead> {
-        self.send(Msg::RegisterFont {
+        self.request(|reply| Msg::RegisterFont {
             family_id,
             face_id,
             bytes,
             weight,
             style,
             flags,
+            reply,
         })
     }
 
@@ -348,6 +561,43 @@ impl RenderHost {
         })
     }
 
+    pub fn export_node(
+        &self,
+        id: u32,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
+    ) -> Result<Vec<u8>, HostDead> {
+        let outcome = self
+            .begin_node_export(NodeExportRequest {
+                node_id: id,
+                scale,
+                format,
+                quality,
+                contents_only,
+            })?
+            .wait()?;
+        Ok(match outcome {
+            ExportOutcome::Completed(bytes) => bytes,
+            _ => Vec::new(),
+        })
+    }
+
+    pub fn node_export_geometry(
+        &self,
+        id: u32,
+        scale: f32,
+        contents_only: bool,
+    ) -> Result<Option<[i32; 4]>, HostDead> {
+        self.request(|reply| Msg::NodeExportGeometry {
+            id,
+            scale,
+            contents_only,
+            reply,
+        })
+    }
+
     pub fn begin_region_export(
         &self,
         request: RegionExportRequest,
@@ -387,6 +637,48 @@ impl RenderHost {
         })
     }
 
+    pub fn cancellation_handle(&self) -> RenderHostCancellation {
+        RenderHostCancellation {
+            control: Arc::clone(&self.control),
+        }
+    }
+
+    pub fn wait_until_full(
+        &self,
+        max_frames: u32,
+        max_wall_time_ms: f64,
+    ) -> Result<RenderSettleEvidence, RenderSettleError> {
+        if max_frames == 0
+            || max_frames > 240
+            || !max_wall_time_ms.is_finite()
+            || max_wall_time_ms <= 0.0
+            || max_wall_time_ms > 30_000.0
+        {
+            return Err(RenderSettleError::InvalidBudget);
+        }
+        if self.render_drive != RenderDrivePolicy::Explicit {
+            return Err(RenderSettleError::WrongDrivePolicy);
+        }
+        if self.is_dead() {
+            return Err(RenderSettleError::HostDead);
+        }
+        if self.cancellation_handle().is_cancelled() {
+            return Err(RenderSettleError::Cancelled);
+        }
+        self.request(|reply| Msg::WaitUntilFull {
+            max_frames,
+            max_wall_time_ms,
+            reply,
+        })
+        .map_err(|_| {
+            if self.cancellation_handle().is_cancelled() {
+                RenderSettleError::Cancelled
+            } else {
+                RenderSettleError::HostDead
+            }
+        })?
+    }
+
     pub fn is_alive(&self) -> bool {
         if self.is_dead() {
             return false;
@@ -399,6 +691,7 @@ impl RenderHost {
     }
 
     pub fn shutdown(&self) {
+        self.cancellation_handle().cancel_and_wait();
         {
             let _lifecycle = self
                 .lifecycle
@@ -447,6 +740,15 @@ mod tests {
             join: Mutex::new(Some(join)),
             lifecycle: Mutex::new(()),
             dead: AtomicBool::new(false),
+            control: Arc::new(RenderHostControl {
+                state: Mutex::new(RenderHostControlState {
+                    cancel_requested: false,
+                    active_work: 0,
+                    thread_alive: true,
+                }),
+                work_finished: Condvar::new(),
+            }),
+            render_drive: RenderDrivePolicy::Autonomous,
         });
         let shutting_down = Arc::clone(&host);
         let shutdown = std::thread::spawn(move || shutting_down.shutdown());

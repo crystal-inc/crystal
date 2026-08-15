@@ -94,6 +94,17 @@ export interface AtomicRedoScope {
   settled: boolean;
 }
 
+export type UndoHistoryAction = 'undo' | 'redo' | 'rollback';
+
+export interface AtomicHistoryLifecycleEvent {
+  readonly scope: AtomicRedoScope;
+  readonly outcome: 'committed' | 'rolled-back';
+}
+
+type AtomicHistoryLifecycleHandler = (
+  event: AtomicHistoryLifecycleEvent,
+) => void;
+
 type HistoryActionScheduler = (action: () => void) => Promise<void>;
 
 export class Undo {
@@ -126,48 +137,62 @@ export class Undo {
   >();
   private pendingHistoryError: unknown;
   private hasPendingHistoryError = false;
+  private currentHistoryAction: UndoHistoryAction | null = null;
+  private currentAtomicScope: AtomicRedoScope | null = null;
+  private readonly atomicLifecycleHandlers =
+    new Set<AtomicHistoryLifecycleHandler>();
   private scheduleHistoryAction: HistoryActionScheduler = (action) => {
     action();
     return Promise.resolve();
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- required by Y.UndoManager's scope API.
-  constructor(scope: Y.AbstractType<any> | Y.AbstractType<any>[], trackedOrigin: object) {
+  constructor(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- required by Y.UndoManager's scope API.
+    scope: Y.AbstractType<any> | Y.AbstractType<any>[],
+    trackedOrigin: object,
+  ) {
     this.manager = new Y.UndoManager(scope, {
       trackedOrigins: new Set([trackedOrigin]),
       captureTimeout: CAPTURE_TIMEOUT,
     });
 
-    this.manager.on('stack-item-added', (event: { stackItem: UndoStackItem; origin: unknown }) => {
-      // During undo/redo, Yjs creates a fresh stack item on the opposite
-      // stack with origin=UndoManager itself. Carry the label from the
-      // currently-being-popped item (`manager.currStackItem`) so redoing
-      // later still surfaces the original label in the UI.
-      const inferred = (this.manager as unknown as ManagerInternals).currStackItem?.meta.get('label');
-      const fromPopped = typeof inferred === 'string' ? inferred : undefined;
-      const label = extractLabel(event.origin) ?? fromPopped;
-      if (label) event.stackItem.meta.set('label', label);
-      const popped = (this.manager as unknown as ManagerInternals)
-        .currStackItem as NativeUndoStackItem | null;
-      const historyOrigin = popped?.meta.get('origin');
-      if (historyOrigin !== undefined) {
-        event.stackItem.meta.set('origin', historyOrigin);
-      }
-      const sidecar = popped ? this.sidecars.get(popped) : undefined;
-      if (sidecar) {
-        const nextItem = event.stackItem as NativeUndoStackItem;
-        sidecar.currentItem = nextItem;
-        this.sidecars.set(nextItem, sidecar);
-        const receipt = this.receiptsByItem.get(popped!);
-        if (receipt) this.receiptsByItem.set(nextItem, receipt);
-      }
-      // Trim undoStack to prevent unbounded growth (§7.5). Splice is O(n)
-      // vs `while shift()` which is O(n²) amortized across a burst.
-      const stack = this.manager.undoStack;
-      if (stack.length > UNDO_STACK_LIMIT) {
-        stack.splice(0, stack.length - UNDO_STACK_LIMIT);
-      }
-    });
+    this.manager.on(
+      'stack-item-added',
+      (event: { stackItem: UndoStackItem; origin: unknown }) => {
+        // During undo/redo, Yjs creates a fresh stack item on the opposite
+        // stack with origin=UndoManager itself. Carry the label from the
+        // currently-being-popped item (`manager.currStackItem`) so redoing
+        // later still surfaces the original label in the UI.
+        const popped = (this.manager as unknown as ManagerInternals)
+          .currStackItem as NativeUndoStackItem | null;
+        const inferred = popped?.meta.get('label');
+        const fromPopped = typeof inferred === 'string' ? inferred : undefined;
+        const label = extractLabel(event.origin) ?? fromPopped;
+        if (label) event.stackItem.meta.set('label', label);
+
+        // Preserve exact receipt ownership as Yjs replaces the popped item
+        // with its undo/redo counterpart on the opposite stack.
+        const historyOrigin = popped?.meta.get('origin');
+        if (historyOrigin !== undefined) {
+          event.stackItem.meta.set('origin', historyOrigin);
+        }
+        const sidecar = popped ? this.sidecars.get(popped) : undefined;
+        if (popped && sidecar) {
+          const nextItem = event.stackItem as NativeUndoStackItem;
+          sidecar.currentItem = nextItem;
+          this.sidecars.set(nextItem, sidecar);
+          const receipt = this.receiptsByItem.get(popped);
+          if (receipt) this.receiptsByItem.set(nextItem, receipt);
+        }
+
+        // Trim undoStack to prevent unbounded growth (§7.5). Splice is O(n)
+        // vs `while shift()` which is O(n²) amortized across a burst.
+        const stack = this.manager.undoStack;
+        if (stack.length > UNDO_STACK_LIMIT) {
+          stack.splice(0, stack.length - UNDO_STACK_LIMIT);
+        }
+      },
+    );
     this.manager.on('stack-item-popped', (event: UndoEvent) => {
       const sidecar = this.sidecars.get(
         event.stackItem as NativeUndoStackItem,
@@ -281,33 +306,44 @@ export class Undo {
 
   /** Awaitable form for callers that need to observe queue contention. */
   undoAsync(): Promise<void> {
-    return this.scheduleHistoryAction(() =>
-      this.runHistoryAction(() => this.manager.undo()),
-    );
+    return this.scheduleHistoryAction(() => this.runHistoryAction('undo'));
   }
 
   /** Awaitable form for callers that need to observe queue contention. */
   redoAsync(): Promise<void> {
-    return this.scheduleHistoryAction(() =>
-      this.runHistoryAction(() => this.manager.redo()),
-    );
+    return this.scheduleHistoryAction(() => this.runHistoryAction('redo'));
   }
 
   /** @internal Rollback already owns the action queue and must never re-enqueue. */
   undoImmediately(): void {
-    this.runHistoryAction(() => this.manager.undo());
+    this.runHistoryAction('rollback');
   }
 
-  /** Delay amendment callback failures until Yjs has cleared currStackItem. */
-  private runHistoryAction(action: () => void): void {
+  /**
+   * Exact synchronous history discriminator. Yjs emits `afterTransaction`
+   * inside `UndoManager.undo()` / `redo()`, so observers can classify the
+   * transaction without inspecting labels or retaining timing state.
+   */
+  get activeHistoryAction(): UndoHistoryAction | null {
+    return this.currentHistoryAction;
+  }
+
+  private runHistoryAction(action: UndoHistoryAction): void {
+    this.currentHistoryAction = action;
     this.pendingHistoryError = undefined;
     this.hasPendingHistoryError = false;
-    action();
-    if (!this.hasPendingHistoryError) return;
-    const error = this.pendingHistoryError;
-    this.pendingHistoryError = undefined;
-    this.hasPendingHistoryError = false;
-    throw error;
+    try {
+      if (action === 'undo' || action === 'rollback') this.manager.undo();
+      else this.manager.redo();
+
+      // Sidecar effects run from Yjs' synchronous `stack-item-popped` event.
+      // Surface the first failure only after Yjs has cleared `currStackItem`.
+      if (this.hasPendingHistoryError) throw this.pendingHistoryError;
+    } finally {
+      this.currentHistoryAction = null;
+      this.pendingHistoryError = undefined;
+      this.hasPendingHistoryError = false;
+    }
   }
 
   /**
@@ -316,10 +352,25 @@ export class Undo {
    * history until the action outcome is known.
    */
   beginAtomicRedoScope(): AtomicRedoScope {
-    return {
+    const scope = {
       stackItems: this.manager.redoStack.splice(0),
       settled: false,
     };
+    this.currentAtomicScope = scope;
+    return scope;
+  }
+
+  /** Exact top-level atomic scope while its commit/rollback outcome is pending. */
+  get activeAtomicHistoryScope(): AtomicRedoScope | null {
+    return this.currentAtomicScope;
+  }
+
+  /** Observe the real `AtomicContext` outcome without labels or timing guesses. */
+  subscribeAtomicHistoryLifecycle(
+    handler: AtomicHistoryLifecycleHandler,
+  ): () => void {
+    this.atomicLifecycleHandlers.add(handler);
+    return () => this.atomicLifecycleHandlers.delete(handler);
   }
 
   /** @internal A successful new action invalidates the detached redo branch. */
@@ -329,6 +380,7 @@ export class Undo {
     this.manager.redoStack.push(...scope.stackItems);
     this.clearRedo();
     scope.settled = true;
+    this.finishAtomicScope(scope, 'committed');
   }
 
   /** @internal A failed action discards only its inverse items and restores prior redo. */
@@ -337,6 +389,23 @@ export class Undo {
     this.clearRedo();
     this.manager.redoStack.push(...scope.stackItems);
     scope.settled = true;
+    this.finishAtomicScope(scope, 'rolled-back');
+  }
+
+  private finishAtomicScope(
+    scope: AtomicRedoScope,
+    outcome: AtomicHistoryLifecycleEvent['outcome'],
+  ): void {
+    if (this.currentAtomicScope === scope) this.currentAtomicScope = null;
+    const event = Object.freeze({ scope, outcome });
+    for (const handler of this.atomicLifecycleHandlers) {
+      try {
+        handler(event);
+      } catch {
+        // Atomic lifecycle observers are observational and cannot change the
+        // workspace commit/rollback outcome.
+      }
+    }
   }
 
   private assertOpenRedoScope(scope: AtomicRedoScope): void {
@@ -372,16 +441,14 @@ export class Undo {
    *  `undefined` if none was attached. Useful for surfacing "Undo X" in UI. */
   peekUndoLabel(): string | undefined {
     const top = this.manager.undoStack[this.manager.undoStack.length - 1] as
-      | UndoStackItem
-      | undefined;
+      UndoStackItem | undefined;
     return top?.meta.get('label') as string | undefined;
   }
 
   /** Label of the item currently at the top of the redo stack. */
   peekRedoLabel(): string | undefined {
     const top = this.manager.redoStack[this.manager.redoStack.length - 1] as
-      | UndoStackItem
-      | undefined;
+      UndoStackItem | undefined;
     return top?.meta.get('label') as string | undefined;
   }
 
@@ -400,6 +467,8 @@ export class Undo {
   }
 
   destroy(): void {
+    this.atomicLifecycleHandlers.clear();
+    this.currentAtomicScope = null;
     this.manager.destroy();
   }
 }

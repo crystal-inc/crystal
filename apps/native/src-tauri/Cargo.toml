@@ -86,6 +86,9 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["objc2
 # the sandbox `macos-host` embedding is macOS-only, so iOS enables only the broker.
 glaze-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["native-host"] }
 
+[dev-dependencies]
+render-core = { path = "../../../packages/render-core", features = ["metal", "test-seams"] }
+
 # Cargo ignores `[patch]` sections declared by dependencies. Repeat render-core's
 # audited Krilla patch at this native workspace root so native and WASM use the
 # same bounded serializer and image-stream fixes.

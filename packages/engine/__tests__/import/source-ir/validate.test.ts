@@ -18,7 +18,7 @@ function nid(prefix = 'n'): string {
   return `${prefix}-${idSeq}`;
 }
 
-type NodeInit = Parameters<typeof createNode>[1];
+type NodeInit = NonNullable<Parameters<typeof createNode>[1]>;
 
 /** A `BaseNode` with an explicit id + parent link (createNode randomizes id). */
 function node(

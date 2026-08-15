@@ -391,6 +391,19 @@ export function canAcceptChildInGraph(
   );
 }
 
+/**
+ * Whether a parent is capable of accepting any child at all. This is
+ * intentionally parent-only: child type and graph-relational constraints are
+ * evaluated by `canAcceptChild` once a concrete child exists.
+ */
+export function canParentAcceptAnyChild(parent: BaseNode): boolean {
+  if (!getParentingConfig(parent).acceptsChildren) return false;
+  for (const key of PARENT_RESTRICTING_COMPONENTS) {
+    if (hasComponent(parent, key)) return false;
+  }
+  return true;
+}
+
 function componentValidatorBlocks<Key extends keyof NodeComponents>(
   key: Key,
   parent: BaseNode,
@@ -416,20 +429,14 @@ export function canAcceptChild(
   getAncestors?: () => BaseNode[],
   getDescendants?: (id: string) => BaseNode[],
 ): boolean {
-  // 1. Type-static rules (NodeTypeDefinition)
-  const parentP = getParentingConfig(parent);
+  // 1. Type-static rules (NodeTypeConfig)
   const childP = getParentingConfig(child);
-  if (!parentP.acceptsChildren) return false;
+  if (!canParentAcceptAnyChild(parent)) return false;
   if (childP.rootOnly) return false;
   const allowed = childP.allowedParentTypes;
   if (allowed !== null && !allowed.includes(parent.type)) return false;
 
-  // 2. Parent-side component flags (acceptsChildren: 'none' = read-only)
-  for (const key of PARENT_RESTRICTING_COMPONENTS) {
-    if (hasComponent(parent, key)) return false;
-  }
-
-  // 3. Component-anchored validators (insertion rules + relational checks)
+  // 2. Component-anchored validators (insertion rules + relational checks)
   for (const key of COMPONENTS_WITH_VALIDATORS) {
     if (
       componentValidatorBlocks(key, parent, child, getAncestors, getDescendants)

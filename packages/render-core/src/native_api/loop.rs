@@ -1,15 +1,19 @@
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use skia_safe::gpu::DirectContext;
 
 use crate::export::pdf::{PdfExportError, PdfExportFailure};
-use crate::render::{FrameType, InstantClock, RenderState};
+use crate::render::{Clock, FrameType, InstantClock, RenderState};
 
 use super::export_replies::ExportReplies;
 use super::frame_commit;
 use super::frame_target::FrameTarget;
-use super::host::ResizeFn;
+use super::host::{
+    control_state, RegistrationAckHook, RenderDrivePolicy, RenderHostControl, RenderSettleError,
+    RenderSettleEvidence, RenderSettleStatus, ResizeFn,
+};
 use super::messages::{Msg, PdfExportOutcome};
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
@@ -43,7 +47,10 @@ pub(crate) fn run_thread(
     mut target: Box<dyn FrameTarget>,
     mut resize: ResizeFn,
     budget_ms: f64,
+    render_drive: RenderDrivePolicy,
+    registration_ack: RegistrationAckHook,
     rx: Receiver<Msg>,
+    control: Arc<RenderHostControl>,
 ) {
     let clock = InstantClock::new();
     let mut dirty = false;
@@ -52,7 +59,7 @@ pub(crate) fn run_thread(
 
     loop {
         let next = match receive_strategy(
-            dirty,
+            dirty && render_drive == RenderDrivePolicy::Autonomous,
             export_replies.has_pending(),
             state.has_background(),
             retry_after_missing_drawable,
@@ -75,7 +82,34 @@ pub(crate) fn run_thread(
 
         match next {
             Some(Msg::Shutdown) => break,
+            Some(Msg::WaitUntilFull {
+                max_frames,
+                max_wall_time_ms,
+                reply,
+            }) => {
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    drop(reply);
+                    continue;
+                };
+                let result = wait_explicit_until_full(
+                    &mut *target,
+                    &mut ctx,
+                    &mut state,
+                    &mut dirty,
+                    budget_ms,
+                    max_frames,
+                    max_wall_time_ms,
+                    &clock,
+                    &control,
+                    render_drive,
+                );
+                let _ = reply.send(result);
+            }
             Some(message) => {
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    drop(message);
+                    continue;
+                };
                 let message = if state.has_background() {
                     message
                 } else {
@@ -84,20 +118,27 @@ pub(crate) fn run_thread(
                     };
                     message
                 };
-                if message.is_readback()
+                if render_drive == RenderDrivePolicy::Autonomous
+                    && message.is_readback()
                     && dirty
                     && state.has_background()
                     && render_until_full(&mut *target, &mut ctx, &mut state, budget_ms, &clock)
                 {
                     dirty = false;
                 }
-                if handle(message, &mut state, &mut resize, &mut export_replies) {
+                if handle(
+                    message,
+                    &mut state,
+                    &mut resize,
+                    &mut export_replies,
+                    registration_ack.as_deref(),
+                ) {
                     dirty = true;
                 }
                 export_replies.publish_ready(&mut state);
             }
             None => {
-                if dirty {
+                if dirty && render_drive == RenderDrivePolicy::Autonomous {
                     debug_assert!(state.has_background());
                     if target.begin_frame(&mut ctx, &mut state) {
                         retry_after_missing_drawable = false;
@@ -183,6 +224,7 @@ fn handle(
     state: &mut RenderState,
     resize: &mut ResizeFn,
     export_replies: &mut ExportReplies,
+    registration_ack: Option<&(dyn Fn() + Send + Sync)>,
 ) -> bool {
     match message {
         Msg::FrameCommit { buf, reply } => {
@@ -197,11 +239,16 @@ fn handle(
             let _ = reply.send(state.apply_deltas(&buf));
             true
         }
-        Msg::RegisterAsset { id, bytes } => {
+        Msg::RegisterAsset { id, bytes, reply } => {
             if bytes.is_empty() {
+                let _ = reply.send(());
                 return false;
             }
             state.register_asset(id, bytes);
+            if let Some(ack) = registration_ack {
+                ack();
+            }
+            let _ = reply.send(());
             true
         }
         Msg::RegisterAssetRgba {
@@ -209,11 +256,17 @@ fn handle(
             rgba,
             width,
             height,
+            reply,
         } => {
             if rgba.is_empty() {
+                let _ = reply.send(());
                 return false;
             }
             state.register_asset_rgba(id, rgba, width, height);
+            if let Some(ack) = registration_ack {
+                ack();
+            }
+            let _ = reply.send(());
             true
         }
         Msg::UnregisterAsset { id } => {
@@ -227,11 +280,17 @@ fn handle(
             weight,
             style,
             flags,
+            reply,
         } => {
             if bytes.is_empty() {
+                let _ = reply.send(());
                 return false;
             }
             state.register_font(family_id, face_id, &bytes, weight, style, flags);
+            if let Some(ack) = registration_ack {
+                ack();
+            }
+            let _ = reply.send(());
             true
         }
         Msg::SetViewport {
@@ -358,6 +417,19 @@ fn handle(
             let _ = reply.send(state.measure_label(&text, font_size));
             false
         }
+        Msg::NodeExportGeometry {
+            id,
+            scale,
+            contents_only,
+            reply,
+        } => {
+            let _ = reply.send(
+                state
+                    .node_export_geometry(id, scale, contents_only)
+                    .map(|(left, top, width, height)| [left, top, width, height]),
+            );
+            false
+        }
         Msg::ExportNode {
             request,
             accepted,
@@ -391,6 +463,105 @@ fn handle(
             export_replies.insert_pdf(request, reply);
             false
         }
-        Msg::Shutdown => false,
+        Msg::WaitUntilFull { .. } | Msg::Shutdown => false,
+    }
+}
+
+struct RenderWorkGuard {
+    control: Arc<RenderHostControl>,
+}
+
+impl RenderWorkGuard {
+    fn try_start(control: &Arc<RenderHostControl>) -> Option<Self> {
+        let mut state = control_state(control);
+        if state.cancel_requested || !state.thread_alive {
+            return None;
+        }
+        state.active_work += 1;
+        Some(Self {
+            control: Arc::clone(control),
+        })
+    }
+}
+
+impl Drop for RenderWorkGuard {
+    fn drop(&mut self) {
+        let mut state = control_state(&self.control);
+        state.active_work = state.active_work.saturating_sub(1);
+        self.control.work_finished.notify_all();
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wait_explicit_until_full(
+    target: &mut dyn FrameTarget,
+    ctx: &mut DirectContext,
+    state: &mut RenderState,
+    dirty: &mut bool,
+    frame_budget_ms: f64,
+    max_frames: u32,
+    max_wall_time_ms: f64,
+    clock: &InstantClock,
+    control: &RenderHostControl,
+    render_drive: RenderDrivePolicy,
+) -> Result<RenderSettleEvidence, RenderSettleError> {
+    if render_drive != RenderDrivePolicy::Explicit {
+        return Err(RenderSettleError::WrongDrivePolicy);
+    }
+    if max_frames == 0
+        || max_frames > 240
+        || !max_wall_time_ms.is_finite()
+        || max_wall_time_ms <= 0.0
+        || max_wall_time_ms > 30_000.0
+    {
+        return Err(RenderSettleError::InvalidBudget);
+    }
+    if control_state(control).cancel_requested {
+        return Err(RenderSettleError::Cancelled);
+    }
+    if !state.has_background() {
+        return Err(RenderSettleError::BackgroundUnready);
+    }
+    if !*dirty {
+        return Ok(RenderSettleEvidence {
+            status: RenderSettleStatus::Full,
+            frames: 0,
+            elapsed_ms: 0.0,
+        });
+    }
+
+    let started = clock.now_ms();
+    let mut frames = 0;
+    loop {
+        if control_state(control).cancel_requested {
+            return Err(RenderSettleError::Cancelled);
+        }
+        let elapsed_ms = (clock.now_ms() - started).max(0.0);
+        if frames >= max_frames || elapsed_ms >= max_wall_time_ms {
+            return Ok(RenderSettleEvidence {
+                status: RenderSettleStatus::Exhausted,
+                frames,
+                elapsed_ms: elapsed_ms.min(max_wall_time_ms),
+            });
+        }
+        if !target.begin_frame(ctx, state) {
+            return Ok(RenderSettleEvidence {
+                status: RenderSettleStatus::Exhausted,
+                frames,
+                elapsed_ms: elapsed_ms.min(max_wall_time_ms),
+            });
+        }
+        let frame_type = state.render(frame_budget_ms.min(max_wall_time_ms - elapsed_ms), clock);
+        target.end_frame(ctx);
+        frames += 1;
+        let elapsed_ms = (clock.now_ms() - started).max(0.0);
+        if frame_type == FrameType::Full {
+            *dirty = false;
+            return Ok(RenderSettleEvidence {
+                status: RenderSettleStatus::Full,
+                frames,
+                elapsed_ms: elapsed_ms.min(max_wall_time_ms),
+            });
+        }
     }
 }

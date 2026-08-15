@@ -9,7 +9,10 @@ import { encodeNativeSceneSnapshot } from "@repo/engine/serialization";
 import { createTestNode as createNode } from "@repo/engine/testing";
 import { WorkspaceTesting } from "../../../src/testing";
 import { applyCandidateOperations } from "../../../src/operations/candidate/applyCandidateOperations";
-import { parseCandidateOperations } from "../../../src/operations/candidate/candidateOperation";
+import {
+  CANDIDATE_OPERATION_KINDS,
+  parseCandidateOperations,
+} from "../../../src/operations/candidate/candidateOperation";
 import { nodeForestToCandidateOperations } from "../../../src/operations/candidate/nodeForestToCandidateOperations";
 import {
   candidateNode,
@@ -225,7 +228,7 @@ function paragraphFontWeights(fragment: Y.XmlFragment): readonly number[] {
 }
 
 describe("CandidateOperation invariants", () => {
-  it("parse closure: every one of the 16 kinds round-trips and future kinds always reject", () => {
+  it("parse closure: every one of the 17 kinds round-trips and future kinds always reject", () => {
     const examples = candidateOperationExamples();
     fc.assert(
       fc.property(
@@ -238,7 +241,9 @@ describe("CandidateOperation invariants", () => {
           const once = parseCandidateOperations(input);
           const serialized = JSON.parse(JSON.stringify(once)) as unknown;
           expect(parseCandidateOperations(serialized)).toEqual(once);
-          expect(new Set(once.map(({ kind }) => kind))).toHaveLength(16);
+          expect(new Set(once.map(({ kind }) => kind))).toEqual(
+            new Set(CANDIDATE_OPERATION_KINDS),
+          );
           expect(() =>
             parseCandidateOperations([...once, { kind: `future-${suffix}` }]),
           ).toThrow();

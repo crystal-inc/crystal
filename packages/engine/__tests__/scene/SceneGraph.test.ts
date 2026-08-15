@@ -169,6 +169,41 @@ describe('SceneGraph MVP', () => {
       expect(() => graph.addNode(makeRect('a'))).toThrow(/already exists/);
       expect(graph.getAllNodes().size).toBe(1);
     });
+
+    it('reads authoritative node and hierarchy state inside an outer transaction', () => {
+      const { ydoc, graph } = freshGraph();
+      graph.addNode(makeFrame('existing-root'));
+
+      ydoc.transact(() => {
+        graph.addNode(makeFrame('new-root'));
+        graph.addNode(makeRect('new-child'), 'new-root');
+        graph.updateComponent('new-child', 'transform', { x: 42 });
+
+        expect(graph.getNode('new-root')?.id).toBe('new-root');
+        expect(graph.getNode('new-child')?.components.transform.x).toBe(42);
+        expect([...graph.getAllNodes().keys()]).toEqual([
+          'existing-root',
+          'new-root',
+          'new-child',
+        ]);
+        expect(graph.getRootIds()).toEqual(['existing-root', 'new-root']);
+        expect(graph.getChildIds('new-root')).toEqual(['new-child']);
+        expect(graph.getChildIdsLive('new-root')).toEqual(['new-child']);
+        expect(graph.getChildEntries('new-root')).toEqual([
+          { id: 'new-child', index: expect.any(String) },
+        ]);
+        expect(graph.getChildren('new-root').map((node) => node.id)).toEqual([
+          'new-child',
+        ]);
+        expect(graph.getParent('new-child')?.id).toBe('new-root');
+        expect(graph.getAncestors('new-child').map((node) => node.id)).toEqual([
+          'new-root',
+        ]);
+        expect(graph.getDescendants('new-root').map((node) => node.id)).toEqual([
+          'new-child',
+        ]);
+      });
+    });
   });
 
   describe('updateComponent — transform', () => {

@@ -263,6 +263,17 @@ const COMPONENT_KEYS: ReadonlySet<keyof NativeSceneNodeComponentsSnapshot> =
 const IMAGE_CONTENT_HASH_PATTERN = /^[a-f0-9]{40}$/;
 
 /**
+ * Whether a value is a legal image handle for this codec.
+ *
+ * Exported because a PRODUCER needs it. Anything that mints an `imageHash` — an importer, a
+ * generator's compiler — otherwise learns the grammar only when `parseNativeSceneSnapshot` rejects
+ * the finished document, which is far downstream of where the mistake was made.
+ */
+export function isImageContentHash(value: unknown): value is string {
+  return typeof value === 'string' && IMAGE_CONTENT_HASH_PATTERN.test(value);
+}
+
+/**
  * The optional raster knobs an image carries. Identical on the `image` NODE
  * component and on an image FILL, so both paths validate through here — the two
  * differ only in their fit enum (`ImageFit` has `contain`/`cover`,

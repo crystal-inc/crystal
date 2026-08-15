@@ -1,5 +1,8 @@
 import type { ClientHost, NavigationHost } from '@repo/product/platform';
+import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
+import { createDetachedRenderCoreHost } from './detached-renderer/createDetachedRenderCoreHost.web';
 import { downloadBlob } from './downloadBlob';
+import { loadRenderCore } from './loadRenderCore.web';
 
 function createBrowserNavigation(): NavigationHost {
   return {
@@ -20,7 +23,11 @@ function createBrowserNavigation(): NavigationHost {
   };
 }
 
-export function createWebHost(): ClientHost {
+interface CreateWebHostOptions {
+  readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
+}
+
+export function createWebHost(options: CreateWebHostOptions = {}): ClientHost {
   return {
     navigation: createBrowserNavigation(),
     files: {
@@ -34,7 +41,8 @@ export function createWebHost(): ClientHost {
         }
       },
     },
-    renderer: { kind: 'wasm' },
+    renderer: { kind: 'wasm', load: loadRenderCore },
+    detachedRenderer: options.detachedRenderer ?? createDetachedRenderCoreHost(),
     configureViewport: () => () => {},
   };
 }
