@@ -8,11 +8,11 @@ export const REGISTRY_TOKEN_TYPES: readonly TokenType[] = TOKEN_DOMAIN.types.map
 );
 
 /** One concrete registry type. */
-export const tokenTypeArb = (): fc.Arbitrary<TokenType> =>
+const tokenTypeArb = (): fc.Arbitrary<TokenType> =>
   fc.constantFrom(...REGISTRY_TOKEN_TYPES);
 
 /** A dotted Token path built from safe segments, e.g. `a.b.c`. */
-export const tokenPathArb = (): fc.Arbitrary<string> =>
+const tokenPathArb = (): fc.Arbitrary<string> =>
   fc
     .array(
       fc.stringMatching(/^[a-z][a-z0-9]{0,5}$/),
@@ -24,7 +24,7 @@ export const tokenPathArb = (): fc.Arbitrary<string> =>
  * A Token carrying a registry type and a default value for that type, so the
  * grouping properties exercise real stored records rather than casts.
  */
-export const tokenArb = (): fc.Arbitrary<Variable> =>
+const tokenArb = (): fc.Arbitrary<Variable> =>
   fc.record({ type: tokenTypeArb(), path: tokenPathArb() }).map(
     ({ type, path }) =>
       ({

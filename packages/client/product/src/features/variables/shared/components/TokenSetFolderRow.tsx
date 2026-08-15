@@ -11,8 +11,9 @@ interface TokenSetFolderRowProps {
  * A `/`-derived folder in the Token Sets list.
  *
  * A folder is not a Set — it has no status, no order and nothing to drag — so
- * it is a plain disclosure row rather than a variant of `SetRow`. Shared by the
- * basic panel and the advanced manager so one folder tree cannot read two ways.
+ * it is a plain disclosure row rather than a variant of `SetRow`. Rendered by
+ * `TokenSetList`, which is itself what the basic panel and the advanced manager
+ * share, so one folder tree cannot read two ways.
  */
 export function TokenSetFolderRow({
   label,

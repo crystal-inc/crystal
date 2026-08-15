@@ -38,7 +38,7 @@ interface EditVariableModalProps {
 
 export function EditVariableModal({ setId, editSetId, editVariableId, editPath, defaultType, onClose, onCreatedInSet, anchor }: EditVariableModalProps) {
   // All create/edit form logic lives in the shared `useVariableDraft` hook so
-  // the panel + the manager drive the SAME funnel/value/scope/validation/save
+  // the panel + the manager drive the SAME type/value/validation/save
   // behavior. The modal owns only chrome: overlay positioning, the rendered
   // JSX, and the close-on-save decision.
   const {
