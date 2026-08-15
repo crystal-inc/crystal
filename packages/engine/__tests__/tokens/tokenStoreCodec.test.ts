@@ -446,6 +446,119 @@ describe('canonical TokenStore persistence', () => {
     });
   });
 
+  it('fully preflights exact native and Crystal-authored Token values before apply', () => {
+    const native = nativeWithToken('number', {
+      type: 'number',
+      source: '12',
+      extra: 'must-not-survive',
+    });
+    expect(
+      prepareTokenStoreImport(createStandaloneVariableStore(), native, 'replace'),
+    ).toEqual({
+      ok: false,
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          code: 'malformed-value',
+          path: ['tokens', 'token', 'value'],
+        }),
+      ]),
+    });
+
+    const source = createStandaloneVariableStore();
+    source.addSet({
+      id: 'set',
+      name: 'Standard',
+      variables: {
+        number: {
+          id: 'number' as VariableId,
+          setId: 'set',
+          path: 'metric.value',
+          name: 'metric.value',
+          type: 'number',
+          value: { type: 'number', source: '12' },
+          scopes: [],
+        },
+      },
+    });
+    for (const authoredValue of [
+      { type: 'number', source: '12', extra: 'must-not-survive' },
+      { type: 'bogus', source: '12' },
+      null,
+    ]) {
+      const standard = structuredClone(serializeTokenStoreToStandard(source));
+      const metadata = standardEntryAt(
+        standard.tokenSets.set!.tokens,
+        ['metric', 'value'],
+      ).$extensions![CRYSTAL_TOKEN_EXTENSION_KEY]!;
+      Object.assign(metadata, { authoredValue });
+
+      expect(
+        prepareStandardTokenStoreImport(
+          createStandaloneVariableStore(),
+          standard,
+          'replace',
+        ),
+      ).toEqual({
+        ok: false,
+        diagnostics: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'malformed-value',
+            path: [
+              'tokenSets',
+              'set',
+              'tokens',
+              'metric',
+              'value',
+              '$extensions',
+              CRYSTAL_TOKEN_EXTENSION_KEY,
+              'authoredValue',
+            ],
+          }),
+        ]),
+      });
+    }
+  });
+
+  it('rejects an explicit non-string Token $type instead of inheriting the group type', () => {
+    const source = createStandaloneVariableStore();
+    source.addSet({
+      id: 'set',
+      name: 'Standard',
+      variables: {
+        number: {
+          id: 'number' as VariableId,
+          setId: 'set',
+          path: 'metric.value',
+          name: 'metric.value',
+          type: 'number',
+          value: { type: 'number', source: '12' },
+          scopes: [],
+        },
+      },
+    });
+    const standard = structuredClone(serializeTokenStoreToStandard(source));
+    const tokens = standard.tokenSets.set!.tokens as Record<string, unknown>;
+    tokens.$type = 'number';
+    const entry = standardEntryAt(standard.tokenSets.set!.tokens, ['metric', 'value']);
+    Object.assign(entry, { $type: 42 });
+
+    expect(
+      prepareStandardTokenStoreImport(
+        createStandaloneVariableStore(),
+        standard,
+        'replace',
+      ),
+    ).toEqual({
+      ok: false,
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          code: 'malformed-value',
+          path: ['tokenSets', 'set', 'tokens', 'metric', 'value', '$type'],
+        }),
+      ]),
+    });
+  });
+
   it('returns structured diagnostics for hostile native and standard inputs', () => {
     const hostile = new Proxy(Object.create(null) as Record<string, unknown>, {
       getPrototypeOf: () => {

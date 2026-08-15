@@ -439,23 +439,32 @@ describe('applyCandidateOperations', () => {
           activeThemes: [],
         }),
       });
-      mutateLiveStore(workspace);
-      const before = Y.encodeStateAsUpdate(workspace.ydoc);
-      const beforeUndo = workspace.undo.undoStackLength;
+      let afterDrift: Uint8Array | undefined;
+      let afterDriftUndo: number | undefined;
 
-      const result = await applyCandidateOperations({
-        workspace,
-        page,
-        resources,
-        operations: [{ kind: 'insertNode', node: candidateNode('must-not-land') }],
-      });
+      const result = await applyCandidateOperations(
+        {
+          workspace,
+          page,
+          resources,
+          operations: [{ kind: 'insertNode', node: candidateNode('must-not-land') }],
+        },
+        {
+          beforeTargetCommit: () => {
+            mutateLiveStore(workspace);
+            afterDrift = Y.encodeStateAsUpdate(workspace.ydoc);
+            afterDriftUndo = workspace.undo.undoStackLength;
+          },
+        },
+      );
 
       expect(result).toMatchObject({
         ok: false,
         diagnostics: [{ code: 'frozen-definition', operationIndex: null }],
       });
-      expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
-      expect(workspace.undo.undoStackLength).toBe(beforeUndo);
+      expect(afterDrift).toBeDefined();
+      expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(afterDrift);
+      expect(workspace.undo.undoStackLength).toBe(afterDriftUndo);
       expect(page.sceneGraph.getNode('must-not-land')).toBeUndefined();
       await workspace.destroy();
     },
